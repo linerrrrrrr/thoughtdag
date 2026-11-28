@@ -1,0 +1,958 @@
+{
+  "scope": "ThoughtDAG 主界面、只读／离线 HTML、桌面插件及应用触发的原生界面。按可独立说明位置的界面或变体计数，共用相同位置的操作复用一项。",
+  "groups": [
+    {
+      "id": "canvas-tools",
+      "title": "画布工具栏与选区",
+      "frame": "两侧卡片都排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。画布内容平移或缩放时，卡片留在对应工具栏旁。",
+      "fallback": "随工具栏和窗口重新测量，限制可用宽高。框选类型条在场时，右卡片下移，窄布局的左卡片也给它留位。",
+      "coexistence": "项目、回答模型、布局、详细程度、画布聊天、搜索、分区导航、诊断、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
+      "evidence": [
+        "src/lib/use-canvas-panel-position.ts#useCanvasPanelPosition",
+        "src/lib/use-canvas-tool-card.ts#useCanvasToolCard"
+      ],
+      "surfaces": [
+        {
+          "id": "project-menu",
+          "name": "画布切换菜单",
+          "entry": "左上角当前画布名",
+          "natural": "画布标题栏下方，与左侧项目工具栏的左边对齐。",
+          "evidence": [
+            "src/components/ProjectSwitcher.tsx#data-project-menu"
+          ]
+        },
+        {
+          "id": "canvas-model",
+          "name": "画布默认回答模型",
+          "entry": "左上角「回答模型」",
+          "natural": "与画布切换菜单共用左侧卡位，贴项目工具栏左边。",
+          "evidence": [
+            "src/components/ui/ModelPicker.tsx#useCanvasToolCard"
+          ]
+        },
+        {
+          "id": "more",
+          "name": "更多操作",
+          "entry": "右上角省略号",
+          "natural": "标题栏下方，与右侧工具栏右边对齐。",
+          "evidence": [
+            "src/App.tsx#data-toolbar-more-panel",
+            "src/components/CanvasToolbarOverflowAction.tsx#data-overflow-menu-action"
+          ]
+        },
+        {
+          "id": "layout",
+          "name": "画布布局",
+          "entry": "画布工具栏的布局入口",
+          "natural": "右侧工具卡位，位于标题栏及当前选区类型条下方。",
+          "evidence": [
+            "src/components/CanvasLayoutPanel.tsx#data-canvas-layout-panel"
+          ]
+        },
+        {
+          "id": "canvas-detail",
+          "name": "画布详细程度",
+          "entry": "工具栏的详细程度入口，紧凑布局也可从「更多操作」进入",
+          "natural": "右侧工具卡位。",
+          "evidence": [
+            "src/components/CanvasDetailControl.tsx#data-canvas-detail-panel"
+          ]
+        },
+        {
+          "id": "canvas-chat",
+          "name": "画布聊天",
+          "entry": "画布聊天按钮或「更多操作」中的聊天入口",
+          "natural": "右侧工具卡位。",
+          "coexistence": "占工具卡位。可在聊天打开时继续操作画布，打开另一张工具卡会替换聊天。",
+          "evidence": [
+            "src/components/CanvasChat.tsx#data-canvas-chat"
+          ]
+        },
+        {
+          "id": "canvas-search",
+          "name": "画布搜索",
+          "entry": "搜索按钮或 Ctrl/Cmd + F",
+          "natural": "右侧工具卡位，浏览结果时面板留在原位。",
+          "evidence": [
+            "src/components/SearchBar.tsx#data-canvas-search"
+          ]
+        },
+        {
+          "id": "frame-nav",
+          "name": "分区导航",
+          "entry": "工具栏分区按钮或「更多操作」中的分区入口",
+          "natural": "右侧工具卡位，无论从哪个工具栏入口打开都用同一侧。",
+          "evidence": [
+            "src/App.tsx#<FrameNavigationMenu",
+            "src/components/FrameNode.tsx#data-frame-nav-panel"
+          ]
+        },
+        {
+          "id": "diagnostics",
+          "name": "画布诊断",
+          "entry": "「更多操作」中的诊断入口",
+          "natural": "右侧工具卡位。",
+          "evidence": [
+            "src/components/DiagnosticsPanel.tsx#data-diagnostics-panel"
+          ]
+        },
+        {
+          "id": "selection-properties",
+          "name": "选区属性",
+          "entry": "选择节点、连线或分区，或重新打开选区属性",
+          "natural": "右侧工具卡位。框选时排在类型条下方，与画布上选中对象的位置无关。",
+          "evidence": [
+            "src/components/SelectionInspector.tsx#data-selection-properties",
+            "src/App.tsx#useCanvasSelectionCard"
+          ]
+        },
+        {
+          "id": "selection-target",
+          "name": "框选类型条",
+          "entry": "完成非空框选后出现「节点／连线／分区」",
+          "natural": "画布标题栏下，右边对齐右上工具栏。",
+          "fallback": "随标题栏、工具栏、画布、控件或窗口尺寸变化重新测量，左侧保留画布内距。",
+          "coexistence": "独立于工具卡位。可以与选区属性或其他工具卡同时显示，切卡保留框选。",
+          "evidence": [
+            "src/components/SelectionTargetControl.tsx#data-selection-target-control",
+            "src/lib/use-selection-toolbar-position.ts#useSelectionToolbarPosition"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trigger-menus",
+      "title": "按钮与输入区的弹出菜单",
+      "frame": "同一控件可以由按钮、打开的菜单和菜单内的视图组成。位置记录到具体视图，入口记录到按钮或选项。",
+      "fallback": "使用跟随按钮的菜单定位器。选上下空间较大的一侧，水平收进窗口，按剩余高度显示和滚动。滚动、换行、画布平移或缩放时重新定位。",
+      "coexistence": "菜单覆盖在所属输入区或面板之上，父界面保留。",
+      "evidence": [
+        "src/lib/anchored-menu.ts#followAnchoredMenu"
+      ],
+      "surfaces": [
+        {
+          "id": "draft-source",
+          "name": "选择 API／Agent 来源",
+          "entry": "首页、节点草稿或右侧提问编辑区的「API 聊天」「Agent · …」。模型名按钮尚无可识别来源时也可以进入来源列表。",
+          "natural": "由来源按钮打开时对齐该按钮左边。模型名按钮在无已知来源时借用此列表，现行做法对齐该按钮右边。",
+          "coexistence": "选具体来源后，在同一菜单容器中切到模型视图。「管理连接」则关闭菜单并打开对应的设置页。",
+          "evidence": [
+            "src/components/ui/ModelPicker.tsx#data-draft-source-list",
+            "src/components/LandingPage.tsx#<DraftExecutionPicker",
+            "src/components/ui/NodeExecutionPicker.tsx#<DraftExecutionPicker"
+          ]
+        },
+        {
+          "id": "draft-model",
+          "name": "输入区模型设置",
+          "entry": "同一输入区的模型名按钮，或在来源列表中点具体来源（如 Codex）",
+          "natural": "两个入口都以当前输入区的模型名按钮为参照。带参数的双栏面板对齐按钮中心，单栏模型列表对齐按钮右边。",
+          "coexistence": "与来源列表共用容器。经来源列表进入时 Esc 先回列表，直接打开时 Esc 关闭。",
+          "difference": "当前定位取首次点击的按钮。经「Agent · Codex → Codex」仍对齐来源按钮，直接点模型名则对齐模型名。这里登记的统一参照是位置建议，尚未实施。",
+          "evidence": [
+            "src/components/ui/ModelPicker.tsx#function chooseSource",
+            "src/components/ui/ModelPicker.tsx#const anchor = openerRef.current",
+            "src/components/ui/ModelPicker.tsx#data-draft-model-list"
+          ]
+        },
+        {
+          "id": "recall-menu",
+          "name": "回忆设置",
+          "entry": "首页、节点草稿或右侧提问编辑区的「回忆」按钮。",
+          "natural": "贴本输入区回忆按钮，右边对齐，间隔 8 个界面单位。",
+          "evidence": [
+            "src/components/ui/RecallChip.tsx#data-recall-menu"
+          ]
+        },
+        {
+          "id": "node-sources",
+          "name": "节点的上下文来源",
+          "entry": "节点或其外接输入区上的来源按钮",
+          "natural": "贴来源按钮，左边对齐，间隔 8 个界面单位。",
+          "evidence": [
+            "src/components/NodeContextSources.tsx#data-context-sources-popover",
+            "src/components/NodeInputRegion.tsx#<NodeContextSources"
+          ]
+        },
+        {
+          "id": "selection-align",
+          "name": "选区对齐与分布",
+          "entry": "选区操作中的「对齐」按钮",
+          "natural": "贴对齐按钮，右边对齐。",
+          "coexistence": "与图层菜单共用展开状态，一次显示一个。保留选区属性。",
+          "evidence": [
+            "src/components/SelectionArrangeMenu.tsx#kind=\"align\""
+          ]
+        },
+        {
+          "id": "selection-layers",
+          "name": "选区图层顺序",
+          "entry": "选区操作中的图层按钮",
+          "natural": "贴图层按钮，右边对齐。",
+          "coexistence": "与对齐菜单共用展开状态，一次显示一个。保留选区属性。",
+          "evidence": [
+            "src/components/SelectionArrangeMenu.tsx#kind=\"layers\""
+          ]
+        },
+        {
+          "id": "docx-pen",
+          "name": "Word 文档荧光笔调色板",
+          "entry": "在文档工具栏悬停／触摸荧光笔按钮，或通过该按钮的键盘操作打开颜色面板。",
+          "natural": "贴当前工具栏的荧光笔按钮，右边对齐，间隔 4 个界面单位。",
+          "coexistence": "节点上方的文档工具栏和阅读器内工具栏复用此面板。退出调色板后仍可编辑文档。",
+          "evidence": [
+            "src/components/DocxHighlighterButton.tsx#data-docx-pen-palette"
+          ]
+        },
+        {
+          "id": "focus-more",
+          "name": "节点详情的更多操作",
+          "entry": "右侧节点详情标题栏省略号",
+          "natural": "详情标题栏更多按钮正下方，靠右对齐。",
+          "fallback": "相对标题栏排布，当前宽度固定为 210 个界面单位，没有单独的窗口翻转逻辑。",
+          "coexistence": "菜单属于当前节点详情。选择补充指令时关闭此菜单并打开编辑框。",
+          "evidence": [
+            "src/components/focus-panel/HeaderActions.tsx#absolute right-0 top-full"
+          ]
+        },
+        {
+          "id": "agent-instruction",
+          "name": "运行中补充指令",
+          "entry": "节点详情的「更多操作」中选择补充指令",
+          "natural": "以详情标题栏的更多按钮为锚，编辑框贴其下方并靠右。",
+          "fallback": "打开时取按钮位置，右侧至少留 16 个界面单位，框宽受窗口限制。当前没有跟随按钮逐帧换边。",
+          "coexistence": "取代更多菜单，保留节点详情与当前运行。",
+          "evidence": [
+            "src/components/focus-panel/HeaderActions.tsx#setInstructionPosition",
+            "src/components/focus-panel/AgentInstructionInput.tsx#data-agent-instruction",
+            "src/components/focus-panel/FocusPanel.css#.agent-instruction {"
+          ]
+        },
+        {
+          "id": "approval-scope",
+          "name": "审批的授权范围菜单",
+          "entry": "审批卡「允许一次」旁的下箭头（请求附带可用规则时）",
+          "natural": "从审批按钮组向上展开，右边对齐。",
+          "fallback": "菜单宽度受当前卡片宽度限制，固定向上。",
+          "coexistence": "保持在所属审批卡内，选择具体授权范围才执行。",
+          "evidence": [
+            "src/components/ui/CodexApprovalCard.tsx#data-approval-options",
+            "src/components/ui/CodexApprovalCard.css#.codex-approval-menu"
+          ]
+        },
+        {
+          "id": "material-switcher",
+          "name": "阅读器材料切换菜单",
+          "entry": "阅读器标题栏的当前材料名称",
+          "natural": "当前材料按钮正下方，左边对齐。",
+          "fallback": "设置最小、最大宽度，最高为半个界面视口，超长列表内部滚动，保持向下。",
+          "coexistence": "留在阅读器标题栏内，选材料后关闭菜单并切换当前材料。",
+          "evidence": [
+            "src/components/MaterialReader.tsx#data-export-reading-label"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pointer",
+      "title": "指针、链接与文字选区",
+      "frame": "打开那一刻的指针或文本选区在窗口内的位置。窗口坐标与画布节点坐标分别记录。",
+      "fallback": "优先显示在操作点附近，靠边时按各项的现行策略处理。",
+      "coexistence": "菜单或选区操作框覆盖当前内容，保留被操作的对象。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "node-context",
+          "name": "节点右键菜单",
+          "entry": "编辑态右键节点或选区中命中的节点",
+          "natural": "首先使用右键在窗口里的位置，菜单从该点向右下展开。",
+          "fallback": "按菜单宽和预估高度向窗口内回移，四边预留 8 个界面单位，列表可滚动。",
+          "coexistence": "菜单内重命名复用原位置。右键选中的文字时，应用给原生菜单让出入口。",
+          "evidence": [
+            "src/components/NodeContextMenu.tsx#const MENU_W",
+            "src/App.tsx#const onNodeContextMenu",
+            "src/components/SelectionResizeControls.tsx#onNodeContextMenu"
+          ]
+        },
+        {
+          "id": "edge-context",
+          "name": "连线右键菜单",
+          "entry": "编辑态右键一条连线",
+          "natural": "锚在这次右键的窗口位置。若要保持菜单完整可见，可在靠边时向窗口内回移。",
+          "fallback": "现状直接用右键点作菜单左上角。可以先平移画布，把连线移到视野中间，再右键打开。",
+          "coexistence": "点击菜单操作或页面会收起。选择编辑后转到选区属性。",
+          "difference": "靠右或靠下时没有回移计算。平移画布后可以换个位置重开，这个边缘情况单独记录，不据此判定整个画布操作受阻。",
+          "evidence": [
+            "src/App.tsx#const onEdgeContextMenu",
+            "src/App.tsx#left: screenToUi(edgeMenu.x)"
+          ]
+        },
+        {
+          "id": "conversation-link",
+          "name": "对话链接与本地文件菜单",
+          "entry": "右键链接，或链接获得焦点后按菜单键或 Shift + F10",
+          "natural": "鼠标入口取指针位置，键盘入口取链接左下角。",
+          "fallback": "按窗口宽度和链接类型的预估菜单高度向内收进，菜单可滚动。",
+          "coexistence": "执行命令前先关闭菜单。本地文件可进入应用内的只读预览。",
+          "evidence": [
+            "src/components/ConversationLink.tsx#data-file-menu"
+          ]
+        },
+        {
+          "id": "reader-selection",
+          "name": "材料选区的提问／摘录框",
+          "entry": "在阅读器正文或讨论中选字，也可在 HTML 原文、PDF 中选字",
+          "natural": "普通选区取矩形下边中点，PDF 选字取松开鼠标的位置，框在参考点下方展开。",
+          "fallback": "按固定框宽校正横向位置，并为窗口底部预留高度。",
+          "coexistence": "附属于当前阅读器。选区取消、开始标记或提交后收起，讨论或正文保留。",
+          "evidence": [
+            "src/components/MaterialReader.tsx#const askLeft",
+            "src/components/MaterialReader.tsx#const askTop",
+            "src/components/HtmlMaterialView.tsx#onSelect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dialogs",
+      "title": "窗口级对话框",
+      "frame": "应用窗口的可见区域。打开按钮说明从哪里进入，窗口中心决定对话框出现在哪里。",
+      "fallback": "面板居中，具体的宽高约束及滚动区域见每项。",
+      "coexistence": "带遮罩，覆盖当前工作面。子操作可以有自己的确认层，退出后回到所属界面。",
+      "evidence": [
+        "src/lib/use-dismissable-layer.ts#useDismissableLayer"
+      ],
+      "surfaces": [
+        {
+          "id": "workspace-settings",
+          "name": "工作区设置",
+          "entry": "右上角设置齿轮、回答模型卡的设置入口，或来源列表的「管理连接」等入口",
+          "natural": "整个窗口居中，选中的设置页在同一个外壳里。",
+          "fallback": "外壳随可用宽高收缩，窄窗导航改为顶部布局，内容区滚动。",
+          "coexistence": "替换当前画布工具卡，右侧节点详情保留在遮罩后。由设置进入记忆管理会先关闭设置。",
+          "evidence": [
+            "src/components/ui/WorkspaceSettings.tsx#data-settings-panel",
+            "src/components/ui/WorkspaceSettings.css#.workspace-settings-backdrop"
+          ]
+        },
+        {
+          "id": "confirm",
+          "name": "操作确认",
+          "entry": "需要确认的删除、清空或其他显式操作",
+          "natural": "共用确认框在窗口中央，可叠在发起操作的对话框上。",
+          "fallback": "使用 380 个界面单位的宽度，组件未单设高度回退。",
+          "coexistence": "聚焦顶层确认框，默认焦点在取消。",
+          "evidence": [
+            "src/components/ui/ConfirmDialog.tsx#role=\"alertdialog\"",
+            "src/lib/ui-store.ts#Promise-style"
+          ]
+        },
+        {
+          "id": "import-chat",
+          "name": "选择要导入的对话",
+          "entry": "画布切换菜单导入对话文件，读取出可选会话后",
+          "natural": "窗口中央，列表、选择及导入进度使用同一个框。",
+          "fallback": "窗口四周有内距，对话列表在面板内滚动。",
+          "evidence": [
+            "src/components/ProjectSwitcher.tsx#<ImportChatModal",
+            "src/components/ImportChatModal.tsx#role=\"dialog\""
+          ]
+        },
+        {
+          "id": "backup",
+          "name": "本地自动备份",
+          "entry": "「更多操作」中的备份入口",
+          "natural": "窗口中央。",
+          "fallback": "宽度取 440 个界面单位与窗口宽度 92% 的较小值。",
+          "coexistence": "选择备份目录时调用系统目录选择器。",
+          "evidence": [
+            "src/components/ui/BackupDialog.tsx#data-backup-dialog"
+          ]
+        },
+        {
+          "id": "share",
+          "name": "分享画布",
+          "entry": "「更多操作」中的分享入口",
+          "natural": "窗口中央。",
+          "fallback": "宽度取 480 个界面单位与窗口宽度 92% 的较小值。",
+          "coexistence": "从分享进入思路地图时关闭分享框。",
+          "evidence": [
+            "src/components/ui/ShareDialog.tsx#data-share-dialog"
+          ]
+        },
+        {
+          "id": "thought-map",
+          "name": "思路地图",
+          "entry": "画布缩远后的底部地图入口、分享画布、时间线总览或凝练后的操作",
+          "natural": "窗口中央，预览与导出选项共用同一面板。",
+          "fallback": "宽高受视口限制，面板可滚动，内部预览保留自己的尺寸。",
+          "evidence": [
+            "src/components/ui/ThoughtMapDialog.tsx#data-thought-map",
+            "src/lib/condense.ts#setThoughtMapOpen(true)"
+          ]
+        },
+        {
+          "id": "memory",
+          "name": "记忆管理",
+          "entry": "「更多操作」或设置中的记忆管理入口",
+          "natural": "窗口中央，搜索与记忆条目在同一个框内。",
+          "fallback": "限制面板最大宽度，高度随视口收缩，列表内部滚动。",
+          "evidence": [
+            "src/components/ui/MemoryManagerModal.tsx#data-memory-manager",
+            "src/components/ui/CanvasModelSettings.tsx#data-picker-memory"
+          ]
+        },
+        {
+          "id": "materials-overview",
+          "name": "全部材料",
+          "entry": "「更多操作」中的材料总览",
+          "natural": "窗口中央，列出当前画布的材料。",
+          "fallback": "框高不超过界面视口的 80%，列表可滚动。",
+          "coexistence": "选择定位或阅读时，按该动作关闭总览并转到相应对象。",
+          "evidence": [
+            "src/components/ui/MaterialsOverviewModal.tsx#data-materials-overview-dialog"
+          ]
+        },
+        {
+          "id": "highlights-overview",
+          "name": "全部高光",
+          "entry": "「更多操作」中的高光总览",
+          "natural": "窗口中央，列出当前画布的高光。",
+          "fallback": "框高不超过界面视口的 80%，列表可滚动。",
+          "evidence": [
+            "src/components/ui/HighlightsOverviewModal.tsx#data-highlights-overview-dialog"
+          ]
+        },
+        {
+          "id": "timeline-overview",
+          "name": "时间线总览",
+          "entry": "画布时间条上的总览按钮",
+          "natural": "窗口中央，按时间浏览节点活动。",
+          "fallback": "框高为界面视口的 80%，列表内部滚动。",
+          "coexistence": "转入思路地图前关闭时间线。",
+          "evidence": [
+            "src/components/ui/TimelineOverviewModal.tsx#data-timeline-overview-dialog",
+            "src/components/ui/TimelineBar.tsx#data-timeline-overview-btn"
+          ]
+        },
+        {
+          "id": "attachment",
+          "name": "问题附件详情",
+          "entry": "在提问区或节点详情中点击附件条目",
+          "natural": "窗口中央的附件面板，文件预览、名称与可编辑文本都在框内。",
+          "fallback": "留出四周内距，限制面板宽度和高度，内容与原尺寸图片可以滚动。",
+          "evidence": [
+            "src/components/QuestionAttachments.tsx#<QuestionAttachmentDialog",
+            "src/components/QuestionAttachmentDialog.tsx#data-question-attachment-dialog",
+            "src/components/QuestionAttachmentDialog.css#.question-attachment-backdrop"
+          ]
+        },
+        {
+          "id": "tutorial",
+          "name": "使用教程",
+          "entry": "首次使用、首页「如何使用」或「更多操作」中的帮助入口",
+          "natural": "窗口中央，翻页在原教程框内进行。",
+          "fallback": "宽度随窗口收缩并限制上限，外层留出内距。",
+          "evidence": [
+            "src/components/Tutorial.tsx#role=\"dialog\"",
+            "src/components/LandingPage.tsx#setTutorialOpen(true)"
+          ]
+        },
+        {
+          "id": "whats-new",
+          "name": "本次更新",
+          "entry": "桌面版本升级且有尚未展示的发布内容时自动打开",
+          "natural": "窗口中央，与画布上的对象无关。",
+          "fallback": "宽度不超过可用空间，最高为界面视口的 85%，可滚动。",
+          "coexistence": "进入完整更新记录前关闭本次更新面板。",
+          "evidence": [
+            "src/components/ui/WhatsNewDialog.tsx#data-whats-new"
+          ]
+        },
+        {
+          "id": "release-notes",
+          "name": "更新记录",
+          "entry": "「更多操作」的更新记录，或「本次更新」中的查看全部",
+          "natural": "窗口中央。",
+          "fallback": "宽度不超过可用空间，最高为界面视口的 85%，可滚动。",
+          "evidence": [
+            "src/components/ui/ReleaseNotesDialog.tsx#data-release-notes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workspaces",
+      "title": "画布库、阅读器与工作窗",
+      "frame": "一个工作面可以占窗口的一侧、占满窗口、居中，或记住用户拖动后的位置。",
+      "fallback": "随所属工作区调整，具体断点和回退列在各项中。",
+      "coexistence": "工作面可以与画布交互或承载自己的子层，关系由各项说明。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "library",
+          "name": "画布库",
+          "entry": "双击左上当前画布按钮，或在画布切换菜单中选择打开画布库",
+          "natural": "覆盖窗口并靠左铺满高度，右侧留一条可返回画布的区域。",
+          "fallback": "库容器变窄时页面占满宽度，文件夹导航收成抽屉，卡片列数随内容区宽度减少。",
+          "coexistence": "占用画布工具卡位。文件夹导航和操作对话框属于库内子层。",
+          "evidence": [
+            "src/components/ProjectSwitcher.tsx#const openLibrary",
+            "src/components/CanvasLibrary.tsx#data-canvas-library",
+            "src/components/CanvasLibrary.css#.canvas-library-page {"
+          ]
+        },
+        {
+          "id": "library-nav",
+          "name": "画布库窄屏导航抽屉",
+          "entry": "窄屏画布库标题栏的文件夹导航按钮",
+          "natural": "沿画布库左边缘展开，顶底贴齐库页面，右侧正文上有遮罩。",
+          "fallback": "库宽不超过 42rem 时启用，抽屉宽度取页面的 84% 与 270px 的较小值。宽布局使用常驻导航列。",
+          "coexistence": "打开文件夹操作前先收起抽屉。",
+          "evidence": [
+            "src/components/CanvasLibrary.tsx#data-library-nav-toggle",
+            "src/components/CanvasLibrary.css#.canvas-library-page.is-nav-open"
+          ]
+        },
+        {
+          "id": "library-action",
+          "name": "画布库操作对话框",
+          "entry": "新建画布、新建文件夹、移动画布、导出文件夹",
+          "natural": "在画布库自己的遮罩范围内居中。四项操作共用一个位置。",
+          "fallback": "四周留空，面板限宽、限高，内部可滚动。",
+          "coexistence": "同一时间只有一个库操作。画布库在后面保留。",
+          "evidence": [
+            "src/components/CanvasLibraryDialog.tsx#data-library-dialog",
+            "src/components/CanvasLibrary.tsx#const showAction"
+          ]
+        },
+        {
+          "id": "condense",
+          "name": "凝练工作窗",
+          "entry": "画布工具栏的凝练进度／打开按钮，或「更多操作」中的凝练",
+          "natural": "初次靠窗口左下，左侧 80、底部 16 个界面单位。拖标题后使用用户放置的位置。",
+          "fallback": "内容区限高、可滚动。拖动时约束左上坐标，使窗口至少一部分留在视野内。",
+          "coexistence": "非模态。可以同时操作画布、打开右侧节点详情，收起工作窗后后台任务继续。",
+          "evidence": [
+            "src/components/ui/CondenseDialog.tsx#data-condense-dialog",
+            "src/components/ui/CondenseDialog.tsx#data-condense-drag-handle"
+          ]
+        },
+        {
+          "id": "focus-reader",
+          "name": "节点详情／右侧阅读面板",
+          "entry": "节点的详情按钮，或从支持定位的工具打开相应节点",
+          "natural": "沿画布右侧停靠，可拖左边调整宽度。",
+          "fallback": "宽度受窗口比例限制，界面宽度小于 960 时关闭。",
+          "coexistence": "独立于画布工具卡。左右阅读面板同时出现时，按尺寸给左侧材料阅读器和中间画布分配宽度。",
+          "evidence": [
+            "src/components/NodeDetailsButton.tsx#data-node-details",
+            "src/components/focus-panel/index.tsx#data-focus-panel",
+            "src/App.tsx#const panelOpen = panelMode"
+          ]
+        },
+        {
+          "id": "material-reader",
+          "name": "材料阅读器（展开、停靠、收窄）",
+          "entry": "打开材料节点、附件原文、总览中的材料，或使用阅读器的展开／停靠按钮",
+          "natural": "展开时以窗口为中心，停靠时贴左侧，收窄时仍贴左侧显示竖条。",
+          "fallback": "偏好停靠时，界面宽度小于 1000 改为居中。宽窗中同时打开右侧详情而空间不足时，左栏缩为 44 个界面单位。",
+          "coexistence": "停靠模式给画布留空间并允许一起操作。居中展开使用遮罩，讨论与选区提问都是阅读器的子界面。",
+          "evidence": [
+            "src/components/MaterialReader.tsx#data-reader-docked",
+            "src/components/MaterialReader.tsx#data-reader-strip",
+            "src/lib/reader-dock.ts#readerDockGeometry"
+          ]
+        },
+        {
+          "id": "reader-thread",
+          "name": "材料阅读器的讨论栏",
+          "entry": "打开材料的提问锚点、讨论条目或跳转到讨论",
+          "natural": "阅读器展开时贴材料区右侧，停靠时排在材料区下方。",
+          "fallback": "下方模式使用阅读器高度的 42%，右栏模式使用 420 个界面单位。两种布局分别在栏内滚动。",
+          "coexistence": "正文与讨论同时可见，同一阅读器显示一条讨论链。Esc 优先收起已打开的讨论。",
+          "evidence": [
+            "src/components/MaterialReader.tsx#data-reader-rail"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document",
+      "title": "文档与消息内的局部层",
+      "frame": "相对编辑中的节点、正在阅读的页面或当前消息定位。",
+      "fallback": "由宿主的可用空间约束。",
+      "coexistence": "属于对应文档或消息，与画布工具卡位各自管理。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "file-preview",
+          "name": "对话中的本地文件预览",
+          "entry": "单击可预览的本地文件链接，或在链接菜单中选择打开",
+          "natural": "预览脱离消息，在应用窗口中央打开。",
+          "fallback": "外层留内距，预览限宽高，文件正文可滚动。不支持应用内预览的文件可以交给系统打开。",
+          "coexistence": "链接菜单先关闭，原消息在预览遮罩后保留。",
+          "evidence": [
+            "src/components/ConversationLink.tsx#data-file-preview",
+            "src/components/ConversationLink.css#.file-preview-backdrop"
+          ]
+        },
+        {
+          "id": "docx-tools",
+          "name": "Word 文档工具栏",
+          "entry": "在画布节点或阅读器中激活文档编辑工具",
+          "natural": "画布上贴文档节点上方、左边对齐。阅读器内放在该阅读器预留的文档工具栏位置。",
+          "fallback": "画布上依次尝试节点下、右、左侧，再选遮挡较少的上下边。节点离开可用区时隐藏，平移、缩放后重算。阅读器内随其布局。",
+          "coexistence": "工具栏跟随活动文档，可承载荧光笔调色板或行内命令表单。",
+          "evidence": [
+            "src/components/SuperDocEditor.tsx#data-superdoc-toolbar",
+            "src/lib/docx-toolbar-position.ts#anchorDocxToolbar"
+          ]
+        },
+        {
+          "id": "docx-preview",
+          "name": "文档修改预览",
+          "entry": "当前 Word 附件收到可展示的文件修改预览，且编辑器没有未保存修改或进行中的保存",
+          "natural": "覆盖该 Word 编辑区，顶端让出文档操作区。",
+          "fallback": "限定在当前文档宿主内，正文内部滚动到替换位置。",
+          "evidence": [
+            "src/components/DocumentEditPreview.tsx#data-document-edit-preview",
+            "src/components/SuperDocEditor.tsx#<DocumentEditPreview",
+            "src/components/SuperDocEditor.css#.docx-edit-preview {"
+          ]
+        },
+        {
+          "id": "docx-state",
+          "name": "文档加载与切换编辑位置提示",
+          "entry": "文档引擎正在加载，或同一附件的活动编辑区在另一处。",
+          "natural": "覆盖当前 Word 编辑区，留出顶部操作区。",
+          "fallback": "使用当前宿主的可用宽高，随宿主尺寸变化。",
+          "coexistence": "同一编辑会话在节点与阅读器间移交，当前非活动宿主可显示「在这里编辑」。",
+          "evidence": [
+            "src/components/SuperDocEditor.tsx#docx-return-view",
+            "src/components/SuperDocEditor.css#.docx-load-state, .docx-return-view"
+          ]
+        },
+        {
+          "id": "pdf-comment",
+          "name": "PDF 批注编辑框",
+          "entry": "新建批注，或点击已有批注标记",
+          "natural": "紧凑节点内贴 PDF 控制区下方、右边对齐。阅读器内在文档控制区中展开。",
+          "fallback": "节点内宽度受可用区域约束，批注框限制高度并允许内部滚动。",
+          "coexistence": "附属于当前 PDF，批注图钉留在各自页面位置。",
+          "evidence": [
+            "src/components/PdfDocumentView.tsx#data-pdf-comment-editor",
+            "src/components/PdfDocumentView.css#.pdf-document-compact .pdf-document-comment"
+          ]
+        },
+        {
+          "id": "clip-region",
+          "name": "材料截取／区域标记层",
+          "entry": "在阅读器对图片、HTML 或 PDF 开启截取，或在无文字层的 PDF 上做区域标记",
+          "natural": "贴到正在操作的图像或文档页上，拖出的选框以该页为基准。",
+          "fallback": "作用范围限于当前页或图像，随它移动、缩放，页面内计算选区。",
+          "coexistence": "操作时接管该页的拖选，完成后回到所选材料的工作流程。",
+          "evidence": [
+            "src/components/HtmlMaterialView.tsx#data-clip-overlay",
+            "src/components/PdfDocumentView.tsx#data-pdf-region-layer",
+            "src/components/MaterialReader.tsx#data-clip-overlay={att.id}"
+          ]
+        },
+        {
+          "id": "manual-copy",
+          "name": "手动复制框",
+          "entry": "复制问答时系统剪贴板写入失败",
+          "natural": "节点回答区贴底部操作栏上边展开。其他消息操作区内按整行排列。",
+          "fallback": "贴节点时两边与回答底栏对齐，其他宿主允许换行，文本框可选择和滚动。",
+          "coexistence": "保留消息及原复制按钮，退出后回到按钮。",
+          "evidence": [
+            "src/components/ui/ResponseActions.tsx#function ManualCopy",
+            "src/components/ConversationNodeSplit.css#[data-node-response-footer] .response-manual-copy {"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "feedback",
+      "title": "提示、任务状态与短时反馈",
+      "frame": "界面可能因悬停、后台任务或拖动而自行出现。入口栏列出触发条件。",
+      "fallback": "按每项的参照物处理。",
+      "coexistence": "除带操作的通知或任务卡外，纯视觉反馈不接管下面的操作。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "tooltip",
+          "name": "全局短提示",
+          "entry": "指针悬停或键盘聚焦到已登记短提示的控件",
+          "natural": "以目标控件横向中心为准，通常在其下方。",
+          "fallback": "测量提示本身，下方放不下时移到上方，四周保留内距。",
+          "coexistence": "全局只显示一个短提示，按 Esc 或按下指针收起。每个入口可查已有的短提示审计。",
+          "evidence": [
+            "src/components/ui/GlobalTooltip.tsx#role=\"tooltip\""
+          ]
+        },
+        {
+          "id": "toast",
+          "name": "操作结果通知",
+          "entry": "保存、导出、复制、出错或其他操作产生通知",
+          "natural": "在窗口右下角，同一列里堆叠。",
+          "fallback": "限制堆栈宽度，长消息由卡片排版。",
+          "coexistence": "摘要任务卡存在时，通知堆栈的底部偏移改为 104 个界面单位。实现使用固定偏移。",
+          "evidence": [
+            "src/components/ui/Toaster.tsx#data-toaster"
+          ]
+        },
+        {
+          "id": "summary-job",
+          "name": "更新节点摘要任务卡",
+          "entry": "启动节点摘要批处理后",
+          "natural": "固定在窗口右下角。",
+          "fallback": "固定宽度，进度与错误文字在卡内排列。",
+          "coexistence": "同一时刻显示一个摘要任务，普通通知同时存在时显示在更高的位置。",
+          "evidence": [
+            "src/components/ui/LadderJobCard.tsx#data-ladder-job",
+            "src/lib/ladder-reselect.ts#dismissLadderJob"
+          ]
+        },
+        {
+          "id": "palette-drag",
+          "name": "画布工具拖动预览",
+          "entry": "从画布的创建工具拖出项目，移动超过阈值后出现",
+          "natural": "图标中心跟随当前指针在窗口中的位置。",
+          "fallback": "跟随窗口坐标，到边缘仍跟随指针。",
+          "coexistence": "仅本次拖动期间存在，预览透传指针，结束即移除。",
+          "evidence": [
+            "src/App.tsx#ghost.dataset.paletteDragPreview"
+          ]
+        },
+        {
+          "id": "clip-flight",
+          "name": "摘录到画布的动画",
+          "entry": "从材料阅读器将选区或截取区域摘到画布",
+          "natural": "从选区操作框或截取区域的屏幕矩形出发，朝画布移动。",
+          "fallback": "使用这次操作采集的屏幕位置。系统启用减少动态效果时跳过动画。",
+          "coexistence": "短时动画透传指针，完成后移除。",
+          "evidence": [
+            "src/components/MaterialReader.tsx#const flyToCanvas"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-hosts",
+      "title": "离线导出与插件宿主",
+      "frame": "离线 HTML 有自己的打开与定位代码。桌面插件的画布也有宿主层。",
+      "fallback": "根据所属窗口或嵌入区域的空间显示。",
+      "coexistence": "这些界面运行在各自的宿主中。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "offline-frames",
+          "name": "离线 HTML 的分区导航",
+          "entry": "导出文件顶部的分区按钮",
+          "natural": "以导出页面标题栏为基准，贴其下方并靠右。",
+          "fallback": "打开时读取标题栏边界和界面比例，限制菜单最大宽度。",
+          "coexistence": "选择分区或点外部收起，Esc 优先关闭分区菜单。",
+          "evidence": [
+            "src/lib/canvas-html-viewer.js#function openFrames()"
+          ]
+        },
+        {
+          "id": "offline-reader",
+          "name": "离线 HTML 的材料阅读器",
+          "entry": "点击导出画布的阅读入口、文档页或阅读标记",
+          "natural": "从导出模板打开居中阅读器，支持停靠时可贴左侧。",
+          "fallback": "依导出数据、停靠偏好和窗口宽度选择模板，窗口穿过停靠阈值时重新布局。",
+          "coexistence": "新材料替换旧阅读器，左侧停靠会给画布留宽。支持展开已导出的收窄条。",
+          "evidence": [
+            "src/lib/canvas-html-viewer.js#function read(card, action)",
+            "src/lib/canvas-html-viewer.js#function switchReaderLayout()"
+          ]
+        },
+        {
+          "id": "offline-focus",
+          "name": "离线 HTML 的节点详情",
+          "entry": "点击导出画布的节点详情按钮",
+          "natural": "从该节点的只读模板打开右侧详情。",
+          "fallback": "沿用导出详情模板的宽度与样式，上方工具栏按详情宽度避让。",
+          "coexistence": "新详情替换旧详情，点击同一入口可关闭。离线 Esc 的次序为分区菜单、材料阅读器、节点详情。",
+          "evidence": [
+            "src/lib/canvas-html-viewer.js#function closeDetails()",
+            "src/lib/canvas-html-viewer.js#template[data-reading-details="
+          ]
+        },
+        {
+          "id": "harness-canvas",
+          "name": "桌面插件的画布覆盖层",
+          "entry": "宿主导航中的 ThoughtDAG，或兼容模式中的「思维图」切换按钮",
+          "natural": "常规模式覆盖宿主为画布分配的主栏矩形。兼容模式覆盖标题栏以下的窗口区域。",
+          "fallback": "面板模式随宿主区域变化重测。兼容模式使用平台标题栏预留高度。",
+          "coexistence": "对话和画布视图切换，宿主继续管理窗口边框与系统标题栏。",
+          "evidence": [
+            "dsh/lib/client.js#overlay.style.left = r.left",
+            "dsh/lib/client.js#const closeFallback"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "title": "浏览器与操作系统管理的位置",
+      "frame": "应用能指定触发对象和内容，最终落点由浏览器、桌面系统或外部应用决定。",
+      "fallback": "由宿主处理屏幕边缘、设备差异和对话框布局。",
+      "coexistence": "不占应用内的工具卡位，宿主管理焦点及前后台关系。",
+      "evidence": [],
+      "surfaces": [
+        {
+          "id": "native-file",
+          "name": "选择文件与下载另存为",
+          "entry": "导入画布、从文档开始、上传附件、文档插图。导出下载时，浏览器也可按用户偏好询问保存位置。",
+          "natural": "由当前应用窗口唤起浏览器或系统的文件界面。",
+          "fallback": "文件窗口的放置由宿主决定。下载是否出现另存为窗口，取决于浏览器设置。",
+          "evidence": [
+            "src/components/LandingPage.tsx#type=\"file\"",
+            "src/components/ProjectSwitcher.tsx#type=\"file\"",
+            "src/components/SuperDocToolbar.tsx#type=\"file\"",
+            "src/lib/export.ts#function downloadFile"
+          ]
+        },
+        {
+          "id": "native-directory",
+          "name": "目录选择与访问授权",
+          "entry": "配置或重新授权本地备份目录",
+          "natural": "浏览器目录选择器／访问许可或桌面系统的目录对话框，以宿主窗口为准。",
+          "fallback": "根据可用宿主能力调用选择器。插件宿主无可用系统选择器时可以转用输入路径。",
+          "evidence": [
+            "src/lib/local-backup.ts#showDirectoryPicker({",
+            "src/lib/local-backup.ts#stored.requestPermission",
+            "desktop/main.js#dialog.showOpenDialog",
+            "dsh/lib/client.js#directory picker"
+          ]
+        },
+        {
+          "id": "native-select",
+          "name": "原生下拉选项",
+          "entry": "窄屏设置的分类、文档字体或字号、模型选项等原生下拉控件",
+          "natural": "浏览器以当前选择控件为入口，在各平台用原生列表或选择面板显示。",
+          "evidence": [
+            "src/components/ui/SettingsNavigation.tsx#data-settings-select",
+            "src/components/SuperDocToolbar.tsx#data-docx-font",
+            "src/components/ui/CondenseDialog.tsx#data-condense-model"
+          ]
+        },
+        {
+          "id": "native-color",
+          "name": "原生颜色选择器",
+          "entry": "点击文档的文字颜色、底色或自定义荧光笔颜色",
+          "natural": "交由浏览器显示原生颜色面板。",
+          "evidence": [
+            "src/components/RichDocumentEditor.tsx#type=\"color\"",
+            "src/components/SuperDocToolbar.tsx#type=\"color\"",
+            "src/components/DocxHighlighterButton.tsx#type=\"color\""
+          ]
+        },
+        {
+          "id": "native-context",
+          "name": "浏览器原生上下文菜单",
+          "entry": "有选中文字时右键节点，或在应用保留浏览器默认行为的阅读区域右键",
+          "natural": "浏览器按鼠标点或键盘当前焦点决定出现位置。",
+          "evidence": [
+            "src/App.tsx#if (window.getSelection()?.toString()) return;",
+            "src/components/NodeContextMenu.tsx#onNodeContextMenu guard"
+          ]
+        },
+        {
+          "id": "tray-menu",
+          "name": "桌面托盘菜单",
+          "entry": "右键桌面版的系统托盘图标",
+          "natural": "由系统在托盘图标旁显示。",
+          "evidence": [
+            "desktop/main.js#tray.setContextMenu"
+          ]
+        },
+        {
+          "id": "system-notification",
+          "name": "后台审批／提问通知",
+          "entry": "应用在后台且已有通知权限时，运行中的 Agent 请求人工输入",
+          "natural": "操作系统的通知位置或通知中心。",
+          "coexistence": "画布内等待状态继续显示，点系统通知会聚焦应用并定位到对应节点。",
+          "evidence": [
+            "src/lib/agents/waiting.ts#new Notification"
+          ]
+        },
+        {
+          "id": "leave-page",
+          "name": "离开页面时的未保存提示",
+          "entry": "存在未落盘的数据或未保存的 Word 编辑时，尝试关闭或刷新页面",
+          "natural": "由浏览器决定是否以及在哪里显示离开页面确认。",
+          "coexistence": "属于离开页面事件。应用内的操作确认有单独的登记。",
+          "evidence": [
+            "src/lib/disk-storage.ts#beforeunload",
+            "src/lib/docx-session.ts#beforeunload"
+          ]
+        },
+        {
+          "id": "external-view",
+          "name": "外部授权页与文件／链接查看窗口",
+          "entry": "连接服务时打开外部授权页，或把链接、本地文件、原始会话交给外部应用",
+          "natural": "浏览器标签页或相应系统应用窗口，落点由该宿主决定。",
+          "evidence": [
+            "src/lib/openrouter-oauth.ts#window.open(",
+            "src/components/ConversationLink.tsx#openLocalPath(",
+            "desktop/main.js#shell.openExternal"
+          ]
+        }
+      ]
+    }
+  ],
+  "related": [
+    {
+      "name": "画布底边、左边与工具栏上的常驻或条件控件",
+      "position": "缩远时的思路地图入口贴可用画布底边居中，时间条贴左边并为底部控制条预留高度。小地图、缩放工具与待处理请求按钮也是位置审查的邻居。",
+      "evidence": [
+        "src/App.tsx#data-map-dock",
+        "src/index.css#.canvas-timeline {",
+        "src/components/CanvasControls.tsx#data-canvas-controls",
+        "src/components/ui/WaitingPill.tsx#data-waiting-pill",
+        "src/App.tsx#<MiniMap"
+      ]
+    },
+    {
+      "name": "跟随画布对象的控件与标记",
+      "position": "节点的外接输入区、选区边框、尺寸手柄和端口使用对象自身的几何。页面上的 PDF 图钉跟随文档坐标。平移时它们与所属对象一起移动。",
+      "evidence": [
+        "src/components/NodeInputRegion.tsx#data-node-input-region",
+        "src/components/NodeResizeControls.tsx#data-node-resize",
+        "src/components/SelectionRegion.tsx#data-selection-region",
+        "src/components/PdfDocumentView.tsx#data-pdf-comment-pin"
+      ]
+    },
+    {
+      "name": "在原处展开的表单和行",
+      "position": "连接设置的工作目录与审批项在设置行下方展开。Word 的插入表格／链接面板在工具栏内另起一行。PDF 模式按钮在节点或阅读器的文档工具区。常规消息复制失败也可在行内显示，节点回答底栏的浮动变体已单列。",
+      "evidence": [
+        "src/components/ui/AgentCwdChip.tsx#data-agent-cwd-menu",
+        "src/components/ui/AgentPermissionChip.tsx#data-agent-permission-menu",
+        "src/components/SuperDocToolbar.tsx#data-docx-command-panel",
+        "src/components/SuperDocToolbar.css#.native-document-command-panel {",
+        "src/components/PdfDocumentView.tsx#data-pdf-mode"
+      ]
+    },
+    {
+      "name": "插件宿主的视图切换入口",
+      "position": "兼容模式在宿主对话顶部显示切换控件，打开画布后按平台使用顶部条或画布自己的切换入口。它打开的覆盖层另列在「离线导出与插件宿主」。",
+      "evidence": [
+        "dsh/lib/client.js#.dsh-td-switch{position:fixed",
+        "dsh/lib/client.js#const closeFallback"
+      ]
+    },
+    {
+      "name": "源码中未接入界面的 @ 节点候选菜单",
+      "position": "组件声明在输入区上方展开，限高滚动。当前主界面没有导入该组件或使用对应 hook，单列备查，未计入可打开的表项。",
+      "evidence": [
+        "src/components/ui/NodeMention.tsx#data-mention-picker",
+        "src/lib/mentions.ts#export function useMentions"
+      ]
+    }
+  ]
+}

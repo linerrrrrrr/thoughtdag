@@ -274,6 +274,8 @@ The source check discovers React renderers, DOM and canvas render paths, styles,
 
 ## Layout
 
+The [overlay placement register](docs/reference/overlay-placement.md) records where each surface opens, its entry points, how it responds to limited space, and which surfaces can stay open together. The searchable reference reads from [overlay-placement.json](src/design-system/overlay-placement.json). Entries with a proposed change also describe the current implementation.
+
 In Settings, the space between a label and its hint is the smallest. A group heading sits close to the first control, sibling rows have a regular interval, and a larger space marks the next section. A divider shares that space between its two sides. The [settings spacing registry](src/design-system/settings-spacing.json) records each rule, its upstream basis, its logical CSS size, and the selectors that apply it. See the [maintenance and acceptance guide](docs/reference/settings-spacing.md).
 
 Selection Properties places Width and Height on separate rows, with labels on the left and equal-width inputs aligned to the right content edge, retaining the card's 16px horizontal inset and 12px row gap. A selection with differing dimensions shows each axis's minimum~maximum range; entering one number still applies that dimension uniformly. The size section contains only those two fields and Lock Aspect Ratio. Coordinate fields retain their existing layout.
