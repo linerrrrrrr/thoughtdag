@@ -1,3 +1,6 @@
+import { controlSelector } from './element-info';
+import { pointTarget } from './ownership';
+
 type Dispose = () => void;
 
 function childDocument(frame: HTMLIFrameElement) {
@@ -72,6 +75,11 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;border:0;margin:0;padding:0;background:transparent;cursor:crosshair;user-select:none;touch-action:manipulation;';
   doc.documentElement.append(shield);
 
+  const inspectable = (element: Element) => pointTarget(element.closest(controlSelector) ?? element);
+  const targetAt = (x: number, y: number) => {
+    const hit = elementAt(doc,x,y,shield);
+    return hit && inspectable(hit);
+  };
   let hovered: Element | null = null;
   let removeHover: Dispose | undefined;
   const hover = (element: Element | null) => {
@@ -82,7 +90,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   };
   const block = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
   const move = (event: PointerEvent) => {
-    hover(elementAt(doc, event.clientX, event.clientY, shield));
+    hover(targetAt(event.clientX,event.clientY));
     event.stopImmediatePropagation();
   };
   const leave = () => hover(null);
@@ -106,7 +114,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
         element.scrollBy({left: dx * unit, top: dy * unit, behavior: 'instant'});
         if (scrollLeft !== element.scrollLeft || scrollTop !== element.scrollTop) {
           block(event);
-          hover(elementAt(doc,event.clientX,event.clientY,shield));
+          hover(targetAt(event.clientX,event.clientY));
           return;
         }
       }
@@ -116,7 +124,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   const select = (event: MouseEvent) => {
     block(event);
     if (event.button !== 0) return;
-    const target = elementAt(doc, event.clientX, event.clientY, shield);
+    const target = targetAt(event.clientX,event.clientY);
     if (target) { hover(null); onPick(target); }
   };
   const key = (event: KeyboardEvent) => {
@@ -127,7 +135,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     if (event.key === 'Escape') { onEscape?.(); return; }
     if (event.key === 'Enter' || event.key === ' ') {
       const focused = (event.currentTarget as Window).document.activeElement;
-      if (focused && focused !== focused.ownerDocument.body) onPick(focused);
+      if (focused && focused !== focused.ownerDocument.body) onPick(inspectable(focused));
       else if (hovered) onPick(hovered);
     }
   };

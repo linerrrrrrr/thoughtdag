@@ -68,4 +68,5 @@ export const SelectionToolbar = { ...componentStory('SelectionToolbar'), name: "
 export const SourceGroup = { ...componentStory('SourceGroup'), name: "节点输入来源分组" };
 export const ThoughtEdgeView = { ...componentStory('ThoughtEdgeView'), name: "画布连线" };
 export const ThoughtNode = { ...componentStory('ThoughtNode'), name: "问答节点" };
+export const ThoughtNodeHeader = { ...componentStory('ThoughtNodeHeader'), name: "问答节点顶栏" };
 export const ZoomText = { ...componentStory('ZoomText'), name: "随缩放变化的摘要" };

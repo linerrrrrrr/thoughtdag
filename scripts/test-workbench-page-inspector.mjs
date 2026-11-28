@@ -110,6 +110,42 @@ try {
   assert.equal(await scenes.inputValue(),'canvas');
   assert.equal(await operate.getAttribute('aria-pressed'),'true');
   assert.equal(await groups.inputValue(),'all');
+  // The full overview exposes the header and the body as distinct surfaces.
+  // Hover and commit must agree even when several elements share a React owner.
+  const river = node('branch-river');
+  const riverHeader = river.locator('[data-node-details-header]');
+  const removeRiver = riverHeader.getByRole('button',{name:'删除节点',exact:true});
+  async function checkOutline(state,target) {
+    const outline = product.locator(`[data-workbench-outline="${state}"]`);
+    await outline.waitFor();
+    const [actual,expected] = await Promise.all([outline.boundingBox(),target.boundingBox()]);
+    for (const key of ['x','y','width','height']) {
+      assert.ok(Math.abs(actual[key]-expected[key])<1,`${state} ${key}: ${actual[key]} vs ${expected[key]}`);
+    }
+  }
+  async function pickSurface(target,fractionX,title) {
+    const box = await target.boundingBox();
+    const x=box.x+box.width*fractionX, y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    await checkOutline('hover',target);
+    await page.mouse.click(x,y);
+    await details.getByRole('heading',{name:title,exact:true}).waitFor();
+    await checkOutline('selection',target);
+  }
+  await outer.locator('select[aria-label="定位节点组合"]:enabled').waitFor();
+  await inView(riverHeader);
+  await pick.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  await pickSurface(riverHeader,0.05,'问答节点顶栏');
+  assert.match(await details.getByRole('link',{name:'打开组件说明卡'}).getAttribute('href'),/parts-canvas--thought-node-header/);
+  await hierarchy.getByRole('button',{name:'问答节点',exact:true}).click();
+  await details.getByRole('heading',{name:'问答节点',exact:true}).waitFor();
+  await checkOutline('selection',river.locator('[data-node-overview-surface]'));
+  await pickSurface(riverHeader.getByText('API 聊天',{exact:true}),0.5,'节点执行方式标记');
+  await pickSurface(removeRiver,0.5,'删除节点');
+  assert.equal(await river.count(),1);
+  assert.equal(await product.getByRole('alertdialog').count(),0);
+  await operate.click();
   await groups.selectOption('conversation');
   await inView(survey);
   const initialPosition = await renderedPosition();
@@ -230,7 +266,10 @@ try {
   await details.getByRole('heading',{name:'来源选项行',exact:true}).waitFor();
   assert.ok(await row.isVisible());
   assert.ok(!(await product.locator('[data-agent-model-options]').count()));
-  assert.match(await details.getByRole('link',{name:'打开组件说明卡'}).getAttribute('href'),/source-picker--source-row/);
+  const sourceCard = details.getByRole('link',{name:'打开组件说明卡'});
+  const [sourceTab] = await Promise.all([page.waitForEvent('popup'),sourceCard.click()]);
+  await sourceTab.frameLocator('#storybook-preview-iframe').locator('[data-workbench-card="source-row"]').waitFor();
+  await sourceTab.close();
   await details.getByText('var(--radius-control)',{exact:true}).waitFor();
   await hierarchy.getByRole('button',{name:'来源选择器',exact:true}).click();
   await details.getByRole('heading',{name:'来源选择器',exact:true}).waitFor();

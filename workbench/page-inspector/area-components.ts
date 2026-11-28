@@ -1,11 +1,13 @@
 import { cards } from '../catalog';
+import { components } from '../registered';
 import type { AreaItem, AreaRect } from './area-types';
 import { resolveOwners } from './ownership';
 import { outlineSelection } from './pick';
+import { controlSelector as controls, elementLabel as label, elementType } from './element-info';
 
-const controls = 'button,a[href],input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option],[role^=menuitem]';
 const content = 'h1,h2,h3,[role=heading],img,iframe';
-const candidates = [controls,content,'[data-wb-path],[data-wb-part],[data-model-picker-panel]'].join(',');
+const parts = components.flatMap(component => component.selector ? [component.selector] : []);
+const candidates = [controls,content,...parts,'[data-wb-path],[data-wb-part],[data-model-picker-panel]'].join(',');
 const pageShells = new Set(['App','Canvas','LandingPage','WorkspaceSettings']);
 const ids = new WeakMap<Element,string>();
 let nextId = 0;
@@ -13,38 +15,6 @@ function elementId(el:Element) {
   let id = ids.get(el);
   if (!id) { id = 'area-control-' + ++nextId; ids.set(el,id); }
   return id;
-}
-
-function label(el:Element) {
-  const doc = el.ownerDocument;
-  const labelledBy = el.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>doc.getElementById(id)?.textContent).join(' ').trim();
-  const text = labelledBy || el.getAttribute('aria-label') || el.getAttribute('data-tooltip') ||
-    el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('placeholder') ||
-    el.querySelector('.draft-source-option-name > :first-child')?.textContent ||
-    (el as HTMLInputElement).labels?.[0]?.textContent || (el as HTMLElement).innerText;
-  return text?.replace(/\s+/g,' ').trim().slice(0,80) ?? '';
-}
-
-function elementType(el:Element) {
-  const role = el.getAttribute('role') ?? el.localName;
-  switch (role) {
-    case 'a': return '链接';
-    case 'input': return el.getAttribute('type') === 'checkbox' ? '复选框' : '输入框';
-    case 'textarea': return '文本输入框';
-    case 'select': return '下拉选择器';
-    case 'switch': return '开关';
-    case 'checkbox': return '复选框';
-    case 'radio': return '单选按钮';
-    case 'tab': return '标签页';
-    case 'option': return '选项';
-    case 'menuitem': case 'menuitemcheckbox': case 'menuitemradio': return '菜单项';
-    case 'button': return '按钮';
-    case 'summary': return '展开按钮';
-    case 'img': return '图片';
-    case 'iframe': return '嵌入文档';
-    case 'h1': case 'h2': case 'h3': case 'heading': return '标题';
-    default: return el.matches('[contenteditable=true]') ? '编辑区' : '界面组件';
-  }
 }
 
 // A covered control can have a perfectly valid bounding box beneath a menu.
@@ -72,8 +42,9 @@ export function collectAreaComponents(doc:Document,area:AreaRect,graphItems:read
     const action = el.closest(controls);
     if (action && action !== el) continue; // A button owns its icon and text.
     const node = el.closest<HTMLElement>('.react-flow__node[data-id]');
+    const part = node && !action ? parts.find(selector => el.matches(selector)) : undefined;
     if (el.closest('.react-flow__viewport,.react-flow__edgelabel-renderer')) {
-      if (!node || node === el || selectedNodes.has(node.dataset.id!) || !action) continue;
+      if (!node || node === el || selectedNodes.has(node.dataset.id!) || !(action || part)) continue;
     }
     if (!visibleIn(el,area,shield)) continue;
     const owner = resolveOwners(el)[0];
@@ -89,11 +60,11 @@ export function collectAreaComponents(doc:Document,area:AreaRect,graphItems:read
       description:card?.description ?? (owner ? '位于' + cards[owner.key].title + '中的' + kind + '。' : kind),
       cardKey:owner?.key,element:el,
     };
-    if (node && action) {
+    if (node) {
       // React Flow unmounts off-screen nodes. Keep a semantic address for
-      // this particular control so it can be found again after a camera jump.
+      // the same part or control so it can be found again after a camera jump.
       const name = label(el);
-      const matches = (root:Element) => [...root.querySelectorAll(controls)]
+      const matches = (root:Element) => part ? [...root.querySelectorAll(part)] : [...root.querySelectorAll(controls)]
         .filter(candidate => candidate.localName === el.localName && label(candidate) === name);
       const index = matches(node).indexOf(el);
       item.nodeControl = {nodeId:node.dataset.id!, find:root => root.contains(el) ? el : matches(root)[index]};

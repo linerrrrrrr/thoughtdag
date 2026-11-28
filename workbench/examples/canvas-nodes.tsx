@@ -13,9 +13,15 @@ import ZoomText, { LadderMorph } from '../../src/components/ZoomText';
 import { useUiStore } from '../../src/lib/ui-store';
 import { useTextHighlighter } from '../../src/lib/use-text-highlighter';
 import { useStore } from '../../src/store';
+import { setNodeDetail } from '../../src/lib/node-detail';
 import { Diagram, answer, ladder, question, useFixtureNode } from './canvas-fixture';
 
 export function ThoughtExample() { return <Diagram view="thought" />; }
+export function ThoughtHeaderExample() {
+  const panelNodeId = useUiStore(s => s.panelOpen ? s.panelNodeId : null);
+  useLayoutEffect(() => { setNodeDetail('question','summary'); }, []);
+  return <><Diagram view="thought" />{panelNodeId && <FocusPanel nodeId={panelNodeId} />}</>;
+}
 export function ContentExample() { return <Diagram view="content" />; }
 export function ParadigmExample() { return <Diagram view="paradigm" />; }
 export function FrameExample() { return <Diagram view="frame" />; }

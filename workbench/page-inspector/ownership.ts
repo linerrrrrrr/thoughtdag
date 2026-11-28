@@ -1,4 +1,5 @@
 import { cards } from '../catalog';
+import { components } from '../registered';
 
 export interface ComponentOwner {
   key: string;
@@ -8,6 +9,7 @@ export interface ComponentOwner {
 const aliases: Record<string,string> = { DraftExecutionPicker:'source-picker', CanvasSettingSwitch:'setting-switch' };
 const selectors: [string,string][] = [
   ['[data-draft-model-source]', 'source-row'],
+  ['[data-node-execution-option]', 'source-picker'],
   ['.draft-model-trigger-anchor [data-model-picker-trigger]', 'model-panel'],
   ['.canvas-library-nav', 'CanvasLibraryNavigation'],
   ['.canvas-pannable-minimap', 'CanvasMiniMap'],
@@ -23,6 +25,16 @@ const selectors: [string,string][] = [
   ['.focus-panel-header-actions [aria-expanded="true"] + .absolute', 'FocusMoreMenu'],
   ['.settings-api:has([data-provider-url]),.settings-page-footer:has([data-provider-save])', 'ProviderConnectionForm'],
 ];
+for (const part of components) if (part.selector) selectors.push([part.selector,part.key]);
+
+// These flex rows divide the same header into groups. Keep the actual
+// buttons, badges, status text and other leaf elements independently pickable.
+export function pointTarget(element:Element) {
+  if (element.matches('.node-header-main,.node-header-identity,.node-header-actions,.node-header-author,.node-header-status')) {
+    return element.closest('.thought-node-header') ?? element;
+  }
+  return element;
+}
 const settingsPages: Record<string,string> = {
   general:'WorkspaceGeneralPage', nodes:'WorkspaceNodesPage', edges:'WorkspaceEdgesPage', providers:'WorkspaceProvidersPage',
   agents:'WorkspaceAgentsPage', judge:'WorkspaceJudgePage', tools:'WorkspaceToolsPage',

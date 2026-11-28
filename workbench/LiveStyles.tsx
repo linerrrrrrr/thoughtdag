@@ -24,7 +24,7 @@ function firstTarget(doc:Document, embedded = false): Element | null {
   return example.firstElementChild;
 }
 
-export function LiveStyles({ frame }: {frame:RefObject<HTMLIFrameElement | null>}) {
+export function LiveStyles({ frame, selector }: {frame:RefObject<HTMLIFrameElement | null>; selector?:string}) {
   const [picking,setPicking] = useState(false);
   const [sample,setSample] = useState<ReturnType<typeof measure> | null>(null);
   useEffect(() => {
@@ -39,7 +39,7 @@ export function LiveStyles({ frame }: {frame:RefObject<HTMLIFrameElement | null>
       const doc = host.contentDocument;
       if (!doc?.body) return;
       const find = () => {
-        const el = firstTarget(doc);
+        const el = selector ? doc.querySelector(selector) : firstTarget(doc);
         if (el) { setSample(measure(el)); observer?.disconnect(); }
       };
       observer = new MutationObserver(() => { window.clearTimeout(timer); timer = window.setTimeout(find,80); });
@@ -49,7 +49,7 @@ export function LiveStyles({ frame }: {frame:RefObject<HTMLIFrameElement | null>
     host.addEventListener('load',attach);
     attach();
     return () => { host.removeEventListener('load',attach); observer?.disconnect(); window.clearTimeout(timer); };
-  },[frame]);
+  },[frame,selector]);
   useEffect(() => {
     const doc = frame.current?.contentDocument;
     if (!picking || !doc) return;

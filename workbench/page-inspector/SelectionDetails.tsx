@@ -5,17 +5,11 @@ import { measure } from '../live-style-source';
 import { storyLink } from '../navigation';
 import { SourceEvidence } from '../SourceEvidence';
 import type { resolveOwners } from './ownership';
+import { elementLabel, elementType } from './element-info';
 
 export interface Selection {
   target: Element;
   owners: ReturnType<typeof resolveOwners>;
-}
-
-function describe(element: Element) {
-  const name = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
-    element.getAttribute('title') || element.getAttribute('alt') || element.getAttribute('data-tooltip') ||
-    element.textContent?.replace(/\s+/g,' ').trim();
-  return { tag: element.localName, name: name?.slice(0,65) };
 }
 
 function useStyleReading(element: Element) {
@@ -56,11 +50,12 @@ export function SelectionDetails({selection,activeIndex,choose,close,side}:Props
   const {target,owners} = selection;
   const active = owners[activeIndex];
   const card = active && cards[active.key];
-  const {tag,name} = describe(target);
-  const raw = activeIndex < 0;
+  const tag = target.localName;
+  const type = elementType(target);
+  const name = elementLabel(target);
   const reading = useStyleReading(active?.element ?? target);
   return <aside className="pi-details" data-side={side} aria-label="组件详情">
-    <header><div><small>{card?.group ?? '页面元素'}</small><h2>{card?.title ?? tag}</h2></div>
+    <header><div><small>{card?.group ?? type}</small><h2>{card?.title ?? (name || tag)}</h2></div>
       <button type="button" className="pi-icon" onClick={close} aria-label="收起详情"><X size={17}/></button></header>
     <div className="pi-details-body">
       {card && <p className="pi-description">{card.description}</p>}
@@ -68,9 +63,8 @@ export function SelectionDetails({selection,activeIndex,choose,close,side}:Props
       <nav className="pi-owners" aria-label="组件层级">
         {owners.map((owner,i) => <button key={owner.key + '-' + i} type="button" aria-pressed={activeIndex===i}
           onClick={()=>choose(i)}>{cards[owner.key]?.title ?? owner.key}</button>).reverse()}
-        <button type="button" aria-pressed={raw} onClick={()=>choose(-1)}>命中元素 <code>&lt;{tag}&gt;</code></button>
+        <button type="button" aria-pressed={activeIndex < 0} onClick={()=>choose(-1)}>命中元素 <code>&lt;{tag}&gt;</code></button>
       </nav>
-      {raw && name && <p className="pi-element-name">{name}</p>}
       {card && <a className="pi-card-link" href={storyLink(card.storyId)} target="_blank" rel="noreferrer">打开组件说明卡 <ExternalLink size={13}/></a>}
       <h3>当前样式</h3>
       <dl className="pi-values">{reading?.values.map(item=><div key={item.label}>

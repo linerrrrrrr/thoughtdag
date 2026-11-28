@@ -13,5 +13,6 @@
   {"key":"PaletteDragPreview","file":"src/App.tsx","symbol":"paletteDrag","marker":"ghost.dataset.paletteDragPreview","group":"canvas"},
   {"key":"RoutingValue","file":"src/components/EdgeRoutingControls.tsx","symbol":"RoutingValue","group":"canvas"},
   {"key":"SelectionActionPopover","file":"src/components/SelectionArrangeMenu.tsx","symbol":"SelectionActionPopover","group":"canvas"},
-  {"key":"SourceGroup","file":"src/components/NodeInputRegion.tsx","symbol":"SourceGroup","group":"canvas"}
+  {"key":"SourceGroup","file":"src/components/NodeInputRegion.tsx","symbol":"SourceGroup","group":"canvas"},
+  {"key":"ThoughtNodeHeader","file":"src/components/ThoughtNode.tsx","symbol":"ThoughtNode","marker":"thought-node-header","selector":".thought-node-header","group":"canvas"}
 ]

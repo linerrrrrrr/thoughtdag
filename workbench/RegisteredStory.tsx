@@ -17,7 +17,7 @@ function RegisteredStory({ entry,Preview }: {entry:Registered; Preview:Component
   url.searchParams.set('wb-example',id);
   url.searchParams.set('globals','theme:' + (theme === 'dark' ? 'dark' : 'light'));
   if (id.startsWith('WhatsNew')) { url.searchParams.set('dv','99.0.0'); url.searchParams.set('wn','1'); }
-  return <ComponentCard cardId={id} scenario={entry.symbol} previewUrl={url.href} inspection={<LiveStyles frame={frame} />}>
+  return <ComponentCard cardId={id} scenario={entry.symbol} previewUrl={url.href} inspection={<LiveStyles frame={frame} selector={entry.selector} />}>
     <iframe ref={frame} title={'交互样例 · ' + (entry.title ?? id)} src={url.href}
       className="wb-product-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" />
   </ComponentCard>;

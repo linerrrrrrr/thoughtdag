@@ -96,6 +96,8 @@ try {
   assert.match(await row('node','branch-river').innerText(), /连续树荫/);
   const detailCard = row('node','branch-river').getByRole('link',{name:/说明卡/});
   assert.match(await detailCard.getAttribute('href'), /\?path=%2Fstory%2F/);
+  const headerJump = results.getByRole('button',{name:'定位到问答节点顶栏',exact:true});
+  assert.equal(await headerJump.count(),0,'A fully contained node already represents its parts');
   assert.deepEqual(await Promise.all(groupObjects.map(card=>card.evaluate(el=>el.style.transform))),before);
   assert.equal(await product.locator('.react-flow__node.selected').count(),0);
   const overviewTransform = await product.locator('.react-flow__viewport').getAttribute('style');
@@ -133,6 +135,16 @@ try {
   assert.equal(await row('edge',edgeId).count(),1,'Cancel should preserve the last completed region');
   await draw(blank);
   assert.equal(await rows.count(),0);
+  const header = node('branch-river').locator('.thought-node-header');
+  await draw(union([await header.boundingBox()],1));
+  await headerJump.waitFor();
+  assert.equal(await row('node','branch-river').count(),0,'A header alone must not select its whole node');
+  assert.match(await results.getByRole('link',{name:'问答节点顶栏的说明卡'}).getAttribute('href'), /parts-canvas--thought-node-header/);
+  await focusGroup('agent');
+  await header.waitFor({state:'detached'});
+  await headerJump.click();
+  await header.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  await focusGroup('conversation');
   const details = node('survey-question').getByRole('button',{name:'查看详情',exact:true});
   await draw(union([await details.boundingBox()],1));
   const detailJump = results.getByRole('button',{name:'定位到查看详情',exact:true});

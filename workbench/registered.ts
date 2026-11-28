@@ -3,7 +3,7 @@ import type { Example } from './example-types';
 
 export interface Registered {
   key:string; symbol:string; group:string; file:string; storyId:string;
-  title?:string; category?:string; description?:string;
+  title?:string; category?:string; description?:string; selector?:string;
 }
 export const components: Registered[] = inventory;
 export const byKey = new Map(components.map(item => [item.key,item]));

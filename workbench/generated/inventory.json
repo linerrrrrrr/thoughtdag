@@ -2252,6 +2252,18 @@
     "storyId": "parts-canvas--thought-node"
   },
   {
+    "key": "ThoughtNodeHeader",
+    "file": "src/components/ThoughtNode.tsx",
+    "symbol": "ThoughtNode",
+    "marker": "thought-node-header",
+    "selector": ".thought-node-header",
+    "group": "canvas",
+    "title": "问答节点顶栏",
+    "category": "画布节点",
+    "description": "显示这次问答的来源与状态。点击左侧箭头可展开或收起正文，点击书本图标可打开节点详情。",
+    "storyId": "parts-canvas--thought-node-header"
+  },
+  {
     "key": "TimelineBar",
     "file": "src/components/ui/TimelineBar.tsx",
     "symbol": "TimelineBar",

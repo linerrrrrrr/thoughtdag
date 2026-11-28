@@ -61,7 +61,9 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       const width = target.ownerDocument.defaultView?.innerWidth ?? 0;
       // Keep the initial hit visible when it is near the right edge.
       setSide(width > 0 && rect.left + rect.width/2 > width - 345 ? 'left' : 'right');
-      setSelection({target,owners}); setActive(owners.length ? 0 : -1); setShow(true);
+      setSelection({target,owners});
+      setActive(owners.findIndex(owner => owner.element === target));
+      setShow(true);
     }, () => { setShow(false); setTool('operate'); });
   },[doc,picking]);
   useEffect(() => {
