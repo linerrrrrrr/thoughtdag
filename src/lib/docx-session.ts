@@ -52,7 +52,8 @@ function ownerIsReadOnly(session: DocxSession) {
 }
 
 function applyOwnerMode(session: DocxSession) {
-  session.instance?.setDocumentMode(ownerIsReadOnly(session) ? 'viewing' : 'editing');
+  // Hosts can move or unmount during startup. onReady applies the latest mode.
+  if (session.status === 'ready') session.instance?.setDocumentMode(ownerIsReadOnly(session) ? 'viewing' : 'editing');
 }
 
 function cancelRelease(session: DocxSession) {
@@ -123,7 +124,7 @@ export function claimDocxHost(session: DocxSession, host: HTMLElement) {
   cancelRelease(session);
   const instance = session.instance;
   const generation = session.generation;
-  const selection = instance?.ui.selection.capture();
+  const selection = session.status === 'ready' ? instance?.ui.selection.capture() : undefined;
   session.viewport.attach(null);
   host.appendChild(session.element);
   session.owner = host;

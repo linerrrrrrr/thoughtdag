@@ -24,7 +24,7 @@ export default defineConfig({
       find: /^(?:\.\.\/|\.\/)+(?:lib\/)?openrouter-oauth$/,
       replacement: fileURLToPath(new URL('../workbench/examples/controls/oauth.fixture.ts', import.meta.url)),
     }, {
-      find: 'idb-keyval',
+      find: /^idb-keyval$/,
       replacement: fileURLToPath(new URL('./storage.fixture.ts', import.meta.url)),
     }, {
       find: /^(?:\.\.\/|\.\/)+(?:lib\/)?why-bridge$/,

@@ -32,7 +32,13 @@ body[data-type-surface="screen"]:has(.pi-shell) { zoom: 1; }
 .pi-heading h1, .pi-details h2 { font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 650; }
 .pi-heading > span { color: var(--color-line-strong); }
 .pi-scene-label, .pi-hint, .pi-values dt, .pi-details header small { font-size: var(--text-meta); }
-.pi-scene-label select { color: var(--color-ink); background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 4px 7px; font-size: var(--text-control); }
+.pi-scene-label select, .pi-node-jump { color: var(--color-ink); background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 4px 7px; font-size: var(--text-control); }
+.pi-node-jump { max-width: 11em; }
+.pi-coverage, .pi-service { display: inline-flex; align-items: center; gap: 3px; }
+.pi-toolbar .pi-service { margin-inline-start: auto; }
+.pi-service { flex-wrap: wrap; }
+.pi-service-message { font-size: var(--text-control); color: var(--color-ink-muted); }
+.pi-toolbar button:disabled, .pi-toolbar select:disabled { opacity: .55; }
 .pi-modes { gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: var(--radius-control); }
 .pi-modes button, .pi-reopen, .pi-icon { padding: 4px 8px; border-radius: var(--radius-control); }
 .pi-modes button[aria-pressed="true"], .pi-owners button[aria-pressed="true"] { color: var(--color-accent-strong); background: color-mix(in srgb, var(--color-accent) 15%, var(--color-card)); font-weight: 600; }
@@ -67,9 +73,13 @@ body[data-type-surface="screen"]:has(.pi-shell) { zoom: 1; }
 .pi-shell :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 @media (max-width: 750px) {
   .pi-toolbar { gap: 7px 10px; padding: 6px 9px; }
+  .pi-toolbar .pi-service { margin-inline-start: 0; }
   .pi-hint { display: none; }
 }
 @media (max-width: 570px) {
+  .pi-coverage { max-width: 100%; }
+  .pi-node-jump { min-width: 0; max-width: 8em; }
+  .pi-toolbar { column-gap: 8px; }
   .pi-details, .pi-details[data-side="left"] { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 48%; }
   .pi-details header { padding: 7px 12px; }
   .pi-details-body { padding: 8px 12px; }
