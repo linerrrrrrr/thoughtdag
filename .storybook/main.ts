@@ -1,0 +1,23 @@
+import type { StorybookConfig } from '@storybook/react-vite';
+
+const config: StorybookConfig = {
+  framework: {
+    name: '@storybook/react-vite',
+    options: { builder: { viteConfigPath: '.storybook/vite.config.ts' } },
+  },
+  stories: ['../workbench/**/*.stories.tsx'],
+  async viteFinal(config) {
+    // The builder replaces server options when it creates its middleware server.
+    const { mergeConfig } = await import('vite');
+    return mergeConfig(config, {
+      server: {
+        fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'] },
+        watch: { ignored: ['**/local-data/**', '**/local-tests/**', '**/storybook-static/**'] },
+      },
+    });
+  },
+  core: { disableTelemetry: true },
+  features: { sidebarOnboardingChecklist: false },
+};
+
+export default config;

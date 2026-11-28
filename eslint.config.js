@@ -7,7 +7,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
   // External reference checkouts, the video project, and generated files have separate tooling.
-  globalIgnores(['dist', 'video', 'docs/.vitepress/cache', 'local-data/references/']),
+  globalIgnores(['dist', 'storybook-static', 'video', 'docs/.vitepress/cache', 'local-data/references/']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

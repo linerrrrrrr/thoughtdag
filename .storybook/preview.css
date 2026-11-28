@@ -1,0 +1,6 @@
+/* Documentation cards scroll independently of the product's full-window canvas. */
+html, body[data-type-surface='screen'] {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}

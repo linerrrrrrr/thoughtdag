@@ -216,6 +216,8 @@ The user's confirmed direction defines the target: the interface uses the former
 
 The project skill at [.agents/skills/thoughtdag-design-system/SKILL.md](.agents/skills/thoughtdag-design-system/SKILL.md) routes UI work through this contract. The [acceptance guide](docs/reference/design-acceptance.md) selects checks by impact. Run the development server and open `/design-system.html` for a live specimen using application styles; verify the actual changed feature as well. The specimen uses illustrative content and local state, without writing to a user's canvas.
 
+Run `npm run storybook` to browse and interact with the development component catalog. The stories in [workbench](workbench) render application components. [The catalog](workbench/catalog.ts) records their style bindings and supplies the reverse index from design tokens to component parts. Run `npm run build-storybook` for a standalone build. With Storybook running, `node scripts/test-component-workbench.mjs` checks interaction and navigation in a browser. Set `STORYBOOK_URL` when using a port other than 6006.
+
 ### Surface profiles
 
 | Surface | Shared language | Purpose-specific behavior |
