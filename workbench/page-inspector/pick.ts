@@ -1,0 +1,186 @@
+type Dispose = () => void;
+
+function childDocument(frame: HTMLIFrameElement) {
+  try { return frame.contentDocument; }
+  catch { return null; }
+}
+
+// The picker lives outside the zoomed application body. Coordinates from
+// pointer events and getBoundingClientRect() are both viewport CSS pixels.
+function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): Element | null {
+  let target = doc.elementsFromPoint(x, y).find(el => el !== shield && !shield.contains(el));
+  if (!target) return null;
+  while (target.shadowRoot) {
+    const inner = target.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === target) break;
+    target = inner;
+  }
+  if (target.localName !== 'iframe') return target;
+  const frame = target as HTMLIFrameElement;
+  const inner = childDocument(frame);
+  if (!inner?.body || !frame.offsetWidth || !frame.offsetHeight) return frame;
+  const rect = frame.getBoundingClientRect();
+  if (!rect.width || !rect.height) return frame;
+  const localX = (x - rect.left) * frame.offsetWidth / rect.width - frame.clientLeft;
+  const localY = (y - rect.top) * frame.offsetHeight / rect.height - frame.clientTop;
+  return elementAt(inner, localX, localY, shield) ?? frame;
+}
+
+function drawOutline(element: Element, variant: 'hover' | 'selection'): Dispose {
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) return () => {};
+  const box = doc.createElement('div');
+  box.dataset.workbenchOutline = variant;
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = 'position:fixed;left:0;top:0;margin:0;padding:0;pointer-events:none;box-sizing:border-box;z-index:2147483647;';
+  box.style.border = variant === 'hover'
+    ? '2px dashed var(--color-accent-strong, #6357cb)'
+    : '2px solid var(--color-accent-strong, #6357cb)';
+  box.style.boxShadow = 'inset 0 0 0 1px rgba(255,255,255,.85)';
+  doc.documentElement.append(box);
+  let animation = 0;
+  let last = '';
+  const update = () => {
+    if (!element.isConnected) { box.remove(); return; }
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const geometry = [left, top, width, height].join(',');
+    if (geometry !== last) {
+      last = geometry;
+      box.style.transform = 'translate(' + left + 'px,' + top + 'px)';
+      box.style.width = width + 'px';
+      box.style.height = height + 'px';
+      box.style.visibility = width || height ? 'visible' : 'hidden';
+    }
+    animation = win.requestAnimationFrame(update);
+  };
+  update();
+  return () => { win.cancelAnimationFrame(animation); box.remove(); };
+}
+
+export function outlineSelection(element: Element): Dispose {
+  return drawOutline(element, 'selection');
+}
+
+export function attachPicking(doc: Document, onPick: (target: Element) => void, onEscape?: () => void): Dispose {
+  const win = doc.defaultView;
+  if (!win) return () => {};
+  const shield = doc.createElement('div');
+  shield.dataset.workbenchPickSurface = '';
+  shield.dataset.cursor = 'crosshair';
+  shield.setAttribute('aria-hidden', 'true');
+  shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;border:0;margin:0;padding:0;background:transparent;cursor:crosshair;user-select:none;touch-action:manipulation;';
+  doc.documentElement.append(shield);
+
+  let hovered: Element | null = null;
+  let removeHover: Dispose | undefined;
+  const hover = (element: Element | null) => {
+    if (element === hovered) return;
+    removeHover?.();
+    hovered = element;
+    removeHover = element ? drawOutline(element, 'hover') : undefined;
+  };
+  const block = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  const move = (event: PointerEvent) => {
+    hover(elementAt(doc, event.clientX, event.clientY, shield));
+    event.stopImmediatePropagation();
+  };
+  const leave = () => hover(null);
+  const wheel = (event: WheelEvent) => {
+    // The transparent hit surface is outside scrollable settings panels and
+    // documents. Route ordinary wheel movement to their native scrolling box.
+    // Browser zoom shortcuts keep their normal default.
+    if (event.ctrlKey || event.metaKey) return;
+    let element = elementAt(doc, event.clientX, event.clientY, shield);
+    while (element) {
+      const owner = element.ownerDocument;
+      const style = owner.defaultView?.getComputedStyle(element);
+      if (!style) return;
+      const root = owner.scrollingElement === element;
+      const dx = root || /auto|scroll|overlay/.test(style.overflowX) ? event.deltaX : 0;
+      const dy = root || /auto|scroll|overlay/.test(style.overflowY) ? event.deltaY : 0;
+      if ((dx && element.scrollWidth > element.clientWidth) || (dy && element.scrollHeight > element.clientHeight)) {
+        const unit = event.deltaMode === 1 ? parseFloat(style.lineHeight) || 16
+          : event.deltaMode === 2 ? element.clientHeight : 1;
+        const {scrollLeft, scrollTop} = element;
+        element.scrollBy({left: dx * unit, top: dy * unit, behavior: 'instant'});
+        if (scrollLeft !== element.scrollLeft || scrollTop !== element.scrollTop) {
+          block(event);
+          hover(elementAt(doc,event.clientX,event.clientY,shield));
+          return;
+        }
+      }
+      element = element.parentElement ?? (owner !== doc ? owner.defaultView?.frameElement ?? null : null);
+    }
+  };
+  const select = (event: MouseEvent) => {
+    block(event);
+    if (event.button !== 0) return;
+    const target = elementAt(doc, event.clientX, event.clientY, shield);
+    if (target) { hover(null); onPick(target); }
+  };
+  const key = (event: KeyboardEvent) => {
+    event.stopImmediatePropagation();
+    if (event.key === 'Tab') return;
+    event.preventDefault();
+    if (event.type !== 'keydown' || event.repeat || event.isComposing) return;
+    if (event.key === 'Escape') { onEscape?.(); return; }
+    if (event.key === 'Enter' || event.key === ' ') {
+      const focused = (event.currentTarget as Window).document.activeElement;
+      if (focused && focused !== focused.ownerDocument.body) onPick(focused);
+      else if (hovered) onPick(hovered);
+    }
+  };
+
+  // Even product listeners attached in the capture phase must not see a
+  // pick as a dismissal, drag, focus change, or submission.
+  const blocked = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu',
+    'dblclick', 'auxclick', 'dragstart', 'selectstart'] as const;
+  for (const type of blocked) win.addEventListener(type, block, true);
+  win.addEventListener('click', select, true);
+  win.addEventListener('pointermove', move, true);
+  shield.addEventListener('wheel', wheel, {passive:false});
+  shield.addEventListener('pointerleave', leave);
+
+  const hooked = new Set<Document>();
+  function attachKeys() {
+    const current = new Set<Document>();
+    function visit(d: Document) {
+      if (current.has(d) || !d.defaultView) return;
+      current.add(d);
+      if (!hooked.has(d)) {
+        hooked.add(d);
+        d.defaultView.addEventListener('keydown', key, true);
+        d.defaultView.addEventListener('keyup', key, true);
+        d.addEventListener('load', onFrameLoad, true);
+      }
+      for (const frame of d.querySelectorAll('iframe')) {
+        const child = childDocument(frame);
+        if (child) visit(child);
+      }
+    }
+    visit(doc);
+    for (const old of hooked) if (!current.has(old)) unhook(old);
+  }
+  function onFrameLoad(event: Event) {
+    if ((event.target as Element)?.localName === 'iframe') attachKeys();
+  }
+  function unhook(d: Document) {
+    d.defaultView?.removeEventListener('keydown', key, true);
+    d.defaultView?.removeEventListener('keyup', key, true);
+    d.removeEventListener('load', onFrameLoad, true);
+    hooked.delete(d);
+  }
+  attachKeys();
+
+  return () => {
+    for (const type of blocked) win.removeEventListener(type, block, true);
+    win.removeEventListener('click', select, true);
+    win.removeEventListener('pointermove', move, true);
+    shield.removeEventListener('wheel', wheel);
+    shield.removeEventListener('pointerleave', leave);
+    for (const d of hooked) unhook(d);
+    removeHover?.();
+    shield.remove();
+  };
+}

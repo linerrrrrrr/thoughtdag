@@ -3,21 +3,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DraftExecutionPicker } from '../src/components/ui/ModelPicker';
 import { modelExecutionKind, supportedAgentOptions } from '../src/lib/node-execution';
 import { catalogModel } from '../src/lib/model-sources';
-import { setModelsCache, type ModelInfo } from '../src/lib/use-models';
+import { setModelsCache } from '../src/lib/use-models';
 import { useUiStore } from '../src/lib/ui-store';
 import { useI18n } from '../src/i18n';
 import type { AgentTurnOptions } from '../src/types';
 import { ComponentCard } from './ComponentCard';
-
-const initialModel = 'codex/codex/gpt-6.2-sol';
-const models: ModelInfo[] = [
-  { id: initialModel, provider: '__agent__', name: 'GPT-6.2-Sol', vision: true,
-    efforts: ['low', 'medium', 'high', 'max'], defaultEffort: 'high', supportsFast: true },
-  { id: 'codex/codex/gpt-6.2-astra', provider: '__agent__', name: 'GPT-6.2-Astra', vision: true,
-    efforts: ['medium', 'high', 'max'], defaultEffort: 'high', supportsFast: true },
-  { id: 'example-chat', provider: 'API', sourceId: 'example-api', sourceLabel: 'API',
-    name: 'Chat', vision: false },
-];
+import { initialModel, models } from './examples/picker-models';
 
 function PickerExample({ cardId, scenario }: {
   cardId: 'source-picker' | 'source-row' | 'model-panel';

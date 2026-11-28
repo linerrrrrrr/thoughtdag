@@ -1,0 +1,11 @@
+import type { ModelInfo } from '../../src/lib/use-models';
+
+export const initialModel = 'codex/codex/gpt-6.2-sol';
+export const models: ModelInfo[] = [
+  { id: initialModel, provider: '__agent__', name: 'GPT-6.2-Sol', vision: true,
+    efforts: ['low', 'medium', 'high', 'max'], defaultEffort: 'high', supportsFast: true },
+  { id: 'codex/codex/gpt-6.2-astra', provider: '__agent__', name: 'GPT-6.2-Astra', vision: true,
+    efforts: ['medium', 'high', 'max'], defaultEffort: 'high', supportsFast: true },
+  { id: 'example-chat', provider: 'API', sourceId: 'example-api', sourceLabel: 'API',
+    name: 'Chat', vision: false },
+];

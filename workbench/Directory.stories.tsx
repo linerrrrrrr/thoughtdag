@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { cards } from './catalog';
 import { byKey } from './registered';
-import { ruleIndex, storyLink } from './navigation';
+import { pageInspectorId, ruleIndex, storyLink } from './navigation';
 import './workbench.css';
 
 function Directory() {
@@ -14,7 +14,9 @@ function Directory() {
   const matches = entries.filter(([key,item]) => (!group || item.group===group) &&
     [key,item.title,item.group,byKey.get(key)?.file ?? ''].some(term => term.toLowerCase().includes(query)));
   return <main className="wb-page" data-workbench-directory><header className="wb-heading">
-    <h1>推进版组件目录</h1><a className="wb-index-link" href={storyLink(ruleIndex)} target="_top">按样式规则查找 ↗</a>
+    <h1>推进版组件目录</h1><nav className="wb-directory-links" aria-label="浏览方式">
+      <a className="wb-index-link" href={storyLink(pageInspectorId)} target="_top">整页检查 ↗</a>
+      <a className="wb-index-link" href={storyLink(ruleIndex)} target="_top">按样式规则查找 ↗</a></nav>
   </header>
   <div className="wb-directory-filters"><label className="wb-search"><Search size={16}/><input type="search" aria-label="搜索组件" value={search}
     onChange={e=>setSearch(e.target.value)} placeholder="搜索组件名、代码名或文件"/></label>

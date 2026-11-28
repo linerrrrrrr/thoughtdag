@@ -42,7 +42,7 @@ export const demoNodes: ThoughtNode[] = [sampleNode,
   { ...sampleNode, id: 'sample-note', position: { x: 480, y: 140 }, data: { ...sampleNode.data, stepKind: 'note', question: '访谈笔记', response: '先计划阅读，再收藏文章。', createdAt: '2026-05-08T09:00:00Z', pendingApprovals: [] } },
   { ...sampleNode, id: draftId, position: { x: 260, y: 320 }, data: { ...sampleNode.data, question: '有什么方法？', response: '', responses: [], executionKind: 'api', model: apiModel, createdAt: '2026-05-09T10:00:00Z', pendingApprovals: [] } },
 ];
-function agentBridge(): DesktopAgentsBridge {
+export function createPreviewAgentBridge(): DesktopAgentsBridge {
   return {
     capabilities: { nativePicker: false }, available: async () => ({ codex: 'preview' }),
     models: async () => ({ installed: true, default: 'gpt-6.2-sol', models: [{ provider: 'codex', id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', reasoning: true, vision: true }] }),
@@ -55,7 +55,7 @@ function agentBridge(): DesktopAgentsBridge {
 
 // Called inside an isolated specimen iframe before any of its product components mount.
 export async function prepareControls() {
-  window.desktopAgents = agentBridge();
+  window.desktopAgents = createPreviewAgentBridge();
   const catalog = { projects: [{ id: 'preview-project', name: '阅读研究', createdAt: Date.parse(at), updatedAt: Date.parse(at) }], activeId: 'preview-project' };
   await saveSampleValue('thoughtdag:projects', catalog);
   useProjects.setState(catalog);

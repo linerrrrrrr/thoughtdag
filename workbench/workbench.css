@@ -79,6 +79,7 @@
 .wb-token-link { display:block; overflow-wrap:anywhere; }
 .wb-full-preview { margin-inline-start:auto; color:var(--color-accent-strong); font-size:var(--text-control); }
 .wb-directory-filters { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-block-end:16px; }
+.wb-directory-links { grid-column:1/-1; display:flex; gap:20px; flex-wrap:wrap; }
 .wb-directory-filters .wb-search { flex:1; min-width:min(100%,200px); margin:0; background:var(--color-card); }
 .wb-directory-filters select { border:1px solid var(--color-line); border-radius:var(--radius-control); padding:8px; background:var(--color-card); }
 .wb-directory-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:12px; }

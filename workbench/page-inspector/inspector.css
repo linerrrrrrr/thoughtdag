@@ -1,0 +1,76 @@
+body[data-type-surface="screen"]:has(.pi-shell) { zoom: 1; }
+.pi-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 300px;
+  overflow: hidden;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  font-family: var(--font-sans), sans-serif;
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.pi-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  min-height: 56px;
+  padding: 9px 16px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-line);
+}
+.pi-heading, .pi-scene-label, .pi-modes, .pi-modes button, .pi-card-link, .pi-reopen, .pi-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pi-heading { gap: 9px; white-space: nowrap; }
+.pi-heading a, .pi-hint, .pi-element-name, .pi-details header small, .pi-values dt, .pi-values dd small { color: var(--color-ink-muted); }
+.pi-heading h1, .pi-details h2, .pi-details h3, .pi-values, .pi-values dd, .pi-hint { margin: 0; }
+.pi-heading h1, .pi-details h2 { font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 650; }
+.pi-heading > span { color: var(--color-line-strong); }
+.pi-scene-label, .pi-hint, .pi-values dt, .pi-details header small { font-size: var(--text-meta); }
+.pi-scene-label select { color: var(--color-ink); background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 4px 7px; font-size: var(--text-control); }
+.pi-modes { gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: var(--radius-control); }
+.pi-modes button, .pi-reopen, .pi-icon { padding: 4px 8px; border-radius: var(--radius-control); }
+.pi-modes button[aria-pressed="true"], .pi-owners button[aria-pressed="true"] { color: var(--color-accent-strong); background: color-mix(in srgb, var(--color-accent) 15%, var(--color-card)); font-weight: 600; }
+.pi-hint { margin-inline-start: auto; }
+.pi-stage { position: relative; flex: 1; min-height: 0; }
+.pi-stage > iframe { display: block; width: 100%; height: 100%; border: 0; }
+.pi-product { position: fixed; inset: 0; }
+.pi-details {
+  position: absolute; z-index: 1; top: 12px; right: 12px;
+  width: min(335px, calc(100% - 24px)); max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--color-card); border: 1px solid var(--color-line-strong); border-radius: var(--radius-overlay);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--color-ink) 16%, transparent);
+}
+.pi-details[data-side="left"] { left: 12px; right: auto; }
+.pi-details header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--color-line); }
+.pi-details-body { padding: 12px 16px 16px; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.pi-description, .pi-element-name { margin: 0 0 8px; }
+.pi-details h3 { font-size: var(--text-control); font-weight: 650; margin: 14px 0 6px; }
+.pi-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pi-owners button { display: inline-flex; gap: 4px; align-items: center; padding: 3px 7px; border: 1px solid var(--color-line); border-radius: var(--radius-control); font-size: var(--text-meta); }
+.pi-card-link { margin-top: 10px; color: var(--color-accent-strong); font-weight: 550; }
+.pi-details code { font-family: var(--font-mono), monospace; font-size: var(--text-meta); }
+.pi-values > div { display: grid; grid-template-columns: 3em 1fr; gap: 8px; padding-block: 6px; border-top: 1px solid var(--color-line); }
+.pi-values dd > * { display: block; }
+.pi-values dd small { font-size: var(--text-meta); }
+.pi-values strong { font-variant-numeric: tabular-nums; }
+.pi-details .wb-source-evidence { font-size: var(--text-meta); }
+.pi-details pre { max-height: 200px; }
+.pi-icon:hover, .pi-reopen:hover, .pi-owners button:hover { background: var(--color-wash); }
+.pi-heading a:hover, .pi-card-link:hover { text-decoration: underline; }
+.pi-shell :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+@media (max-width: 750px) {
+  .pi-toolbar { gap: 7px 10px; padding: 6px 9px; }
+  .pi-hint { display: none; }
+}
+@media (max-width: 570px) {
+  .pi-details, .pi-details[data-side="left"] { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 48%; }
+  .pi-details header { padding: 7px 12px; }
+  .pi-details-body { padding: 8px 12px; }
+}

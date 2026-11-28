@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export const ruleIndex = 'design-rules--index';
+export const pageInspectorId = 'page-inspector--inspect';
 
 export function storyLink(id: string, token?: string) {
   const url = new URL('./', window.location.href);
