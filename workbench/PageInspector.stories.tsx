@@ -19,7 +19,7 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   const [picking,setPicking] = useState(false);
   const [initialGroup] = useState(() => {
     const requested = new URLSearchParams(location.search).get('scenario');
-    return requested && (requested === 'all' || scenarioGroups.some(item=>item.id === requested)) ? requested : scenarioGroups[0].id;
+    return requested && scenarioGroups.some(item=>item.id === requested) ? requested : 'all';
   });
   const [group,setGroup] = useState(initialGroup);
   const [nodeId,setNodeId] = useState('');
@@ -104,7 +104,7 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
     if (event.key==='Escape' && show) { event.stopPropagation(); setShow(false); }
   }}>
     <header className="pi-toolbar">
-      <div className="pi-heading"><a href={storyLink('component-directory--all')} target="_top">组件目录</a><span aria-hidden="true">/</span><h1>整页检查</h1></div>
+      <div className="pi-heading"><a href={storyLink('component-directory--all')} target="_top">组件目录</a><span aria-hidden="true">/</span><h1>全局画布</h1></div>
       <label className="pi-scene-label">页面 <select aria-label="选择页面" value={scene} onChange={e=>onScene(e.target.value as Scene)}>
         {Object.entries(scenes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       {scene === 'canvas' && <div className="pi-coverage">
@@ -149,5 +149,5 @@ function FullPage() {
     <Suspense fallback={<p>正在打开页面…</p>}><ProductPage scene={scene}/></Suspense></div>;
   return <Inspector key={scene} scene={scene} onScene={setScene}/>;
 }
-export default { id:'page-inspector', title:'目录/整页检查' };
-export const Inspect = { name:'全局画布与组件',render:FullPage };
+export default { id:'page-inspector', title:'全局画布' };
+export const Inspect = { name:'全局画布',render:FullPage };

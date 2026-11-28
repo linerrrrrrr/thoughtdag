@@ -25,7 +25,15 @@ try {
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(new URL('?path=/story/component-directory--all',base).href);
   const outer = page.frameLocator('#storybook-preview-iframe');
-  await outer.getByRole('link',{name:'整页检查'}).click();
+  const globalCanvas = page.getByRole('link',{name:'全局画布',exact:true});
+  await globalCanvas.waitFor();
+  const [search,entry,directory] = await Promise.all([
+    page.getByPlaceholder('Find components').boundingBox(),globalCanvas.boundingBox(),
+    page.getByText('目录',{exact:true}).boundingBox(),
+  ]);
+  assert.ok(search && entry && directory && search.y+search.height <= entry.y && entry.y+entry.height <= directory.y,
+    'Global canvas belongs between the sidebar search and the directory');
+  await globalCanvas.click();
   await page.waitForURL(url=>url.searchParams.get('path')==='/story/page-inspector--inspect');
   const product = outer.frameLocator('.pi-stage > iframe');
   const details = outer.getByRole('complementary',{name:'组件详情'});
@@ -101,6 +109,8 @@ try {
   }
   assert.equal(await scenes.inputValue(),'canvas');
   assert.equal(await operate.getAttribute('aria-pressed'),'true');
+  assert.equal(await groups.inputValue(),'all');
+  await groups.selectOption('conversation');
   await inView(survey);
   const initialPosition = await renderedPosition();
   const start = await dragPoint(survey);
@@ -189,6 +199,7 @@ try {
   await groups.selectOption('conversation');
   await inView(survey);
   await page.reload();
+  await groups.selectOption('conversation');
   await inView(survey);
   assert.equal(await renderedPosition(),moved,'Refreshing must keep edited geometry');
   await verifyTitle(newTitle);
@@ -233,6 +244,7 @@ try {
   assert.ok(await hierarchy.getByRole('button',{name:'模型设置',exact:true}).count());
 
   await scenes.selectOption('canvas');
+  await groups.selectOption('conversation');
   await inView(survey);
   await verifyTitle(newTitle);
   const reset = outer.getByRole('button',{name:'还原样例',exact:true});
