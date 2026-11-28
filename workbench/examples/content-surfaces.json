@@ -1,0 +1,230 @@
+[
+  {
+    "key": "FilePreview",
+    "file": "src/components/ConversationLink.tsx",
+    "symbol": "FilePreview",
+    "group": "content"
+  },
+  {
+    "key": "ResizableConversation",
+    "file": "src/components/ConversationSplit.tsx",
+    "symbol": "ResizableConversation",
+    "group": "content"
+  },
+  {
+    "key": "PageFrame",
+    "file": "src/components/HtmlMaterialView.tsx",
+    "symbol": "PageFrame",
+    "group": "content"
+  },
+  {
+    "key": "Anchor",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Anchor",
+    "group": "content"
+  },
+  {
+    "key": "CodePre",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "CodePre",
+    "group": "content"
+  },
+  {
+    "key": "DiagramPlaceholder",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "DiagramPlaceholder",
+    "group": "content"
+  },
+  {
+    "key": "Img",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Img",
+    "group": "content"
+  },
+  {
+    "key": "LocalImage",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "LocalImage",
+    "group": "content"
+  },
+  {
+    "key": "MermaidBlock",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "MermaidBlock",
+    "group": "content"
+  },
+  {
+    "key": "Paragraph",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Paragraph",
+    "group": "content"
+  },
+  {
+    "key": "Pre",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Pre",
+    "group": "content"
+  },
+  {
+    "key": "Table",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Table",
+    "group": "content"
+  },
+  {
+    "key": "DigestBody",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "DigestBody",
+    "group": "content"
+  },
+  {
+    "key": "ImageFigure",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ImageFigure",
+    "group": "content"
+  },
+  {
+    "key": "ReaderOverlay",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content"
+  },
+  {
+    "key": "Output",
+    "file": "src/components/NotebookView.tsx",
+    "symbol": "Output",
+    "group": "content"
+  },
+  {
+    "key": "PdfComment",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfComment",
+    "group": "content"
+  },
+  {
+    "key": "PdfOriginalPage",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfOriginalPage",
+    "group": "content"
+  },
+  {
+    "key": "PdfPageSurface",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfPageSurface",
+    "group": "content"
+  },
+  {
+    "key": "ProjectUuid",
+    "file": "src/components/ProjectSwitcher.tsx",
+    "symbol": "ProjectUuid",
+    "group": "content"
+  },
+  {
+    "key": "QuestionAttachmentTile",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "QuestionAttachmentTile",
+    "group": "content"
+  },
+  {
+    "key": "LinkEditor",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "LinkEditor",
+    "group": "content"
+  },
+  {
+    "key": "RichDocumentBody",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "RichDocumentBody",
+    "group": "content"
+  },
+  {
+    "key": "Tool",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "Tool",
+    "group": "content"
+  },
+  {
+    "key": "LiveDocxEditor",
+    "file": "src/components/SuperDocEditor.tsx",
+    "symbol": "LiveDocxEditor",
+    "group": "content"
+  },
+  {
+    "key": "Card",
+    "file": "src/components/Tutorial.tsx",
+    "symbol": "Card",
+    "group": "content"
+  },
+  {
+    "key": "DIAGRAMS",
+    "file": "src/components/Tutorial.tsx",
+    "symbol": "DIAGRAMS",
+    "group": "content"
+  },
+  {
+    "key": "OfflineCanvas",
+    "file": "src/lib/canvas-html.ts",
+    "symbol": "buildCanvasHtml",
+    "group": "content"
+  },
+  {
+    "key": "OfflineDetails",
+    "file": "src/components/focus-panel/index.tsx",
+    "symbol": "FocusPanel",
+    "group": "content"
+  },
+  {
+    "key": "OfflineReader",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "CanvasExportReader",
+    "group": "content"
+  },
+  {
+    "key": "OfflineFrames",
+    "file": "src/components/FrameNode.tsx",
+    "symbol": "FrameNavigationMenu",
+    "group": "content"
+  },
+  {
+    "key": "ConversationLinkMenu",
+    "file": "src/components/ConversationLink.tsx",
+    "symbol": "ConversationLink",
+    "group": "content"
+  },
+  {
+    "key": "FocusMoreMenu",
+    "file": "src/components/focus-panel/HeaderActions.tsx",
+    "symbol": "HeaderActions",
+    "group": "content"
+  },
+  {
+    "key": "MaterialSwitcherMenu",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content"
+  },
+  {
+    "key": "ReaderThreadRail",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content"
+  },
+  {
+    "key": "ReaderSelectionActions",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content"
+  },
+  {
+    "key": "MaterialClipRegion",
+    "file": "src/components/HtmlMaterialView.tsx",
+    "symbol": "PageFrame",
+    "group": "content"
+  },
+  {
+    "key": "ReaderClipFlight",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "flyToCanvas",
+    "group": "content"
+  }
+]

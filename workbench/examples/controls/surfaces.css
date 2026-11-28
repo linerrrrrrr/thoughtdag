@@ -1,0 +1,5 @@
+/* Isolate the selected section while retaining the real memory page and its behavior. */
+[data-memory-part="profile"] [data-mp-section]:not([data-mp-section="you"]),
+[data-memory-part="project"] [data-mp-section]:not([data-mp-section="projects"]),
+[data-memory-part="sources"] [data-mp-section]:not([data-mp-section="sources"]),
+[data-memory-part="toggle"] [data-mp-section]:not([data-mp-section="settings"]) { display: none; }

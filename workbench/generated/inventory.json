@@ -1,0 +1,2501 @@
+[
+  {
+    "key": "ActivityRow",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "ActivityRow",
+    "group": "controls",
+    "title": "活动事件行",
+    "category": "Agent 与批准",
+    "description": "点击工具事件展开执行说明。",
+    "storyId": "parts-controls--activity-row"
+  },
+  {
+    "key": "AgentActivityView",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "AgentActivityView",
+    "group": "controls",
+    "title": "Agent 活动记录",
+    "category": "Agent 与批准",
+    "description": "展开完成的运行，查看操作顺序、命令和输出。",
+    "storyId": "parts-controls--agent-activity-view"
+  },
+  {
+    "key": "AgentConnectionSection",
+    "file": "src/components/ui/AgentConnectionSection.tsx",
+    "symbol": "AgentConnectionSection",
+    "group": "controls",
+    "title": "Agent 连接设置",
+    "category": "Agent 与批准",
+    "description": "查看模型连接状态，打开工作目录和审批设置。",
+    "storyId": "parts-controls--agent-connection-section"
+  },
+  {
+    "key": "AgentCwdChip",
+    "file": "src/components/ui/AgentCwdChip.tsx",
+    "symbol": "AgentCwdChip",
+    "group": "controls",
+    "title": "工作目录",
+    "category": "Agent 与批准",
+    "description": "展开当前画布的示例目录，可复制目录路径。",
+    "storyId": "parts-controls--agent-cwd-chip"
+  },
+  {
+    "key": "AgentEffortSettings",
+    "file": "src/components/ui/CanvasModelSettings.tsx",
+    "symbol": "AgentEffortSettings",
+    "group": "controls",
+    "title": "Agent 推理强度",
+    "category": "设置",
+    "description": "选择示例 Agent 支持的推理强度。",
+    "storyId": "parts-controls--agent-effort-settings"
+  },
+  {
+    "key": "AgentInstructionInput",
+    "file": "src/components/focus-panel/AgentInstructionInput.tsx",
+    "symbol": "AgentInstructionInput",
+    "group": "content",
+    "title": "追加运行指令",
+    "category": "节点阅读侧栏",
+    "description": "为运行中的 Agent 输入补充要求，按 Esc 取消；此例不启动 Agent。",
+    "storyId": "parts-content--agent-instruction-input"
+  },
+  {
+    "key": "AgentMemoryFiles",
+    "file": "src/components/ui/AgentMemoryFiles.tsx",
+    "symbol": "AgentMemoryFiles",
+    "group": "controls",
+    "title": "Agent 记忆文件",
+    "category": "回忆与资料",
+    "description": "查看示例记忆文件清单，展开一个文件阅读条目。",
+    "storyId": "parts-controls--agent-memory-files"
+  },
+  {
+    "key": "AgentModelParameters",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "AgentModelParameters",
+    "group": "controls",
+    "title": "Agent 模型参数",
+    "category": "模型与工具",
+    "description": "拖动推理强度或切换快速模式。",
+    "storyId": "parts-controls--agent-model-parameters"
+  },
+  {
+    "key": "AgentPermissionChip",
+    "file": "src/components/ui/AgentPermissionChip.tsx",
+    "symbol": "AgentPermissionChip",
+    "group": "controls",
+    "title": "审批权限菜单",
+    "category": "Agent 与批准",
+    "description": "展开权限选项，选择当前示例画布的审批方式。",
+    "storyId": "parts-controls--agent-permission-chip"
+  },
+  {
+    "key": "AgentRerunButton",
+    "file": "src/components/ui/AgentRerunButton.tsx",
+    "symbol": "AgentRerunButton",
+    "group": "controls",
+    "title": "使用 Agent 重试",
+    "category": "Agent 与批准",
+    "description": "尝试重新运行一段带工具调用的回答，示例执行后会更新结果。",
+    "storyId": "parts-controls--agent-rerun-button"
+  },
+  {
+    "key": "AgentSessionLine",
+    "file": "src/components/focus-panel/AgentSessionLine.tsx",
+    "symbol": "AgentSessionLine",
+    "group": "content",
+    "title": "会话来源与目录",
+    "category": "节点阅读侧栏",
+    "description": "查看当前轮次的运行环境、工作目录和续接状态。",
+    "storyId": "parts-content--agent-session-line"
+  },
+  {
+    "key": "AgentTrace",
+    "file": "src/components/ui/AgentTrace.tsx",
+    "symbol": "AgentTrace",
+    "group": "controls",
+    "title": "工具调用轨迹",
+    "category": "Agent 与批准",
+    "description": "查看工具名、调用参数和每一步的运行状态。",
+    "storyId": "parts-controls--agent-trace"
+  },
+  {
+    "key": "Anchor",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Anchor",
+    "group": "content",
+    "title": "Markdown 链接",
+    "category": "阅读与展示",
+    "description": "打开正文中嵌入的文件链接，或查看右键菜单。",
+    "storyId": "parts-content--anchor"
+  },
+  {
+    "key": "AnswerMarkdown",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "AnswerMarkdown",
+    "group": "content",
+    "title": "回答正文",
+    "category": "阅读与展示",
+    "description": "查看真实回答数据在阅读界面中的 Markdown 排版。",
+    "storyId": "parts-content--answer-markdown"
+  },
+  {
+    "key": "App",
+    "file": "src/App.tsx",
+    "symbol": "App",
+    "group": "workspace",
+    "title": "推进版工作区",
+    "category": "工作区",
+    "description": "在本地样例画布中选择节点、打开侧栏，或从工具栏进入设置。",
+    "storyId": "parts-workspace--app"
+  },
+  {
+    "key": "AppearanceChoices",
+    "file": "src/components/CanvasPreferences.tsx",
+    "symbol": "AppearanceChoices",
+    "group": "canvas",
+    "title": "配色与背景选项",
+    "category": "画布工具",
+    "description": "选择明暗配色或纸张背景，观察组内的选中状态与小样。",
+    "storyId": "parts-canvas--appearance-choices"
+  },
+  {
+    "key": "ApprovalCard",
+    "file": "src/components/ui/ApprovalCard.tsx",
+    "symbol": "ApprovalCard",
+    "group": "controls",
+    "title": "运行中提问",
+    "category": "Agent 与批准",
+    "description": "从给定选项中指定关注点，并把答案交给示例运行。",
+    "storyId": "parts-controls--approval-card"
+  },
+  {
+    "key": "ApprovalRecords",
+    "file": "src/components/ui/ApprovalCard.tsx",
+    "symbol": "ApprovalRecords",
+    "group": "controls",
+    "title": "审批记录",
+    "category": "Agent 与批准",
+    "description": "阅读已完成审批的工具、时间和决定。",
+    "storyId": "parts-controls--approval-records"
+  },
+  {
+    "key": "ArrangeItems",
+    "file": "src/components/SelectionArrangeMenu.tsx",
+    "symbol": "ArrangeItems",
+    "group": "canvas",
+    "title": "对齐与分布选项",
+    "category": "画布选区与分区",
+    "description": "选择基准，再对齐示例中的两个节点。",
+    "storyId": "parts-canvas--arrange-items"
+  },
+  {
+    "key": "Artifact",
+    "file": "src/components/ui/ThoughtMapDialog.tsx",
+    "symbol": "Artifact",
+    "group": "controls",
+    "title": "思维图导出作品",
+    "category": "对话框与通知",
+    "description": "修改标题或导出设置，观察导出作品的实时变化。",
+    "storyId": "parts-controls--artifact"
+  },
+  {
+    "key": "AttachmentsSection",
+    "file": "src/components/focus-panel/AttachmentsSection.tsx",
+    "symbol": "AttachmentsSection",
+    "group": "content",
+    "title": "节点附件区域",
+    "category": "节点阅读侧栏",
+    "description": "展开附件，查看当前节点或上游文件，移除本例中的附件。",
+    "storyId": "parts-content--attachments-section"
+  },
+  {
+    "key": "BackupDialog",
+    "file": "src/components/ui/BackupDialog.tsx",
+    "symbol": "BackupDialog",
+    "group": "controls",
+    "title": "自动备份设置",
+    "category": "对话框与通知",
+    "description": "在演示工作区体验选择备份目录、立即备份和关闭对话框。",
+    "storyId": "parts-controls--backup-dialog"
+  },
+  {
+    "key": "BrowserImportChoice",
+    "file": "src/main.tsx",
+    "symbol": "start",
+    "group": "workspace",
+    "title": "旧画布导入选择",
+    "category": "应用启动",
+    "description": "选择直接打开或导入示例旧画布，观察启动提示和完成后的画布。",
+    "storyId": "parts-workspace--browser-import-choice"
+  },
+  {
+    "key": "Canvas",
+    "file": "src/App.tsx",
+    "symbol": "Canvas",
+    "group": "workspace",
+    "title": "画布工作面",
+    "category": "工作区",
+    "description": "平移、缩放或选择示例图中的节点和连线。",
+    "storyId": "parts-workspace--canvas"
+  },
+  {
+    "key": "CanvasChat",
+    "file": "src/components/CanvasChat.tsx",
+    "symbol": "CanvasChat",
+    "group": "canvas",
+    "title": "画布问答",
+    "category": "画布工具",
+    "description": "阅读已有的画布问答、编辑新问题，或将回答放回样例画布。",
+    "storyId": "parts-canvas--canvas-chat"
+  },
+  {
+    "key": "CanvasControls",
+    "file": "src/components/CanvasControls.tsx",
+    "symbol": "CanvasControls",
+    "group": "canvas",
+    "title": "画布导航控件",
+    "category": "画布工具",
+    "description": "用加减按钮缩放、适应画布或切换抓手模式，再拖动画布。",
+    "storyId": "parts-canvas--canvas-controls"
+  },
+  {
+    "key": "CanvasDetailChoices",
+    "file": "src/components/CanvasDetailControl.tsx",
+    "symbol": "CanvasDetailChoices",
+    "group": "canvas",
+    "title": "详略单选组",
+    "category": "画布工具",
+    "description": "切换自动、紧凑、摘要和完整四种显示层级。",
+    "storyId": "parts-canvas--canvas-detail-choices"
+  },
+  {
+    "key": "CanvasDetailControl",
+    "file": "src/components/CanvasDetailControl.tsx",
+    "symbol": "CanvasDetailControl",
+    "group": "canvas",
+    "title": "画布详略菜单",
+    "category": "画布工具",
+    "description": "打开详情菜单，切换整张画布及选中节点的显示层级。",
+    "storyId": "parts-canvas--canvas-detail-control"
+  },
+  {
+    "key": "CanvasExportReader",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "CanvasExportReader",
+    "group": "content",
+    "title": "导出画布阅读器",
+    "category": "阅读与展示",
+    "description": "阅读导出画布中的节点正文，操作阅读器的显示控件。",
+    "storyId": "parts-content--canvas-export-reader"
+  },
+  {
+    "key": "CanvasLayoutChoices",
+    "file": "src/components/CanvasLayoutChoices.tsx",
+    "symbol": "CanvasLayoutChoices",
+    "group": "canvas",
+    "title": "布局分段选项",
+    "category": "画布工具",
+    "description": "用单选控件在纵向和横向布局间切换。",
+    "storyId": "parts-canvas--canvas-layout-choices"
+  },
+  {
+    "key": "CanvasLayoutPanel",
+    "file": "src/components/CanvasLayoutPanel.tsx",
+    "symbol": "CanvasLayoutPanel",
+    "group": "canvas",
+    "title": "画布布局面板",
+    "category": "画布工具",
+    "description": "打开布局面板后切换方向、密度、连线路径，预览并应用到示例图。",
+    "storyId": "parts-canvas--canvas-layout-panel"
+  },
+  {
+    "key": "CanvasLibrary",
+    "file": "src/components/CanvasLibrary.tsx",
+    "symbol": "CanvasLibrary",
+    "group": "canvas",
+    "title": "画布库",
+    "category": "画布库",
+    "description": "选择文件夹、搜索画布，或在样例库里创建文件夹。",
+    "storyId": "parts-canvas--canvas-library"
+  },
+  {
+    "key": "CanvasLibraryCard",
+    "file": "src/components/CanvasLibraryCard.tsx",
+    "symbol": "CanvasLibraryCard",
+    "group": "canvas",
+    "title": "画布预览卡",
+    "category": "画布库",
+    "description": "查看小地图，点卡片打开示例画布，或用移动按钮调整所属文件夹。",
+    "storyId": "parts-canvas--canvas-library-card"
+  },
+  {
+    "key": "CanvasLibraryDialog",
+    "file": "src/components/CanvasLibraryDialog.tsx",
+    "symbol": "CanvasLibraryDialog",
+    "group": "canvas",
+    "title": "画布库操作对话框",
+    "category": "画布库",
+    "description": "为示例画布库新建文件夹，可以提交名称或取消。",
+    "storyId": "parts-canvas--canvas-library-dialog"
+  },
+  {
+    "key": "CanvasLibraryNavigation",
+    "file": "src/components/CanvasLibrary.tsx",
+    "symbol": "CanvasLibrary",
+    "marker": "ref={navRef}",
+    "group": "canvas",
+    "title": "画布库窄屏导航抽屉",
+    "category": "画布库",
+    "description": "在已打开的窄屏导航中选择文件夹，或收起后从标题栏再次打开。",
+    "storyId": "parts-canvas--canvas-library-navigation"
+  },
+  {
+    "key": "CanvasMiniMap",
+    "file": "src/App.tsx",
+    "symbol": "Canvas",
+    "marker": "canvas-pannable-minimap",
+    "group": "canvas",
+    "title": "画布导航小地图",
+    "category": "画布工具",
+    "description": "拖动小地图中的可视范围平移画布，或用滚轮调整视野。",
+    "storyId": "parts-canvas--canvas-mini-map"
+  },
+  {
+    "key": "CanvasModelList",
+    "file": "src/components/ui/CanvasModelList.tsx",
+    "symbol": "CanvasModelList",
+    "group": "controls",
+    "title": "画布模型列表",
+    "category": "模型与工具",
+    "description": "展开模型来源并选择其中一个模型。",
+    "storyId": "parts-controls--canvas-model-list"
+  },
+  {
+    "key": "CanvasModelMenu",
+    "file": "src/components/ui/CanvasModelMenu.tsx",
+    "symbol": "CanvasModelMenu",
+    "group": "controls",
+    "title": "画布模型菜单",
+    "category": "模型与工具",
+    "description": "切换模型或从菜单进入默认模型设置。",
+    "storyId": "parts-controls--canvas-model-menu"
+  },
+  {
+    "key": "CanvasSettingSwitch",
+    "file": "src/components/CanvasSettingSwitch.tsx",
+    "symbol": "CanvasSettingSwitch",
+    "group": "canvas",
+    "storyId": "setting-switch--off"
+  },
+  {
+    "key": "CanvasToolbarOverflowAction",
+    "file": "src/components/CanvasToolbarOverflowAction.tsx",
+    "symbol": "CanvasToolbarOverflowAction",
+    "group": "canvas",
+    "title": "工具栏收纳项",
+    "category": "画布工具",
+    "description": "打开更多菜单，或从工具栏直接操作同一个入口。",
+    "storyId": "parts-canvas--canvas-toolbar-overflow-action"
+  },
+  {
+    "key": "CanvasTypographyCurve",
+    "file": "src/components/ui/CanvasTypographyCurve.tsx",
+    "symbol": "CanvasTypographyCurve",
+    "group": "controls",
+    "title": "画布字号曲线",
+    "category": "设置",
+    "description": "拖动曲线的控制点，或聚焦控制点后用方向键调整。",
+    "storyId": "parts-controls--canvas-typography-curve"
+  },
+  {
+    "key": "CanvasTypographyPreview",
+    "file": "src/components/ui/CanvasTypographyPreview.tsx",
+    "symbol": "CanvasTypographyPreview",
+    "group": "controls",
+    "title": "画布字号预览",
+    "category": "设置",
+    "description": "拖动预览、缩放或播放缩放过程，观察文本尺寸。",
+    "storyId": "parts-controls--canvas-typography-preview"
+  },
+  {
+    "key": "CanvasTypographySettings",
+    "file": "src/components/ui/CanvasTypographySettings.tsx",
+    "symbol": "CanvasTypographySettings",
+    "group": "controls",
+    "title": "画布字号设置",
+    "category": "设置",
+    "description": "调整缩放曲线，在同一预览中比较文字后应用。",
+    "storyId": "parts-controls--canvas-typography-settings"
+  },
+  {
+    "key": "CanvasWheelZoom",
+    "file": "src/components/CanvasWheelZoom.tsx",
+    "symbol": "CanvasWheelZoom",
+    "group": "canvas",
+    "title": "画布滚轮缩放",
+    "category": "画布工具",
+    "description": "将指针移到画布，按住 Ctrl 或 ⌘ 并滚动，观察节点和连线的缩放。",
+    "storyId": "parts-canvas--canvas-wheel-zoom"
+  },
+  {
+    "key": "Card",
+    "file": "src/components/Tutorial.tsx",
+    "symbol": "Card",
+    "group": "content",
+    "title": "指南图例中的节点",
+    "description": "查看图例中节点轮廓与状态，再翻页比较不同操作。",
+    "category": "首页与画布入口",
+    "storyId": "parts-content--card"
+  },
+  {
+    "key": "CodePre",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "CodePre",
+    "group": "content",
+    "title": "可复制代码块",
+    "category": "阅读与展示",
+    "description": "悬停显示复制按钮，点击后会切换为已复制状态。",
+    "storyId": "parts-content--code-pre"
+  },
+  {
+    "key": "CodexApprovalCard",
+    "file": "src/components/ui/CodexApprovalCard.tsx",
+    "symbol": "CodexApprovalCard",
+    "group": "controls",
+    "title": "命令授权卡片",
+    "category": "Agent 与批准",
+    "description": "检查示例命令，打开授权范围菜单或拒绝授权。",
+    "storyId": "parts-controls--codex-approval-card"
+  },
+  {
+    "key": "CodexVisual",
+    "file": "src/components/CodexVisual.tsx",
+    "symbol": "CodexVisual",
+    "group": "content",
+    "title": "回答中的交互预览",
+    "category": "阅读与展示",
+    "description": "在回答内展开示例路线，体验沙盒文档的独立交互。",
+    "storyId": "parts-content--codex-visual"
+  },
+  {
+    "key": "CondenseDialog",
+    "file": "src/components/ui/CondenseDialog.tsx",
+    "symbol": "CondenseDialog",
+    "group": "controls",
+    "title": "对话提炼",
+    "category": "对话框与通知",
+    "description": "查看示例对话链，选择片段并调整提炼范围。",
+    "storyId": "parts-controls--condense-dialog"
+  },
+  {
+    "key": "ConfirmDialog",
+    "file": "src/components/ui/ConfirmDialog.tsx",
+    "symbol": "ConfirmDialog",
+    "group": "controls",
+    "title": "操作确认",
+    "category": "对话框与通知",
+    "description": "在取消和确认之间选择，或按 Esc 收起。",
+    "storyId": "parts-controls--confirm-dialog"
+  },
+  {
+    "key": "ConnectionForm",
+    "file": "src/components/ConnectionProperties.tsx",
+    "symbol": "ConnectionForm",
+    "group": "canvas",
+    "title": "连线属性表单",
+    "category": "画布连线",
+    "description": "输入连线标签，切换关系及路径，修改即时反映在样例连线上。",
+    "storyId": "parts-canvas--connection-form"
+  },
+  {
+    "key": "ConnectionLayoutControls",
+    "file": "src/components/ConnectionLayoutControls.tsx",
+    "symbol": "ConnectionLayoutControls",
+    "group": "canvas",
+    "title": "连线接入方式",
+    "category": "画布连线",
+    "description": "对照端口与输入坞的图示，更改连线布局及附件显示。",
+    "storyId": "parts-canvas--connection-layout-controls"
+  },
+  {
+    "key": "ConnectionProperties",
+    "file": "src/components/ConnectionProperties.tsx",
+    "symbol": "ConnectionProperties",
+    "group": "canvas",
+    "title": "连线属性",
+    "category": "画布连线",
+    "description": "修改样例连线的标签、关系或走线方式，或定位其端点。",
+    "storyId": "parts-canvas--connection-properties"
+  },
+  {
+    "key": "ContentNode",
+    "file": "src/components/ContentNode.tsx",
+    "symbol": "ContentNode",
+    "group": "canvas",
+    "title": "材料节点",
+    "category": "画布节点",
+    "description": "在画布上拖动便签，或双击内容进入编辑。",
+    "storyId": "parts-canvas--content-node"
+  },
+  {
+    "key": "ContentPalette",
+    "file": "src/App.tsx",
+    "symbol": "Canvas",
+    "marker": "data-content-palette",
+    "group": "canvas",
+    "title": "画布创建工具",
+    "category": "画布工具",
+    "description": "使用画布边缘的创建工具添加提问、便签、文件或分区。拖动便签图标可指定落点。",
+    "storyId": "parts-canvas--content-palette"
+  },
+  {
+    "key": "ContextOrderSection",
+    "file": "src/components/focus-panel/ContextOrderSection.tsx",
+    "symbol": "ContextOrderSection",
+    "group": "content",
+    "title": "上下文顺序",
+    "category": "节点阅读侧栏",
+    "description": "用上下箭头调整两条上游对话进入此节点的顺序。",
+    "storyId": "parts-content--context-order-section"
+  },
+  {
+    "key": "ConversationLink",
+    "file": "src/components/ConversationLink.tsx",
+    "symbol": "ConversationLink",
+    "group": "content",
+    "title": "对话内文件链接",
+    "category": "阅读与展示",
+    "description": "点击查看样例文件，或用右键打开链接操作菜单。",
+    "storyId": "parts-content--conversation-link"
+  },
+  {
+    "key": "ConversationLinkMenu",
+    "file": "src/components/ConversationLink.tsx",
+    "symbol": "ConversationLink",
+    "group": "content",
+    "title": "对话链接右键菜单",
+    "category": "阅读与展示",
+    "description": "打开本地文件预览、复制链接或定位到文件所在位置。",
+    "storyId": "parts-content--conversation-link-menu"
+  },
+  {
+    "key": "ConversationSplit",
+    "file": "src/components/ConversationSplit.tsx",
+    "symbol": "ConversationSplit",
+    "group": "content",
+    "title": "问答分隔与拖动",
+    "category": "阅读与展示",
+    "description": "拖动问题和回答之间的分隔线，改变两段内容的可见高度。",
+    "storyId": "parts-content--conversation-split"
+  },
+  {
+    "key": "DecisionsDisclosure",
+    "file": "src/components/ui/ApprovalCard.tsx",
+    "symbol": "DecisionsDisclosure",
+    "group": "controls",
+    "title": "审批决定摘要",
+    "category": "Agent 与批准",
+    "description": "展开或收起本轮已作出的审批决定。",
+    "storyId": "parts-controls--decisions-disclosure"
+  },
+  {
+    "key": "DefaultModelSettings",
+    "file": "src/components/ui/CanvasModelSettings.tsx",
+    "symbol": "DefaultModelSettings",
+    "group": "controls",
+    "title": "默认回答模型",
+    "category": "设置",
+    "description": "在按来源分组的下拉列表中更改回答模型。",
+    "storyId": "parts-controls--default-model-settings"
+  },
+  {
+    "key": "DesktopAuthorization",
+    "file": "runtime/status-pages/authorized.html",
+    "symbol": "body",
+    "group": "workspace",
+    "title": "授权完成页",
+    "category": "桌面状态",
+    "description": "查看授权完成后呈现给用户的确认信息。",
+    "storyId": "parts-workspace--desktop-authorization"
+  },
+  {
+    "key": "DesktopSplash",
+    "file": "runtime/status-pages/splash.html",
+    "symbol": "body",
+    "group": "workspace",
+    "title": "启动等待页",
+    "category": "桌面状态",
+    "description": "查看桌面应用启动时的标志与进度动画。",
+    "storyId": "parts-workspace--desktop-splash"
+  },
+  {
+    "key": "DesktopStartupError",
+    "file": "runtime/status-pages/startup-error.html",
+    "symbol": "body",
+    "group": "workspace",
+    "title": "启动失败页",
+    "category": "桌面状态",
+    "description": "查看启动失败时显示的服务端口和提示。",
+    "storyId": "parts-workspace--desktop-startup-error"
+  },
+  {
+    "key": "DiagnosticsPanel",
+    "file": "src/components/DiagnosticsPanel.tsx",
+    "symbol": "DiagnosticsPanel",
+    "group": "content",
+    "title": "画布诊断",
+    "category": "首页与画布入口",
+    "description": "点击诊断按钮，查看当前示例画布的检查结果。",
+    "storyId": "parts-content--diagnostics-panel"
+  },
+  {
+    "key": "DiagramPlaceholder",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "DiagramPlaceholder",
+    "group": "content",
+    "title": "暂缓渲染的图表",
+    "category": "阅读与展示",
+    "description": "阅读界面以紧凑提示占据流程图的位置。",
+    "storyId": "parts-content--diagram-placeholder"
+  },
+  {
+    "key": "DIAGRAMS",
+    "file": "src/components/Tutorial.tsx",
+    "symbol": "DIAGRAMS",
+    "group": "content",
+    "title": "指南操作图解",
+    "description": "逐页查看节点、连线和阅读操作的图解。",
+    "category": "首页与画布入口",
+    "storyId": "parts-content--diagrams"
+  },
+  {
+    "key": "DigestBody",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "DigestBody",
+    "group": "content",
+    "title": "材料导读与页码引用",
+    "description": "点击导读中的页码标签，回到原文的位置。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--digest-body"
+  },
+  {
+    "key": "DocumentAttachmentCard",
+    "file": "src/components/DocumentAttachmentCard.tsx",
+    "symbol": "DocumentAttachmentCard",
+    "group": "content",
+    "title": "节点文档卡片",
+    "category": "文档与附件",
+    "description": "在节点内阅读两页 PDF，尝试翻页、标注或移除附件。",
+    "storyId": "parts-content--document-attachment-card"
+  },
+  {
+    "key": "DocumentEditPreview",
+    "file": "src/components/DocumentEditPreview.tsx",
+    "symbol": "DocumentEditPreview",
+    "group": "content",
+    "title": "文档替换预览",
+    "category": "文档与附件",
+    "description": "在原段落中标出修改后的文字。",
+    "storyId": "parts-content--document-edit-preview"
+  },
+  {
+    "key": "DocumentOriginalButton",
+    "file": "src/components/DocumentOriginalButton.tsx",
+    "symbol": "DocumentOriginalButton",
+    "group": "content",
+    "title": "下载原件按钮",
+    "category": "文档与附件",
+    "description": "点击后下载这份本地示例文件。",
+    "storyId": "parts-content--document-original-button"
+  },
+  {
+    "key": "DocumentRichBody",
+    "file": "src/components/DocumentRichBody.tsx",
+    "symbol": "DocumentRichBody",
+    "group": "content",
+    "title": "文档富文本正文",
+    "category": "文档与附件",
+    "description": "阅读并选择段落中的文字。",
+    "storyId": "parts-content--document-rich-body"
+  },
+  {
+    "key": "DocxHighlighterButton",
+    "file": "src/components/DocxHighlighterButton.tsx",
+    "symbol": "DocxHighlighterButton",
+    "group": "content",
+    "title": "文档荧光笔",
+    "category": "文档与附件",
+    "description": "点击切换荧光笔，悬停或使用键盘选择标注颜色。",
+    "storyId": "parts-content--docx-highlighter-button"
+  },
+  {
+    "key": "DossierDrawer",
+    "file": "src/components/ui/MemoryPage.tsx",
+    "symbol": "DossierDrawer",
+    "group": "controls",
+    "title": "主题文档抽屉",
+    "category": "回忆与资料",
+    "description": "查看主题文档，展开编辑、来源和更新记录。",
+    "storyId": "parts-controls--dossier-drawer"
+  },
+  {
+    "key": "DraftExecutionPicker",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "storyId": "source-picker--closed"
+  },
+  {
+    "key": "EdgeAvoidancePreview",
+    "file": "src/components/EdgeAvoidancePreview.tsx",
+    "symbol": "EdgeAvoidancePreview",
+    "group": "canvas",
+    "title": "连线避障预览",
+    "category": "画布连线",
+    "description": "拖动避障距离滑块，观察路径与障碍物的间距。",
+    "storyId": "parts-canvas--edge-avoidance-preview"
+  },
+  {
+    "key": "EdgeContextMenu",
+    "file": "src/App.tsx",
+    "symbol": "Canvas",
+    "group": "workspace",
+    "marker": "screenToUi(edgeMenu.x)",
+    "title": "连线右键菜单",
+    "category": "画布工具",
+    "description": "从连线的右键菜单查看或编辑连线属性。关闭后可在示例连线上再次右键打开。",
+    "storyId": "parts-workspace--edge-context-menu"
+  },
+  {
+    "key": "EdgeCurvePreview",
+    "file": "src/components/EdgeCurvePreview.tsx",
+    "symbol": "EdgeCurvePreview",
+    "group": "canvas",
+    "title": "曲线转向预览",
+    "category": "画布连线",
+    "description": "拖动曲率滑块，对照路径与端点参考线。",
+    "storyId": "parts-canvas--edge-curve-preview"
+  },
+  {
+    "key": "EdgeRelationOptions",
+    "file": "src/components/EdgeInspectorControls.tsx",
+    "symbol": "EdgeRelationOptions",
+    "group": "canvas",
+    "title": "连线关系选项",
+    "category": "画布连线",
+    "description": "选择上下文延续或引用，观察关系图示的选中状态。",
+    "storyId": "parts-canvas--edge-relation-options"
+  },
+  {
+    "key": "EdgeRouteOptions",
+    "file": "src/components/EdgeInspectorControls.tsx",
+    "symbol": "EdgeRouteOptions",
+    "group": "canvas",
+    "title": "连线路径选项",
+    "category": "画布连线",
+    "description": "在曲线和正交折线两种走线方式之间切换。",
+    "storyId": "parts-canvas--edge-route-options"
+  },
+  {
+    "key": "EdgeRoutingControls",
+    "file": "src/components/EdgeRoutingControls.tsx",
+    "symbol": "EdgeRoutingControls",
+    "group": "canvas",
+    "title": "连线路由设置",
+    "category": "画布连线",
+    "description": "调整路由方式、避障距离和曲率，检查预览与数值。",
+    "storyId": "parts-canvas--edge-routing-controls"
+  },
+  {
+    "key": "ExtractionEditor",
+    "file": "src/components/ContentNode.tsx",
+    "symbol": "ExtractionEditor",
+    "group": "canvas",
+    "title": "图片提取文本编辑器",
+    "category": "画布节点",
+    "description": "在示例图片节点中编辑已提取的文字，然后保存或取消。",
+    "storyId": "parts-canvas--extraction-editor"
+  },
+  {
+    "key": "FileAttachmentHeader",
+    "file": "src/components/FileAttachmentHeader.tsx",
+    "symbol": "FileAttachmentHeader",
+    "group": "content",
+    "title": "附件标题栏",
+    "category": "文档与附件",
+    "description": "查看文件名称、下载示例原件或移除附件。",
+    "storyId": "parts-content--file-attachment-header"
+  },
+  {
+    "key": "FileIdentity",
+    "file": "src/components/FileIdentity.tsx",
+    "symbol": "FileIdentity",
+    "group": "content",
+    "title": "文件类型标识",
+    "category": "文档与附件",
+    "description": "查看由文件类型决定的图标和扩展名。",
+    "storyId": "parts-content--file-identity"
+  },
+  {
+    "key": "FilePreview",
+    "file": "src/components/ConversationLink.tsx",
+    "symbol": "FilePreview",
+    "group": "content",
+    "title": "文件链接预览窗",
+    "description": "浏览链接指向的本地示例并关闭预览。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--file-preview"
+  },
+  {
+    "key": "FileTextPreview",
+    "file": "src/components/FileTextPreview.tsx",
+    "symbol": "FileTextPreview",
+    "group": "content",
+    "title": "文件正文预览",
+    "category": "文档与附件",
+    "description": "在节点中选取或复制纯文本内容。",
+    "storyId": "parts-content--file-text-preview"
+  },
+  {
+    "key": "FocusMoreMenu",
+    "file": "src/components/focus-panel/HeaderActions.tsx",
+    "symbol": "HeaderActions",
+    "group": "content",
+    "title": "节点详情更多菜单",
+    "description": "查看节点操作，复制或导出本轮对话。",
+    "category": "节点阅读侧栏",
+    "storyId": "parts-content--focus-more-menu"
+  },
+  {
+    "key": "FocusPanel",
+    "file": "src/components/focus-panel/index.tsx",
+    "symbol": "FocusPanel",
+    "group": "content",
+    "title": "节点详情侧栏",
+    "category": "节点阅读侧栏",
+    "description": "阅读当前节点的问题、回答、附件和上游来源，切换回答版本或在栏内编辑。",
+    "storyId": "parts-content--focus-panel"
+  },
+  {
+    "key": "Fold",
+    "file": "src/components/ui/MemoryPage.tsx",
+    "symbol": "Fold",
+    "group": "controls",
+    "title": "记忆来源折叠区",
+    "category": "回忆与资料",
+    "description": "展开来源分组，查看或收起索引信息。",
+    "storyId": "parts-controls--fold"
+  },
+  {
+    "key": "FormQuestions",
+    "file": "src/components/ui/ApprovalCard.tsx",
+    "symbol": "FormQuestions",
+    "group": "controls",
+    "title": "运行中多题表单",
+    "category": "Agent 与批准",
+    "description": "选择输出形式和资料范围，可以填写自定义答案或跳过。",
+    "storyId": "parts-controls--form-questions"
+  },
+  {
+    "key": "FrameName",
+    "file": "src/components/FrameSettings.tsx",
+    "symbol": "FrameName",
+    "group": "canvas",
+    "title": "分区名称输入框",
+    "category": "画布选区与分区",
+    "description": "修改名称后按回车，或按 Esc 取消编辑。",
+    "storyId": "parts-canvas--frame-name"
+  },
+  {
+    "key": "FrameNavigationMenu",
+    "file": "src/components/FrameNode.tsx",
+    "symbol": "FrameNavigationMenu",
+    "group": "canvas",
+    "title": "分区导航菜单",
+    "category": "画布选区与分区",
+    "description": "点击分区名称，在下方定位对应的示例分区。",
+    "storyId": "parts-canvas--frame-navigation-menu"
+  },
+  {
+    "key": "FrameNode",
+    "file": "src/components/FrameNode.tsx",
+    "symbol": "FrameNode",
+    "group": "canvas",
+    "title": "画布分区",
+    "category": "画布选区与分区",
+    "description": "拖动分区、编辑标题，或拖动边缘调整区域大小。",
+    "storyId": "parts-canvas--frame-node"
+  },
+  {
+    "key": "FrameObjectActions",
+    "file": "src/components/FrameSettings.tsx",
+    "symbol": "FrameObjectActions",
+    "group": "canvas",
+    "title": "分区对象操作",
+    "category": "画布选区与分区",
+    "description": "复制分区或连同内容一起复制，用计数确认操作结果。",
+    "storyId": "parts-canvas--frame-object-actions"
+  },
+  {
+    "key": "FrameSettings",
+    "file": "src/components/FrameSettings.tsx",
+    "symbol": "FrameSettings",
+    "group": "canvas",
+    "title": "分区设置",
+    "category": "画布选区与分区",
+    "description": "调整分区名称、颜色和移动策略，查看区域中的成员数量。",
+    "storyId": "parts-canvas--frame-settings"
+  },
+  {
+    "key": "GeometryEditor",
+    "file": "src/components/SelectionToolbar.tsx",
+    "symbol": "GeometryEditor",
+    "group": "canvas",
+    "title": "节点几何编辑器",
+    "category": "画布选区与分区",
+    "description": "输入选中节点的尺寸再提交，也可以按 Esc 放弃输入。",
+    "storyId": "parts-canvas--geometry-editor"
+  },
+  {
+    "key": "GlobalTooltip",
+    "file": "src/components/ui/GlobalTooltip.tsx",
+    "symbol": "GlobalTooltip",
+    "group": "controls",
+    "title": "工具提示",
+    "category": "对话框与通知",
+    "description": "将鼠标停在“适合窗口”按钮上，或按 Tab 聚焦按钮查看提示。",
+    "storyId": "parts-controls--global-tooltip"
+  },
+  {
+    "key": "HandoffLine",
+    "file": "src/components/focus-panel/HandoffLine.tsx",
+    "symbol": "HandoffLine",
+    "group": "content",
+    "title": "向下游传递工具记录",
+    "category": "节点阅读侧栏",
+    "description": "切换本轮工具输出是否进入下游上下文。",
+    "storyId": "parts-content--handoff-line"
+  },
+  {
+    "key": "HarnessViewSwitch",
+    "file": "src/components/ui/HarnessViewSwitch.tsx",
+    "symbol": "HarnessViewSwitch",
+    "group": "controls",
+    "title": "宿主视图切换",
+    "category": "阅读与对话",
+    "description": "从思维图切到宿主对话，再从示例宿主返回。",
+    "storyId": "parts-controls--harness-view-switch"
+  },
+  {
+    "key": "HeaderActions",
+    "file": "src/components/focus-panel/HeaderActions.tsx",
+    "symbol": "HeaderActions",
+    "group": "content",
+    "title": "节点详情操作",
+    "category": "节点阅读侧栏",
+    "description": "打开更多操作，查看节点的执行方式与菜单项。",
+    "storyId": "parts-content--header-actions"
+  },
+  {
+    "key": "HighlightedMarkdown",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "HighlightedMarkdown",
+    "group": "content",
+    "title": "带高亮的 Markdown",
+    "category": "阅读与展示",
+    "description": "查看标记内容在排版后的原文中所处的位置。",
+    "storyId": "parts-content--highlighted-markdown"
+  },
+  {
+    "key": "HighlighterButton",
+    "file": "src/components/ui/HighlighterButton.tsx",
+    "symbol": "HighlighterButton",
+    "group": "controls",
+    "title": "荧光笔按钮",
+    "category": "阅读与对话",
+    "description": "点按切换荧光笔的开启状态。",
+    "storyId": "parts-controls--highlighter-button"
+  },
+  {
+    "key": "HighlightsOverviewModal",
+    "file": "src/components/ui/HighlightsOverviewModal.tsx",
+    "symbol": "HighlightsOverviewModal",
+    "group": "controls",
+    "title": "高亮总览",
+    "category": "回忆与资料",
+    "description": "阅读画布中的高亮，并定位到来源节点。",
+    "storyId": "parts-controls--highlights-overview-modal"
+  },
+  {
+    "key": "HitCards",
+    "file": "src/components/ui/RecallResults.tsx",
+    "symbol": "HitCards",
+    "group": "controls",
+    "title": "回忆命中卡片",
+    "category": "回忆与资料",
+    "description": "展开一条历史记录，并查看可引用的上下文。",
+    "storyId": "parts-controls--hit-cards"
+  },
+  {
+    "key": "HtmlMaterialView",
+    "file": "src/components/HtmlMaterialView.tsx",
+    "symbol": "HtmlMaterialView",
+    "group": "content",
+    "title": "网页材料原文",
+    "category": "文档与附件",
+    "description": "在原始页面里选择文本，查看选中的内容。",
+    "storyId": "parts-content--html-material-view"
+  },
+  {
+    "key": "ImageFigure",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ImageFigure",
+    "group": "content",
+    "title": "阅读器图片画幅",
+    "category": "阅读与展示",
+    "description": "在阅读器中查看原图，调整缩放或框选局部。",
+    "storyId": "parts-content--image-figure"
+  },
+  {
+    "key": "Img",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Img",
+    "group": "content",
+    "title": "Markdown 图片",
+    "category": "阅读与展示",
+    "description": "查看正文内嵌的图像及其替代文字。",
+    "storyId": "parts-content--img"
+  },
+  {
+    "key": "ImportChatModal",
+    "file": "src/components/ImportChatModal.tsx",
+    "symbol": "ImportChatModal",
+    "group": "content",
+    "title": "选择导入的对话",
+    "category": "首页与画布入口",
+    "description": "勾选一条或多条示例对话，确认导入或关闭。",
+    "storyId": "parts-content--import-chat-modal"
+  },
+  {
+    "key": "InterfacePreferences",
+    "file": "src/components/CanvasPreferences.tsx",
+    "symbol": "InterfacePreferences",
+    "group": "canvas",
+    "title": "界面外观选项",
+    "category": "画布工具",
+    "description": "操作外观选项，查看实时预览及选中态。",
+    "storyId": "parts-canvas--interface-preferences"
+  },
+  {
+    "key": "JudgeSettings",
+    "file": "src/components/ui/JudgeSettings.tsx",
+    "symbol": "JudgeSettings",
+    "group": "controls",
+    "title": "判断模型设置",
+    "category": "设置",
+    "description": "查看判断模型配置，切换服务来源并编辑字段。",
+    "storyId": "parts-controls--judge-settings"
+  },
+  {
+    "key": "JudgeSources",
+    "file": "src/components/ui/JudgeSettings.tsx",
+    "symbol": "JudgeSources",
+    "group": "controls",
+    "title": "判断模型来源",
+    "category": "设置",
+    "description": "切换判断模型来源，查看各自的配置字段。",
+    "storyId": "parts-controls--judge-sources"
+  },
+  {
+    "key": "JudgeToggle",
+    "file": "src/components/ui/CanvasModelSettings.tsx",
+    "symbol": "JudgeToggle",
+    "group": "controls",
+    "title": "判断模型开关",
+    "category": "设置",
+    "description": "启用或关闭判断模型，查看状态变化。",
+    "storyId": "parts-controls--judge-toggle"
+  },
+  {
+    "key": "LabelLayer",
+    "file": "src/components/ThoughtEdgeView.tsx",
+    "symbol": "LabelLayer",
+    "marker": "data-edge-annotation",
+    "group": "canvas",
+    "title": "连线标签层",
+    "category": "画布连线",
+    "description": "点击画布上写有「检索依据」的标签选中连线；移动端点观察标签跟随。",
+    "storyId": "parts-canvas--label-layer"
+  },
+  {
+    "key": "LadderJobCard",
+    "file": "src/components/ui/LadderJobCard.tsx",
+    "symbol": "LadderJobCard",
+    "group": "controls",
+    "title": "摘要任务进度卡",
+    "category": "对话框与通知",
+    "description": "查看后台任务的进度，并尝试停止示例任务。",
+    "storyId": "parts-controls--ladder-job-card"
+  },
+  {
+    "key": "LadderMorph",
+    "file": "src/components/ZoomText.tsx",
+    "symbol": "LadderMorph",
+    "group": "canvas",
+    "title": "分层摘要过渡",
+    "category": "画布节点",
+    "description": "在四个层级间拖动，观察相同词语在摘要过渡中的位置。",
+    "storyId": "parts-canvas--ladder-morph"
+  },
+  {
+    "key": "LandingExample",
+    "file": "src/components/LandingExample.tsx",
+    "symbol": "LandingExample",
+    "group": "content",
+    "title": "首页示例画布",
+    "category": "首页与画布入口",
+    "description": "查看节点间的连接，并选择载入示例。",
+    "storyId": "parts-content--landing-example"
+  },
+  {
+    "key": "LandingPage",
+    "file": "src/components/LandingPage.tsx",
+    "symbol": "LandingPage",
+    "group": "content",
+    "title": "首页提问区",
+    "category": "首页与画布入口",
+    "description": "填写问题、选择模型、添加附件或打开指南。发送在当前样例内展示结果。",
+    "storyId": "parts-content--landing-page"
+  },
+  {
+    "key": "LangSwitch",
+    "file": "src/components/ui/LangSwitch.tsx",
+    "symbol": "LangSwitch",
+    "group": "controls",
+    "title": "界面语言切换",
+    "category": "设置",
+    "description": "切换中英文，查看语言切换按钮的状态。",
+    "storyId": "parts-controls--lang-switch"
+  },
+  {
+    "key": "LayerItems",
+    "file": "src/components/SelectionArrangeMenu.tsx",
+    "symbol": "LayerItems",
+    "group": "canvas",
+    "title": "层级排列命令",
+    "category": "画布选区与分区",
+    "description": "使用菜单将选中节点移到前景或背景，关闭后可再次打开。",
+    "storyId": "parts-canvas--layer-items"
+  },
+  {
+    "key": "LayoutSample",
+    "file": "src/components/ConnectionLayoutControls.tsx",
+    "symbol": "LayoutSample",
+    "group": "canvas",
+    "title": "连接布局图例",
+    "category": "画布连线",
+    "description": "对照节点端口与输入坞图例，点击图例所在的单选项切换布局。",
+    "storyId": "parts-canvas--layout-sample"
+  },
+  {
+    "key": "LinkEditor",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "LinkEditor",
+    "group": "content",
+    "title": "富文本链接编辑框",
+    "description": "填写链接并应用到文档，或移除现有链接。",
+    "category": "文档与附件",
+    "storyId": "parts-content--link-editor"
+  },
+  {
+    "key": "LiveDocxEditor",
+    "file": "src/components/SuperDocEditor.tsx",
+    "symbol": "LiveDocxEditor",
+    "group": "content",
+    "title": "DOCX 原生编辑工作区",
+    "description": "选择文档中的文字并编辑，检查保存状态。",
+    "category": "文档与附件",
+    "storyId": "parts-content--live-docx-editor"
+  },
+  {
+    "key": "LocalImage",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "LocalImage",
+    "group": "content",
+    "title": "对话中的本地图片",
+    "category": "阅读与展示",
+    "description": "点击样例图片，或使用右键查看文件操作。",
+    "storyId": "parts-content--local-image"
+  },
+  {
+    "key": "LOGO_SVG",
+    "file": "src/components/ui/ThoughtMapDialog.tsx",
+    "symbol": "LOGO_SVG",
+    "group": "controls",
+    "title": "思维图署名图标",
+    "category": "对话框与通知",
+    "description": "查看实际导出作品中的图标与名称。",
+    "storyId": "parts-controls--logo-svg"
+  },
+  {
+    "key": "ManualCopy",
+    "file": "src/components/ui/ResponseActions.tsx",
+    "symbol": "ManualCopy",
+    "group": "controls",
+    "title": "手动复制输入框",
+    "category": "阅读与对话",
+    "description": "当剪贴板不可用时，文字自动选中，供手动复制。",
+    "storyId": "parts-controls--manual-copy"
+  },
+  {
+    "key": "Markdown",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Markdown",
+    "group": "content",
+    "title": "Markdown 正文",
+    "category": "阅读与展示",
+    "description": "查看段落、列表与代码块，复制或选取其中内容。",
+    "storyId": "parts-content--markdown"
+  },
+  {
+    "key": "MaterialClipRegion",
+    "file": "src/components/HtmlMaterialView.tsx",
+    "symbol": "PageFrame",
+    "group": "content",
+    "title": "材料区域截取",
+    "description": "在原文上按住鼠标并拖出矩形，松开完成摘录。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--material-clip-region"
+  },
+  {
+    "key": "MaterialReader",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "MaterialReader",
+    "group": "content",
+    "title": "材料阅读器",
+    "category": "阅读与展示",
+    "description": "在示例材料的原文与文本视图之间切换，体验阅读器工具。",
+    "storyId": "parts-content--material-reader"
+  },
+  {
+    "key": "MaterialsOverviewModal",
+    "file": "src/components/ui/MaterialsOverviewModal.tsx",
+    "symbol": "MaterialsOverviewModal",
+    "group": "controls",
+    "title": "材料总览",
+    "category": "回忆与资料",
+    "description": "查看画布材料，选择材料并定位到来源。",
+    "storyId": "parts-controls--materials-overview-modal"
+  },
+  {
+    "key": "MaterialSwitcherMenu",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content",
+    "title": "阅读器材料切换菜单",
+    "description": "选择另一份材料，阅读器的标题和正文会同步切换。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--material-switcher-menu"
+  },
+  {
+    "key": "MemoryManagerModal",
+    "file": "src/components/ui/MemoryManagerModal.tsx",
+    "symbol": "MemoryManagerModal",
+    "group": "controls",
+    "title": "记忆管理窗口",
+    "category": "回忆与资料",
+    "description": "搜索记录，查看记忆与项目主题，并进入相关设置。",
+    "storyId": "parts-controls--memory-manager-modal"
+  },
+  {
+    "key": "MemoryPage",
+    "file": "src/components/ui/MemoryPage.tsx",
+    "symbol": "MemoryPage",
+    "group": "controls",
+    "title": "记忆页",
+    "category": "回忆与资料",
+    "description": "展开偏好、主题和来源，编辑演示记忆文档。",
+    "storyId": "parts-controls--memory-page"
+  },
+  {
+    "key": "MermaidBlock",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "MermaidBlock",
+    "group": "content",
+    "title": "流程图与源码",
+    "category": "阅读与展示",
+    "description": "悬停图表，点击右上角按钮在流程图与源码之间切换。",
+    "storyId": "parts-content--mermaid-block"
+  },
+  {
+    "key": "MessageCopyButton",
+    "file": "src/components/ui/ResponseActions.tsx",
+    "symbol": "MessageCopyButton",
+    "group": "controls",
+    "title": "消息复制按钮",
+    "category": "阅读与对话",
+    "description": "复制示例回答，查看成功提示或手动复制输入框。",
+    "storyId": "parts-controls--message-copy-button"
+  },
+  {
+    "key": "ModelPicker",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "ModelPicker",
+    "group": "controls",
+    "title": "回答模型选择器",
+    "category": "模型与工具",
+    "description": "打开画布工具栏上的模型列表，选择当前回答模型。",
+    "storyId": "parts-controls--model-picker"
+  },
+  {
+    "key": "MoreActions",
+    "file": "src/App.tsx",
+    "symbol": "Canvas",
+    "group": "workspace",
+    "marker": "data-toolbar-more-panel",
+    "title": "更多操作菜单",
+    "category": "画布工具",
+    "description": "从已展开的更多菜单选择一个工具，按 Esc 收起。",
+    "storyId": "parts-workspace--more-actions"
+  },
+  {
+    "key": "NodeConnectionHandles",
+    "file": "src/components/NodeConnectionHandles.tsx",
+    "symbol": "NodeConnectionHandles",
+    "group": "canvas",
+    "title": "节点连接端口",
+    "category": "画布节点",
+    "description": "从一个节点的输出端口拖到另一个节点，创建新的连线。",
+    "storyId": "parts-canvas--node-connection-handles"
+  },
+  {
+    "key": "NodeContextMenu",
+    "file": "src/components/NodeContextMenu.tsx",
+    "symbol": "NodeContextMenu",
+    "group": "canvas",
+    "title": "节点右键菜单",
+    "category": "画布节点",
+    "description": "在菜单中重命名节点或执行节点操作。关闭后可以再次右键。",
+    "storyId": "parts-canvas--node-context-menu"
+  },
+  {
+    "key": "NodeContextSources",
+    "file": "src/components/NodeContextSources.tsx",
+    "symbol": "NodeContextSources",
+    "group": "canvas",
+    "title": "节点上下文来源",
+    "category": "画布节点",
+    "description": "展开汇入节点的两条上游来源，检查顺序与连线。",
+    "storyId": "parts-canvas--node-context-sources"
+  },
+  {
+    "key": "NodeDetailControls",
+    "file": "src/components/CanvasDetailControl.tsx",
+    "symbol": "NodeDetailControls",
+    "group": "canvas",
+    "title": "节点详略锁定",
+    "category": "画布节点",
+    "description": "为一个节点指定显示层级，或恢复跟随画布。",
+    "storyId": "parts-canvas--node-detail-controls"
+  },
+  {
+    "key": "NodeDetailsButton",
+    "file": "src/components/NodeDetailsButton.tsx",
+    "symbol": "NodeDetailsButton",
+    "group": "canvas",
+    "title": "节点阅读入口",
+    "category": "画布节点",
+    "description": "点击书本按钮打开或收起该节点的阅读面板。",
+    "storyId": "parts-canvas--node-details-button"
+  },
+  {
+    "key": "NodeDispatch",
+    "file": "src/App.tsx",
+    "symbol": "NodeDispatch",
+    "group": "workspace",
+    "title": "画布节点类型",
+    "category": "画布节点",
+    "description": "选择示例画布里的问答和资料节点，比较各自的外观与操作。",
+    "storyId": "parts-workspace--node-dispatch"
+  },
+  {
+    "key": "NodeExecutionBadge",
+    "file": "src/components/ui/NodeExecutionPicker.tsx",
+    "symbol": "NodeExecutionBadge",
+    "group": "controls",
+    "title": "节点执行方式标记",
+    "category": "模型与工具",
+    "description": "切换示例的执行方式，观察节点上的身份标记。",
+    "storyId": "parts-controls--node-execution-badge"
+  },
+  {
+    "key": "NodeExecutionPicker",
+    "file": "src/components/ui/NodeExecutionPicker.tsx",
+    "symbol": "NodeExecutionPicker",
+    "group": "controls",
+    "title": "节点执行方式选择器",
+    "category": "模型与工具",
+    "description": "在草稿节点上选择来源、模型和支持的参数。",
+    "storyId": "parts-controls--node-execution-picker"
+  },
+  {
+    "key": "NodeHighlightsSection",
+    "file": "src/components/NodeHighlightsSection.tsx",
+    "symbol": "NodeHighlightsSection",
+    "group": "canvas",
+    "title": "节点高亮片段",
+    "category": "画布节点",
+    "description": "展开已有高亮，切换标记模式，也可用荧光笔选取正文。",
+    "storyId": "parts-canvas--node-highlights-section"
+  },
+  {
+    "key": "NodeInfoLine",
+    "file": "src/components/focus-panel/NodeInfoLine.tsx",
+    "symbol": "NodeInfoLine",
+    "group": "content",
+    "title": "节点信息行",
+    "category": "节点阅读侧栏",
+    "description": "读取本轮 token 数及附件数量。",
+    "storyId": "parts-content--node-info-line"
+  },
+  {
+    "key": "NodeInputRegion",
+    "file": "src/components/NodeInputRegion.tsx",
+    "symbol": "NodeInputRegion",
+    "group": "canvas",
+    "title": "节点输入坞",
+    "category": "画布节点",
+    "description": "展开或收起上游输入分组，检查组成当前节点上下文的来源。",
+    "storyId": "parts-canvas--node-input-region"
+  },
+  {
+    "key": "NodeMention",
+    "file": "src/components/ui/NodeMention.tsx",
+    "symbol": "MentionSurface",
+    "group": "controls",
+    "title": "节点引用选择器",
+    "category": "阅读与对话",
+    "description": "在输入框中键入 @，用方向键和回车选择画布节点，也可点选或移除引用。",
+    "storyId": "parts-controls--node-mention"
+  },
+  {
+    "key": "NodeMetadataEditor",
+    "file": "src/components/NodeMetadataEditor.tsx",
+    "symbol": "NodeMetadataEditor",
+    "group": "canvas",
+    "title": "节点标题与摘要编辑器",
+    "category": "画布节点",
+    "description": "点击编辑入口，修改显示名称和摘要，再保存或取消。",
+    "storyId": "parts-canvas--node-metadata-editor"
+  },
+  {
+    "key": "NodeOverview",
+    "file": "src/components/NodeOverview.tsx",
+    "symbol": "NodeOverview",
+    "group": "canvas",
+    "title": "节点概览",
+    "category": "画布节点",
+    "description": "切换紧凑显示，观察概览标题和摘要随详略变化。",
+    "storyId": "parts-canvas--node-overview"
+  },
+  {
+    "key": "NodeOverviewBody",
+    "file": "src/components/NodeOverview.tsx",
+    "symbol": "NodeOverviewBody",
+    "group": "canvas",
+    "title": "节点概览正文",
+    "category": "画布节点",
+    "description": "切换显示摘要，比较标题与正文的排布。",
+    "storyId": "parts-canvas--node-overview-body"
+  },
+  {
+    "key": "NodePreferences",
+    "file": "src/components/CanvasPreferences.tsx",
+    "symbol": "NodePreferences",
+    "group": "canvas",
+    "title": "节点偏好",
+    "category": "画布工具",
+    "description": "切换节点的默认显示设置并观察选中态。",
+    "storyId": "parts-canvas--node-preferences"
+  },
+  {
+    "key": "NodeResizeControls",
+    "file": "src/components/NodeResizeControls.tsx",
+    "symbol": "NodeResizeControls",
+    "group": "canvas",
+    "title": "节点尺寸控制柄",
+    "category": "画布节点",
+    "description": "拖动选中节点边缘的控制柄，调整宽度、高度或两者。",
+    "storyId": "parts-canvas--node-resize-controls"
+  },
+  {
+    "key": "NodeTokenUsage",
+    "file": "src/components/NodeTokenUsage.tsx",
+    "symbol": "NodeTokenUsage",
+    "group": "canvas",
+    "title": "节点用量条",
+    "category": "画布节点",
+    "description": "对照不同回答长度，查看问题、回答和推理在用量条中的占比。",
+    "storyId": "parts-canvas--node-token-usage"
+  },
+  {
+    "key": "NotebookCells",
+    "file": "src/components/NotebookView.tsx",
+    "symbol": "NotebookCells",
+    "group": "content",
+    "title": "笔记本单元格",
+    "category": "文档与附件",
+    "description": "分别查看说明、代码、执行序号和输出。",
+    "storyId": "parts-content--notebook-cells"
+  },
+  {
+    "key": "NotebookView",
+    "file": "src/components/NotebookView.tsx",
+    "symbol": "NotebookView",
+    "group": "content",
+    "title": "笔记本文档",
+    "category": "文档与附件",
+    "description": "浏览本地笔记本的 Markdown、代码及已保存的执行结果。",
+    "storyId": "parts-content--notebook-view"
+  },
+  {
+    "key": "OfflineCanvas",
+    "file": "src/lib/canvas-html.ts",
+    "symbol": "buildCanvasHtml",
+    "group": "content",
+    "title": "导出的离线画布",
+    "category": "离线 HTML",
+    "description": "拖动画布、浏览节点并打开阅读器。样例使用真实导出器生成独立的 HTML。",
+    "storyId": "parts-content--offline-canvas"
+  },
+  {
+    "key": "OfflineDetails",
+    "file": "src/components/focus-panel/index.tsx",
+    "symbol": "FocusPanel",
+    "group": "content",
+    "title": "离线节点详情",
+    "category": "离线 HTML",
+    "description": "在导出文件中打开节点详情，阅读后关闭，再切换到其他节点。",
+    "storyId": "parts-content--offline-details"
+  },
+  {
+    "key": "OfflineFrames",
+    "file": "src/components/FrameNode.tsx",
+    "symbol": "FrameNavigationMenu",
+    "group": "content",
+    "title": "离线分区导航",
+    "category": "离线 HTML",
+    "description": "从导航菜单选择「步行调查」，让导出画布定位到这个分区。",
+    "storyId": "parts-content--offline-frames"
+  },
+  {
+    "key": "OfflineReader",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "CanvasExportReader",
+    "group": "content",
+    "title": "离线材料阅读器",
+    "category": "离线 HTML",
+    "description": "阅读导出文件中的附件，关闭阅读器后可重新打开材料。",
+    "storyId": "parts-content--offline-reader"
+  },
+  {
+    "key": "Output",
+    "file": "src/components/NotebookView.tsx",
+    "symbol": "Output",
+    "group": "content",
+    "title": "笔记本执行结果",
+    "description": "对照代码单元和本地文件保存的输出值。",
+    "category": "文档与附件",
+    "storyId": "parts-content--output"
+  },
+  {
+    "key": "OverviewRuler",
+    "file": "src/components/OverviewRuler.tsx",
+    "symbol": "OverviewRuler",
+    "group": "canvas",
+    "title": "节点高亮标尺",
+    "category": "画布节点",
+    "description": "在节点右侧点击高亮刻度定位原文，刻度也可作为连线起点。",
+    "storyId": "parts-canvas--overview-ruler"
+  },
+  {
+    "key": "PageFrame",
+    "file": "src/components/HtmlMaterialView.tsx",
+    "symbol": "PageFrame",
+    "group": "content",
+    "title": "网页材料页面框",
+    "description": "在独立的文档页面里滚动和选取文字。",
+    "category": "文档与附件",
+    "storyId": "parts-content--page-frame"
+  },
+  {
+    "key": "PaletteDragPreview",
+    "file": "src/App.tsx",
+    "symbol": "paletteDrag",
+    "marker": "ghost.dataset.paletteDragPreview",
+    "group": "canvas",
+    "title": "创建工具拖动预览",
+    "category": "画布工具",
+    "description": "查看跟随指针的便签图标，按 Esc 收起示例，再从工具栏拖出便签体验实际放置。",
+    "storyId": "parts-canvas--palette-drag-preview"
+  },
+  {
+    "key": "ParadigmNode",
+    "file": "src/components/ParadigmNode.tsx",
+    "symbol": "ParadigmNode",
+    "group": "canvas",
+    "title": "范式步骤节点",
+    "category": "画布节点",
+    "description": "切换步骤种类并修改操作提示，查看流程步骤的编辑方式。",
+    "storyId": "parts-canvas--paradigm-node"
+  },
+  {
+    "key": "Paragraph",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Paragraph",
+    "group": "content",
+    "title": "带交互预览的回答段落",
+    "category": "阅读与展示",
+    "description": "阅读正文并展开段落中嵌入的路线说明。",
+    "storyId": "parts-content--paragraph"
+  },
+  {
+    "key": "PdfComment",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfComment",
+    "group": "content",
+    "title": "PDF 批注编辑器",
+    "description": "修改已有批注，保存或取消编辑。",
+    "category": "文档与附件",
+    "storyId": "parts-content--pdf-comment"
+  },
+  {
+    "key": "PdfDocumentView",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfDocumentView",
+    "group": "content",
+    "title": "PDF 阅读与标注",
+    "category": "文档与附件",
+    "description": "滚动两页原始 PDF，在页面上选择文字或添加标注。",
+    "storyId": "parts-content--pdf-document-view"
+  },
+  {
+    "key": "PdfOriginalPage",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfOriginalPage",
+    "group": "content",
+    "title": "PDF 原始页面",
+    "description": "阅读原生分页文本，并点开现有批注。",
+    "category": "文档与附件",
+    "storyId": "parts-content--pdf-original-page"
+  },
+  {
+    "key": "PdfPageSurface",
+    "file": "src/components/PdfDocumentView.tsx",
+    "symbol": "PdfPageSurface",
+    "group": "content",
+    "title": "PDF 页面图像与文本层",
+    "description": "选取页面文字，或使用高亮工具标记原文。",
+    "category": "文档与附件",
+    "storyId": "parts-content--pdf-page-surface"
+  },
+  {
+    "key": "Pre",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Pre",
+    "group": "content",
+    "title": "Markdown 预格式块",
+    "category": "阅读与展示",
+    "description": "查看代码与流程图使用的两种预格式内容。",
+    "storyId": "parts-content--pre"
+  },
+  {
+    "key": "ProfileDrawer",
+    "file": "src/components/ui/MemoryPage.tsx",
+    "symbol": "ProfileDrawer",
+    "group": "controls",
+    "title": "个人记忆文档抽屉",
+    "category": "回忆与资料",
+    "description": "编辑偏好文档并保存或取消。",
+    "storyId": "parts-controls--profile-drawer"
+  },
+  {
+    "key": "ProjectSwitcher",
+    "file": "src/components/ProjectSwitcher.tsx",
+    "symbol": "ProjectSwitcher",
+    "group": "content",
+    "title": "画布项目切换器",
+    "category": "首页与画布入口",
+    "description": "打开项目菜单，浏览两份样例画布及其管理操作。",
+    "storyId": "parts-content--project-switcher"
+  },
+  {
+    "key": "ProjectUuid",
+    "file": "src/components/ProjectSwitcher.tsx",
+    "symbol": "ProjectUuid",
+    "group": "content",
+    "title": "画布唯一标识",
+    "description": "点项目名称下方的 UUID，复制画布标识。",
+    "category": "首页与画布入口",
+    "storyId": "parts-content--project-uuid"
+  },
+  {
+    "key": "ProviderConnectionForm",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "data-provider-url",
+    "title": "添加 API 连接表单",
+    "category": "设置",
+    "description": "填写示例地址，获取模型清单，勾选模型并保存到演示工作区。",
+    "storyId": "parts-controls--provider-connection-form"
+  },
+  {
+    "key": "QuestionAttachmentDialog",
+    "file": "src/components/QuestionAttachmentDialog.tsx",
+    "symbol": "QuestionAttachmentDialog",
+    "group": "content",
+    "title": "提问附件详情",
+    "category": "提问附件",
+    "description": "查看附件内容，更改可编辑文本或关闭详情。",
+    "storyId": "parts-content--question-attachment-dialog"
+  },
+  {
+    "key": "QuestionAttachments",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "QuestionAttachments",
+    "group": "content",
+    "title": "节点提问附件",
+    "category": "提问附件",
+    "description": "打开节点中的样例附件，编辑或移除文件。",
+    "storyId": "parts-content--question-attachments"
+  },
+  {
+    "key": "QuestionAttachmentTile",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "QuestionAttachmentTile",
+    "group": "content",
+    "title": "提问附件标签",
+    "description": "点附件标签查看详情，或使用移除按钮。",
+    "category": "提问附件",
+    "storyId": "parts-content--question-attachment-tile"
+  },
+  {
+    "key": "QuestionAttachmentTray",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "QuestionAttachmentTray",
+    "group": "content",
+    "title": "草稿附件列表",
+    "category": "提问附件",
+    "description": "打开、移除或重新添加草稿附件。",
+    "storyId": "parts-content--question-attachment-tray"
+  },
+  {
+    "key": "QuestionFilePicker",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "QuestionFilePicker",
+    "group": "content",
+    "title": "提问文件选择器",
+    "category": "提问附件",
+    "description": "点回形针选择本机文件，所选附件显示在样例草稿中。",
+    "storyId": "parts-content--question-file-picker"
+  },
+  {
+    "key": "QuestionSection",
+    "file": "src/components/focus-panel/QuestionSection.tsx",
+    "symbol": "QuestionSection",
+    "group": "content",
+    "title": "问题阅读与编辑",
+    "category": "节点阅读侧栏",
+    "description": "阅读问题，打开编辑框修改文字，或按 Esc 返回。",
+    "storyId": "parts-content--question-section"
+  },
+  {
+    "key": "ReaderClipFlight",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "flyToCanvas",
+    "group": "content",
+    "title": "摘录飞向画布的动画",
+    "category": "阅读与展示",
+    "description": "点击选区操作栏的便笺按钮，观察摘录飞向画布。再选一段文字可以重试。",
+    "storyId": "parts-content--reader-clip-flight"
+  },
+  {
+    "key": "ReaderOverlay",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content",
+    "title": "材料阅读面板",
+    "description": "切换原文与文本视图，在面板中滚动阅读。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--reader-overlay"
+  },
+  {
+    "key": "ReaderSelectionActions",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content",
+    "title": "选中文字后的提问栏",
+    "category": "阅读与展示",
+    "description": "选区已就绪，可以输入追问，或点击便笺按钮把文字摘到画布。",
+    "storyId": "parts-content--reader-selection-actions"
+  },
+  {
+    "key": "ReaderThreadRail",
+    "file": "src/components/MaterialReader.tsx",
+    "symbol": "ReaderOverlay",
+    "group": "content",
+    "title": "材料关联讨论栏",
+    "description": "阅读来自该材料的提问，收起后可以用底部讨论标签重新打开。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--reader-thread-rail"
+  },
+  {
+    "key": "ReasoningDisclosure",
+    "file": "src/components/ui/ReasoningDisclosure.tsx",
+    "symbol": "ReasoningDisclosure",
+    "group": "controls",
+    "title": "推理过程折叠区",
+    "category": "阅读与对话",
+    "description": "展开推理文本，再收起以返回回答。",
+    "storyId": "parts-controls--reasoning-disclosure"
+  },
+  {
+    "key": "RecallChip",
+    "file": "src/components/ui/RecallChip.tsx",
+    "symbol": "RecallChip",
+    "group": "controls",
+    "title": "回忆选项",
+    "category": "回忆与资料",
+    "description": "打开回忆菜单，设置本次回忆的范围和用量。",
+    "storyId": "parts-controls--recall-chip"
+  },
+  {
+    "key": "RecallResults",
+    "file": "src/components/ui/RecallResults.tsx",
+    "symbol": "RecallResults",
+    "group": "controls",
+    "title": "回忆搜索结果",
+    "category": "回忆与资料",
+    "description": "阅读“步行”的搜索结果，展开命中记录查看上下文。",
+    "storyId": "parts-controls--recall-results"
+  },
+  {
+    "key": "RecallSection",
+    "file": "src/components/focus-panel/RecallSection.tsx",
+    "symbol": "RecallSection",
+    "group": "content",
+    "title": "回忆结果区域",
+    "category": "节点阅读侧栏",
+    "description": "展开匹配的历史片段，查看内容并切换其上下文状态。",
+    "storyId": "parts-content--recall-section"
+  },
+  {
+    "key": "RelatedSection",
+    "file": "src/components/focus-panel/RelatedSection.tsx",
+    "symbol": "RelatedSection",
+    "group": "content",
+    "title": "关联对话检索",
+    "category": "节点阅读侧栏",
+    "description": "展开后浏览示例历史，添加检索词或选择主题。",
+    "storyId": "parts-content--related-section"
+  },
+  {
+    "key": "ReleaseNotesDialog",
+    "file": "src/components/ui/ReleaseNotesDialog.tsx",
+    "symbol": "ReleaseNotesDialog",
+    "group": "controls",
+    "title": "版本记录",
+    "category": "对话框与通知",
+    "description": "浏览不同版本的变更记录并返回。",
+    "storyId": "parts-controls--release-notes-dialog"
+  },
+  {
+    "key": "ResizableConversation",
+    "file": "src/components/ConversationSplit.tsx",
+    "symbol": "ResizableConversation",
+    "group": "content",
+    "title": "问答阅读分隔线",
+    "description": "拖动或用键盘调整问题与回答的阅读比例。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--resizable-conversation"
+  },
+  {
+    "key": "ResizeGrip",
+    "file": "src/components/ResizeGrip.tsx",
+    "symbol": "ResizeGrip",
+    "group": "canvas",
+    "title": "尺寸调节标记",
+    "category": "画布节点",
+    "description": "在节点边缘找到横向、纵向和对角线标记，拖动改变尺寸。",
+    "storyId": "parts-canvas--resize-grip"
+  },
+  {
+    "key": "ResponseSection",
+    "file": "src/components/focus-panel/ResponseSection.tsx",
+    "symbol": "ResponseSection",
+    "group": "content",
+    "title": "回答阅读与操作",
+    "category": "节点阅读侧栏",
+    "description": "切换回答版本、复制内容或使用高亮工具。",
+    "storyId": "parts-content--response-section"
+  },
+  {
+    "key": "ResponseVersions",
+    "file": "src/components/ui/ResponseActions.tsx",
+    "symbol": "ResponseVersions",
+    "group": "controls",
+    "title": "回答版本切换",
+    "category": "阅读与对话",
+    "description": "在两次回答之间切换，观察版本号和正文。",
+    "storyId": "parts-controls--response-versions"
+  },
+  {
+    "key": "RichDocumentBody",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "RichDocumentBody",
+    "group": "content",
+    "title": "富文本编辑正文",
+    "description": "输入文字、选择段落并使用顶部工具修改格式。",
+    "category": "文档与附件",
+    "storyId": "parts-content--rich-document-body"
+  },
+  {
+    "key": "RichDocumentEditor",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "RichDocumentEditor",
+    "group": "content",
+    "title": "富文本编辑器",
+    "category": "文档与附件",
+    "description": "编辑示例文档、选择段落样式并保存到样例节点。",
+    "storyId": "parts-content--rich-document-editor"
+  },
+  {
+    "key": "RoutingValue",
+    "file": "src/components/EdgeRoutingControls.tsx",
+    "symbol": "RoutingValue",
+    "group": "canvas",
+    "title": "走线参数数值控件",
+    "category": "画布连线",
+    "description": "在数值框与滑块之间切换，观察同一个走线参数与图示。",
+    "storyId": "parts-canvas--routing-value"
+  },
+  {
+    "key": "S",
+    "file": "src/components/ui/ThoughtMapDialog.tsx",
+    "symbol": "S",
+    "group": "controls",
+    "title": "思维图结构图形",
+    "category": "对话框与通知",
+    "description": "在作品预览中查看由节点和连线构成的矢量结构。",
+    "storyId": "parts-controls--s"
+  },
+  {
+    "key": "SearchBar",
+    "file": "src/components/SearchBar.tsx",
+    "symbol": "SearchBar",
+    "group": "content",
+    "title": "画布搜索",
+    "category": "首页与画布入口",
+    "description": "输入「步行」「河岸」或「市集」，用方向键移动并回车定位结果。",
+    "storyId": "parts-content--search-bar"
+  },
+  {
+    "key": "SearchToggles",
+    "file": "src/components/ui/SearchToggles.tsx",
+    "symbol": "SearchToggles",
+    "group": "controls",
+    "title": "搜索能力开关",
+    "category": "模型与工具",
+    "description": "切换联网搜索和学术搜索。",
+    "storyId": "parts-controls--search-toggles"
+  },
+  {
+    "key": "SelectionActionPopover",
+    "file": "src/components/SelectionArrangeMenu.tsx",
+    "symbol": "SelectionActionPopover",
+    "group": "canvas",
+    "title": "选区排列浮层",
+    "category": "画布选区与分区",
+    "description": "在选区打开排列浮层，使用方向键浏览命令并执行或退出。",
+    "storyId": "parts-canvas--selection-action-popover"
+  },
+  {
+    "key": "SelectionArrangeMenu",
+    "file": "src/components/SelectionArrangeMenu.tsx",
+    "symbol": "SelectionArrangeMenu",
+    "group": "canvas",
+    "title": "选区排列菜单",
+    "category": "画布选区与分区",
+    "description": "打开对齐或层级菜单，在下面的画布查看结果。",
+    "storyId": "parts-canvas--selection-arrange-menu"
+  },
+  {
+    "key": "SelectionInspector",
+    "file": "src/components/SelectionInspector.tsx",
+    "symbol": "SelectionInspector",
+    "group": "canvas",
+    "title": "选区属性面板",
+    "category": "画布选区与分区",
+    "description": "在属性面板中调整节点几何与外观，或收起面板。",
+    "storyId": "parts-canvas--selection-inspector"
+  },
+  {
+    "key": "SelectionRegion",
+    "file": "src/components/SelectionRegion.tsx",
+    "symbol": "SelectionRegion",
+    "group": "canvas",
+    "title": "画布框选区域",
+    "category": "画布选区与分区",
+    "description": "在选区边界切换节点和连线，点击空白处结束框选。",
+    "storyId": "parts-canvas--selection-region"
+  },
+  {
+    "key": "SelectionResizeControls",
+    "file": "src/components/SelectionResizeControls.tsx",
+    "symbol": "SelectionResizeControls",
+    "group": "canvas",
+    "title": "选区尺寸控制柄",
+    "category": "画布选区与分区",
+    "description": "拖动选区边缘调整两个节点的尺寸，也可移动整个选区。",
+    "storyId": "parts-canvas--selection-resize-controls"
+  },
+  {
+    "key": "SelectionTargetControl",
+    "file": "src/components/SelectionTargetControl.tsx",
+    "symbol": "SelectionTargetControl",
+    "group": "canvas",
+    "title": "框选对象切换",
+    "category": "画布选区与分区",
+    "description": "切换框内的节点或连线，观察下方示例图的选中状态。",
+    "storyId": "parts-canvas--selection-target-control"
+  },
+  {
+    "key": "SelectionToolbar",
+    "file": "src/components/SelectionToolbar.tsx",
+    "symbol": "SelectionToolbar",
+    "group": "canvas",
+    "title": "选区对象操作",
+    "category": "画布选区与分区",
+    "description": "查看多选节点的尺寸、排列与批量操作。",
+    "storyId": "parts-canvas--selection-toolbar"
+  },
+  {
+    "key": "SentQuestionAttachments",
+    "file": "src/components/QuestionAttachments.tsx",
+    "symbol": "SentQuestionAttachments",
+    "group": "content",
+    "title": "已发送的附件",
+    "category": "提问附件",
+    "description": "打开提问时附带的文件进行阅读。",
+    "storyId": "parts-content--sent-question-attachments"
+  },
+  {
+    "key": "SettingsNavigation",
+    "file": "src/components/ui/SettingsNavigation.tsx",
+    "symbol": "SettingsNavigation",
+    "group": "controls",
+    "title": "设置分类导航",
+    "category": "设置",
+    "description": "切换设置分区，窄屏时可使用下拉导航。",
+    "storyId": "parts-controls--settings-navigation"
+  },
+  {
+    "key": "ShareDialog",
+    "file": "src/components/ui/ShareDialog.tsx",
+    "symbol": "ShareDialog",
+    "group": "controls",
+    "title": "分享与导出",
+    "category": "对话框与通知",
+    "description": "选择导出方式，或进入思维图预览。",
+    "storyId": "parts-controls--share-dialog"
+  },
+  {
+    "key": "SourceGroup",
+    "file": "src/components/NodeInputRegion.tsx",
+    "symbol": "SourceGroup",
+    "group": "canvas",
+    "title": "节点输入来源分组",
+    "category": "画布节点",
+    "description": "展开或收起上游对话和附件来源，查看分组内明细。",
+    "storyId": "parts-canvas--source-group"
+  },
+  {
+    "key": "StartupFailure",
+    "file": "src/main.tsx",
+    "symbol": "start",
+    "group": "workspace",
+    "title": "本地数据启动失败",
+    "category": "应用启动",
+    "description": "在示例错误提示中点击重试，重新读取并进入画布。",
+    "storyId": "parts-workspace--startup-failure"
+  },
+  {
+    "key": "StartupProgress",
+    "file": "src/main.tsx",
+    "symbol": "start",
+    "group": "workspace",
+    "title": "本地数据启动进度",
+    "category": "应用启动",
+    "description": "查看数据核对进度；样例读取完成后进入画布。",
+    "storyId": "parts-workspace--startup-progress"
+  },
+  {
+    "key": "StatGlyph",
+    "file": "src/components/ui/ThoughtMapDialog.tsx",
+    "symbol": "StatGlyph",
+    "group": "controls",
+    "title": "思维图统计标记",
+    "category": "对话框与通知",
+    "description": "切换显示统计，查看各类节点和连线的计数标记。",
+    "storyId": "parts-controls--stat-glyph"
+  },
+  {
+    "key": "StreamingFileText",
+    "file": "src/components/FileTextPreview.tsx",
+    "symbol": "StreamingFileText",
+    "group": "content",
+    "title": "流式文件修改预览",
+    "category": "文档与附件",
+    "description": "比较文件原句与替换文字的位置。",
+    "storyId": "parts-content--streaming-file-text"
+  },
+  {
+    "key": "StructuredDetails",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "StructuredDetails",
+    "group": "controls",
+    "title": "结构化活动详情",
+    "category": "Agent 与批准",
+    "description": "查看计划的完成项与进行中步骤，展开原始详情。",
+    "storyId": "parts-controls--structured-details"
+  },
+  {
+    "key": "SuperDocEditor",
+    "file": "src/components/SuperDocEditor.tsx",
+    "symbol": "SuperDocEditor",
+    "group": "content",
+    "title": "原生文档编辑器",
+    "category": "文档与附件",
+    "description": "直接在 DOCX 原始页面上修改文字并检查保存状态。",
+    "storyId": "parts-content--super-doc-editor"
+  },
+  {
+    "key": "SuperDocToolbar",
+    "file": "src/components/SuperDocToolbar.tsx",
+    "symbol": "SuperDocToolbar",
+    "group": "content",
+    "title": "原生文档工具栏",
+    "category": "文档与附件",
+    "description": "选中文档文字，使用实际编辑器的格式工具修改字体或段落。",
+    "storyId": "parts-content--super-doc-toolbar"
+  },
+  {
+    "key": "Table",
+    "file": "src/components/Markdown.tsx",
+    "symbol": "Table",
+    "group": "content",
+    "title": "Markdown 表格",
+    "category": "阅读与展示",
+    "description": "对照每条路线的长度和遮荫记录。",
+    "storyId": "parts-content--table"
+  },
+  {
+    "key": "TerminalOutput",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "TerminalOutput",
+    "group": "controls",
+    "title": "命令运行输出",
+    "category": "Agent 与批准",
+    "description": "在输出区滚动阅读终端输出，或收起命令。",
+    "storyId": "parts-controls--terminal-output"
+  },
+  {
+    "key": "ThoughtEdgeView",
+    "file": "src/components/ThoughtEdgeView.tsx",
+    "symbol": "ThoughtEdgeView",
+    "group": "canvas",
+    "title": "画布连线",
+    "category": "画布连线",
+    "description": "点击连线选中，拖动任一端节点查看路径和箭头随位置更新。",
+    "storyId": "parts-canvas--thought-edge-view"
+  },
+  {
+    "key": "ThoughtMapDialog",
+    "file": "src/components/ui/ThoughtMapDialog.tsx",
+    "symbol": "ThoughtMapDialog",
+    "group": "controls",
+    "title": "思维图导出",
+    "category": "对话框与通知",
+    "description": "编辑图题和说明，调整导出布局并预览实例。",
+    "storyId": "parts-controls--thought-map-dialog"
+  },
+  {
+    "key": "ThoughtMapPill",
+    "file": "src/App.tsx",
+    "symbol": "ThoughtMapPill",
+    "group": "workspace",
+    "title": "思路地图与继续工作入口",
+    "category": "画布工具",
+    "description": "在缩远的画布底边打开思路地图，或回到最近处理的节点。",
+    "storyId": "parts-workspace--thought-map-pill"
+  },
+  {
+    "key": "ThoughtNode",
+    "file": "src/components/ThoughtNode.tsx",
+    "symbol": "ThoughtNode",
+    "group": "canvas",
+    "title": "问答节点",
+    "category": "画布节点",
+    "description": "阅读提问与回答，编辑节点内容或调整分栏。",
+    "storyId": "parts-canvas--thought-node"
+  },
+  {
+    "key": "TimelineBar",
+    "file": "src/components/ui/TimelineBar.tsx",
+    "symbol": "TimelineBar",
+    "group": "controls",
+    "title": "画布时间标尺",
+    "category": "阅读与对话",
+    "description": "悬停查看节点时间，单击刻度定位，双击进入阅读缩放。",
+    "storyId": "parts-controls--timeline-bar"
+  },
+  {
+    "key": "TimelineOverviewModal",
+    "file": "src/components/ui/TimelineOverviewModal.tsx",
+    "symbol": "TimelineOverviewModal",
+    "group": "controls",
+    "title": "时间线总览",
+    "category": "回忆与资料",
+    "description": "调整详略滑块，浏览样例节点并定位。",
+    "storyId": "parts-controls--timeline-overview-modal"
+  },
+  {
+    "key": "TipBox",
+    "file": "src/components/ui/GlobalTooltip.tsx",
+    "symbol": "TipBox",
+    "group": "controls",
+    "title": "工具提示浮层",
+    "category": "对话框与通知",
+    "description": "聚焦或悬停触发提示，按 Esc 关闭浮层。",
+    "storyId": "parts-controls--tip-box"
+  },
+  {
+    "key": "Toaster",
+    "file": "src/components/ui/Toaster.tsx",
+    "symbol": "Toaster",
+    "group": "controls",
+    "title": "状态通知",
+    "category": "对话框与通知",
+    "description": "显示保存反馈，点关闭按钮移除通知。",
+    "storyId": "parts-controls--toaster"
+  },
+  {
+    "key": "Toggle",
+    "file": "src/components/ui/MemoryPage.tsx",
+    "symbol": "Toggle",
+    "group": "controls",
+    "title": "记忆偏好开关",
+    "category": "回忆与资料",
+    "description": "打开或关闭回忆与记忆设置。",
+    "storyId": "parts-controls--toggle"
+  },
+  {
+    "key": "Tool",
+    "file": "src/components/RichDocumentEditor.tsx",
+    "symbol": "Tool",
+    "group": "content",
+    "title": "富文本格式工具",
+    "description": "选中正文，切换加粗、斜体或下划线。",
+    "category": "文档与附件",
+    "storyId": "parts-content--tool"
+  },
+  {
+    "key": "ToolProgressLine",
+    "file": "src/components/ui/ToolProgressLine.tsx",
+    "symbol": "ToolProgressLine",
+    "group": "controls",
+    "title": "工具进度行",
+    "category": "阅读与对话",
+    "description": "查看运行中的工具名称与查询内容。",
+    "storyId": "parts-controls--tool-progress-line"
+  },
+  {
+    "key": "ToolsSettings",
+    "file": "src/components/ui/CanvasModelSettings.tsx",
+    "symbol": "ToolsSettings",
+    "group": "controls",
+    "title": "搜索工具设置",
+    "category": "设置",
+    "description": "切换搜索能力并编辑搜索连接草稿。",
+    "storyId": "parts-controls--tools-settings"
+  },
+  {
+    "key": "TopicsPanel",
+    "file": "src/components/ui/TopicsPanel.tsx",
+    "symbol": "TopicsPanel",
+    "group": "controls",
+    "title": "主题管理面板",
+    "category": "回忆与资料",
+    "description": "展开主题、查看相关记录或编辑主题。",
+    "storyId": "parts-controls--topics-panel"
+  },
+  {
+    "key": "Tutorial",
+    "file": "src/components/Tutorial.tsx",
+    "symbol": "Tutorial",
+    "group": "content",
+    "title": "使用指南",
+    "category": "首页与画布入口",
+    "description": "点击或使用左右方向键翻阅操作示例。",
+    "storyId": "parts-content--tutorial"
+  },
+  {
+    "key": "VisionIcon",
+    "file": "src/components/ui/CanvasModelList.tsx",
+    "symbol": "VisionIcon",
+    "group": "controls",
+    "title": "图片输入能力图标",
+    "category": "模型与工具",
+    "description": "展开模型来源，在支持图片输入的来源或模型旁查看能力标记。",
+    "storyId": "parts-controls--vision-icon"
+  },
+  {
+    "key": "WaitingPill",
+    "file": "src/components/ui/WaitingPill.tsx",
+    "symbol": "WaitingPill",
+    "group": "controls",
+    "title": "待处理请求入口",
+    "category": "Agent 与批准",
+    "description": "显示等待你回应的节点数量，点按后进入对应请求。",
+    "storyId": "parts-controls--waiting-pill"
+  },
+  {
+    "key": "WhatsNewDialog",
+    "file": "src/components/ui/WhatsNewDialog.tsx",
+    "symbol": "WhatsNewDialog",
+    "group": "controls",
+    "title": "版本更新介绍",
+    "category": "对话框与通知",
+    "description": "阅读升级后的功能介绍或进入完整版本记录。",
+    "storyId": "parts-controls--whats-new-dialog"
+  },
+  {
+    "key": "WhatsNewItems",
+    "file": "src/components/ui/WhatsNewDialog.tsx",
+    "symbol": "WhatsNewItems",
+    "group": "controls",
+    "title": "版本更新条目",
+    "category": "对话框与通知",
+    "description": "查看真实版本中的编号、标题、说明和相关链接。",
+    "storyId": "parts-controls--whats-new-items"
+  },
+  {
+    "key": "WhatsNewMediaView",
+    "file": "src/components/ui/WhatsNewDialog.tsx",
+    "symbol": "WhatsNewMediaView",
+    "group": "controls",
+    "title": "版本演示媒体",
+    "category": "对话框与通知",
+    "description": "在发布说明中查看随应用提供的功能演示。",
+    "storyId": "parts-controls--whats-new-media-view"
+  },
+  {
+    "key": "WorkspaceAgentsPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'agents'",
+    "title": "Agent 设置页",
+    "category": "设置",
+    "description": "查看 Agent 连接、工作目录、审批方式及推理强度。",
+    "storyId": "parts-controls--workspace-agents-page"
+  },
+  {
+    "key": "WorkspaceEdgesPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'edges'",
+    "title": "连线设置页",
+    "category": "设置",
+    "description": "调整连线路由并在预览中查看变化。",
+    "storyId": "parts-controls--workspace-edges-page"
+  },
+  {
+    "key": "WorkspaceGeneralPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'general'",
+    "title": "界面设置页",
+    "category": "设置",
+    "description": "切换界面外观和画布偏好。",
+    "storyId": "parts-controls--workspace-general-page"
+  },
+  {
+    "key": "WorkspaceJudgePage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'judge'",
+    "title": "判断模型设置页",
+    "category": "设置",
+    "description": "切换判断模型，打开或关闭辅助判断。",
+    "storyId": "parts-controls--workspace-judge-page"
+  },
+  {
+    "key": "WorkspaceNodesPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'nodes'",
+    "title": "节点设置页",
+    "category": "设置",
+    "description": "设置节点卡片的显示偏好与文字缩放。",
+    "storyId": "parts-controls--workspace-nodes-page"
+  },
+  {
+    "key": "WorkspaceProvidersPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "data-provider-add",
+    "title": "回答模型设置页",
+    "category": "设置",
+    "description": "管理可用的 API 连接、模型与默认回答模型。",
+    "storyId": "parts-controls--workspace-providers-page"
+  },
+  {
+    "key": "WorkspaceSettings",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "title": "工作区设置",
+    "category": "设置",
+    "description": "打开设置，切换画布、模型和连接等分区。",
+    "storyId": "parts-controls--workspace-settings"
+  },
+  {
+    "key": "WorkspaceToolsPage",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "WorkspaceSettings",
+    "group": "controls",
+    "marker": "section === 'tools'",
+    "title": "工具设置页",
+    "category": "设置",
+    "description": "设置搜索能力，编辑当前工具的连接草稿。",
+    "storyId": "parts-controls--workspace-tools-page"
+  },
+  {
+    "key": "ZoomText",
+    "file": "src/components/ZoomText.tsx",
+    "symbol": "ZoomText",
+    "group": "canvas",
+    "title": "随缩放变化的摘要",
+    "category": "画布节点",
+    "description": "拖动缩放滑块，观察摘要如何随画布比例改变层级。",
+    "storyId": "parts-canvas--zoom-text"
+  }
+]

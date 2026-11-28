@@ -1,0 +1,102 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useStore } from '../../src/store';
+import { useConnectionLayoutPreferences } from '../../src/lib/connection-layout-preferences';
+import ConnectionLayoutControls from '../../src/components/ConnectionLayoutControls';
+import { InterfacePreferences } from '../../src/components/CanvasPreferences';
+import EdgeRoutingControls from '../../src/components/EdgeRoutingControls';
+import { Diagram } from './canvas-fixture';
+import { ArrangeExample, FrameSettingsExample, SelectionToolbarExample } from './canvas-selection';
+import { LibraryExample } from './canvas-tools';
+
+const WorkspaceCanvas = lazy(async () => ({ default: (await import('./workspace')).workspaceExamples.Canvas.render }));
+export function CanvasWorkspaceExample() {
+  return <Suspense fallback={null}><WorkspaceCanvas /></Suspense>;
+}
+
+// Open a nested control through its production entry after its owner has mounted.
+function OpenControl({ selector, children, portal = false }: { selector: string; children: ReactNode; portal?: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = portal ? document.body : host.current;
+    if (!element) return;
+    const observer = new MutationObserver(open);
+    function open() {
+      const control = element?.querySelector<HTMLButtonElement>(selector);
+      if (control) { observer.disconnect(); if (control.getAttribute('aria-expanded') !== 'true') control.click(); }
+    }
+    observer.observe(element, { childList: true, subtree: true });
+    open();
+    return () => observer.disconnect();
+  }, [selector, portal]);
+  return <div ref={host}>{children}</div>;
+}
+
+export function LayerItemsExample() {
+  return <OpenControl selector="[data-selection-layers]"><ArrangeExample /></OpenControl>;
+}
+export function ActionPopoverExample() {
+  return <OpenControl selector="[data-selection-align]"><ArrangeExample /></OpenControl>;
+}
+export function GeometryExample() { return <div className="wb-fixture-geometry"><SelectionToolbarExample /></div>; }
+export function FrameNameExample() { return <div className="wb-fixture-frame-name"><FrameSettingsExample /></div>; }
+export function AppearanceExample() { return <div className="wb-fixture-appearance"><InterfacePreferences /></div>; }
+export function RoutingValueExample() { return <div className="wb-fixture-routing"><EdgeRoutingControls /></div>; }
+export function LibraryNavigationExample() {
+  return <div className="wb-library-narrow"><OpenControl selector="[data-library-nav-toggle]" portal><LibraryExample /></OpenControl></div>;
+}
+export function PaletteDragExample() {
+  useEffect(() => {
+    const pointerId = 1000001;
+    const release = () => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId }));
+    const clearOnKey = (e: KeyboardEvent) => { if (e.key === 'Escape') release(); };
+    const observer = new MutationObserver(show);
+    function show() {
+      const entry = document.querySelector<HTMLElement>('[data-content-palette] button:nth-last-child(3)');
+      if (!entry) return;
+      observer.disconnect();
+      const { left, top, width, height } = entry.getBoundingClientRect();
+      const clientX = left + width / 2, clientY = top + height / 2;
+      entry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId, clientX, clientY }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId, clientX: clientX + 45, clientY: clientY - 52 }));
+      // Dismiss the staged pointer before the visitor starts their own drag.
+      window.addEventListener('pointerdown', release, { capture: true, once: true });
+      window.addEventListener('keydown', clearOnKey);
+    }
+    observer.observe(document.body, { childList: true, subtree: true }); show();
+    return () => {
+      observer.disconnect(); release();
+      window.removeEventListener('pointerdown', release, true);
+      window.removeEventListener('keydown', clearOnKey);
+    };
+  }, []);
+  return <CanvasWorkspaceExample />;
+}
+export function LayoutSampleExample() {
+  useLayoutEffect(() => { useConnectionLayoutPreferences.getState().setSettings({ enabled: true }); }, []);
+  return <ConnectionLayoutControls />;
+}
+export function LabelExample() {
+  useLayoutEffect(() => {
+    useStore.setState(s => ({ edges: s.edges.map(e => ({ ...e, data: { ...e.data, label: '检索依据' } })) }));
+  }, []);
+  return <Diagram />;
+}
+export function ExtractionExample() {
+  useLayoutEffect(() => {
+    const image = document.createElement('canvas');
+    image.width = 220; image.height = 65;
+    const ctx = image.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, image.width, image.height);
+      ctx.fillStyle = '#27273a'; ctx.font = '14px sans-serif';
+      ctx.fillText('检索耗时', 12, 24);
+      ctx.fillStyle = '#7162bd'; ctx.fillRect(12, 37, 120, 8); ctx.fillRect(12, 50, 48, 8);
+    }
+    const attachment = { id: 'sample-image', type: 'image/png', name: '检索记录.png', size: 900,
+      content: image.toDataURL('image/png').split(',')[1], extractedText: '按主题检索耗时 5 分钟，按使用情境检索耗时 2 分钟。' };
+    useStore.setState(s => ({ nodes: s.nodes.map(n => n.id === 'note' ? { ...n, width: 380, height: 285, data: {
+      ...n.data, stepKind: 'file', displayName: '检索记录', attachments: [attachment],
+    } } : n) }));
+  }, []);
+  return <OpenControl selector="[data-extract-toggle]"><Diagram view="content" /></OpenControl>;
+}

@@ -1,3 +1,4 @@
+import './offline-preview';
 import { useLayoutEffect } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import '@fontsource-variable/inter/index.css';
@@ -14,6 +15,7 @@ useI18n.setState({ lang: 'zh' });
 
 const preview: Preview = {
   parameters: {
+    options: {storySort:{order:['目录','设计系统','组件','输入区','基础控件']}},
     layout: 'fullscreen',
     backgrounds: { disable: true },
   },

@@ -2,15 +2,36 @@ import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { componentStyleRegistry } from './style-registry';
 
 // The application Vite config mounts the local database during development.
 // The workbench renders its own fixtures on a separate origin.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), componentStyleRegistry(), {
+    name: 'workbench-startup-fixture',
+    enforce: 'pre',
+    resolveId(id, importer) {
+      if (!importer?.endsWith('/src/main.tsx?wb-boot')) return;
+      if (id === './lib/disk-storage') return fileURLToPath(new URL('./boot-storage.fixture.ts',import.meta.url));
+      if (id === './app-entry') return fileURLToPath(new URL('./boot-ready.fixture.ts',import.meta.url));
+    },
+  }],
   envDir: false,
   publicDir: false,
   resolve: {
     alias: [{
+      find: /^(?:\.\.\/|\.\/)+(?:lib\/)?openrouter-oauth$/,
+      replacement: fileURLToPath(new URL('../workbench/examples/controls/oauth.fixture.ts', import.meta.url)),
+    }, {
+      find: 'idb-keyval',
+      replacement: fileURLToPath(new URL('./storage.fixture.ts', import.meta.url)),
+    }, {
+      find: /^(?:\.\.\/|\.\/)+(?:lib\/)?why-bridge$/,
+      replacement: fileURLToPath(new URL('../workbench/examples/content/why.ts', import.meta.url)),
+    }, {
+      find: /^(?:\.\.\/|\.\/)+(?:lib\/)?embedded$/,
+      replacement: fileURLToPath(new URL('../workbench/examples/controls/embedded.fixture.ts', import.meta.url)),
+    }, {
       find: /^(?:\.\.\/|\.\/)+(?:lib\/)?agents\/host$/,
       replacement: fileURLToPath(new URL('./agent-host.fixture.ts', import.meta.url)),
     }],

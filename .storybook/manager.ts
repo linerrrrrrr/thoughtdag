@@ -6,7 +6,7 @@ addons.setConfig({
   theme: create({
     base: 'light',
     brandTitle: 'ThoughtDAG · 组件目录',
-    brandUrl: '?path=/story/source-picker--source-row',
+    brandUrl: '?path=/story/component-directory--all',
     brandTarget: '_self',
     colorPrimary: '#6b5ce7',
     colorSecondary: '#574ac9',

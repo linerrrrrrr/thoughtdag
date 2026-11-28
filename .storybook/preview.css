@@ -4,3 +4,11 @@ html, body[data-type-surface='screen'] {
   min-height: 100%;
   overflow: visible;
 }
+/* The embedded application already applies the product density. Keep its
+   host viewport in CSS pixels so pointer coordinates and zoom are applied once. */
+body[data-type-surface='screen']:has(.wb-product-frame),
+body[data-type-surface='screen']:has([data-workbench-directory]) {
+  zoom: 1;
+  --ui-vh: 1vh;
+  --ui-dvh: 1dvh;
+}

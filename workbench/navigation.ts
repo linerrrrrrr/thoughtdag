@@ -16,7 +16,11 @@ function observeTheme(notify: () => void) {
 }
 
 export function useRuleValues() {
-  useSyncExternalStore(observeTheme, () => document.documentElement.dataset.theme);
+  useWorkbenchTheme();
   const styles = getComputedStyle(document.documentElement);
   return (token: string) => styles.getPropertyValue(token).trim() || '未定义';
+}
+
+export function useWorkbenchTheme() {
+  return useSyncExternalStore(observeTheme, () => document.documentElement.dataset.theme ?? 'light');
 }

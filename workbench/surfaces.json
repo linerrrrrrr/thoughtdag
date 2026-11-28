@@ -1,0 +1,14 @@
+[
+  {"key":"App","file":"src/App.tsx","symbol":"App","group":"workspace"},
+  {"key":"Canvas","file":"src/App.tsx","symbol":"Canvas","group":"workspace"},
+  {"key":"NodeDispatch","file":"src/App.tsx","symbol":"NodeDispatch","group":"workspace"},
+  {"key":"StartupProgress","file":"src/main.tsx","symbol":"start","group":"workspace"},
+  {"key":"BrowserImportChoice","file":"src/main.tsx","symbol":"start","group":"workspace"},
+  {"key":"StartupFailure","file":"src/main.tsx","symbol":"start","group":"workspace"},
+  {"key":"MoreActions","file":"src/App.tsx","symbol":"Canvas","group":"workspace","marker":"data-toolbar-more-panel"},
+  {"key":"EdgeContextMenu","file":"src/App.tsx","symbol":"Canvas","group":"workspace","marker":"screenToUi(edgeMenu.x)"},
+  {"key":"ThoughtMapPill","file":"src/App.tsx","symbol":"ThoughtMapPill","group":"workspace"},
+  {"key":"DesktopSplash","file":"runtime/status-pages/splash.html","symbol":"body","group":"workspace"},
+  {"key":"DesktopAuthorization","file":"runtime/status-pages/authorized.html","symbol":"body","group":"workspace"},
+  {"key":"DesktopStartupError","file":"runtime/status-pages/startup-error.html","symbol":"body","group":"workspace"}
+]

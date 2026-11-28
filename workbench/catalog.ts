@@ -1,6 +1,8 @@
 import overlayRegister from '../src/design-system/overlay-placement.json';
+import styleRegistry from 'virtual:workbench-style-registry';
+import { components } from './registered';
 
-export type CardId = 'source-picker' | 'source-row' | 'model-panel' | 'setting-switch';
+export type CardId = string;
 
 export interface StyleBinding {
   part: string;
@@ -8,6 +10,11 @@ export interface StyleBinding {
   source: string;
   token?: string;
   local?: string;
+}
+
+export function bindingTokens(binding:StyleBinding): string[] {
+  if (binding.token) return [binding.token];
+  return [...new Set([...(binding.local ?? '').matchAll(/var\((--[\w-]+)/g)].map(match => match[1]))];
 }
 
 interface Placement {
@@ -29,7 +36,7 @@ export interface ComponentCard {
   placement?: Placement;
 }
 
-type RegisteredSurface = Partial<Placement> & { id: string; natural: string };
+type RegisteredSurface = Partial<Placement> & { id: string; natural: string; entry:string };
 const placementGroups: { fallback: string; coexistence: string; surfaces: RegisteredSurface[] }[] = overlayRegister.groups;
 
 function registeredPlacement(id: string): Placement {
@@ -139,6 +146,38 @@ export const cards: Record<CardId, ComponentCard> = {
   },
 };
 
+const overlayForCard: Record<string,string> = {
+  ProjectSwitcher:'project-menu', CanvasModelMenu:'canvas-model', MoreActions:'more', CanvasLayoutPanel:'layout',
+  CanvasDetailControl:'canvas-detail', CanvasChat:'canvas-chat', SearchBar:'canvas-search', FrameNavigationMenu:'frame-nav',
+  DiagnosticsPanel:'diagnostics', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
+  RecallChip:'recall-menu', NodeContextSources:'node-sources', ArrangeItems:'selection-align', LayerItems:'selection-layers',
+  DocxHighlighterButton:'docx-pen', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
+  MaterialSwitcherMenu:'material-switcher', NodeContextMenu:'node-context', EdgeContextMenu:'edge-context',
+  ConversationLinkMenu:'conversation-link', ReaderSelectionActions:'reader-selection', WorkspaceSettings:'workspace-settings',
+  ConfirmDialog:'confirm', ImportChatModal:'import-chat', BackupDialog:'backup', ShareDialog:'share', ThoughtMapDialog:'thought-map',
+  MemoryManagerModal:'memory', MaterialsOverviewModal:'materials-overview', HighlightsOverviewModal:'highlights-overview',
+  TimelineOverviewModal:'timeline-overview', QuestionAttachmentDialog:'attachment', Tutorial:'tutorial', WhatsNewDialog:'whats-new',
+  ReleaseNotesDialog:'release-notes', CanvasLibrary:'library', CanvasLibraryNavigation:'library-nav', CanvasLibraryDialog:'library-action',
+  CondenseDialog:'condense', FocusPanel:'focus-reader', MaterialReader:'material-reader', ReaderThreadRail:'reader-thread',
+  FilePreview:'file-preview', SuperDocToolbar:'docx-tools', PdfComment:'pdf-comment', MaterialClipRegion:'clip-region',
+  ManualCopy:'manual-copy', GlobalTooltip:'tooltip', Toaster:'toast', LadderJobCard:'summary-job', PaletteDragPreview:'palette-drag',
+  ReaderClipFlight:'clip-flight', OfflineFrames:'offline-frames', OfflineReader:'offline-reader', OfflineDetails:'offline-focus',
+};
+for (const item of components) {
+  if (item.key === 'CanvasSettingSwitch' || item.key === 'DraftExecutionPicker') continue;
+  const group = item.category ?? '应用组件';
+  const bindings = styleRegistry.bindings[item.key] ?? [];
+  const overlay = overlayForCard[item.key];
+  const surface = overlay && placementGroups.flatMap(section=>section.surfaces).find(surface=>surface.id===overlay);
+  cards[item.key] = {
+    title: item.title ?? item.key, group, storyId: item.storyId,
+    description: item.description ?? item.key, hosts: [surface ? surface.entry : group],
+    interaction: [item.description ?? item.key], bindings,
+    sources: [styleRegistry.sources[item.key]],
+    ...(overlay && {placement:registeredPlacement(overlay)}),
+  };
+}
+
 interface TokenUse {
   cardId: CardId;
   part: string;
@@ -147,11 +186,12 @@ interface TokenUse {
 
 const tokenUses = new Map<string, TokenUse[]>();
 for (const cardId of Object.keys(cards) as CardId[]) {
-  for (const { part, property, token } of cards[cardId].bindings) {
-    if (!token) continue;
-    const usage = tokenUses.get(token) ?? [];
-    usage.push({ cardId, part, property });
-    tokenUses.set(token, usage);
+  for (const binding of cards[cardId].bindings) {
+    for (const token of bindingTokens(binding)) {
+      const usage = tokenUses.get(token) ?? [];
+      usage.push({ cardId, part:binding.part, property:binding.property });
+      tokenUses.set(token, usage);
+    }
   }
 }
 

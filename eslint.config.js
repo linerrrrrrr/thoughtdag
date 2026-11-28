@@ -22,6 +22,10 @@ export default defineConfig([
     },
   },
   {
+    files: ['workbench/examples/**/*.tsx', 'workbench/RegisteredStory.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+  {
     files: ['src/**/*.tsx'],
     rules: {
       'no-restricted-syntax': ['error', {

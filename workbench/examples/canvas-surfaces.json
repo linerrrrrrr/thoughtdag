@@ -1,0 +1,17 @@
+[
+  {"key":"AppearanceChoices","file":"src/components/CanvasPreferences.tsx","symbol":"AppearanceChoices","group":"canvas"},
+  {"key":"CanvasLibraryNavigation","file":"src/components/CanvasLibrary.tsx","symbol":"CanvasLibrary","marker":"ref={navRef}","group":"canvas"},
+  {"key":"CanvasMiniMap","file":"src/App.tsx","symbol":"Canvas","marker":"canvas-pannable-minimap","group":"canvas"},
+  {"key":"ConnectionForm","file":"src/components/ConnectionProperties.tsx","symbol":"ConnectionForm","group":"canvas"},
+  {"key":"ContentPalette","file":"src/App.tsx","symbol":"Canvas","marker":"data-content-palette","group":"canvas"},
+  {"key":"ExtractionEditor","file":"src/components/ContentNode.tsx","symbol":"ExtractionEditor","group":"canvas"},
+  {"key":"FrameName","file":"src/components/FrameSettings.tsx","symbol":"FrameName","group":"canvas"},
+  {"key":"GeometryEditor","file":"src/components/SelectionToolbar.tsx","symbol":"GeometryEditor","group":"canvas"},
+  {"key":"LabelLayer","file":"src/components/ThoughtEdgeView.tsx","symbol":"LabelLayer","marker":"data-edge-annotation","group":"canvas"},
+  {"key":"LayerItems","file":"src/components/SelectionArrangeMenu.tsx","symbol":"LayerItems","group":"canvas"},
+  {"key":"LayoutSample","file":"src/components/ConnectionLayoutControls.tsx","symbol":"LayoutSample","group":"canvas"},
+  {"key":"PaletteDragPreview","file":"src/App.tsx","symbol":"paletteDrag","marker":"ghost.dataset.paletteDragPreview","group":"canvas"},
+  {"key":"RoutingValue","file":"src/components/EdgeRoutingControls.tsx","symbol":"RoutingValue","group":"canvas"},
+  {"key":"SelectionActionPopover","file":"src/components/SelectionArrangeMenu.tsx","symbol":"SelectionActionPopover","group":"canvas"},
+  {"key":"SourceGroup","file":"src/components/NodeInputRegion.tsx","symbol":"SourceGroup","group":"canvas"}
+]

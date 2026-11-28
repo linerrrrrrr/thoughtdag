@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --no-open",
+    "storybook:sync": "node scripts/workbench-inventory.mjs",
+    "storybook:check": "node scripts/workbench-inventory.mjs --check",
+    "test:storybook-catalog": "node scripts/test-workbench-catalog.mjs",
+    "prebuild-storybook": "npm run storybook:check",
     "build-storybook": "storybook build",
     "server": "node server.mjs",
     "build": "tsc -b && vite build",

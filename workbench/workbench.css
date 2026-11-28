@@ -65,6 +65,26 @@
 .wb-rule-detail h2 { font-size: var(--text-heading); font-weight: 600; }
 .wb-rule-detail header span, .wb-empty { color: var(--color-ink-muted); }
 .wb-page :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.wb-stage:has(> .wb-product-frame) { display: block; padding: 0; }
+.wb-product-frame { display: block; width: 100%; height: clamp(540px,calc(70 * var(--ui-vh)),960px); border: 0; background: var(--color-surface); }
+.wb-isolated-example { min-height: calc(100 * var(--ui-dvh)); display: grid; align-content: center; position: relative; color: var(--color-ink); }
+.wb-inspect-live { padding-block: 12px; font-size: var(--text-control); }
+.wb-inspect-live button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; color: var(--color-accent-strong); border: 1px solid var(--color-line); border-radius: var(--radius-control); }
+.wb-inspect-live p, .wb-inspect-live small { color: var(--color-ink-muted); margin-block: 7px; }
+.wb-inspect-live dl > div { display: grid; grid-template-columns: 4em 1fr; padding-block: 5px; gap: 8px; border-top: 1px solid var(--color-line); }
+.wb-inspect-live dd > * { display: block; overflow-wrap: anywhere; }
+.wb-inspect-live small { margin-block: 1px; }
+.wb-static-title { font-size: var(--text-title); margin-block: 12px 0; }
+.wb-binding-evidence { display:block; color:var(--color-accent-strong); font-size:var(--text-meta); margin-top:5px; }
+.wb-token-link { display:block; overflow-wrap:anywhere; }
+.wb-full-preview { margin-inline-start:auto; color:var(--color-accent-strong); font-size:var(--text-control); }
+.wb-directory-filters { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-block-end:16px; }
+.wb-directory-filters .wb-search { flex:1; min-width:min(100%,200px); margin:0; background:var(--color-card); }
+.wb-directory-filters select { border:1px solid var(--color-line); border-radius:var(--radius-control); padding:8px; background:var(--color-card); }
+.wb-directory-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:12px; }
+.wb-directory-list a { display:grid; align-content:start; gap:5px; border:1px solid var(--color-line); background:var(--color-card); border-radius:var(--radius-panel); padding:14px 16px; }
+.wb-directory-list a:hover { border-color:var(--color-accent); }
+.wb-directory-list small,.wb-directory-list code { color:var(--color-ink-muted); font-size:var(--text-meta); }
 @media (max-width: 820px) {
   .wb-columns { grid-template-columns: minmax(0,1fr); }
   .wb-stage { min-height: 300px; }

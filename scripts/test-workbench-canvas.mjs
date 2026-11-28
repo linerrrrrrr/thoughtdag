@@ -1,0 +1,108 @@
+// Run against the development or built Storybook. Set STORYBOOK_URL or CHROME_PATH as needed.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const base = new URL(process.env.STORYBOOK_URL ?? 'http://127.0.0.1:6006');
+const entries = JSON.parse(readFileSync(new URL('../workbench/generated/inventory.json', import.meta.url)));
+const canvas = new Map(entries.filter(entry => entry.group === 'canvas').map(entry => [entry.key, entry]));
+const executablePath = process.env.CHROME_PATH ?? [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/chromium',
+].find(existsSync);
+const browser = await chromium.launch({ executablePath });
+
+try {
+  const page = await browser.newPage({ viewport: { width: 720, height: 700 }, locale: 'zh-CN', serviceWorkers: 'block' });
+  const errors = [], requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__thoughtdag_') || url.port === '3001') {
+      requests.push(request.method() + ' ' + url.pathname);
+    }
+  });
+  async function open(key) {
+    const entry = canvas.get(key);
+    assert.ok(entry, 'Missing canvas card: ' + key);
+    const url = new URL('iframe.html', base);
+    url.search = new URLSearchParams({ id: entry.storyId, viewMode: 'story', 'wb-example': key }).toString();
+    await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-example="' + key + '"] .wb-canvas-fixture').waitFor();
+  }
+
+  await open('CanvasChat');
+  await page.locator('[data-chat-input]').fill('比较画布中的笔记。');
+  await page.locator('[data-chat-send]').click();
+  await page.getByText('示例回答：观察记录', { exact: false }).first().waitFor();
+
+  await open('CanvasLibraryDialog');
+  await page.locator('[data-library-name]').fill('检索观察');
+  await page.locator('[data-library-create]').click();
+  await page.getByText('检索观察', { exact: true }).waitFor();
+
+  await open('CanvasWheelZoom');
+  const viewport = page.locator('.react-flow__viewport');
+  const before = await viewport.getAttribute('style');
+  await page.locator('.react-flow__pane').dispatchEvent('wheel', { ctrlKey: true, deltaY: -140 });
+  await page.waitForFunction(previous => document.querySelector('.react-flow__viewport').getAttribute('style') !== previous, before);
+
+  await open('NodeContextSources');
+  await page.locator('[data-context-sources-trigger]').click();
+  await page.locator('[data-context-sources-popover]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-context-sources-popover]').waitFor({ state: 'hidden' });
+
+  await open('ExtractionEditor');
+  const extracted = page.locator('[data-extraction-editor] textarea');
+  await extracted.fill('按使用情境检索耗时两分钟。');
+  await extracted.press('Escape');
+  await extracted.waitFor({ state: 'hidden' });
+
+  await open('FrameObjectActions');
+  await page.locator('[data-frame-copy="only"]').click();
+  await page.getByText('分区数量 2', { exact: true }).waitFor();
+  await page.locator('[data-frame-delete]').click();
+  await page.getByRole('alertdialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  await page.getByText('分区数量 2', { exact: true }).waitFor();
+
+  await open('GeometryEditor');
+  const width = page.locator('[data-node-format-field="width"]');
+  await width.fill('290');
+  await width.press('Enter');
+  assert.equal(await width.inputValue(), '290');
+
+  await open('SelectionRegion');
+  await page.locator('[data-selection-target="edges"]').click();
+  await page.locator('[data-selection-region-target="edges"]').waitFor();
+
+  await open('LabelLayer');
+  await page.locator('[data-edge-annotation]').click();
+  await page.locator('.react-flow__edge.selected').waitFor();
+
+  await open('PaletteDragPreview');
+  const ghost = page.locator('[data-palette-drag-preview]');
+  await ghost.waitFor();
+  await page.keyboard.press('Escape');
+  await ghost.waitFor({ state: 'hidden' });
+  const source = await page.locator('[data-content-palette] button').nth(1).boundingBox();
+  assert.ok(source, 'The note tool must be visible');
+  const count = await page.locator('.react-flow__node').count();
+  const x = source.x + source.width / 2, y = source.y + source.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 75, y + 30, { steps: 5 });
+  await ghost.waitFor();
+  await page.mouse.up();
+  await ghost.waitFor({ state: 'hidden' });
+  await page.waitForFunction(oldCount => document.querySelectorAll('.react-flow__node').length > oldCount, count);
+
+  assert.deepEqual(errors, [], 'Unexpected canvas runtime errors');
+  assert.deepEqual(requests, [], 'Canvas samples should run entirely on their local fixtures');
+  console.log('PASS · canvas chat, library, zoom, nodes, selections, connection labels and palette placement');
+} finally {
+  await browser.close();
+}
