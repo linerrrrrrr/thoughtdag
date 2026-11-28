@@ -1,0 +1,19 @@
+export type AreaRect = {left:number;top:number;right:number;bottom:number};
+
+export interface AreaItem {
+  id: string;
+  kind: 'node' | 'edge' | 'frame' | 'component';
+  title: string;
+  typeLabel: string;
+  description: string;
+  cardKey?: string;
+  element?: Element;
+  projectId?: string;
+  nodeControl?: {nodeId:string; find:(node:Element)=>Element | undefined};
+}
+
+export type CanvasAreaQuery = {rect:AreaRect;items:AreaItem[];projectId?:string};
+export type CanvasAreaFocus = {item:AreaItem;found:boolean};
+export const areaQueryEvent = 'workbench:area-query';
+export const areaFocusEvent = 'workbench:area-focus';
+export const areaClearEvent = 'workbench:area-clear';

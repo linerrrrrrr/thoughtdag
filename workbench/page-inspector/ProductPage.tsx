@@ -5,6 +5,7 @@ import { appSettings } from '../../src/lib/disk-storage';
 import { setModelsCache, type ModelData } from '../../src/lib/use-models';
 import { useUiStore } from '../../src/lib/ui-store';
 import { initialModel, models } from '../examples/picker-models';
+import { installAreaCanvas } from './area-canvas';
 import { installDemoConnections } from './demo-connections';
 import { installLocalModelService } from './local-model-service';
 import { restoreScenarioDrafts } from './scenario-drafts';
@@ -47,6 +48,9 @@ export function ProductPage({ scene }: { scene: PageScene }) {
     return () => { active = false; };
   },[scene]);
   useScenarioNavigation(scene === 'canvas' && readyScene === scene);
+  useEffect(() => {
+    if (readyScene === scene) return installAreaCanvas();
+  }, [readyScene, scene]);
   if (error) return <p role="alert">样例画布未能打开。{error}</p>;
   return readyScene === scene
     ? <div data-inspector-product={scene} style={{position:'fixed',inset:0}}><App /></div>

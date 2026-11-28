@@ -141,7 +141,23 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   win.addEventListener('pointermove', move, true);
   shield.addEventListener('wheel', wheel, {passive:false});
   shield.addEventListener('pointerleave', leave);
+  const removeKeys = captureInspectionKeys(doc,key);
 
+  return () => {
+    for (const type of blocked) win.removeEventListener(type, block, true);
+    win.removeEventListener('click', select, true);
+    win.removeEventListener('pointermove', move, true);
+    shield.removeEventListener('wheel', wheel);
+    shield.removeEventListener('pointerleave', leave);
+    removeKeys();
+    removeHover?.();
+    shield.remove();
+  };
+}
+
+// A product input or a same-origin embedded document may retain keyboard
+// focus while the inspection surface is active.
+export function captureInspectionKeys(doc:Document,key:(event:KeyboardEvent)=>void):Dispose {
   const hooked = new Set<Document>();
   function attachKeys() {
     const current = new Set<Document>();
@@ -172,15 +188,5 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     hooked.delete(d);
   }
   attachKeys();
-
-  return () => {
-    for (const type of blocked) win.removeEventListener(type, block, true);
-    win.removeEventListener('click', select, true);
-    win.removeEventListener('pointermove', move, true);
-    shield.removeEventListener('wheel', wheel);
-    shield.removeEventListener('pointerleave', leave);
-    for (const d of hooked) unhook(d);
-    removeHover?.();
-    shield.remove();
-  };
+  return () => { for (const d of hooked) unhook(d); };
 }

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Crosshair, Hand, LocateFixed, PanelRightOpen, RotateCcw } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { BoxSelect, Crosshair, Hand, LocateFixed, PanelRightOpen, RotateCcw } from 'lucide-react';
 import { resolveOwners } from './page-inspector/ownership';
 import { attachPicking, outlineSelection } from './page-inspector/pick';
 import { SelectionDetails, type Selection } from './page-inspector/SelectionDetails';
 import { pageInspectorId, storyLink, useWorkbenchTheme } from './navigation';
 import { scenarioGroups } from './page-inspector/scenario-groups';
 import { ModelServiceControl } from './page-inspector/ModelServiceControl';
+import { AreaInspection } from './page-inspector/AreaInspection';
 import './page-inspector/inspector.css';
 
 const scenes = {canvas:'综合画布',template:'范式编辑',run:'范式运行',home:'首页',settings:'设置'} as const;
@@ -16,7 +17,10 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   const theme = useWorkbenchTheme();
   const frame = useRef<HTMLIFrameElement>(null);
   const [doc,setDoc] = useState<Document | null>(null);
-  const [picking,setPicking] = useState(false);
+  const [tool,setTool] = useState<'operate'|'pick'|'area'>('operate');
+  const [areaOpen,setAreaOpen] = useState(false);
+  const picking = tool === 'pick';
+  const exitArea = useCallback(() => {setAreaOpen(false);setTool('operate');},[]);
   const [initialGroup] = useState(() => {
     const requested = new URLSearchParams(location.search).get('scenario');
     return requested && scenarioGroups.some(item=>item.id === requested) ? requested : 'all';
@@ -58,7 +62,7 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       // Keep the initial hit visible when it is near the right edge.
       setSide(width > 0 && rect.left + rect.width/2 > width - 345 ? 'left' : 'right');
       setSelection({target,owners}); setActive(owners.length ? 0 : -1); setShow(true);
-    }, () => { setShow(false); setPicking(false); });
+    }, () => { setShow(false); setTool('operate'); });
   },[doc,picking]);
   useEffect(() => {
     if (element && show && picking) return outlineSelection(element);
@@ -82,7 +86,12 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   src.searchParams.set('scene',scene);
   if (scene === 'canvas') src.searchParams.set('scenario',initialGroup);
   src.searchParams.set('globals','theme:' + theme);
-  const mode = (next:boolean) => { setPicking(next); if (!next) setShow(false); };
+  const changeTool = (next:typeof tool) => {
+    setTool(next);
+    setShow(false);
+    if (next === 'area') setAreaOpen(true);
+    if (next === 'pick') setAreaOpen(false);
+  };
   const locate = (id: string) => {
     setGroup(id);
     setNodeId('');
@@ -101,7 +110,9 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   };
   const visibleGroups = group === 'all' ? scenarioGroups : scenarioGroups.filter(item => item.id === group);
   return <main className="pi-shell" data-page-inspector onKeyDown={event=>{
-    if (event.key==='Escape' && show) { event.stopPropagation(); setShow(false); }
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (show) { event.stopPropagation(); setShow(false); }
+    else if (tool === 'area' || areaOpen) { event.stopPropagation(); exitArea(); }
   }}>
     <header className="pi-toolbar">
       <div className="pi-heading"><a href={storyLink('component-directory--all')} target="_top">组件目录</a><span aria-hidden="true">/</span><h1>全局画布</h1></div>
@@ -121,22 +132,26 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
         <button className="pi-icon" type="button" disabled={!ready} aria-label="重新定位" title="重新定位到所选节点或组合" onClick={()=>nodeNames[nodeId] ? locateNode(nodeId) : locate(group)}><LocateFixed size={16}/></button>
       </div>}
       <div className="pi-modes" role="group" aria-label="页面模式">
-        <button type="button" onClick={()=>mode(false)} aria-pressed={!picking}><Hand size={15}/>操作页面</button>
-        <button type="button" onClick={()=>mode(true)} aria-pressed={picking}><Crosshair size={15}/>点选组件</button>
+        <button type="button" onClick={()=>changeTool('operate')} aria-pressed={tool==='operate'}><Hand size={15}/>操作页面</button>
+        <button type="button" onClick={()=>changeTool('pick')} aria-pressed={picking}><Crosshair size={15}/>点选组件</button>
+        <button type="button" onClick={()=>changeTool('area')} aria-pressed={tool==='area'}><BoxSelect size={15}/>框选对象</button>
       </div>
-      {selection && !show && <button type="button" className="pi-reopen" onClick={()=>{setPicking(true);setShow(true);}}><PanelRightOpen size={15}/>上次选中</button>}
+      {selection && !show && tool !== 'area' && <button type="button" className="pi-reopen" onClick={()=>{changeTool('pick');setShow(true);}}><PanelRightOpen size={15}/>上次选中</button>}
       <ModelServiceControl doc={doc}/>
       {scene === 'canvas' && <button className="pi-icon" type="button" aria-label="还原样例" title="还原综合画布样例" disabled={!ready} onClick={()=>{
-        mode(false);
+        changeTool('operate');
+        setAreaOpen(false);
         doc?.defaultView?.dispatchEvent(new CustomEvent('workbench:reset-scenarios'));
       }}><RotateCcw size={16}/></button>}
     </header>
     <div className="pi-stage">
       <iframe ref={frame} title={'推进版整页 · ' + scenes[scene]} src={src.href}
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
-        onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);}} />
+        onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);exitArea();}} />
       {show && selection && <SelectionDetails selection={selection} activeIndex={active} choose={setActive}
         close={()=>setShow(false)} side={side}/>}
+      {doc && (tool==='area' || areaOpen) && <AreaInspection doc={doc} drawing={tool==='area'} open={areaOpen}
+        setOpen={setAreaOpen} exit={exitArea}/>}
     </div>
   </main>;
 }
