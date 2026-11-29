@@ -6,6 +6,9 @@
 import { whyBridge } from './why-bridge';
 import { useStore } from '../store';
 import { buildContentNode } from './content';
+import { DEFAULT_NODE_WIDTH } from './constants';
+import { placeNewNodes } from './layout';
+import { effectiveNodeGeometry } from './node-geometry';
 import { openWhyLink } from './source-navigation';
 import { toast, useUiStore } from './ui-store';
 import type { WhyBridge } from './why-bridge';
@@ -37,13 +40,6 @@ export function recallSourceLine(s: NonNullable<ThoughtData['recallSource']> & {
   return `${s.runner} · ${s.title} · ${pos}${s.at ? ` · ${s.at.slice(0, 10)}` : ''}`;
 }
 
-const freeSpot = (nodes: { position: { x: number; y: number } }[]): { x: number; y: number } => {
-  if (!nodes.length) return { x: 0, y: 0 };
-  const maxX = Math.max(...nodes.map((n) => n.position.x));
-  const minY = Math.min(...nodes.map((n) => n.position.y));
-  return { x: maxX + 460, y: minY };
-};
-
 /** Quote a hit onto the canvas as a note; wired as a reference into
  *  `targetNodeId` when given. Returns the note's id, or null when this build
  *  cannot recall. */
@@ -53,11 +49,15 @@ export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>
   const r = await bridge.recall(hit.session, hit.turn);
   const st = useStore.getState();
   const target = targetNodeId ? st.nodes.find((n) => n.id === targetNodeId) : undefined;
-  const position = target ? { x: target.position.x - 460, y: target.position.y } : freeSpot(st.nodes);
+  const position = target ? { x: target.position.x - DEFAULT_NODE_WIDTH - 60, y: target.position.y }
+    : st.nodes.length ? {
+      x: Math.max(...st.nodes.map(n => n.position.x + effectiveNodeGeometry(n).width)) + 60,
+      y: Math.min(...st.nodes.map(n => n.position.y)),
+    } : { x: 0, y: 0 };
   const node = buildContentNode('note', position, { question: recalledMarkdown(r) });
   node.data.recallSource = { kind: r.kind, runner: r.runner, session: r.session, turn: r.turn, title: r.title, file: r.file, ...(r.at ? { at: r.at } : {}), open: hit.open, cwd: r.cwd };
   st.pushHistory();
-  st.setNodes([...useStore.getState().nodes, node]);
+  st.setNodes(placeNewNodes([...st.nodes, node], st.edges, [node.id], position));
   if (target) useStore.getState().addCrossLink(node.id, target.id);
   useStore.getState().pushHistory();
   toast('success', t(target ? 'recall.cited' : 'recall.citedLoose'), 6000);

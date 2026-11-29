@@ -51,7 +51,7 @@ export function PaletteDragExample() {
     const clearOnKey = (e: KeyboardEvent) => { if (e.key === 'Escape') release(); };
     const observer = new MutationObserver(show);
     function show() {
-      const entry = document.querySelector<HTMLElement>('[data-content-palette] button:nth-last-child(3)');
+      const entry = document.querySelector<HTMLElement>('[data-content-palette] [data-create-note]');
       if (!entry) return;
       observer.disconnect();
       const { left, top, width, height } = entry.getBoundingClientRect();

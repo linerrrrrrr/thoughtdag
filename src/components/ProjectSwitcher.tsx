@@ -54,9 +54,9 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
   const switching = useProjects((s) => s.switching);
   const activeIsParadigm = projects.find((p) => p.id === activeId)?.kind === 'paradigm';
   const [requestedOpen, setOpen] = useState(false);
-  const open = useCanvasToolCard('projects', requestedOpen, () => setOpen(false));
+  const open = useCanvasToolCard('projects', requestedOpen, () => setOpen(false), { placement: 'left' });
   const [libraryRequested, setLibraryRequested] = useState(false);
-  const libraryOpen = useCanvasToolCard('canvas-library', libraryRequested, () => setLibraryRequested(false));
+  const libraryOpen = useCanvasToolCard('canvas-library', libraryRequested, () => setLibraryRequested(false), { placement: 'modal' });
   const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) void refreshProjectIndex().catch(() => undefined); }, [open]);
   const panelPosition = useCanvasPanelPosition(open, 'left');
@@ -117,7 +117,7 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
   return (
     // z-20: the open dropdown must cover the content palette below (both
     // live on the left edge; the palette is z-10)
-    <div ref={rootRef} className="relative z-20 min-w-0 max-w-full" data-project-switcher>
+    <div ref={rootRef} className="relative z-20 min-w-0 max-w-full" data-project-switcher data-selection-menu>
       <div className="canvas-toolbar canvas-toolbar-main">
         <button
           ref={triggerRef}

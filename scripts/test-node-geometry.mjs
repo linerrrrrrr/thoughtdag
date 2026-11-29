@@ -12,7 +12,9 @@ const temporary = mkdtempSync(join(tmpdir(), 'tdag-geometry-'));
 const bundle = join(temporary, 'geometry.mjs');
 const stubs = {
   'condense-guard': 'export const condenseGuard = () => false;',
-  'ui-store': 'export const toast = () => "";',
+  'ui-store': 'export const toast = () => ""; export const useUiStore = { getState: () => ({}) };',
+  'use-models': 'export const getCachedModels = () => null;',
+  'agent-runtime': 'export const runtimeOf = () => null;',
   i18n: 'export const t = (key) => key; export const fmt = (text) => text;',
   'context-builder': 'export const referenceBlockContent = () => ""; export const upstreamFingerprint = () => ""; export const buildContext = () => ({messages: []});',
   streaming: 'export const activeAbortControllers = new Map();',
@@ -40,7 +42,7 @@ try {
     loader: { '.css': 'empty' },
     define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' },
     plugins: [{ name: 'unrelated-runtime-stubs', setup(builder) {
-      builder.onResolve({ filter: /(condense-guard|ui-store|i18n|context-builder|streaming|stale-judge|projects)$/ }, args => ({ path: args.path.split('/').pop(), namespace: 'stub' }));
+      builder.onResolve({ filter: /(condense-guard|ui-store|use-models|agent-runtime|i18n|context-builder|streaming|stale-judge|projects)$/ }, args => ({ path: args.path.split('/').pop(), namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });

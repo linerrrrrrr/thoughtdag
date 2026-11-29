@@ -1,4 +1,5 @@
 import type { ThoughtData, ThoughtEdge, ThoughtNode } from '../types';
+import { RUNNABLE_KINDS } from '../types';
 import { COLORS } from './constants';
 
 // One-way cleanup at storage/import boundaries. These names are accepted
@@ -11,7 +12,7 @@ const RETIRED_NODE_FIELDS = [
 const RETIRED_EDGE_FIELDS = [
   'isBranchFromSelection', 'branchYRatio', 'isWatch', 'followsTip', 'contextDepth',
 ] as const;
-const CURRENT_KINDS = new Set(['human', 'prompt', 'note', 'file', 'link', 'frame']);
+const CURRENT_KINDS = new Set(['human', 'prompt', 'note', 'file', 'link', 'frame', ...RUNNABLE_KINDS]);
 
 export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const original = node.data;

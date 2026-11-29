@@ -14,6 +14,9 @@ import { captureImportedCodexVisuals } from './codex-visual-host';
 import { ensureAgentHost } from './agents/host';
 import { t, fmt } from '../i18n';
 import type { ThoughtNode } from '../types';
+import { isRunnableKind } from '../types';
+import { runnableRecord } from './runnable-record';
+import { fence } from './notebook';
 import type { ProjectMeta, ProjectPlacement } from '../store/projects';
 import type { PersistedState } from '../store/types';
 
@@ -297,6 +300,9 @@ export function exportEventLogCsv(): void {
 
 // ─── Markdown export ────────────────────────────────────────────
 function nodeToMd(n: ThoughtNode): string {
+  if (isRunnableKind(n.data.stepKind)) {
+    return [`## ${t(`palette.${n.data.stepKind}`)}`, '', fence(runnableRecord(n.data)), ''].join('\n');
+  }
   const parts = [`## Q: ${n.data.question}`, ''];
   const atts = n.data.attachments || [];
   if (atts.length > 0) parts.push(`> ${t('export.attachmentsLabel')} ${atts.map((a) => a.name).join(', ')}`, '');

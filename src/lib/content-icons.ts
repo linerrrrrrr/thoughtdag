@@ -9,6 +9,9 @@ export const nodeKindIcons = {
   file: FileText,
   link: Link2,
   frame: Frame,
+  python: FileCode2,
+  'notebook-cell': Notebook,
+  cli: SquareTerminal,
   distill: Minimize2,
 } as const;
 

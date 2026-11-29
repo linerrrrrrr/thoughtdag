@@ -10,6 +10,7 @@ import NodeOverview from './NodeOverview';
 import { useNodeDetail } from '../lib/node-detail';
 import { getNodeDisplayName } from '../lib/node-display-name';
 import { pixelDimension } from '../lib/node-content-height';
+import { nodeShellMetrics } from '../lib/node-shell-metrics';
 
 // Orchestration-view card. A paradigm has exactly two node kinds:
 //   human  — a dialogue turn: the human asks here. The card holds optional
@@ -29,7 +30,7 @@ const KIND_STYLES: Record<'human' | 'prompt', string> = {
   prompt: 'border-accent/50',
 };
 
-export default function ParadigmNode({ id, data, selected }: NodeProps<ThoughtNodeType>) {
+export default function ParadigmNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
@@ -50,7 +51,7 @@ export default function ParadigmNode({ id, data, selected }: NodeProps<ThoughtNo
   const kind: 'human' | 'prompt' = data.stepKind === 'human' ? 'human' : 'prompt';
 
   return (
-    <div ref={root} className={`bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${overview && selected ? 'node-selected' : ''}`} style={{ width: configuredWidth ?? 440, height: overview ? undefined : configuredHeight }}
+    <div ref={root} className={`bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${overview && selected ? 'node-selected' : ''}`} style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 440, height: overview ? undefined : configuredHeight }}
       data-type-surface="canvas-geometry" data-node-detail-level={overview ? (tier === 'glyph' ? 'compact' : 'summary') : 'full'} data-node-detail-locked={data.detailLevel || undefined}
       data-node-overview-surface={overview ? (tier === 'glyph' ? 'compact' : 'summary') : undefined}
       data-node-overview-kind={overview ? (kind === 'human' ? 'human' : 'start') : undefined} data-node-paradigm

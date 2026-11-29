@@ -31,6 +31,7 @@ import { hasNativeDocxSource, isEditableDocument } from '../lib/document-copy';
 import DocumentAttachmentCard from './DocumentAttachmentCard';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { pixelDimension } from '../lib/node-content-height';
+import { nodeShellMetrics } from '../lib/node-shell-metrics';
 
 // Content nodes: canvas material, not turns. A note (markdown), a file
 // (attachments) or a link (stamped web snapshot) that never generates — it
@@ -88,7 +89,7 @@ function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; att
   );
 }
 
-export default function ContentNode({ id, data, selected }: NodeProps<ThoughtNodeType>) {
+export default function ContentNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   const t = useT();
   const deleteNode = useStore((s) => s.deleteNode);
   const removeAttachment = useStore((s) => s.removeAttachment);
@@ -213,6 +214,7 @@ export default function ContentNode({ id, data, selected }: NodeProps<ThoughtNod
     // Stored dimensions belong to the complete material, not its overview.
     return (
       <div data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="compact" data-node-detail-locked={data.detailLevel || undefined} className={`material-${kind} drag-handle w-full ${selected || selectedNodeId === id ? 'glyph-selected' : ''}`}
+        style={nodeShellMetrics(width, height)}
         data-node-overview-surface="compact" data-node-overview-kind={kind}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }} data-glyph-node
         onDoubleClick={(e) => {
@@ -233,6 +235,7 @@ export default function ContentNode({ id, data, selected }: NodeProps<ThoughtNod
       <div
         className={`content-card material-${kind} w-full flex flex-col animate-fade-in ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
         data-cursor="inherit" data-type-surface="canvas-geometry" data-node-overview-surface="summary" data-node-overview-kind={kind}
+        style={nodeShellMetrics(width, height)}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -271,7 +274,7 @@ export default function ContentNode({ id, data, selected }: NodeProps<ThoughtNod
   return (
     <div
       ref={nodeRef}
-      style={{ height: viewHeight.height }}
+      style={{ ...nodeShellMetrics(width, height), height: viewHeight.height }}
       className={`content-card material-${kind} w-full h-full min-w-[340px] flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
       data-material-short={shortCard || undefined}
       data-material-tight={availableHeight <= 160 || undefined}

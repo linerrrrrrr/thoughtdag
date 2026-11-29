@@ -1,5 +1,7 @@
+import { cards } from '../catalog';
 import { controlSelector } from './element-info';
-import { pointTarget } from './ownership';
+import { dockedPanelAt, pointTarget } from './ownership';
+import { inspectionBounds } from './selection-surfaces';
 
 type Dispose = () => void;
 
@@ -11,7 +13,8 @@ function childDocument(frame: HTMLIFrameElement) {
 // The picker lives outside the zoomed application body. Coordinates from
 // pointer events and getBoundingClientRect() are both viewport CSS pixels.
 function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): Element | null {
-  let target = doc.elementsFromPoint(x, y).find(el => el !== shield && !shield.contains(el));
+  const stack = doc.elementsFromPoint(x,y).filter(el => !shield.contains(el));
+  let target = stack[0];
   if (!target) return null;
   while (target.shadowRoot) {
     const inner = target.shadowRoot.elementFromPoint(x, y);
@@ -29,14 +32,14 @@ function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): El
   return elementAt(inner, localX, localY, shield) ?? frame;
 }
 
-function drawOutline(element: Element, variant: 'hover' | 'selection'): Dispose {
+function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure?: (rect:DOMRect)=>void): Dispose {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) return () => {};
   const box = doc.createElement('div');
   box.dataset.workbenchOutline = variant;
   box.setAttribute('aria-hidden', 'true');
-  box.style.cssText = 'position:fixed;left:0;top:0;margin:0;padding:0;pointer-events:none;box-sizing:border-box;z-index:2147483647;';
+  box.style.cssText = 'position:fixed;left:0;top:0;margin:0;padding:0;pointer-events:none;box-sizing:border-box;transition-property:none;z-index:2147483647;';
   box.style.border = variant === 'hover'
     ? '2px dashed var(--color-accent-strong, #6357cb)'
     : '2px solid var(--color-accent-strong, #6357cb)';
@@ -46,7 +49,9 @@ function drawOutline(element: Element, variant: 'hover' | 'selection'): Dispose 
   let last = '';
   const update = () => {
     if (!element.isConnected) { box.remove(); return; }
-    const { left, top, width, height } = element.getBoundingClientRect();
+    const rect = inspectionBounds(element);
+    const { left, top, width, height } = rect;
+    onMeasure?.(rect);
     const geometry = [left, top, width, height].join(',');
     if (geometry !== last) {
       last = geometry;
@@ -61,8 +66,8 @@ function drawOutline(element: Element, variant: 'hover' | 'selection'): Dispose 
   return () => { win.cancelAnimationFrame(animation); box.remove(); };
 }
 
-export function outlineSelection(element: Element): Dispose {
-  return drawOutline(element, 'selection');
+export function outlineSelection(element: Element, onMeasure?: (rect:DOMRect)=>void): Dispose {
+  return drawOutline(element, 'selection', onMeasure);
 }
 
 export function attachPicking(doc: Document, onPick: (target: Element) => void, onEscape?: () => void): Dispose {
@@ -73,6 +78,10 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   shield.dataset.cursor = 'crosshair';
   shield.setAttribute('aria-hidden', 'true');
   shield.style.cssText = 'position:fixed;inset:0;z-index:2147483647;border:0;margin:0;padding:0;background:transparent;cursor:crosshair;user-select:none;touch-action:manipulation;';
+  const label = doc.createElement('span');
+  label.dataset.workbenchDockLabel = '';
+  label.hidden = true;
+  shield.append(label);
   doc.documentElement.append(shield);
 
   const inspectable = (element: Element) => pointTarget(element.closest(controlSelector) ?? element);
@@ -87,10 +96,21 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     removeHover?.();
     hovered = element;
     removeHover = element ? drawOutline(element, 'hover') : undefined;
+    const dock = element && dockedPanelAt(element);
+    label.hidden = !dock;
+    if (dock) label.textContent = dock.name + ' › ' + cards[dock.key].title;
+  };
+  const hoverAt = (x:number, y:number) => {
+    hover(targetAt(x,y));
+    if (label.hidden) return;
+    const gap = 12;
+    const left = x + gap + label.offsetWidth <= win.innerWidth ? x + gap : Math.max(4,x - gap - label.offsetWidth);
+    const top = y + gap + label.offsetHeight <= win.innerHeight ? y + gap : Math.max(4,y - gap - label.offsetHeight);
+    label.style.transform = `translate(${left}px, ${top}px)`;
   };
   const block = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
   const move = (event: PointerEvent) => {
-    hover(targetAt(event.clientX,event.clientY));
+    hoverAt(event.clientX,event.clientY);
     event.stopImmediatePropagation();
   };
   const leave = () => hover(null);
@@ -114,7 +134,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
         element.scrollBy({left: dx * unit, top: dy * unit, behavior: 'instant'});
         if (scrollLeft !== element.scrollLeft || scrollTop !== element.scrollTop) {
           block(event);
-          hover(targetAt(event.clientX,event.clientY));
+          hoverAt(event.clientX,event.clientY);
           return;
         }
       }

@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand';
+import { isRunnableKind } from '../../types';
 import { shownStaleIds } from '../../lib/stale-judge';
 import { buildContext } from '../context-builder';
 import { runNodeGeneration } from '../streaming';
@@ -16,7 +17,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
     if (condenseGuard()) return;
     const { nodes, edges } = get();
     const node = nodes.find((n) => n.id === nodeId);
-    if (!node || node.data.isLoading) return;
+    if (!node || node.data.isLoading || isRunnableKind(node.data.stepKind)) return;
     get().pushHistory();
     // In-place regenerate works for anything with a question — roots included
     // (their context is just the question). Material/frames never generate.

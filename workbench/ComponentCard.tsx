@@ -67,6 +67,7 @@ export function ComponentCard({ cardId, scenario, children, inspection, previewU
           <h3>使用位置</h3><p>{card.hosts.join(' · ')}</p>
           <h3>交互行为</h3><ul>{card.interaction.map(text => <li key={text}>{text}</li>)}</ul>
           {card.placement && <>
+            {card.placement.dock && <><h3>停靠区域</h3><p>{card.placement.dock.name}</p></>}
             <h3>自然位置</h3><p>{card.placement.natural}</p>
             {card.placement.difference && <p className="wb-note">{card.placement.difference}</p>}
             <h3>空间不足时</h3><p>{card.placement.fallback}</p>

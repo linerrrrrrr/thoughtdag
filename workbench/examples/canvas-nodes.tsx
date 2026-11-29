@@ -14,6 +14,7 @@ import { useUiStore } from '../../src/lib/ui-store';
 import { useTextHighlighter } from '../../src/lib/use-text-highlighter';
 import { useStore } from '../../src/store';
 import { setNodeDetail } from '../../src/lib/node-detail';
+import { buildContentNode } from '../../src/lib/content';
 import { Diagram, answer, ladder, question, useFixtureNode } from './canvas-fixture';
 
 export function ThoughtExample() { return <Diagram view="thought" />; }
@@ -23,6 +24,17 @@ export function ThoughtHeaderExample() {
   return <><Diagram view="thought" />{panelNodeId && <FocusPanel nodeId={panelNodeId} />}</>;
 }
 export function ContentExample() { return <Diagram view="content" />; }
+export function RunnableExample() {
+  useLayoutEffect(() => {
+    const cell = buildContentNode('notebook-cell', { x: 0, y: 0 });
+    cell.id = 'cell';
+    cell.data.detailLevel = 'full';
+    cell.data.response = '6\n';
+    cell.data.runResult = { source: cell.data.question, status: 'success', exitCode: 0, ranAt: '2025-05-08T12:00:00Z' };
+    useStore.setState({ nodes: [cell], edges: [], selectedNodeId: cell.id, selectedNodeIds: [cell.id] });
+  }, []);
+  return <Diagram view="runnable" />;
+}
 export function ParadigmExample() { return <Diagram view="paradigm" />; }
 export function FrameExample() { return <Diagram view="frame" />; }
 export function EdgesExample() { return <Diagram />; }

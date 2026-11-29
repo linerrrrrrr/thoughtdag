@@ -3,7 +3,7 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId } from '../../utils';
 import { placeNewNodes } from '../../lib/layout';
 import { getContextPath, getDescendantIds, selectionSinks } from '../../lib/graph';
-import { COLORS } from '../../lib/constants';
+import { COLORS, DEFAULT_NODE_WIDTH } from '../../lib/constants';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext } from '../context-builder';
 import { activeAbortControllers, runNodeGeneration, triggerParadigmCascade } from '../streaming';
@@ -52,6 +52,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
@@ -205,6 +206,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
@@ -259,6 +261,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {
@@ -403,6 +406,7 @@ ${intent.trim()}` : ''}` },
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {

@@ -80,7 +80,8 @@ export function parseNotebook(raw: string): ParsedNotebook {
 }
 
 export const fence = (body: string, lang = '') => {
-  const ticks = body.includes('```') ? '````' : '```';
+  const longest = (body.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0);
+  const ticks = '`'.repeat(Math.max(3, longest + 1));
   return `${ticks}${lang}\n${body.replace(/\n+$/, '')}\n${ticks}`;
 };
 

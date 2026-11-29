@@ -162,11 +162,12 @@ try {
   await reader.locator('[data-node-metadata-toggle]').click();
   await reader.locator('[data-edit-question]').click();
   await reader.locator('[data-conversation-question] textarea').fill('');
-  for (const [width, height] of [[1440, 1000], [1000, 900], [960, 900]]) {
+  // The 960-unit interface breakpoint projects to 720 CSS pixels at page density .75.
+  for (const [width, height] of [[1440, 1000], [960, 900], [720, 900]]) {
     await page.setViewportSize({ width, height }); await settle(); await assertPanelsFit();
   }
   const selectedBeforeCollapse = await selected();
-  for (const width of [959, 640, 390]) {
+  for (const width of [719, 640, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await reader.waitFor({ state: 'detached' });
     await page.waitForFunction(() => !window.__ui.getState().panelOpen);
@@ -193,7 +194,7 @@ try {
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'b').data.question), '研究问题 B');
   await questionDraft.press('Escape');
   assert.equal(await reader.count(), 1);
-  check('below 960px the reader closes without changing selection, saved content or even empty drafts; widening requires explicit reopen');
+  check('below 720 screen pixels the reader closes without changing selection, saved content or even empty drafts; widening requires explicit reopen');
   await openSettingsSection(page, 'general');
   await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: 'Dark', exact: true }).click();

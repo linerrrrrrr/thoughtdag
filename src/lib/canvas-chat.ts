@@ -7,6 +7,8 @@
 // After the trajectory visualizer's dialog (Visualizer/trajactory_visualizer),
 // whose outline + citation + red-unknown grammar this keeps.
 import type { ThoughtNode, ThoughtEdge, ThoughtData } from '../types';
+import { isRunnableKind } from '../types';
+import { runnableRecord } from './runnable-record';
 import { partitionContext } from './graph';
 import { levelText, sentencesOf } from './ladder-core';
 import type { ContextMessage } from './api';
@@ -57,6 +59,7 @@ export function aliasNodes(nodes: ThoughtNode[], legacy = false): { live: Though
 
 /** A node's one-line label: its ladder's topic and takeaway, else the question and the answer's first sentence. */
 export function nodeLabel(d: ThoughtData, lang: 'zh' | 'en'): string {
+  if (isRunnableKind(d.stepKind)) return `${d.stepKind} · ${d.displayName || one(clip(d.question, 120))}`;
   if (d.stepKind === 'note') return `${lang === 'zh' ? '便签' : 'note'}：${one(clip(d.question ?? '', 120))}`;
   if (d.stepKind === 'file' || d.stepKind === 'link') {
     const names = (d.attachments ?? []).filter((a) => !a.name.startsWith('tool: ')).map((a) => a.name).join(', ');
@@ -116,7 +119,8 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
   const excerpts: string[] = [];
   for (const node of referenced) {
     const material = (node.data.attachments ?? []).map(a => isEditableDocument(a) ? documentCopyText(a) : a.extractedText ?? (a.type.startsWith('text/') ? a.content : '')).filter(Boolean);
-    const text = [node.data.question, node.data.response, ...material].filter(Boolean).join('\n');
+    const content = isRunnableKind(node.data.stepKind) ? [runnableRecord(node.data)] : [node.data.question, node.data.response];
+    const text = [...content, ...material].filter(Boolean).join('\n');
     const label = `[[${byId.get(node.id)}]] ${nodeLabel(node.data, lang)}\n`;
     const available = budget - used - label.length - 3;
     if (!text || available < 4) continue;
@@ -129,11 +133,14 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
   if (focus) {
     const p = partitionContext(focus.id, nodes, edges);
     const label = (n: ThoughtNode) => `[[${byId.get(n.id)}]] ${nodeLabel(n.data, lang)}`;
-    const own = `${lang === 'zh' ? '【当前关注】' : '[Focused node]'}${label(focus)}\nQ: ${clip(focus.data.question ?? '', 1200)}\nA: ${clip(focus.data.response ?? '', 2400)}`;
+    const excerpt = (n: ThoughtNode, qLimit = 300, aLimit = 700) => isRunnableKind(n.data.stepKind)
+      ? `${label(n)}\n${clip(runnableRecord(n.data), qLimit + aLimit)}`
+      : `${label(n)}\nQ: ${clip(n.data.question ?? '', qLimit)}\nA: ${clip(n.data.response ?? '', aLimit)}`;
+    const own = `${lang === 'zh' ? '【当前关注】' : '[Focused node]'}${excerpt(focus, 1200, 2400)}`;
     parts.push(own); used += own.length; context.push({ layer: 'chain', node: focus.id, chars: own.length });
     const chain = p.mainline.filter((n) => n.id !== focus.id && byId.has(n.id));
     if (chain.length) {
-      const block = chain.map((n) => { const s = `${label(n)}\nQ: ${clip(n.data.question ?? '', 300)}\nA: ${clip(n.data.response ?? '', 700)}`; context.push({ layer: 'chain', node: n.id, chars: s.length }); return s; }).join('\n');
+      const block = chain.map((n) => { const s = excerpt(n); context.push({ layer: 'chain', node: n.id, chars: s.length }); return s; }).join('\n');
       if (used + block.length <= budget) { parts.push(`${lang === 'zh' ? '【它所在的脉络，上游在前】' : '[Its chain, upstream first]'}\n${block}`); used += block.length; }
     }
     const mats = p.materials.filter((n) => byId.has(n.id));
@@ -143,7 +150,7 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
     }
     const refs = p.references.map((r) => r.source).filter((n) => byId.has(n.id) && n.id !== focus.id);
     if (refs.length) {
-      const block = refs.map((n) => { const s = `${label(n)}\nQ: ${clip(n.data.question ?? '', 300)}\nA: ${clip(n.data.response ?? '', 700)}`; context.push({ layer: 'reference', node: n.id, chars: s.length }); return s; }).join('\n');
+      const block = refs.map((n) => { const s = excerpt(n); context.push({ layer: 'reference', node: n.id, chars: s.length }); return s; }).join('\n');
       if (used + block.length <= budget) { parts.push(`${lang === 'zh' ? '【引用进来的节点】' : '[Referenced nodes]'}\n${block}`); used += block.length; }
     }
   }

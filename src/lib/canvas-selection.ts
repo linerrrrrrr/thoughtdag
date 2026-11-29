@@ -1,4 +1,4 @@
-import type { ThoughtNode } from '../types';
+import type { ThoughtEdge, ThoughtNode } from '../types';
 import { frameMembers, isFrameNode, nodeRect, type Rect } from './frames';
 
 export type SelectionTarget = 'nodes' | 'edges' | 'frames';
@@ -9,15 +9,39 @@ export function isCanvasPanTarget(target: EventTarget | null): boolean {
     || target.matches('.react-flow__pane.draggable:not(.selection)'));
 }
 
+function selectedSpatialObjects(nodes: ThoughtNode[], nodeIds: Set<string>, frameIds = nodeIds) {
+  const content: ThoughtNode[] = [], frames: ThoughtNode[] = [];
+  for (const node of nodes) {
+    if (node.hidden || node.selectable === false) continue;
+    if (isFrameNode(node)) {
+      if (frameIds.has(node.id)) frames.push(node);
+    } else if (nodeIds.has(node.id)) content.push(node);
+  }
+  return { nodes: content, frames };
+}
+
 /** Rendering nodes are storage carriers; frames are a separate product type. */
 export function partitionSpatialSelection(nodes: ThoughtNode[], ids: string[]) {
-  const selected = new Set(ids);
-  const nodeIds: string[] = [], frameIds: string[] = [];
-  for (const node of nodes) {
-    if (!selected.has(node.id) || node.hidden || node.selectable === false) continue;
-    (isFrameNode(node) ? frameIds : nodeIds).push(node.id);
-  }
-  return { nodeIds, frameIds };
+  const selected = selectedSpatialObjects(nodes, new Set(ids));
+  return { nodeIds: selected.nodes.map(node => node.id), frameIds: selected.frames.map(frame => frame.id) };
+}
+
+export type CanvasSelection = {
+  nodes: ThoughtNode[];
+  frames: ThoughtNode[];
+  edges: ThoughtEdge[];
+  hasSelectionContext: boolean;
+};
+
+/** A confirmed marquee retains its target even when that type has no hits. */
+export function resolveCanvasSelection(nodes: ThoughtNode[], edges: ThoughtEdge[], selectedIds: string[], activeTarget: SelectionTarget | null): CanvasSelection {
+  const spatial = selectedSpatialObjects(nodes, new Set(selectedIds));
+  const selectedNodes = !activeTarget || activeTarget === 'nodes' ? spatial.nodes : [];
+  const frames = !activeTarget || activeTarget === 'frames' ? spatial.frames : [];
+  const selectedEdges = !activeTarget || activeTarget === 'edges'
+    ? edges.filter(edge => edge.selected && !edge.hidden && edge.selectable !== false) : [];
+  return { nodes: selectedNodes, frames, edges: selectedEdges,
+    hasSelectionContext: activeTarget !== null || selectedNodes.length + frames.length + selectedEdges.length > 0 };
 }
 
 /** Marquees find fully enclosed spatial objects before classifying them. */
@@ -37,7 +61,45 @@ type Point = { x: number; y: number };
 export type EdgeSelectionPath = { id: string; points: Point[] };
 
 /** The confirmed area keeps all three candidate sets, including empty types. */
-export type SelectionRegion = { rect: Rect; nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
+type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
+export type SelectionRegion = RegionMembers & { rect: Rect; base?: RegionMembers };
+
+/** A rigid move carries the marquee, including during native node drags and undo/redo. */
+export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[]): Point | null {
+  if (before.length !== after.length) return null;
+  const moved = new Set<string>();
+  let displacement: Point | undefined;
+  for (let i = 0; i < after.length; i++) {
+    const previous = before[i], next = after[i];
+    if (previous === next) continue;
+    if (previous.id !== next.id || previous.width !== next.width || previous.height !== next.height) return null;
+    const x = next.position.x - previous.position.x, y = next.position.y - previous.position.y;
+    if (!x && !y) continue;
+    if (!displacement) displacement = { x, y };
+    else if (Math.abs(displacement.x - x) > 1e-6 || Math.abs(displacement.y - y) > 1e-6) return null;
+    moved.add(next.id);
+  }
+  if (!displacement) return { x: 0, y: 0 };
+  return selectedIds.length && selectedIds.every(id => moved.has(id)) ? displacement : null;
+}
+
+/** Drawing and resizing a marquee use the same measured objects and rendered routes. */
+export function measureSelectionRegion(nodes: ThoughtNode[], rect: Rect, paths: EdgeSelectionPath[], screenRect: Rect, base?: RegionMembers): SelectionRegion {
+  const { nodeIds, frameIds } = partitionSpatialSelection(nodes, enclosedSelection(nodes, rect, base && [...base.nodeIds, ...base.frameIds]));
+  const edgeIds = intersectingEdgeSelection(paths, screenRect, base?.edgeIds);
+  return base ? { rect, nodeIds, frameIds, edgeIds, base } : { rect, nodeIds, frameIds, edgeIds };
+}
+
+/** Resolve the captured candidates against the live graph before counting or selecting them. */
+export function regionCandidates(region: SelectionRegion, nodes: ThoughtNode[], edges: ThoughtEdge[]): Record<SelectionTarget, string[]> {
+  const spatial = selectedSpatialObjects(nodes, new Set(region.nodeIds), new Set(region.frameIds));
+  const edgeIds = new Set(region.edgeIds);
+  return {
+    nodes: spatial.nodes.map(node => node.id),
+    frames: spatial.frames.map(frame => frame.id),
+    edges: edges.filter(edge => edgeIds.has(edge.id) && !edge.hidden && edge.selectable !== false).map(edge => edge.id),
+  };
+}
 
 /** Use the confirmed marquee's frame hits for layout without changing the
  * active node selection. An additive marquee can include several rectangles. */

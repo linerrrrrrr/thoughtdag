@@ -157,7 +157,8 @@ async function boot() {
     // connects to 127.0.0.1, so the bundled server must never bind anything
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
-    env: { ...process.env, PORT: String(port), SERVE_DIST: path.join(ROOT, 'dist'), HOST: '127.0.0.1' },
+    env: { ...process.env, PORT: String(port), SERVE_DIST: path.join(ROOT, 'dist'), HOST: '127.0.0.1',
+      THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',
   });

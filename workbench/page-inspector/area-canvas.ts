@@ -5,6 +5,7 @@ import { frameMembers, isFrameNode, type Rect } from '../../src/lib/frames';
 import { getNodeNameSource } from '../../src/lib/node-display-name';
 import { recapCamera } from '../../src/lib/recap';
 import { useProjects } from '../../src/store/projects';
+import { contentBehindSelection } from './selection-surfaces';
 import type { ThoughtEdge, ThoughtNode } from '../../src/types';
 import { areaClearEvent, areaFocusEvent, areaQueryEvent, type AreaItem, type AreaRect,
   type CanvasAreaFocus, type CanvasAreaQuery } from './area-types';
@@ -21,7 +22,8 @@ function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], paradigm: boolean): A
       description:`包含 ${contents.length - nested} 个节点${nested ? `和 ${nested} 个子分区` : ''}。` };
   }
   const material = isContentKind(data.stepKind);
-  const labels = { file:'文件节点', link:'链接节点', note:'笔记节点', human:'人工步骤', prompt:'提示词步骤' };
+  const labels = { file:'文件节点', link:'链接节点', note:'笔记节点', human:'人工步骤', prompt:'提示词步骤',
+    python:'Python 脚本', 'notebook-cell':'Notebook 单元格', cli:'CLI 命令' };
   const typeLabel = data.stepKind && data.stepKind !== 'frame' ? labels[data.stepKind] : paradigm ? '编排步骤' : '对话节点';
   const title = getNodeNameSource(data, `未命名${typeLabel}`);
   let description: string;
@@ -41,7 +43,8 @@ function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], paradigm: boolean): A
 }
 
 function canvasTarget(root: Element, x: number, y: number): Element | null {
-  const top = document.elementsFromPoint(x, y).find(element => !element.closest('[data-workbench-area-surface]'));
+  const stack = document.elementsFromPoint(x, y).filter(element => !element.closest('[data-workbench-area-surface]'));
+  const top = contentBehindSelection(stack);
   if (!top || !root.contains(top) || !top.closest('.react-flow__pane, .react-flow__viewport') ||
       top.closest('[role="dialog"], [role="menu"]')) return null;
   return top;
@@ -127,7 +130,7 @@ export function installAreaCanvas() {
   };
   const focus = (event: Event) => {
     const detail = (event as CustomEvent<CanvasAreaFocus>).detail;
-    const {item} = detail;
+    const {item,action} = detail;
     const project = useProjects.getState(), canvas = root(), flow = camera();
     clear();
     if (!canvas || !flow || project.switching || project.activeId !== item.projectId) return;
@@ -138,16 +141,17 @@ export function installAreaCanvas() {
     const selector = `.react-flow__${edge ? 'edge' : 'node'}[data-id="${CSS.escape(objectId)}"]`;
     const mountedNode = canvas.querySelector(selector);
     if (item.nodeControl && mountedNode && !item.nodeControl.find(mountedNode)) return;
+    const locateEdge = action === 'locate' && !!edge;
     let fittedRoute = false;
     let marked: Element | undefined;
     const mark = () => {
-      if (marked?.isConnected && (!edge || fittedRoute)) return;
+      if (marked?.isConnected && (!locateEdge || fittedRoute)) return;
       const object = canvas.querySelector(selector);
       const element = item.nodeControl && object ? item.nodeControl.find(object) : object;
       if (!element || useProjects.getState().activeId !== item.projectId) return;
       element.setAttribute('data-workbench-area-focused','');
       marked = element;
-      const path = edge && element.querySelector<SVGPathElement>('.react-flow__edge-path');
+      const path = locateEdge && element.querySelector<SVGPathElement>('.react-flow__edge-path');
       if (path && !fittedRoute) {
         fittedRoute = true;
         center(canvas,flow,path.getBBox());
@@ -159,7 +163,7 @@ export function installAreaCanvas() {
     detail.found = true;
     mark();
     // An off-screen edge remounts when its endpoints are brought back into view.
-    if (!fittedRoute) center(canvas,flow,flow.getNodesBounds(edge ? [edge.source,edge.target] : [objectId]));
+    if (action === 'locate' && !fittedRoute) center(canvas,flow,flow.getNodesBounds(edge ? [edge.source,edge.target] : [objectId]));
   };
   const stopProject = useProjects.subscribe((state,previous) => {
     if (state.activeId !== previous.activeId || state.switching) clear();

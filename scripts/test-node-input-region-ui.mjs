@@ -183,9 +183,11 @@ try {
         bodyOutside: bb.left < rb.left - 1 || bb.right > rb.right + 1 || bb.bottom > rb.bottom + 1,
         overlap: Math.min(ib.right, bb.right) - Math.max(ib.left, bb.left) > 1 && Math.min(ib.bottom, bb.bottom) - Math.max(ib.top, bb.top) > 1,
         inputs: root.querySelectorAll('[data-connection-role="target"]').length,
+        readingInset: getComputedStyle(body.querySelector('[data-thought-body]')).paddingInlineStart,
         outputs: root.querySelectorAll('[data-connection-role="source"]').length };
     });
-    assert.deepEqual(geometry, { outside: false, bodyOutside: false, overlap: false, inputs: 1, outputs: 1 }, layout);
+    assert.deepEqual(geometry, { outside: false, bodyOutside: false, overlap: false, inputs: 1, outputs: 1,
+      readingInset: layout === 'top' ? '16px' : '12px' }, layout);
     const reading = await region('a').evaluate(el => {
       const card = el.closest('[data-connection-layout]');
       const content = card.querySelector('.conversation-node-content');

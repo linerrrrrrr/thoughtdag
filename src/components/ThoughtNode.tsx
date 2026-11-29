@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react'
 import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Send, Square, Trash2, UserRound, X, Pencil } from 'lucide-react';
+import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Ellipsis, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Send, Square, Trash2, UserRound, X, Pencil } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
@@ -24,6 +24,9 @@ import ReasoningDisclosure from './ui/ReasoningDisclosure';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
 import NodeDetailsButton from './NodeDetailsButton';
+import NodeContextMenu from './NodeContextMenu';
+import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import { isConversationStart } from '../lib/graph';
@@ -58,8 +61,9 @@ import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 // Camera and resize controls change presentation, not the active editing task.
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('.react-flow__resize-control, .react-flow__controls, [data-conversation-divider]');
+const stopMenuEvent = (event: React.SyntheticEvent) => event.stopPropagation();
 
-export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNodeType>) {
+export default function ThoughtNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   // Actions are stable references: selecting them one by one (instead of a
   // bare useStore() destructure) means this card no longer re-renders on
   // EVERY store change — with N cards mounted that multiplied every
@@ -87,6 +91,8 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
   const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.question);
   const [editResponseValue, setEditResponseValue] = useState(() => useUiStore.getState().drafts[responseEditKey] ?? data.response);
   const [metadataEditing, setMetadataEditing] = useState(false);
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
+  const headerMenuButton = useRef<HTMLButtonElement>(null);
   const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
   const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
   const customStyleWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.width);
@@ -414,12 +420,26 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
   // footprint while temporary editors and disclosures change their contents.
   const fixedHeight = !overview ? configuredHeight ?? viewHeight.height : undefined;
   const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
+  const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
+  const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
+  const menuButtonProps = {
+    type: 'button' as const, 'aria-label': t('toolbar.more'), 'aria-expanded': !!headerMenu,
+    'data-tooltip': t('toolbar.more'), 'data-export-omit': 'node-menu',
+    onPointerDown: stopMenuEvent, onMouseDown: stopMenuEvent, onFocus: stopMenuEvent,
+    onDoubleClick: stopMenuEvent, onKeyDown: stopMenuEvent, onKeyUp: stopMenuEvent,
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      headerMenuButton.current = event.currentTarget;
+      const rect = event.currentTarget.getBoundingClientRect();
+      setHeaderMenu(current => current ? null : { x: rect.left, y: rect.bottom });
+    },
+  };
 
   return (
     <div
       ref={nodeRef}
       data-cursor="inherit" data-type-surface="canvas-geometry"
-      style={{ width: configuredWidth ?? 520, height: fixedHeight }}
+      style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 520, height: fixedHeight }}
       data-thought-natural-height={overview || undefined}
       data-connection-layout={connectionLayout}
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
@@ -427,6 +447,8 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
       data-node-overview-kind={overview ? (isHuman ? 'human' : isStart ? 'start' : 'thought') : undefined}
       data-node-stale={isStale || undefined}
       data-node-detail-locked={data.detailLevel || undefined}
+      data-node-header-menu-open={headerMenu ? true : undefined}
+      data-node-single-selection={selectedNodeId === id || undefined}
       data-thought-resized={fixedHeight != null || undefined}
       data-fit-content-height={fitContentHeight || undefined}
       data-awaiting-ask={isAwaitingAsk || undefined}
@@ -438,6 +460,16 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
       onKeyDownCapture={event => { if (event.key === 'Enter' || event.key === ' ') viewHeight.capture(); }}
       onClickCapture={viewHeight.capture}
       onDoubleClickCapture={viewHeight.capture}
+      onBlurCapture={event => {
+        // CSS hides the old trigger before focusout. Leave ordinary tabbing and
+        // pointer dismissal alone; only a displaced header action needs recovery.
+        const target = event.target;
+        if (event.relatedTarget || !(target instanceof HTMLButtonElement) || target.getClientRects().length
+          || !target.closest('[data-node-details-header], [data-node-screen-menu]')) return;
+        queueMicrotask(() => {
+          if (document.activeElement === document.body) nodeHeaderFocusTarget(nodeRef.current)?.focus({ preventScroll: true });
+        });
+      }}
       className={glyphTier
         ? `animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${selected || selectedNodeId === id ? 'glyph-selected ' : ''}`
         : `thought-node conversation-node relative flex flex-col rounded-node animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${zoomedOut ? 'map-node ' : ''}${condenseLit ? 'condense-lit ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${isWaitingUpstream ? 'opacity-60 ' : ''}${
@@ -465,6 +497,12 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
         </span>
       )}
       <NodeConnectionHandles id={id} large={overview} />
+      <button {...menuButtonProps} data-node-screen-menu data-type-surface="canvas-screen-tools"
+        className="nodrag nopan rounded-control border border-line bg-card text-ink-muted hover:bg-wash">
+        <Ellipsis size={16} strokeWidth={1.75} />
+      </button>
+      {headerMenu && <NodeContextMenu {...headerMenu} nodeId={id} onClose={() => setHeaderMenu(null)}
+        header={{ trigger: headerMenuButton, card: nodeRef, collapsed: !!(zoomedOut || isCollapsed), toggleBody, canDelete }} />}
       <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
       {connectionLayout && <NodeInputRegion nodeId={id} compact={overview} />}
 
@@ -496,7 +534,7 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
       <div data-node-details-header data-type-surface="overview" className="thought-node-header shrink-0 border-b border-line drag-handle">
         <div className="node-header-main">
           <div className="node-header-identity">
-            <button onClick={() => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id)}
+            <button data-node-header-fold onClick={toggleBody}
               aria-label={t(zoomedOut || isCollapsed ? 'node.expandCard' : 'node.collapseCard')} className={`nodrag nopan rounded-control w-7 h-7 flex items-center justify-center transition-colors text-body font-bold ${
                 isHuman ? 'text-warm bg-warm/10 hover:bg-warm/15'
                   : isStart || isCollapsed ? 'text-accent bg-accent/10 hover:bg-accent/15'
@@ -514,18 +552,22 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
           </div>
           <NodeTokenUsage data={data} />
           <div className="node-header-actions nodrag nopan">
+            <button {...menuButtonProps} data-node-header-menu
+              className="rounded-control w-7 h-7 items-center justify-center text-ink-muted hover:bg-wash">
+              <Ellipsis size={16} strokeWidth={1.75} />
+            </button>
             <NodeDetailsButton nodeId={id} />
             {data.isLoading && (
               <button
-                data-export-omit="run" onClick={(e) => { e.stopPropagation(); stopGeneration(id); }}
+                data-node-header-stop data-export-omit="run" onClick={(e) => { e.stopPropagation(); stopGeneration(id); }}
                 aria-label={t('actions.stop')}
                 className="text-white bg-red-500 hover:bg-red-600 rounded-control w-7 h-7 flex items-center justify-center transition-colors"
               >
                 <Square size={10} strokeWidth={1.75} fill="currentColor" />
               </button>
             )}
-            {!(isParadigmNode && runLocked) && !isViewerMode && (
-              <button onClick={() => deleteNode(id)} className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
+            {canDelete && (
+              <button data-node-header-delete onClick={() => deleteNode(id)} className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
                 <Trash2 size={16} strokeWidth={1.75} />
               </button>
             )}
@@ -592,7 +634,7 @@ export default function ThoughtNode({ id, data, selected }: NodeProps<ThoughtNod
 
       {!isCollapsed && !zoomedOut && (
         <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan`} data-thought-body data-conversation-split-body={splitEnabled || undefined}
-          data-cursor="native" onMouseUp={event => highlighter.markConversationSelection(event, id)}>
+          data-cursor="neutral" onMouseUp={event => highlighter.markConversationSelection(event, id)}>
           {data.anchor && anchorMaterialId && (
             <button onClick={openReaderAtAnchor} data-open-export-reader={anchorMaterialId} data-export-page={data.anchor.page}
               data-tooltip={fmt(t('node.openAtPage'), { n: data.anchor.page })}

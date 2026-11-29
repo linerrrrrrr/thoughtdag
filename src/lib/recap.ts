@@ -3,6 +3,8 @@ import { toast } from './ui-store';
 import { t as ti } from '../i18n';
 import { backgroundCall } from './background-model';
 import { spawnContentNode } from './content';
+import { DEFAULT_NODE_WIDTH } from './constants';
+import { nodeRect } from './frames';
 import { formatStamp } from '../utils';
 
 // The camera lives outside the ReactFlow tree so any caller (bottom dock,
@@ -15,23 +17,6 @@ export const recapCamera: {
 // and what comes next. The note lands UNWIRED near the target node, in the
 // first spot that collides with nothing, and the camera nudges over so it
 // is actually seen. By the One Rule it never enters context unless wired.
-function findFreeSpot(near: { x: number; y: number }): { x: number; y: number } {
-  const st = useStore.getState();
-  const W = 480, H = 380; // conservative node footprint
-  const candidates = [
-    { x: near.x + 580, y: near.y }, { x: near.x + 580, y: near.y - 300 },
-    { x: near.x + 580, y: near.y + 300 }, { x: near.x - 420, y: near.y },
-    { x: near.x, y: near.y - 420 }, { x: near.x, y: near.y + 460 },
-    { x: near.x + 900, y: near.y }, { x: near.x + 580, y: near.y + 620 },
-  ];
-  for (const c of candidates) {
-    const clash = st.nodes.some((o) =>
-      Math.abs((o.position.x + 260) - (c.x + 140)) < W && Math.abs((o.position.y + 150) - (c.y + 120)) < H);
-    if (!clash) return c;
-  }
-  return { x: near.x + 940, y: near.y + 620 };
-}
-
 export async function recapToNote(nodeId: string): Promise<void> {
   const st = useStore.getState();
   const n = st.nodes.find((x) => x.id === nodeId);
@@ -61,12 +46,14 @@ export async function recapToNote(nodeId: string): Promise<void> {
       content: `${ti('continue.genPrompt')}\n\n${ti('continue.genTrail')}\n${trail.join('\n') || '-'}\n\n[Q] ${n.data.question}\n[A] ${String(n.data.response).slice(0, 2000)}\n\n${ti('continue.genOpen')}\n${open.join('\n') || '-'}`,
     }]);
     const day = formatStamp(new Date().toISOString()).slice(0, 10);
-    const spot = findFreeSpot(n.position);
-    spawnContentNode('note', spot, {
+    const origin = nodeRect(n);
+    const noteId = spawnContentNode('note', { x: origin.x + origin.width + 60, y: origin.y }, {
+      findRoom: true,
       question: `**📌 ${day} · ${ti('continue.recapTag')}**\n\n${text.trim()}`,
     });
+    const note = useStore.getState().nodes.find(item => item.id === noteId)!;
     recapCamera.current?.setCenter(
-      (n.position.x + spot.x) / 2 + 260, (n.position.y + spot.y) / 2 + 140,
+      (origin.x + note.position.x + DEFAULT_NODE_WIDTH) / 2, (origin.y + note.position.y) / 2 + 140,
       { zoom: 0.75, duration: 600 },
     );
     toast('success', ti('continue.noteDropped'));

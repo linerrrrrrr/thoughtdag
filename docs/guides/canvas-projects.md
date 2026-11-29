@@ -2,7 +2,7 @@
 
 ## Move around the canvas
 
-- Turn on **Pan canvas with the left mouse button** below the lock in the bottom-left controls. Left-drag empty space or a multi-selection to pan. Turn it off to box-select or move the selection again.
+- Turn on **Pan canvas with the left mouse button** below the lock in the bottom-left controls. Left-drag empty space or a selection to pan. Turn it off to box-select or move the selection again.
 - You can also pan by dragging with the middle or right mouse button, or by holding Space while you left-drag.
 - **Wheel or two-finger scroll** pans by default; scrolling inside node text still reads that text. In **Settings → Appearance & controls**, turn off **Wheel pans the canvas** to zoom with the wheel.
 - **Ctrl/⌘ + scroll or pinch** zooms around the canvas viewport center, including when the pointer is inside a node or editor. On a Magic Mouse, Control + click opens the context menu.
@@ -20,9 +20,9 @@ Open **Settings → Node display → Canvas typography** from the upper-right to
 
 Drag the body point at 100% up or down to set the base font size. The body point at 50% controls how quickly the text shrinks as you zoom out. The summary point at 200% controls how much summary text scales with zoom. You can also focus a point and adjust it with the arrow keys. The dashed line shows compact names for comparison. **Apply** saves the curve across canvases on this device. **Restore defaults** restores the initial sizes.
 
-Open **Detail** in the toolbar. The panel title indicates where the setting applies. Choose **Follow zoom**, **Compact**, **Summary**, or **Full**. With zero or one object selected, the setting applies globally and is remembered in this browser. When the global setting is **Follow zoom**, unlocked nodes change from full cards to summaries and then to compact names as you zoom out.
+Clear the selection and open **Detail** in the toolbar to set the global level. Choose **Follow zoom** to let unlocked nodes change from full cards to summaries and then to compact names as you zoom out. You can also change the global level at any time in **Settings → Node display**. This browser remembers the global level.
 
-With multiple objects selected, **Detail** applies only to the selected nodes. Choose **Compact**, **Summary**, or **Full** to lock those nodes to that level. Choose **Use default** to unlock them and restore the global setting. Selected connections, frames, and unselected nodes inside those frames keep their appearance. You can undo the whole change in one step. To set the level of a single node, right-click it and choose a level. Node locks are saved with the project.
+Select one or more nodes and **Detail** applies only to those nodes. The panel title identifies the scope. Choose **Compact**, **Summary**, or **Full** to lock their level, or **Use default** to unlock them. You can undo the change in one step. The project saves each node’s lock. After a box selection, switching to **Links** or **Frames** disables Detail. Switch back to **Nodes** to adjust any nodes in the box. On narrow screens, the same command is available in **More**.
 
 Changing detail levels preserves node positions, connections, and model context and uses existing node summaries. Editors and pending human-input controls stay expanded until the interaction ends. Use a locked node’s reading action to read its content while keeping its lock.
 
@@ -59,6 +59,14 @@ After arriving, continue the conversation directly or choose **Summarize to a no
 
 Use search and keyboard navigation below when you know the target. Use **Continue last thread** when you are returning after a break and want to resume where the work last changed.
 
+## Run code on the canvas
+
+Choose **Python script**, **Notebook cell**, or **CLI command** on an empty canvas or in the left toolbar. Edit and save the source, then click **Run** when ready. The desktop app and the local development server execute in the current canvas’s working directory. Scripts and cells require a local Python 3 installation.
+
+- Each Python script starts a fresh process. Notebook cells on the same canvas share Python variables in execution order and display their last expression. Run `x = 6` in one cell and `x * 7` in another to see `42`.
+- CLI nodes start with `tree`. Use `tree -L 2` for two levels, `tree "Project files" -L 2` for a specific folder, or `pwd` to see the current path. Other commands use PowerShell on Windows and the system sh on macOS and Linux.
+- The canvas saves the source and last output. Notebook variables live in the interpreter. After restarting the local service, rerun the cells that define them. A run has a 30-second time limit and a 64 KiB output limit. Stopping an executing cell or reaching either limit resets that canvas’s interpreter.
+
 ## Find a node
 
 - Choose **Search** at the top right, or press `Cmd+F` / `Ctrl+F`, to find questions, answers, notes, highlights, links, or material names.
@@ -87,9 +95,15 @@ When a node marquee encloses a frame and all its contents, arranging the selecti
 
 **Layers** appears beside **Align**. Bring selected nodes or frames forward or backward by one object, or send them to the front or back. Multiple objects retain their relative stacking order. Each command is one undoable step; stacking persists after deselection and reload, without changing positions or context wiring. Changing a frame's layer applies only to the selected frame, not its contents.
 
-Drag anywhere in the tinted selection region, including gaps between cards, to move the selected objects together. Linked frames carry their contents without moving any object twice. Drag the selection's right, bottom, or bottom-right handle to change all selected nodes' width, height, or both while their positions stay fixed. Aspect locks and size limits are respected; corner drags use the larger relative dimension change for locked nodes. Each move or resize is one undo step, and Escape cancels an active drag while keeping the selection. Focus the move region or a handle and use arrow keys for 1 px adjustments, or Shift + arrow for 10 px. Explicitly resized heights remain visible in compact overviews.
+After box-selecting one node or frame, drag the exposed tinted space to move it. You can also drag the node by its header or a frame by its title or border. Buttons, inputs, document text and other cards under part of the rectangle keep their usual behavior. With several objects selected, drag the tinted area or the gap between cards to move them together. The rectangle follows the selected objects. Linked frames also carry their contents. Release to keep editing the same selection.
 
-The marquee remains after release. Switch between **Nodes / Lines** to select the fully enclosed nodes or crossing lines from that same area, even when one type has no matches. The area follows canvas zoom and pan; clicking outside or leaving the selection clears it. Without a retained area, switching from nodes selects connections between those nodes, and switching back selects the lines' endpoints. **Edit selected lines** uses the same purpose options, path diagrams, and label styling as the single-line editor. Different values show **Mixed values**; each changed field saves immediately, including a cleared label, while untouched fields keep their values. There are no Apply or Cancel buttons. Each choice and each continuous label edit is undoable. Special connections keep their fixed purpose. Closing keeps the saved settings; Escape ends label editing without reverting changes. Confirmed deletion removes only the selected lines.
+Drag the marquee’s top-left handle to include or exclude objects. The counts update as its bounds change. The right, bottom, and bottom-right handles change the width, height, or both of the selected nodes or frames while keeping their positions fixed. They work with one object or several. Aspect locks and size limits are respected; corner drags use the larger relative dimension change for locked nodes. Each move or resize is one undo step, and Escape cancels an active drag while keeping the selection. Focus the move region or a handle and use arrow keys for 1 px adjustments, or Shift + arrow for 10 px. Explicitly resized heights remain visible in compact overviews.
+
+After releasing the mouse, use **Nodes / Links / Frames** to choose fully enclosed nodes or frames, or lines crossing the rectangle. You can switch types even when the current type has no matches. While editing the selection, click a node or line to select it individually.
+
+Closing the selection card, selecting another object, or opening a tool such as **Detail** hides the selection properties and type switch. The rectangle keeps its solid border and translucent fill. Opening another tool also keeps the range handle and the size handles for the selected nodes or frames. Click anywhere on the retained rectangle, including over a card or line, to resume editing with the same type. To clear the rectangle and deselect its objects, click empty canvas outside it once.
+
+The line section of **Selection properties** uses the same purpose options, path diagrams, and label styling as the single-line editor. Different values show **Mixed values**; each changed field saves immediately, including a cleared label, while untouched fields keep their values. There are no Apply or Cancel buttons. Each choice and each continuous label edit is undoable. Special connections keep their fixed purpose. Closing keeps the saved settings; Escape ends label editing without reverting changes. Confirmed deletion removes only the selected lines.
 
 Use a node's book button or **View details** context-menu action to read it while keeping the selection and Object format panel available. Reading stays on that node while canvas clicks change the selection. Another explicit **View details** action switches the reader; closing it preserves the selection.
 
@@ -125,7 +139,7 @@ Selecting one or more objects opens **Object format** below the toolbar to adjus
 
 **Position** edits the top-left X and Y coordinates for a single object. Multi-selection has no shared coordinate fields. Moving a linked frame carries its contents; resizing a frame changes only its bounds. Size and position share one edit boundary: Tab inside it does not commit, Enter or leaving the boundary commits one undoable operation, and Escape discards the draft.
 
-**Align** opens the arrangement menu, and **Create frame** directly surrounds the selected nodes with a frame. Alignment and distribution execute immediately and remain undoable. Marquees follow the Nodes / Lines mode in the top toolbar. Content actions stay expanded. The table below explains each action.
+**Align** opens the arrangement menu, and **Create frame** directly surrounds the selected nodes with a frame. Alignment and distribution execute immediately and remain undoable. Content actions stay expanded. The table below explains each action.
 
 | Action | Result |
 |---|---|
@@ -139,7 +153,7 @@ Selecting one or more objects opens **Object format** below the toolbar to adjus
 | **Export .md** | Export the selected nodes as Markdown |
 | **Delete All** | Delete the selection after confirmation |
 
-Click outside the selection or press `Esc` to leave multi-selection; the clicked target still works. The selection's format panel, alignment menu, and object-type switch remain usable without clearing it. Ctrl/Cmd/Shift still append or toggle objects.
+Press `Esc` to exit the current edit or card. Once the card has closed and the canvas has focus, `Esc` clears the retained rectangle. Drawing a fresh marquee replaces it. The selection's format panel, alignment menu, and type switch work within the selection. Ctrl/Cmd/Shift still append or toggle objects.
 
 Here, **Merge Summary** and **Weave highlights** create new [content representations](/guides/organize), **Archive** changes [context traversal](/guides/context-control#change-what-enters-the-request), and **Export .md** belongs to [data and sharing](/guides/data-sharing#import-and-export).
 

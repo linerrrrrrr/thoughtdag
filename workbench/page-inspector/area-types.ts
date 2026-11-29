@@ -5,6 +5,7 @@ export interface AreaItem {
   kind: 'node' | 'edge' | 'frame' | 'component';
   title: string;
   typeLabel: string;
+  dockName?: string;
   description: string;
   cardKey?: string;
   element?: Element;
@@ -13,7 +14,8 @@ export interface AreaItem {
 }
 
 export type CanvasAreaQuery = {rect:AreaRect;items:AreaItem[];projectId?:string};
-export type CanvasAreaFocus = {item:AreaItem;found:boolean};
+export type AreaAction = 'highlight' | 'locate';
+export type CanvasAreaFocus = {item:AreaItem;action:AreaAction;found:boolean};
 export const areaQueryEvent = 'workbench:area-query';
 export const areaFocusEvent = 'workbench:area-focus';
 export const areaClearEvent = 'workbench:area-clear';

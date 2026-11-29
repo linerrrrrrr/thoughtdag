@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand';
+import { isRunnableKind } from '../types';
 import { getContextPath, isConversationStart } from '../lib/graph';
 import { upstreamFingerprint, upstreamParts, recordParts, recordsForAgent, recordsWithTools, type MessageSource } from './context-builder';
 import { resolveNodeNumberReferences } from '../lib/node-numbers';
@@ -653,6 +654,7 @@ export function triggerParadigmCascade(get: Get, completedNodeId: string): void 
   const isComplete = (id: string): boolean => {
     const n = byId.get(id);
     if (!n || n.data.isLoading) return false;
+    if (isRunnableKind(n.data.stepKind)) return n.data.runResult?.status === 'success' && n.data.runResult.source === n.data.question;
     if (n.data.stepKind === 'human') return !!n.data.question.trim();
     // Content nodes: complete when they hold material. An EMPTY note/file/
     // link in a paradigm is a material slot — the cascade waits for the

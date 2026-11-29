@@ -105,7 +105,7 @@ async function expectFrame(zoom, body) {
   const ratio = body / 16;
   const labels = [
     [reasoning.locator('span'), 14, 'Reasoning label'],
-    [copyButton, 14, 'Copy label'],
+    [readingCard.locator('[data-node-execution-kind]'), 12, 'Header source label'],
     [readingCard.locator('[data-generated-at]'), 12, 'Timestamp'],
     [readingCard.locator('[data-node-metadata-toggle] span').first(), 14, 'Name and summary disclosure'],
     [readingCard.locator('[data-highlight-disclosure] span').first(), 14, 'Highlights disclosure'],
@@ -116,7 +116,7 @@ async function expectFrame(zoom, body) {
     near(await screenFont(element), base * ratio, label + ' at ' + zoom);
   }
   for (const [element, base, label] of [
-    [reasoning.locator('svg'), 12, 'Reasoning chevron'],
+    [reasoning.locator('.lucide-chevron-right, .lucide-chevron-down'), 12, 'Reasoning chevron'],
     [copyButton.locator('svg'), 14, 'Copy icon'],
     [readingCard.locator('.node-header-identity button svg'), 18, 'Header chevron'],
     [activity.locator('svg').first(), 14, 'Activity icon'],

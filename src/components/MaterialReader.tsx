@@ -12,6 +12,8 @@ import { useStore } from '../store';
 import { useUiStore, toast } from '../lib/ui-store';
 import { useModels } from '../lib/use-models';
 import { generateDigest, recognitionPageCount, recognizePdfPages, spawnContentNode, extractImage } from '../lib/content';
+import { DEFAULT_NODE_WIDTH } from '../lib/constants';
+import { effectiveNodeGeometry } from '../lib/node-geometry';
 import { AnswerMarkdown, Markdown } from './Markdown';
 import { generateId, isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
@@ -372,16 +374,14 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const st = useStore.getState();
     const base = st.nodes.find((n) => n.id === node.id);
     if (!base) return { x: 120, y: 120 };
-    const W = 440, H = 280, x = base.position.x + 460;
-    const boxes = st.nodes.map((n) => ({
-      x: n.position.x, y: n.position.y,
-      w: (n.width as number) || 460, h: (n.height as number) || 280,
-    }));
+    const x = base.position.x + effectiveNodeGeometry(base).width + 60;
+    const boxes = st.nodes.map(n => ({ ...n.position, ...effectiveNodeGeometry(n) }))
+      .filter(box => x < box.x + box.width && box.x < x + DEFAULT_NODE_WIDTH)
+      .sort((a, b) => a.y - b.y);
     let y = base.position.y;
-    for (let i = 0; i < 60; i++) {
-      const free = !boxes.some((b) => x < b.x + b.w && b.x < x + W && y < b.y + b.h && b.y < y + H);
-      if (free) return { x, y };
-      y += 90;
+    for (const box of boxes) {
+      if (y + 280 <= box.y) break;
+      if (y < box.y + box.height) y = box.y + box.height + 24;
     }
     return { x, y };
   };

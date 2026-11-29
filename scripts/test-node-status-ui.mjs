@@ -276,17 +276,19 @@ try {
   await patch({ data: { isLoading: true, condensedFrom: ['source-a', 'source-b'] } });
   assert.equal(await usage().isVisible(), false);
   await header.getByRole('button', { name: '停止', exact: true }).click({ trial: true });
-  await header.getByRole('button', { name: '删除节点', exact: true }).click({ trial: true });
+  const remove = header.getByRole('button', { name: '删除节点', exact: true });
+  if (await remove.isVisible()) {
+    await remove.click({ trial: true });
+  } else {
+    await header.locator('[data-node-header-menu]').click();
+    await page.locator('[data-selection-menu]').getByRole('button', { name: '删除', exact: true }).click({ trial: true });
+    await page.keyboard.press('Escape');
+  }
   await header.locator('[data-condensed-from]').click({ trial: true });
   await patch({ data: { isLoading: false, condensedFrom: undefined } });
-  // CSS size queries measure the content box. The start card has a thicker left border.
-  const borders = await node().locator('.thought-node').evaluate(element => {
-    const style = getComputedStyle(element);
-    return parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
-  });
-  for (const width of [430, 430 + borders, 431 + borders, 430 + borders, 520]) {
+  for (const width of [520, 360, 520]) {
     await resize(width);
-    assert.equal(await usage().isVisible(), width - borders > 430, `Usage at ${width - borders}px content width`);
+    assert.equal(await usage().isVisible(), width === 520, `Usage at ${width}px working width`);
   }
   await assertStatusLayout();
   assert.match(await usage().innerText(), /150\s+tokens/);
@@ -298,7 +300,7 @@ try {
   assert.ok(sourceBox.x + sourceBox.width <= modelBox.x + 1 && modelBox.x + modelBox.width <= usageBox.x + 1
     && usageBox.x + usageBox.width <= detailsBox.x + 1, 'Wide fields follow A1 order');
   await header.screenshot({ path: `${output}/light-header-520.png` });
-  check('The 430px content-width breakpoint hides usage inclusively, restores it with its data, and keeps conditional actions accessible');
+  check('Narrow and wide working cards restore usage with its data and keep conditional actions accessible');
   await patch({ data: { attachments: [], excludedAttachmentIds: [], reasonings: undefined, reasoningTokens: undefined } });
   assert.match(await usage().innerText(), /30\s+tokens/);
   assert.equal(await node().locator('[data-tool-marks]').count(), 0);

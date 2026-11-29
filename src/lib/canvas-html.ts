@@ -5,6 +5,7 @@ import FocusPanel from '../components/focus-panel';
 import { FrameNavigationMenu } from '../components/FrameNode';
 import { useI18n } from '../i18n';
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import { isRunnableKind } from '../types';
 import { canvasHtmlAssets, mathStyles } from './canvas-html-assets';
 import { escapeHtml, renderNodeReadingHtml } from './canvas-html-content';
 import { captureNativeGraph } from './canvas-html-native-graph';
@@ -49,7 +50,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
     readers.push(`<template data-reading-node="${escapeHtml(node.id)}" data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
     const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: false, width: Math.max(READER_MIN_WIDTH, dock.width) } }));
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);
-    if (kind === 'chat' && !isContentKind(node.data.stepKind)) {
+    if (kind === 'chat' && !isContentKind(node.data.stepKind) && !isRunnableKind(node.data.stepKind)) {
       const holder = document.createElement('template');
       holder.innerHTML = renderToStaticMarkup(createElement(FocusPanel, { nodeId: node.id, snapshotNode: node }));
       const panel = holder.content.querySelector('[data-focus-panel]');

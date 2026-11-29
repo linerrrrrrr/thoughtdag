@@ -16,9 +16,9 @@ export function useFocusPanelSpace() {
 }
 
 /** Tool cards dock below their toolbar; geometry inspectors keep the right dock. */
-export function useCanvasPanelPosition(open = true, side: 'left' | 'right' = 'right'): CSSProperties {
-  const hasSelectionToolbar = useCanvasEditing(state => !!state.selectionRegion
-    && state.selectionRegion.nodeIds.length + state.selectionRegion.edgeIds.length + state.selectionRegion.frameIds.length > 0);
+export function useCanvasPanelPosition(open = true, dock: 'left' | 'right' | 'selection-properties' = 'right'): CSSProperties {
+  const side = dock === 'left' ? 'left' : 'right';
+  const region = useCanvasEditing(state => dock === 'selection-properties' && state.selectionRegionMode === 'editing' ? state.selectionRegion : null);
   const [position, setPosition] = useState<CSSProperties>({ top: 82, [side]: 16 });
   useLayoutEffect(() => {
     if (!open) return;
@@ -28,11 +28,8 @@ export function useCanvasPanelPosition(open = true, side: 'left' | 'right' = 'ri
       const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-canvas-inset'));
       const bounds = header ? uiRect(header) : undefined;
       const viewport = uiViewport();
-      const selectionToolbar = document.querySelector<HTMLElement>('[data-selection-target-control]');
-      // Right cards always sit below the selection controls. Narrow left cards
-      // share that row too, since they would otherwise overlap the right dock.
-      const selectionInset = hasSelectionToolbar && (side === 'right' || bounds && bounds.width < 640)
-        ? (selectionToolbar?.offsetHeight ?? 50) + gap : 0;
+      const selectionToolbar = region && document.querySelector<HTMLElement>('[data-selection-target-control]');
+      const selectionInset = selectionToolbar ? selectionToolbar.offsetHeight + gap : 0;
       const top = (bounds?.bottom ?? 66) + gap + selectionInset;
       const toolbarBounds = toolbar ? uiRect(toolbar) : undefined;
       const left = side === 'left' ? Math.max(16, toolbarBounds?.left ?? bounds?.left ?? 16) : undefined;
@@ -51,7 +48,7 @@ export function useCanvasPanelPosition(open = true, side: 'left' | 'right' = 'ri
     if (selectionToolbar) observer.observe(selectionToolbar);
     window.addEventListener('resize', measure);
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
-  }, [open, side, hasSelectionToolbar]);
+  }, [open, side, region]);
   return position;
 }
 

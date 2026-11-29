@@ -54,7 +54,7 @@ body:has(.canvas-pannable-minimap .react-flow__minimap-svg:active) * { cursor: g
 
 .selection-move-surface, .type-demo-stage { cursor: grab; }
 .selection-move-surface.is-moving, .type-demo-stage:active,
-.react-flow:has(.react-flow__pane.dragging) .selection-move-surface { cursor: grabbing; }
+.react-flow:has(.react-flow__pane.dragging) :is(.selection-move-surface, .selection-region-hit) { cursor: grabbing; }
 .react-flow__resize-control.left, .react-flow__resize-control.right,
 .node-resize-width, .selection-resize-width { cursor: ew-resize; }
 .react-flow__resize-control.top, .react-flow__resize-control.bottom,

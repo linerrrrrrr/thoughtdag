@@ -6,7 +6,7 @@ import { isInternalCodexSession } from './codex-session-kind';
 import { adoptCodexApprovals } from './codex-approval';
 import { boundedActivity, completeRolloutActivity, publicCodexActivity, rolloutToolActivity } from './codex-activity';
 import {
-  turnsToBranch, seedPlaque, seatTurnWork, dropSelfCommandTurns, markImporterNote, toolOpOf, clipText,
+  turnsToBranch, seedPlaque, seatTurnWork, dropSelfCommandTurns, toolOpOf, clipText,
   TOOL_CALL_LIMIT, ARTIFACT_CALL_LIMIT, TOOL_RESULT_LIMIT, type RunnerTool, attachSubagentBranches, adoptSubagentSessions, type SubagentRun, type SubagentSession
 } from './shared';
 
@@ -345,7 +345,6 @@ export function buildGraphFromTurns(turns: CodexTurn[], sessionId: string, cwd?:
       const note = makeNode(turn.compactionBefore, '');
       note.data.stepKind = 'note';
       note.data.importSource = { runner: 'codex', sessionId, itemIds: [], ...origin };
-      markImporterNote(note);
       nodes.push(note);
       noteToWire = note;
     }

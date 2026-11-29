@@ -483,13 +483,19 @@ code, pre {
 }
 .canvas-map-dock { bottom: var(--spacing-canvas-inset); }
 .canvas-timeline {
-  --palette-offset: calc(var(--spacing-control-size) * 2 + var(--spacing-surface-inset) * 2);
+  /* The rail begins after the centered palette and the gap below it. */
+  --palette-rows: 7;
+  --palette-offset: calc(((var(--spacing-control-size) + var(--spacing-control-gap)) * var(--palette-rows) - var(--spacing-control-gap)) / 2 + var(--spacing-toolbar-inset) + var(--spacing-surface-inset));
   --controls-height: calc(5 * var(--spacing-control-size) + 4 * var(--spacing-control-gap) + 2 * var(--spacing-toolbar-inset) + 2px);
   left: var(--spacing-canvas-inset);
   top: calc(38% + var(--palette-offset));
   max-height: max(0px, calc(62% - var(--palette-offset) - var(--controls-height) - var(--spacing-canvas-inset)));
 }
 .canvas-timeline > button { flex-shrink: 0; }
+@media (max-height: 440px) {
+  .canvas-palette { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
+  .canvas-timeline { --palette-rows: 2; }
+}
 
 .react-flow__background {
   background: var(--color-surface) !important;

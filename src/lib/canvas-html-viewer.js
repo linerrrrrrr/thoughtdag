@@ -14,6 +14,19 @@
     el, gap: Number(el.getAttribute('width')) / zoom, circle: el.querySelector('circle'), path: el.querySelector('path'),
     radius: Number(el.querySelector('circle')?.getAttribute('r')) / zoom,
   }));
+  // Read-only projection also includes nodes rendered off screen during export.
+  // Use the rendered shell after fonts load or reading disclosures change height.
+  const shellObserver = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const width = target.offsetWidth, height = target.offsetHeight;
+      if (!width || !height) continue;
+      target.style.setProperty('--node-shell-width', width + 'px');
+      target.style.setProperty('--node-short-side', Math.min(width, height) + 'px');
+    }
+  });
+  for (const card of world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]')) {
+    shellObserver.observe(card, { box: 'border-box' });
+  }
   const boxes = [...world.querySelectorAll('.react-flow__node[data-id]')].map(el => {
     const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
     return { x: m.e, y: m.f, width: el.offsetWidth, height: el.offsetHeight };

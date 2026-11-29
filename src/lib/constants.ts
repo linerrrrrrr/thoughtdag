@@ -12,7 +12,10 @@ export const PDF_VISION_PAGE_THRESHOLD = 10;
 // Undo stack depth (full-graph snapshots).
 export const HISTORY_LIMIT = 50;
 
-// Rendered node card width (ThoughtNode w-[520px]).
+// Store this width on creation so each canvas retains its original geometry.
+export const DEFAULT_NODE_WIDTH = 700;
+
+// Legacy conversation cards saved without an explicit width.
 export const NODE_CSS_WIDTH = 520;
 
 // Arrowheads keep their own canvas size when a context path is highlighted.

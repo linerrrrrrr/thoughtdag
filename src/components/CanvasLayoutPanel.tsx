@@ -31,7 +31,7 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
   const projectId = useProjects((state) => state.activeId);
   const draftKey = `canvas-layout:${projectId}`;
   const busy = useCanvasEditing((state) => state.layoutBusy);
-  const framesInMarquee = useCanvasEditing(state => state.selectionTarget === 'nodes'
+  const framesInMarquee = useCanvasEditing(state => state.selectionRegionMode !== 'inactive' && state.selectionTarget === 'nodes'
     ? state.selectionRegion?.frameIds.join('\0') : undefined);
   const pending = useRef<ReturnType<typeof beginCanvasLayoutTask>>(undefined);
   const previewInput = useRef<string | undefined>(undefined);

@@ -1,7 +1,10 @@
 import type { ThoughtNode, ThoughtEdge, ThoughtData } from '../types';
+import { isRunnableKind } from '../types';
 import { generateId } from '../utils';
 import { autoLayout } from './layout';
 import { normalizeConversationGraph } from './normalize-graph';
+import { DEFAULT_NODE_WIDTH } from './constants';
+import { pixelDimension } from './node-content-height';
 
 // Paradigm = the score; a chat canvas = the performance. This module turns
 // an orchestration graph (steps, instructions, flow kinds) into a
@@ -83,6 +86,11 @@ export function instantiateParadigm(pNodes: ThoughtNode[], pEdges: ThoughtEdge[]
       nodeNumber: pn.data.nodeNumber,
       question,
     };
+    if (isRunnableKind(kind)) {
+      data.stepKind = kind;
+      data.question = pn.data.question;
+      data.displayName = pn.data.displayName;
+    }
     if (kind === 'human') {
       data.stepKind = 'human';
       data.question = '';
@@ -109,8 +117,8 @@ export function instantiateParadigm(pNodes: ThoughtNode[], pEdges: ThoughtEdge[]
       data.linkFetchedAt = pn.data.linkFetchedAt;
       data.frameColor = pn.data.frameColor;
     }
-    // Dimensions matter for frames and resized material — carry them over
-    return { id, type: 'thought', position: { ...pn.position }, width: pn.width, height: pn.height, zIndex: pn.zIndex, dragHandle: '.drag-handle', data };
+    const width = pn.width ?? pixelDimension(pn.style?.width) ?? (kind === 'frame' ? undefined : DEFAULT_NODE_WIDTH);
+    return { id, type: 'thought', position: { ...pn.position }, width, height: pn.height, zIndex: pn.zIndex, dragHandle: '.drag-handle', data };
   });
 
   const edges: ThoughtEdge[] = normalized.edges

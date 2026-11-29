@@ -122,6 +122,9 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
       stepKind: n.data.stepKind,
       question: n.data.question,
       response: n.data.response,
+      lastRun: n.data.runResult && {
+        source: n.data.runResult.source, status: n.data.runResult.status, exitCode: n.data.runResult.exitCode,
+      },
       archived: n.data.archived || undefined,
       highlightMode: n.data.highlightMode !== 'off' ? n.data.highlightMode : undefined,
       // Reading-only marks cannot change context identity or invalidate downstream work.

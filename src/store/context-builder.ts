@@ -1,4 +1,6 @@
 import type { Attachment, ThoughtNode } from '../types';
+import { isRunnableKind } from '../types';
+import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
 import { partitionContext, type ContextReference } from '../lib/graph';
@@ -83,7 +85,8 @@ function transcriptLines(node: ThoughtNode): string[] {
     chip and the follow-up preview can price a reference without drift. */
 export function referenceBlockContent(ref: ContextReference): string {
   const lines: string[] = [`[Reference: ${nodeTitle(ref.source)}]`];
-  lines.push(...transcriptLines(ref.source));
+  if (isRunnableKind(ref.source.data.stepKind)) lines.push(runnableRecord(ref.source.data));
+  else lines.push(...transcriptLines(ref.source));
   return lines.join('\n');
 }
 
@@ -407,6 +410,11 @@ function compileContext(
     // itself already passed through it, so descendants keep their ancestry)
     if (node.data.archived) continue;
     pushAttachments(node, 'chain');
+    if (isRunnableKind(node.data.stepKind)) {
+      messages.push({ role: 'user', content: runnableRecord(node.data) });
+      sources.push({ layer: 'chain', nodeId: node.id, part: node.data.runResult ? 'response' : 'question' });
+      continue;
+    }
     if (node.data.question) {
       messages.push({ role: 'user', content: renderTurnPart(node, 'question') });
       sources.push({ layer: 'chain', nodeId: node.id, part: 'question' });

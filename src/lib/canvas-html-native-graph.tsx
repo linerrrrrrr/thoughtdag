@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Position, ReactFlow, ReactFlowProvider, type EdgeProps, type NodeProps } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import { isRunnableKind } from '../types';
+import RunnableNode from '../components/RunnableNode';
 import ThoughtNodeView from '../components/ThoughtNode';
 import ContentNode from '../components/ContentNode';
 import ParadigmNode from '../components/ParadigmNode';
@@ -191,6 +193,7 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
   function NativeNode(props: NodeProps<ThoughtNode>) {
     if (visibleNodes.has(props.id)) return null;
     if (props.data.stepKind === 'frame') return <FrameNode {...props} />;
+    if (isRunnableKind(props.data.stepKind)) return <RunnableNode {...props} readOnly />;
     if (isContentKind(props.data.stepKind)) return <ContentNode {...props} />;
     return kind === 'paradigm' ? <ParadigmNode {...props} /> : <ThoughtNodeView {...props} />;
   }

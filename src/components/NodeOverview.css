@@ -1,20 +1,32 @@
-/* Overview cards are interface elements anchored in canvas coordinates.
-   Compensate the whole composition once, including the page's UI density.
-   Below the lower bound it shrinks with the map to avoid label collisions;
-   there is no upper bound, so locked overviews never grow into display type. */
-[data-node-overview-surface] {
-  --overview-radius: var(--radius-panel);
+/* The outline lives in graph coordinates. Interiors use their own reading
+   scale, so equal available widths at that scale select equal insets.
+   Each 128 units adds one 4px spacing step: 8 through 256, 12 through
+   384, then 16. React Flow supplies the visible (including auto) height. */
+[data-type-surface='canvas-geometry'][data-node-detail-level] {
+  --node-interior-scale: var(--overview-zoom, 1);
+  --node-layout-width: calc(var(--node-content-column, var(--node-shell-width, 520px)) / var(--node-interior-scale));
+  --node-inset: clamp(var(--spacing-toolbar-inset), round(up, calc(var(--node-layout-width) / 32), var(--spacing-control-gap)), var(--spacing-surface-inset));
+  --node-corner-ratio: 0.06;
+  --node-outer-radius: min(var(--radius-node), calc(var(--node-short-side, 240px) * var(--node-corner-ratio)));
+  --node-inner-radius: max(0px, calc((var(--node-outer-radius) - var(--node-shell-stroke, 1px)) / var(--node-interior-scale)));
 }
-[data-node-overview-surface='compact'] {
-  --overview-radius: var(--radius-toolbar);
+.conversation-node[data-node-detail-level='full'] {
+  --node-interior-scale: var(--canvas-conversation-scale, 1);
 }
+[data-node-overview-surface] { --node-shell-stroke: calc(1px * var(--overview-zoom, 1)); }
+.react-flow__node > [data-type-surface='canvas-geometry'][data-node-detail-level] {
+  border-radius: var(--node-outer-radius);
+}
+[data-node-detail-level] :is(.material-header, .material-content, .paradigm-header, .paradigm-content) {
+  padding-inline: var(--node-inset);
+}
+
 .react-flow .react-flow__node > [data-node-overview-surface] {
   position: relative;
   min-width: 0;
   height: auto;
   background: var(--color-card);
   border: calc(1px * var(--overview-zoom)) solid var(--color-line);
-  border-radius: calc(var(--overview-radius) * var(--overview-zoom));
   color: var(--color-ink);
   box-shadow: none;
 }
@@ -36,24 +48,14 @@
 
 /* Headers and metadata stay mounted when detail changes, preserving focus,
    editor drafts and their existing explicit-submit behavior. */
-[data-node-overview-surface].conversation-node .thought-node-header {
-  min-height: calc(var(--spacing-control-size) + var(--spacing-toolbar-inset) * 2);
-  padding: var(--spacing-toolbar-inset) var(--spacing-surface-inset);
-}
 [data-node-overview-surface] .thought-node-header button {
   min-width: var(--spacing-control-size);
   min-height: var(--spacing-control-size);
 }
-[data-node-overview-surface] .node-header-main { flex-wrap: wrap; }
-[data-node-overview-surface] .node-header-author { max-width: 100%; }
-[data-node-overview-surface] .node-header-actions { margin-inline-start: auto; max-width: 100%; flex-wrap: wrap; }
-[data-node-overview-surface] .node-token-usage { min-width: min(104px, 100%); max-width: 100%; flex-shrink: 1; }
-[data-node-overview-surface] .node-token-heading { flex-wrap: wrap; gap: var(--spacing-control-gap); }
-[data-node-overview-surface] .node-token-total { white-space: normal; overflow-wrap: anywhere; }
 [data-node-overview-surface] [data-node-details] svg { width: 16px; height: 16px; }
 
 .node-overview {
-  padding: var(--spacing-surface-inset);
+  padding: var(--node-inset, var(--spacing-surface-inset));
   position: relative;
   color: var(--color-ink);
   min-width: 0;
@@ -93,7 +95,7 @@
   overflow: hidden;
 }
 .node-overview-meta { margin-top: var(--spacing-related); font-size: var(--text-meta); line-height: var(--text-meta--line-height); color: var(--color-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-overview--compact { padding: var(--spacing-toolbar-inset); }
+.node-overview--compact { padding-block: var(--spacing-toolbar-inset); }
 .node-overview--compact .node-overview-icon { display: none; }
 .node-overview--compact .node-overview-identity { margin-bottom: var(--spacing-control-gap); }
 .node-overview--compact .node-file-type { padding: 0; background: transparent; }

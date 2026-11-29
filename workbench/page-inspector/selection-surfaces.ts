@@ -1,0 +1,33 @@
+const regionSelector = '[data-selection-region-surface]';
+const sizeGrip = '[data-selection-resize]';
+const rangeGrip = '[data-selection-region-resize]';
+const handleSelector = [sizeGrip,rangeGrip].join(',');
+const fillSelector = '[data-selection-region-hit],[data-selection-move]';
+export const selectionPartsSelector = [regionSelector,handleSelector].join(',');
+
+// The hit button and drag button operate the painted rectangle. Their shared
+// region is the inspectable component, including when its controls use a portal.
+export function selectionFillRegion(element:Element) {
+  const fill = element.closest(fillSelector);
+  return fill && (fill.closest(regionSelector)
+    ?? fill.closest('.react-flow')?.querySelector('[data-selection-region-mode="editing"]'));
+}
+
+export function selectionPartKey(element:Element) {
+  if (element.matches(regionSelector)) return 'SelectionRegion';
+  if (element.matches(sizeGrip)) return 'SelectionResizeControls';
+  if (element.matches(rangeGrip)) return 'SelectionRegionResizeHandle';
+}
+
+export function inspectionBounds(element:Element) {
+  const grip = element.matches(handleSelector) && element.querySelector('.resize-grip');
+  return (grip || element).getBoundingClientRect();
+}
+
+// Area inspection also includes graph objects visible through the tint.
+// Only step behind a selection fill that actually tops the browser hit stack.
+export function contentBehindSelection(stack:Element[]):Element | undefined {
+  const first = stack[0];
+  if (!first?.closest(fillSelector)) return first;
+  return stack.find(hit=>!hit.closest(regionSelector + ',[data-selection-resizer]')) ?? first;
+}

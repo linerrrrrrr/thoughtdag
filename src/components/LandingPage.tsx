@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, CircleHelp, KeyRound, Loader2, Send } from 'lucide-react';
-import type { AgentTurnOptions, Attachment } from '../types';
-import { useI18n, useT } from '../i18n';
+import { RUNNABLE_KINDS, type AgentTurnOptions, type Attachment, type RunnableKind } from '../types';
+import { fmt, useI18n, useT } from '../i18n';
+import { nodeKindIcons } from '../lib/content-icons';
 import { FILE_INPUT_ACCEPT } from '../lib/attachments';
 import { clipboardFilePaste } from '../lib/clipboard-files';
 import type { PendingAttachmentFile } from '../lib/node-file-import';
@@ -29,13 +30,14 @@ interface LandingPageProps {
   onUpdateAttachment: (id: string, patch: Partial<Attachment>) => void;
   onSubmit: (execution?: AddQuestionOptions['execution']) => void;
   onOpenDocuments: (files: File[]) => void;
+  onCreateRunnable: (kind: RunnableKind) => void;
   onOpenExample: () => void;
   draggingFiles: boolean;
 }
 
 export default function LandingPage({
   question, onQuestionChange, attachments, pendingFiles, onAttach, onRemoveAttachment, onUpdateAttachment,
-  onSubmit, onOpenDocuments, onOpenExample, draggingFiles,
+  onSubmit, onOpenDocuments, onCreateRunnable, onOpenExample, draggingFiles,
 }: LandingPageProps) {
   const t = useT();
   const lang = useI18n(state => state.lang);
@@ -124,6 +126,17 @@ export default function LandingPage({
           </button>
           <input ref={documentInput} hidden type="file" multiple accept={FILE_INPUT_ACCEPT}
             onChange={event => { onOpenDocuments(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+          <div className="mt-2 flex flex-wrap gap-1">
+            {RUNNABLE_KINDS.map(kind => {
+              const Icon = nodeKindIcons[kind];
+              const label = fmt(t('palette.createRunnable'), { name: t(`palette.${kind}`) });
+              return <button key={kind} type="button" data-create-runnable={kind}
+                aria-label={label} data-tooltip={label} onClick={() => onCreateRunnable(kind)}
+                className="inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-control text-ink-muted hover:bg-wash hover:text-ink">
+                <Icon size={16} strokeWidth={1.75} aria-hidden /> {t(`palette.${kind}`)}
+              </button>;
+            })}
+          </div>
         </div>
 
         <LandingExample onOpen={onOpenExample} />

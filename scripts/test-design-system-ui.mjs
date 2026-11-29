@@ -142,7 +142,7 @@ try {
         await font(specimen('tools').locator('.canvas-toolbar-button'), 14, 21, `${label} control`);
         await font(specimen('reader').locator('.focus-panel-title'), 16, 24, `${label} title`);
         await font(specimen('conversation').locator('.node-token-total'), 12, 18, `${label} metadata`);
-        assert.equal(await specimen('conversation').locator('.node-token-usage').isVisible(), Number(width) > 430,
+        assert.equal(await specimen('conversation').locator('.node-token-usage').isVisible(), width === '520',
           `${label}: node width controls visibility of the complete usage group`);
         const surfaces = await page.evaluate(() => {
           const css = selector => getComputedStyle(document.querySelector(selector));
@@ -157,7 +157,8 @@ try {
         assert.equal(surfaces.cardBackground, surfaces.referenceBackground, `${label}: reading surface follows the shared card role`);
         assert.equal(surfaces.cardRadius, '14px', `${label}: node corner baseline`);
         assert.equal(surfaces.readerRadius, '14px', `${label}: reader corner baseline`);
-        assert.deepEqual(surfaces.bodyPadding, ['16px', '16px', '16px', '16px'], `${label}: node content inset`);
+        const inset = width === '520' ? '16px' : '12px';
+        assert.deepEqual(surfaces.bodyPadding, ['16px', inset, '16px', inset], `${label}: reading rhythm and responsive inline insets`);
         assert.deepEqual(surfaces.readingInset, ['16px', '16px'], `${label}: reader inline inset`);
         colors.set(theme, surfaces.cardBackground);
         measurements.push({ label, layout: result, surfaces });
@@ -169,7 +170,7 @@ try {
     ['heading', 18, 27], ['section', 20, 28], ['page', 24, 32]]) {
     await font(page.locator(`[data-type-role="${role}"]`), size, line, `reference ${role}`);
   }
-  check('12 language/theme/preview-width combinations preserve typography, shared surfaces, 14px corners, and 16px content insets');
+  check('12 language/theme/preview-width combinations preserve typography, shared surfaces, baseline corners and responsive card insets');
 
   await choose('language', 'zh');
   await choose('theme', 'light');

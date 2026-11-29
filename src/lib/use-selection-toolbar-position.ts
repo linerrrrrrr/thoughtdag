@@ -18,12 +18,13 @@ export function useSelectionToolbarPosition(ref: RefObject<HTMLDivElement | null
       const toolbarBounds = toolbar ? uiRect(toolbar) : undefined;
       const viewport = uiViewport();
       const right = Math.max(16, viewport.width - (toolbarBounds?.right ?? viewport.width - 16));
+      const left = Math.max(canvasBounds.left + 16, viewport.width - right - control.offsetWidth);
       const next = {
-        left: Math.max(canvasBounds.left + 16, viewport.width - right - control.offsetWidth) - canvasBounds.left,
+        left: left - canvasBounds.left,
         top: (headerBounds?.bottom ?? 66) + gap - canvasBounds.top,
         ready: true,
       };
-      setPosition(previous => previous.left === next.left && previous.top === next.top && previous.ready ? previous : next);
+      setPosition(previous => previous.left === next.left && previous.top === next.top && previous.ready === next.ready ? previous : next);
     };
     measure();
     const observer = new ResizeObserver(measure);

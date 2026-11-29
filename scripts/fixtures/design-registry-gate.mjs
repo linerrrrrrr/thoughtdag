@@ -1,6 +1,7 @@
 // Exercise the real npm and Vite entry points against an isolated copy.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { on } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -78,6 +79,18 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
     await fs.writeFile(file, original);
     await waitForResponse(url);
     assert.deepEqual(check(fixture), [], 'restoring the marker repairs the gate');
+    // A browser may open after both the invalid edit and its repair.
+    const probe = 'registry-test:probe';
+    server.ws.on(probe, (_data, client) => client.send(probe));
+    const socket = new WebSocket(url.replace('http:', 'ws:') + '/?token=' + server.config.webSocketToken, 'vite-hmr');
+    try {
+      for await (const [message] of on(socket, 'message', { signal: AbortSignal.timeout(5000) })) {
+        const payload = JSON.parse(message.data);
+        assert.notEqual(payload.type, 'error', 'restored sources replayed an old overlay: ' + payload.err?.message);
+        if (payload.type === 'connected') socket.send(JSON.stringify({ type: 'custom', event: probe }));
+        if (payload.type === 'custom' && payload.event === probe) break;
+      }
+    } finally { socket.close(); }
     console.log('PASS Vite rejected invalid startup and hot edits, then resumed after restoration');
   } finally {
     await server?.close();

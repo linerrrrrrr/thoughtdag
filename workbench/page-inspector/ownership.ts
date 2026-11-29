@@ -1,5 +1,6 @@
 import { cards } from '../catalog';
 import { components } from '../registered';
+import { selectionFillRegion, selectionPartKey } from './selection-surfaces';
 
 export interface ComponentOwner {
   key: string;
@@ -7,7 +8,23 @@ export interface ComponentOwner {
 }
 
 const aliases: Record<string,string> = { DraftExecutionPicker:'source-picker', CanvasSettingSwitch:'setting-switch' };
+const dockedPanels = Object.entries(cards).flatMap(([key,card]) => {
+  const dock = card.placement?.dock;
+  return dock ? [{key, ...dock}] : [];
+});
+export const dockedPanelSelector = dockedPanels.map(panel => panel.selector).join(',');
+
+// A toolbar trigger or a portalled menu may have the same React owner as the
+// open card. Only the mounted panel and its DOM contents occupy the dock.
+export function dockedPanelAt(target: Element) {
+  const element = target.closest(dockedPanelSelector);
+  if (!element) return;
+  const panel = dockedPanels.find(panel => element.matches(panel.selector));
+  return panel && {...panel, element};
+}
+
 const selectors: [string,string][] = [
+  ...dockedPanels.map(({selector,key}): [string,string] => [selector,key]),
   ['[data-draft-model-source]', 'source-row'],
   ['[data-node-execution-option]', 'source-picker'],
   ['.draft-model-trigger-anchor [data-model-picker-trigger]', 'model-panel'],
@@ -15,7 +32,6 @@ const selectors: [string,string][] = [
   ['.canvas-pannable-minimap', 'CanvasMiniMap'],
   ['[data-content-palette]', 'ContentPalette'],
   ['[data-edge-annotation]', 'LabelLayer'],
-  ['[data-toolbar-more-panel]', 'MoreActions'],
   ['[data-palette-drag-preview]', 'PaletteDragPreview'],
   ['[data-reader-askbar]', 'ReaderSelectionActions'],
   ['[data-reader-rail]', 'ReaderThreadRail'],
@@ -33,7 +49,7 @@ export function pointTarget(element:Element) {
   if (element.matches('.node-header-main,.node-header-identity,.node-header-actions,.node-header-author,.node-header-status')) {
     return element.closest('.thought-node-header') ?? element;
   }
-  return element;
+  return selectionFillRegion(element) ?? element;
 }
 const settingsPages: Record<string,string> = {
   general:'WorkspaceGeneralPage', nodes:'WorkspaceNodesPage', edges:'WorkspaceEdgesPage', providers:'WorkspaceProvidersPage',
@@ -41,6 +57,8 @@ const settingsPages: Record<string,string> = {
 };
 
 function semanticOwner(element:Element) {
+  const selectionPart = selectionPartKey(element);
+  if (selectionPart) return selectionPart;
   const part = element.getAttribute('data-wb-part');
   if (part && part in cards) return part;
   if (element.matches('[data-model-picker-panel]') && element.querySelector('[data-draft-model-list]')) return 'model-panel';
@@ -84,7 +102,8 @@ export function resolveOwners(target:Element): ComponentOwner[] {
       ?? doc.querySelector('[data-wb-path="' + CSS.escape(prefix) + '"]')
       ?? doc.querySelector('[data-wb-path~="' + CSS.escape(logical[i]) + '"]')
       ?? target;
-    candidates.push({ key,element:visibleRoot(root,target),depth:i });
+    const selectionPart = selectionPartKey(root);
+    if (!selectionPart || selectionPart === key) candidates.push({ key,element:visibleRoot(root,target),depth:i });
   }
   const seen = new Set<string>();
   const owners = candidates.sort((a,b) => b.depth-a.depth).filter(({key}) => {

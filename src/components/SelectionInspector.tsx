@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
-import { useStore } from '../store';
 import { useT, fmt } from '../i18n';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { SelectionPanelContext, type SelectionDraftBoundary } from '../lib/selection-panel-context';
-import { isFrameNode } from '../lib/frames';
+import type { CanvasSelection } from '../lib/canvas-selection';
 import { isImeComposing } from '../utils';
 import { handleCanvasPanelKeyDown } from '../lib/canvas-shortcuts';
 import SelectionToolbar from './SelectionToolbar';
@@ -13,29 +12,29 @@ import ConnectionProperties from './ConnectionProperties';
 import type { ViewportRectGetter } from './SelectionArrangeMenu';
 
 /** Object kinds choose sections; cardinality never chooses another editor. */
-export default function SelectionInspector({ getViewportRect, withDetails, onClose, onLocateNode }: {
-  getViewportRect: ViewportRectGetter; withDetails: boolean; onClose: () => void; onLocateNode: (id: string) => void;
+export default function SelectionInspector({ selection, getViewportRect, withDetails, visible = true, onClose, onLocateNode }: {
+  selection: CanvasSelection;
+  getViewportRect: ViewportRectGetter; withDetails: boolean; visible?: boolean; onClose: () => void; onLocateNode: (id: string) => void;
 }) {
   const t = useT();
-  const nodes = useStore(state => state.nodes);
-  const selectedIds = useStore(state => state.selectedNodeIds);
-  const edges = useStore(state => state.edges);
-  const selected = nodes.filter(node => selectedIds.includes(node.id) && !node.hidden);
-  const connections = edges.filter(edge => edge.selected && !edge.hidden);
-  const frameCount = selected.filter(isFrameNode).length;
-  const nodeCount = selected.length - frameCount;
-  const signature = JSON.stringify([selected.map(node => node.id).sort(), connections.map(edge => edge.id).sort()]);
+  const { nodes, frames, edges: connections } = selection;
+  const nodeCount = nodes.length, frameCount = frames.length;
+  const hasSpatialObjects = nodeCount + frameCount > 0;
+  const signature = JSON.stringify([nodes, frames, connections].map(objects => objects.map(object => object.id).sort()));
   const [collapse, setCollapse] = useState({ signature, collapsed: false });
   if (signature !== collapse.signature) setCollapse({ signature, collapsed: false });
   const ref = useRef<HTMLElement>(null);
   const [drafts] = useState(() => new Map<symbol, SelectionDraftBoundary>());
-  const position = useCanvasPanelPosition();
+  const position = useCanvasPanelPosition(true, 'selection-properties');
   useDismissableLayer({ open: true, refs: [ref], dismissOnOutside: false, restoreFocus: false,
     onDismiss: () => {
       const dirty = [...drafts.values()].filter(boundary => boundary.dirty);
       if (dirty.length) dirty.forEach(boundary => boundary.cancel());
       else onClose();
     } });
+  // The selection opens this layer now. Delaying only its DOM lets a later
+  // editor keep Escape even when the inspector appears during that edit.
+  if (!visible) return null;
   const summary = [nodeCount ? fmt(t('selection.nodesSelected'), { n: nodeCount }) : '',
     connections.length ? fmt(t('selection.edgesSelected'), { n: connections.length }) : '',
     frameCount ? fmt(t('selection.framesSelected'), { n: frameCount }) : ''].filter(Boolean).join(' · ');
@@ -58,9 +57,9 @@ export default function SelectionInspector({ getViewportRect, withDetails, onClo
     </header>
     <SelectionPanelContext.Provider value={drafts}>
       <div className="min-h-0 overflow-y-auto overscroll-contain" hidden={collapse.collapsed} data-selection-properties-scroll>
-        {selected.length > 0 && <SelectionToolbar getViewportRect={getViewportRect} withDetails={withDetails} />}
-        {connections.length > 0 && <div className={selected.length ? 'border-t border-line' : undefined}>
-          {selected.length > 0 && <h3 className="px-4 pt-3 text-title font-semibold">{fmt(t('selection.edgesSelected'), { n: connections.length })}</h3>}
+        {hasSpatialObjects && <SelectionToolbar selection={selection} getViewportRect={getViewportRect} />}
+        {connections.length > 0 && <div className={hasSpatialObjects ? 'border-t border-line' : undefined}>
+          {hasSpatialObjects && <h3 className="px-4 pt-3 text-title font-semibold">{fmt(t('selection.edgesSelected'), { n: connections.length })}</h3>}
           <ConnectionProperties selected={connections} onLocateNode={onLocateNode} />
         </div>}
       </div>

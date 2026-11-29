@@ -4,6 +4,7 @@ import { Panel, useReactFlow } from '@xyflow/react';
 import { useStore } from '../../src/store';
 import { useProjects } from '../../src/store/projects';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
+import { nodeDetailScope } from '../../src/lib/node-detail';
 import { useUiStore } from '../../src/lib/ui-store';
 import { CanvasToolbarOverflowContext } from '../../src/lib/use-responsive-canvas-header';
 import { DEFAULT_EDGE_ROUTING_SETTINGS } from '../../src/lib/edge-path';
@@ -22,7 +23,7 @@ import ConnectionProperties from '../../src/components/ConnectionProperties';
 import EdgeAvoidancePreview from '../../src/components/EdgeAvoidancePreview';
 import EdgeCurvePreview from '../../src/components/EdgeCurvePreview';
 import { EdgeRelationOptions, EdgeRouteOptions } from '../../src/components/EdgeInspectorControls';
-import { Diagram, project } from './canvas-fixture';
+import { Diagram, project, useFixtureSelection } from './canvas-fixture';
 
 export function ChatExample() {
   const [open, setOpen] = useState(true);
@@ -57,7 +58,8 @@ export function WheelExample() {
   return <Diagram><CanvasWheelZoom /></Diagram>;
 }
 export function DetailExample() {
-  return <div className="canvas-toolbar"><CanvasDetailControl selectedEdgeCount={0} /></div>;
+  const selection = useFixtureSelection();
+  return <div className="canvas-toolbar"><CanvasDetailControl scope={nodeDetailScope(selection)} /></div>;
 }
 export function DetailChoiceExample() {
   const [value, setValue] = useState<'auto' | 'compact' | 'summary' | 'full'>('summary');

@@ -4,7 +4,7 @@ import { cards } from '../catalog';
 import { storyLink } from '../navigation';
 import { attachAreaGesture } from './area-gesture';
 import { collectAreaComponents, focusAreaComponent } from './area-components';
-import { areaClearEvent, areaFocusEvent, areaQueryEvent, type AreaItem, type CanvasAreaFocus, type CanvasAreaQuery } from './area-types';
+import { areaClearEvent, areaFocusEvent, areaQueryEvent, type AreaAction, type AreaItem, type CanvasAreaFocus, type CanvasAreaQuery } from './area-types';
 
 const sections = {node:'节点',edge:'连线',frame:'分区',component:'界面组件'} as const;
 const itemKey = (item:AreaItem) => [item.projectId ?? '',item.kind,item.id].join(':');
@@ -46,14 +46,14 @@ export function AreaInspection({doc,drawing,open,setOpen,exit}:Props) {
     },exit);
   },[doc,drawing,clearHighlight,exit,setOpen]);
 
-  function locate(item:AreaItem) {
+  function focusItem(item:AreaItem, action:AreaAction) {
     clearHighlight();
     let found: boolean;
     if (item.kind === 'component' && !item.nodeControl) {
-      removeOutline.current = focusAreaComponent(item);
+      removeOutline.current = focusAreaComponent(item,action);
       found = !!removeOutline.current;
     } else {
-      const detail: CanvasAreaFocus = {item,found:false};
+      const detail: CanvasAreaFocus = {item,action,found:false};
       doc.defaultView?.dispatchEvent(new CustomEvent(areaFocusEvent,{detail}));
       found = detail.found;
     }
@@ -72,7 +72,7 @@ export function AreaInspection({doc,drawing,open,setOpen,exit}:Props) {
       </button>
     </header>
     <div className="pi-area-scroll" ref={scroller}>
-      {items === null && <p>在页面上按住并拖出矩形。完整框入的节点、分区和控件，以及经过选区的连线，都会列在这里。</p>}
+      {items === null && <p>在页面上按住并拖出矩形。这里会列出完全落在矩形内的节点、分区和界面组件，以及穿过矩形的连线。</p>}
       {items?.length === 0 && <p role="status">这次没有框到对象。可以扩大选区，再拖一次。</p>}
       {message && <p role="status">{message}</p>}
       {items && Object.entries(sections).map(([kind,label])=>{
@@ -84,11 +84,16 @@ export function AreaInspection({doc,drawing,open,setOpen,exit}:Props) {
             const key = itemKey(item);
             const card = item.cardKey && cards[item.cardKey];
             return <li key={key} data-area-kind={item.kind} data-area-id={item.id}>
-              <button type="button" className="pi-area-jump" aria-label={'定位到'+item.title} aria-current={focused===key ? 'true' : undefined} onClick={()=>locate(item)}>
-                <strong>{item.title}</strong><LocateFixed size={15} aria-hidden="true"/>
-                <small>{item.typeLabel}</small>
-                <span>{item.description}</span>
-              </button>
+              <div className="pi-area-result">
+                <button type="button" className="pi-area-highlight" aria-label={'高亮'+item.title} aria-current={focused===key ? 'true' : undefined} onClick={()=>focusItem(item,'highlight')}>
+                  <strong>{item.title}</strong>
+                  <small>{item.typeLabel}{item.dockName && ' · '+item.dockName}</small>
+                  <span>{item.description}</span>
+                </button>
+                <button type="button" className="pi-area-locate pi-icon" aria-label={'定位到'+item.title} title={'定位到'+item.title} onClick={()=>focusItem(item,'locate')}>
+                  <LocateFixed size={15} aria-hidden="true"/>
+                </button>
+              </div>
               {card && <a className="pi-area-card" href={storyLink(card.storyId)} target="_blank" rel="noreferrer" aria-label={item.title+'的说明卡'}>说明卡 <ExternalLink size={12}/></a>}
             </li>;
           })}</ul>

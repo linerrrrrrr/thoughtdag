@@ -1,11 +1,20 @@
-import type { NodeDetailLevel } from '../types';
+import type { NodeDetailLevel, ThoughtNode } from '../types';
 import { useStore } from '../store';
+import type { CanvasSelection } from './canvas-selection';
 import { isFrameNode } from './frames';
 import { useUiStore } from './ui-store';
 import { useZoomTier, type ZoomTier } from './use-map-mode';
 
 export const DETAIL_LEVELS = ['compact', 'summary', 'full'] as const;
 const TIERS: Record<NodeDetailLevel, ZoomTier> = { compact: 'glyph', summary: 'map', full: 'work' };
+
+export type NodeDetailScope = { kind: 'canvas' } | { kind: 'nodes'; nodes: ThoughtNode[] } | { kind: 'unavailable' };
+
+export function nodeDetailScope(selection: CanvasSelection): NodeDetailScope {
+  if (!selection.hasSelectionContext) return { kind: 'canvas' };
+  if (!selection.nodes.length) return { kind: 'unavailable' };
+  return { kind: 'nodes', nodes: selection.nodes };
+}
 
 /** A node lock wins over the global preference; automatic detail keeps hysteresis. */
 export function useNodeDetail(locked?: NodeDetailLevel) {

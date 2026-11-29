@@ -287,6 +287,20 @@ export interface Reference {
 
 export type NodeDetailLevel = 'compact' | 'summary' | 'full';
 
+export const RUNNABLE_KINDS = ['python', 'notebook-cell', 'cli'] as const;
+export type RunnableKind = typeof RUNNABLE_KINDS[number];
+export const isRunnableKind = (kind: unknown): kind is RunnableKind =>
+  RUNNABLE_KINDS.some(candidate => candidate === kind);
+
+/** Output is stored verbatim in response. Keep the executed source alongside
+ * it so editing a program never attributes an old result to the new code. */
+export interface RunResult {
+  source: string;
+  exitCode: number | null;
+  status: 'success' | 'error' | 'timeout' | 'truncated';
+  ranAt: string;
+}
+
 export interface AgentTurnOptions {
   /** Empty means explicitly restore the default; absent follows existing execution preferences. */
   effort?: string;
@@ -410,7 +424,8 @@ export interface ThoughtData extends Record<string, unknown> {
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
   // arranged contents, while legacy autoLayout leaves them in place.
-  stepKind?: 'human' | 'prompt' | 'note' | 'file' | 'link' | 'frame';
+  stepKind?: 'human' | 'prompt' | 'note' | 'file' | 'link' | 'frame' | RunnableKind;
+  runResult?: RunResult;
   /** Provenance of a node imported from an external runner session (the
       continuity layer's read direction). Source sessions stay read-only;
       these ids let a future continuation point back at native items. */

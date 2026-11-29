@@ -59,6 +59,15 @@ async function assertContextPosition(expected) {
   const actual = await contextBox(); assert.ok(actual);
   for (const key of ['x', 'y', 'width', 'height']) near(actual[key], expected[key], `stable context controls ${key}`);
 }
+async function resumeRegion(target, part = 'fill') {
+  const box = await page.locator('[data-selection-region]').boundingBox();
+  assert.ok(box, 'The previous marquee remains on the canvas');
+  const point = { x: box.x + box.width / 2, y: box.y + (part === 'border' ? 0.5 : 8) };
+  await page.mouse.click(point.x, point.y);
+  const button = page.locator(`[data-selection-target="${target}"]`);
+  await button.waitFor();
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+}
 async function selected(nodes, edges) {
   const expected = { nodes: [...nodes].sort(), edges: [...edges].sort() };
   await page.waitForFunction(expected => JSON.stringify({
@@ -146,6 +155,54 @@ async function mixedMarquee(beforeRelease) {
     height: Math.max(a.y + a.height, b.y + b.height) + 12 - y }, beforeRelease);
   await selected(['a', 'b'], []);
 }
+async function singleNodeMarquee() {
+  const a = await node('a').boundingBox();
+  assert.ok(a);
+  await marquee({ x: a.x - 30, y: a.y - 22, width: a.width + 110, height: a.height + 90 });
+  await selected(['a'], []);
+  assert.deepEqual((await region()).edgeIds, ['ab'], 'The rectangle includes one node and part of its connection');
+  return a;
+}
+async function hitAt(point) {
+  await page.mouse.move(point.x, point.y);
+  return page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y);
+    return {
+      cursor: hit && getComputedStyle(hit).cursor,
+      region: !!hit?.closest('[data-selection-region-surface], [data-selection-region], [data-selection-resizer]'),
+      pane: !!hit?.classList.contains('react-flow__pane'),
+    };
+  }, point);
+}
+async function clearFromBlank() {
+  const outside = { x: 270, y: 740 };
+  assert.equal((await hitAt(outside)).pane, true, 'A bare canvas point receives this click');
+  await page.mouse.click(outside.x, outside.y);
+  await selected([], []);
+  assert.equal(await region(), null, 'The same canvas click releases the captured region');
+  assert.equal(await page.locator('[data-selection-region], [data-selection-resizer], [data-selection-target-control], [data-selection-properties], [data-canvas-detail-panel]').count(), 0);
+}
+const nodeGeometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
+async function handlePoint(selector, cursor) {
+  const handle = page.locator(selector);
+  const box = await handle.boundingBox();
+  assert.ok(box && box.width >= 24 && box.height >= 24, `The resize target is visible and usable: ${selector}`);
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(point.x, point.y);
+  const hit = await handle.evaluate((el, point) => {
+    const target = document.elementFromPoint(point.x, point.y);
+    return { owns: el.contains(target), cursor: target && getComputedStyle(target).cursor };
+  }, point);
+  assert.deepEqual(hit, { owns: true, cursor }, `The resize handle owns its pointer target: ${selector}`);
+  return point;
+}
+async function dragFrom(point, dx, dy, cancel = false) {
+  await page.mouse.move(point.x, point.y); await page.mouse.down();
+  try {
+    await page.mouse.move(point.x + dx, point.y + dy, { steps: 8 });
+    if (cancel) await page.keyboard.press('Escape');
+  } finally { await page.mouse.up(); }
+}
 async function assertProjection(saved) {
   await page.waitForFunction(() => {
     const { selectionRegion } = window.__canvasEditing.getState();
@@ -186,13 +243,22 @@ try {
     await page.locator('[data-canvas-layout-panel]').waitFor();
     assert.equal(await page.locator('[data-layout-direction] input:checked').inputValue(), 'horizontal');
     await selected(['a', 'b'], []);
-    await choose('nodes');
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'layout owns its own scope selector');
+    await page.locator('[data-layout-entry]').click();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'closing layout does not resume marquee editing');
+    await resumeRegion('nodes', 'border');
     await page.locator('[data-selection-properties]').waitFor();
-    assert.equal(await page.locator('[data-canvas-layout-panel]').count(), 0, 'choosing the current type reopens the same selection');
+    assert.equal(await page.locator('[data-canvas-layout-panel]').count(), 0);
     await page.locator('[data-selection-properties-close]').click();
     await page.waitForTimeout(400);
     assert.equal(await page.locator('[data-canvas-layout-panel]').count(), 0, 'the replaced layout must not reopen');
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
     await selected(['a', 'b'], []);
+    const resume = page.locator('[data-selection-region-resume]');
+    await resume.focus();
+    await resume.press('Enter');
+    assert.equal(await page.locator('[data-selection-target="nodes"]').getAttribute('aria-pressed'), 'true');
+    await page.locator('[data-selection-properties]').waitFor();
   });
   await probe('a marquee replaces another tool card, while an empty marquee leaves it open', async () => {
     await fixture(true);
@@ -230,14 +296,15 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await mixedMarquee();
   });
-  await probe('a marquee with only line candidates keeps layout until lines are selected', async () => {
+  await probe('a marquee with only line candidates makes type choices available before opening properties', async () => {
     await fixture();
     await page.locator('[data-layout-entry]').click();
     await page.locator('[data-canvas-layout-panel]').waitFor();
     const p = await linePoint('ab');
     await marquee({ x: p.x - 24, y: p.y - 24, width: 48, height: 48 });
     await selected([], []);
-    assert.equal(await page.locator('[data-canvas-layout-panel]').isVisible(), true);
+    assert.equal(await page.locator('[data-canvas-layout-panel]').count(), 0);
+    assert.equal(await page.locator('[data-selection-properties]').count(), 0);
     assert.match(await page.locator('[data-selection-target="edges"]').innerText(), /1/);
     await choose('edges'); await selected([], ['ab']);
     await page.locator('[data-selection-properties]').waitFor();
@@ -278,6 +345,7 @@ try {
   });
   await probe('switching a confirmed scope selects crossing lines and enclosed nodes rather than line endpoints', async () => {
     await fixture(true); await mixedMarquee();
+    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
     const saved = await region(); assert.deepEqual([...saved.nodeIds].sort(), ['a', 'b']); assert.deepEqual([...saved.edgeIds].sort(), ['ab', 'cd']);
     await choose('edges'); await selected([], ['ab', 'cd']); assert.deepEqual(await region(), saved);
     await choose('nodes'); await selected(['a', 'b'], []); assert.deepEqual(await region(), saved);
@@ -300,7 +368,8 @@ try {
     const dock = await assertDock();
     for (const button of ['middle', 'right']) {
       const box = await page.locator('[data-selection-region]').boundingBox(); assert.ok(box);
-      const p = { x: box.x + 5, y: box.y + 5 }, before = await viewport();
+      const p = { x: box.x + box.width - 6, y: box.y + box.height / 2 }, before = await viewport();
+      assert.equal((await hitAt(p)).region, true, `The ${button} drag starts on the selection fill`);
       await page.mouse.move(p.x, p.y); await page.mouse.down({ button });
       await page.mouse.move(p.x + 48, p.y + 32, { steps: 12 }); await page.mouse.up({ button });
       await page.waitForTimeout(120);
@@ -340,6 +409,7 @@ try {
     assert.equal(await pan.getAttribute('aria-pressed'), 'false');
     assert.equal(await pane.evaluate(el => getComputedStyle(el).cursor), 'crosshair');
     await page.mouse.click(260, 460);
+    await page.keyboard.press('Escape');
     const camera = await viewport();
     await lineMarquee();
     assert.deepEqual(await viewport(), camera);
@@ -407,32 +477,142 @@ try {
     await page.keyboard.press('Escape');
     await selected([], []); assert.equal(await region(), null); assert.equal(await page.locator('[data-selection-region]').count(), 0);
   });
-  await probe('clicking blank canvas clears the retained rectangle and both selection types', async () => {
+  await probe('one blank canvas click clears a line marquee and its active selection editor', async () => {
     await fixture(); await lineMarquee();
-    await page.mouse.click(1450, 870); await selected([], []);
-    assert.equal(await region(), null); assert.equal(await page.locator('[data-selection-region]').count(), 0);
-    await lineMarquee(); await choose('nodes'); await selected([], []);
-    await page.keyboard.press('Escape'); assert.equal(await region(), null);
-    assert.equal(await page.locator('[data-selection-region]').count(), 0);
+    await clearFromBlank();
+  });
+  await probe('one blank canvas click clears a single-node marquee while Detail occupies the dock', async () => {
+    await fixture(); await singleNodeMarquee();
+    await page.locator('[data-canvas-detail-trigger]').click();
+    await page.locator('[data-canvas-detail-panel]').waitFor();
+    await clearFromBlank();
+  });
+  await probe('one blank canvas click clears the retained rectangle after an outside object pick', async () => {
+    await fixture(); await lineMarquee();
+    const other = await linePoint('cd');
+    await page.mouse.click(other.x, other.y);
+    await selected([], ['cd']);
+    assert.ok(await region(), 'Picking a different object retains the previous marquee until it is cleared');
+    await clearFromBlank();
+  });
+  await probe('another selected object owns its geometry while the previous marquee retains its range handle', async () => {
+    await fixture(); await singleNodeMarquee();
+    const saved = await region();
+    await node('b').locator('[data-node-details-header]').click();
+    await selected(['b'], []);
+    await page.locator('[data-selection-section="nodes"]').waitFor();
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
+    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    const outside = await linePoint('cd');
+    await page.mouse.click(outside.x, outside.y);
+    await selected([], ['cd']);
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Picking a line does not expose obsolete node handles');
+    assert.deepEqual(await region(), saved);
+    await resumeRegion('nodes'); await selected(['a'], []);
+    await handlePoint('[data-selection-resize="both"]', 'nwse-resize');
+  });
+  await probe('the retained single-node marquee takes clicks across its fill and above the enclosed node', async () => {
+    await fixture();
+    const a = await singleNodeMarquee();
+    const saved = await region();
+    const box = await page.locator('[data-selection-region]').boundingBox();
+    assert.ok(box);
+    const points = [
+      { x: box.x + box.width - 35, y: box.y + box.height / 2 },
+      { x: a.x + a.width / 2, y: a.y + a.height / 2 },
+      { x: box.x + box.width / 2, y: box.y + 0.5 },
+    ];
+    for (const point of points) {
+      await page.locator('[data-canvas-detail-trigger]').click();
+      await page.locator('[data-canvas-detail-panel]').waitFor();
+      assert.deepEqual(await hitAt(point), { cursor: 'pointer', region: true, pane: false },
+        'The actual hit target across the parked rectangle advertises re-entry');
+      await page.mouse.click(point.x, point.y);
+      await page.locator('[data-selection-properties]').waitFor();
+      assert.equal(await page.locator('[data-selection-target="nodes"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-canvas-detail-panel]').count(), 0);
+      assert.deepEqual(await region(), saved);
+      await selected(['a'], []);
+    }
+  });
+  await probe('the single-node marquee keeps reachable object resize handles while Detail is open', async () => {
+    await fixture(); await singleNodeMarquee();
+    await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+    const before = await nodeGeometry();
+    await page.locator('[data-canvas-detail-trigger]').click();
+    await page.locator('[data-canvas-detail-panel]').waitFor();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    await handlePoint('[data-selection-resize="width"]', 'ew-resize');
+    await handlePoint('[data-selection-resize="height"]', 'ns-resize');
+    const corner = await handlePoint('[data-selection-resize="both"]', 'nwse-resize');
+    await page.screenshot({ path: `${output}/single-node-detail-handles.png` });
+    const vp = await viewport();
+    await dragFrom(corner, 22, 33);
+    const after = await nodeGeometry();
+    for (const item of after) {
+      const original = before.find(node => node.id === item.id);
+      if (item.id === 'a') {
+        near(item.width, original.width + 22 / vp.zoom, 'width of the single selected node');
+        near(item.height, original.height + 33 / vp.zoom, 'height of the single selected node');
+        assert.deepEqual(item.position, original.position);
+      } else assert.deepEqual(item, original);
+    }
+    assert.equal(await page.locator('[data-canvas-detail-panel]').count(), 0);
+    await page.locator('[data-selection-properties]').waitFor();
+    await selected(['a'], []);
+    assert.deepEqual((await region()).nodeIds, ['a'], 'Resizing the node retains its marquee editing context');
+    await page.evaluate(() => window.__store.getState().undo());
+    assert.deepEqual(await nodeGeometry(), before, 'The complete drag is undone in one step');
+  });
+  await probe('the marquee range handle rechecks its candidates without resizing any object', async () => {
+    await fixture(); await singleNodeMarquee();
+    const saved = await region(), geometry = await nodeGeometry();
+    await page.locator('[data-canvas-detail-trigger]').click();
+    await page.locator('[data-canvas-detail-panel]').waitFor();
+    const handle = '[data-selection-region-resize]';
+    const origin = await handlePoint(handle, 'nwse-resize');
+    // Move the left boundary inside node a; its crossing line remains inside.
+    const vp = await viewport();
+    await dragFrom(origin, 50, 8);
+    const after = await region();
+    assert.ok(after, 'A range drag keeps the marquee');
+    near(after.rect.x, saved.rect.x + 50 / vp.zoom, 'range x after resize');
+    near(after.rect.y, saved.rect.y + 8 / vp.zoom, 'range y after resize');
+    near(after.rect.x + after.rect.width, saved.rect.x + saved.rect.width, 'stationary right boundary');
+    near(after.rect.y + after.rect.height, saved.rect.y + saved.rect.height, 'stationary bottom boundary');
+    assert.deepEqual(after.nodeIds, []); assert.deepEqual(after.edgeIds, ['ab']); await selected([], []);
+    assert.equal(await page.locator('[data-canvas-detail-panel]').count(), 0);
+    await choose('edges'); await selected([], ['ab']);
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Connections expose only the range handle');
+    await dragFrom(await handlePoint(handle, 'nwse-resize'), -50, -8, true);
+    assert.deepEqual(await region(), after, 'Escape restores the captured bounds and candidates');
+    await selected([], ['ab']);
+    assert.deepEqual(await nodeGeometry(), geometry);
   });
   await probe('line-region gaps retain the scope and clicking an outside line selects the new target', async () => {
     await fixture(); await lineMarquee();
     const saved = await region(), box = await page.locator('[data-selection-region]').boundingBox(); assert.ok(box);
-    const gap = { x: box.x + 8, y: box.y + 8 };
-    assert.equal(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.classList.contains('react-flow__pane'), gap), true,
-      'The retained rectangle leaves its empty area available to canvas gestures');
+    const gap = { x: box.x + box.width - 6, y: box.y + box.height / 2 };
+    const hit = await hitAt(gap);
+    assert.equal(hit.region, true, 'The line selection owns the fill inside its rectangle');
+    assert.notEqual(hit.cursor, 'crosshair');
     await page.mouse.click(gap.x, gap.y); await selected([], ['ab']); assert.deepEqual(await region(), saved);
     const other = await linePoint('cd');
     assert.equal(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.closest('.react-flow__edge')?.getAttribute('data-id'), other), 'cd',
       'The direct click targets the outside SVG line');
     await page.mouse.click(other.x, other.y);
-    await selected([], ['cd']); assert.equal(await region(), null);
+    await selected([], ['cd']); assert.deepEqual(await region(), saved);
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    await page.locator('[data-connection-properties]').waitFor();
+    await resumeRegion('edges'); await selected([], ['ab']);
+    assert.deepEqual(await region(), saved);
   });
   await probe('Ctrl-clicking a line within the retained region changes exact membership and releases the scope', async () => {
     await fixture(true); await mixedMarquee(); await choose('edges'); await selected([], ['ab', 'cd']);
     const p = await linePoint('cd', 0.35);
-    assert.equal(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.closest('.react-flow__edge')?.getAttribute('data-id'), p), 'cd',
-      'The Ctrl-click targets the selected SVG line');
+    assert.equal(await page.evaluate(p => document.elementsFromPoint(p.x, p.y)
+      .some(el => el.closest('.react-flow__edge')?.getAttribute('data-id') === 'cd'), p), true, 'The Ctrl-click is above the selected SVG line');
     await page.keyboard.down('Control'); await page.mouse.click(p.x, p.y); await page.keyboard.up('Control');
     await selected([], ['ab']); assert.equal(await region(), null, 'Changing the exact selected set releases the original scope');
     await page.keyboard.down('Control'); await page.mouse.click(p.x, p.y); await page.keyboard.up('Control');
@@ -479,13 +659,26 @@ try {
     const dock = await assertDock();
     await page.locator('[data-toolbar-more]').click();
     await page.locator('[data-toolbar-more-panel]').waitFor();
-    assert.equal(await page.locator('[data-selection-target-control]').isVisible(), true);
-    await assertDock('[data-toolbar-more-panel]'); await assertContextPosition(dock);
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    const more = await page.locator('[data-toolbar-more-panel]').boundingBox();
+    near(more.y, dock.y, 'the canvas-wide More menu docks directly below the header');
+    assert.deepEqual(await region(), saved);
+    await selected([], ['ab', 'cd']);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-selection-properties]').count(), 0, 'the covered inspector stays closed');
-    await assertContextPosition(dock);
-    await choose('nodes'); await choose('edges'); await page.locator('[data-selection-properties]').waitFor();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
     await page.setViewportSize({ width: 1600, height: 1000 });
+    await resumeRegion('edges'); await page.locator('[data-selection-properties]').waitFor();
+    await page.locator('.canvas-project-button').click();
+    await page.locator('[data-project-menu]').waitFor();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'a left tool also leaves marquee editing');
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await page.locator('[data-selection-target-control]').waitFor({ state: 'hidden' });
+    await selected([], ['ab', 'cd']);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await resumeRegion('edges'); await page.locator('[data-selection-properties]').waitFor();
     await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'a'));
     await page.locator('[data-focus-panel]').waitFor();
     await page.waitForFunction(inset => {
@@ -499,13 +692,11 @@ try {
     await page.locator('[data-focus-panel]').waitFor({ state: 'hidden' });
     await assertDock();
   });
-  await probe('ending a line selection removes the choices and resets the next marquee to nodes', async () => {
+  await probe('clearing a line selection releases its rectangle and a fresh marquee starts with nodes', async () => {
     await fixture(); await lineMarquee();
-    await page.mouse.click(1450, 870);
-    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
-    assert.equal(await page.evaluate(() => window.__canvasEditing.getState().selectionTarget), 'nodes');
+    await clearFromBlank();
     const p = await linePoint('ab');
-    await marquee({ x: p.x - 24, y: p.y - 24, width: 48, height: 48 });
+    await marquee({ x: p.x - 40, y: p.y - 40, width: 80, height: 80 });
     await selected([], []);
     assert.equal(await page.locator('[data-selection-target="nodes"]').getAttribute('aria-pressed'), 'true');
     await page.keyboard.press('Escape');
@@ -522,12 +713,24 @@ try {
     await choose('nodes'); await selected([], []);
     assert.deepEqual((await region()).edgeIds.sort(), ['ab', 'cd']);
     await page.mouse.click(1450, 870);
-    await page.mouse.move(300, 650); await page.mouse.down();
-    await page.mouse.move(360, 690, { steps: 10 }); await page.mouse.up();
+    const a = await node('a').boundingBox(); assert.ok(a);
+    const empty = { x: a.x + a.width + 20, y: a.y + a.height + 12 };
+    await page.mouse.move(empty.x, empty.y); await page.mouse.down();
+    await page.mouse.move(empty.x + 60, empty.y + 40, { steps: 10 }); await page.mouse.up();
     await page.locator('[data-selection-region]').waitFor();
     await selected([], []);
     assert.deepEqual((await region()).nodeIds, []); assert.deepEqual((await region()).edgeIds, []);
     assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    const center = { x: empty.x + 30, y: empty.y + 20 }, saved = await region();
+    assert.deepEqual(await hitAt(center), { cursor: 'pointer', region: true, pane: false });
+    await page.mouse.click(center.x, center.y);
+    assert.deepEqual(await region(), saved, 'Clicking the empty marquee keeps it available for adjustment');
+    const handle = await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    await dragFrom(handle, a.x - empty.x - 12, a.y - empty.y - 12);
+    await selected(['a'], []);
+    assert.deepEqual((await region()).nodeIds, ['a']);
+    await page.locator('[data-selection-target-control]').waitFor();
+    await clearFromBlank();
   });
   assert.deepEqual(errors, [], 'No browser errors'); assert.deepEqual(writes, [], 'No API writes');
   await writeFile(`${output}/results.json`, JSON.stringify({ checks, failures, errors, writes }, null, 2));

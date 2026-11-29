@@ -1,11 +1,35 @@
 {
   "scope": "ThoughtDAG 主界面、只读／离线 HTML、桌面插件及应用触发的原生界面。按可独立说明位置的界面或变体计数，共用相同位置的操作复用一项。",
+  "toolDocks": [
+    {
+      "name": "左侧工具卡位",
+      "anchor": "在画布左上项目工具栏下方，与工具栏左边缘对齐。",
+      "panels": {
+        "project-menu": "[data-project-menu]",
+        "canvas-model": ".canvas-model-menu[data-model-picker-panel]"
+      }
+    },
+    {
+      "name": "右侧工具卡位",
+      "anchor": "与画布右上工具栏右边缘对齐。编辑框选时，选区属性位于类型条下方。其他工具卡直接停靠在工具栏下方。",
+      "panels": {
+        "selection-properties": "[data-selection-properties]",
+        "layout": "[data-canvas-layout-panel]",
+        "more": "[data-toolbar-more-panel]",
+        "canvas-detail": "[data-canvas-detail-panel]",
+        "canvas-chat": "[data-canvas-chat]",
+        "canvas-search": "[data-canvas-search]",
+        "frame-nav": "[data-frame-nav-panel]",
+        "diagnostics": "[data-diagnostics-panel]"
+      }
+    }
+  ],
   "groups": [
     {
       "id": "canvas-tools",
       "title": "画布工具栏与选区",
       "frame": "两侧卡片都排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。画布内容平移或缩放时，卡片留在对应工具栏旁。",
-      "fallback": "随工具栏和窗口重新测量，限制可用宽高。框选类型条在场时，右卡片下移，窄布局的左卡片也给它留位。",
+      "fallback": "随工具栏和窗口重新测量，限制可用宽高。选区卡片给框选类型条留位，其他工具使用自己的停靠位。",
       "coexistence": "项目、回答模型、布局、详细程度、画布聊天、搜索、分区导航、诊断、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
       "evidence": [
         "src/lib/use-canvas-panel-position.ts#useCanvasPanelPosition",
@@ -44,7 +68,7 @@
           "id": "layout",
           "name": "画布布局",
           "entry": "画布工具栏的布局入口",
-          "natural": "右侧工具卡位，位于标题栏及当前选区类型条下方。",
+          "natural": "右侧工具卡位，位于标题栏下方。",
           "evidence": [
             "src/components/CanvasLayoutPanel.tsx#data-canvas-layout-panel"
           ]
@@ -53,7 +77,7 @@
           "id": "canvas-detail",
           "name": "画布详细程度",
           "entry": "工具栏的详细程度入口，紧凑布局也可从「更多操作」进入",
-          "natural": "右侧工具卡位。",
+          "natural": "直接停靠在右侧工具栏下方。打开细节时，框选类型条与选区属性一起收起。",
           "evidence": [
             "src/components/CanvasDetailControl.tsx#data-canvas-detail-panel"
           ]
@@ -112,7 +136,7 @@
           "entry": "完成非空框选后出现「节点／连线／分区」",
           "natural": "画布标题栏下，右边对齐右上工具栏。",
           "fallback": "随标题栏、工具栏、画布、控件或窗口尺寸变化重新测量，左侧保留画布内距。",
-          "coexistence": "独立于工具卡位。可以与选区属性或其他工具卡同时显示，切卡保留框选。",
+          "coexistence": "编辑框选时显示类型条。切换工具或关闭选区属性时，两者一起收起。单击保留选框的任意位置，恢复之前的对象类型，当前类型有命中时打开属性。单击框外画布空白会清除选框和选择。",
           "evidence": [
             "src/components/SelectionTargetControl.tsx#data-selection-target-control",
             "src/lib/use-selection-toolbar-position.ts#useSelectionToolbarPosition"

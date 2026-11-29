@@ -64,6 +64,103 @@ const expectDetail = async (id, detail) => {
 };
 const dataSnapshot = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height, data }) => ({ id, position, width, height, data })));
 
+async function checkResponsiveHeader(lang) {
+  // Locked summary reproduces the river branch even at camera scales below map detail.
+  const data = { detailLevel: 'summary', displayName: '河岸路线', displaySummary: '连续树荫',
+    model: 'local/model-with-a-long-unbroken-identifier-for-the-header' };
+  await seed([{ id: 'river', width: 365, data }], 'full');
+  const card = root('river');
+  const fold = card.getByRole('button', { name: lang === 'zh' ? '展开问答正文' : 'Expand conversation', exact: true });
+  const read = card.locator('[data-node-details]');
+  const menuButton = card.locator('[data-node-header-menu]');
+  let reference;
+  for (const [width, scale] of [[365, .5], [520, .35], [365, .4], [280, .35]]) {
+    // Imported cards may be narrower than the current manual resize minimum.
+    await page.evaluate(width => window.__store.setState(s => ({ nodes: s.nodes.map(n => ({ ...n, width })) })), width);
+    await zoom(scale);
+    const label = `${lang}/${width}/${scale}`;
+    const [box, left, right] = await Promise.all([card, fold, read].map(locator => locator.boundingBox()));
+    near(box.width, width * scale, label + ' projected width');
+    for (const button of [left, right]) {
+      assert.ok(button && button.width >= 23.5 && button.height >= 23.5, label + ' main hit target');
+      assert.ok(button.x >= box.x && button.x + button.width <= box.x + box.width, label + ' main action fits');
+    }
+    near(left.y + left.height / 2, right.y + right.height / 2, label + ' main actions share one row');
+    assert.ok(left.x + left.width <= right.x, label + ' main actions are distinct');
+    await fold.click({ trial: true });
+    await read.click({ trial: true });
+    const inset = await card.evaluate(card => {
+      const header = card.querySelector('.thought-node-header');
+      const summary = card.querySelector('.node-summary-preview');
+      return {
+        header: header.querySelector('.node-header-identity button').getBoundingClientRect().left - header.getBoundingClientRect().left,
+        text: summary.querySelector('[data-node-name]').getBoundingClientRect().left - summary.getBoundingClientRect().left,
+      };
+    });
+    near(inset.header, 6, label + ' minimum inset');
+    near(inset.text, inset.header, label + ' summary and header share an inset');
+    const visible = await card.locator('.thought-node-header button:visible').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    if (width === 365 && scale === .5) reference = visible;
+    if (width === 520) assert.deepEqual(visible, reference, label + ' camera zoom and node resize give the same controls');
+    assert.equal(await card.locator('[data-node-token-usage]').isVisible(), false, label + ' secondary usage gives way');
+  }
+  await menuButton.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.locator('[data-selection-menu][data-type-surface="portal"]');
+  const remove = menu.getByRole('button', { name: lang === 'zh' ? '删除' : 'Delete', exact: true });
+  await remove.waitFor();
+  const buttonCount = await menu.getByRole('button').count();
+  for (let i = 0; i <= buttonCount && !(await remove.evaluate(el => el === document.activeElement)); i++) {
+    await page.keyboard.press('Tab');
+  }
+  assert.ok(await remove.evaluate(el => el === document.activeElement), lang + ' collected delete is keyboard reachable');
+  await page.keyboard.press('Enter');
+  await page.getByRole('alertdialog').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await card.count(), 1, lang + ' cancelling delete keeps the node');
+  await page.evaluate(() => window.__store.setState(s => ({
+    nodes: s.nodes.map(n => ({ ...n, width: 365, data: { ...n.data, isLoading: true } })),
+  })));
+  await zoom(.4);
+  const stop = card.getByRole('button', { name: lang === 'zh' ? '停止' : 'Stop', exact: true });
+  await stop.click({ trial: true });
+  const stopped = await stop.boundingBox(), reading = await read.boundingBox();
+  near(stopped.y + stopped.height / 2, reading.y + reading.height / 2, lang + ' active stop stays in the main row');
+  await page.evaluate(() => window.__store.setState(s => ({ nodes: s.nodes.map(n => ({ ...n, width: 150 })) })));
+  await zoom(.35);
+  assert.equal(await stop.isVisible(), false, lang + ' very small shell collects actions');
+  await menuButton.click();
+  await menu.getByRole('button', { name: lang === 'zh' ? '停止' : 'Stop', exact: true }).click({ trial: true });
+  await menu.getByRole('button', { name: lang === 'zh' ? '查看详情' : 'View details', exact: true }).click({ trial: true });
+  await menu.getByRole('button', { name: lang === 'zh' ? '展开问答正文' : 'Expand conversation', exact: true }).click({ trial: true });
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await menuButton.evaluate(el => el === document.activeElement), lang + ' Escape restores focus to the collected actions');
+  await zoom(.04);
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.__store.setState({ selectedNodeId: null, selectedNodeIds: [] });
+  });
+  const screenMenu = card.locator('[data-node-screen-menu]');
+  await page.locator('.react-flow__node[data-id="river"]').focus();
+  await screenMenu.waitFor();
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.__store.getState().setSelectedNodeId('river');
+  });
+  await screenMenu.waitFor();
+  const screenTarget = await screenMenu.boundingBox();
+  near(screenTarget.width, 24, lang + ' very distant selected node retains a screen-size menu');
+  near(screenTarget.height, 24, lang + ' screen-size menu hit height');
+  await screenMenu.click();
+  await menu.getByRole('button', { name: lang === 'zh' ? '停止' : 'Stop', exact: true }).click({ trial: true });
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await screenMenu.evaluate(el => el === document.activeElement), lang + ' focus returns to the visible screen-space entry');
+  await zoom(.7);
+  await screenMenu.waitFor({ state: 'hidden' });
+}
+
 try {
   await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__projects);
@@ -101,6 +198,8 @@ try {
   let measured = 0;
   for (const lang of ['zh', 'en']) {
     await page.evaluate(async lang => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang(lang), lang);
+    await checkResponsiveHeader(lang);
+    await seed(cases);
     for (const theme of ['light', 'dark']) {
       await page.evaluate(async theme => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme), theme);
       for (const detail of ['compact', 'summary']) {
@@ -115,6 +214,7 @@ try {
               const box = card.getBoundingClientRect();
               const rf = card.parentElement.getBoundingClientRect();
               const text = name.getBoundingClientRect();
+              const content = name.closest('[data-node-overview], .node-summary-preview');
               const action = card.querySelector('[data-node-details]');
               const actionBox = action?.getBoundingClientRect();
               const style = getComputedStyle(card);
@@ -124,6 +224,7 @@ try {
                 .map(e => e.className);
               return { id: card.parentElement.dataset.id, detail: card.dataset.nodeDetailLevel,
                 font: parseFloat(getComputedStyle(name).fontSize) * text.height / name.offsetHeight,
+                inset: parseFloat(getComputedStyle(content).paddingInlineStart),
                 radius: parseFloat(style.borderTopRightRadius) * window.__rf.getZoom(),
                 action: actionBox?.height, icon: action?.querySelector('svg').getBoundingClientRect().width,
                 height: box.height, wrapperHeight: rf.height, width: box.width, overflow };
@@ -134,7 +235,10 @@ try {
               const label = [lang, theme, detail, width, value, m.id].join('/');
               assert.equal(m.detail, detail, label);
               near(m.font, (detail === 'compact' ? 14 : 16) * .75 * scale, label + ' type role');
-              near(m.radius, (detail === 'compact' ? 15 : 14) * .75 * scale, label + ' corner');
+              const layoutWidth = m.width / (.75 * scale);
+              const inset = layoutWidth <= 256 ? 8 : layoutWidth <= 384 ? 12 : 16;
+              near(m.inset, inset, label + ' density at the content scale');
+              near(m.radius, Math.min(14 * value, .06 * Math.min(m.width, m.height)), label + ' visible short-side corner');
               near(m.width, width * value, label + ' saved width');
               near(m.height, m.wrapperHeight, label + ' visible geometry');
               assert.deepEqual(m.overflow, [], label + ' content stays within the card');

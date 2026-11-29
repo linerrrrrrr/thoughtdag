@@ -1,9 +1,9 @@
-import type { Attachment, ThoughtData, ThoughtNode } from '../types';
+import { isRunnableKind, type Attachment, type RunnableKind, type ThoughtData, type ThoughtNode } from '../types';
 import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
 import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
-import { COLORS } from './constants';
+import { COLORS, DEFAULT_NODE_WIDTH } from './constants';
 import { openPdf, processFile, renderPdfRecognitionPage } from './attachments';
 import { loadNodePdfFile } from './attachment-vault';
 import { fetchUrlSnapshot, llmCall } from './api';
@@ -21,18 +21,24 @@ export function isContentKind(kind?: ThoughtData['stepKind']): boolean {
   return kind === 'note' || kind === 'file' || kind === 'link';
 }
 
+const runnableExamples: Record<RunnableKind, string> = {
+  python: 'print(sum(range(1, 6)))',
+  'notebook-cell': 'values = [1, 2, 3]\nsum(values)',
+  cli: 'tree',
+};
+
 export function buildContentNode(
-  kind: 'note' | 'file' | 'link',
+  kind: 'note' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string },
 ): ThoughtNode {
   const id = generateId();
-  const question = init?.question ?? '';
+  const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
   const node: ThoughtNode = {
     id,
     type: 'thought',
     position,
-    width: 400, // explicit so the resize control has a base
+    width: DEFAULT_NODE_WIDTH,
     // big pastes start capped (body scrolls); small notes grow naturally
     ...(init?.question && init.question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
@@ -52,16 +58,17 @@ export function buildContentNode(
 }
 
 export function spawnContentNode(
-  kind: 'note' | 'file' | 'link',
+  kind: 'note' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string },
+  init?: { question?: string; linkUrl?: string; findRoom?: boolean },
 ): string {
   const st = useStore.getState();
   const node = buildContentNode(kind, position, init);
   st.pushHistory();
-  st.setNodes([...useStore.getState().nodes, node]);
+  const nodes = [...useStore.getState().nodes, node];
+  st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
   st.pushHistory();
-  if (node.data.question) triggerParadigmCascade(useStore.getState, node.id);
+  if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(useStore.getState, node.id);
   return node.id;
 }
 
@@ -396,6 +403,7 @@ export async function generateDigest(nodeId: string, attId: string): Promise<boo
     const node: ThoughtNode = {
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {

@@ -1,5 +1,6 @@
 import type { ThoughtNode, ThoughtEdge, Attachment, ToolOp, AgentActivityEntry } from '../../types';
 import { makeNode } from '../import-chat';
+import { DEFAULT_NODE_WIDTH } from '../constants';
 import { autoLayout } from '../layout';
 import { generateId } from '../../utils';
 import { conclusionOf } from '../turn-insight';
@@ -106,12 +107,6 @@ const SELF_MARKS = ['<command-name>/thoughtdag</command-name>', '[[thoughtdag:co
 
 export function dropSelfCommandTurns<T extends { question: string }>(turns: T[]): T[] {
   return turns.filter((t) => !SELF_MARKS.some((m) => t.question.includes(m)));
-}
-
-/** Importer-owned notes are placed by autoLayout itself (Pass 5) — the
- *  one width hint they need travels on the node. */
-export function markImporterNote(note: ThoughtNode): void {
-  note.width = 460;
 }
 
 /** The plaque an imported turn wears when zoomed out, and the line its
@@ -233,7 +228,7 @@ export function turnsToBranch(
   const minX = Math.min(...laid.map((n) => n.position.x));
   const minY = Math.min(...laid.map((n) => n.position.y));
   for (const n of laid) {
-    n.position = { x: n.position.x - minX + anchorNode.x + 560, y: n.position.y - minY + anchorNode.y };
+    n.position = { x: n.position.x - minX + anchorNode.x + DEFAULT_NODE_WIDTH + 40, y: n.position.y - minY + anchorNode.y };
   }
   return { nodes: laid, edges, turnCount: turns.length };
 }

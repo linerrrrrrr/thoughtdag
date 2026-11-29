@@ -11,6 +11,7 @@ import { useI18n, useT, fmt } from '../i18n';
 import { isImeComposing, generateId } from '../utils';
 import { askCanvas, aliasNodes, answerForCanvas, nodeLabel, type CanvasChatTurn } from '../lib/canvas-chat';
 import { makeNode } from '../lib/import-chat';
+import { nodeRect } from '../lib/frames';
 import { Markdown } from './Markdown';
 import { COLORS } from '../lib/constants';
 import type { ThoughtEdge } from '../types';
@@ -86,8 +87,8 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const anchor = (turn.focus && st.nodes.find((n) => n.id === turn.focus)) || (cited.length ? st.nodes.find((n) => n.id === cited[cited.length - 1]) : undefined);
     const below = anchor ? st.nodes.filter((n) => Math.abs(n.position.x - anchor.position.x) < 400 && n.position.y > anchor.position.y) : [];
     const position = anchor
-      ? { x: anchor.position.x + (turn.focus ? 0 : 560), y: turn.focus ? Math.max(anchor.position.y + 420, ...below.map((n) => n.position.y + 420)) : anchor.position.y }
-      : { x: Math.max(0, ...st.nodes.map((n) => n.position.x + 560)), y: 0 };
+      ? { x: anchor.position.x + (turn.focus ? 0 : nodeRect(anchor).width + 40), y: turn.focus ? Math.max(anchor.position.y + 420, ...below.map((n) => n.position.y + 420)) : anchor.position.y }
+      : { x: Math.max(0, ...st.nodes.map((n) => n.position.x + nodeRect(n).width + 40)), y: 0 };
     const node = makeNode(question, answerForCanvas(turn.text, mapOf(turn), st.nodes, lang));
     node.position = position;
     node.data = { ...node.data, isCollapsed: false, createdAt: turn.at, lastGeneratedAt: turn.at, generatedBy: [turn.model ?? null] };

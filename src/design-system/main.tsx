@@ -4,6 +4,7 @@ import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
 import '../index.css';
 import '../components/ConversationSurface.css';
+import '../components/NodeOverview.css';
 import '../components/focus-panel/FocusPanel.css';
 import '../components/CanvasLayoutPanel.css';
 import '../components/NodeTokenUsage.css';

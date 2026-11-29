@@ -1,6 +1,7 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
 import { generateId } from '../utils';
 import { autoLayout } from './layout';
+import { DEFAULT_NODE_WIDTH } from './constants';
 
 // Importers for ChatGPT / Claude conversation exports. Both platforms hand
 // out a conversations.json; we detect which one it is and convert each
@@ -50,6 +51,7 @@ export function makeNode(question: string, response: string): ThoughtNode {
   return {
     id: generateId(),
     type: 'thought',
+    width: DEFAULT_NODE_WIDTH,
     position: { x: 0, y: 0 },
     dragHandle: '.drag-handle',
     data: {

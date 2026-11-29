@@ -21,6 +21,7 @@ assert.ok(collectMapLinesSource, 'the real background-summary collector must be 
 const markdownSource = readFileSync(join(root, 'src/lib/export.ts'), 'utf8');
 const markdownChainSource = markdownSource.slice(markdownSource.indexOf('function nodeToMd('), markdownSource.indexOf('// Entry ②:'));
 const scopeSource = `
+import { fence } from '../lib/notebook';
 import { getContextPath, isConversationStart } from '../lib/graph';
 import { activeSummary } from '../utils';
 export { getContextPath } from '../lib/graph';
@@ -66,6 +67,22 @@ try {
   const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
     getContextPath, collectMapLines, ladderContextFor, contextChainMarkdown, setExportGraph, compileContextBundle,
     questionAttachmentText, questionAttachmentPatch } = await import(pathToFileURL(bundle).href);
+
+  test('runnable nodes carry attributed execution records on both edge types', () => {
+    const run = node('script', { stepKind: 'python', question: 'print(2)', response: '1',
+      runResult: { source: 'print(1)', status: 'success', exitCode: 0, ranAt: '2026-01-01' } });
+    const target = node('target');
+    for (const isCrossLink of [false, true]) {
+      const graph = { nodes: [run, target], edges: [edge('script', 'target', { isCrossLink })] };
+      const result = buildContext('target', graph.nodes, graph.edges);
+      const record = result.messages.find(message => message.content.includes('print(2)'));
+      assert.equal(record.role, 'user');
+      assert.match(record.content, /\[Source of last run\]\nprint\(1\)/);
+      assert.match(record.content, /\[Recorded output: success, exit 0\]\n1/);
+      setExportGraph(graph);
+      assert.match(contextChainMarkdown('target'), /Source of last run/);
+    }
+  });
 
   test('node numbers survive reordering and restore; deleted and duplicated nodes cannot steal references', () => {
     const imported = numberCanvasNodes([node('legacy'), node('file', { nodeNumber: 9 }), node('duplicate', { nodeNumber: 9 }),

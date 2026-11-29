@@ -13,8 +13,8 @@ const PREFIX = '/__thoughtdag_storage';
 const MAX_REQUEST_BYTES = 256 * 1024 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
-function permitted(req) {
-  if (!LOOPBACK.has(req.socket.remoteAddress) || req.headers['x-thoughtdag-storage'] !== '1') return false;
+function permitted(req, header = 'x-thoughtdag-storage') {
+  if (!LOOPBACK.has(req.socket.remoteAddress) || req.headers[header] !== '1') return false;
   const host = String(req.headers.host || '');
   if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)) return false;
   const origin = req.headers.origin;
@@ -195,4 +195,4 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
   };
 }
 
-module.exports = { createBrowserStorage, initializeProjectDatabase };
+module.exports = { createBrowserStorage, initializeProjectDatabase, permitted };

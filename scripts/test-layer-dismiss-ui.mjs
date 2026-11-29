@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { PDFDocument } from 'pdf-lib';
 import { assertSettingsModal } from './fixtures/canvas-model-picker.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
@@ -90,35 +91,43 @@ try {
   assert.ok(await page.locator('[data-settings-entry]').evaluate(el => document.activeElement === el));
   check('Settings open centered, contain both directions of keyboard navigation, ignore IME Escape and restore focus');
 
-  await page.evaluate(() => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage([612, 792]).drawText('Reader annotation fixture', { x: 42, y: 700 });
+  const bytes = await pdf.save();
+  await page.evaluate(({ content, size }) => {
     window.__store.getState().setNodes([{ id: 'layer-reader', type: 'thought', position: { x: 0, y: 0 }, data: {
       question: 'Reader fixture', response: '', responses: [], responseIndex: 0, stepKind: 'file', isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 0, highlights: [],
-      attachments: [{ id: 'pdf-fixture', name: 'Fixture.pdf', type: 'application/pdf', content: '', size: 0, extractedText: 'Original extracted text' }],
+      attachments: [{ id: 'pdf-fixture', name: 'Fixture.pdf', type: 'application/pdf', content, size, numPages: 1,
+        pdfAnnotations: [{ id: 'layer-comment', page: 1, rects: [[0.07, 0.09, 0.25, 0.04]], kind: 'highlight',
+          color: '#f4cc48', comment: 'Original comment', createdAt: '2026-01-01T00:00:00Z' }] }],
     } }]);
     window.__store.getState().setEdges([]);
     window.__ui.getState().setReaderMode('full');
-    window.__ui.getState().setReaderNodeId('layer-reader');
-  });
-  const editToggle = page.locator('[data-reader-edit-toggle]');
-  const editor = page.locator('[data-reader-text-editor] textarea');
-  const extracted = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'layer-reader').data.attachments[0].extractedText);
-  await editToggle.click();
-  await editor.fill('Suspended OCR draft');
-  await page.locator('[data-reader-wholeask]').click();
+    window.__ui.getState().setReaderNodeId('layer-reader', { attachmentId: 'pdf-fixture' });
+  }, { content: Buffer.from(bytes).toString('base64'), size: bytes.length });
+  const readerPdf = page.locator('[data-reader-body] [data-pdf-document="pdf-fixture"]');
+  const pin = readerPdf.locator('[data-pdf-comment-pin="layer-comment"]');
+  const comment = readerPdf.locator('[data-pdf-comment-editor="layer-comment"]');
+  const editor = comment.locator('textarea');
+  const savedComment = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'layer-reader').data.attachments[0].pdfAnnotations[0].comment);
+  await pin.click();
+  await editor.fill('Suspended comment draft');
+  await readerPdf.locator('.pdf-document-page-label').click();
   await editor.waitFor({ state: 'detached' });
-  assert.equal(await extracted(), 'Original extracted text');
-  await editToggle.click();
-  assert.equal(await editor.inputValue(), 'Suspended OCR draft');
+  assert.equal(await savedComment(), 'Original comment');
+  await pin.click();
+  assert.equal(await editor.inputValue(), 'Suspended comment draft');
   await editor.press('Escape');
-  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'layer-reader');
-  await editToggle.click();
-  assert.equal(await editor.inputValue(), 'Original extracted text');
-  await editor.fill('Explicitly saved OCR');
-  await editToggle.click();
   await editor.waitFor({ state: 'detached' });
-  assert.equal(await extracted(), 'Explicitly saved OCR');
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'layer-reader');
+  await pin.click();
+  assert.equal(await editor.inputValue(), 'Original comment');
+  await editor.fill('Explicitly saved comment');
+  await comment.getByRole('button', { name: /^(Save|保存)$/i }).click();
+  await editor.waitFor({ state: 'detached' });
+  assert.equal(await savedComment(), 'Explicitly saved comment');
   await page.keyboard.press('Escape');
-  check('reader text suspends without saving, Escape cancels only its edit, and toolbar Save survives blur');
+  check('PDF comment drafts survive outside dismissal, Escape cancels only the edit, and Save commits the annotation');
 
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);

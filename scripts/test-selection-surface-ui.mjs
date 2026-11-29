@@ -1,4 +1,4 @@
-// The multi-selection surface owns movement and corner resizing, at real canvas zoom.
+// Exercise movement and corner resizing of selected objects at real canvas zoom.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -55,6 +55,11 @@ const redo = () => page.evaluate(() => window.__store.getState().redo());
 const selectPair = () => page.evaluate(() => window.__store.getState().setSelectedNodeIds(['a', 'b']));
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
+const marquee = page.locator('[data-selection-region]');
+const lineStart = id => page.locator(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`).evaluate(path => {
+  const { x, y } = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+  return { x, y };
+});
 
 async function cardPoint(id) {
   const card = await node(id).boundingBox(); assert.ok(card);
@@ -103,8 +108,7 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
     const edges = frames ? [] : [
       { id: 'ab', source: 'a', target: 'b' }, { id: 'cd', source: 'c', target: 'd' },
     ].map(edge => ({ ...edge, type: 'smoothstep', sourceHandle: 'continue', targetHandle: 'top', data: { route: 'curve' } }));
-    window.__canvasEditing.getState().setSelectionTarget('nodes');
-    window.__canvasEditing.getState().setLayoutOpen(false);
+    window.__canvasEditing.getState().reset();
     window.__store.setState({ nodes, edges, selectedNodeIds: ids, selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
     window.__ui.setState({ panelOpen: false, panelNodeId: null, tutorialOpen: false, releaseNotesOpen: false, drafts: {} });
   }, { preselect, locked, frames });
@@ -115,15 +119,32 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
   if (preselect || frames) await page.locator('[data-selection-move]').waitFor();
 }
 
-async function marqueePair() {
-  const a = await node('a').boundingBox(), b = await node('b').boundingBox();
-  assert.ok(a && b);
-  const left = Math.min(a.x, b.x) - 12, top = Math.min(a.y, b.y) - 12;
-  const right = Math.max(a.x + a.width, b.x + b.width) + 12, bottom = Math.max(a.y + a.height, b.y + b.height) + 12;
+async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids) {
+  const boxes = await Promise.all(ids.map(id => node(id).boundingBox()));
+  assert.ok(boxes.every(Boolean));
+  const left = Math.min(...boxes.map(box => box.x)) - 12, top = Math.min(...boxes.map(box => box.y)) - 12;
+  const right = Math.max(...boxes.map(box => box.x + box.width)) + rightPadding;
+  const bottom = Math.max(...boxes.map(box => box.y + box.height)) + 12;
   await page.mouse.move(left, top); await page.mouse.down();
   await page.mouse.move(right, bottom, { steps: 12 }); await page.mouse.up();
-  await selected(['a', 'b']);
-  await page.locator('[data-selection-move]').waitFor();
+  await selected(initiallySelected);
+  await marquee.waitFor();
+  await page.locator('[data-selection-properties]').waitFor();
+}
+
+async function assertMarqueeMoved(before, dx, dy, target = 'nodes') {
+  assert.equal(await marquee.getAttribute('data-selection-region-mode'), 'editing');
+  const box = await marquee.boundingBox();
+  near(box.x, before.x + dx, 'visible marquee x'); near(box.y, before.y + dy, 'visible marquee y');
+  near(box.width, before.width, 'visible marquee width'); near(box.height, before.height, 'visible marquee height');
+  assert.equal(await page.locator(`[data-selection-target="${target}"]`).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-selection-properties]').isVisible(), true);
+}
+
+async function assertInspectedPosition(position) {
+  for (const axis of ['x', 'y']) {
+    near(Number(await page.locator(`[data-node-format-field="${axis}"]`).inputValue()), position[axis], `inspected position ${axis}`);
+  }
 }
 
 async function dragPoint(point, dx, dy, cancel) {
@@ -158,13 +179,66 @@ function assertMoved(before, after, ids, dx, dy) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5206', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
+  await fixture({ zoom: 0.6 });
+  await marqueeNodes(['a'], 80);
+  const singleBox = await marquee.boundingBox(), singleGeometry = await geometry(), singleWiring = await wiring();
+  const singleRegion = await page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
+  assert.deepEqual(singleRegion.edgeIds, ['ab'], 'One node and its incident line were captured');
+  const fill = { x: singleBox.x + singleBox.width - 40, y: singleBox.y + singleBox.height / 2 };
+  const cursorAt = point => page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, point);
+  await page.mouse.move(fill.x, fill.y);
+  assert.equal(await cursorAt(fill), 'grab');
+  await page.mouse.down();
+  const end = { x: fill.x + 30, y: fill.y + 24 };
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  assert.equal(await cursorAt(end), 'grabbing');
+  await assertMarqueeMoved(singleBox, 30, 24);
+  await page.mouse.up();
+  const movedSingle = await geometry();
+  assertMoved(singleGeometry, movedSingle, ['a'], 50, 40);
+  assert.deepEqual(await wiring(), singleWiring);
+  await assertMarqueeMoved(singleBox, 30, 24);
+  assert.deepEqual(await page.evaluate(() => window.__canvasEditing.getState().selectionRegion.edgeIds), singleRegion.edgeIds);
+  await assertInspectedPosition(movedSingle[0].position);
+  await dragPoint(end, 36, -18, 'escape');
+  assert.deepEqual(await geometry(), movedSingle);
+  await assertMarqueeMoved(singleBox, 30, 24);
+  await selected(['a']);
+  await undo(); assert.deepEqual(await geometry(), singleGeometry);
+  await assertMarqueeMoved(singleBox, 0, 0); await assertInspectedPosition(singleGeometry[0].position);
+  await redo(); assert.deepEqual(await geometry(), movedSingle);
+  await assertMarqueeMoved(singleBox, 30, 24); await assertInspectedPosition(movedSingle[0].position);
+  check('dragging a one-node marquee by its fill moves the box and node together, updates the inspector, cancels and undoes once');
+
+  await fixture(); await marqueeNodes(['a']);
+  const headerBox = await marquee.boundingBox(), headerGeometry = await geometry(), edgeStart = await lineStart('ab');
+  const header = await node('a').locator('[data-node-details-header]').first().boundingBox();
+  const heading = { x: header.x + header.width * 0.6, y: header.y + header.height / 2 };
+  assert.equal(await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y);
+    return !!hit?.closest('.drag-handle') && !hit.closest('button, input, textarea, a[href]');
+  }, heading), true, 'The node header owns this drag');
+  await dragPoint(heading, 60, 24);
+  const headerAfter = await geometry();
+  const dx = headerAfter[0].position.x - headerGeometry[0].position.x;
+  const dy = headerAfter[0].position.y - headerGeometry[0].position.y;
+  assert.ok(dx > 50 && dy > 15, 'The header moved the selected node');
+  assertMoved(headerGeometry, headerAfter, ['a'], dx, dy);
+  await assertMarqueeMoved(headerBox, dx, dy);
+  const movedStart = await lineStart('ab');
+  near(movedStart.x - edgeStart.x, dx, 'connector follows its source x');
+  near(movedStart.y - edgeStart.y, dy, 'connector follows its source y');
+  check('dragging the selected node header keeps the marquee and its connection endpoint with the node');
+
   for (const zoom of [0.25, 1]) {
     await fixture({ zoom });
-    await marqueePair();
+    await marqueeNodes(['a', 'b']);
+    const groupBox = await marquee.boundingBox();
     const before = await geometry(), beforeWiring = await wiring();
     await dragPoint(await gapPoint(), 32, 24);
     const after = await geometry();
     assertMoved(before, after, ['a', 'b'], 32 / zoom, 24 / zoom);
+    await assertMarqueeMoved(groupBox, 32, 24);
     assert.deepEqual(await wiring(), beforeWiring);
     await selected(['a', 'b']);
     await undo(); assert.deepEqual(await geometry(), before);
@@ -419,6 +493,25 @@ try {
   await undo(); assert.deepEqual(await geometry(), frameBefore);
   check('a linked frame carries each contained node once and ignores obsolete group metadata across its boundary');
   await page.screenshot({ path: `${output}/frame-move.png` });
+
+  await marqueeNodes(['frame'], 80, ['inside', 'inside-two', 'partial-in']);
+  await page.locator('[data-selection-target="frames"]').click(); await selected(['frame']);
+  for (const target of ['fill', 'header', 'border']) {
+    const before = await geometry(), box = await marquee.boundingBox();
+    const handle = target === 'fill' ? box : await node('frame').locator(`[data-frame-${target}]`).first().boundingBox();
+    const origin = { x: target === 'fill' ? box.x + box.width - 40 : handle.x + handle.width * .45,
+      y: handle.y + handle.height / 2 };
+    const selector = target === 'fill' ? '[data-selection-move]' : `[data-frame-${target}]`;
+    assert.ok(await page.evaluate(({ x, y, selector }) => !!document.elementFromPoint(x, y)?.closest(selector), { ...origin, selector }),
+      `The linked frame drag starts on its ${target}`);
+    await dragPoint(origin, 32, 16);
+    const after = await geometry();
+    const dx = after[0].position.x - before[0].position.x, dy = after[0].position.y - before[0].position.y;
+    assert.ok(dx > 48 && dy > 24, `The ${target} moves the frame at 0.5 zoom`);
+    assertMoved(before, after, ['frame', 'inside', 'inside-two', 'partial-in'], dx, dy);
+    await assertMarqueeMoved(box, dx * 0.5, dy * 0.5, 'frames');
+  }
+  check('a frame marquee moves with its linked members from the fill, frame header and frame border');
 
   assert.deepEqual(errors, [], 'No runtime errors'); assert.deepEqual(writes, [], 'No model or external write requests');
   assert.deepEqual(failures, [], 'All compatibility probes pass');

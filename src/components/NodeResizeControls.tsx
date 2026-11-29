@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStore as useFlowStore, useUpdateNodeInternals, useViewport } from '@xyflow/react';
 import { useStore } from '../store';
-import { useCanvasEditing } from '../lib/canvas-editing';
+import { useCanvasEditing, type SelectionRegionMode } from '../lib/canvas-editing';
 import { condenseGuard } from '../lib/condense-guard';
 import { effectiveNodeGeometry, resizeSelectionBy } from '../lib/node-geometry';
 import { sideAnchorOffset } from '../lib/edge-anchors';
@@ -14,11 +14,11 @@ import ResizeGrip, { type ResizeDirection } from './ResizeGrip';
 
 type Gesture = {
   x: number; y: number; zoom: number; pointerId: number; direction: ResizeDirection;
-  original: ThoughtNode; basis: ThoughtNode; changed: boolean; region: SelectionRegion | null; target: SelectionTarget;
+  original: ThoughtNode; basis: ThoughtNode; changed: boolean; region: SelectionRegion | null; target: SelectionTarget; regionMode: SelectionRegionMode;
 };
 
 function restoreSize(drag: Gesture) {
-  useCanvasEditing.getState().setSelectionRegion(drag.region);
+  useCanvasEditing.getState().setSelectionRegion(drag.region, drag.regionMode);
   if (drag.region) useCanvasEditing.getState().setSelectionTarget(drag.target);
   useStore.setState(state => ({ nodes: state.nodes.map(node => node.id !== drag.original.id ? node : {
     ...node, width: drag.original.width, height: drag.original.height,
@@ -91,9 +91,10 @@ export default function NodeResizeControls({ id, widthOnly = false }: { id: stri
     event.currentTarget.setPointerCapture(event.pointerId);
     // Measure natural-height cards at the visible boundary, including after reflow.
     const basis = { ...original, measured: { width: box.width / zoom, height: box.height / zoom } };
+    const editing = useCanvasEditing.getState();
     gesture.current = { x: event.clientX, y: event.clientY, zoom, pointerId: event.pointerId,
-      direction, original, basis, changed: false, region: useCanvasEditing.getState().selectionRegion,
-      target: useCanvasEditing.getState().selectionTarget };
+      direction, original, basis, changed: false, region: editing.selectionRegion,
+      target: editing.selectionTarget, regionMode: editing.selectionRegionMode };
     setActive(direction);
   };
   const move = (event: PointerEvent<HTMLButtonElement>) => {

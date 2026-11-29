@@ -463,16 +463,16 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
     const p = positioned.get(n.id)!;
     return { x: p.x, y: p.y, w: nodeWidth(n), h: nodeHeightMap.get(n.id) || 220 };
   });
-  const NOTE_W = 460;
   const NOTE_H = 130;
-  const collides = (x: number, y: number) =>
-    solidRects.some((r) => x < r.x + r.w && x + NOTE_W > r.x && y < r.y + r.h && y + NOTE_H > r.y);
   const colTopStacks = new Map<number, number>();
   for (const note of importerNotes) {
     const targetId = allEdges.find((e) => e.source === note.id)?.target;
     const tp = targetId ? positioned.get(targetId) : undefined;
     if (!tp) continue;
-    let x = tp.x - 520;
+    const width = note.width ?? note.measured?.width ?? 460;
+    const collides = (x: number, y: number) =>
+      solidRects.some((r) => x < r.x + r.w && x + width > r.x && y < r.y + r.h && y + NOTE_H > r.y);
+    let x = tp.x - width - 60;
     let y = tp.y;
     if (collides(x, y)) { x = tp.x; y = tp.y - NOTE_H - 40; }
     if (collides(x, y)) {
@@ -516,7 +516,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
  * spot is taken it moves right a column at a time. `newIds` are seated in
  * order, so a batch fills the columns one after another.
  */
-export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], newIds: string[]): ThoughtNode[] {
+export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], newIds: string[], preferredRootPosition?: { x: number; y: number }): ThoughtNode[] {
   const pending = new Set(newIds);
   const placed = new Map<string, { x: number; y: number }>();
   const preferences = new Map<string, { layoutDirection: 'vertical' | 'horizontal'; edgeRouteDefault?: 'auto' | 'curve' | 'orthogonal' }>();
@@ -580,6 +580,8 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
     } else if (materials.length) {
       const lowest = materials.reduce((a, b) => (pos(a).y + footprint(a) > pos(b).y + footprint(b) ? a : b));
       at = { x: pos(lowest).x - 60, y: pos(lowest).y + footprint(lowest) + LAYOUT_V_GAP };
+    } else if (preferredRootPosition) {
+      at = preferredRootPosition;
     } else if (others.length) {
       at = {
         x: Math.max(...others.map((n) => pos(n).x + nodeWidth(n))) + LAYOUT_H_GAP,

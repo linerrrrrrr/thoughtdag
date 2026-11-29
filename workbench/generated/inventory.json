@@ -546,7 +546,7 @@
     "group": "canvas",
     "title": "画布创建工具",
     "category": "画布工具",
-    "description": "使用画布边缘的创建工具添加提问、便签、文件或分区。拖动便签图标可指定落点。",
+    "description": "点击图标添加提问、材料、分区、Python 脚本、Notebook 单元格或 CLI 命令。也可把图标拖到画布上的指定位置。",
     "storyId": "parts-canvas--content-palette"
   },
   {
@@ -1982,6 +1982,16 @@
     "storyId": "parts-canvas--routing-value"
   },
   {
+    "key": "RunnableNode",
+    "file": "src/components/RunnableNode.tsx",
+    "symbol": "RunnableNode",
+    "group": "canvas",
+    "title": "可运行节点",
+    "category": "画布节点",
+    "description": "查看 Notebook 单元格的代码与上次运行的结果，编辑并保存新的代码。",
+    "storyId": "parts-canvas--runnable-node"
+  },
+  {
     "key": "S",
     "file": "src/components/ui/ThoughtMapDialog.tsx",
     "symbol": "S",
@@ -2048,8 +2058,18 @@
     "group": "canvas",
     "title": "画布框选区域",
     "category": "画布选区与分区",
-    "description": "在选区边界切换节点和连线，点击空白处结束框选。",
+    "description": "拖动选区的蓝色填色区域，移动选框和所选对象。",
     "storyId": "parts-canvas--selection-region"
+  },
+  {
+    "key": "SelectionRegionResizeHandle",
+    "file": "src/components/SelectionRegionResizeHandle.tsx",
+    "symbol": "SelectionRegionResizeHandle",
+    "group": "canvas",
+    "title": "框选范围手柄",
+    "category": "画布选区与分区",
+    "description": "拖动选框左上角，更新框内节点、连线和分区的命中数量。",
+    "storyId": "parts-canvas--selection-region-resize-handle"
   },
   {
     "key": "SelectionResizeControls",
@@ -2058,7 +2078,7 @@
     "group": "canvas",
     "title": "选区尺寸控制柄",
     "category": "画布选区与分区",
-    "description": "拖动选区边缘调整两个节点的尺寸，也可移动整个选区。",
+    "description": "拖动选区边缘或右下角的手柄，调整所选节点的宽度、高度或两者。",
     "storyId": "parts-canvas--selection-resize-controls"
   },
   {

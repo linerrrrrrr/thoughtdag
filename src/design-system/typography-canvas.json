@@ -4,6 +4,10 @@
       "ReactFlow": "canvas-viewport",
       "[data-map-dock]": "canvas-screen-tools"
     },
+    "src/design-system/StyleGuide.tsx": {
+      "[data-node-detail-level]": "canvas-geometry",
+      ".conversation-node-content": "conversation"
+    },
     "src/components/CanvasControls.tsx": {
       "[data-canvas-controls]": "canvas-controls"
     },
@@ -31,6 +35,11 @@
       ".paradigm-header": "canvas-object",
       ".paradigm-content": "canvas-object"
     },
+    "src/components/RunnableNode.tsx": {
+      "[data-node-detail-level]": "canvas-geometry",
+      ".runnable-header": "canvas-object",
+      ".runnable-content": "canvas-object"
+    },
     "src/components/SelectionTargetControl.tsx": {
       "[data-selection-target-control]": "canvas-screen-tools"
     },
@@ -43,6 +52,7 @@
       "[data-node-detail-level]": "canvas-geometry",
       ".conversation-node-content": "conversation",
       ".thought-node-header": "overview",
+      "[data-node-screen-menu]": "canvas-screen-tools",
       "[data-focus-down]": "node-badge",
       "[data-stale-dot]": "node-badge"
     },
@@ -52,6 +62,9 @@
     },
     "src/components/ui/TimelineBar.tsx": {
       ".canvas-timeline": "canvas-screen-tools"
+    },
+    "workbench/examples/canvas-fixture.tsx": {
+      "ReactFlow": "canvas-viewport"
     }
   }
 }

@@ -99,6 +99,25 @@ try {
   await page.waitForTimeout(350);
   await zoom(1);
 
+  // Start editing during the selection inspector's double-click grace period.
+  // Its later paint must preserve the order of these two user interactions.
+  await openReader(380);
+  const beganBeforeInspector = await reader().locator('[data-edit-response]').evaluate(async button => {
+    window.__store.getState().setSelectedNodeId('type-a');
+    await new Promise(requestAnimationFrame);
+    button.click();
+    return !document.querySelector('[data-selection-properties]');
+  });
+  assert.ok(beganBeforeInspector, 'Answer edit begins before the selection inspector appears');
+  await page.locator('[data-selection-properties]').waitFor();
+  const editingAnswer = reader().locator('[data-conversation-answer] textarea');
+  await editingAnswer.press('Escape');
+  await editingAnswer.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('[data-selection-properties]').isVisible(), 'Escape keeps the older inspector open');
+  await closeReader();
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId(null));
+  check('Delayed selection properties preserve Escape priority of a newer answer editor');
+
   for (const lighting of ['light', 'dark']) {
     await page.evaluate(async lighting => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(lighting), lighting);
     for (const language of ['zh', 'en']) {

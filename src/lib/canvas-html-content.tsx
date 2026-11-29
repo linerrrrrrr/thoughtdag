@@ -289,6 +289,18 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   const highlights = (data.highlights ?? []).filter(mark => !mark.attachmentId).map(mark => mark.text).filter(Boolean);
   let body = '';
   switch (data.stepKind) {
+    case 'python':
+    case 'notebook-cell':
+    case 'cli':
+      body = `<pre data-reading-primary>${escapeHtml(data.question)}</pre>`;
+      if (data.runResult) {
+        if (data.runResult.source !== data.question) {
+          body += `<p>${escapeHtml(t('runnable.stale'))}</p><pre>${escapeHtml(data.runResult.source)}</pre>`;
+        }
+        body += `<p>${escapeHtml(t('runnable.output'))} · ${escapeHtml(t(`runnable.${data.runResult.status}`))}</p>`;
+        body += `<pre data-reading-answer>${escapeHtml(data.response || t('runnable.emptyOutput'))}</pre>`;
+      }
+      break;
     case 'note':
       if (data.question?.trim()) body = `<div data-reading-primary>${markdown(data.question, highlights)}</div>`;
       break;

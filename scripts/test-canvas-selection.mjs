@@ -17,9 +17,18 @@ function test(name, run) {
 }
 try {
   await build({ entryPoints: [join(root, 'src/lib/canvas-selection.ts')], bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
-  const { enclosedSelection: enclosed, partitionSpatialSelection, layoutSelectionIds } = await import(pathToFileURL(output).href);
+  const { enclosedSelection: enclosed, partitionSpatialSelection, resolveCanvasSelection, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
   const node = (id, x, y, extra = {}) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {}, ...extra });
   const rect = (x, y, width, height) => ({ x, y, width, height });
+  test('a marquee follows a shared translation and releases on unrelated geometry edits', () => {
+    const original = [node('a', 10, 20), node('b', 100, 200)];
+    const moved = [node('a', 15, 18), node('b', 105, 198)];
+    assert.deepEqual(selectionDisplacement(original, moved, ['a', 'b']), { x: 5, y: -2 });
+    assert.deepEqual(selectionDisplacement(moved, original, ['a', 'b']), { x: -5, y: 2 });
+    assert.equal(selectionDisplacement(original, [moved[0], original[1]], ['a', 'b']), null);
+    assert.equal(selectionDisplacement(original, [original[0], moved[1]], ['a']), null);
+    assert.equal(selectionDisplacement(original, [{ ...moved[0], width: 250 }, moved[1]], ['a', 'b']), null);
+  });
   test('touching or intersecting a card never selects it', () => {
     const nodes = [node('a', 100, 100)];
     assert.deepEqual(enclosed(nodes, rect(0, 0, 150, 150)), []);
@@ -58,8 +67,32 @@ try {
     assert.deepEqual(enclosed(nodes, rect(0, 0, 200, 100)), ['f']);
   });
   const frame = (id, x, y, width, height) => node(id, x, y, { width, height, data: { stepKind: 'frame' } });
+  test('commands and properties receive the same eligible objects in a mixed selection', () => {
+    const card = node('a', 0, 0);
+    const group = frame('frame', 0, 0, 400, 300);
+    const edge = { id: 'link', selected: true };
+    const nodes = [card, group, node('hidden', 0, 0, { hidden: true }), node('locked', 0, 0, { selectable: false })];
+    const edges = [edge, { id: 'other' }, { ...edge, id: 'hidden-link', hidden: true }, { ...edge, id: 'locked-link', selectable: false }];
+    const selection = resolveCanvasSelection(nodes, edges, [...nodes.map(item => item.id), 'deleted'], null);
+    assert.deepEqual(selection, { nodes: [card], frames: [group], edges: [edge], hasSelectionContext: true });
+  });
+  test('an empty marquee target keeps its scope until the region is cleared', () => {
+    const nodes = [node('a', 0, 0)];
+    const empty = { nodes: [], frames: [], edges: [], hasSelectionContext: true };
+    for (const target of ['nodes', 'edges', 'frames']) {
+      assert.deepEqual(resolveCanvasSelection(nodes, [], [], target), empty);
+    }
+    assert.deepEqual(resolveCanvasSelection(nodes, [], ['a'], 'edges'), empty);
+    assert.deepEqual(resolveCanvasSelection(nodes, [], [], null), { ...empty, hasSelectionContext: false });
+  });
   const nodeMarquee = (nodes, bounds) => ({
     rect: bounds, ...partitionSpatialSelection(nodes, enclosed(nodes, bounds)), edgeIds: [],
+  });
+  test('a retained marquee only offers surviving candidates of the original type', () => {
+    const region = { rect: rect(0, 0, 500, 400), nodeIds: ['a', 'removed'], frameIds: ['changed'], edgeIds: ['one', 'hidden'] };
+    const nodes = [node('a', 0, 0), node('changed', 20, 20), frame('new', 0, 0, 400, 300)];
+    const edges = [{ id: 'one' }, { id: 'new' }, { id: 'hidden', hidden: true }];
+    assert.deepEqual(regionCandidates(region, nodes, edges), { nodes: ['a'], frames: [], edges: ['one'] });
   });
   test('layout includes only complete frames from a matching node marquee, even with reversed selection order', () => {
     const nodes = [frame('inside', 0, 0, 400, 380), frame('nested', 30, 40, 330, 270), frame('partial', 500, 0, 1200, 400),

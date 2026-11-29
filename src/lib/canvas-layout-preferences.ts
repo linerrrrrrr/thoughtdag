@@ -58,7 +58,7 @@ export function beginCanvasLayoutTask(options: CanvasLayoutOptions, selectedIds?
   if (editing.layoutBusy) return undefined;
   const graph = useStore.getState();
   const watchMarquee = selectedIds !== undefined && options.method !== 'manual';
-  const region = editing.selectionRegion;
+  const region = editing.selectionRegionMode === 'inactive' ? null : editing.selectionRegion;
   const ids = watchMarquee ? layoutSelectionIds(graph.nodes, selectedIds, editing.selectionTarget, region) : selectedIds;
   const request = editing.beginLayout();
   const project = useProjects.getState().activeId;
@@ -70,7 +70,8 @@ export function beginCanvasLayoutTask(options: CanvasLayoutOptions, selectedIds?
   });
   const stopProject = useProjects.subscribe((state) => { if (state.activeId !== project) cancel(); });
   const stopRegion = useCanvasEditing.subscribe((state) => {
-    if (watchMarquee && (state.selectionRegion !== region || state.selectionTarget !== editing.selectionTarget)) cancel();
+    const currentRegion = state.selectionRegionMode === 'inactive' ? null : state.selectionRegion;
+    if (watchMarquee && (currentRegion !== region || state.selectionTarget !== editing.selectionTarget)) cancel();
   });
   const onCommit = (nodes: ThoughtNode[]) => {
     stopRegion();
@@ -79,7 +80,7 @@ export function beginCanvasLayoutTask(options: CanvasLayoutOptions, selectedIds?
     // geometry change cannot clear the frame hits before the next layout.
     const spatial = new Set([...region.nodeIds, ...region.frameIds]);
     const rect = nodesRect(nodes.filter(node => spatial.has(node.id)));
-    if (rect) editing.setSelectionRegion({ ...region, rect });
+    if (rect) editing.setSelectionRegion({ ...region, rect }, useCanvasEditing.getState().selectionRegionMode);
   };
   return { ids, isCurrent, cancel, apply: () => graph.applyCanvasLayout(options, ids, isCurrent, onCommit), finish: () => {
     stopRegion(); stopSelection(); stopProject(); useCanvasEditing.getState().finishLayout(request);

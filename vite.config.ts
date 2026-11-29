@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createRequire } from 'node:module'
 import { realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -58,6 +59,17 @@ export default defineConfig(({ command, mode, isPreview }) => {
     projectStorage: (root: string, env: NodeJS.ProcessEnv, defaultEnabled: boolean) => StorageOptions | null
   }
   const options = projectStorage(projectRoot, env, command === 'serve' && !isPreview && mode !== 'test')
+  let disposeRunner: (() => Promise<void>) | undefined
+  const attachRunner = (server: import('vite').ViteDevServer | import('vite').PreviewServer) => {
+    const { createNodeRunHost } = localRequire(resolve(projectRoot, 'runtime/node-run-http.cjs')) as {
+      createNodeRunHost: (root: string) => { handle: Connect.NextHandleFunction; close: () => Promise<void> }
+    }
+    const dataRoot = options?.dataRoot ?? env.THOUGHTDAG_HOME ?? resolve(homedir(), '.thoughtdag')
+    const runner = createNodeRunHost(resolve(dataRoot, 'workspaces'))
+    disposeRunner = runner.close
+    server.middlewares.use(runner.handle)
+    server.httpServer?.once('close', runner.close)
+  }
   const storageFile = resolve(projectRoot, 'runtime/browser-storage.cjs')
   if (options) delete localRequire.cache[localRequire.resolve(storageFile)]
   const storage = options ? localRequire(storageFile) as {
@@ -74,7 +86,12 @@ export default defineConfig(({ command, mode, isPreview }) => {
   }
   return {
     define: { __THOUGHTDAG_DISK_STORAGE_REQUIRED__: JSON.stringify(Boolean(options)) },
-    plugins: [protectLocalData(privateDirs), designRegistryGate(), react(), tailwindcss(), ...(storage && options ? [{
+    plugins: [protectLocalData(privateDirs), {
+      name: 'thoughtdag-local-runner',
+      configureServer: attachRunner,
+      configurePreviewServer: options ? attachRunner : undefined,
+      closeBundle: () => disposeRunner?.(),
+    }, designRegistryGate(), react(), tailwindcss(), ...(storage && options ? [{
       name: 'thoughtdag-local-storage',
       configureServer(server: import('vite').ViteDevServer) {
         server.middlewares.use(storage.createBrowserStorage(options))

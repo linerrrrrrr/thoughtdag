@@ -26,7 +26,7 @@ export default function ModelPicker() {
   const agentEffort = useUiStore(s => s.agentEffort);
   const data = useModels();
   const [requestedOpen, setOpen] = useState(false);
-  const open = useCanvasToolCard('model', requestedOpen, () => setOpen(false));
+  const open = useCanvasToolCard('model', requestedOpen, () => setOpen(false), { placement: 'left' });
   const panelPosition = useCanvasPanelPosition(open, 'left');
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

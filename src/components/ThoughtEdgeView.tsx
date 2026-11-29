@@ -2,7 +2,7 @@ import { useContext, useMemo, type ReactNode } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useStore as useFlowStore, type EdgeProps } from '@xyflow/react';
 import { routeEdge } from '../lib/edge-path';
 import { CanvasConnectionLayout, CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
-import { useCanvasEditing } from '../lib/canvas-editing';
+import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { isViewerMode } from '../lib/viewer';
 import { useT } from '../i18n';
 import type { ThoughtEdge, ThoughtNode } from '../types';
@@ -137,7 +137,7 @@ export default function ThoughtEdgeView({
                   event.stopPropagation();
                   const state = useStore.getState();
                   const additive = event.ctrlKey || event.metaKey || event.shiftKey;
-                  useCanvasEditing.getState().setSelectionRegion(null);
+                  leaveRegionForObjectPick(additive);
                   if (!additive) state.setSelectedNodeIds([]);
                   state.setEdges(state.edges.map(edge => ({ ...edge, selected: additive ? edge.id === id ? !edge.selected : !!edge.selected : edge.id === id })));
                   requestProperties();

@@ -1,17 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ListFilter, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { useStore } from '../store';
 import { useUiStore } from '../lib/ui-store';
-import { DETAIL_LEVELS, setNodeDetail } from '../lib/node-detail';
-import { isFrameNode } from '../lib/frames';
+import { DETAIL_LEVELS, setNodeDetail, type NodeDetailScope } from '../lib/node-detail';
 import { getNodeDisplayName } from '../lib/node-display-name';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
 import { restoreCanvasToolbarFocus } from '../lib/use-responsive-canvas-header';
 import { useT } from '../i18n';
-import { isViewerMode } from '../lib/viewer';
 
 const detailLevels = ['auto', ...DETAIL_LEVELS] as const;
 type DetailLevel = typeof detailLevels[number];
@@ -68,38 +66,33 @@ export function CanvasDetailChoices({ title, value, onChange, disabled, followDe
   </fieldset>;
 }
 
-export default function CanvasDetailControl({ openPing = 0, selectedEdgeCount }: { openPing?: number; selectedEdgeCount: number }) {
+export default function CanvasDetailControl({ openPing = 0, scope }: { openPing?: number; scope: NodeDetailScope }) {
   const t = useT();
   const [requestedOpen, setOpen] = useState(false);
   const [seenPing, setSeenPing] = useState(openPing);
-  if (seenPing !== openPing) { setSeenPing(openPing); setOpen(true); }
+  const [previousScope, setPreviousScope] = useState(scope.kind);
+  if (previousScope !== scope.kind) { setPreviousScope(scope.kind); setOpen(false); }
+  if (seenPing !== openPing) { setSeenPing(openPing); setOpen(scope.kind !== 'unavailable'); }
   const open = useCanvasToolCard('detail', requestedOpen, () => setOpen(false));
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (open) panel.current?.focus({ preventScroll: true }); }, [open]);
+  useEffect(() => {
+    if (open) panel.current?.focus({ preventScroll: true });
+  }, [open]);
   const globalDetail = useUiStore((state) => state.canvasDetail);
   const setGlobalDetail = useUiStore((state) => state.setCanvasDetail);
-  const nodes = useStore(state => state.nodes);
-  const selectedIds = useStore(state => state.selectedNodeIds);
-  const selection = useMemo(() => {
-    if (isViewerMode || selectedIds.length + selectedEdgeCount < 2) return null;
-    const ids = new Set(selectedIds);
-    const selected = nodes.filter(node => ids.has(node.id) && !node.hidden && node.selectable !== false);
-    if (selected.length + selectedEdgeCount < 2) return null;
-    return selected.filter(node => !isFrameNode(node));
-  }, [nodes, selectedIds, selectedEdgeCount]);
-  let detail: typeof globalDetail | undefined = globalDetail;
-  if (selection) {
-    const firstLock = selection[0]?.data.detailLevel;
-    const shared = selection.length > 0 && selection.every(node => node.data.detailLevel === firstLock);
-    detail = shared ? firstLock ?? 'auto' : undefined;
+  let detail: typeof globalDetail | undefined;
+  if (scope.kind === 'canvas') detail = globalDetail;
+  if (scope.kind === 'nodes') {
+    const firstLock = scope.nodes[0].data.detailLevel;
+    if (scope.nodes.every(node => node.data.detailLevel === firstLock)) detail = firstLock ?? 'auto';
   }
-  const title = t(selection ? 'settingsCanvas.selectedDetail' : 'detail.global');
-  const activeLabel = detail === 'auto' && selection ? t('settingsCanvas.followDefault') : detail && t(`detail.${detail}`);
-  const description = activeLabel ? `${title} · ${activeLabel}` : title;
+  const title = t(scope.kind === 'canvas' ? 'detail.global' : 'settingsCanvas.selectedDetail');
+  const activeLabel = detail === 'auto' && scope.kind === 'nodes' ? t('settingsCanvas.followDefault') : detail && t(`detail.${detail}`);
+  const description = scope.kind === 'unavailable' ? t('detail.noSelectedNodes') : activeLabel ? `${title} · ${activeLabel}` : title;
   const setDetail = (level: typeof globalDetail) => {
-    if (selection) setNodeDetail(selection.map(node => node.id), level === 'auto' ? undefined : level);
-    else setGlobalDetail(level);
+    if (scope.kind === 'nodes') setNodeDetail(scope.nodes.map(node => node.id), level === 'auto' ? undefined : level);
+    if (scope.kind === 'canvas') setGlobalDetail(level);
   };
   const position = useCanvasPanelPosition(open, 'right');
   useDismissableLayer({ open, refs: [trigger, panel], onDismiss: reason => {
@@ -107,17 +100,17 @@ export default function CanvasDetailControl({ openPing = 0, selectedEdgeCount }:
     if (reason === 'escape') restoreCanvasToolbarFocus(trigger.current);
   }, dismissOnFocusOutside: true, restoreFocus: false });
   return <>
-    <button ref={trigger} type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
-      aria-controls="canvas-detail-panel" aria-label={description} data-tooltip={description}
-      className="canvas-toolbar-button canvas-toolbar-secondary canvas-toolbar-icon"
+    <button ref={trigger} type="button" onClick={() => setOpen(value => !value)} aria-expanded={open}
+      disabled={scope.kind === 'unavailable'} aria-controls={open ? 'canvas-detail-panel' : undefined}
+      aria-label={scope.kind === 'unavailable' ? title : description} aria-description={scope.kind === 'unavailable' ? description : undefined} data-tooltip={description}
+      className="canvas-toolbar-button canvas-toolbar-secondary canvas-toolbar-icon when-unavailable"
       data-setting-active={detail !== undefined && detail !== 'auto' || undefined}
       data-canvas-detail-trigger>
       <ListFilter size={16} strokeWidth={1.75} /><span className="canvas-toolbar-label">{t('detail.toolbarLabel')}</span>
     </button>
     {open && createPortal(<div ref={panel} tabIndex={-1} id="canvas-detail-panel" role="dialog" aria-label={title}
       className="canvas-tool-panel canvas-tool-menu p-3" style={position} data-type-surface="portal" data-canvas-detail-panel data-selection-menu>
-      <CanvasDetailChoices title={title} value={detail} onChange={setDetail}
-        disabled={selection?.length === 0} followDefault={Boolean(selection)} />
+      <CanvasDetailChoices title={title} value={detail} onChange={setDetail} followDefault={scope.kind === 'nodes'} />
     </div>, document.body)}
   </>;
 }

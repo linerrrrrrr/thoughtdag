@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { canvasLayoutBounds } from '../../src/lib/canvas-layout-preferences';
 import type { Rect } from '../../src/lib/frames';
 import { set } from '../../src/lib/disk-storage';
-import { getNodeNameSource } from '../../src/lib/node-display-name';
 import { flushPendingWrites } from '../../src/lib/persistence';
 import { confirmDialog, toast, useUiStore } from '../../src/lib/ui-store';
 import { recapCamera } from '../../src/lib/recap';
@@ -35,7 +34,6 @@ function focusScenario(groupId:string, animate:boolean, nodeId?:string) {
   recapCamera.current.setCenter(bounds.x + bounds.width / 2,bounds.y + bounds.height / 2,{
     zoom, duration:animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 0,
   });
-  window.dispatchEvent(new CustomEvent('workbench:scenario-focused',{detail:groupId}));
 }
 
 export function useScenarioNavigation(active:boolean) {
@@ -69,19 +67,6 @@ export function useScenarioNavigation(active:boolean) {
       const group = scenarioGroups.find(group => group.nodeIds.includes(id));
       void locate(group?.id ?? 'all',id);
     };
-    let published = '';
-    const index = (force:boolean) => {
-      if (useProjects.getState().activeId !== galleryProjectId) return;
-      const labels = Object.fromEntries(useStore.getState().nodes.filter(node => node.data.stepKind !== 'frame')
-        .map(node => [node.id,getNodeNameSource(node.data,'未命名节点')]));
-      const signature = JSON.stringify(labels);
-      if (force || published !== signature) {
-        published = signature;
-        window.dispatchEvent(new CustomEvent('workbench:scenario-index',{detail:labels}));
-      }
-    };
-    const read = () => index(true);
-    const stopIndex = useStore.subscribe((state,prev) => { if (state.nodes !== prev.nodes) index(false); });
     const reset = async () => {
       if (resetPending) return;
       resetPending = true;
@@ -110,21 +95,17 @@ export function useScenarioNavigation(active:boolean) {
       focusScenario(initial === 'all' || scenarioGroups.some(group => group.id === initial) ? initial! : first,false);
       document.documentElement.dataset.scenarioReady = 'true';
       window.dispatchEvent(new CustomEvent('workbench:scenario-ready'));
-      read();
     };
     window.addEventListener('workbench:focus-scenario',focus);
     window.addEventListener('workbench:focus-scenario-node',focusNode);
-    window.addEventListener('workbench:read-scenario-index',read);
     window.addEventListener('workbench:reset-scenarios',reset);
     frame = requestAnimationFrame(ready);
     return () => {
       disposed = true;
-      stopIndex();
       cancelAnimationFrame(frame);
       delete document.documentElement.dataset.scenarioReady;
       window.removeEventListener('workbench:focus-scenario',focus);
       window.removeEventListener('workbench:focus-scenario-node',focusNode);
-      window.removeEventListener('workbench:read-scenario-index',read);
       window.removeEventListener('workbench:reset-scenarios',reset);
     };
   },[active]);

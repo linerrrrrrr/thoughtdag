@@ -5,6 +5,7 @@ import { useStore } from '../../src/store';
 import { useProjects, type ProjectMeta } from '../../src/store/projects';
 import { useUiStore } from '../../src/lib/ui-store';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
+import { resolveCanvasSelection } from '../../src/lib/canvas-selection';
 import { anchorHandle } from '../../src/lib/edge-anchors';
 import { makeNode } from '../../src/lib/import-chat';
 import { buildLocalLadder } from '../../src/lib/ladder-core';
@@ -14,6 +15,7 @@ import { setModelsCache } from '../../src/lib/use-models';
 import type { ThoughtNode, ThoughtEdge } from '../../src/types';
 import ThoughtNodeView from '../../src/components/ThoughtNode';
 import ContentNode from '../../src/components/ContentNode';
+import RunnableNode from '../../src/components/RunnableNode';
 import FrameNode from '../../src/components/FrameNode';
 import ParadigmNode from '../../src/components/ParadigmNode';
 import NodeConnectionHandles from '../../src/components/NodeConnectionHandles';
@@ -26,6 +28,11 @@ export const answer = '按使用情境整理笔记。把原始材料和自己的
 export const ladder = buildLocalLadder(question, answer, '按使用情境整理笔记。', '笔记检索')!;
 export const project: ProjectMeta = { id: 'storybook-canvas', name: '笔记整理实验', kind: 'chat', createdAt: Date.UTC(2025, 4, 1), updatedAt: Date.UTC(2025, 4, 8) };
 export const selectionIds = ['observation', 'question'];
+export function useFixtureSelection() {
+  const { nodes, edges, selectedNodeIds } = useStore();
+  const { selectionRegion, selectionTarget } = useCanvasEditing();
+  return resolveCanvasSelection(nodes, edges, selectedNodeIds, selectionRegion ? selectionTarget : null);
+}
 export const region = { rect: { x: -12, y: -14, width: 528, height: 160 }, nodeIds: selectionIds, edgeIds: ['observation-question'], frameIds: [] };
 export const viewportRect = () => ({ x: 0, y: 0, width: 720, height: 420 });
 
@@ -88,7 +95,7 @@ export function useFixtureNode(id = 'question') {
   return useStore(s => s.nodes.find(n => n.id === id));
 }
 
-type GraphView = 'diagram' | 'thought' | 'content' | 'frame' | 'paradigm';
+type GraphView = 'diagram' | 'thought' | 'content' | 'frame' | 'paradigm' | 'runnable';
 const View = createContext<GraphView>('diagram');
 function DiagramNode(props: NodeProps<ThoughtNode>) {
   const view = useContext(View);
@@ -96,13 +103,14 @@ function DiagramNode(props: NodeProps<ThoughtNode>) {
   if (view === 'frame') return <FrameNode {...props} />;
   if (view === 'paradigm') return <ParadigmNode {...props} />;
   if (view === 'content') return <ContentNode {...props} />;
+  if (view === 'runnable') return <RunnableNode {...props} />;
   return <div className="wb-fixture-node drag-handle" data-type-surface="canvas-geometry">
     <NodeConnectionHandles id={props.id} /><strong>{props.data.question}</strong><p>{props.data.response}</p>
   </div>;
 }
 const nodeTypes = { thought: DiagramNode };
 const edgeTypes = { smoothstep: ThoughtEdgeView };
-const byView = { diagram: selectionIds, thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'] };
+const byView = { diagram: selectionIds, thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'], runnable: ['cell'] };
 
 export function Diagram({ view = 'diagram', children, leftDragPans = false }: { view?: GraphView; children?: ReactNode; leftDragPans?: boolean }) {
   const graphNodes = useStore(s => s.nodes), graphEdges = useStore(s => s.edges);
@@ -116,7 +124,7 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false }: { 
   const nodes = graphNodes.filter(n => ids.includes(n.id));
   const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target));
   return <div className="wb-canvas-diagram"><View.Provider value={view}>
-    <ReactFlow<ThoughtNode, ThoughtEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+    <ReactFlow<ThoughtNode, ThoughtEdge> data-type-surface="canvas-viewport" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}
       proOptions={{ hideAttribution: true }}
       onNodesChange={changes => useStore.setState(s => {

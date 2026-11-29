@@ -3,10 +3,11 @@ import { documentCopyText, isEditableDocument } from './document-copy';
 import { highlightFoundIn } from './highlight-match';
 import { isOverviewRulerHandle, overviewRulerMarks, remapOverviewRulerHandle } from './overview-ruler';
 import { buildIncomingContext, upstreamFingerprint } from '../store/context-builder';
+import { DEFAULT_NODE_WIDTH } from './constants';
 
 /** Find room for another file without moving any existing canvas object. */
-export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode): { x: number; y: number } {
-  const width = Math.max(anchor.width ?? anchor.measured?.width ?? 400, 340);
+export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width = DEFAULT_NODE_WIDTH): { x: number; y: number } {
+  const anchorWidth = Math.max(anchor.width ?? anchor.measured?.width ?? 400, 340);
   const height = Math.max(anchor.height ?? anchor.measured?.height ?? 0, 620);
   const gap = 60;
   const occupied = nodes.filter(node => node.data.stepKind !== 'frame').map(node => ({
@@ -15,7 +16,7 @@ export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode):
     height: Math.max(node.height ?? node.measured?.height ?? 0, node.data.stepKind === 'file' ? 620 : 260),
   }));
   for (let index = 0; ; index++) {
-    const x = anchor.position.x + (index % 4 + 1) * (width + gap);
+    const x = anchor.position.x + anchorWidth + gap + (index % 4) * (width + gap);
     const y = anchor.position.y + Math.floor(index / 4) * (height + gap);
     if (occupied.every(other => x + width + gap <= other.x || other.x + other.width + gap <= x
       || y + height + gap <= other.y || other.y + other.height + gap <= y)) return { x, y };
@@ -74,7 +75,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
       const next: ThoughtNode = {
         ...node,
         id,
-        position: adjacentFilePosition(placed, node),
+        position: adjacentFilePosition(placed, node, Math.max(node.width ?? node.measured?.width ?? 400, 340)),
         selected: false, dragging: false, measured: undefined,
         data: {
           ...node.data,

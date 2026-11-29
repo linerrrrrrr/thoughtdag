@@ -30,7 +30,7 @@ Use the semantic type roles (`text-meta`, `text-control`, `text-body`, `text-tit
 
 Treat a control as a composition: type, icon, hit area, padding, shape, and states. Treat a panel as a composition: header, fields, groups, and actions. Reuse an existing component or recipe before introducing a new one. Apply concentric corners to genuinely nested contours. Document a necessary exception with its purpose and surface, rather than making it a universal rule.
 
-Width pressure is handled through wrapping and existing disclosure/overflow behavior. Visual-only work keeps controls and interaction routes in place. Do not shrink ordinary controls or long text to metadata size. Editing and display use the same text role. Theme changes preserve geometry.
+Apply [component layout and canvas zoom](../../../DESIGN.md#component-layout-and-canvas-zoom) to width pressure. Keep primary actions aligned, allow prose and status to wrap, and use the shared density and action overflow rules. Visual-only work keeps controls and interaction routes in place. Do not shrink ordinary controls or long text to metadata size. Editing and display use the same text role. Theme changes preserve geometry.
 
 ## Implement and verify
 

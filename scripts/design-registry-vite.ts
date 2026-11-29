@@ -51,6 +51,9 @@ export function designRegistryGate(): Plugin {
       verify();
     },
     configureServer(server) {
+      server.ws.on('vite:client:connect', (_data, client) => {
+        if (error) client.send({ type: 'error', err: { message: error, stack: '' } });
+      });
       // Block a fresh page or module load while an invalid hot edit is on disk.
       if (server.config.server.hmr === false) {
         server.watcher.on('all', (event, file) => {
@@ -70,8 +73,15 @@ export function designRegistryGate(): Plugin {
         res.end(error);
       });
     },
-    hotUpdate({ file, server }) {
-      if (this.environment.name === 'client' && relevant(file)) return verifyEdits(server);
+    async hotUpdate({ file, server }) {
+      if (this.environment.name !== 'client' || !relevant(file)) return;
+      try { await verifyEdits(server); }
+      catch (cause) {
+        // Vite buffers thrown HMR errors if no browser is connected, even
+        // across a successful repair. New clients get the live result above.
+        if (server.ws.clients.size) throw cause;
+        return [];
+      }
     },
   };
 }

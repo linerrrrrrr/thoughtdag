@@ -203,7 +203,8 @@ try {
   await none();
   assert.equal(await page.evaluate(() => window.__store.getState().edges[0].selected), true);
   await selectConnection();
-  await card('canvas-detail-trigger').click(); await one('canvas-detail-panel');
+  assert.ok(await card('canvas-detail-trigger').isDisabled(), 'an edge has no node detail command');
+  await card('frame-nav-trigger').click(); await one('frame-nav-panel');
   await page.keyboard.press('Escape'); await none();
   assert.equal(await page.evaluate(() => window.__store.getState().edges[0].selected), true);
   await page.evaluate(() => {

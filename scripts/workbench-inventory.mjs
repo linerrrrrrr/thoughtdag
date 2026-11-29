@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url);
 const resolve = name => new URL(name, root);
 const groups = { canvas: '画布与节点', content: '内容与阅读', controls: '设置与基础控件', workspace: '工作区' };
 const existing = new Map([['CanvasSettingSwitch', 'setting-switch--off'], ['DraftExecutionPicker', 'source-picker--closed']]);
-const canvas = /^(Canvas|Connection|ContentNode|Edge|Frame|Node|Overview|Paradigm|Resize|Selection|Thought|Zoom)/;
+const canvas = /^(Canvas|Connection|ContentNode|Edge|Frame|Node|Overview|Paradigm|Resize|RunnableNode|Selection|Thought|Zoom)/;
 const groupFor = file => file.includes('/ui/') ? 'controls'
   : !file.includes('/focus-panel/') && canvas.test(path.basename(file)) ? 'canvas' : 'content';
 

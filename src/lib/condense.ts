@@ -2,6 +2,7 @@ import { llmCallStream } from './api';
 import { backgroundModels } from './background-model';
 import { useStore } from '../store';
 import { autoLayout } from './layout';
+import { DEFAULT_NODE_WIDTH } from './constants';
 import { activeSummary, countTokens, generateId } from '../utils';
 import type { ThoughtNode, ThoughtEdge, ThoughtData, Highlight } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
@@ -230,6 +231,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
     copies.push({
       id,
       type: 'thought',
+      width: DEFAULT_NODE_WIDTH,
       position: { x: head.position.x + offsetX, y: head.position.y },
       dragHandle: '.drag-handle',
       data: {

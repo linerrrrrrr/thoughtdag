@@ -76,6 +76,24 @@ try {
   assert.equal(await width.inputValue(), '290');
 
   await open('SelectionRegion');
+  const selection = page.locator('[data-selection-region-mode="editing"]');
+  const fill = page.locator('[data-selection-move]');
+  await fill.waitFor();
+  const bounds = await selection.boundingBox();
+  const point = await fill.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    for (const x of [.25, .5, .75]) for (const y of [.25, .5, .75]) {
+      const point = { x: rect.left + rect.width * x, y: rect.top + rect.height * y };
+      if (document.elementFromPoint(point.x, point.y) === button) return point;
+    }
+  });
+  assert.ok(bounds && point, 'The selection example exposes its move surface');
+  await page.mouse.move(point.x, point.y); await page.mouse.down();
+  await page.mouse.move(point.x + 24, point.y + 12, { steps: 4 }); await page.mouse.up();
+  await page.waitForFunction(({ x, y }) => {
+    const moved = document.querySelector('[data-selection-region-mode="editing"]')?.getBoundingClientRect();
+    return moved && Math.abs(moved.x - x - 24) < 1 && Math.abs(moved.y - y - 12) < 1;
+  }, bounds);
   await page.locator('[data-selection-target="edges"]').click();
   await page.locator('[data-selection-region-target="edges"]').waitFor();
 

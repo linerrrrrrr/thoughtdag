@@ -15,6 +15,7 @@ import FrameSettings, { FrameObjectActions } from './FrameSettings';
 import { getNodeDisplayName } from '../lib/node-display-name';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
+import type { CanvasSelection } from '../lib/canvas-selection';
 
 type PendingAction = 'merge' | 'mergeDelete' | 'weave' | null;
 type GeometryField = 'width' | 'height' | 'x' | 'y';
@@ -206,18 +207,15 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   </div>;
 }
 
-export default function SelectionToolbar({ getViewportRect }: { getViewportRect: ViewportRectGetter; withDetails?: boolean }) {
-  const { selectedNodeIds, nodes, batchDelete, batchMergeSummarize, weaveHighlights, setArchived, duplicateSelection } = useStore();
+export default function SelectionToolbar({ selection, getViewportRect }: { selection: CanvasSelection; getViewportRect: ViewportRectGetter }) {
+  const { batchDelete, batchMergeSummarize, weaveHighlights, setArchived, duplicateSelection } = useStore.getState();
   const project = useProjects(state => state.activeId);
   const t = useT();
   const [pending, setPending] = useState<PendingAction>(null);
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const contentEditor = useRef<HTMLDivElement>(null);
-  const selected = new Set(selectedNodeIds);
-  const selectedNodes = nodes.filter(node => selected.has(node.id) && !node.hidden && node.selectable !== false);
-  const contentNodes = selectedNodes.filter(node => node.data.stepKind !== 'frame');
-  const frames = selectedNodes.filter(node => node.data.stepKind === 'frame');
+  const { nodes: contentNodes, frames } = selection;
   const contentIds = contentNodes.map(node => node.id);
   const selectionKey = JSON.stringify([project, [...contentIds].sort()]);
   const frameKey = JSON.stringify([project, frames.map(frame => frame.id).sort()]);
@@ -234,7 +232,7 @@ export default function SelectionToolbar({ getViewportRect }: { getViewportRect:
     setPending(null); setInput('');
   }
 
-  if (!selectedNodes.length) return null;
+  if (!contentNodes.length && !frames.length) return null;
   const mixedTypes = frames.length > 0 && contentNodes.length > 0;
   const totalTokens = contentNodes.reduce((sum, node) => sum + (node.data.tokenCount || 0), 0);
   const allHighlights = contentNodes.flatMap(node => node.data.highlights || []);
@@ -312,7 +310,7 @@ export default function SelectionToolbar({ getViewportRect }: { getViewportRect:
       <h3 className="text-title font-semibold">{t(mixedTypes ? 'frame.arrangeSelection' : 'format.arrange')}</h3>
       {mixedTypes && <p className="text-control text-ink-muted">{fmt(t('frame.mixedSelection'), { frames: frames.length, nodes: contentNodes.length })}</p>}
       <div className="[&>div]:w-full [&>div]:ml-0 [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:border [&>div>button]:border-line [&>div>button]:bg-card [&>div>button:hover]:bg-wash">
-        <SelectionArrangeMenu ids={selectedNodes.map(node => node.id)} getViewportRect={getViewportRect} />
+        <SelectionArrangeMenu ids={[...contentIds, ...frames.map(frame => frame.id)]} getViewportRect={getViewportRect} />
       </div>
     </section>
   </div>;

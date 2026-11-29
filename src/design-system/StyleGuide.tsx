@@ -1,5 +1,7 @@
-import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AlignHorizontalJustifyStart, BookOpen, Check, ChevronDown, Copy, LoaderCircle, MoreHorizontal, Pencil, RotateCcw, Settings2, Trash2, Wrench } from 'lucide-react';
+
+import { nodeShellMetrics } from '../lib/node-shell-metrics';
 
 type Language = 'zh' | 'en';
 type CopyPair = readonly [string, string];
@@ -138,32 +140,49 @@ function AnswerActions({ t }: { t: Translate }) {
 }
 
 function ConversationSpecimen({ t }: { t: Translate }) {
-  return <article className="thought-node conversation-node" data-specimen="conversation" aria-label={t('conversation')}>
-    <header className="thought-node-header border-b border-line">
-      <div className="node-header-main">
-        <div className="node-header-identity">
-          <span className="ds-node-icon"><ChevronDown aria-hidden="true" /></span>
+  const shell = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const card = shell.current;
+    if (!card) return;
+    const measure = () => {
+      for (const [name, value] of Object.entries(nodeShellMetrics(card.offsetWidth, card.offsetHeight))) {
+        card.style.setProperty(name, String(value ?? ''));
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
+  return <article ref={shell} className="thought-node conversation-node" data-type-surface="canvas-geometry" data-node-detail-level="full" data-specimen="conversation" aria-label={t('conversation')}>
+    <div className="conversation-node-content" data-type-surface="conversation">
+      <header className="thought-node-header border-b border-line">
+        <div className="node-header-main">
+          <div className="node-header-identity">
+            <span className="ds-node-icon" data-node-header-fold><ChevronDown aria-hidden="true" /></span>
+          </div>
+          <div className="node-header-author">
+            <span className="text-meta text-ink-muted shrink-0">{t('executionSource')}</span>
+            <span className="text-meta text-ink-faint" aria-hidden="true">/</span>
+            <span className="text-meta font-mono text-ink truncate">model-a</span>
+          </div>
+          <span className="node-token-usage">
+            <span className="node-token-heading"><span className="node-token-total">≈ 1,280 tokens</span><span className="node-tool-marks"><Wrench aria-hidden="true" />2</span></span>
+            <span aria-hidden="true" className="node-token-bar ds-token-composition" />
+          </span>
+          <div className="node-header-actions">
+            <span className="ds-node-icon"><BookOpen aria-hidden="true" /></span>
+            <span className="ds-node-icon" data-node-header-delete><Trash2 aria-hidden="true" /></span>
+            <span className="ds-node-icon" data-node-header-menu><MoreHorizontal aria-hidden="true" /></span>
+          </div>
         </div>
-        <div className="node-header-author">
-          <span className="text-meta text-ink-muted shrink-0">{t('executionSource')}</span>
-          <span className="text-meta text-ink-faint" aria-hidden="true">/</span>
-          <span className="text-meta font-mono text-ink truncate">model-a</span>
-        </div>
-        <span className="node-token-usage">
-          <span className="node-token-heading"><span className="node-token-total">≈ 1,280 tokens</span><span className="node-tool-marks"><Wrench aria-hidden="true" />2</span></span>
-          <span aria-hidden="true" className="node-token-bar ds-token-composition" />
-        </span>
-        <div className="node-header-actions">
-          <span className="ds-node-icon"><BookOpen aria-hidden="true" /></span>
-          <span className="ds-node-icon"><Trash2 aria-hidden="true" /></span>
-        </div>
+      </header>
+      <div className="node-metadata"><div className="node-metadata-toggle"><ChevronDown aria-hidden="true" /><span>{t('name')}</span></div><h4 className="ds-node-name">{t('titleSample')}</h4></div>
+      <div data-thought-body>
+        <div className="conversation-question"><Prose text={t('question')} className="conversation-user-message" /></div>
+        <AnswerProse t={t} className="conversation-answer" />
+        <AnswerActions t={t} />
       </div>
-    </header>
-    <div className="node-metadata"><div className="node-metadata-toggle"><ChevronDown aria-hidden="true" /><span>{t('name')}</span></div><h4 className="ds-node-name">{t('titleSample')}</h4></div>
-    <div data-thought-body>
-      <div className="conversation-question"><Prose text={t('question')} className="conversation-user-message" /></div>
-      <AnswerProse t={t} className="conversation-answer" />
-      <AnswerActions t={t} />
     </div>
   </article>;
 }

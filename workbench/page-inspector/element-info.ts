@@ -1,5 +1,26 @@
 export const controlSelector = 'button,a[href],input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option],[role^=menuitem]';
 
+// Convert a nested document's CSS pixels to the inspected page's viewport.
+// Frame borders and scaling mirror the inverse transform used for hit testing.
+export function boundsInPreview(element: Element, preview: Document, rect = element.getBoundingClientRect()): DOMRect {
+  if (element.ownerDocument === preview) return rect;
+  let {x,y,width,height} = rect;
+  let doc = element.ownerDocument;
+  while (doc !== preview) {
+    const frame = doc.defaultView?.frameElement as HTMLIFrameElement | null;
+    if (!frame?.offsetWidth || !frame.offsetHeight) break;
+    const outer = frame.getBoundingClientRect();
+    const scaleX = outer.width / frame.offsetWidth;
+    const scaleY = outer.height / frame.offsetHeight;
+    x = outer.left + (frame.clientLeft + x) * scaleX;
+    y = outer.top + (frame.clientTop + y) * scaleY;
+    width *= scaleX;
+    height *= scaleY;
+    doc = frame.ownerDocument;
+  }
+  return new DOMRect(x,y,width,height);
+}
+
 export function elementLabel(el:Element) {
   const doc = el.ownerDocument;
   const labelledBy = el.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>doc.getElementById(id)?.textContent).join(' ').trim();

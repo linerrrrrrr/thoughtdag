@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, BookOpen, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, Pencil, RefreshCw, StickyNote, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, Pencil, RefreshCw, Square, StickyNote, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { useUiStore, confirmDialog, toast } from '../lib/ui-store';
 import { recapToNote } from '../lib/recap';
@@ -12,7 +12,10 @@ import { getNodeDisplayName } from '../lib/node-display-name';
 import { copyText } from '../lib/export';
 import { isImeComposing } from '../utils';
 import { NodeDetailControls } from './CanvasDetailControl';
+import NodeDetailsButton from './NodeDetailsButton';
+import NodeTokenUsage from './NodeTokenUsage';
 import { screenToUi, uiViewport } from '../lib/ui-scale';
+import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import { displayedCodexThreadId } from '../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../lib/source-navigation';
 
@@ -21,8 +24,9 @@ import { openOriginalCodexThread } from '../lib/source-navigation';
 // genuinely useful — right-clicking selected TEXT is not intercepted
 // (see the onNodeContextMenu guard in App).
 
-export default function NodeContextMenu({ x, y, nodeId, onClose }: {
+export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   x: number; y: number; nodeId: string; onClose: () => void;
+  header?: { trigger: RefObject<HTMLButtonElement | null>; card: RefObject<HTMLDivElement | null>; collapsed: boolean; toggleBody: () => void; canDelete: boolean };
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
@@ -41,7 +45,16 @@ export default function NodeContextMenu({ x, y, nodeId, onClose }: {
     }
     onClose();
   };
-  useDismissableLayer({ dismissOnFocusOutside: true, open: !!node, refs: [ref], onDismiss: onClose });
+  useDismissableLayer({ dismissOnFocusOutside: true, open: !!node, refs: header ? [ref, header.trigger] : [ref],
+    restoreFocusRef: header && { get current() { return nodeHeaderFocusTarget(header.card.current); } },
+    onDismiss: reason => {
+      // A keyboard-only node loses :focus-within while its menu owns focus in
+      // the portal. Keep the screen trigger available while focus returns.
+      if (reason === 'escape' && header?.trigger.current?.hasAttribute('data-node-screen-menu')) {
+        header.card.current?.closest<HTMLElement>('.react-flow__node')?.focus({ preventScroll: true });
+      }
+      onClose();
+    } });
   // Own focus before deferred outside-focus checks from the canvas settle.
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, [nodeId]);
   const renameDismiss = useInlineEditDismiss({ active: renaming, ref, onOutside: commitRename, onCancel: () => setRenaming(false) });
@@ -62,7 +75,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose }: {
 
   // Keep the menu inside the viewport (it renders at the pointer)
   const MENU_W = renaming ? 260 : 272;
-  const MENU_H = renaming ? 190 : 640;
+  const MENU_H = header ? 228 : renaming ? 190 : 640;
   const viewport = uiViewport();
   const left = Math.max(8, Math.min(screenToUi(x), viewport.width - MENU_W - 8));
   const top = Math.max(8, Math.min(screenToUi(y), viewport.height - MENU_H - 8));
@@ -71,10 +84,41 @@ export default function NodeContextMenu({ x, y, nodeId, onClose }: {
   const copy = (text: string) => run(() => {
     void copyText(text).catch(() => toast('error', ti('local.copyFailed')));
   });
+  const remove = <button type="button"
+    className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2.5"
+    onClick={run(() => {
+      void confirmDialog({
+        title: ti('confirm.deleteNodesTitle'),
+        message: fmt(ti('confirm.deleteNodes'), { n: 1 }),
+        confirmLabel: ti('common.delete'),
+        danger: true,
+      }).then((ok) => { if (ok) useStore.getState().deleteNode(nodeId); });
+    })}>
+    <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('common.delete')}
+  </button>;
 
   return createPortal((
-    <div ref={ref} tabIndex={-1} data-type-surface="portal" data-selection-menu onBlur={renaming ? renameDismiss.onBlur : undefined} className="fixed z-[70] bg-card border border-line rounded-overlay shadow-lg py-1 overflow-y-auto animate-fade-in" style={{ left, top, width: MENU_W, maxHeight: Math.max(0, viewport.height - top - 8) }}>
-      {renaming ? (
+    <div ref={ref} tabIndex={-1} data-type-surface="portal" data-selection-menu data-node-header-overflow={header ? true : undefined}
+      data-cursor="neutral" onBlur={renaming ? renameDismiss.onBlur : undefined}
+      onPointerDown={header ? event => event.stopPropagation() : undefined}
+      onMouseDown={header ? event => event.stopPropagation() : undefined}
+      onFocus={header ? event => event.stopPropagation() : undefined}
+      onKeyDown={header ? event => { if (event.key !== 'Escape') event.stopPropagation(); } : undefined}
+      onKeyUp={header ? event => event.stopPropagation() : undefined}
+      onClick={header ? event => event.stopPropagation() : undefined}
+      className="fixed z-[70] bg-card border border-line rounded-overlay shadow-lg py-1 overflow-y-auto animate-fade-in" style={{ left, top, width: MENU_W, maxHeight: Math.max(0, viewport.height - top - 8) }}>
+      {header ? <>
+        <div className="px-3 py-2 border-b border-line"><NodeTokenUsage data={node.data} /></div>
+        <button type="button" className={item} onClick={run(header.toggleBody)}>
+          {header.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+          {t(header.collapsed ? 'node.expandCard' : 'node.collapseCard')}
+        </button>
+        <NodeDetailsButton nodeId={nodeId} label className={item + ' justify-start!'} onToggle={onClose} />
+        {node.data.isLoading && <button type="button" className={item} onClick={run(() => useStore.getState().stopGeneration(nodeId))}>
+          <Square size={14} /> {t('actions.stop')}
+        </button>}
+        {header.canDelete && remove}
+      </> : renaming ? (
         <form className="p-3 space-y-2.5" onSubmit={(e) => {
           e.preventDefault();
           commitRename();
@@ -150,19 +194,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose }: {
         {node.data.archived ? t('ctx.unarchive') : t('archive.label')}
       </button>
       <div className="h-px bg-line my-1" />
-      <button
-        className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2.5"
-        onClick={run(() => {
-          void confirmDialog({
-            title: ti('confirm.deleteNodesTitle'),
-            message: fmt(ti('confirm.deleteNodes'), { n: 1 }),
-            confirmLabel: ti('common.delete'),
-            danger: true,
-          }).then((ok) => { if (ok) useStore.getState().deleteNode(nodeId); });
-        })}
-      >
-        <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('common.delete')}
-      </button>
+      {remove}
       </>}
     </div>
   ), document.body);

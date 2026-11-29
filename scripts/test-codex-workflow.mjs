@@ -109,6 +109,8 @@ try {
   const draftId = createQuestionDraft({ parentId: 'parent', position: { x: 600, y: 250 } });
   const draft = graph.nodes.find(node => node.id === draftId);
   assert.ok(draft);
+  assert.equal(draft.width, 700);
+  assert.equal(graph.nodes[0].width, 520, 'creating a follow-up preserves the parent width');
   assert.equal(draft.data.question, ''); assert.equal(draft.data.response, '');
   assert.equal(draft.data.isLoading, false); assert.equal(draft.data.isEditing, true);
   assert.equal(draft.data.questionEditor, 'canvas');

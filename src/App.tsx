@@ -30,6 +30,7 @@ import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { canvasTypeVariables } from './lib/canvas-typography';
 import { useCanvasTypographyPreferences } from './lib/canvas-typography-preferences';
 import ContentNode from './components/ContentNode';
+import RunnableNode from './components/RunnableNode';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
 import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
@@ -38,7 +39,7 @@ import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from '
 import { CanvasToolbarOverflowContext, restoreCanvasToolbarFocus, useResponsiveCanvasHeader } from './lib/use-responsive-canvas-header';
 import CanvasToolbarOverflowAction from './components/CanvasToolbarOverflowAction';
 import { useCanvasSelectionCard, useCanvasToolCard, useCanvasToolCards } from './lib/use-canvas-tool-card';
-import { useCanvasEditing } from './lib/canvas-editing';
+import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from './lib/canvas-editing';
 import { useContextInspection } from './lib/context-inspection';
 import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
 import { createEdgeAnchorResolver, positionNodeAtConnectionEnd, supportsFixedPorts } from './lib/edge-anchors';
@@ -66,7 +67,8 @@ import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { canvasHistoryCommand, isTextEditingTarget } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
-import { enclosedSelection, partitionSpatialSelection, intersectingEdgeSelection, snapshotEdgeSelectionPaths, type SelectionTarget, type EdgeSelectionPath, type SelectionRegion as SelectionRegionState } from './lib/canvas-selection';
+import { measureSelectionRegion, partitionSpatialSelection, resolveCanvasSelection, snapshotEdgeSelectionPaths, type SelectionTarget, type EdgeSelectionPath, type SelectionRegion as SelectionRegionState } from './lib/canvas-selection';
+import { nodeDetailScope } from './lib/node-detail';
 import type { ArrangeRect } from './lib/arrange-selection';
 import { nodeLayerIndices } from './lib/node-layer';
 import { useProjects, adoptImportedProject, markInstantiatedFrom } from './store/projects';
@@ -77,14 +79,14 @@ import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipbo
 import { createQuestionDraft } from './lib/question-draft';
 import { generateId, isImeComposing } from './utils';
 import { recapToNote, recapCamera } from './lib/recap';
-import type { Attachment, ThoughtNode as ThoughtNodeType, ThoughtEdge } from './types';
+import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
 import { hasNativeDocxSource, isDocxDocument } from './lib/document-copy';
 import { isConversationStart } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
-import { PANEL_INSET, EDGE_ARROW_GEOMETRY } from './lib/constants';
+import { DEFAULT_NODE_WIDTH, PANEL_INSET, EDGE_ARROW_GEOMETRY } from './lib/constants';
 import { panelShift } from './lib/panel-shift';
 import { useReaderDock } from './lib/reader-dock';
 import { screenToUi, uiToScreen } from './lib/ui-scale';
@@ -121,18 +123,22 @@ import { TimelineBar } from './components/ui/TimelineBar';
 import TimelineOverviewModal from './components/ui/TimelineOverviewModal';
 import { useStore as useRfStore, useReactFlow } from '@xyflow/react';
 
-// One node type key, three renderers: content nodes (notes / files) render
-// the same in every mode; otherwise the active project's kind decides
-// whether a node is a conversation card or an orchestration step card.
+// Material, runnable and frame cards use the same renderer in every project.
+// Conversation and orchestration cards follow the active project kind.
 // memo matters at scale: a 555-node canvas re-rendering every visible card
 // on each React Flow store tick is the difference between smooth and stuck
 const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof ThoughtNode>[0]) {
   const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
   if (props.data?.stepKind === 'frame') return <FrameNode {...props} />;
+  if (isRunnableKind(props.data?.stepKind)) return <RunnableNode {...props} />;
   if (isContentKind(props.data?.stepKind)) return <ContentNode {...props} />;
   return isParadigm ? <ParadigmNode {...props} /> : <ThoughtNode {...props} />;
 });
 const nodeTypes = { thought: NodeDispatch };
+function hasReadingPanel(node: ThoughtNodeType) {
+  const kind = node.data.stepKind;
+  return kind !== 'frame' && !isContentKind(kind) && !isRunnableKind(kind);
+}
 // Overrides the built-in smoothstep so persisted edges need no migration
 const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
 
@@ -219,9 +225,13 @@ export default function App() {
 }
 
 function Canvas() {
-  const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, setSelectedNodeId, setSelectedNodeIds, history, historyIndex } = useStore();
-  const { propertiesRequest, layoutOpen, layoutPreview, selectionTarget } = useCanvasEditing();
-  const selectedEdges = edges.filter(edge => edge.selected && !edge.hidden);
+  const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, history, historyIndex } = useStore();
+  const { propertiesRequest, layoutOpen, layoutPreview, selectionRegion, selectionTarget, selectionRegionMode } = useCanvasEditing();
+  const activeTarget = selectionRegionMode === 'inactive' ? null : selectionTarget;
+  const canvasSelection = useMemo(() => resolveCanvasSelection(nodes, edges, selectedNodeIds, activeTarget),
+    [nodes, edges, selectedNodeIds, activeTarget]);
+  const detailScope = nodeDetailScope(canvasSelection);
+  const selectedEdges = canvasSelection.edges;
   const editingEdge = selectedEdges.length === 1 ? selectedEdges[0] : undefined;
   const anchorResolver = useRef(createEdgeAnchorResolver());
   const pendingConnectionDrops = useRef(new Map<string, {
@@ -242,7 +252,7 @@ function Canvas() {
   }, [activeProjectId]);
   const openEdgeEditor = useCallback((id: string) => {
     if (isViewerMode) return;
-    useCanvasEditing.getState().setSelectionRegion(null);
+    useCanvasEditing.getState().detachSelectionRegion();
     useStore.getState().setSelectedNodeIds([]);
     useStore.setState((state) => ({ edges: state.edges.map((edge) => ({ ...edge, selected: edge.id === id })) }));
     useCanvasEditing.getState().requestProperties();
@@ -370,7 +380,7 @@ function Canvas() {
     const id = generateId();
     st.pushHistory();
     st.setNodes([...st.nodes, {
-      id, type: 'thought', position: pos, dragHandle: '.drag-handle',
+      id, type: 'thought', position: pos, width: DEFAULT_NODE_WIDTH, dragHandle: '.drag-handle',
       data: {
         question: '', instruction: '', stepKind: kind,
         response: '', responses: [], responseIndex: -1,
@@ -447,7 +457,7 @@ function Canvas() {
     if (files.length === 0) return;
     let readerTarget: string | null = null;
     const imports = files.map((f, i) => {
-      const id = spawnContentNode('file', { x: 120 + (i % 3) * 480, y: 120 + Math.floor(i / 3) * 620 });
+      const id = spawnContentNode('file', { x: 120 + (i % 3) * (DEFAULT_NODE_WIDTH + 80), y: 120 + Math.floor(i / 3) * 620 });
       if (!readerTarget && !f.type.startsWith('image/') && !isDocxDocument(f)) readerTarget = id;
       return ingestFiles(id, [f]);
     });
@@ -586,25 +596,8 @@ function Canvas() {
   // Keep the additive baseline before React Flow clears its internal selection.
   // The rectangle selects measured node footprints independently of groups.
   const marquee = useRef<{ start: { x: number; y: number }; baseNodes: string[]; baseFrames: string[]; baseEdges: string[]; ids: string[]; active: boolean; target: SelectionTarget; paths: EdgeSelectionPath[]; region: SelectionRegionState | null } | null>(null);
-  const marqueeClickPending = useRef(false);
-  const isRetainedSelectionPane = useCallback((event: Pick<React.MouseEvent, 'target' | 'clientX' | 'clientY'>) => {
-    if (!(event.target instanceof Element) || !event.target.classList.contains('react-flow__pane')) return false;
-    const region = useCanvasEditing.getState().selectionRegion;
-    const point = rfInstance.current?.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false });
-    return !!region && region.nodeIds.length + region.edgeIds.length + region.frameIds.length > 0
-      && !!point && point.x >= region.rect.x && point.x <= region.rect.x + region.rect.width
-      && point.y >= region.rect.y && point.y <= region.rect.y + region.rect.height;
-  }, []);
   const syncMarqueeSelection = useCallback((ids: string[]) => {
-    const selected = new Set(ids);
-    useStore.setState(state => ({
-      selectedNodeIds: marquee.current?.target === 'edges' ? [] : ids,
-      selectedNodeId: marquee.current?.target !== 'edges' && ids.length === 1 ? ids[0] : null,
-      // React Flow mutates its lookup before notifying onNodesChange. Fresh
-      // objects force it to adopt our additive selection as well.
-      nodes: state.nodes.map(node => ({ ...node, selected: marquee.current?.target !== 'edges' && selected.has(node.id) })),
-      edges: state.edges.map(edge => ({ ...edge, selected: marquee.current?.target === 'edges' && selected.has(edge.id) })),
-    }));
+    applyRegionSelection(marquee.current?.target ?? 'nodes', ids);
   }, []);
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
@@ -656,7 +649,12 @@ function Canvas() {
   // directly dragged nodes; only the extra carried members are moved here.
   const carriedDrag = useRef<{ anchorId: string; start: { x: number; y: number }; members: { id: string; start: { x: number; y: number } }[] } | null>(null);
   const startCarry = useCallback((anchor: ThoughtNodeType, dragged: ThoughtNodeType[]) => {
-    useCanvasEditing.getState().setSelectionRegion(null);
+    const editing = useCanvasEditing.getState();
+    const region = editing.selectionRegion;
+    const membersOfType = editing.selectionTarget === 'frames' ? region?.frameIds : region?.nodeIds;
+    if (region && (editing.selectionRegionMode !== 'editing' || editing.selectionTarget === 'edges' || !membersOfType?.includes(anchor.id))) {
+      editing.setSelectionRegion(null);
+    }
     useStore.getState().pushHistory();
     const st = useStore.getState();
     const direct = new Set(dragged.length ? dragged.map((n) => n.id) : [anchor.id]);
@@ -705,6 +703,7 @@ function Canvas() {
     // Right-click on selected TEXT keeps the native menu (copy must work)
     if (window.getSelection()?.toString()) return;
     e.preventDefault();
+    useCanvasEditing.getState().suspendSelectionRegion();
     setNodeMenu({ x: e.clientX, y: e.clientY, nodeId: node.id });
   }, []);
 
@@ -712,6 +711,7 @@ function Canvas() {
     (event: React.MouseEvent, edge: { id: string }) => {
       if (isViewerMode) return;
       event.preventDefault();
+      useCanvasEditing.getState().suspendSelectionRegion();
       setEdgeMenu({ x: event.clientX, y: event.clientY, edgeId: edge.id });
     },
     []
@@ -795,8 +795,6 @@ function Canvas() {
     }
   }, [isParadigm, fixedLayout]);
 
-  const selectedNodeId = useStore((s) => s.selectedNodeId);
-  const selectedNodeIds = useStore((s) => s.selectedNodeIds);
   // Reading and formatting have independent targets. Single clicks only select.
   const panelMode = useUiStore((s) => s.panelOpen);
   const panelFits = useFocusPanelSpace();
@@ -808,15 +806,16 @@ function Canvas() {
   // toolbar's shift for it — with it, not only the X button.
   const selectedNode = nodes.find((nd) => nd.id === selectedNodeId);
   const readingNode = nodes.find((node) => node.id === panelNodeId);
-  const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && !isContentKind(readingNode.data.stepKind) && readingNode.data.stepKind !== 'frame';
+  const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && hasReadingPanel(readingNode);
   useEffect(() => {
     // Closing leaves session drafts intact and never reopens on a wider window.
     if (panelMode && !panelFits) useUiStore.getState().setPanelOpen(false);
   }, [panelMode, panelFits]);
-  const selectionKey = selectedNodeIds.length || selectedEdges.length
-    ? JSON.stringify([activeProjectId, [...selectedNodeIds].sort(), selectedEdges.map(edge => edge.id).sort()]) : '';
-  const showProperties = useCanvasSelectionCard('selection-properties', isViewerMode ? '' : selectionKey,
-    !isViewerMode, propertiesRequest);
+  const selectionKey = canvasSelection.nodes.length || canvasSelection.frames.length || selectedEdges.length
+    ? JSON.stringify([activeProjectId, canvasSelection.nodes.map(node => node.id).sort(),
+      canvasSelection.frames.map(frame => frame.id).sort(), selectedEdges.map(edge => edge.id).sort()]) : '';
+  const { open: showProperties, close: closeProperties } = useCanvasSelectionCard(selectionKey,
+    !isViewerMode && selectionRegionMode !== 'selected', propertiesRequest);
   const showLayoutPanel = useCanvasToolCard('layout', layoutOpen && !isViewerMode,
     () => {
       if (layoutPanelRef.current) layoutPanelRef.current.close();
@@ -864,7 +863,7 @@ function Canvas() {
         const st = useStore.getState();
         const editing = useCanvasEditing.getState();
         const selectedKinds = new Set<SelectionTarget>();
-        if (editing.selectionRegion) selectedKinds.add(editing.selectionTarget);
+        if (editing.selectionRegionMode !== 'inactive') selectedKinds.add(editing.selectionTarget);
         else {
           for (const node of st.nodes) if (st.selectedNodeIds.includes(node.id)) selectedKinds.add(isFrameNode(node) ? 'frames' : 'nodes');
           if (st.edges.some(edge => edge.selected)) selectedKinds.add('edges');
@@ -916,8 +915,9 @@ function Canvas() {
       {
         const target = e.target as HTMLElement;
         const inField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
-        if (!inField && selectedNodeId && !isParadigm && !e.metaKey && !e.ctrlKey && !e.altKey
-          && useStore.getState().nodes.some(node => node.id === selectedNodeId && !isFrameNode(node))) {
+        const activeNode = useStore.getState().nodes.find(node => node.id === selectedNodeId);
+        if (!inField && !target.closest('button') && selectedNodeId && activeNode && !isFrameNode(activeNode)
+          && !isParadigm && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const { nodes: ns, edges: es } = useStore.getState();
           // Space: collapse/expand the selected node
           if (e.key === ' ') {
@@ -926,7 +926,7 @@ function Canvas() {
             return;
           }
           // R: regenerate in place (same semantic as the UI button)
-          if (e.key === 'r' || e.key === 'R') {
+          if ((e.key === 'r' || e.key === 'R') && !isRunnableKind(activeNode.data.stepKind)) {
             e.preventDefault();
             void useStore.getState().rerunNode(selectedNodeId);
             return;
@@ -1323,7 +1323,7 @@ function Canvas() {
             spawnFrame(pos);
             return;
           }
-          if (paletteKind === 'note' || paletteKind === 'file') {
+          if (paletteKind === 'note' || paletteKind === 'file' || isRunnableKind(paletteKind)) {
             e.preventDefault();
             spawnContentNode(paletteKind, pos);
             return;
@@ -1348,11 +1348,6 @@ function Canvas() {
           handleDismissableLayerKeyDown(event.nativeEvent);
           if (event.nativeEvent.defaultPrevented) { event.preventDefault(); event.stopPropagation(); }
         }}
-        onClickCapture={event => {
-          // Let React Flow consume the release click and reset its gesture flag.
-          if (marqueeClickPending.current) { marqueeClickPending.current = false; return; }
-          if (isRetainedSelectionPane(event)) event.stopPropagation();
-        }}
         onMouseDownCapture={event => {
           const target = event.target;
           if (isViewerMode || event.button !== 0 || !event.shiftKey || !(target instanceof Element)
@@ -1365,17 +1360,13 @@ function Canvas() {
           window.getSelection()?.removeAllRanges();
         }}
         onPointerDownCapture={(event) => {
-          marqueeClickPending.current = false;
           const target = event.target as HTMLElement;
           if (!marqueeOnDrag || event.button !== 0 || !target.classList.contains('react-flow__pane') || !target.classList.contains('selection')) return;
           const state = useStore.getState();
-          const previous = useCanvasEditing.getState().selectionRegion;
+          const editing = useCanvasEditing.getState();
+          const previous = editing.selectionRegionMode !== 'inactive' ? editing.selectionRegion : null;
           const additive = event.ctrlKey || event.metaKey || event.shiftKey;
           const marqueeTarget = additive && previous ? selectionTarget : 'nodes';
-          if (!additive && isRetainedSelectionPane(event)) {
-            event.stopPropagation();
-            return;
-          }
           const spatial = partitionSpatialSelection(state.nodes, state.selectedNodeIds);
           marquee.current = {
             start: { x: event.clientX, y: event.clientY },
@@ -1388,41 +1379,48 @@ function Canvas() {
             paths: snapshotEdgeSelectionPaths(event.currentTarget).filter(path => state.edges.some(edge => edge.id === path.id && !edge.hidden && edge.selectable !== false)),
             region: null,
           };
-          useCanvasEditing.getState().setSelectionRegion(null);
-          useCanvasEditing.getState().setSelectionTarget(marqueeTarget);
         }}
         onPointerMoveCapture={(event) => {
           const gesture = marquee.current;
           const flow = rfInstance.current;
           if (!gesture || !flow || !(event.buttons & 1)) return;
-          if (!gesture.active && Math.hypot(event.clientX - gesture.start.x, event.clientY - gesture.start.y) <= 1) return;
-          gesture.active = true;
+          if (!gesture.active) {
+            if (Math.hypot(event.clientX - gesture.start.x, event.clientY - gesture.start.y) <= 1) return;
+            gesture.active = true;
+            // A drag replaces the previous region. A stationary press settles in onPaneClick.
+            const editing = useCanvasEditing.getState();
+            editing.setSelectionRegion(null);
+            editing.setSelectionTarget(gesture.target);
+          }
           const start = flow.screenToFlowPosition(gesture.start, { snapToGrid: false });
           const end = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false });
-          const edgeIds = intersectingEdgeSelection(gesture.paths, {
+          const screenRect = {
             x: Math.min(gesture.start.x, event.clientX), y: Math.min(gesture.start.y, event.clientY),
             width: Math.abs(event.clientX - gesture.start.x), height: Math.abs(event.clientY - gesture.start.y),
-          }, gesture.baseEdges);
+          };
           const rect = {
             x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
             width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
           };
-          const spatialNodes = flow.getNodes();
-          const { nodeIds, frameIds } = partitionSpatialSelection(spatialNodes,
-            enclosedSelection(spatialNodes, rect, [...gesture.baseNodes, ...gesture.baseFrames]));
-          gesture.region = { rect, nodeIds, edgeIds, frameIds };
-          gesture.ids = gesture.target === 'edges' ? edgeIds : gesture.target === 'frames' ? frameIds : nodeIds;
+          const base = gesture.baseNodes.length || gesture.baseFrames.length || gesture.baseEdges.length
+            ? { nodeIds: gesture.baseNodes, frameIds: gesture.baseFrames, edgeIds: gesture.baseEdges } : undefined;
+          gesture.region = measureSelectionRegion(flow.getNodes(), rect, gesture.paths, screenRect, base);
+          gesture.ids = gesture.target === 'edges' ? gesture.region.edgeIds : gesture.target === 'frames' ? gesture.region.frameIds : gesture.region.nodeIds;
           syncMarqueeSelection(gesture.ids);
         }}
         onPointerCancel={() => { marquee.current = null; }}
         onPointerUpCapture={() => {
           const gesture = marquee.current;
-          marqueeClickPending.current = !!gesture?.active;
           queueMicrotask(() => {
             if (gesture?.active) {
               syncMarqueeSelection(gesture.ids);
               useCanvasEditing.getState().setSelectionRegion(gesture.region);
               if (gesture.ids.length) useCanvasEditing.getState().requestProperties();
+              else if (gesture.region && (gesture.region.nodeIds.length || gesture.region.edgeIds.length || gesture.region.frameIds.length)) {
+                // The marquee has candidates of another type. Make its type
+                // choices available immediately, with no empty property card.
+                useCanvasToolCards.getState().active?.suspend();
+              }
             }
             marquee.current = null;
           });
@@ -1462,21 +1460,23 @@ function Canvas() {
         onEdgeContextMenu={onEdgeContextMenu}
         onEdgeClick={(event, edge) => {
           if (isViewerMode) return;
-          useCanvasEditing.getState().requestProperties();
-          useCanvasEditing.getState().setSelectionRegion(null);
-          if (!(event.ctrlKey || event.metaKey || event.shiftKey)) openEdgeEditor(edge.id);
+          if (event.ctrlKey || event.metaKey || event.shiftKey) {
+            leaveRegionForObjectPick(true);
+            useCanvasEditing.getState().requestProperties();
+          } else openEdgeEditor(edge.id);
         }}
         onEdgeDoubleClick={(_event, edge) => openEdgeEditor(edge.id)}
         onNodeClick={event => {
           useCanvasEditing.getState().requestProperties();
-          useCanvasEditing.getState().setSelectionRegion(null);
-          if (!(event.ctrlKey || event.metaKey || event.shiftKey)) {
+          const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+          leaveRegionForObjectPick(additive);
+          if (!additive) {
             useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
           }
         }}
         onNodeDoubleClick={(event, node) => {
           const target = event.target as Element;
-          if (isParadigm || !target.closest('[data-node-details-header]')
+          if (isParadigm || !hasReadingPanel(node) || !target.closest('[data-node-details-header]')
             || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], .nodrag')) return;
           const ui = useUiStore.getState();
           ui.setPanelOpen(!(ui.panelOpen && ui.panelNodeId === node.id), node.id);
@@ -1529,8 +1529,11 @@ function Canvas() {
         onSelectionChange={onSelectionChange}
         onPaneClick={() => {
           marquee.current = null;
-          useCanvasEditing.getState().setSelectionRegion(null);
-          if (!layoutOpen) { setSelectedNodeId(null); setSelectedNodeIds([]); }
+          const editing = useCanvasEditing.getState();
+          if (editing.selectionRegion || !layoutOpen) {
+            editing.setSelectionRegion(null);
+            applyRegionSelection('nodes', []);
+          }
           setNodeMenu(null);
         }}
       >
@@ -1546,8 +1549,8 @@ function Canvas() {
         <ZoomTierTag />
         <NativeGraphSource />
         <CanvasWheelZoom />
-        {!isViewerMode && <SelectionRegion hasNodeSurface={canvasNodesDraggable && !layoutOpen && selectedNodeIds.length > 1} />}
-        {canvasNodesDraggable && !layoutOpen && <SelectionResizeControls leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
+        {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
+        {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
         <ThoughtMapPill panelShiftWidth={occupiedPanelWidth} />
         <TimelineBar />
         {!showLanding && !isViewerUnavailable && <CanvasControls leftDragPans={leftDragPans} onTogglePan={() => setLeftDragPans(active => !active)}>
@@ -1639,6 +1642,7 @@ function Canvas() {
           onUpdateAttachment={updatePendingAttachment}
           onSubmit={handleSubmit}
           onOpenDocuments={startFromDocuments}
+          onCreateRunnable={kind => spawnContentNode(kind, flowPosAt(null), { findRoom: true })}
           onOpenExample={loadExample}
           draggingFiles={isDraggingLanding}
         />
@@ -1661,6 +1665,7 @@ function Canvas() {
             </button>
           )}
           <button
+            data-create-note
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('note', flowPosAt(screen)))}
             data-cursor="draggable"
             data-tooltip={t('palette.noteTitle')} aria-label={t('palette.noteTitle')}
@@ -1684,6 +1689,17 @@ function Canvas() {
           >
             <nodeKindIcons.frame size={17} strokeWidth={1.75} />
           </button>
+          {RUNNABLE_KINDS.map(kind => {
+            const Icon = nodeKindIcons[kind];
+            const label = fmt(t('palette.createRunnable'), { name: t(`palette.${kind}`) });
+            return <button key={kind} type="button" data-create-runnable={kind}
+              onPointerDown={event => paletteDrag(event, point => spawnContentNode(kind, flowPosAt(point), { findRoom: !point }))}
+              onClick={event => { if (event.detail === 0) spawnContentNode(kind, flowPosAt(null), { findRoom: true }); }}
+              data-cursor="draggable" data-tooltip={label} aria-label={label}
+              className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
+              <Icon size={17} strokeWidth={1.75} aria-hidden />
+            </button>;
+          })}
         </div>
       )}
 
@@ -1833,7 +1849,7 @@ function Canvas() {
             }
           }} />
         )}
-        <CanvasDetailControl openPing={detailPing} selectedEdgeCount={selectedEdges.length} />
+        <CanvasDetailControl openPing={detailPing} scope={detailScope} />
         <button
           onClick={() => {
             if (showLayoutPanel) layoutPanelRef.current?.close();
@@ -1875,9 +1891,12 @@ function Canvas() {
             <div className="canvas-tool-panel canvas-tool-menu py-1" style={toolbarPanelPosition} data-toolbar-more-panel>
               <div className="canvas-toolbar-overflow">
                 {hasNodes && <button type="button" data-menu-detail
+                  disabled={detailScope.kind === 'unavailable'}
+                  aria-description={detailScope.kind === 'unavailable' ? t('detail.noSelectedNodes') : undefined}
+                  data-tooltip={detailScope.kind === 'unavailable' ? t('detail.noSelectedNodes') : undefined}
                   onClick={() => { setMoreOpen(false); setDetailPing(value => value + 1); }}
-                  className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
-                  <ListFilter size={14} className="text-ink-faint shrink-0" />{t('detail.title')}
+                  className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash disabled:opacity-30 when-unavailable flex items-center gap-2.5">
+                  <ListFilter size={14} className="text-ink-faint shrink-0" />{t(detailScope.kind === 'canvas' ? 'detail.global' : 'settingsCanvas.selectedDetail')}
                 </button>}
                 {hasNodes && frames.length > 0 && <button type="button" data-menu-frames
                   onClick={() => { setMoreOpen(false); setFrameNavOpen(true); }}
@@ -2145,14 +2164,14 @@ function Canvas() {
       {panelOpen && panelNodeId && <FocusPanel nodeId={panelNodeId} onFocusNode={(id) => {
         const node = nodes.find(n => n.id === id);
         if (node) {
-          if (!isContentKind(node.data.stepKind) && node.data.stepKind !== 'frame') useUiStore.getState().setPanelOpen(true, id);
+          if (hasReadingPanel(node)) useUiStore.getState().setPanelOpen(true, id);
           centerNode(node, { duration: 300 });
         }
       }} />}
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
-      {showProperties && formatPanelReady && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
-        <SelectionInspector getViewportRect={getViewportRect} withDetails={panelOpen}
-        onClose={() => { if (useCanvasToolCards.getState().active?.name === 'selection-properties') useCanvasToolCards.getState().active?.suspend(); }}
+      {showProperties && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
+        <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen} visible={formatPanelReady}
+        onClose={closeProperties}
         onLocateNode={(id) => {
           const node = nodes.find((item) => item.id === id);
           if (!node) return;
@@ -2275,10 +2294,21 @@ function ZoomTierTag() {
   }, [canvas, tier]);
   useLayoutEffect(() => {
     if (!canvas) return;
+    const overviewTargetSize = uiToScreen(32);
     canvas.style.setProperty('--tdag-zoom', String(zoom));
-    for (const [name, value] of Object.entries(canvasTypeVariables(typography, zoom))) {
+    const scales = canvasTypeVariables(typography, zoom);
+    for (const [name, value] of Object.entries(scales)) {
       canvas.style.setProperty(name, String(value));
     }
+    // Publish once per viewport; nodes expose their screen-space commands only
+    // while selected or focused and their own detail tier has undersized controls.
+    const smallTargets = [
+      [28 * scales['--canvas-conversation-scale'], 'full'],
+      [overviewTargetSize * scales['--canvas-summary-compensation'], 'summary'],
+      [overviewTargetSize * scales['--canvas-compact-compensation'], 'compact'],
+    ] as const;
+    const levels = smallTargets.filter(([size]) => size * zoom < 23.99).map(([, tier]) => tier).join(' ');
+    if (levels !== canvas.dataset.smallNodeTargets) canvas.setAttribute('data-small-node-targets', levels);
   }, [canvas, zoom, typography]);
   return null;
 }

@@ -22,6 +22,7 @@ interface Placement {
   fallback: string;
   coexistence: string;
   difference?: string;
+  dock?: { name: string; anchor: string; selector: string };
 }
 
 export interface ComponentCard {
@@ -38,6 +39,10 @@ export interface ComponentCard {
 
 type RegisteredSurface = Partial<Placement> & { id: string; natural: string; entry:string };
 const placementGroups: { fallback: string; coexistence: string; surfaces: RegisteredSurface[] }[] = overlayRegister.groups;
+const docksBySurface = new Map<string, NonNullable<Placement['dock']>>();
+for (const {name, anchor, panels} of overlayRegister.toolDocks) {
+  for (const [id, selector] of Object.entries(panels)) docksBySurface.set(id, {name, anchor, selector});
+}
 
 function registeredPlacement(id: string): Placement {
   for (const group of placementGroups) {
@@ -48,6 +53,7 @@ function registeredPlacement(id: string): Placement {
         fallback: surface.fallback ?? group.fallback,
         coexistence: surface.coexistence ?? group.coexistence,
         difference: surface.difference,
+        dock: docksBySurface.get(id),
       };
     }
   }

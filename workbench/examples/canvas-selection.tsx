@@ -9,8 +9,9 @@ import SelectionTargetControl from '../../src/components/SelectionTargetControl'
 import SelectionToolbar from '../../src/components/SelectionToolbar';
 import NodeContextMenu from '../../src/components/NodeContextMenu';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
+import { regionCandidates } from '../../src/lib/canvas-selection';
 import { useStore } from '../../src/store';
-import { Diagram, region, selectionIds, useFixtureNode, viewportRect } from './canvas-fixture';
+import { Diagram, region, selectionIds, useFixtureNode, useFixtureSelection, viewportRect } from './canvas-fixture';
 import { locate } from './canvas-tools';
 
 export function FrameNavigationExample() {
@@ -40,25 +41,30 @@ export function ArrangeItemsExample() {
 }
 export function SelectionInspectorExample() {
   const [open, setOpen] = useState(true);
+  const selection = useFixtureSelection();
   return <><button className="wb-canvas-trigger" onClick={() => setOpen(true)}>选区属性</button>{open &&
-    <SelectionInspector getViewportRect={viewportRect} withDetails onClose={() => setOpen(false)} onLocateNode={locate} />}</>;
+    <SelectionInspector selection={selection} getViewportRect={viewportRect} withDetails onClose={() => setOpen(false)} onLocateNode={locate} />}</>;
 }
 export function SelectionToolbarExample() {
-  return <SelectionToolbar getViewportRect={viewportRect} />;
+  const selection = useFixtureSelection();
+  return <SelectionToolbar selection={selection} getViewportRect={viewportRect} />;
 }
 function SetRegion() {
   useLayoutEffect(() => { useCanvasEditing.getState().setSelectionRegion(region); }, []);
   return null;
 }
 export function RegionExample() {
-  return <div className="wb-canvas-full-diagram"><Diagram><SetRegion /><SelectionRegion hasNodeSurface={false} /></Diagram></div>;
+  return <div className="wb-canvas-full-diagram"><SelectionResizeExample withRegion /></div>;
 }
 export function SelectionTargetExample() {
-  return <><SelectionTargetControl region={region} /><Diagram /></>;
+  const nodes = useStore(state => state.nodes);
+  const edges = useStore(state => state.edges);
+  return <><SelectionTargetControl candidates={regionCandidates(region, nodes, edges)} /><Diagram /></>;
 }
-export function SelectionResizeExample() {
+export function SelectionResizeExample({ withRegion = false }: { withRegion?: boolean }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  return <Diagram><SelectionResizeControls leftDragPans={false} onNodeContextMenu={(event, node) => {
+  return <Diagram>{withRegion && <><SetRegion /><SelectionRegion /></>}
+    <SelectionResizeControls leftDragPans={false} onNodeContextMenu={(event, node) => {
     setMenu({ id: node.id, x: event.clientX, y: event.clientY });
   }} />{menu && <NodeContextMenu nodeId={menu.id} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}</Diagram>;
 }

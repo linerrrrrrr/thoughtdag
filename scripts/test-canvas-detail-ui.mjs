@@ -41,12 +41,49 @@ const setViewport = async (zoom = 1) => {
   await page.waitForTimeout(100);
 };
 const panel = () => page.locator('[data-canvas-detail-panel]');
+const detailTrigger = page.locator('[data-canvas-detail-trigger]');
+const confirmedRegion = () => page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
+const marqueePaint = () => page.locator('[data-selection-region-surface]').evaluate(surface => {
+  const style = getComputedStyle(surface);
+  const { x, y, width, height } = surface.getBoundingClientRect();
+  return { x, y, width, height, stroke: style.borderTopStyle, color: style.borderTopColor, weight: style.borderTopWidth, fill: style.backgroundColor };
+});
+const assertDetailOwnsDock = async () => {
+  assert.equal(await page.locator('[data-selection-target-control], [data-selection-properties]').count(), 0);
+  await page.waitForFunction(() => {
+    const toolbar = document.querySelector('[data-top-toolbar]').getBoundingClientRect();
+    const card = document.querySelector('[data-canvas-detail-panel]').getBoundingClientRect();
+    const style = getComputedStyle(document.documentElement);
+    const inset = parseFloat(style.getPropertyValue('--spacing-canvas-inset')) * parseFloat(style.getPropertyValue('--ui-scale'));
+    return Math.abs(card.right - toolbar.right) < 1.5 && Math.abs(card.top - toolbar.bottom - inset) < 1.5;
+  });
+};
+const resumeMarquee = async target => {
+  assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+  const box = await page.locator('[data-selection-region]').boundingBox();
+  assert.ok(box);
+  await page.mouse.click(box.x + box.width / 2, box.y + 5);
+  const button = page.locator(`[data-selection-target="${target}"]`);
+  await button.waitFor();
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+};
 const openPanel = async () => {
-  if (!(await panel().isVisible())) await page.locator('[data-canvas-detail-trigger]').click();
+  if (await panel().isVisible()) return;
+  if (await detailTrigger.isVisible()) await detailTrigger.click();
+  else {
+    await page.locator('[data-toolbar-more]').click();
+    await page.locator('[data-menu-detail]').click();
+  }
 };
 const globalDetail = async (value) => {
+  await page.evaluate(() => {
+    const store = window.__store.getState();
+    window.__canvasEditing.getState().setSelectionRegion(null);
+    if (store.selectedNodeIds.length) store.setSelectedNodeId(null);
+    if (store.edges.some(edge => edge.selected)) store.setEdges(store.edges.map(edge => ({ ...edge, selected: false })));
+  });
   await openPanel();
-  await panel().locator(`[data-canvas-detail="${value}"]`).click();
+  await panel().getByRole('radiogroup', { name: '全局详细程度', exact: true }).locator(`[data-canvas-detail="${value}"]`).click();
   await page.waitForTimeout(100);
 };
 const setSingleDetail = async (value) => {
@@ -82,8 +119,6 @@ const wheel = async (locator, { modifier = 'Control', dy = 100, dx = 0, point } 
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5184', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
-  // Let the initial project camera settle before placing the test nodes.
-  await page.waitForTimeout(650);
   assert.equal(await page.evaluate(() => window.__ui.getState().wheelPans), true);
   await page.evaluate(() => {
     window.__ui.getState().setTutorialOpen(false);
@@ -100,9 +135,11 @@ try {
       { id: 'detail-file', type: 'thought', position: { x: 1250, y: 0 }, width: 440, data: data('', { stepKind: 'file', displayName: '数据文件', attachments: [{ id: 'text', name: 'sample.csv', size: 30, type: 'text/csv', content: 'month,value\n1,2', extractedText: 'month,value\n1,2' }] }) },
       { id: 'detail-link', type: 'thought', position: { x: 1800, y: 0 }, width: 440, data: data(response, { stepKind: 'link', displayName: '来源网页', linkUrl: 'https://example.com/source', linkTitle: '来源网页' }) },
     ];
-    window.__store.setState({ nodes, edges: [], selectedNodeIds: ['detail-thought'], selectedNodeId: 'detail-thought', history: [{ nodes, edges: [] }], historyIndex: 0 });
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges: [] }], historyIndex: 0 });
     window.__ui.getState().setPanelOpen(false);
   });
+  // Inserting the fixture focuses its newest node before wheel checks can position the camera.
+  await page.waitForTimeout(650);
   await setViewport();
   await node().waitFor();
   const contentBefore = await page.evaluate(() => window.__store.getState().nodes.map(({ id, position, data }) => ({ id, position, question: data.question, response: data.response, responses: data.responses })));
@@ -242,23 +279,79 @@ try {
   await setViewport(0.35);
   await globalDetail('full');
   await page.keyboard.press('Escape');
+  await node().click({ position: { x: 15, y: 8 } });
+  await openPanel();
+  await assertDetailPanel('所选节点的详细程度');
+  await radio('compact').click();
+  assert.equal(await detail(), 'compact');
+  assert.equal(await detail('detail-note'), 'full');
+  assert.equal(await page.evaluate(() => window.__ui.getState().canvasDetail), 'full');
+  await radio('summary').click();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(1000, 800);
+  check('A directly selected single node gets the same four local choices as a group');
+
+  await page.evaluate(() => window.__store.getState().setEdges([
+    { id: 'detail-edge', type: 'smoothstep', source: 'detail-note', sourceHandle: 'continue', target: 'detail-thought', targetHandle: 'top' },
+  ]));
+  await page.locator('.react-flow__edge[data-id="detail-edge"] .react-flow__edge-path').waitFor({ state: 'attached' });
   const thought = await node().boundingBox(), note = await node('detail-note').boundingBox();
-  await page.mouse.move(thought.x - 12, Math.min(thought.y, note.y) - 12);
+  await page.mouse.move(thought.x - 10, thought.y - 10);
+  await page.mouse.down();
+  await page.mouse.move(thought.x + thought.width + 10, thought.y + thought.height + 10, { steps: 10 });
+  await page.mouse.up();
+  await page.locator('[data-selection-target="nodes"]').waitFor();
+  await page.locator('[data-selection-properties]').waitFor();
+  const singleRegion = await confirmedRegion();
+  assert.deepEqual(singleRegion.nodeIds, ['detail-thought']);
+  assert.deepEqual(singleRegion.edgeIds, ['detail-edge']);
+  const singlePaint = await marqueePaint();
+  assert.equal(singlePaint.stroke, 'solid');
+  assert.ok(!['transparent', 'rgba(0, 0, 0, 0)'].includes(singlePaint.fill));
+  await openPanel();
+  await assertDetailPanel('所选节点的详细程度');
+  await assertDetailOwnsDock();
+  assert.deepEqual(await marqueePaint(), singlePaint, 'Opening Detail preserves the filled rectangle, its outline and its position');
+  await page.screenshot({ path: `${output}/detail-marquee-single.png` });
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['detail-thought']);
+  assert.equal(await radio('summary').isChecked(), true, 'A single marquee hit edits the same node lock as a direct click');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-canvas-detail-panel], [data-selection-properties], [data-selection-target-control]').count(), 0);
+  assert.deepEqual(await marqueePaint(), singlePaint);
+  await resumeMarquee('nodes');
+  await page.locator('[data-selection-properties]').waitFor();
+  assert.deepEqual(await confirmedRegion(), singleRegion);
+  await openPanel();
+  await assertDetailPanel('所选节点的详细程度');
+  await resumeMarquee('nodes');
+  await page.locator('[data-selection-properties]').waitFor();
+  assert.equal(await panel().count(), 0, 'Clicking the retained rectangle directly replaces Detail with its selection editor');
+  check('Detail replaces the entire selection dock while the filled single-node marquee remains available for re-entry');
+  await page.mouse.click(1000, 800);
+  // Start on bare canvas outside the previous marquee's re-entry border.
+  await page.mouse.move(thought.x - 24, Math.min(thought.y, note.y) - 24);
   await page.mouse.down();
   await page.mouse.move(Math.max(thought.x + thought.width, note.x + note.width) + 12,
     Math.max(thought.y + thought.height, note.y + note.height) + 12, { steps: 12 });
   await page.mouse.up();
   await page.locator('[data-selection-properties]').waitFor();
+  const groupPaint = await marqueePaint();
   await openPanel();
   await assertDetailPanel('所选节点的详细程度');
-  await panel().screenshot({ path: `${output}/detail-marquee.png` });
+  await assertDetailOwnsDock();
+  assert.deepEqual(await marqueePaint(), groupPaint, 'The multi-node resize surface transfers its paint and geometry to the retained region');
+  await page.screenshot({ path: `${output}/detail-marquee.png` });
   const selectedIds = () => page.evaluate(() => window.__store.getState().selectedNodeIds);
   assert.deepEqual(await selectedIds(), ['detail-thought', 'detail-note']);
-  assert.equal(await page.locator('[data-selection-target-control]').isVisible(), true);
   assert.equal(await levels.locator('input:checked').count(), 0, 'Different node locks have no shared radio value');
+  const originalRegion = await confirmedRegion();
+  const originalNoteHeight = await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height);
   await radio('compact').click();
   assert.equal(await detail(), 'compact');
   assert.equal(await detail('detail-note'), 'compact');
+  await page.waitForFunction(height => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height < height, originalNoteHeight);
+  assert.deepEqual(await confirmedRegion(), originalRegion, 'Remeasuring a compact node preserves the captured area and all candidate types');
+  await assertDetailOwnsDock();
   assert.equal(await detail('detail-file'), 'full');
   assert.equal(await page.evaluate(() => window.__ui.getState().canvasDetail), 'full');
   await page.evaluate(() => window.__store.getState().undo());
@@ -272,8 +365,32 @@ try {
   assert.deepEqual(await selectedIds(), ['detail-thought', 'detail-note']);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('[data-selection-properties]').isVisible(), false);
+  await resumeMarquee('nodes');
+  await page.locator('[data-selection-target="edges"]').click();
+  assert.deepEqual(await confirmedRegion(), originalRegion, 'Switching from the resized presentation to edges reuses the original area');
+  assert.deepEqual(await selectedIds(), []);
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().edges.filter(edge => edge.selected).map(edge => edge.id)), ['detail-edge']);
+  assert.equal(await detailTrigger.isDisabled(), true, 'Selecting the enclosed edge disables the node command');
+  assert.equal(await detailTrigger.getAttribute('aria-expanded'), 'false');
+  await page.locator('[data-selection-target="frames"]').click();
+  assert.equal(await detailTrigger.isDisabled(), true, 'A retained scope with zero matching frames is still a selection');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator('[data-toolbar-more]').click();
+  assert.equal(await page.locator('[data-selection-target-control], [data-selection-properties]').count(), 0);
+  assert.equal(await page.locator('[data-menu-detail]').isVisible(), true);
+  assert.equal(await page.locator('[data-menu-detail]').isDisabled(), true, 'More respects the same command scope');
+  await page.keyboard.press('Escape');
+  await resumeMarquee('frames');
+  await page.locator('[data-selection-target="nodes"]').click();
+  await openPanel();
+  await assertDetailPanel('所选节点的详细程度');
+  await assertDetailOwnsDock();
+  assert.equal(await radio('auto').isChecked(), true);
+  assert.equal(await page.evaluate(() => window.__ui.getState().canvasDetail), 'full');
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.mouse.click(1000, 800);
   assert.deepEqual(await selectedIds(), []);
+  assert.equal(await panel().isVisible(), false, 'Ending the selection closes its detail command');
   await openPanel();
   await assertDetailPanel('全局详细程度');
   assert.equal(await radio('full').isChecked(), true);
@@ -343,11 +460,11 @@ try {
   assert.equal(await detail('detail-note'), 'full', 'A selected frame and edge do not bring in their nodes');
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(item => item.id === 'detail-frame').data.detailLevel), undefined);
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['detail-frame']));
-  await openPanel();
-  await assertDetailPanel('所选节点的详细程度');
-  assert.equal(await levels.locator('input:disabled').count(), 4, 'Frame and edge alone have no editable node detail');
+  assert.equal(await detailTrigger.isDisabled(), true, 'Frame and edge alone cannot open node detail');
+  assert.equal(await panel().isVisible(), false, 'The previously open node command closes when its scope becomes unavailable');
+  await page.evaluate(() => window.__store.getState().setEdges([]));
+  assert.equal(await detailTrigger.isDisabled(), true, 'One frame still cannot open node detail');
   assert.equal(await page.evaluate(() => window.__ui.getState().canvasDetail), 'full');
-  await page.keyboard.press('Escape');
   check('Mixed selection only edits graph nodes and cannot fall through to global detail');
 
   await page.evaluate(() => {

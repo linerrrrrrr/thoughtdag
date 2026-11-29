@@ -137,7 +137,8 @@ try {
   await page.locator('[data-batch-edge-inspector]').getByRole('button', { name: '关闭', exact: true }).click();
   assert.deepEqual(await selectedEdges(), ['ab', 'bc']);
   assert.equal(await page.locator('[data-selection-properties]').count(), 0);
-  await page.evaluate(() => window.__canvasEditing.getState().requestProperties());
+  assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+  await page.locator('[data-selection-region-resume]').press('Enter');
   assert.equal(await page.locator('[data-batch-edge-label]').inputValue(), '');
   assert.ok((await edges()).slice(0, 2).every(edge => !edge.data.label));
   await page.locator('[data-batch-edge-label]').fill('即时保存');
@@ -228,6 +229,7 @@ try {
   await openSettingsSection(page, 'general');
   await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.keyboard.press('Escape');
+  await page.locator('[data-selection-region-resume]').press('Enter');
   await page.locator('[data-selection-target="nodes"]').click();
   await page.locator('[data-selection-target="edges"]').click();
   await page.getByRole('complementary', { name: 'Selection properties', exact: true }).waitFor();

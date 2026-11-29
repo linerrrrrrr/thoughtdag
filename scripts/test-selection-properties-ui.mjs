@@ -138,12 +138,22 @@ try {
     assert.match(await page.locator('[data-selection-target="frames"]').innerText(), /1/);
     for (const [type, nodes, edges] of [['frames', ['f'], []], ['edges', [], ['ab', 'bc']], ['nodes', ['a', 'b'], []]]) {
       await choose(type); await selected(nodes, edges);
+      await panel().waitFor();
       assert.equal(await panel().count(), 1);
       assert.match(await panel().innerText(), /选区属性/);
+      assert.equal(await page.locator('[data-selection-region-resize]').isVisible(), true);
+      assert.equal(await page.locator('[data-selection-resize]:visible').count(), type === 'edges' ? 0 : 3,
+        'One frame and multiple nodes each expose geometry controls for the active type');
       assert.deepEqual(await page.evaluate(() => window.__canvasEditing.getState().selectionRegion), scope);
     }
     await page.locator('[data-layout-entry]').click();
     await page.locator('[data-canvas-layout-panel]').waitFor();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    await page.locator('[data-layout-entry]').click();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+    const parked = await page.locator('[data-selection-region]').boundingBox();
+    assert.ok(parked);
+    await page.mouse.click(parked.x + parked.width / 2, parked.y + 5);
     await choose('frames'); await selected(['f'], []); await panel().waitFor();
     assert.equal(await page.locator('[data-canvas-layout-panel]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.__canvasEditing.getState().selectionRegion), scope);
@@ -231,7 +241,14 @@ try {
       const height = section(type).locator('[data-node-format-field="height"]');
       const target = section(type).locator('h3').first();
       const requested = type === 'frames' ? 1550 : 520;
-      await width.fill(String(requested)); await page.keyboard.press('Tab');
+      await width.fill(String(requested));
+      const steppers = width.locator('..').locator('button:enabled');
+      for (const stepper of await steppers.all()) {
+        await page.keyboard.press('Tab');
+        assert.equal(await stepper.evaluate(el => document.activeElement === el), true);
+        assert.deepEqual(await readGeometry(), before, 'Tab to a stepper preserves the geometry draft');
+      }
+      await page.keyboard.press('Tab');
       assert.equal(await height.evaluate(el => document.activeElement === el), true);
       assert.deepEqual(await readGeometry(), before, 'Tab inside the geometry editor never saves early');
       await target.click();

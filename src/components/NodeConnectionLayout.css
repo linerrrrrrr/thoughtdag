@@ -1,12 +1,16 @@
 /* Fixed input regions share the node's saved footprint. Their list rows are
    descriptive sources; React Flow handles remain the only physical ports. */
 [data-connection-layout] {
-  --node-input-width: clamp(164px, 32%, 200px);
+  --node-input-width: clamp(164px, calc((var(--node-shell-width, 520px) - 2px) * 0.32), 200px);
   display: grid;
   grid-template-columns: var(--node-input-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   isolation: isolate;
+}
+
+[data-connection-layout='sidebar'], [data-connection-layout='dock'] {
+  --node-content-column: calc(var(--node-shell-width, 520px) - var(--node-input-width) - var(--node-column-gap, 0px));
 }
 
 [data-connection-layout] > .node-input-region {
@@ -18,7 +22,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   border-right: 1px solid var(--color-line);
-  border-radius: var(--radius-node) 0 0 var(--radius-node);
+  border-radius: var(--node-inner-radius, var(--radius-node)) 0 0 var(--node-inner-radius, var(--radius-node));
   background: color-mix(in srgb, var(--color-accent) 3%, var(--color-card));
 }
 
@@ -42,7 +46,7 @@
   max-height: 104px;
   border-right: 0;
   border-bottom: 1px solid var(--color-line);
-  border-radius: var(--radius-node) var(--radius-node) 0 0;
+  border-radius: var(--node-inner-radius, var(--radius-node)) var(--node-inner-radius, var(--radius-node)) 0 0;
 }
 
 [data-connection-layout='top'] > .node-input-region .node-input-heading {
@@ -69,12 +73,18 @@
   grid-row: 2;
 }
 
+/* Only corners touching the shared outer contour are rounded. */
+[data-connection-layout='sidebar'] .thought-node-header { border-start-start-radius: 0; }
+[data-connection-layout='sidebar'] .node-summary-preview { border-end-start-radius: 0; }
+[data-connection-layout='top'] .thought-node-header { border-start-start-radius: 0; border-start-end-radius: 0; }
+
 /* The detached source box and short stem are inside the node bounds, so
    selection, routing obstacles and manual sizes include the entire object. */
 .thought-node[data-connection-layout='dock'],
 [data-node-overview-surface][data-connection-layout='dock'] {
   grid-template-columns: var(--node-input-width) minmax(0, 1fr);
-  column-gap: var(--spacing-section-gap);
+  --node-column-gap: var(--spacing-section-gap);
+  column-gap: var(--node-column-gap);
   background: transparent;
   border-color: transparent;
   border-left-width: 1px;
@@ -89,10 +99,13 @@
 }
 
 [data-connection-layout='dock'] > :is(.conversation-node-content, [data-glyph-node]) {
+  --dock-radius: min(var(--node-outer-radius, var(--radius-node)), max(0px, calc(var(--node-content-column) * var(--node-corner-ratio))));
+  --node-inner-radius: max(0px, calc((var(--dock-radius) - 1px * var(--dock-scale, 1)) / var(--node-interior-scale)));
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-node);
+  border-radius: calc(var(--dock-radius) / var(--dock-scale, 1));
   background: var(--conversation-surface, var(--color-card));
 }
+[data-connection-layout='dock'][data-node-detail-level='full'] { --dock-scale: var(--canvas-conversation-scale, 1); }
 
 .node-input-stem {
   position: absolute;

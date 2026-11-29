@@ -1,7 +1,7 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { generateId } from '../utils';
-import { COLORS, EDGE_ARROW_GEOMETRY } from './constants';
+import { COLORS, DEFAULT_NODE_WIDTH, EDGE_ARROW_GEOMETRY } from './constants';
 import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
 import { useUiStore } from './ui-store';
@@ -33,6 +33,7 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
   const id = generateId();
   const node: ThoughtNode = {
     id, type: 'thought', position: options.position ?? { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
+    width: DEFAULT_NODE_WIDTH,
     data: {
       question: '', response: '', responses: [], responseIndex: -1,
       createdAt: new Date().toISOString(),

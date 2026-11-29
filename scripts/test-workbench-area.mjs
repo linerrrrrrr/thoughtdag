@@ -20,6 +20,7 @@ function union(boxes, padding = 3) {
 
 try {
   const page = await browser.newPage({viewport:{width:1450,height:930}, reducedMotion:'reduce', locale:'zh-CN'});
+  await page.context().routeWebSocket(url => url.host === base.host && url.pathname === '/' && url.searchParams.has('token'), () => {});
   const errors = [];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(new URL('iframe.html?id=page-inspector--inspect&viewMode=story',base).href);
@@ -31,7 +32,6 @@ try {
   const results = page.getByRole('complementary',{name:'框选结果'});
   const rows = results.locator('li[data-area-kind]');
   const shield = product.locator('[data-workbench-area-surface]');
-  const group = page.getByRole('combobox',{name:'定位节点组合'});
   const scenes = page.getByRole('combobox',{name:'选择页面'});
   const node = id => product.locator('.react-flow__node[data-id="' + id + '"]');
   const row = (kind,id) => results.locator('li[data-area-kind="' + kind + '"][data-area-id="' + id + '"]');
@@ -39,7 +39,8 @@ try {
   const edge = product.locator('.react-flow__edge[data-id="' + edgeId + '"]');
 
   async function focusGroup(id) {
-    await group.selectOption(id);
+    await product.locator('html[data-scenario-ready="true"]').evaluate((_,id) =>
+      window.dispatchEvent(new CustomEvent('workbench:focus-scenario',{detail:id})),id);
     // React Flow reapplies its camera and reroutes edges during the next paints.
     await product.locator('.react-flow__viewport').evaluate(async viewport=>{
       let previous = '', matches = 0;
@@ -100,9 +101,21 @@ try {
   assert.equal(await headerJump.count(),0,'A fully contained node already represents its parts');
   assert.deepEqual(await Promise.all(groupObjects.map(card=>card.evaluate(el=>el.style.transform))),before);
   assert.equal(await product.locator('.react-flow__node.selected').count(),0);
-  const overviewTransform = await product.locator('.react-flow__viewport').getAttribute('style');
+  const viewport = product.locator('.react-flow__viewport');
+  const overviewTransform = await viewport.evaluate(element=>element.style.transform);
+  for (const [result,object] of [
+    [row('node','branch-market'),node('branch-market')],
+    [row('frame',frameId),node(frameId)],
+    [row('edge',edgeId),edge],
+  ]) {
+    await result.locator('strong').click();
+    await result.locator('[aria-current="true"]').waitFor();
+    await object.and(product.locator('[data-workbench-area-focused]')).waitFor();
+    assert.equal(await viewport.evaluate(element=>element.style.transform),overviewTransform,
+      'Selecting a result should preserve the canvas position and zoom');
+  }
   await jump('node','branch-market');
-  assert.notEqual(await product.locator('.react-flow__viewport').getAttribute('style'),overviewTransform);
+  assert.notEqual(await viewport.evaluate(element=>element.style.transform),overviewTransform);
   await jump('frame',frameId);
   await jump('edge',edgeId);
   await focusGroup('conversation');
@@ -156,6 +169,107 @@ try {
   await operate.click();
   assert.equal(await shield.count(),0);
 
+  // A retained marquee, its grips and the graph behind its tinted surface
+  // can all be inspected without changing the product selection.
+  await results.getByRole('button',{name:'收起框选结果'}).click();
+  await focusGroup('conversation');
+  const threeNodes = ['survey-question','branch-river','branch-market'].map(node);
+  const selectionBounds = union(await Promise.all(threeNodes.map(card=>card.boundingBox())),6);
+  await page.mouse.move(selectionBounds.left,selectionBounds.top);
+  await page.mouse.down();
+  await page.mouse.move(selectionBounds.right,selectionBounds.bottom,{steps:8});
+  await page.mouse.up();
+  const region = product.locator('[data-selection-region-surface]');
+  const corner = product.locator('[data-selection-resize="both"]');
+  const grip = corner.locator('.resize-grip');
+  const rangeGrip = product.locator('[data-selection-region-resize] .resize-grip');
+  await corner.waitFor();
+  assert.equal(await product.locator('.react-flow__node.selected').count(),3);
+  await product.locator('[data-selection-properties-close]').click();
+  const checkOutline = async target => {
+    const outline = product.locator('[data-workbench-outline="selection"]');
+    await outline.waitFor();
+    const [actual,expected] = await Promise.all([outline.boundingBox(),target.boundingBox()]);
+    for (const field of ['x','y','width','height']) assert.ok(Math.abs(actual[field]-expected[field]) < 1,field);
+  };
+  await mode.click();
+  await shield.waitFor();
+  await draw(union([await region.boundingBox()],2));
+  const regionRow = results.getByRole('button',{name:'定位到画布框选区域',exact:true});
+  await regionRow.click();
+  await checkOutline(region);
+  for (const id of ['survey-question','branch-river','branch-market']) await row('node',id).waitFor();
+  assert.match(await results.getByRole('link',{name:'画布框选区域的说明卡'}).getAttribute('href'),/parts-canvas--selection-region/);
+  assert.equal(await corner.count(),1,'The retained selection keeps its object sizing grips');
+  assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
+  await draw(union([await rangeGrip.boundingBox()],1));
+  assert.equal(await regionRow.count(),0);
+  await results.getByRole('button',{name:'定位到框选范围手柄',exact:true}).click();
+  await checkOutline(rangeGrip);
+  await draw(union([await grip.boundingBox()],1));
+  assert.equal(await regionRow.count(),0);
+  await results.getByRole('button',{name:'定位到选区尺寸控制柄',exact:true}).click();
+  await checkOutline(grip);
+  await page.getByRole('button',{name:'点选组件',exact:true}).click();
+  const pointDetails = page.getByRole('complementary',{name:'组件详情'});
+  const surfaceBox = await region.boundingBox();
+  await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
+  await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
+  await checkOutline(region);
+  const covered = await node('branch-river').boundingBox();
+  await page.mouse.click(covered.x+covered.width/2,covered.y+covered.height/2);
+  await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
+  await checkOutline(region);
+  const cornerBox = await grip.boundingBox();
+  await page.mouse.click(cornerBox.x+cornerBox.width/2,cornerBox.y+cornerBox.height/2);
+  await pointDetails.getByRole('heading',{name:'选区尺寸控制柄',exact:true}).waitFor();
+  await checkOutline(grip);
+  assert.equal(await product.locator('.react-flow__node.selected').count(),3);
+  await operate.click();
+
+  // Changing the product target keeps the region and its range handle.
+  await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
+  await product.locator('[data-selection-target="edges"]').click();
+  await product.locator('[data-node-format-close]').click();
+  await region.and(product.locator('[data-selection-region-target="edges"]')).waitFor();
+  await mode.click();
+  await shield.waitFor();
+  await draw(union([await region.boundingBox()],2));
+  await regionRow.click();
+  await checkOutline(region);
+  assert.equal(await corner.count(),0);
+  assert.equal(await rangeGrip.count(),1);
+  await operate.click();
+
+  const segment = await path.evaluate(el=>{
+    const box = document.querySelector('[data-selection-region]').getBoundingClientRect();
+    const group = el.closest('.react-flow__edge');
+    for (let step=1;step<100;step++) {
+      const point = el.getPointAtLength(el.getTotalLength()*step/100).matrixTransform(el.getScreenCTM());
+      if (point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom
+        && document.elementFromPoint(point.x,point.y)?.closest('.react-flow__edge') === group) return {x:point.x,y:point.y};
+    }
+    throw new Error('Expected an exposed connection segment inside the editing marquee');
+  });
+  const stage = await iframe.boundingBox();
+  await page.mouse.click(stage.x+segment.x,stage.y+segment.y);
+  await edge.and(product.locator('.selected')).waitFor();
+  assert.equal(await product.locator('.react-flow__edge.selected').count(),1);
+  await product.locator('[data-selection-region-mode="inactive"]').waitFor();
+
+  await product.locator('[data-toolbar-more]').click();
+  const morePanel = product.locator('[data-toolbar-more-panel]');
+  await morePanel.waitFor();
+  await mode.click();
+  await shield.waitFor();
+  await draw(union([await morePanel.boundingBox()]));
+  const more = results.getByRole('button',{name:'定位到更多操作菜单',exact:true});
+  await more.waitFor();
+  assert.match(await results.getByRole('button',{name:'高亮更多操作菜单',exact:true}).innerText(),/右侧工具卡位/);
+  await more.click();
+  assert.ok(await morePanel.isVisible());
+  await operate.click();
+
   // A portal lives outside the app root. Box-selection and list navigation
   // must identify its row without accepting the underlying product action.
   await scenes.selectOption('home');
@@ -197,7 +311,7 @@ try {
   await jump('node','survey-question');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors,[]);
-  console.log('PASS · rectangle selection, descriptions, node/edge/frame/component jumps, cancellation, portal and narrow layout');
+  console.log('PASS · rectangle selection, selection borders and visible grips, object jumps, cancellation, portal and narrow layout');
 } finally {
   await browser.close();
 }

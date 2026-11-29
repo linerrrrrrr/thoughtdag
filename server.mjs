@@ -24,6 +24,7 @@ import { promisify } from 'node:util';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import fs from 'fs';
 import path from 'path';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -432,13 +433,6 @@ async function loadMcpServers() {
 }
 await loadMcpServers();
 
-for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, async () => {
-    await Promise.all(mcpClients.map((c) => c.close().catch(() => {})));
-    process.exit(0);
-  });
-}
-
 // ─── Scholarly search (free open APIs, no keys) ─────────────────
 
 // arXiv Atom API — regex-parse the stable entry fields (no XML dep needed)
@@ -604,6 +598,16 @@ if (storage) {
   process.env.THOUGHTDAG_HOME = storage.dataRoot;
   process.env.THOUGHTDAG_DISK_STORAGE = '1';
   app.use(localRequire('./runtime/browser-storage.cjs').createBrowserStorage(storage));
+}
+const nodeRunRoot = process.env.THOUGHTDAG_RUN_WORKSPACES ||
+  path.join(storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag'), 'workspaces');
+const nodeRunHost = localRequire('./runtime/node-run-http.cjs').createNodeRunHost(nodeRunRoot);
+app.use(nodeRunHost.handle);
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, async () => {
+    await Promise.all([nodeRunHost.close(), ...mcpClients.map((c) => c.close().catch(() => {}))]);
+    process.exit(0);
+  });
 }
 app.use(express.json({ limit: '50mb' })); // Support image uploads
 
@@ -1335,10 +1339,11 @@ if (process.env.SERVE_DIST) {
 // never be reachable from the network. Opt into LAN exposure explicitly with
 // HOST=0.0.0.0 (understanding the risk) — the default keeps it on 127.0.0.1.
 const HOST = process.env.HOST || '127.0.0.1';
-app.listen(PORT, HOST, () => {
+const httpServer = app.listen(PORT, HOST, () => {
   console.log(`ThoughtDAG proxy (Vercel AI SDK) running on http://localhost:${PORT}`);
   console.log(`Models: ${Object.keys(modelRegistry).join(', ')}`);
   if (!Object.values(modelRegistry).some((m) => m.vision)) {
     console.warn('⚠ No vision model configured — image understanding & auto-extraction are disabled. Add a vision-capable key (free tier: ZHIPU_API_KEY → glm-4v-flash).');
   }
 });
+httpServer.once('close', nodeRunHost.close);

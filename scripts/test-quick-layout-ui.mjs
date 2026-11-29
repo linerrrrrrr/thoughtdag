@@ -545,13 +545,13 @@ try {
   // A replacement region can contain the same cards but different frames.
   // Deliver the old worker reply only after the scope has changed.
   await hold('[data-layout-preview]');
-  await page.evaluate(region => window.__canvasEditing.getState().setSelectionRegion({
-    ...region, frameIds: region.frameIds.slice(1),
+  await page.evaluate(region => window.__canvasEditing.setState({
+    selectionRegion: { ...region, frameIds: region.frameIds.slice(1) },
   }), savedMarquee);
   await release();
   assert.equal(await page.evaluate(() => window.__canvasEditing.getState().layoutPreview), null);
   assert.deepEqual(await graph(), marqueeBefore);
-  await page.evaluate(region => window.__canvasEditing.getState().setSelectionRegion(region), savedMarquee);
+  await page.evaluate(region => window.__canvasEditing.setState({ selectionRegion: region }), savedMarquee);
   await page.locator('[data-layout-preview]').click();
   await settled();
   const marqueePlan = await page.evaluate(() => window.__canvasEditing.getState().layoutPreview);
@@ -575,7 +575,7 @@ try {
   assert.deepEqual([...updatedMarquee.frameIds].sort(), expectedFrames);
   assert.deepEqual([...updatedMarquee.nodeIds].sort(), expectedCards);
   assert.notDeepEqual(updatedMarquee.rect, savedMarquee.rect, 'the marquee updates around the arranged cards and frames');
-  assert.equal(await page.locator('[data-selection-target="nodes"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'applying layout does not reopen marquee editing');
   await openSettings();
   assert.equal(await page.locator('[data-layout-scope] input:checked').inputValue(), 'selection');
   await applyLayout();
