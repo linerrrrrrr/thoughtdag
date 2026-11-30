@@ -1,0 +1,85 @@
+/* Screen-space collections share a reading order across layouts and themes. */
+:root {
+  --collection-group-gap: 32px;
+  --collection-heading-gap: var(--spacing-section-gap);
+  --collection-detail-gap: var(--spacing-control-gap);
+}
+
+[data-collection-part="groups"],
+[data-collection-part="section"],
+[data-collection-part="item-copy"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+[data-collection-part="groups"] { gap: var(--collection-group-gap); }
+[data-collection-part="section"] { gap: var(--collection-heading-gap); }
+[data-collection-part="item-copy"] { gap: var(--collection-detail-gap); }
+
+[data-collection-part="title"],
+[data-collection-part="section-title"],
+[data-collection-part="item-title"] {
+  color: var(--color-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+[data-collection-part="title"] {
+  font-size: var(--text-page);
+  line-height: var(--text-page--line-height);
+}
+
+[data-collection-part="section-title"] {
+  font-size: var(--text-section);
+  line-height: var(--text-section--line-height);
+}
+
+[data-collection-part="item-title"] {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+}
+
+[data-collection-part="metadata"] {
+  color: var(--color-ink-muted);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: 400;
+}
+
+[data-collection-part="primary-action"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-related);
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-control-gap) var(--spacing-surface-inset);
+  border-radius: var(--radius-control);
+  background: var(--color-action);
+  color: white;
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: 500;
+}
+
+[data-collection-part="primary-action"]:hover:not(:disabled) {
+  background: var(--color-action-strong);
+}
+
+[data-collection-part="utility"] {
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+
+[data-collection-part="utility"]:where(:hover:not(:disabled)) {
+  background: var(--color-wash);
+}
+
+[data-collection-part="utility"][data-drag-active="true"] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card));
+  color: var(--color-accent-strong);
+}

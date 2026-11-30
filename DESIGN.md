@@ -229,10 +229,29 @@ A picked part's name identifies its subject and its role. For a single field, th
 | Tools and settings | More/Selection Properties surfaces, control/title roles, common selection and focus vocabulary | Compact groups, explicit actions, responsive overflow; controls remain reachable |
 | Reading | Shared card, text, inset, and outline roles; body and Markdown hierarchy | Continuous prose, speaker distinction, local code scrolling, readable line width |
 | Canvas | Shared object identity and full-detail reading roles | Canvas-space geometry, bounded screen-space overview compensation, stable node positions and saved dimensions, and editing protection |
+| Collection browsing | Page title, collection heading, item name, metadata, and primary action | The current scope leads into a named group of items. Navigation and file utilities support browsing. See [Collection pages](#collection-pages). |
+| Product entry | Registered display title, composer and control roles | The wordmark identifies the entrance. The composer starts the first question. |
 
 Choose the role before choosing a size. A component recipe includes type, icon, hit area, padding, shape, and states together. Separate visible icon size from hit area. Apply concentric corners only to genuinely nested contours. Maintain optical balance across Chinese, English, and icons; repeated borders, fills, and shadows must not give auxiliary controls the weight of the primary task.
 
 Theme changes preserve geometry. Width pressure is handled through wrapping and the existing disclosure/overflow rules. Necessary exceptions state their purpose and scope in the relevant section; they do not introduce an independent visual system. This application contract does not restyle the marketing website, exported artwork, or coordinate-based diagrams without a task that includes those surfaces.
+
+### Collection pages
+
+Classify a surface by what the user came to do. A screen for finding and opening objects uses the collection profile, including when it opens over the canvas as a modal. The dialog owns focus and dismissal. The collection owns the visual hierarchy inside it. A short confirmation inside that page uses the dialog recipe. In product JSX, identify the collection's main landmark with `data-page-profile="collection"`. The first-question entrance uses `entry` and its registered display title.
+
+Use the shared [collection stylesheet](src/design-system/collection-page.css) on the visible elements. The roles apply to list and grid layouts alike.
+
+| What the user sees | Markup and role | Relationship to check |
+| --- | --- | --- |
+| Current scope | One `h1` with `data-collection-part="title"` | Uses page type. The breadcrumb, sidebar identity and count support this heading. |
+| Group of results | A named `section` with a `section-title` on its `h2` | Uses section type. Keep the heading adjacent to the results or empty message. |
+| Object to open | `item-title` on its name, `metadata` on its details | The name uses title type. Counts and dates use muted meta type and sit directly under or beside the name. |
+| Page actions | `primary-action` on the principal command when one is present, `utility` on supporting tools | Use one filled action per active scope. In the library, opening a card is the browsing task, New Canvas is the page command, and import/export are secondary. A drop target gains an accent when it receives a file drag. |
+
+Place the header and result sections in `groups`, the heading and its content in `section`, and an item's name and details in `item-copy`. Mark the list or grid of objects with `items`. The shared gaps make the separation between groups larger than the distance from a heading to its contents. The closest spacing belongs to details of one item. Keep these relationships when navigation collapses, labels wrap or the collection is empty. Product components own their grid columns, preview geometry and navigation layout.
+
+For any surface review, identify the first thing to read, the content it organizes and the principal available action. Check them together in the resting state, then in active and narrow states. On a tool this may be a panel title and a group of settings. On a reading surface it may be a document title and its prose. On a collection page, check the title, group, item and metadata as one sequence at the actual interface density. The [acceptance guide](docs/reference/design-acceptance.md#集合浏览页的层级验收) gives the checks for this profile.
 
 ### Interface density and coordinate spaces
 

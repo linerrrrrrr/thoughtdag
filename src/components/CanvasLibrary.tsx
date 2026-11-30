@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronDown, ChevronRight, FileDown, FileUp, Folder, FolderOpen, FolderPlus, Inbox, LayoutGrid, PanelLeft, PanelsTopLeft, Plus, X } from 'lucide-react';
 import { fmt, t as translate, useT } from '../i18n';
@@ -22,6 +22,8 @@ function isFileDrag(event: DragEvent) {
 
 export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props) {
   const t = useT();
+  const pageTitleId = useId();
+  const sectionTitleId = useId();
   const { projects, folders, activeId, switching } = useProjects();
   const activeFolder = projects.find(project => project.id === activeId)?.folderId;
   // null browses all canvases, while an empty string selects unfiled canvases.
@@ -129,7 +131,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
           onClick={() => setMobileNav(false)} />}
         <aside ref={navRef} className="canvas-library-nav" aria-label={t('library.navigation')}>
           <header className="canvas-library-nav-header">
-            <PanelsTopLeft size={18} className="text-accent" /><h2 className="text-heading font-semibold">{t('library.title')}</h2>
+            <PanelsTopLeft size={18} /><h2 className="text-title font-semibold">{t('library.title')}</h2>
             <button type="button" className="canvas-library-icon-button canvas-library-mobile-only ml-auto"
               aria-label={t('common.close')} onClick={() => setMobileNav(false)}><X size={16} /></button>
           </header>
@@ -175,53 +177,65 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
               className="canvas-library-nav-row" onClick={() => void openCanvas(p.id)}><span className="truncate">{p.name}</span></button>)}
           </section>
         </aside>
-        <main className="canvas-library-main">
-          <header className="canvas-library-path">
+        <main className="canvas-library-main" data-page-profile="collection" aria-labelledby={pageTitleId}>
+          <div className="canvas-library-path">
             <div className="canvas-library-breadcrumb">
               <button type="button" ref={navButton} className="canvas-library-button canvas-library-mobile-only" data-library-nav-toggle
                 aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><PanelLeft size={16} />{t('library.navigation')}</button>
               <span className="canvas-library-desktop-only">{t('library.title')}</span><ChevronRight size={13} /><span className="truncate">{name}</span>
             </div>
             <button type="button" className="canvas-library-button" data-library-back onClick={onClose}><ArrowLeft size={16} />{t('library.back')}</button>
-          </header>
-          <div className="canvas-library-titlebar">
-            <div className="canvas-library-title"><h1 className="text-section font-semibold">{name}</h1>
-              <span className="canvas-library-count text-meta">{fmt(t('library.count'), { n: members.length })}</span></div>
-            {selected && <button type="button" className="canvas-library-button border border-line" data-library-export
-              onClick={() => showAction({ type: 'export', folderId: selected.id })}><FileDown size={16} />{t('library.exportFolder')}</button>}
           </div>
-          <input ref={input} type="file" multiple accept=".json,application/json" hidden data-library-file-input
-            onChange={event => {
-              const files = Array.from(event.currentTarget.files ?? []);
-              event.currentTarget.value = '';
-              void importFiles(files, pickerDestination.current);
-            }} />
-          <button type="button" data-library-upload className={`canvas-library-upload${dragging ? ' is-dragging' : ''}`}
-            disabled={importing} aria-busy={importing} onClick={() => { pickerDestination.current = destination; input.current?.click(); }}
-            onDragEnter={event => { if (isFileDrag(event)) { event.preventDefault(); dragDepth.current++; setDragging(true); } }}
-            onDragLeave={event => { event.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
-            onDragOver={event => {
-              if (!isFileDrag(event)) return;
-              event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = importing ? 'none' : 'copy';
-            }}
-            onDrop={event => {
-              event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragging(false);
-              void importFiles(Array.from(event.dataTransfer.files), destination);
-            }}>
-            <span className="canvas-library-upload-icon"><FileUp size={24} /></span>
-            <span className="canvas-library-upload-copy"><strong className="text-title font-semibold">{t(importing ? 'library.importing' : dragging ? 'library.release' : 'library.import')}</strong>
-              <span className="text-ink-muted">{fmt(t('library.dropHint'), { name: destinationName })}</span></span>
-            <span className="canvas-library-upload-choose">{t('library.chooseFiles')}</span>
-          </button>
-          <div role="status" aria-live="polite" className="canvas-library-status">{status}</div>
-          <div className="canvas-library-sectionbar">
-            <h2 className="text-title font-semibold">{t(selected ? 'library.folderCanvases' : 'library.canvases')}</h2>
-            <button type="button" className="canvas-library-button" data-library-new-canvas
-              onClick={() => showAction({ type: 'new-canvas', folderId: destination })}><Plus size={15} />{t('switcher.newCanvas')}</button>
+          <div data-collection-part="groups">
+            <header className="canvas-library-header">
+              <div className="canvas-library-titlebar">
+                <div className="canvas-library-title">
+                  <h1 id={pageTitleId} data-collection-part="title">{name}</h1>
+                  <span className="canvas-library-count" data-collection-part="metadata">{fmt(t('library.count'), { n: members.length })}</span>
+                </div>
+                <div className="canvas-library-actions">
+                  {selected && <button type="button" className="canvas-library-button" data-library-export
+                    onClick={() => showAction({ type: 'export', folderId: selected.id })}><FileDown size={16} />{t('library.exportFolder')}</button>}
+                  <button type="button" data-library-new-canvas data-collection-part="primary-action"
+                    onClick={() => showAction({ type: 'new-canvas', folderId: destination })}><Plus size={16} />{t('switcher.newCanvas')}</button>
+                </div>
+              </div>
+              <input ref={input} type="file" multiple accept=".json,application/json" hidden data-library-file-input
+                onChange={event => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  void importFiles(files, pickerDestination.current);
+                }} />
+              <button type="button" data-library-upload data-collection-part="utility" data-drag-active={dragging}
+                className="canvas-library-upload" disabled={importing} aria-busy={importing}
+                onClick={() => { pickerDestination.current = destination; input.current?.click(); }}
+                onDragEnter={event => { if (isFileDrag(event)) { event.preventDefault(); dragDepth.current++; setDragging(true); } }}
+                onDragLeave={event => { event.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
+                onDragOver={event => {
+                  if (!isFileDrag(event)) return;
+                  event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = importing ? 'none' : 'copy';
+                }}
+                onDrop={event => {
+                  event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragging(false);
+                  void importFiles(Array.from(event.dataTransfer.files), destination);
+                }}>
+                <FileUp size={18} aria-hidden="true" />
+                <span className="canvas-library-upload-copy">
+                  <span className="font-medium">{t(importing ? 'library.importing' : dragging ? 'library.release' : 'library.import')}</span>
+                  <span>{fmt(t('library.dropHint'), { name: destinationName })}</span>
+                </span>
+                <span className="canvas-library-upload-choose">{t('library.chooseFiles')}</span>
+              </button>
+              <div role="status" aria-live="polite" className="canvas-library-status">{status}</div>
+            </header>
+            <section data-collection-part="section" aria-labelledby={sectionTitleId}>
+              <h2 id={sectionTitleId} data-collection-part="section-title">{t(selected ? 'library.folderCanvases' : 'library.canvases')}</h2>
+              {members.length ? <div className="canvas-library-grid" data-collection-part="items">
+                {members.map(p => <CanvasLibraryCard key={p.id}
+                  project={p} active={p.id === activeId} onOpen={() => void openCanvas(p.id)} onMove={() => showAction({ type: 'move', projectId: p.id })} />)}
+              </div> : <p className="canvas-library-empty">{t('library.emptyFolder')}</p>}
+            </section>
           </div>
-          {members.length ? <div className="canvas-library-grid">{members.map(p => <CanvasLibraryCard key={p.id}
-            project={p} active={p.id === activeId} onOpen={() => void openCanvas(p.id)} onMove={() => showAction({ type: 'move', projectId: p.id })} />)}</div>
-            : <p className="canvas-library-empty">{t('library.emptyFolder')}</p>}
         </main>
         {action && <CanvasLibraryDialog action={action} onClose={() => setAction(null)} onFolderCreated={selectScope} />}
       </div>

@@ -25,6 +25,7 @@ User decisions define the target. Runtime CSS defines implemented values. DESIGN
 | Tools, menus, property panels | More (`src/App.tsx`, `data-toolbar-more-panel`) and Object Format (`src/components/SelectionToolbar.tsx`) establish the card, control, section, and action language. Reuse their single boundaries and restrained selection states. |
 | Conversation and material reading | Share card and text roles; preserve reading rhythm, wrapping, speaker distinction, and material identity. |
 | Canvas objects and overviews | Separate canvas-space geometry from screen-space type. Preserve graph footprints, context direction, semantic zoom, and editing protection. |
+| Collection browsing | Use the [collection page profile](../../../DESIGN.md#collection-pages), including inside a page-sized dialog. Bind the current scope, sections, item names, metadata and actions to the shared recipe. Check their relative emphasis and spacing together. |
 
 Use the semantic type roles (`text-meta`, `text-control`, `text-body`, `text-title`, `text-heading`, `text-section`, `text-page`) and existing color, spacing, radius, and shadow tokens. Read actual values from `src/index.css`; scoped conversation aliases are in `src/components/ConversationSurface.css`. Do not create another value table in this skill.
 
@@ -39,5 +40,7 @@ Apply [component layout and canvas zoom](../../../DESIGN.md#component-layout-and
 3. Run `node scripts/check-design-system.mjs` for UI style or design-snapshot changes. After reviewing an intentional token change, `--write` updates mapped snapshots only; review prose and sidecar snippets separately. Never use synchronization to conceal a regression.
 4. Render the changed surface at its relevant widths, themes, languages, and zoom levels. Check competing emphasis, repeated borders/fills, icon weight, grouping, wrapping, and editing states. A numerically correct layout can still be visually incoherent.
 5. Run the targeted checks from the acceptance reference and report what passed, what was visually inspected, and any remaining limitation. Do not claim whole-site coverage from a specimen or one route.
+
+For collection pages, run `npm run hierarchy:check` and the [collection acceptance checks](../../../docs/reference/design-acceptance.md#集合浏览页的层级验收). Inspect the live page with results, an empty group and narrow navigation.
 
 Keep `DESIGN.md` authoritative for visual meaning, CSS authoritative for runtime values, and `.impeccable/design.json` a derived preview. Update references when a confirmed shared rule changes; avoid appending every local exception to this entrypoint.

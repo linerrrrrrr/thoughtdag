@@ -17,6 +17,8 @@ const requests = [
   { method: 'item/commandExecution/requestApproval', params: { command: ['powershell', '-NoProfile', 'Write-Output hi'], reason: 'Need to inspect the file.' } },
   { method: 'item/fileChange/requestApproval', params: { grantRoot: 'D:/fixture/output', reason: 'Need to change the file.' } },
   { method: 'item/permissions/requestApproval', params: { permissions: { network: { enabled: true } }, reason: 'Need the network.' } },
+  { method: 'item/tool/call', params: { callId: 'edit-6', tool: 'canvas_edit_node', arguments: { nodeNumber: 6, revision: 'from-read', source: 'print(2)' } } },
+  { method: 'item/tool/call', params: { callId: 'wrong-turn', turnId: 'old-turn', tool: 'canvas_create_node', arguments: {} } },
 ];
 const receive = data => client.stdout.emit('data', Buffer.from(JSON.stringify(data) + '\n'));
 const request = index => receive({ id: 701 + index, ...requests[index], params: { threadId: 'approval-thread', turnId: 'approval-turn', ...requests[index].params } });
@@ -34,7 +36,7 @@ const spawn = () => {
       respond({ turn: { id: 'approval-turn' } });
       setImmediate(() => request(0));
     }
-    if (message.id >= 701 && message.id <= 703 && !message.method) {
+    if (message.id >= 701 && message.id < 701 + requests.length && !message.method) {
       responses.push(message.result);
       const next = message.id - 700;
       if (next < requests.length) setImmediate(() => request(next));
@@ -57,7 +59,15 @@ const runtime = loaded.exports.createCodexRuntime();
 try {
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('mock approval run did not complete')), 5000);
-    runtime.run({ cwd: fixtureDir, prompt: 'fixture', model: { id: 'fixture' } }, ({ runId, event }) => {
+    runtime.run({ cwd: fixtureDir, prompt: 'fixture', model: { id: 'fixture' }, canvasTools: true }, ({ runId, event }) => {
+      if (event.type === 'canvas_tool_call') {
+        assert.equal(event.callId, 'edit-6');
+        assert.equal(event.tool, 'canvas_edit_node');
+        assert.equal(event.arguments.source, 'print(2)');
+        assert.equal(runtime.answer('another-run', event.id, { success: true, text: 'wrong' }), false);
+        assert.equal(runtime.answer(runId, event.id, { success: true, text: 'Saved #6' }), true);
+        assert.equal(runtime.answer(runId, event.id, { success: true, text: 'again' }), false);
+      }
       if (event.type === 'question') {
         questions.push(structuredClone(event));
         const answer = questions.length === 1 ? { confirmed: true, scope: 'session' } : { confirmed: questions.length === 3 };
@@ -80,5 +90,7 @@ assert.deepEqual(responses, [
   { decision: 'acceptForSession' },
   { decision: 'decline' },
   { permissions: { network: { enabled: true } }, scope: 'turn' },
+  { success: true, contentItems: [{ type: 'inputText', text: 'Saved #6' }] },
+  { success: false, contentItems: [{ type: 'inputText', text: 'This tool is unavailable for the active canvas turn.' }] },
 ]);
-console.log('PASS: command, file, and permission requests retain separate details and reasons; decisions reach the native protocol unchanged.');
+console.log('PASS: approval decisions and canvas tool results reach the owning native turn.');

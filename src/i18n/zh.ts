@@ -95,6 +95,7 @@ export const zh: Record<keyof typeof en, string> = {
   'selection.deleteEdgesConfirm': '确定删除选中的 {n} 条连线吗？节点会保留。',
   'edit.resumeDraft': '继续编辑草稿',
   'runnable.code': '代码',
+  'runnable.agentChanges': 'Agent 修改记录',
   'runnable.command': '命令',
   'runnable.emptyCode': '尚未填写代码',
   'runnable.emptyCommand': '尚未填写命令',

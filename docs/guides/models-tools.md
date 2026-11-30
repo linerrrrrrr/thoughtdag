@@ -12,6 +12,12 @@ The upper-left toolbar shows the **default model for new nodes**. Open the model
 
 Each answer version records the model that produced it. Local models can run without sending model requests to a remote provider; remote costs and retention follow the endpoint you connect.
 
+## Edit canvas nodes with an agent
+
+Select **Agent execution** in the question composer. Connect a code node to the question or refer to its number. For example, “Change #6 to differentiate x³ with SymPy, then create a note explaining the result.” Codex can create and edit Python scripts, notebook cells, shell commands and notes. Each saved edit appears on the canvas. Expand the changes on a code card to see the added and removed lines, or use canvas Undo to restore a previous version.
+
+Existing output belongs to the last run. Select **Run** on the code node to execute the new source.
+
 ## Enable search and tools
 
 Every ask box has **web search** and **scholarly search** switches. They determine which retrieval capabilities the generation may use; the model still decides whether to call them for the question. Search progress and supported references remain with the answer. Enable only the tools needed for the current task.

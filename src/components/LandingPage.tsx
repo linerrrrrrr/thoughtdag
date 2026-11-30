@@ -66,7 +66,7 @@ export default function LandingPage({
   };
 
   return (
-    <main className="landing-page" data-landing-page aria-labelledby="landing-title">
+    <main className="landing-page" data-landing-page data-page-profile="entry" aria-labelledby="landing-title">
       <div className="landing-layout">
         <div className="landing-workspace">
           <header className="landing-intro">

@@ -31,6 +31,8 @@ try {
           if (args.path === '../adapters/codex-appserver') contents = `export const appServerThreadConversation=()=>globalThis.conversation;`;
           if (args.path === './node-file-context') contents = `export const agentFileContext=async()=>({note:'',targets:[]}),finishAgentFileEdits=async()=>{},showAgentFilePreview=()=>false;`;
           if (args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{};';
+          if (args.path === '../persistence') contents = 'export const flushPendingWrites=async()=>{};';
+          if (args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
           if (args.path === './harness-bridge') contents = `export const currentDshSession=()=>null;`;
         }
         if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS_FRAME=false;';

@@ -3,6 +3,7 @@ import type { Plugin, ViteDevServer } from 'vite';
 import { checkTypography } from './check-typography.mjs';
 import { checkCursors } from './check-cursors.mjs';
 import { checkSettingsSpacing } from './check-settings-spacing.mjs';
+import { checkPageHierarchy } from './check-page-hierarchy.mjs';
 
 export function designRegistryGate(): Plugin {
   let root = '';
@@ -14,10 +15,12 @@ export function designRegistryGate(): Plugin {
       const typography = checkTypography(root);
       const cursors = checkCursors(root);
       const spacing = checkSettingsSpacing(root);
+      const hierarchy = checkPageHierarchy(root);
       error = [
         typography.length && 'Typography registration failed\n' + typography.join('\n'),
         cursors.length && 'Cursor registration failed\n' + cursors.join('\n'),
         spacing.length && 'Settings spacing registration failed\n' + spacing.join('\n'),
+        hierarchy.length && 'Page hierarchy failed\n' + hierarchy.join('\n'),
       ].filter(Boolean).join('\n');
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);

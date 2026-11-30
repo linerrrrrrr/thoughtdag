@@ -51,6 +51,8 @@ try {
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=async()=>"/fixture/canvas/external";';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === './node-file-context') contents = 'export const agentFileContext=async()=>({note:"", targets:[]}), finishAgentFileEdits=async()=>{}, showAgentFilePreview=()=>false;';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{};';
+        if (args.importer.endsWith('agent-runtime.ts') && args.path === '../persistence') contents = 'export const flushPendingWrites=async()=>{};';
+        if (args.importer.endsWith('agent-runtime.ts') && args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
         if (args.importer.endsWith('codex-history.ts') && args.path === '../context-bundle') contents = stubs['../lib/context-bundle'];
         if (args.importer.endsWith('agent-runtime.ts') && args.kind === 'dynamic-import' && !contents) contents = 'export const unused=true;';
         if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS_FRAME=false;';

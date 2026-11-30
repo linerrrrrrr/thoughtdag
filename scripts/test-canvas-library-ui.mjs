@@ -101,6 +101,100 @@ async function checkLibraryEntryPoints(page) {
   console.log('PASS double-click from either menu state, Escape focus restoration and keyboard menu entry');
 }
 
+async function checkCollectionHierarchy(page, label) {
+  await page.mouse.move(0, 0);
+  const main = library(page).getByRole('main');
+  const section = main.getByRole('region');
+  const title = main.getByRole('heading', { level: 1 });
+  const sectionTitle = section.getByRole('heading', { level: 2 });
+  assert.equal(await main.getAttribute('aria-labelledby'), await title.getAttribute('id'));
+  assert.equal(await section.getAttribute('aria-labelledby'), await sectionTitle.getAttribute('id'));
+  const item = cards(page).first();
+  const name = item.locator('.canvas-library-card-name');
+  const meta = item.locator('.canvas-library-card-meta');
+  const typography = await Promise.all([title, sectionTitle, name, meta].map(target => target.evaluate(el => {
+    const css = getComputedStyle(el);
+    return { role: el.dataset.collectionPart, size: parseFloat(css.fontSize), weight: Number(css.fontWeight) };
+  })));
+  assert.deepEqual(typography.map(text => text.role), ['title', 'section-title', 'item-title', 'metadata']);
+  assert.deepEqual(typography.map(text => text.weight), [600, 600, 600, 400]);
+  const sizes = typography.map(text => text.size);
+  assert.ok(sizes.every((size, i) => i === 0 || sizes[i - 1] > size),
+    `${label}: page, section, item and metadata must descend in size; got ${sizes}`);
+
+  const header = main.locator('header:has(h1)');
+  const primary = main.locator('[data-library-new-canvas]');
+  const utility = main.locator('[data-library-upload]');
+  assert.ok(await header.locator('[data-library-new-canvas]').isVisible(), 'New canvas belongs to the page heading group');
+  const [headingBox, sectionBox, firstBox, nameBox, metaBox, headerBox] = await Promise.all(
+    [sectionTitle, section, item, name, meta, header].map(target => target.boundingBox()));
+  const groupGap = sectionBox.y - headerBox.y - headerBox.height;
+  const headingGap = firstBox.y - headingBox.y - headingBox.height;
+  const detailGap = metaBox.y - nameBox.y - nameBox.height;
+  assert.ok(groupGap > headingGap && headingGap > detailGap && detailGap > 0,
+    `${label}: visible gaps must distinguish sections, their contents and related details; got ${[groupGap, headingGap, detailGap]}`);
+
+  const colors = await primary.evaluate(el => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-action)';
+    el.append(probe);
+    const action = getComputedStyle(probe).color;
+    probe.remove();
+    return { actual: getComputedStyle(el).backgroundColor, action };
+  });
+  assert.equal(colors.actual, colors.action, 'The page action must have the filled action color');
+  const filledCommands = await main.getByRole('button').evaluateAll((buttons, actionColor) =>
+    buttons.filter(button => getComputedStyle(button).backgroundColor === actionColor)
+      .map(button => button.hasAttribute('data-library-new-canvas')), colors.action);
+  assert.deepEqual(filledCommands, [true], 'Only New canvas should use the filled action color at rest');
+  const utilityBackground = () => utility.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+    return getComputedStyle(el).backgroundColor;
+  });
+  assert.equal(await utilityBackground(), 'rgba(0, 0, 0, 0)', 'Import has a neutral resting surface');
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['{}'], 'example.json', { type: 'application/json' }));
+    return data;
+  });
+  try {
+    await utility.dispatchEvent('dragenter', { dataTransfer });
+    await main.locator('[data-library-upload][data-drag-active="true"]').waitFor();
+    assert.notEqual(await utilityBackground(), 'rgba(0, 0, 0, 0)', 'File drag must visibly distinguish the drop target');
+    await utility.dispatchEvent('dragleave', { dataTransfer });
+    await main.locator('[data-library-upload][data-drag-active="true"]').waitFor({ state: 'hidden' });
+    assert.equal(await utilityBackground(), 'rgba(0, 0, 0, 0)', 'Drag feedback clears when files leave');
+  } finally {
+    await dataTransfer.dispose();
+  }
+  assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${label}: content must fit the available width`);
+  console.log(`PASS ${label}: type ${sizes.join(' / ')} logical px, rendered gaps ${[groupGap, headingGap, detailGap].join(' / ')} px, primary and utility states`);
+  return headingGap;
+}
+
+async function checkLongFolderHeader(page, folderName) {
+  const main = library(page).getByRole('main', { name: folderName, exact: true });
+  const title = main.getByRole('heading', { name: folderName, level: 1 });
+  const create = main.locator('[data-library-new-canvas]');
+  const exportFolder = main.locator('[data-library-export]');
+  const viewportWidth = page.viewportSize().width;
+  const boxes = await Promise.all([title, create, exportFolder].map(target => target.boundingBox()));
+  for (const [i, box] of boxes.entries()) {
+    assert.ok(box && box.width > 0 && box.x >= 0 && box.x + box.width <= viewportWidth, 'Header content must fit the viewport');
+    for (const peer of boxes.slice(i + 1)) {
+      assert.ok(peer && (box.y + box.height <= peer.y + 0.5 || peer.y + peer.height <= box.y + 0.5 ||
+        box.x + box.width <= peer.x + 0.5 || peer.x + peer.width <= box.x + 0.5), 'Header title and actions must not overlap');
+    }
+  }
+  assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'A long unbroken folder name must not cause horizontal scrolling');
+  await create.click();
+  await library(page).locator('[data-library-dialog="new-canvas"]').waitFor();
+  await page.keyboard.press('Escape');
+  await library(page).locator('[data-library-dialog="new-canvas"]').waitFor({ state: 'hidden' });
+  assert.ok(await title.isVisible(), 'Dismissing the command returns to the same folder');
+  console.log(`PASS long folder title and both header actions at ${viewportWidth}px`);
+}
+
 async function createNamed(page, action, name) {
   await library(page).locator(action).click();
   await page.locator('[data-library-name]').fill(name);
@@ -172,12 +266,22 @@ try {
   await checkLibraryEntryPoints(page);
   await folder(page, '').click();
   await waitForCards(page, 4);
+  const populatedHeadingGap = await checkCollectionHierarchy(page, 'Chinese light desktop');
+  await page.screenshot({ path: join(output, 'light-zh-collection.png') });
 
   await createNamed(page, '[data-library-new-folder]', '用户研究');
+  const emptySection = library(page).getByRole('region', { name: '文件夹内的画布', exact: true });
+  const emptyMessage = emptySection.getByText('这里还没有画布。', { exact: true });
+  await emptyMessage.waitFor();
+  const [emptyBox, headingBox] = await Promise.all([emptyMessage.boundingBox(), emptySection.getByRole('heading', { level: 2 }).boundingBox()]);
+  assert.ok(Math.abs(emptyBox.y - headingBox.y - headingBox.height - populatedHeadingGap) <= 0.5,
+    'An empty collection keeps the heading-to-content gap of a populated collection');
+  console.log('PASS named section and heading gap for a newly created empty folder');
   const researchButton = library(page).locator('[data-library-folder]').filter({ hasText: '用户研究' });
   const researchId = await researchButton.getAttribute('data-library-folder');
-  await createNamed(page, '[data-library-new-folder]', '产品计划');
-  const otherButton = library(page).locator('[data-library-folder]').filter({ hasText: '产品计划' });
+  const longFolderName = 'ProductPlanningAndCustomerFeedbackResearchArchiveForTheUpcomingDevelopmentCycle';
+  await createNamed(page, '[data-library-new-folder]', longFolderName);
+  const otherButton = library(page).locator('[data-library-folder]').filter({ hasText: longFolderName });
   const otherId = await otherButton.getAttribute('data-library-folder');
   assert.ok(researchId && otherId && researchId !== otherId);
   await move(page, 'legacy-research', researchId);
@@ -259,12 +363,16 @@ try {
   await folder(page, otherId).click();
   await waitForCards(page, 1);
   assert.match(await cards(page).innerText(), /版本计划/);
+  await page.setViewportSize({ width: 320, height: 812 });
+  await checkLongFolderHeader(page, longFolderName);
+  await page.setViewportSize({ width: 375, height: 812 });
   await nav.click();
   await folder(page, researchId).click();
   await waitForCards(page, 5);
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.ok(await library(page).evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
   await page.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
+  await checkCollectionHierarchy(page, 'English dark mobile');
   await page.screenshot({ path: join(output, 'dark-en-mobile.png') });
   await library(page).locator('[data-canvas-library-card="legacy-research"]').getByRole('button', { name: /^Open/ }).click();
   await library(page).waitFor({ state: 'hidden' });

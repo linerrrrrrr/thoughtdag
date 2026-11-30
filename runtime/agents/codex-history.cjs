@@ -66,6 +66,7 @@ async function readRollout(file, { turnId = null, userTexts = [] } = {}) {
   const items = [];
   const omitted = new Set();
   let sessionId = null;
+  let dynamicTools = [];
   let lastTurnId = null;
   let collecting = false;
   let foundTurn = false;
@@ -79,7 +80,10 @@ async function readRollout(file, { turnId = null, userTexts = [] } = {}) {
       let entry;
       try { entry = JSON.parse(line); } catch { throw new Error('The native rollout contains an incomplete or invalid record'); }
       const p = entry.payload ?? {};
-      if (entry.type === 'session_meta') sessionId = p.id ?? sessionId;
+      if (entry.type === 'session_meta') {
+        sessionId = p.id ?? sessionId;
+        dynamicTools = p.dynamic_tools ?? [];
+      }
       const boundary = entry.type === 'turn_context' || (entry.type === 'event_msg' && p.type === 'task_started');
       const ending = entry.type === 'event_msg' && ['task_complete', 'task_completed', 'turn_aborted'].includes(p.type);
       if (['response_item', 'turn_context', 'compacted'].includes(entry.type) || boundary || ending) hash.update(JSON.stringify({ type: entry.type, payload: p }) + '\n');
@@ -107,7 +111,7 @@ async function readRollout(file, { turnId = null, userTexts = [] } = {}) {
       else omitted.add(p.type ?? 'unknown');
     }
   } finally { lines.close(); input.destroy(); }
-  return { checkpoint: hash.digest('hex'), sessionId, lastTurnId, foundTurn, completedTurn, items, omittedTypes: [...omitted] };
+  return { checkpoint: hash.digest('hex'), sessionId, dynamicTools, lastTurnId, foundTurn, completedTurn, items, omittedTypes: [...omitted] };
 }
 
 async function captureNativeTurn(file, options) {

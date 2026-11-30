@@ -29,6 +29,8 @@ import { ensureCanvasWorkspace } from '../canvas-workspace';
 import { t } from '../../i18n';
 import { agentFileContext, finishAgentFileEdits, showAgentFilePreview, type AgentFileContext } from './node-file-context';
 import { groupNodeFileEdits } from '../node-files';
+import { flushPendingWrites } from '../persistence';
+import type { createCanvasNodeTools } from './canvas-node-tools';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
 
 /** The runtimes the shell can run, keyed by the prefix of their picker ids. */
@@ -258,7 +260,8 @@ export function compileForAgent(messages: ContextMessage[]): { question: string;
 
 type AgentEvent = { runId: string; event: Record<string, unknown> & { type: string } };
 const handlers = new Map<string, (event: AgentEvent['event']) => void>();
-const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext }>();
+type CanvasTools = ReturnType<typeof createCanvasNodeTools>;
+const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools }>();
 
 /** Retryable native stop, independent of an already-aborted browser signal. */
 export function requestAgentStop(nodeId: string): boolean {
@@ -282,12 +285,16 @@ export async function steerAgentNode(nodeId: string, text: string): Promise<void
   const files = await agentFileContext(nodeId, prompt, new Set(), false);
   const input = files.note ? files.note + '\n\n' + prompt : prompt;
   if (nodeRuns.get(nodeId) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
+  const { useProjects } = await import('../../store/projects');
+  const project = useProjects.getState();
+  if (project.switching || project.activeId !== active.canvasId || !useStore.getState().nodes.some(n => n.id === nodeId)) return;
+  if (nodeRuns.get(nodeId) === active) active.canvasTools?.grantReferences(prompt);
   for (const f of files.targets) {
     const index = active.files.targets.findIndex(x => x.path === f.path);
     if (index < 0) active.files.targets.push(f);
     else active.files.targets[index] = f;
   }
-  groupNodeFileEdits(files.targets, active.files);
+  if (nodeRuns.get(nodeId) === active) groupNodeFileEdits(files.targets, active.files);
   useStore.setState((state) => ({ nodes: state.nodes.map((node) => {
     if (node.id !== nodeId) return node;
     const question = `${node.data.question}\n\n${prompt}`;
@@ -343,6 +350,41 @@ function toolQuery(name: string, args: unknown): string {
   return typeof first === 'string' ? first.slice(0, 120) : name;
 }
 
+/** One result per native call, including replayed creates. Only the editor
+ * that owns the run can act, and a write is acknowledged after its normal
+ * persistence transaction completes. */
+function canvasToolResponder(tools: CanvasTools | undefined, isCurrent: () => boolean) {
+  type Reply = { success: boolean; text: string };
+  const receipts = new Map<string, Promise<Reply>>();
+  async function execute(event: AgentEvent['event']): Promise<Reply> {
+    let applied: object | undefined;
+    try {
+      const name = event.tool;
+      if (!tools || typeof name !== 'string' || !isCurrent()) throw new Error('Canvas tools are unavailable for this turn.');
+      const write = name === 'canvas_create_node' || name === 'canvas_edit_node';
+      if (write) await flushPendingWrites();
+      if (!isCurrent()) throw new Error('The canvas turn has ended.');
+      const result = tools.execute(name, event.arguments);
+      if (write) {
+        applied = result;
+        await flushPendingWrites();
+      }
+      return { success: true, text: JSON.stringify(result) };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { success: false, text: applied
+        ? `The live canvas changed but saving failed. Do not repeat the mutation. ${reason}\n${JSON.stringify(applied)}`
+        : reason };
+    }
+  }
+  return (event: AgentEvent['event'], id: string) => {
+    const key = typeof event.callId === 'string' && event.callId ? event.callId : id;
+    const receipt = receipts.get(key) ?? execute(event);
+    receipts.set(key, receipt);
+    return receipt;
+  };
+}
+
 /**
  * One turn on an agent runtime with the streamed-call contract: text deltas
  * through onChunk, thinking through onReasoning, tool starts through
@@ -394,7 +436,11 @@ export async function agentCallStream(
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
     ...(images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : [])]);
-  const files = await agentFileContext(nodeId, useStore.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question, materialIds, true);
+  const canvasQuestion = useStore.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
+  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true);
+  const canvasTools = native && canvasId && nodeId
+    ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal)
+    : undefined;
   const materials = files.note;
   signal?.throwIfAborted();
   if (native) {
@@ -427,6 +473,7 @@ export async function agentCallStream(
   const done = new Promise<{ how: string; error?: string }>((resolve) => {
     void bridge.run({
       runtime: target.runtime, cwd, prompt,
+      ...(canvasTools && { canvasTools: true }),
       nativePermissions: guard.mode === 'native',
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
       ...(files.targets.length && { managedFileDirs: [...new Set(files.targets.map(f => f.path.replace(/[\\/][^\\/]+$/, '')))] }),
@@ -461,9 +508,25 @@ export async function agentCallStream(
         }).finally(() => { stopPending = false; });
       };
       signal?.addEventListener('abort', stop, { once: true });
-      if (nodeId) nodeRuns.set(nodeId, { runId, runtime: target.runtime, canvasId, cwd, stop, files });
+      if (nodeId) nodeRuns.set(nodeId, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools });
+      const respondToTool = canvasToolResponder(canvasTools, () =>
+        !ended && !signal?.aborted && !!nodeId && nodeRuns.get(nodeId)?.runId === runId);
+      const answeredRequests = new Set<string>();
       handlers.set(runId, (event) => {
         switch (event.type) {
+          case 'canvas_tool_call': {
+            const id = event.id;
+            if (typeof id !== 'string' || answeredRequests.has(id)) break;
+            answeredRequests.add(id);
+            void respondToTool(event, id).then(async reply => {
+              if (!ended && !await bridge.answer(runId, id, reply)) throw new Error('The agent did not receive the canvas tool result.');
+            }).catch((error: unknown) => {
+              if (ended) return;
+              finish({ how: 'error', error: error instanceof Error ? error.message : String(error) });
+              void bridge.abort(runId).catch(() => {});
+            });
+            break;
+          }
           case 'session': {
             // an alias (`opus`) resolved inside the CLI: the picker learns the real name
             const resolved = (event.model as { resolved?: string } | null | undefined)?.resolved;

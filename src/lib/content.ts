@@ -13,6 +13,9 @@ import { toast, useUiStore } from './ui-store';
 import { t, fmt, useI18n } from '../i18n';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { adjacentFilePosition } from './single-file-nodes';
+import { condenseGuard } from './condense-guard';
+import { isViewerMode } from './viewer';
+import { useProjects } from '../store/projects';
 
 // Content nodes: canvas material (note / file / link). Shared creation and
 // ingestion used by the palette, canvas paste, and canvas drop.
@@ -30,7 +33,7 @@ const runnableExamples: Record<RunnableKind, string> = {
 export function buildContentNode(
   kind: 'note' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string },
+  init?: { question?: string; linkUrl?: string; displayName?: string },
 ): ThoughtNode {
   const id = generateId();
   const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
@@ -45,6 +48,7 @@ export function buildContentNode(
     data: {
       question,
       stepKind: kind,
+      ...(init?.displayName && { displayName: init.displayName }),
       linkUrl: init?.linkUrl,
       createdAt: new Date().toISOString(),
       response: '', responses: [], responseIndex: -1,
@@ -60,7 +64,7 @@ export function buildContentNode(
 export function spawnContentNode(
   kind: 'note' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string; findRoom?: boolean },
+  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean },
 ): string {
   const st = useStore.getState();
   const node = buildContentNode(kind, position, init);
@@ -70,6 +74,24 @@ export function spawnContentNode(
   st.pushHistory();
   if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(useStore.getState, node.id);
   return node.id;
+}
+
+/** Save the editable fields together. A runnable's recorded output stays
+ * associated with the exact source that produced it until the next run. */
+export function saveContentNodeSource(id: string, kind: 'note' | RunnableKind, source: string, displayName?: string): boolean {
+  const store = useStore.getState();
+  const node = store.nodes.find(item => item.id === id);
+  if (isViewerMode || useProjects.getState().switching || node?.data.stepKind !== kind || condenseGuard()) return false;
+  const name = displayName === undefined ? node.data.displayName : displayName.replace(/\s+/g, ' ').trim() || undefined;
+  if (node.data.question === source && node.data.displayName === name) return true;
+  store.pushHistory();
+  store.setNodes(store.nodes.map(item => item.id === id ? { ...item, data: {
+    ...item.data, question: source, displayName: name,
+    tokenCount: item.data.question === source ? item.data.tokenCount
+      : countTokens(isRunnableKind(kind) ? source + '\n' + item.data.response : source),
+  } } : item));
+  store.pushHistory();
+  return true;
 }
 
 /**

@@ -14,8 +14,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
+const { isDeepStrictEqual } = require('node:util');
 const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
 const { validateHistory, readRollout, captureNativeTurn } = require('./codex-history.cjs');
+const { canvasTools, canvasToolInstructions } = require('./canvas-tools.cjs');
 
 const fsp = fs.promises;
 const RESPONSE_MS = 30 * 1000;
@@ -282,7 +284,7 @@ function createCodexRuntime({ log } = {}) {
     proc.stderr.on('data', (d) => say('[codex stderr] ' + d.toString().trim().slice(0, 400)));
     proc.on('error', (e) => die('spawn error: ' + e.message));
     proc.on('exit', (code, signal) => die(`codex exited (${signal || code})`));
-    ready = send('initialize', { clientInfo: { name: 'thoughtdag', title: 'ThoughtDAG', version: '0.5.0' }, capabilities: null })
+    ready = send('initialize', { clientInfo: { name: 'thoughtdag', title: 'ThoughtDAG', version: '0.5.0' }, capabilities: { experimentalApi: true } })
       .then(() => { write({ jsonrpc: '2.0', method: 'initialized', params: {} }); });
     return ready;
   }
@@ -349,11 +351,13 @@ function createCodexRuntime({ log } = {}) {
         break;
       }
       case 'serverRequest/resolved': {
+        const toolId = `tool-${params.requestId}`;
+        if (serverAsks.get(toolId)?.runId === run.runId) serverAsks.delete(toolId);
         const id = `q-${params.requestId}`;
         const ask = serverAsks.get(id);
         if (ask?.runId === run.runId) {
           serverAsks.delete(id);
-          run.waiting = [...serverAsks.values()].some((q) => q.runId === run.runId);
+          run.waiting = [...serverAsks].some(([key, q]) => key.startsWith('q-') && q.runId === run.runId);
           run.emit({ type: 'question_answered', id, outcome: 'cancelled', value: null });
         }
         break;
@@ -378,6 +382,22 @@ function createCodexRuntime({ log } = {}) {
   function serverRequest(msg, run) {
     const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
     const params = msg.params ?? {};
+    if (msg.method === 'item/tool/call') {
+      const result = (success, text) => reply({ success, contentItems: [{ type: 'inputText', text }] });
+      if (!run?.canvasTools || run.ended || run.abortRequested || params.turnId !== run.turnId
+          || params.namespace || !canvasTools.some(tool => tool.name === params.tool)) {
+        return result(false, 'This tool is unavailable for the active canvas turn.');
+      }
+      const id = `tool-${msg.id}`;
+      // A canvas operation is answered by the live graph owner via the same
+      // scoped reply transport as approvals. Never show it as a user question.
+      serverAsks.set(id, { runId: run.runId, respond: (response) =>
+        typeof response?.success === 'boolean' && typeof response.text === 'string'
+          ? result(response.success, response.text)
+          : result(false, 'The canvas tool call was cancelled.') });
+      run.emit({ type: 'canvas_tool_call', id, callId: params.callId || id, tool: params.tool, arguments: params.arguments });
+      return;
+    }
     if (!run) {
       // nobody at the canvas for this thread: fail closed
       if (msg.method === 'item/tool/requestUserInput') return reply({ answers: {} });
@@ -390,7 +410,7 @@ function createCodexRuntime({ log } = {}) {
       run.waiting = true;
       run.emit({ type: 'question', id, ...question });
     };
-    const decided = (id, outcome, value, extra) => { run.waiting = [...serverAsks.values()].some((q) => q.runId === run.runId); run.emit({ type: 'question_answered', id, outcome, value: value ?? null, ...(extra ?? {}) }); };
+    const decided = (id, outcome, value, extra) => { run.waiting = [...serverAsks].some(([key, q]) => key.startsWith('q-') && q.runId === run.runId); run.emit({ type: 'question_answered', id, outcome, value: value ?? null, ...(extra ?? {}) }); };
     // a yes/no the conversation may have settled already: `rule` names what a
     // standing allowance covers; a match is accepted for the session without asking
     const settle = (rule, title, message, respondYes) => {
@@ -502,6 +522,7 @@ function createCodexRuntime({ log } = {}) {
       const runId = randomUUID();
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, threadId: null, turnId: null, text: '', final: null, waiting: false, emit, end: null, done: null,
+        canvasTools: req.canvasTools === true,
         reservedThreads: new Set(), userTexts: [String(req.prompt ?? '')],
         // what this conversation already allowed for good (see README: `rule`)
         allowRules: new Set(Array.isArray(req.allowRules) ? req.allowRules.filter((s) => typeof s === 'string' && s.startsWith('codex:')) : []) };
@@ -531,11 +552,13 @@ function createCodexRuntime({ log } = {}) {
           let injectedCount = 0;
           const instructions = typeof req.instructions === 'string' ? req.instructions : '';
           const settings = { cwd, ...policy, ...(model ? { model } : {}),
-            ...(req.codexWorkspace ? { developerInstructions: [instructions, CANVAS_VISUAL_INSTRUCTIONS].filter(Boolean).join('\n\n') }
+            ...(req.codexWorkspace || state.canvasTools ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions].filter(Boolean).join('\n\n') }
               : typeof req.instructions === 'string' ? { developerInstructions: instructions } : {}) };
           let sandboxPolicy;
           const openThread = async (method, params) => {
-            const response = await send(method, params);
+            // Codex persists dynamic tools at thread creation. Resume and
+            // fork do not accept a tool specification.
+            const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
             const base = response.sandbox;
             sandboxPolicy = undefined;
             if (req.managedFileDirs?.length && base?.type === 'workspaceWrite') {
@@ -558,7 +581,8 @@ function createCodexRuntime({ log } = {}) {
               const file = stored?.path;
               const beforeResume = await readRollout(file);
               const idle = !['active', 'systemError'].includes(stored?.status?.type);
-              if (idle && beforeResume.sessionId === base.threadId && beforeResume.checkpoint === base.checkpoint && beforeResume.lastTurnId === base.turnId) {
+              const toolsReady = !state.canvasTools || isDeepStrictEqual(beforeResume.dynamicTools, canvasTools);
+              if (toolsReady && idle && beforeResume.sessionId === base.threadId && beforeResume.checkpoint === base.checkpoint && beforeResume.lastTurnId === base.turnId) {
                 const resumed = await openThread('thread/resume', { threadId: base.threadId, excludeTurns: true, ...settings });
                 const afterResume = await readRollout(resumed.path ?? file);
                 if (afterResume.checkpoint === base.checkpoint && afterResume.lastTurnId === base.turnId) {

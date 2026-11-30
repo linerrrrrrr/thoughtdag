@@ -5,6 +5,7 @@ import { fmt, useT } from '../i18n';
 import { nodeKindIcons } from '../lib/content-icons';
 import { useNodeDetail } from '../lib/node-detail';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { useAgentSourceEdit } from '../lib/agents/source-edits';
 import { checkLocalRunner, runRunnableNode, saveRunnableSource, useRunnableTasks } from '../lib/runnable-node';
 import { toast, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
@@ -27,6 +28,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
   const Icon = nodeKindIcons[kind];
   const editable = !readOnly && !isViewerMode;
   const project = useProjects(state => state.activeId);
+  const sourceEdit = useAgentSourceEdit(project, id, data.question);
   const draftKey = `runnable:${project}:${id}`;
   const draft = useUiStore(state => state.drafts[draftKey]);
   const [editing, setEditing] = useState(false);
@@ -74,7 +76,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
           if (editable && !task) { event.stopPropagation(); setEditing(true); }
         }}>
           <NodeOverview name={summaryName} preview={data.displaySummary ?? data.response} compact={tier === 'glyph'} previewAlways={!!fixed}
-            typeLabel={label} icon={<Icon size={16} strokeWidth={1.75} />} meta={task ? t('runnable.running') : status} />
+            typeLabel={label} icon={<Icon size={16} strokeWidth={1.75} />} meta={task ? t('runnable.running') : sourceEdit ? t('runnable.agentChanges') : status} />
         </div>
       ) : <>
         <div className="material-header runnable-header flex shrink-0 items-center gap-2 border-b py-section-gap drag-handle" data-type-surface="canvas-object">
@@ -84,6 +86,15 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
         </div>
         <div className="material-content runnable-content nodrag nowheel" data-type-surface="canvas-object">
           <div ref={editor} onBlur={edit.onBlur}>
+            {sourceEdit && editable && !editing && <details open className="runnable-source-diff" data-runnable-diff data-export-omit="edit">
+              <summary className="text-control text-ink-muted">{t('runnable.agentChanges')}</summary>
+              <pre tabIndex={0} className="runnable-code text-body nopan" aria-label={t('runnable.agentChanges')}>
+                {sourceEdit.lines.map((line, index) => <span key={index}
+                  className={line.startsWith('+') ? 'activity-diff-add' : line.startsWith('-') ? 'activity-diff-remove' : 'text-ink-muted'}>
+                  {line}{'\n'}
+                </span>)}
+              </pre>
+            </details>}
             <pre className="runnable-source-view runnable-code text-body" data-cursor="text"
               aria-label={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')}>
               {data.question || <span className="text-ink-faint">{t(kind === 'cli' ? 'runnable.emptyCommand' : 'runnable.emptyCode')}</span>}

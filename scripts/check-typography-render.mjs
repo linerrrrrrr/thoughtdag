@@ -16,10 +16,10 @@ function visit(node, fn) {
   ts.forEachChild(node, child => visit(child, fn));
 }
 
-export function makeRenderCheck(sources, getSurface) {
+export function makeJsxComponentIndex(sources) {
   const info = new Map();
-  const callSites = new Map();
-  for (const [file, source] of sources) {
+  function describe(source) {
+    if (info.has(source)) return info.get(source);
     const locals = new Map(), imports = new Map();
     let defaultExport;
     visit(source, node => {
@@ -41,18 +41,20 @@ export function makeRenderCheck(sources, getSurface) {
         for (const element of clause.namedBindings.elements) imports.set(element.name.text, { module, name: element.propertyName?.text ?? element.name.text });
       }
     });
-    info.set(source, { file, locals, imports, defaultExport });
+    const module = { file: source.fileName, locals, imports, defaultExport };
+    info.set(source, module);
+    return module;
   }
 
   function resolve(name, node) {
-    const context = info.get(node.getSourceFile());
+    const context = describe(node.getSourceFile());
     const imported = context.imports.get(name);
     if (imported?.module.startsWith('.')) {
       const base = path.posix.normalize(path.posix.join(path.posix.dirname(context.file), imported.module));
       const target = [base, base + '.tsx', base + '.ts', base + '.jsx', base + '/index.tsx', base + '/index.ts']
         .map(file => sources.get(file)).find(Boolean);
       if (target) {
-        const module = info.get(target);
+        const module = describe(target);
         return imported.name === 'default' ? module.defaultExport : module.locals.get(imported.name)?.[0];
       }
     }
@@ -64,7 +66,12 @@ export function makeRenderCheck(sources, getSurface) {
       if (match) return match;
     }
   }
+  return { describe, resolve };
+}
 
+export function makeRenderCheck(sources, getSurface) {
+  const { describe, resolve } = makeJsxComponentIndex(sources);
+  const callSites = new Map();
   function forwardedChildren(node) {
     let owner = node.parent;
     while (owner && !ts.isFunctionLike(owner)) owner = owner.parent;
@@ -96,7 +103,7 @@ export function makeRenderCheck(sources, getSurface) {
         const name = opening.tagName.getText();
         const children = ts.isJsxElement(node) ? node.children : [];
         if (/^[A-Z]/.test(name) && !name.endsWith('.Provider') && name !== 'Fragment' && name !== 'React.Fragment') {
-          const imported = info.get(node.getSourceFile()).imports.get(name);
+          const imported = describe(node.getSourceFile()).imports.get(name);
           if (imported?.module === 'lucide-react' || (imported?.module === '@xyflow/react' && textFreeLibraryTags.has(imported.name))) return;
           if (!(imported?.module === '@xyflow/react' && imported.name === 'EdgeLabelRenderer')) {
             const component = resolve(name, node);

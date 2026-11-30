@@ -90,9 +90,9 @@ export default function CanvasLibraryCard({ project, active, onOpen, onMove }: P
             </svg>}
           {active && <span className="canvas-library-card-flag text-meta">{t('library.currentCanvas')}</span>}
         </span>
-        <span className="canvas-library-card-body">
-          <span className="canvas-library-card-name text-title font-semibold">{project.name}</span>
-          <span id={infoId} className="canvas-library-card-meta text-meta">
+        <span className="canvas-library-card-body" data-collection-part="item-copy">
+          <span className="canvas-library-card-name" data-collection-part="item-title">{project.name}</span>
+          <span id={infoId} className="canvas-library-card-meta" data-collection-part="metadata">
             {preview && <span>{fmt(t('library.nodeCount'), { n: preview.count })}</span>}
             {Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>{date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
           </span>

@@ -5,7 +5,7 @@ import { triggerParadigmCascade } from '../store/streaming';
 import type { RunnableKind, ThoughtData } from '../types';
 import { t } from '../i18n';
 import { countTokens } from '../utils';
-import { condenseGuard } from './condense-guard';
+import { saveContentNodeSource } from './content';
 import { diskStorageNamespace } from './disk-storage';
 import { browserNamespace } from './managed-document-file';
 import { toast } from './ui-store';
@@ -48,12 +48,7 @@ function updateRunnableNode(id: string, patch: Partial<ThoughtData>) {
 }
 
 export function saveRunnableSource(id: string, kind: RunnableKind, source: string) {
-  const node = useStore.getState().nodes.find(item => item.id === id);
-  if (isViewerMode || useProjects.getState().switching || node?.data.stepKind !== kind || condenseGuard()) return false;
-  if (node.data.question !== source) {
-    updateRunnableNode(id, { question: source, tokenCount: countTokens(source + '\n' + node.data.response) });
-  }
-  return true;
+  return saveContentNodeSource(id, kind, source);
 }
 
 type Execution = Pick<NonNullable<ThoughtData['runResult']>, 'status' | 'exitCode'> & { output: string };

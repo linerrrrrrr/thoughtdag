@@ -31,6 +31,8 @@ npm run lint
 
 ## 设计语言
 
+- 集合浏览页按[页面层级规范](DESIGN.md#collection-pages)使用共享角色组织页面标题、结果分区、条目和辅助操作。新增产品主内容区时声明页面类型。运行 `npm run hierarchy:check`，按[集合浏览页验收](docs/reference/design-acceptance.md#集合浏览页的层级验收)复核实际渲染。
+
 - 设置页正文的说明、标题与首项、同组行、相邻分区使用 [间距注册表](src/design-system/settings-spacing.json)。新设置页登记页面和样式绑定。修改数值后运行 `npm run spacing:sync`，`npm run spacing:check` 校验来源、间距层级与 CSS。维护步骤见[设置页间距](docs/reference/settings-spacing.md)。
 
 - 应用光标统一登记在 `runtime/design-system/cursors.css`，主界面、桌面状态页和离线导出共用它。按钮、链接和输入框按原生语义接入。自定义点击、拖动、缩放、尺寸调节目标要在实际命中元素上选用已登记的 `data-cursor` 或注册选择器，按只读、禁用、拖动中等状态更新。运行 `npm run cursor:check` 查漏，`npm run test:cursor-gate` 复验构建拦截。

@@ -5,6 +5,7 @@
 @import "highlight.js/styles/github.css";
 @import "./components/CanvasReading.css";
 @import "./design-system/typography-surfaces.css";
+@import "./design-system/collection-page.css";
 @import "../runtime/design-system/cursors.css";
 
 /* Multi-selection has one screen-space drag surface and resize boundary;

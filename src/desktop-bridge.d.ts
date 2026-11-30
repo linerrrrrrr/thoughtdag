@@ -78,6 +78,8 @@ interface DesktopAgentRunRequest {
   nativePermissions?: boolean;
   /** Canvas Codex runs pass their permission mode directly, leaving their external folder unmanaged. */
   codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode };
+  /** This run has a live canvas that can handle native node tool calls. */
+  canvasTools?: boolean;
   /** Per-attachment directories; the host validates them under its own managed storage root. */
   managedFileDirs?: string[];
   /** which runtime runs the turn (default: pi) */
@@ -116,8 +118,8 @@ interface DesktopAgentsBridge {
   /** the shell-managed working directory of a canvas, created on demand */
   workspace(canvasId: string): Promise<string>;
   canvasWorkspace?(canvasId: string, namespace: string): Promise<string>;
-  /** the person's answer to a runtime's question during a run */
-  answer(runId: string, requestId: string, response: { confirmed: boolean; scope?: 'session' } | { value: string } | { answers: { id: string; selected: string[]; custom?: string }[] } | { cancelled: true }): Promise<boolean>;
+  /** A person's answer or the owning canvas's native tool result. */
+  answer(runId: string, requestId: string, response: { confirmed: boolean; scope?: 'session' } | { value: string } | { answers: { id: string; selected: string[]; custom?: string }[] } | { cancelled: true } | { success: boolean; text: string }): Promise<boolean>;
   /** a folder picked in the system dialog, or null */
   pickCwd(): Promise<string | null>;
   /** the boundary guard's tuning for a working directory */

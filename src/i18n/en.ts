@@ -95,6 +95,7 @@ export const en = {
   'selection.deleteEdgesConfirm': 'Delete {n} selected connections? Nodes will be kept.',
   'edit.resumeDraft': 'Resume draft',
   'runnable.code': 'Code',
+  'runnable.agentChanges': 'Agent changes',
   'runnable.command': 'Command',
   'runnable.emptyCode': 'No code yet',
   'runnable.emptyCommand': 'No command yet',

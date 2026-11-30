@@ -23,6 +23,13 @@
 textarea.runnable-code { resize: vertical; white-space: pre; }
 textarea.runnable-code:focus-visible { outline: 1px solid var(--color-accent); outline-offset: -1px; }
 .runnable-source-view:has(+ [data-runnable-source]) { display: none; }
+.runnable-source-diff { margin-bottom: var(--spacing-related); }
+.runnable-source-diff summary {
+  padding-block: var(--spacing-control-gap);
+  overflow-wrap: anywhere;
+}
+.runnable-source-diff summary:focus-visible { outline: 2px solid var(--color-accent); }
+.runnable-source-diff pre { max-height: 10em; }
 .runnable-actions, .runnable-output { margin-top: var(--spacing-section-gap); }
 .runnable-button {
   display: inline-flex;

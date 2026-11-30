@@ -64,7 +64,7 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
         const id = `thread-${++serial}`;
         const file = noFile ? null : path.join(fixture, `${id}-${Date.now()}-${Math.random()}.jsonl`);
         const thread = { id, path: file, status: { type: 'idle' } };
-        if (file) writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id } }) + '\n');
+        if (file) writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id, dynamic_tools: request.params.dynamicTools } }) + '\n');
         threads.set(id, thread); answer({ thread });
       } else if (request.method === 'thread/read' || request.method === 'thread/resume') answer({ thread: threads.get(request.params.threadId) });
       else if (request.method === 'thread/inject_items') {
@@ -198,6 +198,31 @@ try {
     assert.ok(!('serviceTierForTurn' in turn));
   });
 } finally { native.runtime.shutdown(); }
+
+const canvas = harness();
+try {
+  const first = await canvas.run({}); await first.done;
+  let items = upstream;
+  let previous = first;
+  for (const expectResume of [false, true]) {
+    const { sessionId, nativeHistory } = previous.events.findLast(e => e.nativeHistory);
+    items = [...items, ...nativeHistory.items];
+    const base = { threadId: sessionId, turnId: nativeHistory.turnId, checkpoint: nativeHistory.checkpoint, itemCount: items.length };
+    const before = canvas.requests.length;
+    previous = await canvas.run({ canvasTools: true, codexHistory: history(items, { base }) });
+    await previous.done;
+    check(expectResume ? 'a canvas thread retains its tools across continuation' : 'a legacy thread gains canvas tools with the full original history', () => {
+      assert.equal(previous.events.findLast(e => e.nativeHistory).continued, expectResume);
+      const reqs = canvas.requests.slice(before);
+      if (expectResume) assert.ok(!Object.hasOwn(reqs.find(r => r.method === 'thread/resume').params, 'dynamicTools'));
+      else {
+        const start = reqs.find(r => r.method === 'thread/start').params;
+        assert.deepEqual(start.dynamicTools.map(t => t.name), ['canvas_list_nodes', 'canvas_read_node', 'canvas_create_node', 'canvas_edit_node']);
+        assert.deepEqual(reqs.find(r => r.method === 'thread/inject_items').params.items, items);
+      }
+    });
+  }
+} finally { canvas.runtime.shutdown(); }
 
 const failure = harness({ failInjection: true });
 try {
