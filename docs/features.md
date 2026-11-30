@@ -25,7 +25,7 @@ Guide: [Conversation nodes and panel](/guides/conversations)
 
 ## Wires and model-visible context
 
-- Purple solid conversation paths and purple dashed single-node references. All conversation nodes share the same behavior; context follows their incoming connections.
+- Continue conversations along solid paths, quote individual turns through dashed references, or mark a visual relationship with a dotted, arrowless association.
 - The canvas node’s **Context · N sources** entry inspects multiple inputs and orders incoming conversation blocks.
 - Delete or convert a wire without deleting its nodes; archive content to exclude it while retaining it.
 - Context fingerprints flag stale answers. Each flagged node can be regenerated individually.

@@ -38,6 +38,15 @@ try {
         const card = page.locator('[data-workbench-card="' + row.key + '"]');
         await card.locator('h1').waitFor({timeout:20000});
         assert.equal(await card.locator('h1').innerText(),row.title);
+        if (row.preview === 'product-page') {
+          assert.match(await card.getByRole('link',{name:'打开产品页面'}).getAttribute('href'),/page-inspector--inspect/);
+          assert.equal(await card.locator('.wb-product-frame').count(),0);
+          await card.getByRole('button',{name:'源码',exact:true}).click();
+          assert.ok((await card.locator('summary').first().textContent()).includes(row.file));
+          assert.deepEqual(errors,[]);
+          passed++;
+          continue;
+        }
         const sample = card.frameLocator('.wb-product-frame').locator('[data-example="' + row.key + '"]');
         await sample.waitFor({timeout:20000});
         const styles = card.getByLabel('当前样式',{exact:true});

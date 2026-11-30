@@ -80,7 +80,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'welcome',
         q: '👋 Welcome to ThoughtDAG: read me first',
-        a: "This canvas is a **conversation you can edit**. Each chat card holds one question and answer. Connections decide what reaches the next question.\n\n**Controls**\n- Pan with the middle or right mouse button, or Space + drag.\n- Zoom with Ctrl/⌘ + scroll or a pinch gesture.\n- Double-click empty canvas to create a question; double-click a card to read it.\n- Select a connection to choose its purpose.\n\n**Connections**\n- **Solid**: conversation. The upstream conversation flows into the next question.\n- **Dashed**: reference. Only the source card's question and answer are included.\n\nA conversation start is a card with no incoming conversation connection. Parallel paths and merged inputs use the same chat cards. Select text to include a quote in a new question. Answers update only when you send or explicitly regenerate them.\n\nZoom out for summaries, then zoom in to read. Undo is available with Ctrl/⌘ + Z.",
+        a: "This canvas is a **conversation you can edit**. Each chat card holds one question and answer. Connections decide what reaches the next question.\n\n**Controls**\n- Pan with the middle or right mouse button, or Space + drag.\n- Zoom with Ctrl/⌘ + scroll or a pinch gesture.\n- Double-click empty canvas to create a question; double-click a card to read it.\n- Select a connection to choose its purpose.\n\n**Connections**\n- **Solid**: conversation. The upstream conversation flows into the next question.\n- **Dashed**: reference. Only the source card's question and answer are included.\n- A **dotted line** marks an association. It only appears on the canvas and adds nothing to the next question.\n\nA conversation start is a card with no incoming conversation connection. Parallel paths and merged inputs use the same chat cards. Select text to include a quote in a new question. Answers update only when you send or explicitly regenerate them.\n\nZoom out for summaries, then zoom in to read. Undo is available with Ctrl/⌘ + Z.",
         x: 40, y: -400,
       },
       // ── ① the conversation chain ──
@@ -214,7 +214,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'welcome',
         q: '👋 欢迎来到 ThoughtDAG：先读我',
-        a: "这张画布是一段**可以编辑的对话**。每张聊天卡片保存一轮问题与回答，连线决定下一个问题能读到什么。\n\n**基本操作**\n- 按住鼠标中键或右键拖动，或按住空格拖动，平移画布。\n- Ctrl/⌘ 加滚动或捏合，缩放画布。\n- 双击空白处创建问题；双击卡片打开阅读面板。\n- 选中连线，设置它的用途。\n\n**连线用途**\n- **实线：对话**，上游对话沿线传入。\n- **虚线：引用**，只带来源卡片的问题和回答。\n\n没有对话入边的聊天卡片就是起点。并行路径和多路汇合都使用同一种聊天卡片。圈选文本后，可以把引文放进新问题。回答只在明确发送或重新生成时更新。\n\n缩小可看摘要，放大可读全文；Ctrl/⌘ + Z 可撤销。",
+        a: "这张画布是一段**可以编辑的对话**。每张聊天卡片保存一轮问题与回答，连线决定下一个问题能读到什么。\n\n**基本操作**\n- 按住鼠标中键或右键拖动，或按住空格拖动，平移画布。\n- Ctrl/⌘ 加滚动或捏合，缩放画布。\n- 双击空白处创建问题；双击卡片打开阅读面板。\n- 选中连线，设置它的用途。\n\n**连线用途**\n- **实线：对话**，上游对话沿线传入。\n- **虚线：引用**，只带来源卡片的问题和回答。\n- **点线**表示「仅关联」，只在画布上标记联系，不参与提问。\n\n没有对话入边的聊天卡片就是起点。并行路径和多路汇合都使用同一种聊天卡片。圈选文本后，可以把引文放进新问题。回答只在明确发送或重新生成时更新。\n\n缩小可看摘要，放大可读全文；Ctrl/⌘ + Z 可撤销。",
         x: 40, y: -400,
       },
       // ── ① 对话主链 ──

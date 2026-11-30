@@ -6,6 +6,7 @@ import { spawnContentNode } from './content';
 import { DEFAULT_NODE_WIDTH } from './constants';
 import { nodeRect } from './frames';
 import { formatStamp } from '../utils';
+import { isStructuralEdge } from './graph';
 
 // The camera lives outside the ReactFlow tree so any caller (bottom dock,
 // node context menu) can nudge the viewport; App registers it in onInit.
@@ -26,7 +27,7 @@ export async function recapToNote(nodeId: string): Promise<void> {
     // chain context: the node itself plus up to four upstream takeaways,
     // so "what you were doing" has history and "what comes next" has leaves
     const parents = new Map<string, string[]>();
-    for (const e of st.edges.filter((x) => !x.data?.isCrossLink)) {
+    for (const e of st.edges.filter(isStructuralEdge)) {
       parents.set(e.target, [...(parents.get(e.target) ?? []), e.source]);
     }
     const trail: string[] = [];
@@ -37,7 +38,7 @@ export async function recapToNote(nodeId: string): Promise<void> {
       const sum = p?.data.summaries?.[p.data.responseIndex] ?? p?.data.question;
       if (sum) trail.unshift(`- ${String(sum).slice(0, 120)}`);
     }
-    const sources = new Set(st.edges.filter((e) => !e.data?.isCrossLink).map((e) => e.source));
+    const sources = new Set(st.edges.filter(isStructuralEdge).map((e) => e.source));
     const open = st.nodes
       .filter((x) => !sources.has(x.id) && x.data.summaryTypes?.[x.data.responseIndex] === 'open')
       .map((x) => `- ${String(x.data.summaries?.[x.data.responseIndex] ?? x.data.question).slice(0, 120)}`);

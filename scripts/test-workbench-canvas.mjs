@@ -32,6 +32,28 @@ try {
     await page.locator('[data-example="' + key + '"] .wb-canvas-fixture').waitFor();
   }
 
+  await open('ThoughtEdgeView');
+  const relationWire = page.locator('[data-graph-edge="observation-question"]');
+  const incomingContext = page.locator('[data-example-incoming-context]');
+  const chooseRelation = value => page.locator(`[data-edge-relation="${value}"]`);
+  await relationWire.waitFor({ state: 'attached' });
+  assert.ok(await chooseRelation('association').isChecked());
+  assert.equal(await relationWire.getAttribute('data-edge-purpose'), 'association');
+  assert.equal(await relationWire.locator('[data-edge-direction]').count(), 0);
+  assert.equal(await incomingContext.innerText(), '没有上游内容');
+
+  await chooseRelation('reference').check();
+  assert.equal(await relationWire.getAttribute('data-edge-purpose'), 'reference');
+  assert.match(await incomingContext.innerText(), /上周按主题检索三次才找到了原文/);
+  assert.doesNotMatch(await incomingContext.innerText(), /检索记录\.txt/);
+
+  await chooseRelation('continue').check();
+  assert.equal(await relationWire.getAttribute('data-edge-purpose'), 'continue');
+  assert.match(await incomingContext.innerText(), /检索记录\.txt/);
+  await chooseRelation('association').check();
+  assert.equal(await incomingContext.innerText(), '没有上游内容');
+  console.log('PASS · association, reference and continuation update the edge and its incoming context');
+
   await open('CanvasChat');
   await page.locator('[data-chat-input]').fill('比较画布中的笔记。');
   await page.locator('[data-chat-send]').click();

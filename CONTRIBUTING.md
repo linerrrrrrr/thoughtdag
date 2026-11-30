@@ -40,6 +40,8 @@ If a check cannot be run or has an unrelated pre-existing failure, explain that 
 
 ### Check rendering across hosts
 
+Run `npm run storybook` and edit the product component, stylesheet or desktop status page. The open specimen updates automatically. The workbench syncs its catalog on startup, during development and when building. Newly discovered public components have a source card with a link to the product page until a dedicated specimen is available.
+
 Product nodes at the same revision, data, theme, viewport, typography settings and camera zoom should agree in layout, color and geometry. The workbench inspector and native window decorations have their own controls. Product styles enter through `src/index.css` and canvas examples share the application's viewport and typography logic.
 
 Install the desktop dependencies with `npm ci --prefix desktop`. Start `npm run storybook`, `npm run dev` and `npm run preview` from the same checkout. Run `npm run test:render-parity` to compare a read-only fixture across those three hosts and an isolated Electron renderer launched by the test. Set `STORYBOOK_URL`, `APP_URL` and `PREVIEW_URL` for custom ports. On headless Linux use `xvfb-run -a npm run test:render-parity`.

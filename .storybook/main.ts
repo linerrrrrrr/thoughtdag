@@ -1,4 +1,9 @@
 import type { StorybookConfig } from '@storybook/react-vite';
+import { nativeStatusPages } from './native-status-pages.ts';
+import { syncWorkbenchInventory } from '../scripts/workbench-inventory.mjs';
+
+// Storybook reads CSF files to build its index before starting the Vite preview.
+syncWorkbenchInventory();
 
 const config: StorybookConfig = {
   framework: {
@@ -11,6 +16,7 @@ const config: StorybookConfig = {
     // The builder replaces server options when it creates its middleware server.
     const { mergeConfig } = await import('vite');
     return mergeConfig(config, {
+      plugins: [nativeStatusPages()],
       server: {
         fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'] },
         watch: { ignored: ['**/local-data/**', '**/local-tests/**', '**/storybook-static/**'] },

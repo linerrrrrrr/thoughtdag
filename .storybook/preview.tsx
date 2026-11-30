@@ -5,9 +5,19 @@ import '../src/index.css';
 import './preview.css';
 import { bindDocumentLanguage, useI18n } from '../src/i18n';
 import { useAppearance } from '../src/lib/appearance';
+import { CatalogCardDismissal } from '../workbench/page-inspector/CatalogCardLink';
 
 document.body.dataset.typeSurface = 'screen';
 useI18n.setState({ lang: 'zh' });
+
+// Keyboard events stay in the focused frame, including a card's live example.
+function enclosingCatalogDialog() {
+  for (let frame = window.frameElement; frame; frame = frame.ownerDocument.defaultView?.frameElement ?? null) {
+    const dialog = frame.closest<HTMLDialogElement>('.pi-catalog-dialog');
+    if (dialog) return dialog;
+  }
+  return null;
+}
 
 const preview: Preview = {
   parameters: {
@@ -35,7 +45,8 @@ const preview: Preview = {
       observer.observe(host, { attributes: true, attributeFilter: ['data-theme'] });
       return () => observer.disconnect();
     }, [globals.theme]);
-    return <Story />;
+    const dialog = enclosingCatalogDialog();
+    return <>{dialog && <CatalogCardDismissal dialog={dialog}/>}<Story /></>;
   }],
 };
 

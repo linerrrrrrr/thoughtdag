@@ -29,7 +29,7 @@ import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
-import { isConversationStart } from '../lib/graph';
+import { isConversationStart, isStructuralEdge } from '../lib/graph';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
 import { displayModelName } from '../lib/model-sources';
 import { useDraftModelUnavailable } from '../lib/use-models';
@@ -57,6 +57,8 @@ import { useSessionDraft } from '../lib/use-session-draft';
 import { condenseGuard } from '../lib/condense-guard';
 import { measureConversationContentHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
+import { MAX_AUTO_QUESTION_WIDTH, questionWidthForInput } from '../lib/node-question-width';
+import { applySelectionGeometry } from '../lib/node-geometry';
 
 // Camera and resize controls change presentation, not the active editing task.
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
@@ -102,6 +104,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
   const nodeRef = useRef<HTMLDivElement>(null);
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
+  const questionWidthChanged = useRef(false);
   const questionEditorRef = useRef<HTMLDivElement>(null);
   const responseEditorRef = useRef<HTMLDivElement>(null);
   const questionActionsRef = useRef<HTMLDivElement>(null);
@@ -219,7 +222,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       n.data.attachments?.some((attachment) => attachment.id === data.anchor?.attId));
     if (attachmentSource) return attachmentSource.id;
     const e = s.edges.find((e) =>
-      e.target === id && !e.data?.isCrossLink &&
+      e.target === id && isStructuralEdge(e) &&
       s.nodes.some((n) => n.id === e.source && (n.data.stepKind === 'file' || n.data.stepKind === 'link' || n.data.stepKind === 'note')));
     return e?.source ?? null;
   });
@@ -351,6 +354,22 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     el.style.height = `${Math.min(400, el.scrollHeight)}px`;
   };
 
+  const growQuestionNode = (input: HTMLTextAreaElement) => {
+    const card = nodeRef.current;
+    if (!card) return;
+    const nextWidth = questionWidthForInput(card, input);
+    if (nextWidth === undefined || condenseGuard()) return;
+    const state = useStore.getState();
+    const nodes = applySelectionGeometry(state.nodes, [id], { width: nextWidth });
+    if (nodes === state.nodes) return;
+    // An unusually flat, ratio-locked card can require more than the cap just
+    // to reach its minimum height. Let the text wrap at its existing width.
+    if ((nodes.find(node => node.id === id)?.width ?? 0) > MAX_AUTO_QUESTION_WIDTH) return;
+    if (!questionWidthChanged.current) state.pushHistory();
+    questionWidthChanged.current = true;
+    state.setNodes(nodes);
+  };
+
   const handleResponseEditKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isImeComposing(e)) {
       e.preventDefault();
@@ -423,17 +442,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
   const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
-  const menuButtonProps = {
-    type: 'button' as const, 'aria-label': t('toolbar.more'), 'aria-expanded': !!headerMenu,
-    'data-tooltip': t('toolbar.more'), 'data-export-omit': 'node-menu',
-    onPointerDown: stopMenuEvent, onMouseDown: stopMenuEvent, onFocus: stopMenuEvent,
-    onDoubleClick: stopMenuEvent, onKeyDown: stopMenuEvent, onKeyUp: stopMenuEvent,
-    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation();
-      headerMenuButton.current = event.currentTarget;
-      const rect = event.currentTarget.getBoundingClientRect();
-      setHeaderMenu(current => current ? null : { x: rect.left, y: rect.bottom });
-    },
+  const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setHeaderMenu(current => current ? null : { x: rect.left, y: rect.bottom });
   };
 
   return (
@@ -448,8 +460,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       data-node-overview-kind={overview ? (isHuman ? 'human' : isStart ? 'start' : 'thought') : undefined}
       data-node-stale={isStale || undefined}
       data-node-detail-locked={data.detailLevel || undefined}
-      data-node-header-menu-open={headerMenu ? true : undefined}
-      data-node-single-selection={selectedNodeId === id || undefined}
       data-thought-resized={fixedHeight != null || undefined}
       data-fit-content-height={fitContentHeight || undefined}
       data-awaiting-ask={isAwaitingAsk || undefined}
@@ -466,7 +476,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         // pointer dismissal alone; only a displaced header action needs recovery.
         const target = event.target;
         if (event.relatedTarget || !(target instanceof HTMLButtonElement) || target.getClientRects().length
-          || !target.closest('[data-node-details-header], [data-node-screen-menu]')) return;
+          || !target.closest('[data-node-details-header]')) return;
         queueMicrotask(() => {
           if (document.activeElement === document.body) nodeHeaderFocusTarget(nodeRef.current)?.focus({ preventScroll: true });
         });
@@ -498,10 +508,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         </span>
       )}
       <NodeConnectionHandles id={id} large={overview} />
-      <button {...menuButtonProps} data-node-screen-menu data-type-surface="canvas-screen-tools"
-        className="nodrag nopan rounded-control border border-line bg-card text-ink-muted hover:bg-wash">
-        <Ellipsis size={16} strokeWidth={1.75} />
-      </button>
       {headerMenu && <NodeContextMenu {...headerMenu} nodeId={id} onClose={() => setHeaderMenu(null)}
         header={{ trigger: headerMenuButton, card: nodeRef, collapsed: !!(zoomedOut || isCollapsed), toggleBody, canDelete }} />}
       <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
@@ -553,7 +559,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           </div>
           <NodeTokenUsage data={data} />
           <div className="node-header-actions nodrag nopan">
-            <button {...menuButtonProps} data-node-header-menu
+            <button ref={headerMenuButton} type="button" data-node-header-menu data-export-omit="node-menu"
+              aria-label={t('toolbar.more')} aria-expanded={!!headerMenu} data-tooltip={t('toolbar.more')}
+              onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
+              onDoubleClick={stopMenuEvent} onKeyDown={stopMenuEvent} onKeyUp={stopMenuEvent} onClick={toggleHeaderMenu}
               className="rounded-control w-7 h-7 items-center justify-center text-ink-muted hover:bg-wash">
               <Ellipsis size={16} strokeWidth={1.75} />
             </button>
@@ -663,7 +672,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                     void importNodeFiles(id, files);
                   }}
                   onKeyDown={handleEditKeyDown}
-                  onInput={(e) => autoGrowTa(e.currentTarget)}
+                  onInput={(e) => { growQuestionNode(e.currentTarget); autoGrowTa(e.currentTarget); }}
+                  onBlur={() => {
+                    if (questionWidthChanged.current) useStore.getState().pushHistory();
+                    questionWidthChanged.current = false;
+                  }}
                   ref={(el) => { questionTaRef.current = el; autoGrowTa(el); }}
                   placeholder={data.instruction || (isQuestionComposer ? t('node.askPlaceholder') : undefined)}
                   aria-label={t('panel.question')}

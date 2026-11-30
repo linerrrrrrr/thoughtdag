@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
-import { isConversationStart } from './graph';
+import { edgeRelation, isConversationStart, type EdgeRelation } from './graph';
 
 // Thought map: the structure-only share image. Everything here works on
 // SHAPE — positions, kinds, takeaway marks, edge classes — never on text.
@@ -17,7 +17,7 @@ export interface MapNode {
       time-ink gradient (early thoughts pale, late thoughts full ink) */
   ts?: number;
 }
-export interface MapEdge { s: string; t: string; dashed: boolean }
+export interface MapEdge { s: string; t: string; relation: EdgeRelation }
 export interface MapStructure { nodes: MapNode[]; edges: MapEdge[] }
 
 export interface MapStats {
@@ -49,7 +49,7 @@ export function extractStructure(nodes: ThoughtNode[], edges: ThoughtEdge[]): Ma
     edges: edges.map((e) => ({
       s: e.source,
       t: e.target,
-      dashed: !!e.data?.isCrossLink,
+      relation: edgeRelation(e),
     })),
   };
 }
@@ -77,7 +77,7 @@ export function tidyPositions(g: MapStructure): Record<string, [number, number]>
   g.nodes.forEach((n) => { byId[n.id] = n; });
   const kids: Record<string, string[]> = {};
   const hasQaParent = new Set<string>();
-  g.edges.filter((e) => !e.dashed).forEach((e) => {
+  g.edges.filter((e) => e.relation === 'continue').forEach((e) => {
     (kids[e.s] = kids[e.s] || []).push(e.t);
     if (byId[e.s] && !byId[e.s].material) hasQaParent.add(e.t);
   });
@@ -92,7 +92,7 @@ export function tidyPositions(g: MapStructure): Record<string, [number, number]>
   g.nodes.filter((n) => !n.material && !hasQaParent.has(n.id)).forEach((rt) => { place(rt.id, nextCol, 0); nextCol++; });
   const matStack: Record<string, number> = {};
   g.nodes.filter((n) => n.material).forEach((n) => {
-    const e = g.edges.find((e) => e.s === n.id && pos[e.t]);
+    const e = g.edges.find((e) => e.s === n.id && e.relation !== 'association' && pos[e.t]);
     if (e) {
       const [c, d] = pos[e.t];
       const i = (matStack[e.t] = (matStack[e.t] || 0) + 1);

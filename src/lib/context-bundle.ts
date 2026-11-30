@@ -4,6 +4,7 @@ import { attachmentFingerprint } from './attachment-fingerprint';
 import { countTokens } from '../utils';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
+import { carriesContext } from './graph';
 
 // Context Bundle v0 — the compiler's portable output: what the target model
 // should see next, and where every piece came from. This file is the
@@ -146,7 +147,7 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
         renderMode: a.renderMode,
       })),
     }));
-  const edgePart = [...edges]
+  const edgePart = edges.filter(carriesContext)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((e) => ({
       source: e.source,

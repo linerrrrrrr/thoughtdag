@@ -3,12 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { renderingOptimizeDeps, renderingPlugins } from '../scripts/vite-rendering';
 import { componentStyleRegistry } from './style-registry';
 import { ownershipInstrumentation } from './ownership-instrumentation';
+import { workbenchInventory } from './inventory-plugin';
 
 // The application Vite config mounts the local database during development.
 // The workbench renders its own fixtures on a separate origin.
 export default defineConfig({
   optimizeDeps: renderingOptimizeDeps,
-  plugins: [...renderingPlugins({babel:{plugins:[ownershipInstrumentation]}}), componentStyleRegistry(), {
+  plugins: [...renderingPlugins({babel:{plugins:[ownershipInstrumentation]}}), workbenchInventory(), componentStyleRegistry(), {
     name: 'workbench-startup-fixture',
     enforce: 'pre',
     resolveId(id, importer) {

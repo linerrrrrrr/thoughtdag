@@ -15,11 +15,6 @@
   --ui-vh: calc(1vh / var(--ui-scale));
   --ui-dvh: calc(1dvh / var(--ui-scale));
 }
-/* The selected node's menu trigger sits above its shell at screen UI density. */
-[data-type-surface='canvas-screen-tools'][data-node-screen-menu] {
-  transform: translateX(-50%) scale(calc(1 / var(--tdag-zoom, 1)));
-  transform-origin: center bottom;
-}
 
 /* Saved node bounds, hit targets and ports remain in canvas coordinates.
    Summary and compact geometry expose their compensation to the interiors. */

@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId } from '../../utils';
 import { placeNewNodes } from '../../lib/layout';
-import { getContextPath, getDescendantIds, selectionSinks } from '../../lib/graph';
+import { getContextPath, getDescendantIds, isStructuralEdge, selectionSinks } from '../../lib/graph';
 import { COLORS, DEFAULT_NODE_WIDTH } from '../../lib/constants';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext } from '../context-builder';
@@ -27,8 +27,9 @@ function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode
   const extra: ThoughtEdge[] = [];
   for (const id of wanted) {
     if (id === targetId || upstream.has(id) || !nodes.some(n => n.id === id && n.data.stepKind !== 'frame')) continue;
+    const defaultId = `crosslink-${id}-${targetId}`;
     extra.push({
-      id: `crosslink-${id}-${targetId}`, source: id, target: targetId,
+      id: edges.some(edge => edge.id === defaultId) ? `crosslink-${generateId()}` : defaultId, source: id, target: targetId,
       sourceHandle: 'branch', targetHandle: 'left', type: 'smoothstep',
       style: { stroke: COLORS.accent, strokeDasharray: '8 4', strokeWidth: 2 },
       animated: true, data: { isCrossLink: true, createdAt: new Date().toISOString() },
@@ -197,7 +198,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     get().pushHistory();
 
     // Find a structural parent (any incoming edge) for creating sibling
-    const parentEdge = get().edges.find((e) => e.target === nodeId && !e.data?.isCrossLink);
+    const parentEdge = get().edges.find((e) => e.target === nodeId && isStructuralEdge(e));
     const parentId = parentEdge?.source;
 
     // Create a new sibling node with the same question
@@ -350,7 +351,7 @@ ${intent.trim()}` : ''}` },
           allRemove.delete(id);
           const boundaryParents = [...new Set(
             get().edges
-              .filter((e) => allRemove.has(e.target) && !allRemove.has(e.source) && e.source !== id && !e.data?.isCrossLink)
+              .filter((e) => allRemove.has(e.target) && !allRemove.has(e.source) && e.source !== id && isStructuralEdge(e))
               .map((e) => e.source)
           )];
           const rewired: ThoughtEdge[] = boundaryParents.map((pid) => ({

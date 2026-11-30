@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
-import { getDescendantIds, orderConversationEdges } from './graph';
+import { carriesContext, getDescendantIds, isStructuralEdge, orderConversationEdges } from './graph';
 import { COLLAPSED_LAYOUT_HEIGHT, LAYOUT_COL_WIDTH, LAYOUT_H_GAP, LAYOUT_V_GAP } from './constants';
 
 // Estimated rendered height of a node — fallback when React Flow hasn't
@@ -70,16 +70,16 @@ const compareLayoutNodes = (a: ThoughtNode, b: ThoughtNode) =>
  *  notes (no provenance) are untouched. */
 export function healLegacyNoteEdges(nodes: ThoughtNode[], edges: ThoughtEdge[]): ThoughtEdge[] {
   const legacy = nodes.filter((n) => n.data.stepKind === 'note' && n.data.importSource
-    && edges.some((e) => e.target === n.id));
+    && edges.some((e) => e.target === n.id && carriesContext(e)));
   if (legacy.length === 0) return edges;
   let out = [...edges];
   for (const note of legacy) {
-    const incoming = out.filter((e) => e.target === note.id);
-    const onward = out.find((e) => e.source === note.id);
-    out = out.filter((e) => e.target !== note.id);
+    const incoming = out.filter((e) => e.target === note.id && carriesContext(e));
+    const onward = out.find((e) => e.source === note.id && carriesContext(e));
+    out = out.filter((e) => e.target !== note.id || !carriesContext(e));
     if (!onward) continue;
     for (const inc of incoming) {
-      if (!out.some((e) => e.source === inc.source && e.target === onward.target)) {
+      if (!out.some((e) => e.source === inc.source && e.target === onward.target && carriesContext(e))) {
         out.push({ ...inc, target: onward.target });
       }
     }
@@ -106,7 +106,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   const V_PAD = 24; // extra vertical padding for collision
 
   // Conversation edges alone define parent-child layout constraints.
-  const structuralEdges = edges.filter((e) => !e.data?.isCrossLink);
+  const structuralEdges = edges.filter(isStructuralEdge);
   const targetIds = new Set(structuralEdges.map((e) => e.target));
   const roots = nodes.filter((n) => !targetIds.has(n.id));
 
@@ -126,7 +126,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   const perMaterialCount = new Map<string, number>();
   for (const root of roots) {
     const mats = allEdges
-      .filter((e) => e.target === root.id && !e.data?.isCrossLink && contentIds.has(e.source))
+      .filter((e) => e.target === root.id && isStructuralEdge(e) && contentIds.has(e.source))
       .map((e) => allNodes.find((n) => n.id === e.source))
       .filter((m): m is ThoughtNode => !!m);
     if (mats.length === 0) continue;
@@ -417,7 +417,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   // those targets are the preferred fold points
   const importerNotes = allNodes.filter((n) => n.data.stepKind === 'note' && n.data.importSource);
   const noteTargets = new Set(
-    allEdges.filter((e) => importerNotes.some((n) => n.id === e.source)).map((e) => e.target)
+    allEdges.filter((e) => carriesContext(e) && importerNotes.some((n) => n.id === e.source)).map((e) => e.target)
   );
   for (const root of roots) {
     const chain: string[] = [];
@@ -466,7 +466,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   const NOTE_H = 130;
   const colTopStacks = new Map<number, number>();
   for (const note of importerNotes) {
-    const targetId = allEdges.find((e) => e.source === note.id)?.target;
+    const targetId = allEdges.find((e) => e.source === note.id && carriesContext(e))?.target;
     const tp = targetId ? positioned.get(targetId) : undefined;
     if (!tp) continue;
     const width = note.width ?? note.measured?.width ?? 460;
@@ -531,8 +531,8 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
     ? height : Math.max(height, footprint(node) + (!node.data.response && node.height == null ? 400 : 0)), 0) + LAYOUT_H_GAP;
   const PAD = 24;
   // Only conversation inputs choose the new node's chain position.
-  const orderedEdges = orderConversationEdges(allNodes, allEdges);
-  const parentEdges = (id: string) => orderedEdges.filter((edge) => edge.target === id && !edge.data?.isCrossLink);
+  const orderedEdges = orderConversationEdges(allNodes, allEdges.filter(isStructuralEdge));
+  const parentEdges = (id: string) => orderedEdges.filter((edge) => edge.target === id);
   const claimantOf = (id: string) => parentEdges(id)
     .find((edge) => byId.has(edge.source) && !isContent(byId.get(edge.source)!))?.source;
 
@@ -554,8 +554,8 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
     if (thoughtIns.length && direction === 'horizontal') {
       const owner = byId.get(ownerId!)!;
       const op = pos(owner);
-      const hasContinuation = allEdges.some((e) => e.source === owner.id && e.target !== id
-        && !e.data?.isCrossLink && !pending.has(e.target) && claimantOf(e.target) === owner.id);
+      const hasContinuation = orderedEdges.some((e) => e.source === owner.id && e.target !== id
+        && !pending.has(e.target) && claimantOf(e.target) === owner.id);
       const right = Math.max(...thoughtIns.map((e) => {
         const parent = byId.get(e.source)!;
         return pos(parent).x + nodeWidth(parent) + LAYOUT_V_GAP;
@@ -566,8 +566,8 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
       const owner = byId.get(claimantOf(id)!)!;
       const op = pos(owner);
       const below = op.y + footprint(owner) + LAYOUT_V_GAP;
-      const hasContinuation = allEdges.some((edge) => edge.source === owner.id && edge.target !== id
-        && !edge.data?.isCrossLink && !pending.has(edge.target) && claimantOf(edge.target) === owner.id);
+      const hasContinuation = orderedEdges.some((edge) => edge.source === owner.id && edge.target !== id
+        && !pending.has(edge.target) && claimantOf(edge.target) === owner.id);
       const y = Math.max(below, ...thoughtIns.map((edge) => {
         const parent = byId.get(edge.source)!;
         return pos(parent).y + footprint(parent) + LAYOUT_V_GAP;

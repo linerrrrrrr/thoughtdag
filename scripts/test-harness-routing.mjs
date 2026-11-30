@@ -37,6 +37,14 @@ try {
   const { harnessOutbound, markHarnessTurn, stampHarnessTurn } = await import(pathToFileURL(outfile).href);
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work', session: 'session-1' });
   assert.equal(await harnessOutbound('next', 'api/model'), undefined);
+  graph.edges[0].data = { isAssociation: true };
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
+  delete graph.edges[0].data;
+  graph.edges.push({ source: 'unrelated', target: 'next', data: { isAssociation: true } });
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work', session: 'session-1' });
+  graph.edges[1].target = 'first';
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' }, 'a converted ancestor must not survive via native history');
+  graph.edges.pop();
 
   const later = { id: 'later', data: { importSource: { runner: 'dsh', sessionId: 'session-1', itemIds: ['turn-2'], cwd: 'D:/work' } } };
   graph.nodes.push(later); graph.edges.push({ source: 'first', target: 'later' });

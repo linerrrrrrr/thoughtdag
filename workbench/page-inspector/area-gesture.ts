@@ -3,6 +3,9 @@ import { captureInspectionKeys } from './pick';
 
 type Point = {x:number; y:number};
 
+// The marquee consumes native pointer events before the product sees them.
+export const areaPointerEvent = 'workbench:area-pointer';
+
 export function attachAreaGesture(doc:Document, onSelect:(rect:AreaRect)=>void, onEscape:()=>void) {
   const win = doc.defaultView;
   if (!win) return () => {};
@@ -35,13 +38,18 @@ export function attachAreaGesture(doc:Document, onSelect:(rect:AreaRect)=>void, 
   };
   const down = (event:PointerEvent) => {
     block(event);
+    doc.dispatchEvent(new CustomEvent(areaPointerEvent,{detail:event}));
     if (drag || !event.isPrimary || event.button !== 0) return;
     drag = {id:event.pointerId,start:point(event)};
     surface.setPointerCapture(event.pointerId);
   };
   const move = (event:PointerEvent) => {
     block(event);
-    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag) {
+      doc.dispatchEvent(new CustomEvent(areaPointerEvent,{detail:event}));
+      return;
+    }
+    if (drag.id !== event.pointerId) return;
     const {left,top,right,bottom} = bounds(drag.start,point(event));
     Object.assign(box.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
     if (!box.isConnected) surface.append(box);

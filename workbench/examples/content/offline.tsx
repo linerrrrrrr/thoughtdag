@@ -29,6 +29,20 @@ function exportGraph() {
   return { nodes: [frame, qa, material], edges: [edges[0]] };
 }
 export default function Offline({ initial }: { initial: OpenView }) {
+  const [revision,setRevision] = useState(0);
+  useEffect(() => {
+    const hot = import.meta.hot;
+    if (!hot) return;
+    // A completed export embeds its CSS and DOM. Re-run the product exporter
+    // against a freshly mounted canvas once the development update is applied.
+    const refresh = () => setRevision(value => value + 1);
+    hot.on('vite:afterUpdate',refresh);
+    return () => hot.off('vite:afterUpdate',refresh);
+  },[]);
+  return <OfflineExport key={revision} initial={initial}/>;
+}
+
+function OfflineExport({ initial }: { initial: OpenView }) {
   const graph = useRef<ReturnType<typeof exportGraph> | null>(null);
   const [mounted, setMounted] = useState(false);
   const [source, setSource] = useState('');

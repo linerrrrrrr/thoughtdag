@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { buildContext } from '../store/context-builder';
 import { buildLadder, type LadderOptions } from './ladder';
 import { ladderContextFor } from './ladder-context';
+import { isStructuralEdge } from './graph';
 import { levelText } from './ladder-core';
 import type { ContextMessage } from './api';
 
@@ -12,7 +13,7 @@ import type { ContextMessage } from './api';
 function compileFor(nodeId: string): ContextMessage[] {
   const st = useStore.getState();
   const node = st.nodes.find((n) => n.id === nodeId);
-  const parent = st.edges.find((e) => e.target === nodeId && !e.data?.isCrossLink)?.source;
+  const parent = st.edges.find((e) => e.target === nodeId && isStructuralEdge(e))?.source;
   const upstream = parent ? buildContext(parent, st.nodes, st.edges).messages : [];
   return [...upstream, { role: 'user', content: node?.data.question ?? '' }];
 }

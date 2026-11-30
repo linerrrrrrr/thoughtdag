@@ -201,6 +201,16 @@
           ]
         },
         {
+          "id": "node-token-details",
+          "name": "节点用量明细",
+          "entry": "节点标题栏内的 token 总量或占比条。",
+          "natural": "明细卡贴近用量条，水平居中，在可用空间较大的一侧展开。",
+          "coexistence": "从用量条移入明细卡可以继续阅读。点击外部、移出明细卡或按 Esc 收起。",
+          "evidence": [
+            "src/components/NodeTokenUsage.tsx#data-node-token-details"
+          ]
+        },
+        {
           "id": "node-sources",
           "name": "节点的上下文来源",
           "entry": "节点或其外接输入区上的来源按钮",

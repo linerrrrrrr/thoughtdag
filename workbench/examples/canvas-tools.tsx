@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Grid2X2 } from 'lucide-react';
-import { Panel, useReactFlow } from '@xyflow/react';
+import { Panel, useNodesInitialized, useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../../src/store';
 import { useProjects } from '../../src/store/projects';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
@@ -9,6 +9,8 @@ import { useUiStore } from '../../src/lib/ui-store';
 import { CanvasToolbarOverflowContext } from '../../src/lib/use-responsive-canvas-header';
 import { DEFAULT_EDGE_ROUTING_SETTINGS } from '../../src/lib/edge-path';
 import type { ThoughtEdge, ThoughtNode } from '../../src/types';
+import { edgeRelation } from '../../src/lib/graph';
+import { buildIncomingContext } from '../../src/store/context-builder';
 import CanvasChat from '../../src/components/CanvasChat';
 import CanvasControls from '../../src/components/CanvasControls';
 import CanvasDetailControl, { CanvasDetailChoices, NodeDetailControls } from '../../src/components/CanvasDetailControl';
@@ -23,7 +25,7 @@ import ConnectionProperties from '../../src/components/ConnectionProperties';
 import EdgeAvoidancePreview from '../../src/components/EdgeAvoidancePreview';
 import EdgeCurvePreview from '../../src/components/EdgeCurvePreview';
 import { EdgeRelationOptions, EdgeRouteOptions } from '../../src/components/EdgeInspectorControls';
-import { Diagram, project, useFixtureSelection } from './canvas-fixture';
+import { Diagram, project, selectionIds, useFixtureSelection } from './canvas-fixture';
 
 export function ChatExample() {
   const [open, setOpen] = useState(true);
@@ -126,8 +128,50 @@ export function EdgePropertiesExample() {
   }} />{located && <output>{located}</output>}</>;
 }
 export function RelationExample() {
-  const [mode, setMode] = useState<'continue' | 'reference'>('continue');
-  return <EdgeRelationOptions value={mode} onChange={setMode} />;
+  const nodes = useStore(s => s.nodes);
+  const edges = useStore(s => s.edges);
+  const edge = edges.find(item => item.id === 'observation-question');
+  const flow = useReactFlow<ThoughtNode, ThoughtEdge>();
+  const measured = useNodesInitialized();
+  const width = useFlowStore(s => s.width);
+  const height = useFlowStore(s => s.height);
+  useLayoutEffect(() => {
+    useStore.setState(state => {
+      const wire = state.edges.find(item => item.id === 'observation-question')!;
+      const content = '按阅读情境搜索时，第一次就找到了笔记。';
+      const attachment = { id: 'search-log', name: '检索记录.txt', type: 'text/plain', size: new Blob([content]).size, content };
+      const response = '按使用情境整理笔记。';
+      return {
+        nodes: state.nodes.filter(node => node.id === wire.source || node.id === wire.target).map(node => ({
+          ...node, selected: false, deletable: false,
+          data: node.id === wire.source ? { ...node.data, attachments: [attachment] } : { ...node.data, response, responses: [response] },
+        })),
+        edges: [{ ...wire, deletable: false, data: { ...wire.data, isAssociation: true },
+          style: { stroke: 'var(--color-accent)', strokeWidth: 2 } }],
+        selectedNodeId: null, selectedNodeIds: [],
+      };
+    });
+  }, []);
+  useLayoutEffect(() => {
+    if (!measured || !width || !height) return;
+    const frame = requestAnimationFrame(() => {
+      void flow.fitView({ nodes: selectionIds.map(id => ({ id })), padding: 0.12, maxZoom: 1.15 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [flow, measured, width, height]);
+  if (!edge) return null;
+  const { messages } = buildIncomingContext(edge.target, nodes, edges);
+  return <div className="wb-relation-example">
+    <Diagram autoPorts />
+    <div className="wb-relation-details">
+      <fieldset className="edge-inspector-section"><legend>连接用途</legend>
+        <EdgeRelationOptions value={edgeRelation(edge)} onChange={relation => useStore.getState().updateSelectedEdges([edge.id], { relation })} />
+      </fieldset>
+      <section><h3>目标节点收到的前文</h3>
+        <output data-example-incoming-context>{messages.map(message => message.content).join('\n\n') || '没有上游内容'}</output>
+      </section>
+    </div>
+  </div>;
 }
 export function RouteExample() {
   const [mode, setMode] = useState<'curve' | 'orthogonal'>('curve');

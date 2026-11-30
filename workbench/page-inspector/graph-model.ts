@@ -1,6 +1,7 @@
 import { isContentKind } from '../../src/lib/content';
 import { frameContains, frameMembers, isFrameNode, nodeRect } from '../../src/lib/frames';
 import { getNodeNameSource } from '../../src/lib/node-display-name';
+import { edgeRelation } from '../../src/lib/graph';
 import { isRunnableKind, type ThoughtEdge, type ThoughtNode } from '../../src/types';
 import { graphQueryEvent, type GraphIndex, type GraphObject, type GraphQuery } from './graph-ownership';
 
@@ -69,11 +70,12 @@ export function graphIdentities(nodes:ThoughtNode[], edges:ThoughtEdge[], paradi
   const endpoints = new Map<string,string>();
   for (const edge of edges) {
     if (edge.hidden) continue;
-    const typeLabel = edge.data?.isCrossLink ? '单节点引用连线' : '续接上文连线';
+    const relation = edgeRelation(edge);
+    const typeLabel = { association:'仅关联连线', reference:'单节点引用连线', continue:'续接上文连线' }[relation];
     const route = [edge.source,edge.target].map(id => {
       const node = index.nodes.get(id);
       return node ? node.title.slice(node.typeLabel.length + ' · '.length) : id;
-    }).join(' → ');
+    }).join(relation === 'association' ? ' · ' : ' → ');
     const name = edge.data?.label?.trim() || route;
     if (name !== route) endpoints.set(edge.id,route);
     index.edges.set(edge.id,{id:edge.id,kind:'edge',typeLabel,title:typeLabel + ' · ' + name,cardKey:'ThoughtEdgeView'});

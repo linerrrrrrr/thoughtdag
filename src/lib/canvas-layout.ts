@@ -4,7 +4,7 @@ import { NODE_CSS_WIDTH } from './constants';
 import { frameMembers, isFrameNode, nodeRect } from './frames';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 import type { LayoutProblem, LayoutShape, LayoutSolution } from './layout-model';
-import { orderConversationEdges } from './graph';
+import { carriesContext, edgeRelation, isStructuralEdge, orderConversationEdges } from './graph';
 
 export interface CanvasLayoutOptions {
   direction: 'vertical' | 'horizontal';
@@ -28,7 +28,7 @@ export function canvasLayoutInputKey(nodes: ThoughtNode[], edges: ThoughtEdge[])
       nodeRect(node).width, nodeRect(node).height, node.data.stepKind,
       node.data.createdAt, node.data.lockAspectRatio, node.data.layoutDirection, node.data.edgeRouteDefault]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     edges.map((edge) => [edge.id, edge.source, edge.target,
-      edge.data?.isCrossLink, edge.data?.createdAt]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      edgeRelation(edge), edge.data?.createdAt]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   ]);
 }
 
@@ -87,9 +87,9 @@ export async function planCanvasLayout(
     if (containing.slice(1).some((frame) => !contents.get(frame.id)!.has(first.id))) return fail('frame-conflict');
     parent.set(node.id, first.id);
   }
-  const live = orderConversationEdges(nodes, edges.filter((edge) => byId.has(edge.source) && byId.has(edge.target)
+  const live = orderConversationEdges(nodes, edges.filter((edge) => carriesContext(edge) && byId.has(edge.source) && byId.has(edge.target)
     && !isFrameNode(byId.get(edge.source)!) && !isFrameNode(byId.get(edge.target)!)));
-  const structural = live.filter((edge) => !edge.data?.isCrossLink);
+  const structural = live.filter(isStructuralEdge);
   const degree = new Map(cards.map((node) => [node.id, 0]));
   const children = new Map<string, string[]>();
   for (const edge of structural) if (degree.has(edge.source) && degree.has(edge.target)) {

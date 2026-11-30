@@ -2,7 +2,7 @@ import { appSettings, get, set } from '../../src/lib/disk-storage';
 import { numberCanvasNodes } from '../../src/lib/node-numbers';
 import type { PersistedState } from '../../src/store/types';
 import { bootProjects, projectStorageKey, switchProject, useProjects, type ProjectFolder, type ProjectMeta } from '../../src/store/projects';
-import { makeScenarioGraph, makeWorkflowGraph, scenarioGroups } from './scenario-graph';
+import { makeRouteAssociation, makeScenarioGraph, makeWorkflowGraph, scenarioGroups } from './scenario-graph';
 
 export type PageScene = 'home' | 'canvas' | 'settings' | 'template' | 'run';
 export const galleryProjectId = 'wb-scenario-canvas';
@@ -12,28 +12,41 @@ type Sample = keyof typeof projectIds;
 type Index = {projects:ProjectMeta[];folders?:ProjectFolder[];activeId:string};
 const indexKey = 'thoughtdag:projects';
 const approvalsInstalled = 'workbench.scenario.approvals-installed';
+const routeAssociationInstalled = 'workbench.scenario.route-association-installed';
 
-// Early sessions predate the approvals group. Append only this group once,
-// preserving changes and intentional deletions in every existing example.
+// Install each new sample once so later edits and deletions survive reopening.
 async function upgradeGallery() {
-  if (appSettings.getItem(approvalsInstalled)) return;
+  const addApprovals = !appSettings.getItem(approvalsInstalled);
+  const addRoute = !appSettings.getItem(routeAssociationInstalled);
+  if (!addApprovals && !addRoute) return;
   const key = projectStorageKey(galleryProjectId);
   type Envelope = {version:number;state:PersistedState};
   const saved = await get<Envelope | string>(key);
   if (!saved) return;
   const record:Envelope = typeof saved === 'string' ? JSON.parse(saved) : saved;
-  const group = scenarioGroups.find(item => item.id === 'approvals');
-  if (!group) return;
-  const ids = new Set([group.frameId,...group.nodeIds]);
-  // A session seeded by a newer build can already have partial edits here.
-  if (!record.state.nodes.some(node => ids.has(node.id))) {
-    const seed = makeScenarioGraph();
-    const added = seed.nodes.filter(node => ids.has(node.id));
-    const numbered = numberCanvasNodes([...record.state.nodes,...added],record.state.lastNodeNumber,record.state.nodes);
-    const edges = [...record.state.edges,...seed.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target))];
-    await set(key,{...record,state:{...record.state,...numbered,edges}});
+  let state = record.state;
+  const group = addApprovals && scenarioGroups.find(item => item.id === 'approvals');
+  if (group) {
+    const ids = new Set([group.frameId,...group.nodeIds]);
+    if (!state.nodes.some(node => ids.has(node.id))) {
+      const seed = makeScenarioGraph();
+      const added = seed.nodes.filter(node => ids.has(node.id));
+      const numbered = numberCanvasNodes([...state.nodes,...added],state.lastNodeNumber,state.nodes);
+      const edges = [...state.edges,...seed.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target))];
+      state = {...state,...numbered,edges};
+    }
   }
-  appSettings.setItem(approvalsInstalled,'1');
+  if (addRoute) {
+    const route = makeRouteAssociation();
+    const hasEndpoints = [route.source,route.target].every(id => state.nodes.some(node => node.id === id));
+    const exists = state.edges.some(edge => edge.id === route.id
+      || (edge.source === route.source && edge.target === route.target)
+      || (edge.source === route.target && edge.target === route.source));
+    if (hasEndpoints && !exists) state = {...state,edges:[...state.edges,route]};
+  }
+  if (state !== record.state) await set(key,{...record,state});
+  if (group) appSettings.setItem(approvalsInstalled,'1');
+  if (addRoute) appSettings.setItem(routeAssociationInstalled,'1');
 }
 
 export async function prepareScenarioProjects(scene: PageScene) {
@@ -49,7 +62,10 @@ export async function prepareScenarioProjects(scene: PageScene) {
     if (projects.some(p => p.id === id) || (current && type !== sample)) continue;
     const graph = type === 'canvas' ? makeScenarioGraph() : type === 'home' ? {nodes:[],edges:[]} : makeWorkflowGraph(type);
     await set(projectStorageKey(id),{version:1,state:{...graph,events:[]}});
-    if (type === 'canvas' && scenarioGroups.some(group => group.id === 'approvals')) appSettings.setItem(approvalsInstalled,'1');
+    if (type === 'canvas') {
+      appSettings.setItem(routeAssociationInstalled,'1');
+      if (scenarioGroups.some(group => group.id === 'approvals')) appSettings.setItem(approvalsInstalled,'1');
+    }
     projects.push({id,name:names[type],createdAt:now,updatedAt:now,kind:type === 'template' ? 'paradigm' : 'chat',
       ...(type === 'run' ? {instantiatedFrom:{name:names.template,at:new Date(now).toISOString()}} : {})});
   }

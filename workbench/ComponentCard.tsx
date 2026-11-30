@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, Code2, Layers2, Link2, RotateCcw } from 'lucide-react';
-import { bindingTokens, cards, type CardId } from './catalog';
+import { bindingTokens, cards, useCatalogStyles, type CardId } from './catalog';
 import { ruleIndex, storyLink, useRuleValues } from './navigation';
 import { SourceEvidence } from './SourceEvidence';
 import './workbench.css';
@@ -10,6 +10,7 @@ type Section = typeof sections[number];
 
 export function ComponentCard({ cardId, scenario, children, inspection, previewUrl }: { cardId: CardId; scenario: string; children: ReactNode; inspection?: ReactNode; previewUrl?:string }) {
   const card = cards[cardId];
+  useCatalogStyles();
   const [section, selectSection] = useState<Section>('样式绑定');
   const [focusedSource, setFocusedSource] = useState('');
   const [copyState, setCopyState] = useState<'ready' | 'copied' | 'manual'>('ready');

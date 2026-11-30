@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Link } from 'lucide-react';
 import { useStore } from '../../store';
 import { useContextInspection } from '../../lib/context-inspection';
+import { isSingleNodeReference, isStructuralEdge } from '../../lib/graph';
 import { getNodeNameSource } from '../../lib/node-display-name';
 import { isViewerMode } from '../../lib/viewer';
 import { useT } from '../../i18n';
@@ -19,10 +20,9 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
   const nodes = useStore((s) => s.nodes);
   const activeEdgeId = useContextInspection(state => inspect ? state.activeEdgeId : null);
   const incoming = edges
-    .filter((e) => e.target === nodeId && !e.data?.isCrossLink)
+    .filter((e) => e.target === nodeId && isStructuralEdge(e))
     .sort((a, b) => (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
-  const crossLinks = inspect ? edges.filter(edge => edge.target === nodeId && edge.data?.isCrossLink) : [];
-  const references = crossLinks;
+  const references = inspect ? edges.filter(edge => edge.target === nodeId && isSingleNodeReference(edge)) : [];
   if (!inspect && incoming.length < 2) return null;
 
   const labelOf = (sourceId: string): string => {

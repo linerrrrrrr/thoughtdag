@@ -39,6 +39,7 @@ try {
       { id: 'b', source: 'source', target: 'target', animated: true,
         style: { stroke: '#ff0000', strokeDasharray: '4 4' },
         data: { isCrossLink: true, isWatch: true, followsTip: true, contextDepth: 'full', label: 'Evidence', route: 'curve' } },
+      { id: 'related', source: 'opening', target: 'target', data: { isAssociation: true, isCrossLink: true, isWatch: true, label: 'Related' } },
     ],
   };
   const original = JSON.stringify(saved);
@@ -54,6 +55,7 @@ try {
   assert.equal(cleaned.edges[1].animated, false);
   assert.equal(cleaned.edges[1].data.label, 'Evidence');
   assert.equal(cleaned.edges[1].data.route, 'curve');
+  assert.deepEqual(cleaned.edges[2].data, { isAssociation: true, isCrossLink: true, label: 'Related' });
   const text = buildContext('target', cleaned.nodes, cleaned.edges).messages.map(m => m.content).join('\n');
   assert.ok(text.includes('Selected evidence') && text.includes('Answer source'));
   assert.ok(!text.includes('Answer opening'), 'a normalized reference carries only its source turn');

@@ -4,6 +4,7 @@ import { highlightFoundIn } from './highlight-match';
 import { isOverviewRulerHandle, overviewRulerMarks, remapOverviewRulerHandle } from './overview-ruler';
 import { buildIncomingContext, upstreamFingerprint } from '../store/context-builder';
 import { DEFAULT_NODE_WIDTH } from './constants';
+import { carriesContext, edgeRelation, isStructuralEdge } from './graph';
 
 /** Find room for another file without moving any existing canvas object. */
 export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width = DEFAULT_NODE_WIDTH): { x: number; y: number } {
@@ -92,7 +93,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
     addedBySource.set(node.id, added.map(item => item.id));
     return [first, ...added];
   });
-  const generalKey = (source: string, edge: ThoughtEdge) => JSON.stringify([source, edge.target, !!edge.data?.isCrossLink]);
+  const generalKey = (source: string, edge: ThoughtEdge) => JSON.stringify([source, edge.target, edgeRelation(edge)]);
   const covered = new Set<string>();
   for (const edge of graph.edges) {
     const added = addedBySource.get(edge.source);
@@ -123,10 +124,10 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
   // already-stale answer must never become current because of migration.
   // Only structural descendants of an affected edge can inherit its material.
   const affected = new Set<string>();
-  const pending = graph.edges.filter(edge => addedBySource.has(edge.source)).map(edge => edge.target);
+  const pending = graph.edges.filter(edge => addedBySource.has(edge.source) && carriesContext(edge)).map(edge => edge.target);
   const structuralChildren = new Map<string, string[]>();
   for (const edge of graph.edges) {
-    if (edge.data?.isCrossLink) continue;
+    if (!isStructuralEdge(edge)) continue;
     const children = structuralChildren.get(edge.source) ?? [];
     children.push(edge.target);
     structuralChildren.set(edge.source, children);

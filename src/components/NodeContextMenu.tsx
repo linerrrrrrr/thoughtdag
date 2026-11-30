@@ -47,14 +47,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   };
   useDismissableLayer({ dismissOnFocusOutside: true, open: !!node, refs: header ? [ref, header.trigger] : [ref],
     restoreFocusRef: header && { get current() { return nodeHeaderFocusTarget(header.card.current); } },
-    onDismiss: reason => {
-      // A keyboard-only node loses :focus-within while its menu owns focus in
-      // the portal. Keep the screen trigger available while focus returns.
-      if (reason === 'escape' && header?.trigger.current?.hasAttribute('data-node-screen-menu')) {
-        header.card.current?.closest<HTMLElement>('.react-flow__node')?.focus({ preventScroll: true });
-      }
-      onClose();
-    } });
+    onDismiss: onClose });
   // Own focus before deferred outside-focus checks from the canvas settle.
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, [nodeId]);
   const renameDismiss = useInlineEditDismiss({ active: renaming, ref, onOutside: commitRename, onCancel: () => setRenaming(false) });

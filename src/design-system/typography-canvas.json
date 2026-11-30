@@ -55,7 +55,6 @@
       "[data-node-detail-level]": "canvas-geometry",
       ".conversation-node-content": "conversation",
       ".thought-node-header": "overview",
-      "[data-node-screen-menu]": "canvas-screen-tools",
       "[data-focus-down]": "node-badge",
       "[data-stale-dot]": "node-badge"
     },

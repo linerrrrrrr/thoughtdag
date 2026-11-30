@@ -29,6 +29,7 @@ import { ensureCanvasWorkspace } from '../canvas-workspace';
 import { t } from '../../i18n';
 import { agentFileContext, finishAgentFileEdits, showAgentFilePreview, type AgentFileContext } from './node-file-context';
 import { groupNodeFileEdits } from '../node-files';
+import { carriesContext, isStructuralEdge } from '../graph';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
 
 /** The runtimes the shell can run, keyed by the prefix of their picker ids. */
@@ -172,8 +173,8 @@ async function agentSessionFile(runtime: AgentRuntime, sessionId: string, tail: 
  */
 export async function agentOutbound(model: string | undefined, nodeId?: string): Promise<AgentRoute | undefined> {
   const { nodes, edges } = useStore.getState();
-  const incoming = nodeId ? edges.filter((e) => e.target === nodeId) : [];
-  return routeForParent(model, incoming.length === 1 ? incoming[0].source : undefined,
+  const incoming = nodeId ? edges.filter((e) => e.target === nodeId && carriesContext(e)) : [];
+  return routeForParent(model, incoming.length === 1 && isStructuralEdge(incoming[0]) ? incoming[0].source : undefined,
     nodeId ? nodes.find((n) => n.id === nodeId) : undefined);
 }
 
@@ -213,8 +214,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   const d = child?.data;
   if (d?.instruction
     || d?.attachments?.some((a) => !a.op) || d?.recall || d?.recallItems?.length
-    || (d?.excludedAttachmentIds?.length && nodes.some((n) => n.data.attachments?.some((a) => !a.op && d.excludedAttachmentIds.includes(a.id))))
-    || edges.some((e) => e.target === child?.id && e.data?.isCrossLink)) return fresh;
+    || (d?.excludedAttachmentIds?.length && nodes.some((n) => n.data.attachments?.some((a) => !a.op && d.excludedAttachmentIds.includes(a.id))))) return fresh;
   // Native resume owns its old context. If that context was edited on the
   // canvas, use the compiled branch instead of silently ignoring the edit.
   const seen = new Set<string>();
@@ -230,8 +230,10 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
       || (data.responses?.length && data.responseIndex !== data.responses.length - 1)) return fresh;
     if (data.source && (data.response !== data.source.response
       || (data.question !== data.source.question && !(data.agentSession && data.source.question.trim().endsWith(data.question.trim()))))) return fresh;
-    if (edges.some((e) => e.target === id && e.data?.isCrossLink)) return fresh;
-    queue.push(...edges.filter((e) => e.target === id).map((e) => e.source));
+    const incoming = edges.filter((e) => e.target === id);
+    // A saved native session can still contain turns from a converted wire.
+    if (incoming.some((edge) => !isStructuralEdge(edge))) return fresh;
+    queue.push(...incoming.map((e) => e.source));
   }
   const sessionPath = await agentSessionFile(runtime, own.sessionId, tail);
   return sessionPath ? { cwd, sessionId: own.sessionId, sessionPath, continue: true } : fresh;

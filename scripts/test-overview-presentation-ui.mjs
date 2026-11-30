@@ -136,29 +136,52 @@ async function checkResponsiveHeader(lang) {
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
   assert.ok(await menuButton.evaluate(el => el === document.activeElement), lang + ' Escape restores focus to the collected actions');
+
+  const moreLabel = await menuButton.getAttribute('aria-label');
+  const checkMenuPlacement = async state => {
+    const misplaced = await card.getByRole('button', { name: moreLabel, exact: true }).evaluateAll(buttons =>
+      buttons.filter(button => {
+        const header = button.closest('[data-node-details-header]');
+        if (!header) return true;
+        const box = button.getBoundingClientRect();
+        const bounds = header.getBoundingClientRect();
+        return box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1;
+      }).length);
+    assert.equal(misplaced, 0, lang + ' ' + state + ' keeps menu buttons in the header');
+  };
   await zoom(.04);
   await page.evaluate(() => {
     document.activeElement?.blur();
     window.__store.setState({ selectedNodeId: null, selectedNodeIds: [] });
   });
-  const screenMenu = card.locator('[data-node-screen-menu]');
   await page.locator('.react-flow__node[data-id="river"]').focus();
-  await screenMenu.waitFor();
+  await checkMenuPlacement('focused distant node');
   await page.evaluate(() => {
     document.activeElement?.blur();
     window.__store.getState().setSelectedNodeId('river');
   });
-  await screenMenu.waitFor();
-  const screenTarget = await screenMenu.boundingBox();
-  near(screenTarget.width, 24, lang + ' very distant selected node retains a screen-size menu');
-  near(screenTarget.height, 24, lang + ' screen-size menu hit height');
-  await screenMenu.click();
+  await checkMenuPlacement('selected distant node');
+  await menuButton.focus();
+  await page.keyboard.press('Enter');
   await menu.getByRole('button', { name: lang === 'zh' ? '停止' : 'Stop', exact: true }).click({ trial: true });
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
-  assert.ok(await screenMenu.evaluate(el => el === document.activeElement), lang + ' focus returns to the visible screen-space entry');
-  await zoom(.7);
-  await screenMenu.waitFor({ state: 'hidden' });
+  assert.ok(await menuButton.evaluate(el => el === document.activeElement), lang + ' focus returns to the distant in-card menu');
+
+  await seed([{ id: 'river', width: 700, height: 591, data: { detailLevel: 'full', isLoading: true } }], 'full');
+  await zoom(.66);
+  const header = card.locator('.thought-node-header');
+  await header.click({ position: { x: 100, y: 12 } });
+  await page.locator('[data-selection-properties]').waitFor();
+  await checkMenuPlacement('selected full node');
+  if (lang === 'zh') {
+    await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+    await page.screenshot({ path: `${output}/selected-full-node.png` });
+  }
+  await header.click({ button: 'right', position: { x: 100, y: 12 } });
+  await menu.locator('[data-rename-node]').waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
 }
 
 try {

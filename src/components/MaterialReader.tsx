@@ -14,6 +14,7 @@ import { useModels } from '../lib/use-models';
 import { generateDigest, recognitionPageCount, recognizePdfPages, spawnContentNode, extractImage } from '../lib/content';
 import { DEFAULT_NODE_WIDTH } from '../lib/constants';
 import { effectiveNodeGeometry } from '../lib/node-geometry';
+import { isStructuralEdge } from '../lib/graph';
 import { AnswerMarkdown, Markdown } from './Markdown';
 import { generateId, isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
@@ -631,7 +632,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const edges = useStore((s) => s.edges);
   const nodes = useStore((s) => s.nodes);
   const children = useMemo(() => {
-    const ids = edges.filter((e) => e.source === node.id && !e.data?.isCrossLink).map((e) => e.target);
+    const ids = edges.filter((e) => e.source === node.id && isStructuralEdge(e)).map((e) => e.target);
     return nodes.filter((n) => ids.includes(n.id));
   }, [edges, nodes, node.id]);
 
@@ -687,7 +688,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     while (cur) {
       chain.push(cur);
       const kids = edges
-        .filter((e) => e.source === cur!.id && !e.data?.isCrossLink)
+        .filter((e) => e.source === cur!.id && isStructuralEdge(e))
         .map((e) => byId.get(e.target))
         .filter((n): n is ThoughtNode => !!n);
       cur = kids.length === 1 ? kids[0] : undefined;

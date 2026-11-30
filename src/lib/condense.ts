@@ -6,6 +6,7 @@ import { DEFAULT_NODE_WIDTH } from './constants';
 import { activeSummary, countTokens, generateId } from '../utils';
 import type { ThoughtNode, ThoughtEdge, ThoughtData, Highlight } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
+import { edgeRelation, isStructuralEdge } from './graph';
 
 // Condense v4: the COPY-TREE model.
 //
@@ -61,7 +62,7 @@ function turnSaving(n: ThoughtNode): number {
     turns, ≥3 long. Instant — no model call. */
 export function findCandidateSegments(nodes: ThoughtNode[], edges: ThoughtEdge[]): CondenseSegment[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const structural = edges.filter((e) => !e.data?.isCrossLink);
+  const structural = edges.filter(isStructuralEdge);
   const out = new Map<string, string[]>();
   const inn = new Map<string, string[]>();
   for (const e of structural) {
@@ -274,7 +275,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
     if (!s || !t2 || s === t2) continue;
     const mark = rulerSourceHandle(e.sourceHandle);
     const preservedMark = segOf.has(e.source) ? undefined : mark;
-    const key = JSON.stringify([s, t2, preservedMark]);
+    const key = JSON.stringify([s, t2, preservedMark, edgeRelation(e)]);
     if (seen.has(key)) continue;
     seen.add(key);
     newEdges.push({ ...e, id: `e-${generateId()}`, source: s, target: t2, selected: false,

@@ -152,6 +152,14 @@ try {
   graph.edges = [{ source: 'parent', target: 'child' }];
   const resumed = await agentOutbound('codex/codex/default', 'child');
   assert.deepEqual(resumed, { cwd: workspace, sessionId: sid, sessionPath: sid, continue: true });
+  graph.edges[0].data = { isAssociation: true };
+  assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), { cwd: workspace });
+  delete graph.edges[0].data;
+  graph.edges.push({ source: 'other', target: 'child', data: { isAssociation: true } });
+  assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), resumed);
+  graph.edges[1].target = 'parent';
+  assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), { cwd: workspace }, 'native history may contain a converted ancestor');
+  graph.edges.pop();
   Object.assign(parent.data, { rolePrompt: 'Retired upstream role', roleMode: 'set-next' });
   Object.assign(child.data, { rolePrompt: 'Retired child role', roleMode: 'reset', roleSourceNodeId: 'parent' });
   assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), resumed, 'legacy roles cannot force a compiled branch');

@@ -1,4 +1,5 @@
-// Local fixtures verify static status metadata remains a drag surface without popups.
+// Local fixtures verify turn estimates, their details card and header drag behavior.
+// Run against Vite with THOUGHTDAG_DISK_STORAGE=0. Fixtures only use this browser context.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -19,6 +20,7 @@ page.setDefaultTimeout(12000);
 const checks = [], errors = [], writes = [], narrowGeometry = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
+await page.route('**/__thoughtdag_storage**', route => route.fulfill({ status: 404 }));
 await page.route('**/api/**', route => {
   const request = route.request(), url = new URL(request.url());
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push({ method: request.method(), path: url.pathname });
@@ -53,6 +55,7 @@ const fixture = {
 const node = () => page.locator('.react-flow__node[data-id="status-a"]');
 const usage = () => node().locator('[data-node-token-usage]');
 const bar = () => usage().locator('[data-comp-bar]');
+const tokenDetails = () => page.locator('[data-node-token-details]');
 const tip = () => page.getByRole('tooltip');
 const check = label => { checks.push(label); console.log('PASS', label); };
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -100,12 +103,13 @@ const drag = async (label, point) => {
   await page.mouse.move(point.x + 72, point.y + 36, { steps: 12 });
   await page.mouse.up();
   await settle();
+  assert.equal(await tokenDetails().count(), 0, `${label} drag must not activate the details card`);
   const position = await page.evaluate(() => window.__store.getState().nodes[0].position);
   // React Flow starts after its drag threshold; the first sampled movement
   // can be consumed before the node receives the remaining displacement.
   assert.ok(position.x >= 64 && position.x <= 74 && position.y >= 31 && position.y <= 38,
     `${label} should drag by 72,36; received ${JSON.stringify(position)}`);
-  check(`${label} starts header drag without opening a tooltip or consuming the gesture`);
+  check(`${label} starts header drag without opening token details`);
 };
 const within = async (child, parent, label) => {
   const c = await child.boundingBox(), p = await parent.boundingBox();
@@ -158,9 +162,8 @@ const assertGradient = async (label, boundaries) => {
 };
 
 try {
-  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5201', { waitUntil: 'networkidle' });
+  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5201', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
-  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 0);
   await page.evaluate(fixture => {
     window.__ui.getState().setTutorialOpen(false);
     window.__ui.getState().setReleaseNotesOpen(false);
@@ -175,29 +178,51 @@ try {
   }, fixture);
   await usage().waitFor();
   await page.waitForTimeout(400);
+  const startupWrites = [...writes];
   await reset();
   await node().locator('.thought-node-header').screenshot({ path: `${output}/light-status-header.png` });
   assert.match(await usage().innerText(), /150\s+tokens/);
   await assertStatusLayout();
   await assertGradient('Four-part turn', [0, 10 / 150 * 100, 30 / 150 * 100, 110 / 150 * 100, 100]);
   assert.doesNotMatch(await node().locator('.thought-node-header').innerText(), /\btok\b/);
-  const beforeHover = await snapshotData();
+  const beforeInspection = await snapshotData();
   await usage().hover();
   await page.waitForTimeout(450);
-  assert.equal(await tip().count(), 0, 'Token estimate has no details popup');
+  assert.equal(await tokenDetails().count(), 0, 'Hovering alone does not open token details');
   assert.equal((await usage().locator('[data-tool-marks]').innerText()).trim(), '2');
-  for (const target of [usage(), usage().locator('[data-node-token-total]'), usage().locator('[data-tool-marks] svg'), usage().locator('[data-tool-marks]'), bar()]) {
-    await target.hover();
-    await page.waitForTimeout(400);
-    assert.equal(await tip().count(), 0, 'Every part of the token group stays quiet');
-    assert.equal(await target.getAttribute('title'), null);
-    assert.equal(await target.getAttribute('data-tooltip'), null);
+  await usage().locator('[data-node-token-total]').click();
+  await tokenDetails().waitFor();
+  assert.equal(await usage().getAttribute('aria-expanded'), 'true');
+  const detailsText = await tokenDetails().innerText();
+  assert.match(detailsText, /本轮内容估算/);
+  assert.match(detailsText, /150\s+tokens/);
+  for (const [part, value, share] of [
+    ['question', 10, '6.7%'], ['answer', 20, '13.3%'], ['tool', 80, '53.3%'], ['think', 40, '26.7%'],
+  ]) {
+    const row = await tokenDetails().locator(`[data-token-part="${part}"]`).innerText();
+    assert.match(row, new RegExp(`\\b${value}\\b`), `${part} amount`);
+    assert.ok(row.includes(share), `${part} share: ${row}`);
   }
-  assert.equal(await usage().getAttribute('tabindex'), null, 'Static metadata is not an extra focus stop');
-  assert.equal(await snapshotData(), beforeHover, 'Hover must not mutate node data');
-  assert.deepEqual(writes, [], 'Hover must not issue writes');
-  await screenshot('light-status-no-popup');
-  check('Total, tool count and composition remain visible without a floating details window');
+  assert.match(detailsText, /Read\s*×\s*1/);
+  assert.match(detailsText, /Bash\s*×\s*1/);
+  assert.match(detailsText, /1\s*\/\s*2\s*步/);
+  const cardCenter = await center(tokenDetails());
+  await page.mouse.move(cardCenter.x, cardCenter.y, { steps: 10 });
+  await tokenDetails().locator('[data-token-part="question"]').hover();
+  await tokenDetails().locator('[data-token-part="think"]').hover();
+  await page.waitForTimeout(450);
+  assert.equal(await tokenDetails().isVisible(), true, 'Moving from the trigger into its card keeps details visible');
+  await screenshot('light-token-details');
+  await page.mouse.move(1300, 850);
+  await tokenDetails().waitFor({ state: 'detached' });
+  await bar().click();
+  await tokenDetails().waitFor();
+  await page.mouse.click(1300, 850);
+  await tokenDetails().waitFor({ state: 'detached' });
+  assert.equal(await usage().getAttribute('aria-expanded'), 'false');
+  assert.equal(await snapshotData(), beforeInspection, 'Inspection must not mutate node data');
+  assert.deepEqual(writes, startupWrites, 'Inspection must not issue writes');
+  check('A click on the total or composition opens one readable breakdown; leaving or clicking elsewhere closes it');
 
   await reset();
   const emptyPoint = await node().locator('.thought-node-header').evaluate(header => {
@@ -220,8 +245,17 @@ try {
   await reset();
   await node().locator('.thought-node-header button').first().focus();
   await page.keyboard.press('Tab');
-  assert.equal(await usage().evaluate(element => document.activeElement === element), false);
-  check('Keyboard navigation skips the static token estimate');
+  assert.equal(await usage().evaluate(element => document.activeElement === element), true);
+  assert.equal(await tokenDetails().count(), 0, 'Keyboard focus alone does not activate details');
+  for (const key of ['Enter', 'Space']) {
+    await page.keyboard.press(key);
+    await tokenDetails().waitFor();
+    assert.equal(await tokenDetails().evaluate(element => document.activeElement === element), true);
+    await page.keyboard.press('Escape');
+    await tokenDetails().waitFor({ state: 'detached' });
+    assert.equal(await usage().evaluate(element => document.activeElement === element), true);
+  }
+  check('Tab reaches token usage; Enter and Space activate it, and Escape returns focus to the trigger');
 
   await reset();
   await node().locator('[data-node-metadata-toggle]').click();
@@ -305,9 +339,14 @@ try {
   assert.match(await usage().innerText(), /30\s+tokens/);
   assert.equal(await node().locator('[data-tool-marks]').count(), 0);
   await assertGradient('Ordinary question and answer', [0, 10 / 30 * 100, 100]);
-  await usage().hover();
-  await page.waitForTimeout(400);
-  assert.equal(await tip().count(), 0);
+  await usage().click();
+  await tokenDetails().waitFor();
+  const unrecorded = await tokenDetails().locator('[data-token-part="think"]').innerText();
+  assert.match(unrecorded, /未记录/);
+  assert.doesNotMatch(unrecorded, /0%/);
+  assert.doesNotMatch(await tokenDetails().innerText(), /步往下传/);
+  await page.keyboard.press('Escape');
+  await tokenDetails().waitFor({ state: 'detached' });
   await screenshot('ordinary-turn-no-tools');
   check('Ordinary turns retain the question/answer composition without inventing a thinking segment');
 
@@ -331,7 +370,7 @@ try {
   assert.equal(await bar().locator(':scope > *').count(), 0);
   await screenshot('empty-turn');
   assert.deepEqual(errors, []);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, startupWrites, 'The inspected interactions do not issue write requests');
   check('Empty content has a zero total with no invented segments, runtime errors, or write requests');
 } catch (error) {
   await screenshot('failure');

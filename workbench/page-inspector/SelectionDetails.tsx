@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cards } from '../catalog';
 import { measure } from '../live-style-source';
-import { storyLink } from '../navigation';
+import { CatalogCardLink } from './CatalogCardLink';
 import { SourceEvidence } from '../SourceEvidence';
 import { directInspectionChildren, dockedPanelAt, inspectionHierarchy, type InspectionLevel } from './ownership';
 import { elementLabel, elementType } from './element-info';
+import { CopyNameButton } from './CopyNameButton';
 
 function useStyleReading(element: Element) {
   const [reading, setReading] = useState<ReturnType<typeof measure> | null>(null);
@@ -40,9 +41,10 @@ type Props = {
   element: Element;
   choose: (element:Element) => void;
   close: () => void;
+  fromArea: boolean;
   side: 'left' | 'right';
 };
-export function SelectionDetails({selection,bounds,element,choose,close,side}:Props) {
+export function SelectionDetails({selection,bounds,element,choose,close,fromArea,side}:Props) {
   const original = selection.path[selection.path.length-1];
   const {path,related} = useMemo(() => original.element === element ? selection : inspectionHierarchy(element),
     [original.element,element,selection]);
@@ -63,13 +65,16 @@ export function SelectionDetails({selection,bounds,element,choose,close,side}:Pr
     return <button type="button" aria-label={level.title} aria-pressed={level.element === element}
       onClick={() => choose(level.element)}>{name || level.title}</button>;
   }
-  return <aside className="pi-details" data-side={side} aria-label="组件详情">
-    <header><div><small>组件详情 · {card?.group ?? type}</small><h2>{active.title}</h2>
-      {example && <a className="pi-card-link" href={storyLink(example.storyId)} target="_blank" rel="noreferrer"
-        aria-label={'打开「'+example.title+'」的目录样例'}>
-        <span>{card ? '打开目录样例' : '打开「'+example.title+'」的目录样例'}</span><ExternalLink size={13} aria-hidden="true"/>
-      </a>}</div>
-      <button type="button" className="pi-icon" onClick={close} aria-label="收起详情"><X size={17}/></button></header>
+  return <aside className="pi-details" id={fromArea ? 'area-result-card' : undefined}
+    data-side={side} data-area-detail={fromArea || undefined} aria-label="组件详情">
+    <header><div><small>组件详情 · {card?.group ?? type}</small>
+      <div className="pi-name-title"><h2>{active.title}</h2>
+        {(!fromArea || element !== original.element) && <CopyNameButton key={active.title} name={active.title}/>}
+      </div>
+      {example && <CatalogCardLink className="pi-card-link" card={example}>
+        <span>查看「{example.title}」的说明卡</span>
+      </CatalogCardLink>}</div>
+      <button type="button" className="pi-icon" onClick={() => close()} aria-label={fromArea ? '收起卡片' : '收起详情'}><X size={17}/></button></header>
     <div className="pi-details-body">
       {parent && <dl className="pi-location pi-parent" aria-label="对象归属"><div><dt>直接上级</dt><dd>{parent.title}</dd></div></dl>}
       <h3>组件层级</h3>

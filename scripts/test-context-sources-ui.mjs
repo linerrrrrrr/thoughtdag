@@ -129,8 +129,8 @@ const capture = async name => {
 };
 
 try {
-  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5187', { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated() && window.__canvasEditing && window.__contextInspection);
+  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5187', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated() && window.__canvasEditing && window.__contextInspection, undefined, { timeout: 60000 });
   if (captureOnly) {
     await seed({ shared: true });
     await trigger().click();
@@ -222,6 +222,17 @@ try {
   await page.waitForFunction(() => window.__contextInspection.getState().activeEdgeId === 'edge-reference');
   await capture('reference-source');
   check('reference source is counted and traceable but excluded from structural ordering');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__store.getState().updateSelectedEdges(['edge-reference'], { relation: 'association' }));
+  assert.match(await trigger().innerText(), /2/);
+  await trigger().click();
+  assert.equal(await row('edge-reference').count(), 0);
+  assert.equal(await page.locator('[data-edge-direction="edge-reference"]').count(), 0);
+  assert.equal(await popover().locator('[data-context-order-item]').count(), 2);
+  await page.evaluate(() => window.__store.getState().updateSelectedEdges(['edge-source-b'], { relation: 'association' }));
+  await trigger().waitFor({ state: 'detached' });
+  await popover().waitFor({ state: 'detached' });
+  check('associations stay out of source counts and ordering, even while the source panel is open');
   await seed({ direction: 'horizontal', lighting: 'light', lang: 'en', zoom: 0.9 });
   await trigger().click();
   await assertFits();

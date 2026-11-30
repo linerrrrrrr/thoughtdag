@@ -1,6 +1,6 @@
 import { cards } from '../catalog';
 import { dockedPanelAt, inspectableTarget } from './ownership';
-import { inspectionBounds } from './selection-surfaces';
+import { contentBehindSelection, inspectionBounds } from './selection-surfaces';
 import { graphAtCanvasPoint } from './graph-ownership';
 
 type Dispose = () => void;
@@ -12,12 +12,15 @@ function childDocument(frame: HTMLIFrameElement) {
 
 // The picker lives outside the zoomed application body. Coordinates from
 // pointer events and getBoundingClientRect() are both viewport CSS pixels.
-export function hitAtDocumentPoint(doc:Document, x:number, y:number, shield?:Element):Element | null {
+export function hitAtDocumentPoint(doc:Document, x:number, y:number, shield?:Element, throughSelection = false):Element | null {
   const stack = doc.elementsFromPoint(x,y).filter(el => !shield?.contains(el) && !el.closest('[data-workbench-pick-surface],[data-workbench-area-surface]'));
-  let target = stack[0];
+  let target = throughSelection ? contentBehindSelection(stack) : stack[0];
   if (!target) return null;
   while (target.shadowRoot) {
-    const inner = target.shadowRoot.elementFromPoint(x, y);
+    // Shadow-root hit stacks also contain the document-level pointer shield.
+    const host:Element = target;
+    const root:ShadowRoot = target.shadowRoot;
+    const inner = root.elementsFromPoint(x,y).find(el => el.getRootNode() === root || host.contains(el));
     if (!inner || inner === target) break;
     target = inner;
   }
@@ -29,7 +32,7 @@ export function hitAtDocumentPoint(doc:Document, x:number, y:number, shield?:Ele
   if (!rect.width || !rect.height) return frame;
   const localX = (x - rect.left) * frame.offsetWidth / rect.width - frame.clientLeft;
   const localY = (y - rect.top) * frame.offsetHeight / rect.height - frame.clientTop;
-  return hitAtDocumentPoint(inner,localX,localY,shield) ?? frame;
+  return hitAtDocumentPoint(inner,localX,localY,shield,throughSelection) ?? frame;
 }
 
 function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure?: (rect:DOMRect)=>void, preview = element.ownerDocument): Dispose {
@@ -241,35 +244,50 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
 // A product input or a same-origin embedded document may retain keyboard
 // focus while the inspection surface is active.
 export function captureInspectionKeys(doc:Document,key:(event:KeyboardEvent)=>void):Dispose {
-  const hooked = new Set<Document>();
-  function attachKeys() {
+  return observeInspectionDocuments(doc, current => {
+    const win = current.defaultView!;
+    win.addEventListener('keydown', key, true);
+    win.addEventListener('keyup', key, true);
+    return () => {
+      win.removeEventListener('keydown', key, true);
+      win.removeEventListener('keyup', key, true);
+    };
+  });
+}
+
+export function observeInspectionDocuments(doc:Document, listen:(current:Document)=>Dispose,
+  extraFrames:ReadonlySet<HTMLIFrameElement> = new Set()):Dispose {
+  const hooked = new Map<Document,Dispose>();
+  function refresh() {
     const current = new Set<Document>();
     function visit(d: Document) {
       if (current.has(d) || !d.defaultView) return;
       current.add(d);
       if (!hooked.has(d)) {
-        hooked.add(d);
-        d.defaultView.addEventListener('keydown', key, true);
-        d.defaultView.addEventListener('keyup', key, true);
+        hooked.set(d,listen(d));
         d.addEventListener('load', onFrameLoad, true);
       }
       for (const frame of d.querySelectorAll('iframe')) {
         const child = childDocument(frame);
         if (child) visit(child);
       }
+      for (const frame of extraFrames) {
+        if (frame.ownerDocument !== d || !frame.isConnected) continue;
+        const child = childDocument(frame);
+        if (child) visit(child);
+      }
     }
     visit(doc);
-    for (const old of hooked) if (!current.has(old)) unhook(old);
+    for (const old of hooked.keys()) if (!current.has(old)) unhook(old);
   }
   function onFrameLoad(event: Event) {
-    if ((event.target as Element)?.localName === 'iframe') attachKeys();
+    if ((event.target as Element)?.localName === 'iframe') refresh();
   }
   function unhook(d: Document) {
-    d.defaultView?.removeEventListener('keydown', key, true);
-    d.defaultView?.removeEventListener('keyup', key, true);
+    hooked.get(d)?.();
     d.removeEventListener('load', onFrameLoad, true);
     hooked.delete(d);
   }
-  attachKeys();
-  return () => { for (const d of hooked) unhook(d); };
+  refresh();
+  return () => { for (const d of hooked.keys()) unhook(d); };
 }

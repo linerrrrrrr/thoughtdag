@@ -1,6 +1,21 @@
 import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { attachmentContextKey } from './attachment-fingerprint';
 
+export type EdgeRelation = 'continue' | 'reference' | 'association';
+
+export function edgeRelation(edge: Pick<ThoughtEdge, 'data'>): EdgeRelation {
+  if (edge.data?.isAssociation) return 'association';
+  return edge.data?.isCrossLink ? 'reference' : 'continue';
+}
+
+export function isStructuralEdge(edge: ThoughtEdge): boolean {
+  return edgeRelation(edge) === 'continue';
+}
+
+export function carriesContext(edge: ThoughtEdge): boolean {
+  return edgeRelation(edge) !== 'association';
+}
+
 export function inheritedAttachments(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]) {
   const result: { attachment: Attachment; sourceNodeId: string; sourceQuestion: string; excludedByAncestor: boolean }[] = [];
   const seenFingerprints = new Set<string>();
@@ -57,6 +72,7 @@ export function walkUpAncestors(
   for (const node of nodes) if (!byId.has(node.id)) byId.set(node.id, node);
   const incomingByTarget = new Map<string, ThoughtEdge[]>();
   for (const edge of edges) {
+    if (!carriesContext(edge)) continue;
     const incoming = incomingByTarget.get(edge.target) ?? [];
     incoming.push(edge);
     incomingByTarget.set(edge.target, incoming);
@@ -93,7 +109,7 @@ const CONTENT_KINDS = new Set(['note', 'file', 'link']);
 
 /** A conversation starts wherever the current graph has no structural input. */
 export function isConversationStart(nodeId: string, edges: ThoughtEdge[]): boolean {
-  return !edges.some((edge) => edge.target === nodeId && !edge.data?.isCrossLink);
+  return !edges.some((edge) => edge.target === nodeId && isStructuralEdge(edge));
 }
 
 /** Native session provenance preserves a conversation's axis without assigning node kinds. */
@@ -121,7 +137,7 @@ export function orderConversationEdges(nodes: ThoughtNode[], edges: ThoughtEdge[
 
 /** References carry exactly one turn. */
 export function isSingleNodeReference(edge: ThoughtEdge): boolean {
-  return !!edge.data?.isCrossLink;
+  return edgeRelation(edge) === 'reference';
 }
 
 /** One dashed reference feeding a context. */
@@ -133,7 +149,7 @@ export interface ContextReference {
 export interface ContextPartition {
   /** Structural routes used to assemble the context, including archived bridges. */
   structural: { ordered: ThoughtNode[]; visitedEdgeIds: Set<string> };
-  /** Content nodes (notes / files / links) feeding this context, any edge kind. */
+  /** Content nodes (notes / files / links) feeding this context. */
   materials: ThoughtNode[];
   /** Cross-links that supply material nodes, in the same order as intake. */
   materialReferences: ContextReference[];
@@ -159,8 +175,8 @@ export function partitionContext(
   nodes: ThoughtNode[],
   edges: ThoughtEdge[],
 ): ContextPartition {
-  const structural = edges.filter((e) => !e.data?.isCrossLink);
-  const crossLinks = edges.filter((e) => e.data?.isCrossLink);
+  const structural = edges.filter(isStructuralEdge);
+  const crossLinks = edges.filter(isSingleNodeReference);
 
   // Mainline: structural walk only (content ancestors pulled out as materials)
   const ancestry = walkUpAncestors(nodeId, nodes, structural);
@@ -234,7 +250,7 @@ export function getDescendantIds(
   const visited = new Set(queue);
   while (queue.length > 0) {
     const current = queue.shift()!;
-    const children = edges.filter((e) => e.source === current && !e.data?.isCrossLink)
+    const children = edges.filter((e) => e.source === current && isStructuralEdge(e))
       .map((e) => e.target).filter((id) => !visited.has(id));
     for (const id of children) visited.add(id);
     descendants.push(...children);

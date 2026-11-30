@@ -1,8 +1,9 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
+import { edgeRelation, isStructuralEdge, type EdgeRelation } from './graph';
 
 export interface EdgeEditSettings {
-  relation: 'continue' | 'reference';
+  relation: EdgeRelation;
   route: 'inherit' | 'auto' | 'curve' | 'orthogonal';
   label: string;
 }
@@ -14,7 +15,7 @@ export type EdgeEditResult = { ok: true; edge: ThoughtEdge; semanticChanged: boo
 
 export function readEdgeSettings(edge: ThoughtEdge): EdgeEditSettings {
   return {
-    relation: edge.data?.isCrossLink ? 'reference' : 'continue',
+    relation: edgeRelation(edge),
     route: edge.data?.route ?? 'inherit',
     label: edge.data?.label ?? '',
   };
@@ -44,6 +45,13 @@ export function edgeEditRestriction(edge: ThoughtEdge, nodes: ThoughtNode[]): Ed
   return null;
 }
 
+export function canSetEdgeRelation(edge: ThoughtEdge, restriction: EdgeEditRestriction | null, relation: EdgeRelation): boolean {
+  if (restriction === 'frame') return edgeRelation(edge) === relation;
+  // A material can opt out and restore its original intake route.
+  if (restriction === 'material') return relation === 'association' || relation === (edge.data?.isCrossLink ? 'reference' : 'continue');
+  return true;
+}
+
 /** Validate a draft without changing nodes, history, or the supplied edge. */
 export function applyEdgeSettings(
   edge: ThoughtEdge, nodes: ThoughtNode[], edges: ThoughtEdge[], settings: EdgeEditSettings,
@@ -51,7 +59,7 @@ export function applyEdgeSettings(
   if (!nodes.some((node) => node.id === edge.source) || !nodes.some((node) => node.id === edge.target)) {
     return { ok: false, error: 'missing-node' };
   }
-  if (!['continue', 'reference'].includes(settings.relation)
+  if (!['continue', 'reference', 'association'].includes(settings.relation)
     || !['inherit', 'auto', 'curve', 'orthogonal'].includes(settings.route)
     || typeof settings.label !== 'string' || settings.label.length > 120) {
     return { ok: false, error: 'invalid-settings' };
@@ -59,7 +67,7 @@ export function applyEdgeSettings(
   const current = readEdgeSettings(edge);
   const relationChanged = current.relation !== settings.relation;
   const restricted = edgeEditRestriction(edge, nodes);
-  if (restricted && relationChanged) return { ok: false, error: 'restricted' };
+  if (!canSetEdgeRelation(edge, restricted, settings.relation)) return { ok: false, error: 'restricted' };
 
   // Reference cycles are an existing feedback mechanism. A new structural
   // connection must preserve the DAG, including cycles longer than one hop.
@@ -67,7 +75,7 @@ export function applyEdgeSettings(
     if (edge.source === edge.target) return { ok: false, error: 'self-loop' };
     const outgoing = new Map<string, string[]>();
     for (const candidate of edges) {
-      if (candidate.id === edge.id || candidate.data?.isCrossLink) continue;
+      if (candidate.id === edge.id || !isStructuralEdge(candidate)) continue;
       const targets = outgoing.get(candidate.source) ?? [];
       targets.push(candidate.target);
       outgoing.set(candidate.source, targets);
@@ -92,15 +100,20 @@ export function applyEdgeSettings(
   // Geometry and labels do not change the connection's context behavior.
   let result: ThoughtEdge = { ...edge, data };
   if (relationChanged) {
+    delete data.isAssociation;
     if (settings.relation === 'continue') {
       delete data.isCrossLink;
       result = {
         ...result, sourceHandle: rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
         style: { ...edge.style, strokeDasharray: undefined },
       };
-    } else {
+    } else if (settings.relation === 'reference') {
       data.isCrossLink = true;
       result = { ...result, animated: false, style: { ...edge.style, strokeDasharray: '8 4' } };
+    } else {
+      if (restricted !== 'material') delete data.isCrossLink;
+      data.isAssociation = true;
+      result = { ...result, animated: false, style: { ...edge.style, strokeDasharray: '2 5' } };
     }
   }
   return { ok: true, edge: result, semanticChanged: relationChanged };

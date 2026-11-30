@@ -4,7 +4,7 @@ import { useStore, stripTransient } from '../store';
 import { useProjects } from '../store/projects';
 import { toast, useUiStore } from './ui-store';
 import { t } from '../i18n';
-import { EXPORT_FORMAT_VERSION, activeProjectName } from './export';
+import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
 import { inlineVaultedContent } from './attachment-vault';
 import { savedDocxRulerEdges } from './docx-ruler-data';

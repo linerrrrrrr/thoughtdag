@@ -11,6 +11,7 @@ import { hasNodeFileHost, openNodeFile } from '../lib/node-files';
 import { revealLocalPath } from '../lib/local-path';
 import { triggerParadigmCascade } from '../store/streaming';
 import { extractImage, fetchLinkIntoNode, ingestFiles } from '../lib/content';
+import { isStructuralEdge } from '../lib/graph';
 import { FILE_INPUT_ACCEPT } from '../lib/attachments';
 import { HighlightedMarkdown } from './Markdown';
 import NodeOverview from './NodeOverview';
@@ -127,7 +128,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     setActiveNativeDocumentId(current => active ? attachmentId : current === attachmentId ? null : current);
   }, []);
   const fileRef = useRef<HTMLInputElement>(null);
-  const canContinueWorkflow = useStore(s => s.edges.some(edge => edge.source === id && !edge.data?.isCrossLink && s.nodes.some(node => node.id === edge.target && node.data.stepKind === 'prompt' && !node.data.response && !node.data.isLoading && !node.data.generationFailed)));
+  const canContinueWorkflow = useStore(s => s.edges.some(edge => edge.source === id && isStructuralEdge(edge) && s.nodes.some(node => node.id === edge.target && node.data.stepKind === 'prompt' && !node.data.response && !node.data.isLoading && !node.data.generationFailed)));
 
   // Material may advance a workflow, so only the explicit save can commit.
   const commit = () => {

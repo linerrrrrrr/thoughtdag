@@ -4,11 +4,6 @@ import { useStore } from '../../src/store';
 import { useProjects } from '../../src/store/projects';
 import { makeExampleGraph } from './content/fixtures';
 import type { Example } from '../example-types';
-import splash from '../../runtime/status-pages/splash.html?raw';
-import authorized from '../../runtime/status-pages/authorized.html?raw';
-import startupError from '../../runtime/status-pages/startup-error.html?raw';
-import statusStyles from '../../runtime/status-pages/typography.css?raw';
-import cursorStyles from '../../runtime/design-system/cursors.css?raw';
 
 function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge' | 'map' }) {
   const [ready, setReady] = useState(false);
@@ -47,11 +42,8 @@ function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge
   return ready ? <div style={{ position:'fixed', inset:0 }}><App /></div> : null;
 }
 
-function StatusPage({ html }: {html:string}) {
-  const content = html.replace(/<link[^>]+href="typography.css"[^>]*>/, '<style>' + statusStyles + '</style>')
-    .replace(/<link[^>]+href="\.\.\/design-system\/cursors.css"[^>]*>/, '<style>' + cursorStyles + '</style>')
-    .replace("new URLSearchParams(location.search).get('port')", "'3001'");
-  return <iframe title="桌面状态页" srcDoc={content} style={{width:'100%', minHeight:'85vh', border:0}} />;
+function StatusPage({ page }: {page:string}) {
+  return <iframe title="桌面状态页" src={'./runtime/status-pages/' + page} style={{width:'100%', minHeight:'85vh', border:0}} />;
 }
 function entry(title:string, group:string, description:string, render:ComponentType): Example {
   return { title, group, description, render };
@@ -77,7 +69,7 @@ export const workspaceExamples: Record<string,Example> = {
   MoreActions: entry('更多操作菜单','画布工具','从已展开的更多菜单选择一个工具，按 Esc 收起。',() => <Workspace initial="more" />),
   EdgeContextMenu: entry('连线右键菜单','画布工具','从连线的右键菜单查看或编辑连线属性。关闭后可在示例连线上再次右键打开。',() => <Workspace initial="edge" />),
   ThoughtMapPill: entry('思路地图与继续工作入口','画布工具','在缩远的画布底边打开思路地图，或回到最近处理的节点。',() => <Workspace initial="map" />),
-  DesktopSplash: entry('启动等待页','桌面状态','查看桌面应用启动时的标志与进度动画。',() => <StatusPage html={splash} />),
-  DesktopAuthorization: entry('授权完成页','桌面状态','查看授权完成后呈现给用户的确认信息。',() => <StatusPage html={authorized} />),
-  DesktopStartupError: entry('启动失败页','桌面状态','查看启动失败时显示的服务端口和提示。',() => <StatusPage html={startupError} />),
+  DesktopSplash: entry('启动等待页','桌面状态','查看桌面应用启动时的标志与进度动画。',() => <StatusPage page="splash.html" />),
+  DesktopAuthorization: entry('授权完成页','桌面状态','查看授权完成后呈现给用户的确认信息。',() => <StatusPage page="authorized.html" />),
+  DesktopStartupError: entry('启动失败页','桌面状态','查看启动失败时显示的服务端口和提示。',() => <StatusPage page="startup-error.html?port=3001" />),
 };

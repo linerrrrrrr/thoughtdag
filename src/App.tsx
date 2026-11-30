@@ -79,7 +79,7 @@ import { recapToNote, recapCamera } from './lib/recap';
 import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
 import { hasNativeDocxSource, isDocxDocument } from './lib/document-copy';
-import { isConversationStart } from './lib/graph';
+import { carriesContext, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
@@ -930,7 +930,7 @@ function Canvas() {
           }
           // Arrow keys: walk the DAG (structural edges only)
           if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-            const structural = es.filter((ed) => !ed.data?.isCrossLink);
+            const structural = es.filter(isStructuralEdge);
             let nextId: string | undefined;
             if (e.key === 'ArrowUp') {
               nextId = structural.find((ed) => ed.target === selectedNodeId)?.source;
@@ -1081,7 +1081,7 @@ function Canvas() {
   const searchHitIds = useUiStore((s2) => s2.searchHitIds);
   const inspectedTarget = useContextInspection(state => state.targetId);
   const inspectedEdgeId = useContextInspection(state => state.activeEdgeId);
-  const inspectedSource = edges.find(edge => edge.id === inspectedEdgeId && edge.target === inspectedTarget)?.source;
+  const inspectedSource = edges.find(edge => edge.id === inspectedEdgeId && edge.target === inspectedTarget && carriesContext(edge))?.source;
   // Context Focus uses the same intake rules for one or several targets.
   const focusSets = useMemo(() => {
     if (inspectedTarget || layoutOpen || edges.some(edge => edge.selected)) return null;
@@ -1260,7 +1260,7 @@ function Canvas() {
     const anchor = n.data.anchor;
     if (!anchor?.page) return;
     const grownFrom = st.edges.find((e) =>
-      e.target === n.id && !e.data?.isCrossLink
+      e.target === n.id && isStructuralEdge(e)
       && st.nodes.some((m) => m.id === e.source && (m.data.stepKind === 'file' || m.data.stepKind === 'link' || m.data.stepKind === 'note')))?.source;
     const clippedFrom = anchor.attId ? st.nodes.find((m) => m.data.attachments?.some((a) => a.id === anchor.attId))?.id : undefined;
     const material = clippedFrom ?? grownFrom;

@@ -169,6 +169,10 @@
 }
 .canvas-library-preview > svg:not(.canvas-library-loading) { width: 100%; height: 100%; }
 .canvas-library-map-edge { fill: none; stroke: var(--color-accent); stroke-width: 1.3; }
+.canvas-library-map-edge[data-relation="reference"] { stroke-dasharray: 2.4 1.8; }
+.canvas-library-map-edge[data-relation="association"] {
+  stroke: var(--color-ink-muted); stroke-dasharray: .5 2.4; stroke-linecap: round;
+}
 .canvas-library-map-arrow { fill: var(--color-accent); }
 .canvas-library-map-frame { fill: color-mix(in srgb, var(--color-line) 13%, transparent); stroke: var(--color-line-strong); stroke-width: 1; }
 .canvas-library-map-node { --thumbnail-line: var(--color-line-strong); --thumbnail-fill: var(--color-card); --thumbnail-ink: var(--color-ink-muted); }

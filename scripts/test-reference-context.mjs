@@ -338,6 +338,27 @@ try {
     return { get };
   };
 
+  await asyncTest('associations exclude linked history, files and images from sends and downstream summaries', async () => {
+    const graph = fixture();
+    graph.nodes.push(node('child', { responses: [] }));
+    graph.edges.push(edge('target', 'child'));
+    const baseline = buildContext('child', graph.nodes, graph.edges);
+    const fingerprint = upstreamFingerprint('child', graph.nodes, graph.edges);
+    graph.edges.push(edge('source', 'target', { isAssociation: true }),
+      edge('material', 'child', { isAssociation: true, isCrossLink: true }));
+    assert.deepEqual(buildContext('child', graph.nodes, graph.edges), baseline);
+    assert.equal(upstreamFingerprint('child', graph.nodes, graph.edges), fingerprint);
+    assert.deepEqual(getContextPath('child', graph.nodes, graph.edges).map(n => n.id), ['target', 'child']);
+    assert.deepEqual(ladderContextFor('target', graph.nodes, graph.edges), { thread: '', parentAnswer: undefined });
+    const store = makeStore(graph);
+    await store.get().editQuestion('child', 'Ask downstream');
+    assert.ok(!/ancestor|source|material/.test(textOf(globalThis.__capturedGeneration)));
+    assert.deepEqual(globalThis.__capturedGeneration.images, []);
+    graph.edges.push(edge('ancestor', 'child', { isCrossLink: true }));
+    const separateReference = textOf(buildContext('child', graph.nodes, graph.edges));
+    assert.ok(separateReference.includes('ANSWER_ancestor_SENTINEL') && !separateReference.includes('ANSWER_source_SENTINEL'));
+  });
+
   await asyncTest('rewriting a question removes obsolete instruction marks and retains matching answers and attachments', async () => {
     for (const human of [false, true]) {
       const source = node('source', {
@@ -373,6 +394,23 @@ try {
     assert.deepEqual(store.get().edges.map(edge => edge.source), ['file-8']);
     assert.ok(textOf(captured).includes('ATTACHMENT_8_SENTINEL'));
     assert.ok(!textOf(captured).includes('ATTACHMENT_4_SENTINEL'));
+  });
+
+  await asyncTest('an explicit mention alongside an existing association has an independent reference wire', async () => {
+    const graph = fixture();
+    graph.nodes[2].data.nodeNumber = 3;
+    graph.nodes[3].data.responses = [];
+    const relationship = { ...edge('source', 'target', { isAssociation: true }), id: 'crosslink-source-target' };
+    graph.edges.push(relationship);
+    const store = makeStore(graph);
+    await store.get().editQuestion('target', 'Compare #3.');
+    const pair = store.get().edges.filter(e => e.source === 'source' && e.target === 'target');
+    assert.equal(pair.length, 2);
+    assert.equal(new Set(pair.map(e => e.id)).size, 2);
+    assert.deepEqual(pair[0], relationship);
+    assert.ok(pair[1].data.isCrossLink);
+    const text = textOf(globalThis.__capturedGeneration);
+    assert.ok(text.includes('ANSWER_source_SENTINEL') && !text.includes('ANSWER_ancestor_SENTINEL'));
   });
 
   for (const hasParent of [false, true]) await asyncTest(`first-generation @mention with ${hasParent ? 'a continuation parent' : 'no parent'} includes the referenced turn and each own item once`, async () => {

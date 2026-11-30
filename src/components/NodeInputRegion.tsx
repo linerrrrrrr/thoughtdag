@@ -8,7 +8,7 @@ import { useConnectionLayoutPreferences } from '../lib/connection-layout-prefere
 import { useContextInspection } from '../lib/context-inspection';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { changedInputFiles, inputGraph } from '../lib/node-input-sources';
-import { inheritedAttachments } from '../lib/graph';
+import { inheritedAttachments, isSingleNodeReference } from '../lib/graph';
 import { isContentKind } from '../lib/content';
 import { useUiStore } from '../lib/ui-store';
 import { isViewerMode } from '../lib/viewer';
@@ -93,7 +93,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
     const Icon = attachment ? fileIconFor(attachment.name, attachment.type) : nodeKindIcons[canvasNodeKind(owner)];
     let origin = '';
     if (kind === 'material') origin = t(owner.data.stepKind === 'file' ? 'inputRegion.sharedFile' : 'inputRegion.material');
-    if (kind === 'conversation' && edge?.data?.isCrossLink) origin = t('inputRegion.reference');
+    if (kind === 'conversation' && edge && isSingleNodeReference(edge)) origin = t('inputRegion.reference');
     if (kind === 'local') origin = t('inputRegion.local');
     if (kind === 'inherited') origin = fmt(t('inputRegion.inherited'), { name: sourceName });
     const excluded = !!attachment && (data.excludedAttachmentIds?.includes(attachment.id) ||

@@ -2,11 +2,13 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import { snapshotEdgeSelectionPaths, intersectingEdgeSelection, type EdgeSelectionPath } from '../../src/lib/canvas-selection';
 import { frameMembers, isFrameNode, type Rect } from '../../src/lib/frames';
 import { getNodeNameSource } from '../../src/lib/node-display-name';
+import { edgeRelation } from '../../src/lib/graph';
 import { recapCamera } from '../../src/lib/recap';
 import { useProjects } from '../../src/store/projects';
 import { contentBehindSelection } from './selection-surfaces';
+import { outlineSelection } from './pick';
 import type { ThoughtEdge, ThoughtNode } from '../../src/types';
-import type { GraphObject } from './graph-ownership';
+import { graphInspectionTarget, type GraphObject } from './graph-ownership';
 import { graphIdentities, provideGraphIdentities } from './graph-model';
 import { areaClearEvent, areaFocusEvent, areaQueryEvent, type AreaItem, type AreaRect,
   type CanvasAreaFocus, type CanvasAreaQuery } from './area-types';
@@ -99,9 +101,13 @@ function collect(root: HTMLElement, flow: Flow, {rect,items}: CanvasAreaQuery, p
     if (!edge || edge.hidden) continue;
     const source = getNodeNameSource(byId.get(edge.source)?.data ?? {}, edge.source);
     const target = getNodeNameSource(byId.get(edge.target)?.data ?? {}, edge.target);
-    const reference = !!edge.data?.isCrossLink;
+    const description = {
+      association: `「${source}」与「${target}」仅在画布上关联。`,
+      reference: `「${target}」引用「${source}」的本轮内容。`,
+      continue: `「${target}」沿用「${source}」的上下文。`,
+    }[edgeRelation(edge)];
     items.push({ ...index.edges.get(edge.id)!, parentTitle:'画布',
-      description:reference ? `「${target}」引用「${source}」的本轮内容。` : `「${target}」沿用「${source}」的上下文。`, projectId });
+      description, projectId });
   }
 }
 
@@ -113,7 +119,11 @@ function center(root: HTMLElement, flow: Flow, bounds: Rect) {
 
 export function installAreaCanvas() {
   let stopFocus: (() => void) | undefined;
-  const clear = () => { stopFocus?.(); stopFocus = undefined; };
+  const clear = () => {
+    const stop = stopFocus;
+    stopFocus = undefined;
+    stop?.();
+  };
   const root = () => document.querySelector<HTMLElement>('[data-inspector-product] .react-flow');
   // App registers the actual React Flow instance in its shared camera on initialization.
   const camera = () => recapCamera.current as Flow | null;
@@ -144,9 +154,34 @@ export function installAreaCanvas() {
     const selector = `.react-flow__${edge ? 'edge' : 'node'}[data-id="${CSS.escape(objectId)}"]`;
     const mountedNode = canvas.querySelector(selector);
     if (item.nodeControl && mountedNode && !item.nodeControl.find(mountedNode)) return;
+    if (detail.action === 'inspect') {
+      const target = () => {
+        const wrapper = canvas.querySelector(selector);
+        return wrapper && (item.nodeControl ? item.nodeControl.find(wrapper) : graphInspectionTarget(wrapper));
+      };
+      const current = target();
+      detail.found = true;
+      if (current) { detail.onTarget(current); return; }
+      // React Flow can virtualize the original DOM between selection and inspection.
+      let resolved:Element | null = null;
+      const observer = new MutationObserver(() => {
+        resolved = target() ?? null;
+        if (resolved) clear();
+      });
+      const timeout = window.setTimeout(clear,2000);
+      stopFocus = () => {
+        observer.disconnect();
+        window.clearTimeout(timeout);
+        detail.onTarget(resolved);
+      };
+      observer.observe(canvas,{childList:true,subtree:true});
+      center(canvas,flow,flow.getNodesBounds(edge ? [edge.source,edge.target] : [objectId]));
+      return;
+    }
     const locateEdge = action === 'locate' && !!edge;
     let fittedRoute = false;
     let marked: Element | undefined;
+    let removeOutline: (() => void) | undefined;
     const mark = () => {
       if (marked?.isConnected && (!locateEdge || fittedRoute)) return;
       const object = canvas.querySelector(selector);
@@ -154,6 +189,11 @@ export function installAreaCanvas() {
       if (!element || useProjects.getState().activeId !== item.projectId) return;
       element.setAttribute('data-workbench-area-focused','');
       marked = element;
+      // Outline in viewport pixels, including at the full-canvas overview zoom.
+      if (!edge) {
+        removeOutline?.();
+        removeOutline = outlineSelection(element);
+      }
       const path = locateEdge && element.querySelector<SVGPathElement>('.react-flow__edge-path');
       if (path && !fittedRoute) {
         fittedRoute = true;
@@ -162,7 +202,11 @@ export function installAreaCanvas() {
     };
     const observer = new MutationObserver(mark);
     observer.observe(canvas, {childList:true, subtree:true});
-    stopFocus = () => { observer.disconnect(); marked?.removeAttribute('data-workbench-area-focused'); };
+    stopFocus = () => {
+      observer.disconnect();
+      removeOutline?.();
+      marked?.removeAttribute('data-workbench-area-focused');
+    };
     detail.found = true;
     mark();
     // An off-screen edge remounts when its endpoints are brought back into view.

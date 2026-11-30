@@ -228,6 +228,33 @@ try {
 
   await page.setViewportSize({ width: 1680, height: 1000 });
   await setViewport();
+  const cardWidth = () => card(nodeId).evaluate(element => element.offsetWidth);
+  const startingWidth = await cardWidth();
+  const longLine = '继续输入'.repeat(100);
+  await panelInput().fill(longLine);
+  await settle();
+  assert.equal(await canvasInput().inputValue(), longLine);
+  assert.equal(await cardWidth(), startingWidth, 'Typing in details only updates the shared draft');
+  await canvasInput().fill('第一行');
+  await canvasInput().press('Shift+Enter');
+  await page.keyboard.insertText('第二行');
+  await settle();
+  assert.equal(await canvasInput().inputValue(), '第一行\n第二行');
+  assert.equal(await cardWidth(), startingWidth, 'Short hard lines fit the original node');
+  for (let count = 8; count <= 128 && await cardWidth() === startingWidth; count += 8) {
+    await page.keyboard.insertText('测'.repeat(8));
+    await settle();
+  }
+  const grownWidth = await cardWidth();
+  assert.ok(grownWidth > startingWidth && grownWidth < 1024, `Expected partial growth from ${startingWidth}, got ${grownWidth}`);
+  await canvasInput().fill(longLine);
+  await settle();
+  assert.equal(await cardWidth(), 1024, 'The node reaches its automatic width limit');
+  await canvasInput().fill('');
+  await settle();
+  assert.equal(await cardWidth(), 1024, 'Deleting the draft keeps the expanded node width');
+  pass('Canvas input grows only for soft wraps, stops at 1024 canvas pixels, and keeps its width on deletion');
+
   await panelInput().fill('只明确发送一次');
   await panelInput().press('Enter');
   await settle();

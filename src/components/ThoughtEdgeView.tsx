@@ -9,6 +9,7 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
 import { edgeAdornments } from '../lib/edge-adornments';
+import { carriesContext, edgeRelation, isStructuralEdge } from '../lib/graph';
 import './ThoughtEdgeView.css';
 
 function LabelLayer({ children }: { children: ReactNode }) {
@@ -38,9 +39,10 @@ export default function ThoughtEdgeView({
   const t = useT();
   const inspectedTarget = useContextInspection((state) => state.targetId);
   const activeEdgeId = useContextInspection((state) => state.activeEdgeId);
-  const inspecting = inspectedTarget === target;
+  const relation = edgeRelation({ data });
+  const association = relation === 'association';
+  const inspecting = !association && inspectedTarget === target;
   const active = inspecting && activeEdgeId === id;
-  const isRef = !!data?.isCrossLink;
   const routeMode = data?.route;
   const label = data?.label?.trim();
   const annotationClass = 'max-w-[240px] rounded-tag border border-line bg-card px-2 py-1 text-control text-ink break-words';
@@ -52,8 +54,10 @@ export default function ThoughtEdgeView({
 
   // When selected, force full visibility (overrides the ancestor-dim pass)
   // and thicken the stroke as selection feedback.
-  const edgeStyle = selected || active ? { ...style, strokeWidth: 2.5, opacity: 1 }
-    : inspecting ? { ...style, opacity: activeEdgeId ? 0.45 : 1 } : style;
+  const baseStyle: CSSProperties | undefined = association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
+    strokeDasharray: '2 5', strokeLinecap: 'round' } : style;
+  const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: 2.5, opacity: 1 }
+    : inspecting ? { ...baseStyle, opacity: activeEdgeId ? 0.45 : 1 } : baseStyle;
   // Follow the canvas scale down to 32%, then keep a thin, proportional
   // screen-space minimum without changing the separate interaction path.
   const strokeScale = Math.max(1, 0.32 / Math.max(zoom, 0.01));
@@ -66,23 +70,24 @@ export default function ThoughtEdgeView({
 
   // Order is inspection information, not a permanent part of the wire.
   const mergeIndex = useMemo(() => {
-    if (isRef) return -1;
-    const siblings = edges.filter((e) => e.target === target && !e.data?.isCrossLink);
+    if (relation !== 'continue') return -1;
+    const siblings = edges.filter((e) => e.target === target && isStructuralEdge(e));
     if (siblings.length < 2) return -1;
     siblings.sort((a, b) => (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
     return siblings.findIndex((e) => e.id === id);
-  }, [edges, target, id, isRef]);
+  }, [edges, target, id, relation]);
   const incoming = useMemo(() => {
     const handle = edges.find(edge => edge.id === id)?.targetHandle;
-    return edges.filter(edge => edge.target === target && edge.targetHandle === handle);
+    return edges.filter(edge => edge.target === target && edge.targetHandle === handle && carriesContext(edge));
   }, [edges, target, id]);
   const incomingIndex = Math.max(0, incoming.findIndex((edge) => edge.id === id));
-  const adornments = useMemo(() => edgeAdornments(path, incomingIndex, incoming.length), [path, incomingIndex, incoming.length]);
+  const adornments = useMemo(() => association ? null : edgeAdornments(path, incomingIndex, incoming.length),
+    [association, path, incomingIndex, incoming.length]);
   const badge = adornments?.badge;
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g data-graph-edge={id} data-context-edge-active={active || undefined}>
+    <g data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}>
       <BaseEdge
         path={path}
         style={visibleEdgeStyle}
@@ -118,7 +123,7 @@ export default function ThoughtEdgeView({
           </div>
         </LabelLayer>
       )}
-      {data?.focusRole === 'path' && (
+      {!association && data?.focusRole === 'path' && (
         // Context Focus feed line: bright dots gliding INSIDE the solid
         // stroke (narrower than it, so the line never reads as dashed —
         // dashed is taken: references)

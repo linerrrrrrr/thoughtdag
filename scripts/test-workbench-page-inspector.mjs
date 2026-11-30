@@ -11,6 +11,7 @@ const executablePath = process.env.CHROME_PATH ?? [
 const browser = await chromium.launch({executablePath});
 try {
   const context = await browser.newContext({viewport:{width:1500,height:920},locale:'zh-CN',reducedMotion:'reduce'});
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base.origin});
   // Keep the inspected frame stable across gestures on a live dev server.
   // Storybook's manager channel still handles story navigation and state.
   await context.routeWebSocket(url => url.host === base.host && url.pathname === '/' && url.searchParams.has('token'), () => {});
@@ -44,6 +45,7 @@ try {
   await showDirectory.waitFor();
   const product = outer.frameLocator('.pi-stage > iframe');
   const details = outer.getByRole('complementary',{name:'组件详情'});
+  const cardDialog = outer.getByRole('dialog',{name:'组件说明卡',exact:true});
   const hierarchy = details.getByRole('navigation',{name:'组件层级'});
   const related = details.getByRole('navigation',{name:'关联组件'});
   const children = details.getByRole('navigation',{name:'直接下级'});
@@ -193,6 +195,10 @@ try {
   }
   await focusGroup('conversation');
   await inView(riverHeader);
+  const comparison = product.locator('[data-graph-edge="branch-river--branch-market"]');
+  await comparison.waitFor({state:'attached'});
+  assert.equal(await comparison.getAttribute('data-edge-purpose'),'association');
+  assert.equal(await comparison.locator('[data-edge-direction]').count(),0);
   const annotation = product.getByRole('button',{name:'遮荫记录',exact:true});
   await pick.click();
   await pointAt(annotation);
@@ -217,7 +223,7 @@ try {
   await product.locator('[data-workbench-pick-surface]').waitFor();
   const box = await region.boundingBox();
   await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 0.5});
-  assert.match(await details.getByRole('link',{name:'打开「画布框选区域」的目录样例'}).getAttribute('href'), /parts-canvas--selection-region/);
+  assert.match(await details.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'), /parts-canvas--selection-region/);
   await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 8});
   await pickSurface(product.locator('[data-selection-region-resize] .resize-grip'),0.5,'框选范围手柄 · 调整框选范围');
   await page.mouse.move(box.x + box.width / 2, box.y - 8);
@@ -228,7 +234,7 @@ try {
     outsideY >= frameBounds.y && outsideY < frameBounds.y + frameBounds.height;
   await checkOutline('hover', overFrame ? groupFrame : product.locator('.react-flow__pane'));
   await pickSurface(riverHeader,0.05,'问答节点顶栏',headerPoint);
-  assert.match(await details.getByRole('link',{name:'打开「问答节点顶栏」的目录样例'}).getAttribute('href'),/parts-canvas--thought-node-header/);
+  assert.match(await details.getByRole('link',{name:'查看「问答节点顶栏」的说明卡'}).getAttribute('href'),/parts-canvas--thought-node-header/);
   await hierarchy.getByRole('button',{name:'问答节点 · 河岸路线',exact:true}).click();
   await details.getByRole('heading',{name:'问答节点 · 河岸路线',exact:true}).waitFor();
   assert.equal(await parentObject.innerText(),'画布分区 · 对话分支与汇合');
@@ -271,10 +277,16 @@ try {
   await hierarchy.getByRole('button',{name:'选区属性标题栏',exact:true,pressed:true}).waitFor();
   const location = details.getByRole('definition').filter({hasText:'右侧工具卡位'});
   await location.waitFor();
-  const sampleLink = details.getByRole('link',{name:'打开「选区属性面板」的目录样例'});
-  const [sampleTab] = await Promise.all([page.waitForEvent('popup'),sampleLink.click()]);
+  const sampleLink = details.getByRole('link',{name:'查看「选区属性面板」的说明卡'});
+  await sampleLink.click();
+  await cardDialog.frameLocator('iframe').locator('[data-workbench-card="SelectionInspector"]').waitFor();
+  assert.equal(context.pages().length,1,'The owning component card must open in the inspector tab');
+  const externalLink = cardDialog.getByRole('link',{name:'在新标签页打开',exact:true});
+  const [sampleTab] = await Promise.all([page.waitForEvent('popup'),externalLink.click()]);
   await sampleTab.frameLocator('#storybook-preview-iframe').locator('[data-workbench-card="SelectionInspector"]').waitFor();
   await sampleTab.close();
+  await cardDialog.getByRole('button',{name:'返回检查结果',exact:true}).click();
+  await hierarchy.getByRole('button',{name:'选区属性标题栏',exact:true,pressed:true}).waitFor();
   async function checkPosition(target) {
     const {x,y,width,height} = await target.evaluate(el=>{
       const {x,y,width,height} = el.getBoundingClientRect();
@@ -290,7 +302,7 @@ try {
   await checkPosition(properties);
   await details.getByRole('button',{name:'工作区',exact:true}).click();
   assert.equal(await location.count(),0);
-  await details.getByRole('link',{name:'打开「工作区」的目录样例'}).waitFor();
+  await details.getByRole('link',{name:'查看「工作区」的说明卡'}).waitFor();
   await page.setViewportSize({width:1500,height:920});
   console.log('PASS · collapsed catalog navigation, raw-element story link, dock label and live viewport bounds');
   await operate.click();
@@ -428,7 +440,7 @@ try {
     await pickSurface(modelPanel,0.5,'Agent 模型设置面板',point);
     await checkPosition(modelPanel);
   }
-  const modelSample = details.getByRole('link',{name:/目录样例/});
+  const modelSample = details.getByRole('link',{name:/说明卡/});
   assert.equal(new URL(await modelSample.getAttribute('href'),base).searchParams.get('path'),'/story/source-picker--via-source');
   const panelRadius = await modelPanel.evaluate(el=>getComputedStyle(el).borderRadius);
   await details.locator('.pi-values > div').filter({hasText:'圆角'}).getByText(panelRadius,{exact:true}).waitFor();
@@ -530,6 +542,16 @@ try {
   await scenes.selectOption('home');
   await product.locator('[data-landing-page]').waitFor();
   await pick.click();
+  await pointAt(product.getByPlaceholder('你想探索什么？',{exact:true}));
+  const questionTitle = '你想探索什么？多行输入框';
+  await details.getByRole('heading',{name:questionTitle,exact:true}).waitFor();
+  await details.getByRole('button',{name:'复制「'+questionTitle+'」的名称',exact:true}).click();
+  await details.getByRole('status').filter({hasText:'已复制'}).waitFor();
+  assert.equal(await details.evaluate(el=>el.ownerDocument.defaultView.navigator.clipboard.readText()),questionTitle);
+  await details.getByRole('link',{name:'查看「首页提问区」的说明卡',exact:true}).click();
+  await cardDialog.frameLocator('iframe').locator('[data-workbench-card="LandingPage"]').waitFor();
+  await cardDialog.getByRole('button',{name:'返回检查结果',exact:true}).click();
+  await details.getByRole('heading',{name:questionTitle,exact:true}).waitFor();
   await pointAt(product.locator('[data-node-execution-option="codex"]'));
   await details.getByRole('heading',{name:/^来源选择器 · Agent 执行/}).waitFor();
   assert.equal(await product.locator('[data-draft-model-source]').count(),0);
@@ -542,10 +564,13 @@ try {
   await details.getByRole('heading',{name:'来源选项行 · Codex',exact:true}).waitFor();
   assert.ok(await row.isVisible());
   assert.ok(!(await product.locator('[data-agent-model-options]').count()));
-  const sourceCard = details.getByRole('link',{name:'打开「来源选项行」的目录样例'});
-  const [sourceTab] = await Promise.all([page.waitForEvent('popup'),sourceCard.click()]);
-  await sourceTab.frameLocator('#storybook-preview-iframe').locator('[data-workbench-card="source-row"]').waitFor();
-  await sourceTab.close();
+  const sourceCard = details.getByRole('link',{name:'查看「来源选项行」的说明卡'});
+  await sourceCard.click();
+  const sourceSample = cardDialog.frameLocator('iframe').locator('[data-workbench-card="source-row"]');
+  await sourceSample.getByRole('button',{name:'交互与位置',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await cardDialog.waitFor({state:'hidden'});
+  await details.getByRole('heading',{name:'来源选项行 · Codex',exact:true}).waitFor();
   await details.getByText('var(--radius-control)',{exact:true}).waitFor();
   await related.getByRole('button',{name:'来源选择器',exact:true}).click();
   await details.getByRole('heading',{name:'来源选择器',exact:true}).waitFor();
