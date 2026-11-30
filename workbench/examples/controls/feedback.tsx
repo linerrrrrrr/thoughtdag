@@ -1,6 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { Background, ReactFlow, ReactFlowProvider } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
 import { useStore } from '../../../src/store';
 import { useUiStore, toast } from '../../../src/lib/ui-store';
 import { WHATS_NEW } from '../../../src/whats-new';

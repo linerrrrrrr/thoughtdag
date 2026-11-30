@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DraftExecutionPicker } from '../src/components/ui/ModelPicker';
+import '../src/components/LandingPage.css';
 import { modelExecutionKind, supportedAgentOptions } from '../src/lib/node-execution';
 import { catalogModel } from '../src/lib/model-sources';
 import { setModelsCache } from '../src/lib/use-models';

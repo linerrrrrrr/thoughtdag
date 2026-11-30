@@ -1,5 +1,5 @@
 import { appSettings } from './lib/disk-storage';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
   Background,
@@ -15,8 +15,6 @@ import {
   applyEdgeChanges,
   BackgroundVariant,
 } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
-import 'highlight.js/styles/github.css';
 import { ArrowRight, Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, ImageDown, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
 import './index.css';
 import { nodeKindIcons } from './lib/content-icons';
@@ -27,8 +25,7 @@ import CanvasControls from './components/CanvasControls';
 import CanvasDetailControl from './components/CanvasDetailControl';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
-import { canvasTypeVariables } from './lib/canvas-typography';
-import { useCanvasTypographyPreferences } from './lib/canvas-typography-preferences';
+import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
@@ -121,7 +118,7 @@ import { isViewerMode, isViewerUnavailable } from './lib/viewer';
 import { useZoomTier } from './lib/use-map-mode';
 import { TimelineBar } from './components/ui/TimelineBar';
 import TimelineOverviewModal from './components/ui/TimelineOverviewModal';
-import { useStore as useRfStore, useReactFlow } from '@xyflow/react';
+import { useReactFlow } from '@xyflow/react';
 
 // Material, runnable and frame cards use the same renderer in every project.
 // Conversation and orchestration cards follow the active project kind.
@@ -2287,30 +2284,6 @@ function ThoughtMapPill({ panelShiftWidth }: { panelShiftWidth: number }) {
 
 // Must live inside <ReactFlow> to reach the flow store.
 function ZoomTierTag() {
-  const tier = useZoomTier();
-  const zoom = useRfStore((s) => s.transform[2]);
-  const canvas = useRfStore((s) => s.domNode);
-  const typography = useCanvasTypographyPreferences((s) => s.settings);
-  useLayoutEffect(() => {
-    canvas?.setAttribute('data-zoom-tier', tier);
-  }, [canvas, tier]);
-  useLayoutEffect(() => {
-    if (!canvas) return;
-    const overviewTargetSize = uiToScreen(32);
-    canvas.style.setProperty('--tdag-zoom', String(zoom));
-    const scales = canvasTypeVariables(typography, zoom);
-    for (const [name, value] of Object.entries(scales)) {
-      canvas.style.setProperty(name, String(value));
-    }
-    // Publish once per viewport; nodes expose their screen-space commands only
-    // while selected or focused and their own detail tier has undersized controls.
-    const smallTargets = [
-      [28 * scales['--canvas-conversation-scale'], 'full'],
-      [overviewTargetSize * scales['--canvas-summary-compensation'], 'summary'],
-      [overviewTargetSize * scales['--canvas-compact-compensation'], 'compact'],
-    ] as const;
-    const levels = smallTargets.filter(([size]) => size * zoom < 23.99).map(([, tier]) => tier).join(' ');
-    if (levels !== canvas.dataset.smallNodeTargets) canvas.setAttribute('data-small-node-targets', levels);
-  }, [canvas, zoom, typography]);
+  useCanvasViewportStyles();
   return null;
 }

@@ -1,4 +1,5 @@
 import { useId, type ButtonHTMLAttributes } from 'react';
+import './CanvasLayoutPanel.css';
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
   label: string;

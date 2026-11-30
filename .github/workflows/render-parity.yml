@@ -1,0 +1,60 @@
+name: Product rendering across Storybook, web and desktop
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      THOUGHTDAG_DISK_STORAGE: '0'
+      APP_URL: http://127.0.0.1:5173
+      PREVIEW_URL: http://127.0.0.1:4173
+      STORYBOOK_URL: http://127.0.0.1:6006
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: node node_modules/playwright-core/cli.js install chromium
+      - run: npm run test:source-build
+      - run: npm run build
+      - name: Compare the same product scene in all four renderers
+        shell: bash
+        run: |
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/web.log" 2>&1 &
+          web=$!
+          node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          preview=$!
+          npm run storybook -- --ci > "$RUNNER_TEMP/storybook.log" 2>&1 &
+          storybook=$!
+          trap 'kill "$web" "$preview" "$storybook" 2>/dev/null || true' EXIT
+          for url in "$APP_URL" "$PREVIEW_URL" "$STORYBOOK_URL/index.json"; do
+            curl --retry 90 --retry-delay 2 --retry-connrefused --max-time 15 -fsS "$url" -o /dev/null
+          done
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a npm run test:render-parity
+          else
+            npm run test:render-parity
+          fi
+      - name: Show service logs on failure
+        if: failure()
+        shell: bash
+        run: tail -n 80 "$RUNNER_TEMP"/{web,preview,storybook}.log || true

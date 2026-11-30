@@ -1,7 +1,6 @@
 import { defineConfig, loadEnv, normalizePath } from 'vite'
 import type { Connect, Plugin } from 'vite'
-import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
+import { renderingOptimizeDeps, renderingPlugins } from './scripts/vite-rendering'
 import { createRequire } from 'node:module'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -9,6 +8,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { designRegistryGate } from './scripts/design-registry-vite'
+import { verifySourceOutput } from './scripts/source-build-vite'
 
 type StorageOptions = { dataRoot: string; database: boolean }
 
@@ -86,12 +86,12 @@ export default defineConfig(({ command, mode, isPreview }) => {
   }
   return {
     define: { __THOUGHTDAG_DISK_STORAGE_REQUIRED__: JSON.stringify(Boolean(options)) },
-    plugins: [protectLocalData(privateDirs), {
+    plugins: [verifySourceOutput(), protectLocalData(privateDirs), {
       name: 'thoughtdag-local-runner',
       configureServer: attachRunner,
       configurePreviewServer: options ? attachRunner : undefined,
       closeBundle: () => disposeRunner?.(),
-    }, designRegistryGate(), react(), tailwindcss(), ...(storage && options ? [{
+    }, designRegistryGate(), ...renderingPlugins(), ...(storage && options ? [{
       name: 'thoughtdag-local-storage',
       configureServer(server: import('vite').ViteDevServer) {
         server.middlewares.use(storage.createBrowserStorage(options))
@@ -100,9 +100,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
         server.middlewares.use(storage.createBrowserStorage(options))
       },
     }] : [])],
-    // Keep the document package next to its emitted ZIP worker during dev.
-    // Prebundling relocates the module to .vite/deps without its assets folder.
-    optimizeDeps: { exclude: ['superdoc', '@superdoc/docx-engine'] },
+    optimizeDeps: renderingOptimizeDeps,
     server: {
       fs: {
         deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'],

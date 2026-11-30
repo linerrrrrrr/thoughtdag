@@ -8,7 +8,7 @@ const net = require('net');
 const os = require('os');
 const fsp = require('fs/promises');
 
-// Development: the repo root (live dist + server.mjs + root node_modules).
+// Development: the repo root (source-built UI + server.mjs + root node_modules).
 // Packaged: a self-contained payload under Resources — same three files,
 // prepared by scripts/prepare-payload.mjs with production deps only.
 const ROOT = app.isPackaged
@@ -68,6 +68,7 @@ function whyLib() {
 }
 let serverProc = null;
 let win = null;
+let openingWindow = null;
 
 // Closing the window hides it: the page is where answers stream and unsent
 // drafts live, so it keeps running. On macOS always (the Dock brings it
@@ -87,7 +88,17 @@ function prefs() {
 const hidesOnClose = () => process.platform === 'darwin' || !!prefs().closeToTray;
 
 function showWindow() {
-  if (!win || win.isDestroyed()) { void boot(); return; }
+  if (!win || win.isDestroyed()) {
+    if (!openingWindow) {
+      openingWindow = boot().catch(error => {
+        console.error(error);
+        const message = app.getLocale().startsWith('zh') ? '无法打开当前版本。' : 'Could not open the current version.';
+        dialog.showErrorBox('ThoughtDAG', message + '\n\n' + error.message);
+        app.exit(1);
+      }).finally(() => { openingWindow = null; });
+    }
+    return;
+  }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -150,6 +161,27 @@ async function waitReady(port, tries = 120) {
 }
 
 async function boot() {
+  const webDir = app.isPackaged ? path.join(ROOT, 'dist')
+    : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs')).desktopWebDir(ROOT);
+  // Direct launches (including electron .) must prepare the checkout as well.
+  // Packaged copies contain a verified payload and do not require a system Node.
+  if (!app.isPackaged) {
+    await new Promise((resolve, reject) => {
+      const child = spawn(process.env.npm_node_execpath || 'node', [path.join(ROOT, 'scripts', 'source-build.mjs'), '--desktop'],
+        { cwd: ROOT, windowsHide: true, stdio: ['ignore', 'inherit', 'pipe'] });
+      let detail = '';
+      child.stderr.setEncoding('utf8').on('data', chunk => {
+        process.stderr.write(chunk);
+        detail = (detail + chunk).slice(-3000);
+      });
+      child.once('error', reject);
+      child.once('close', (code, signal) => {
+        if (code === 0) resolve();
+        else reject(new Error(detail.trim() || `Source build exited with ${signal || code}.`));
+      });
+    });
+    if (quitting) return;
+  }
   const port = await freePort();
   serverProc = utilityProcess.fork(path.join(ROOT, 'server.mjs'), [], {
     cwd: ROOT, // .env resolves from the project root, same as `npm run server`
@@ -157,7 +189,7 @@ async function boot() {
     // connects to 127.0.0.1, so the bundled server must never bind anything
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
-    env: { ...process.env, PORT: String(port), SERVE_DIST: path.join(ROOT, 'dist'), HOST: '127.0.0.1',
+    env: { ...process.env, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
       THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',
@@ -674,7 +706,7 @@ if (!lock) {
     if (link) deliverDeepLink(link);
   });
   app.whenReady().then(() => {
-    void boot();
+    showWindow();
     setupShell();
     setupAgentSessions();
     setupAgents();
@@ -686,7 +718,7 @@ if (!lock) {
     }
   });
   // the Dock click brings back the hidden window rather than booting a second server
-  app.on('activate', () => { if (win && !win.isDestroyed()) showWindow(); else if (BrowserWindow.getAllWindows().length === 0) boot(); });
+  app.on('activate', () => { if (win || BrowserWindow.getAllWindows().length === 0) showWindow(); });
   app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('will-quit', () => { serverProc?.kill(); if (codexRpc && codexRpc !== 'dead') codexRpc.proc.kill(); for (const r of runtimes.values()) r.shutdown(); });

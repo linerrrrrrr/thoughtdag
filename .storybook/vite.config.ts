@@ -1,14 +1,14 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
+import { renderingOptimizeDeps, renderingPlugins } from '../scripts/vite-rendering';
 import { componentStyleRegistry } from './style-registry';
 import { ownershipInstrumentation } from './ownership-instrumentation';
 
 // The application Vite config mounts the local database during development.
 // The workbench renders its own fixtures on a separate origin.
 export default defineConfig({
-  plugins: [react({babel:{plugins:[ownershipInstrumentation]}}), tailwindcss(), componentStyleRegistry(), {
+  optimizeDeps: renderingOptimizeDeps,
+  plugins: [...renderingPlugins({babel:{plugins:[ownershipInstrumentation]}}), componentStyleRegistry(), {
     name: 'workbench-startup-fixture',
     enforce: 'pre',
     resolveId(id, importer) {

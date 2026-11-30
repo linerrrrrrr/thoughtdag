@@ -1326,7 +1326,13 @@ app.get('/oauth/openrouter/code', (_req, res) => {
 // same dist that runs on the Workers deployment runs here unchanged —
 // one bundle, three hosts (worker, browser+proxy, desktop shell).
 if (process.env.SERVE_DIST) {
-  const distDir = process.env.SERVE_DIST;
+  const distDir = path.resolve(process.env.SERVE_DIST);
+  // A source checkout can also serve its web build directly through the proxy.
+  // Packaged payloads ship their own validated assets without build-time tools.
+  if (distDir === path.join(projectRoot, 'dist') && fs.existsSync(path.join(projectRoot, 'scripts/source-build.mjs'))) {
+    const { ensureSourceBuild } = await import('./scripts/source-build.mjs');
+    await ensureSourceBuild({ root: projectRoot, outDir: distDir });
+  }
   app.use(express.static(distDir));
   // SPA fallback (Express 5: middleware, not a '*' route)
   app.use((req, res, next) => {

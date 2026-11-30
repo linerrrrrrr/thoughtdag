@@ -38,6 +38,14 @@ npm run smoke
 
 如果某项检查无法运行，或者失败来自与本次改动无关的既有问题，请在 Pull Request 中明确说明。
 
+### 验证不同入口的呈现
+
+同一版本的产品节点在相同数据、主题、视口、字体设置和画布缩放下，应具有一致的排版、颜色和几何尺寸。工作台的检查工具和桌面窗口外框有各自的用途。公共样式从 `src/index.css` 加载，画布缩放和字体补偿使用产品组件的同一套逻辑。
+
+首次运行桌面版前执行 `npm ci --prefix desktop`。在同一份源码下分别启动 `npm run storybook`、`npm run dev` 和 `npm run preview`。然后运行 `npm run test:render-parity`，测试会自动打开隔离的 Electron 实例，使用同一份只读样例比较四个入口。自定义端口可设置 `STORYBOOK_URL`、`APP_URL` 和 `PREVIEW_URL`。Linux 无桌面环境时可使用 `xvfb-run -a npm run test:render-parity`。
+
+浏览器默认预览和源码版 Electron 会在启动时校验源码与产物，发现过期会先构建。自定义预览目录按构建时的模式和基础路径校验。安装包只收录本次构建清单中的文件。提交检查和桌面发布工作流都执行跨入口测试。
+
 ## Pull Request 要求
 
 - 每个 Pull Request 尽量只解决一个问题。

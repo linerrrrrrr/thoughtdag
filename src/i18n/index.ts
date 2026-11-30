@@ -41,6 +41,13 @@ export const useI18n = create<I18nState>((set) => ({
   },
 }));
 
+/** Font fallback and screen readers use the language on the document element. */
+export function bindDocumentLanguage() {
+  const apply = ({ lang }: I18nState) => { document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; };
+  apply(useI18n.getState());
+  return useI18n.subscribe(apply);
+}
+
 /** Reactive translator — components re-render when the language changes. */
 const currentLang = () => useI18n.getState().lang;
 export function useT(): (key: MessageKey) => string {

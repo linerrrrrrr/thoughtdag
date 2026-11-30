@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "@xyflow/react/dist/style.css";
+@import "highlight.js/styles/github.css";
 @import "./components/CanvasReading.css";
 @import "./design-system/typography-surfaces.css";
 @import "../runtime/design-system/cursors.css";
@@ -74,7 +78,7 @@
    softer overlays. Every appearance shares the same shape hierarchy. */
 @theme {
   /* Typography — self-hosted Inter (UI/body) + JetBrains Mono (data/code),
-     loaded via @fontsource in main.tsx; CJK falls back to PingFang. */
+     loaded above; CJK falls back to PingFang. */
   --font-sans: 'Inter Variable', 'Noto Sans SC', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'SF Mono', 'PingFang SC', monospace;
 

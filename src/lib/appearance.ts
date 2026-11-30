@@ -33,7 +33,7 @@ interface AppearanceState {
       Subscribe to this to re-derive anything computed from token values
       (edge palettes resolve through it). */
   resolved: 'light' | 'dark';
-  setLighting: (l: Lighting) => void;
+  setLighting: (l: Lighting, options?: { persist?: boolean }) => void;
   setPaper: (p: Paper) => void;
 }
 
@@ -41,8 +41,8 @@ export const useAppearance = create<AppearanceState>((set, get) => ({
   lighting: (appSettings.getItem(LS_LIGHTING) as Lighting) || 'light',
   paper: (appSettings.getItem(LS_PAPER) as Paper) || 'plain',
   resolved: 'light',
-  setLighting: (lighting) => {
-    appSettings.setItem(LS_LIGHTING, lighting);
+  setLighting: (lighting, { persist = true } = {}) => {
+    if (persist) appSettings.setItem(LS_LIGHTING, lighting);
     set({ lighting, resolved: apply(lighting, get().paper) });
   },
   setPaper: (paper) => {

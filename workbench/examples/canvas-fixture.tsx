@@ -1,6 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, useStore as useFlowStore, type NodeProps } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, type NodeProps } from '@xyflow/react';
+import { useCanvasViewportStyles } from '../../src/lib/use-canvas-viewport-styles';
 import { useStore } from '../../src/store';
 import { useProjects, type ProjectMeta } from '../../src/store/projects';
 import { useUiStore } from '../../src/lib/ui-store';
@@ -115,7 +115,7 @@ const byView = { diagram: selectionIds, thought: ['question'], content: ['note']
 
 export function Diagram({ view = 'diagram', children, leftDragPans = false }: { view?: GraphView; children?: ReactNode; leftDragPans?: boolean }) {
   const graphNodes = useStore(s => s.nodes), graphEdges = useStore(s => s.edges);
-  const zoom = useFlowStore(s => s.transform[2]);
+  useCanvasViewportStyles();
   const ids = byView[view];
   const diagram = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -137,7 +137,6 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false }: { 
   const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target));
   return <div className="wb-canvas-diagram" ref={diagram}><View.Provider value={view}>
     <ReactFlow<ThoughtNode, ThoughtEdge> data-type-surface="canvas-viewport" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      style={{ '--tdag-zoom': zoom } as CSSProperties}
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}
       proOptions={{ hideAttribution: true }}
       onNodesChange={changes => useStore.setState(s => {

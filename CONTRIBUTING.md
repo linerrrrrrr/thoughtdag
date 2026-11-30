@@ -38,6 +38,14 @@ npm run smoke
 
 If a check cannot be run or has an unrelated pre-existing failure, explain that clearly in the pull request.
 
+### Check rendering across hosts
+
+Product nodes at the same revision, data, theme, viewport, typography settings and camera zoom should agree in layout, color and geometry. The workbench inspector and native window decorations have their own controls. Product styles enter through `src/index.css` and canvas examples share the application's viewport and typography logic.
+
+Install the desktop dependencies with `npm ci --prefix desktop`. Start `npm run storybook`, `npm run dev` and `npm run preview` from the same checkout. Run `npm run test:render-parity` to compare a read-only fixture across those three hosts and an isolated Electron renderer launched by the test. Set `STORYBOOK_URL`, `APP_URL` and `PREVIEW_URL` for custom ports. On headless Linux use `xvfb-run -a npm run test:render-parity`.
+
+The default web preview and source Electron app check their build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs in pull requests and before a desktop release.
+
 ## Pull request guidelines
 
 - Keep each pull request focused on one problem.

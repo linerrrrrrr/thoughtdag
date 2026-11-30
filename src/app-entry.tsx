@@ -1,7 +1,5 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/inter/index.css'
-import '@fontsource-variable/jetbrains-mono/index.css'
 import App from './App'
 import { bootProjects } from './store/projects'
 import { isViewerMode, bootViewer } from './lib/viewer'
@@ -10,9 +8,11 @@ import { installDshSessionsBridge } from './lib/agents/harness-bridge'
 import { ensureAgentHost } from './lib/agents/host'
 import { onDiskStorageError } from './lib/disk-storage'
 import { toast } from './lib/ui-store'
-import { t } from './i18n'
+import { bindDocumentLanguage, t } from './i18n'
 
 initAppearance()
+const stopLanguageSync = bindDocumentLanguage()
+import.meta.hot?.dispose(stopLanguageSync)
 onDiskStorageError(conflict => toast('error', t(conflict ? 'storage.canvasConflict' : 'storage.writeFailed'), 0))
 
 // Embedded hosts expose their own session bridge and update check.
