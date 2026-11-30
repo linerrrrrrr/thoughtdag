@@ -52,9 +52,11 @@ async function checkFirstQuestion(kind, width, lang) {
           return { installed: true, models: [{ provider: 'anthropic', id: 'sonnet', name: 'Sonnet', vision: true }], default: 'anthropic/sonnet' };
         }
         const installed = window.fixtureAgentOnline && runtime === 'codex';
-        const models = installed ? ['codex-fixture-agent', 'codex-mini'].map(id => ({
-          provider: 'codex', id, name: id, efforts: ['low', 'high', 'xhigh', 'ultra'], defaultEffort: 'low', supportsFast: true,
-        })) : [];
+        const models = installed ? [
+          { provider: 'codex', id: 'codex-fixture-agent', name: 'codex-fixture-agent',
+            efforts: ['low', 'high', 'xhigh', 'ultra'], defaultEffort: 'low', supportsFast: true },
+          { provider: 'codex', id: 'codex-mini', name: 'codex-mini', supportsFast: true },
+        ] : [];
         return { installed, models, default: installed ? 'codex/codex-fixture-agent' : null };
       },
       canvasWorkspace: async () => 'D:/fixture-workspace',
@@ -138,7 +140,7 @@ async function checkFirstQuestion(kind, width, lang) {
     const sourceName = kind === 'api' ? 'Team connection' : 'Codex';
     const source = panel.getByRole('button', { name: new RegExp(sourceName, 'i') });
     await source.click();
-    await checkMenuSide(option(kind), panel, 6);
+    await checkMenuSide(trigger, panel, 6);
     assert.equal(await option(kind).getAttribute('aria-pressed'), 'true');
     const modelOption = panel.getByRole('button', { name: kind === 'api' ? apiName : 'fixture-agent', exact: true });
     if (kind === 'api') {
@@ -180,9 +182,29 @@ async function checkFirstQuestion(kind, width, lang) {
       await panel.getByRole('button', { name: 'mini', exact: true }).click();
       assert.ok((await trigger.boundingBox()).width < originalWidth, 'The shorter model changes the trigger width.');
       assert.equal(await panelLeft(), openedLeft, 'Changing models keeps the open panel in place.');
+      const field = panel.getByRole('group', { name: lang === 'zh' ? '思考强度' : 'Reasoning effort', exact: true });
+      assert.equal(await field.getByRole('slider').count(), 0);
+      assert.equal(await field.getByRole('button').count(), 0);
+      assert.ok(await field.locator('output').isVisible(), 'A model without effort levels still reports its default.');
+      assert.equal(await field.getByRole('switch').count(), 0);
+      assert.ok(await panel.getByRole('switch').isVisible(), 'Fast is a sibling even when effort has no levels.');
       await modelOption.click();
-      const slider = panel.getByRole('slider');
-      await panel.getByRole('button', { name: 'XHigh', exact: true }).click();
+      const slider = field.getByRole('slider');
+      await slider.waitFor();
+      assert.ok(await field.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        const fast = el.parentElement.querySelector('.agent-options-speed').getBoundingClientRect();
+        return bounds.height > 0 && bounds.width > 0 && bounds.bottom <= fast.top + 1 &&
+          [...el.children].every(child => {
+            const rect = child.getBoundingClientRect();
+            return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+              rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+          });
+      }), 'The effort group encloses its heading, value, levels and slider and ends before Fast.');
+      await slider.press('Tab');
+      assert.ok(await panel.getByRole('switch').evaluate(el => el === document.activeElement));
+      const xhigh = panel.getByRole('button', { name: 'XHigh', exact: true });
+      await xhigh.click();
       assert.equal(await slider.getAttribute('aria-valuetext'), 'XHigh');
       assert.equal(await panelLeft(), openedLeft, 'Changing the thinking effort keeps the open panel in place.');
       assert.equal(await panel.locator('[data-agent-effort-label]').innerText(), 'XHigh');
@@ -191,6 +213,17 @@ async function checkFirstQuestion(kind, width, lang) {
       assert.equal(await slider.getAttribute('aria-valuetext'), 'Ultra');
       await panel.locator('[data-agent-effort-reset]').click();
       assert.equal(await slider.getAttribute('aria-valuetext'), 'Low');
+      const track = await slider.boundingBox();
+      const y = track.y + track.height / 2;
+      await page.mouse.move(track.x + track.width * .05, y);
+      await page.mouse.down();
+      await page.mouse.move(track.x + track.width * .6, y, { steps: 8 });
+      assert.equal(await slider.getAttribute('aria-valuetext'), 'XHigh');
+      assert.match(await trigger.getAttribute('aria-label'), /fixture-agent · Low/, 'Dragging previews the effort before release.');
+      await page.mouse.up();
+      assert.match(await trigger.getAttribute('aria-label'), /fixture-agent · XHigh/, 'Releasing the thumb commits the snapped level.');
+      assert.equal(await xhigh.getAttribute('aria-pressed'), 'true', 'The step buttons reflect the snapped level.');
+      await slider.press('Home');
       await slider.press('ArrowRight');
       assert.equal(await slider.getAttribute('aria-valuetext'), 'High');
       const fast = panel.locator('[data-agent-fast]');
@@ -287,5 +320,6 @@ async function checkFirstQuestion(kind, width, lang) {
 try {
   await checkFirstQuestion('codex', 1440, 'zh');
   await checkFirstQuestion('api', 390, 'en');
+  await checkFirstQuestion('codex', 390, 'en');
   await checkFirstQuestion('codex', 320, 'zh');
 } finally { await browser.close(); }

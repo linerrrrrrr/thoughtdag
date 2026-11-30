@@ -1,39 +1,49 @@
 .overview-ruler {
   position: absolute;
   pointer-events: none;
-  z-index: 5;
+  /* Visible ticks take precedence where the resize target extends beyond the shell. */
+  z-index: 13;
 }
-/* The canvas reads port bounds immediately after zoom, resize or a lane change. */
+/* React Flow reads port bounds immediately after a resize or a lane change. */
 .overview-ruler,
 .overview-ruler .overview-ruler-mark {
   transition-property: none;
 }
-.overview-ruler::before {
-  content: '';
+.overview-ruler > [data-overview-ruler-track] {
   position: absolute;
   inset: 0 auto 0 50%;
-  width: calc(2px * var(--ruler-scale));
+  width: 1px;
   transform: translateX(-50%);
-  background: var(--color-line-strong);
-  border-radius: var(--radius-port);
+  background: var(--color-line);
 }
 .overview-ruler .react-flow__handle.overview-ruler-mark {
-  height: calc(5px * var(--ruler-scale));
+  width: 100%;
+  min-width: 0;
+  height: 2px;
   min-height: 0;
+  margin-top: -1px;
   right: auto;
-  transform: translateY(-50%);
-  border: 1px solid color-mix(in srgb, var(--color-ink) 28%, transparent);
-  border-radius: var(--radius-port);
-  background: var(--color-amber-300);
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-amber-500);
   pointer-events: auto;
 }
+/* Keep the painted port above every transparent target, even when nearby
+   targets overlap at overview zoom. Only the target uses screen dimensions. */
 .overview-ruler .overview-ruler-mark::after {
   content: '';
   position: absolute;
-  inset: calc(-5px * var(--ruler-scale)) calc(-4px * var(--ruler-scale));
+  z-index: -1;
+  top: 50%;
+  /* Let the target expand into the canvas without covering the card edge. */
+  left: 0;
+  width: max(100%, calc(16px / var(--tdag-zoom, 1)));
+  height: max(100%, calc(14px / var(--tdag-zoom, 1)));
+  transform: translateY(-50%);
 }
 .overview-ruler-mark:is(:hover, :focus-visible, .connectingfrom) {
-  outline: 2px solid var(--color-accent);
+  outline: 1px solid var(--color-accent);
   outline-offset: 1px;
 }
 body.tdag-connecting .overview-ruler .overview-ruler-mark { pointer-events: none; }

@@ -1,7 +1,7 @@
 import { Children, Fragment, cloneElement, createContext, isValidElement, useContext, useId, type ReactElement, type ReactNode } from 'react';
 
 const Path = createContext('');
-const inspect = typeof location !== 'undefined' && new URLSearchParams(location.search).get('wb-example') === 'PageInspector';
+const inspect = typeof location !== 'undefined' && new URLSearchParams(location.search).has('wb-example');
 
 function stamp(child:ReactNode, path:string):ReactNode {
   if (Array.isArray(child)) return Children.map(child, entry => stamp(entry,path));

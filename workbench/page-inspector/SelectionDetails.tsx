@@ -1,16 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { cards } from '../catalog';
 import { measure } from '../live-style-source';
 import { storyLink } from '../navigation';
 import { SourceEvidence } from '../SourceEvidence';
-import { dockedPanelAt, type resolveOwners } from './ownership';
+import { directInspectionChildren, dockedPanelAt, inspectionHierarchy, type InspectionLevel } from './ownership';
 import { elementLabel, elementType } from './element-info';
-
-export interface Selection {
-  target: Element;
-  owners: ReturnType<typeof resolveOwners>;
-}
 
 function useStyleReading(element: Element) {
   const [reading, setReading] = useState<ReturnType<typeof measure> | null>(null);
@@ -40,41 +35,56 @@ function useStyleReading(element: Element) {
 }
 
 type Props = {
-  selection: Selection;
+  selection: ReturnType<typeof inspectionHierarchy>;
   bounds: DOMRect | null;
-  activeIndex: number;
-  choose: (index:number) => void;
+  element: Element;
+  choose: (element:Element) => void;
   close: () => void;
   side: 'left' | 'right';
 };
-export function SelectionDetails({selection,bounds,activeIndex,choose,close,side}:Props) {
-  const {target,owners} = selection;
-  const active = owners[activeIndex];
-  const card = active && cards[active.key];
-  const owner = active ?? owners[0];
-  const example = owner && cards[owner.key];
-  const element = active?.element ?? target;
+export function SelectionDetails({selection,bounds,element,choose,close,side}:Props) {
+  const original = selection.path[selection.path.length-1];
+  const {path,related} = useMemo(() => original.element === element ? selection : inspectionHierarchy(element),
+    [original.element,element,selection]);
+  const active = path[path.length-1];
+  const parent = path.at(-2);
+  const card = active.key ? cards[active.key] : undefined;
+  const exampleOwner = path.slice().reverse().find(level => level.key);
+  const example = exampleOwner?.key ? cards[exampleOwner.key] : undefined;
   const dock = dockedPanelAt(element);
   const placement = example?.placement;
-  const tag = target.localName;
-  const type = elementType(target);
-  const name = elementLabel(target);
+  const type = elementType(element);
   const reading = useStyleReading(element);
+  const children = useMemo(() => directInspectionChildren(element),[element]);
+  function levelButton(level:InspectionLevel, contextual = false) {
+    const group = contextual && level.element.parentElement?.closest('[role="group"][aria-labelledby],fieldset');
+    const subject = group && elementLabel(group);
+    const name = subject && level.title.startsWith(subject) ? level.title.slice(subject.length).replace(/^ · /,'') : level.title;
+    return <button type="button" aria-label={level.title} aria-pressed={level.element === element}
+      onClick={() => choose(level.element)}>{name || level.title}</button>;
+  }
   return <aside className="pi-details" data-side={side} aria-label="组件详情">
-    <header><div><small>组件详情 · {card?.group ?? type}</small><h2>{card?.title ?? (name || tag)}</h2>
+    <header><div><small>组件详情 · {card?.group ?? type}</small><h2>{active.title}</h2>
       {example && <a className="pi-card-link" href={storyLink(example.storyId)} target="_blank" rel="noreferrer"
         aria-label={'打开「'+example.title+'」的目录样例'}>
         <span>{card ? '打开目录样例' : '打开「'+example.title+'」的目录样例'}</span><ExternalLink size={13} aria-hidden="true"/>
       </a>}</div>
       <button type="button" className="pi-icon" onClick={close} aria-label="收起详情"><X size={17}/></button></header>
     <div className="pi-details-body">
-      {card && <p className="pi-description">{card.description}</p>}
+      {parent && <dl className="pi-location pi-parent" aria-label="对象归属"><div><dt>直接上级</dt><dd>{parent.title}</dd></div></dl>}
       <h3>组件层级</h3>
-      <nav className="pi-owners" aria-label="组件层级">
-        {owners.map((owner,i) => <button key={owner.key + '-' + i} type="button" aria-pressed={activeIndex===i}
-          onClick={()=>choose(i)}>{cards[owner.key]?.title ?? owner.key}</button>).reverse()}
-        <button type="button" aria-pressed={activeIndex < 0} onClick={()=>choose(-1)}>命中元素 <code>&lt;{tag}&gt;</code></button>
+      <nav className="pi-owners pi-path" aria-label="组件层级">
+        {path.reduceRight<ReactNode>((branch,level) =>
+          <ol><li>{levelButton(level,true)}{branch}</li></ol>,null)}
       </nav>
+      {element !== original.element && <button className="pi-expand" type="button" aria-label="返回最初点选的对象"
+        onClick={() => choose(original.element)}>返回「{original.title}」</button>}
+      {children.length > 0 && <><h3>直接下级</h3><nav className="pi-owners pi-neighbors" aria-label="直接下级">
+        <ul>{children.map((child,i) => <li key={i}>{levelButton(child,true)}</li>)}</ul>
+      </nav></>}
+      {related.length > 0 && <><h3>关联组件</h3><nav className="pi-owners pi-neighbors" aria-label="关联组件">
+        <ul>{related.map((level,i) => <li key={i}>{level.opener && <small>打开入口</small>}{levelButton(level)}</li>)}</ul>
+      </nav></>}
       <h3>位置与尺寸</h3>
       <dl className="pi-location" aria-label="位置与尺寸">
         {dock && <div><dt>停靠区域</dt><dd><strong>{dock.name}</strong><span>{dock.anchor}</span></dd></div>}

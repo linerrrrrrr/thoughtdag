@@ -18,7 +18,8 @@ const node = (id, x, y, width = 520, height = 240, data = {}) => ({
 });
 const edge = (source = 'a', target = 'b', data = {}) => ({ id: `${source}-${target}`, source, target, data });
 try {
-  buildSync({ entryPoints: ['src/lib/edge-anchors.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent' });
+  buildSync({ entryPoints: ['src/lib/edge-anchors.ts'], bundle: true, platform: 'node', format: 'esm',
+    loader: { '.css': 'empty' }, outfile: bundle, logLevel: 'silent' });
   const { resolveEdgeAnchors, createEdgeAnchorResolver, positionNodeAtConnectionEnd, sideAnchorOffset, handleSide } = await import(pathToFileURL(bundle).href);
   const sides = (result) => [result?.sourceSide, result?.targetSide];
   test('an aligned vertical chain remains bottom to top', () => {
@@ -45,6 +46,15 @@ try {
     const nodes = [node('a', 0, 0), node('b', 680, 0), node('c', 680, 500)];
     assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['right', 'left']);
     assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'c'), nodes)), ['bottom', 'top']);
+  });
+  test('unmounted ruler wires originate at the right tip of their own canvas lane', () => {
+    const source = node('a', 10, 20, 200, 100, { stepKind: 'note', question: 'marked',
+      highlights: [{ id: 'first', text: 'marked' }, { id: 'second', text: 'marked' }] });
+    const nodes = [source, node('b', 600, 20)];
+    for (const [id, x] of [['first', 228], ['second', 240]]) {
+      const wire = { ...edge(), sourceHandle: `ruler/text//${id}/0` };
+      assert.deepEqual(resolveEdgeAnchors(wire, nodes).sourceAnchor, { x, y: 70 });
+    }
   });
   test('fixed inputs collect conversation and file edges regardless of position or saved handle IDs', () => {
     const nodes = [node('a', 900, 600), node('b', 100, 50), node('file', 800, -350, 400, 250, { stepKind: 'file' })];

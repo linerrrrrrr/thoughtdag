@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "study:object-name": "node scripts/object-name-study.mjs",
     "dev": "vite",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --no-open",
     "storybook:sync": "node scripts/workbench-inventory.mjs",
@@ -11,6 +12,7 @@
     "test:storybook-catalog": "node scripts/test-workbench-catalog.mjs",
     "test:storybook-page": "node scripts/test-workbench-page-inspector.mjs",
     "test:storybook-area": "node scripts/test-workbench-area.mjs",
+    "test:storybook-ownership": "node scripts/test-workbench-canvas-ownership.mjs",
     "prebuild-storybook": "npm run storybook:check",
     "build-storybook": "storybook build",
     "server": "node server.mjs",

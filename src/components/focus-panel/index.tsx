@@ -132,7 +132,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
 
   return (
     <div
-      ref={panelRef} data-type-surface="reading" data-focus-panel data-focus-node-id={nodeId}
+      ref={panelRef} id="canvas-node-details" data-type-surface="reading" data-focus-panel data-focus-node-id={nodeId}
       role="complementary" aria-label={t('panel.reading')}
       className={`focus-panel-shell absolute right-canvas-inset top-0 bottom-0 z-20 border rounded-panel overflow-clip flex flex-col ${resizing ? 'select-none' : ''}`}
       style={{ width: panelWidth, maxWidth: 'calc(70 * var(--ui-vw))', minWidth: `min(${PANEL_MIN_WIDTH}px, calc(100 * var(--ui-vw) - ${PANEL_INSET * 2}px))` }}

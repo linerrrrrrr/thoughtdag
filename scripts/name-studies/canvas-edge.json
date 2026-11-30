@@ -1,0 +1,13 @@
+{
+  "capture": "./canvas-edge.mjs",
+  "target": "shadeEdge",
+  "names": {
+    "canvas": "画布",
+    "shadeEdge": "续接上文连线 · 遮荫记录",
+    "shadeLabel": "连线标注 · 遮荫记录",
+    "marketEdge": "续接上文连线 · 市集路线 → 比较后选路",
+    "reference": "单节点引用连线 · 网页引用",
+    "referenceLabel": "连线标注 · 网页引用"
+  },
+  "states": [{ "theme": "light" }, { "theme": "dark" }]
+}

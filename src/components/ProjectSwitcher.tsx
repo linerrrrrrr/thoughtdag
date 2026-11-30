@@ -123,7 +123,9 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
           ref={triggerRef}
           onClick={event => { if (event.detail <= 1) setOpen(!open); }}
           onDoubleClick={openLibrary}
-          data-tooltip={active?.name} data-tooltip-overflow data-tooltip-icon-only aria-label={active?.name} aria-expanded={open}
+          data-tooltip={active?.name} data-tooltip-overflow data-tooltip-icon-only
+          aria-label={fmt(t('switcher.chooseCanvas'), { name: active?.name ?? t('library.emptyCanvas') })} aria-expanded={open}
+          aria-controls={open ? 'canvas-project-menu' : undefined}
           disabled={switching}
           className="canvas-toolbar-button canvas-project-button touch-manipulation disabled:opacity-60"
         >
@@ -141,12 +143,13 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
       </div>
 
       {open && (
-        <div className="canvas-tool-panel canvas-tool-menu py-1.5 animate-fade-in" style={panelPosition} data-project-menu>
+        <div id="canvas-project-menu" className="canvas-tool-panel canvas-tool-menu py-1.5 animate-fade-in" style={panelPosition} data-project-menu>
           <div className="px-3 pt-1 pb-0.5 text-meta text-ink-muted">{t('library.recentCanvases')}</div>
-          <div className="max-h-[320px] overflow-y-auto">
+          <div className="max-h-[320px] overflow-y-auto" data-project-list>
             {sorted.map((p) => (
               <div
                 key={p.id}
+                data-project-option={p.id}
                 data-cursor={renamingId === p.id || p.id === activeId ? 'neutral' : 'action'}
                 className={`group flex flex-wrap items-center gap-x-1 px-3 py-2 hover:bg-wash transition-colors ${p.id === activeId ? 'bg-accent/5' : ''}`}
                 onClick={() => { if (renamingId !== p.id && p.id !== activeId) void doSwitch(p.id); }}
@@ -170,7 +173,7 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
                 ) : (
                   <>
                     <div className="flex-1 min-w-0">
-                      <div className={`text-control truncate ${p.id === activeId ? 'text-accent font-medium' : 'text-ink'}`}>
+                      <div data-project-option-name className={`text-control truncate ${p.id === activeId ? 'text-accent font-medium' : 'text-ink'}`}>
                         {p.name}
                       </div>
                       <div className="text-meta text-ink-faint flex items-center gap-1.5">

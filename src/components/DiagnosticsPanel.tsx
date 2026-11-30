@@ -63,18 +63,20 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
   const tier1 = findings.filter((f) => f.tier === 1);
   const tier2 = findings.filter((f) => f.tier === 2);
 
-  const row = (f: Finding, i: number) => (
-    <div key={`${f.kind}-${i}`} className="px-3 py-2 border-b border-line/50 last:border-0 flex items-start gap-2">
+  const row = (f: Finding, i: number) => {
+    const finding = fmt(t(KIND_KEY[f.kind] as Parameters<typeof t>[0]), f.params);
+    return <div key={`${f.kind}-${i}`} role="group" aria-label={finding} data-diagnostic-finding={i + 1}
+      className="px-3 py-2 border-b border-line/50 last:border-0 flex items-start gap-2">
       <span className={`w-1.5 h-1.5 shape-circle mt-1.5 shrink-0 ${f.tier === 1 ? 'bg-red-400' : 'bg-amber-400'}`} />
       <span className="text-control text-ink-muted flex-1 min-w-0">
-        {fmt(t(KIND_KEY[f.kind] as Parameters<typeof t>[0]), f.params)}
+        {finding}
       </span>
       <div className="flex items-center gap-1 shrink-0">
         {f.nodeIds.length > 0 && (
           <button
             onClick={() => onLocate(f.nodeIds[0])}
             data-tooltip={t('diag.locate')}
-            aria-label={t('diag.locate')}
+            aria-label={t('diag.locate') + ' · ' + finding}
             className="w-6 h-6 rounded-control text-ink-faint hover:text-accent hover:bg-wash flex items-center justify-center transition-colors"
           >
             <LocateFixed size={13} strokeWidth={1.75} />
@@ -84,15 +86,15 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
           <button
             onClick={() => fix(f)}
             data-tooltip={t('diag.fix')}
-            aria-label={t('diag.fix')}
+            aria-label={t('diag.fix') + ' · ' + finding}
             className="w-6 h-6 rounded-control flex items-center justify-center transition-colors object-action-danger" data-icon-only
           >
             <Trash2 size={13} strokeWidth={1.75} />
           </button>
         )}
       </div>
-    </div>
-  );
+    </div>;
+  };
 
   return (
     <div ref={ref} className="relative">
@@ -120,16 +122,16 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
             <p className="px-3 py-3 text-control text-ink-faint italic">{t('diag.clean')}</p>
           )}
           {tier1.length > 0 && (
-            <>
+            <section aria-label={t('diag.tier1')} data-diagnostic-tier="1">
               <p className="px-3 pt-2 pb-1 text-control font-semibold text-red-500">{t('diag.tier1')}</p>
               {tier1.map(row)}
-            </>
+            </section>
           )}
           {tier2.length > 0 && (
-            <>
+            <section aria-label={t('diag.tier2')} data-diagnostic-tier="2">
               <p className="px-3 pt-2 pb-1 text-control font-semibold text-amber-600">{t('diag.tier2')}</p>
               {tier2.map(row)}
-            </>
+            </section>
           )}
         </div>
       )}

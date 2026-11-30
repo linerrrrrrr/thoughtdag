@@ -9,9 +9,10 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
 
 export default function CanvasSettingSwitch({ label, description, checked, onChange, ...attributes }: Props) {
   const id = useId();
-  return <div className="canvas-routing-toggle">
+  const labelId = `${id}-label`;
+  return <div className="canvas-routing-toggle" role="group" aria-labelledby={labelId}>
     <div className="min-w-0">
-      <label htmlFor={id} className="text-control font-medium">{label}</label>
+      <label id={labelId} htmlFor={id} className="text-control font-medium">{label}</label>
       {description && <p id={`${id}-hint`} className="mt-1 text-control text-ink-muted">{description}</p>}
     </div>
     <button {...attributes} id={id} type="button" role="switch" aria-checked={checked}

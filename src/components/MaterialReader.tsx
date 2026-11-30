@@ -867,12 +867,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const inner = (
     <>
         {/* header */}
-        <div className="flex items-center gap-3 flex-wrap px-5 py-3 border-b border-line bg-card shrink-0">
+        <div data-reader-heading className="flex items-center gap-3 flex-wrap px-5 py-3 border-b border-line bg-card shrink-0">
           {headerIcon}
           {!conversationTurn && materials.length > 1 ? (
             <div ref={pickerRef} className="relative min-w-0" data-reader-material-picker>
               <button data-export-reading-label
                 onClick={() => setPickerOpen((v) => !v)}
+                aria-expanded={pickerOpen} aria-controls={pickerOpen ? 'reader-material-switcher' : undefined}
                 aria-label={t('reader.switchMaterial')}
                 className="flex items-center gap-1 text-title font-semibold text-ink min-w-0 max-w-full hover:text-accent transition-colors"
               >
@@ -880,7 +881,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 <ChevronDown size={13} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
               </button>
               {pickerOpen && (
-                <div className="absolute left-0 top-full mt-1 z-50 bg-card border border-line rounded-overlay shadow-lg py-1 min-w-[240px] max-w-[420px] max-h-[calc(50*var(--ui-vh))] overflow-y-auto">
+                <div id="reader-material-switcher" data-reader-material-menu className="absolute left-0 top-full mt-1 z-50 bg-card border border-line rounded-overlay shadow-lg py-1 min-w-[240px] max-w-[420px] max-h-[calc(50*var(--ui-vh))] overflow-y-auto">
                   {materials.map((m) => (
                     <button
                       key={m.id}
@@ -1185,7 +1186,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 </div>
               ))}
             </div>
-            <div data-export-omit="run" className="border-t border-line px-3 py-2.5 shrink-0 flex items-end gap-1.5">
+            <div data-reader-follow-up-bar data-export-omit="run" className="border-t border-line px-3 py-2.5 shrink-0 flex items-end gap-1.5">
               <textarea
                 value={followDraft}
                 onChange={(e) => setFollowDraft(e.target.value)}
@@ -1202,6 +1203,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               />
               <button
                 onClick={submitFollow}
+                aria-label={t('reader.sendFollowUp')}
                 disabled={!followDraft.trim()}
                 className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0"
               >
@@ -1213,7 +1215,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         </div>
 
         {/* footer: ask about the whole material + the questions grown from it */}
-        <div data-export-omit={grownChildren.length ? undefined : 'run'} className="border-t border-line bg-card px-5 py-2.5 shrink-0 flex items-center gap-2.5">
+        <div data-reader-question-bar data-export-omit={grownChildren.length ? undefined : 'run'} className="border-t border-line bg-card px-5 py-2.5 shrink-0 flex items-center gap-2.5">
           <div className="contents" data-export-omit="run">
           <input
             value={wholeDraft}
@@ -1228,6 +1230,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           <SearchToggles size={15} />
           <button
             onClick={submitWhole}
+            aria-label={t(conversationTurn ? 'reader.sendFollowUp' : 'reader.sendWholeQuestion')}
             disabled={!wholeDraft.trim()}
             className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0"
           >
@@ -1311,6 +1314,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             )}
             <button
               onClick={submitAsk}
+              aria-label={t('reader.sendSelectionQuestion')}
               disabled={!draft.trim()}
               className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0"
             >

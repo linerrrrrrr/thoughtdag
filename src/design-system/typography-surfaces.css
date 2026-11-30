@@ -35,6 +35,11 @@
 [data-node-detail-level='full'] > [data-type-surface='conversation'] {
   zoom: var(--canvas-conversation-scale, 1);
 }
+/* Node menus are siblings of the camera. Apply the camera and reading scales
+   together so text, icons and hit targets match their opener. */
+[data-type-surface='node-model-menu'] {
+  zoom: calc(var(--tdag-zoom, 1) * var(--canvas-conversation-scale, 1));
+}
 [data-type-surface='node-input'],
 [data-type-surface='node-badge'] {
   zoom: var(--overview-zoom, var(--canvas-conversation-scale, 1));
@@ -49,8 +54,11 @@
 
 /* Edge labels and frame headers use transforms: their measured canvas
    anchor remains fixed while their text and controls change screen size. */
-[data-type-surface='edge-order'] { transform: scale(calc(1 / max(.6, var(--tdag-zoom, 1)))); }
-[data-type-surface='edge-label'] { transform: scale(calc(1 / var(--tdag-zoom, 1))); }
+[data-type-surface='edge-order'] {
+  transform: scale(calc(1 / max(.6, var(--tdag-zoom, 1)))) translate(var(--edge-order-offset-x, 0px), var(--edge-order-offset-y, 0px));
+}
+/* Annotations shrink with their route in the overview and stop growing at 100%. */
+[data-type-surface='edge-label'] { transform: scale(calc(1 / max(1, var(--tdag-zoom, 1)))); }
 [data-type-surface='frame-label'] {
   transform: scale(var(--frame-label-scale, 1));
   transform-origin: top left;

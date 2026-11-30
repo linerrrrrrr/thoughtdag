@@ -4,7 +4,7 @@ import { useReactFlow, useStore as useRfStore } from '@xyflow/react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useZoomTier } from '../../lib/use-map-mode';
-import { useT } from '../../i18n';
+import { fmt, useT } from '../../i18n';
 import { collectTimeline } from '../../lib/timeline';
 import { panelShift } from '../../lib/panel-shift';
 
@@ -85,7 +85,7 @@ export function TimelineBar() {
       >
         <History size={14} strokeWidth={1.75} />
       </button>
-      <div className="pointer-events-auto overflow-y-auto tdag-noscrollbar max-h-[170px] mt-0.5">
+      <div data-timeline-entries className="pointer-events-auto overflow-y-auto tdag-noscrollbar max-h-[170px] mt-0.5">
         <div className="flex flex-col py-1">
           {entries.map((e, i) => {
             const prevDay = i > 0 ? dayOf(entries[i - 1].createdAt) : '';
@@ -121,7 +121,8 @@ export function TimelineBar() {
                   rf.setCenter(e.x + 260 + panelShift(e.id) / 2, e.y + 110, { zoom: 1, duration: 350 });
                 }}
                 className="relative flex items-center w-full h-[14px] shrink-0 pl-[17px]"
-                aria-label={e.label}
+                aria-label={fmt(t('timeline.jumpToNode'), { index: i + 1,
+                  node: [e.nodeNumber && '#' + e.nodeNumber, e.nodeName || t('ctx.unnamedNode')].filter(Boolean).join(' ') })}
               >
                 <span
                   className={`rounded-tag ${e.recentlyEdited ? 'tdag-timeline-pulse' : ''}`}

@@ -11,6 +11,9 @@ import { installLocalModelService } from './local-model-service';
 import { restoreScenarioDrafts } from './scenario-drafts';
 import { prepareScenarioProjects, type PageScene } from './scenario-projects';
 import { useScenarioNavigation } from './scenario-navigation';
+import { scenarioGroups } from './scenario-groups';
+import { inspectableTarget, inspectionHierarchy, directInspectionChildren } from './ownership';
+import { hitAtDocumentPoint } from './pick';
 
 export type { PageScene } from './scenario-projects';
 const catalog: ModelData = {models,default:initialModel,runtimes:{codex:{installed:true}},agentsPending:false};
@@ -48,6 +51,17 @@ export function ProductPage({ scene }: { scene: PageScene }) {
     return () => { active = false; };
   },[scene]);
   useScenarioNavigation(scene === 'canvas' && readyScene === scene);
+  useEffect(() => {
+    if (readyScene !== scene) return;
+    const root = document.documentElement;
+    root.dataset.wbPageScene = scene;
+    if (new URLSearchParams(location.search).get('wb-ownership-audit') === '1')
+      Object.assign(window,{__workbenchOwnership:{inspectableTarget,inspectionHierarchy,directInspectionChildren,hitAtDocumentPoint,scenarioGroups}});
+    return () => {
+      delete root.dataset.wbPageScene;
+      Reflect.deleteProperty(window,'__workbenchOwnership');
+    };
+  },[scene,readyScene]);
   useEffect(() => {
     if (readyScene === scene) return installAreaCanvas();
   }, [readyScene, scene]);

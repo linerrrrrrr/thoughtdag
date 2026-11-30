@@ -5,8 +5,9 @@ export interface AreaItem {
   kind: 'node' | 'edge' | 'frame' | 'component';
   title: string;
   typeLabel: string;
+  parentTitle?: string;
   dockName?: string;
-  description: string;
+  description?: string;
   cardKey?: string;
   element?: Element;
   projectId?: string;

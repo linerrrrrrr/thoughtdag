@@ -91,6 +91,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.question);
   const [editResponseValue, setEditResponseValue] = useState(() => useUiStore.getState().drafts[responseEditKey] ?? data.response);
   const [metadataEditing, setMetadataEditing] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
   const headerMenuButton = useRef<HTMLButtonElement>(null);
   const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
@@ -140,7 +141,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // pin the working card; an idle draft (including an unsent first question)
   // follows the shared zoom tier. Live workflow/approval cards stay visible.
   const hasOpenQuestion = !!data.isLoading && (data.pendingApprovals ?? []).some((p) => !p.answered);
-  const protectWorkingCard = questionEditActive || editingResponseHere || metadataEditing
+  const protectWorkingCard = questionEditActive || editingResponseHere || metadataEditing || modelMenuOpen
     || hasOpenQuestion || (isParadigmNode && runLocked);
   const isCollapsed = data.isCollapsed && !fullDetail && !protectWorkingCard;
   const zoomedOut = mapMode && !protectWorkingCard;
@@ -646,7 +647,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {/* Question */}
           {editingQuestionHere ? (
             <div ref={questionEditorRef} onBlur={questionDismiss.onBlur}
-              onFocusCapture={() => { if (awaiting && !questionEditActive) setEditing(id, true); }}
+              onFocusCapture={event => {
+                if (awaiting && !questionEditActive && !event.target.closest('[data-node-execution-picker], [data-node-model-picker]')) setEditing(id, true);
+              }}
               className={isQuestionComposer ? 'node-question-composer' : 'conversation-question-editor'}>
               <div className="question-composer-content nodrag nopan nowheel">
                 <QuestionAttachments nodeId={id} />
@@ -682,7 +685,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                     <QuestionFilePicker onAttach={files => void importNodeFiles(id, files)} />
                     <SearchToggles nodeId={isFailedQuestion ? id : undefined} executionNodeId={id} size={16} />
                   </div>
-                  <NodeExecutionPicker nodeId={id} />
+                  <NodeExecutionPicker nodeId={id} onOpenChange={setModelMenuOpen} />
                   <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleEditSubmit}
                     disabled={!editValue.trim() || filesPending || modelUnavailable} aria-label={t('common.send')}
                     className="node-ask-send" data-ask-submit>

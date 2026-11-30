@@ -132,8 +132,8 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   const suggest = (q: string) => { setDraft(q); window.setTimeout(() => { const ta = document.querySelector<HTMLTextAreaElement>('[data-chat-input]'); ta?.focus(); ta?.setSelectionRange(q.length, q.length); }, 0); };
   const SUGGESTIONS: { k: 'Overview' | 'Locate' | 'Grounds' | 'Compare' | 'Progress' }[] = [{ k: 'Overview' }, { k: 'Locate' }, { k: 'Grounds' }, { k: 'Compare' }, { k: 'Progress' }];
   return (
-    <div ref={layerRef} className="fixed z-[85] w-[440px] flex flex-col rounded-panel border border-line bg-card shadow-lg" style={{ ...panelPosition, maxHeight: 'min(calc(72*var(--ui-vh)), max(0px, calc(calc(100*var(--ui-dvh)) - var(--canvas-tools-top, 82px) - 16px)))' }} data-canvas-chat>
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-line shrink-0">
+    <div ref={layerRef} id="canvas-question-panel" className="fixed z-[85] w-[440px] flex flex-col rounded-panel border border-line bg-card shadow-lg" style={{ ...panelPosition, maxHeight: 'min(calc(72*var(--ui-vh)), max(0px, calc(calc(100*var(--ui-dvh)) - var(--canvas-tools-top, 82px) - 16px)))' }} data-canvas-chat>
+      <div data-chat-heading className="flex items-center gap-2 px-4 py-2.5 border-b border-line shrink-0">
         <MessageCircleQuestion size={15} strokeWidth={1.75} className="text-accent" />
         <span className="text-title font-semibold text-ink flex-1">{t('chat.title')}</span>
         <button type="button" onClick={() => { setTurns([]); saveTurns(projectId, []); }} disabled={!turns.length || busy} className="text-control text-ink-faint hover:text-ink disabled:opacity-40" data-chat-clear>{t('chat.clear')}</button>
@@ -173,7 +173,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
         ))}
         {busy && <div className="flex items-center gap-1.5 text-control text-ink-faint"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
       </div>
-      <div className="border-t border-line px-3 py-2 shrink-0 space-y-1.5">
+      <div data-chat-composer className="border-t border-line px-3 py-2 shrink-0 space-y-1.5">
         {/* the five things people ask a canvas (overview, locate, grounds, compare, progress): in the empty
             state they sit under the one-line intro; once a conversation is on, a quiet row above the input */}
         {turns.length > 0 && (

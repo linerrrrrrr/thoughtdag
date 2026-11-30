@@ -1,4 +1,4 @@
-import { useContext, useMemo, type ReactNode } from 'react';
+import { useContext, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useStore as useFlowStore, type EdgeProps } from '@xyflow/react';
 import { routeEdge } from '../lib/edge-path';
 import { CanvasConnectionLayout, CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
@@ -13,7 +13,7 @@ import './ThoughtEdgeView.css';
 
 function LabelLayer({ children }: { children: ReactNode }) {
   const isStatic = useContext(StaticEdgeLabels);
-  return isStatic ? <foreignObject className="static-edge-label" data-type-surface="edge-label">{children}</foreignObject>
+  return isStatic ? <foreignObject className="static-edge-label" data-type-surface="canvas-geometry">{children}</foreignObject>
     : <EdgeLabelRenderer>{children}</EdgeLabelRenderer>;
 }
 
@@ -78,13 +78,11 @@ export default function ThoughtEdgeView({
   }, [edges, target, id]);
   const incomingIndex = Math.max(0, incoming.findIndex((edge) => edge.id === id));
   const adornments = useMemo(() => edgeAdornments(path, incomingIndex, incoming.length), [path, incomingIndex, incoming.length]);
-  const badgeOffset = 16 / Math.max(0.6, zoom);
-  const mergeX = adornments ? adornments.badge.x + adornments.badge.normalX * badgeOffset : labelX;
-  const mergeY = adornments ? adornments.badge.y + adornments.badge.normalY * badgeOffset : labelY;
+  const badge = adornments?.badge;
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g data-context-edge-active={active || undefined}>
+    <g data-graph-edge={id} data-context-edge-active={active || undefined}>
       <BaseEdge
         path={path}
         style={visibleEdgeStyle}
@@ -103,12 +101,18 @@ export default function ThoughtEdgeView({
             style={{
               position: 'absolute',
               pointerEvents: 'none',
-              transform: `translate(-50%, -50%) translate(${mergeX}px, ${mergeY}px)`,
+              transform: `translate(-50%, -50%) translate(${badge?.x ?? labelX}px, ${badge?.y ?? labelY}px)`,
             }}
-            data-merge-order={mergeIndex + 1}
-            data-context-edge-id={id}
           >
-            <div className={`tdag-context-order${active ? ' is-active' : ''}`} data-type-surface="edge-order" style={{ color: stroke }}>
+            <div
+              className={`tdag-context-order${active ? ' is-active' : ''}`}
+              data-type-surface="edge-order" data-merge-order={mergeIndex + 1} data-context-edge-id={id}
+              style={{
+                color: stroke,
+                '--edge-order-offset-x': `${(badge?.normalX ?? 0) * 16}px`,
+                '--edge-order-offset-y': `${(badge?.normalY ?? 0) * 16}px`,
+              } as CSSProperties}
+            >
               {mergeIndex + 1}
             </div>
           </div>
@@ -126,11 +130,11 @@ export default function ThoughtEdgeView({
             className="nodrag nopan"
             style={{
               position: 'absolute',
-              pointerEvents: isViewerMode ? 'none' : 'all',
+              pointerEvents: 'none',
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
             }}
           >
-            <div className="edge-label-content flex flex-col items-center gap-1" data-type-surface="edge-label">
+            <div className="edge-label-content flex flex-col items-center gap-1" data-type-surface="edge-label" data-edge-label-for={id}>
               {label && (isViewerMode
                 ? <span className={annotationClass} data-edge-annotation>{label}</span>
                 : <button type="button" onClick={(event) => {

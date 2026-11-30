@@ -6,6 +6,7 @@ import { fileIconFor, nodeKindIcons } from '../../lib/content-icons';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useT, fmt } from '../../i18n';
+import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
 
 // Every material on the canvas, in one place — the sibling of the
 // highlights overview. Attachments wherever they live (thought nodes and
@@ -61,7 +62,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
     const sorted = sort === 'time'
       ? [...out].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
       : out;
-    return sorted.map((e, i) => ({ ...e, showGroup: sort === 'node' && (i === 0 || sorted[i - 1].nodeTitle !== e.nodeTitle) }));
+    return sorted.map((e, i) => ({ ...e, showGroup: sort === 'node' && (i === 0 || sorted[i - 1].nodeId !== e.nodeId) }));
   }, [open, nodes, sort, t]);
 
   const layerRef = useRef<HTMLDivElement>(null);
@@ -95,21 +96,23 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
           <div className="flex-1" />
           {sortBtn('time', t('hlov.byTime'))}
           {sortBtn('node', t('hlov.byNode'))}
-          <button onClick={close} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('matov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
+        <div role="list" aria-label={t('matov.records')} className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('matov.empty')}</p>}
-          {entries.map((e) => {
+          {entries.map((e, i) => {
+            const entry = fmt(t('matov.record'),{n:i + 1,name:overviewEntryExcerpt(e.name)});
+            const locate = fmt(t('overview.locateRecord'),{entry});
             const Icon = e.icon === 'note' || e.icon === 'link' ? nodeKindIcons[e.icon] : fileIconFor(e.name, e.mime);
             return (
               <div key={e.key}>
                 {e.showGroup && (
                   <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate">{e.nodeTitle}</div>
                 )}
-                <div className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
+                <div role="listitem" aria-label={entry} className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
                     e.icon === 'note' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
                   }`}>
@@ -123,19 +126,19 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                     </p>
                   </div>
                   {sort === 'time' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
                       {e.nodeTitle.slice(0, 14)}{e.nodeTitle.length > 14 ? '…' : ''}
                     </button>
                   )}
                   {sort === 'node' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={t('hlov.locateTitle')}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
                       <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   )}
                   {e.canOpen && (
                     <button
                       onClick={() => openReader(e.nodeId)}
-                      data-tooltip={t('attach.openReader')} aria-label={t('attach.openReader')}
+                      data-tooltip={t('attach.openReader')} aria-label={fmt(t('matov.readRecord'),{entry})}
                       className="w-7 h-7 rounded-control text-ink-faint hover:text-accent hover:bg-wash flex items-center justify-center transition-colors shrink-0"
                     >
                       <BookOpen size={14} strokeWidth={1.75} />

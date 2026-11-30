@@ -5,7 +5,7 @@ export default { id: 'parts-workspace', title: '组件/工作区' };
 
 export const App = { ...componentStory('App'), name: "推进版工作区" };
 export const BrowserImportChoice = { ...componentStory('BrowserImportChoice'), name: "旧画布导入选择" };
-export const Canvas = { ...componentStory('Canvas'), name: "画布工作面" };
+export const Canvas = { ...componentStory('Canvas'), name: "画布" };
 export const DesktopAuthorization = { ...componentStory('DesktopAuthorization'), name: "授权完成页" };
 export const DesktopSplash = { ...componentStory('DesktopSplash'), name: "启动等待页" };
 export const DesktopStartupError = { ...componentStory('DesktopStartupError'), name: "启动失败页" };

@@ -40,6 +40,19 @@
     "storyId": "parts-controls--agent-cwd-chip"
   },
   {
+    "key": "AgentEffortField",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "AgentModelParameters",
+    "group": "controls",
+    "selector": "[data-agent-effort-field]",
+    "marker": "data-agent-effort-field",
+    "ownsWhitespace": true,
+    "title": "思考强度设置",
+    "category": "模型与工具",
+    "description": "查看当前思考强度，通过档位或滑块调整，或恢复模型默认值。",
+    "storyId": "parts-controls--agent-effort-field"
+  },
+  {
     "key": "AgentEffortSettings",
     "file": "src/components/ui/CanvasModelSettings.tsx",
     "symbol": "AgentEffortSettings",
@@ -70,13 +83,29 @@
     "storyId": "parts-controls--agent-memory-files"
   },
   {
+    "key": "AgentModelCatalog",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "selector": "[data-model-picker-panel='agent-models'] [data-draft-model-catalog]",
+    "marker": "data-draft-model-catalog",
+    "ownsWhitespace": true,
+    "title": "Agent 模型列表",
+    "category": "模型与工具",
+    "description": "在当前 Agent 提供的模型之间切换。",
+    "storyId": "parts-controls--agent-model-catalog"
+  },
+  {
     "key": "AgentModelParameters",
     "file": "src/components/ui/ModelPicker.tsx",
     "symbol": "AgentModelParameters",
     "group": "controls",
-    "title": "Agent 模型参数",
+    "selector": "[data-agent-model-parameters]",
+    "marker": "data-agent-model-parameters",
+    "ownsWhitespace": true,
+    "title": "Agent 模型参数区",
     "category": "模型与工具",
-    "description": "拖动推理强度或切换快速模式。",
+    "description": "调节所选模型的思考强度或切换快速模式。",
     "storyId": "parts-controls--agent-model-parameters"
   },
   {
@@ -110,6 +139,19 @@
     "storyId": "parts-content--agent-session-line"
   },
   {
+    "key": "AgentSourcePanel",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "selector": "[data-model-picker-panel='agent-sources']",
+    "marker": "data-model-picker-panel={panelKind}",
+    "ownsWhitespace": true,
+    "title": "Agent 来源选择面板",
+    "category": "模型与工具",
+    "description": "选择提供本次回答模型的 Agent 来源。",
+    "storyId": "parts-controls--agent-source-panel"
+  },
+  {
     "key": "AgentTrace",
     "file": "src/components/ui/AgentTrace.tsx",
     "symbol": "AgentTrace",
@@ -138,6 +180,45 @@
     "category": "阅读与展示",
     "description": "查看真实回答数据在阅读界面中的 Markdown 排版。",
     "storyId": "parts-content--answer-markdown"
+  },
+  {
+    "key": "ApiModelCatalog",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "selector": "[data-model-picker-panel='api-models'] [data-draft-model-catalog]",
+    "marker": "data-draft-model-catalog",
+    "ownsWhitespace": true,
+    "title": "API 模型列表",
+    "category": "模型与工具",
+    "description": "从当前 API 连接提供的模型中选择回答模型。",
+    "storyId": "parts-controls--api-model-catalog"
+  },
+  {
+    "key": "ApiModelPanel",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "selector": "[data-model-picker-panel='api-models']",
+    "marker": "data-model-picker-panel={panelKind}",
+    "ownsWhitespace": true,
+    "title": "API 模型设置面板",
+    "category": "模型与工具",
+    "description": "查看当前连接并选择本次提问使用的 API 模型。",
+    "storyId": "parts-controls--api-model-panel"
+  },
+  {
+    "key": "ApiSourcePanel",
+    "file": "src/components/ui/ModelPicker.tsx",
+    "symbol": "DraftExecutionPicker",
+    "group": "controls",
+    "selector": "[data-model-picker-panel='api-sources']",
+    "marker": "data-model-picker-panel={panelKind}",
+    "ownsWhitespace": true,
+    "title": "API 连接选择面板",
+    "category": "模型与工具",
+    "description": "选择提供本次回答模型的 API 连接。",
+    "storyId": "parts-controls--api-source-panel"
   },
   {
     "key": "App",
@@ -234,7 +315,7 @@
     "file": "src/App.tsx",
     "symbol": "Canvas",
     "group": "workspace",
-    "title": "画布工作面",
+    "title": "画布",
     "category": "工作区",
     "description": "平移、缩放或选择示例图中的节点和连线。",
     "storyId": "parts-workspace--canvas"

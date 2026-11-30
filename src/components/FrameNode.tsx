@@ -24,7 +24,7 @@ export function FrameNavigationMenu({ frames, onLocate, style, panelRef }: {
   frames: ThoughtNodeType[]; onLocate?: (frame: ThoughtNodeType) => void; style?: CSSProperties; panelRef?: Ref<HTMLDivElement>;
 }) {
   const t = useT();
-  return <div ref={panelRef} tabIndex={-1} className="canvas-tool-panel canvas-tool-menu py-1" style={style} data-frame-nav-panel>
+  return <div ref={panelRef} id="canvas-frame-navigation" tabIndex={-1} className="canvas-tool-panel canvas-tool-menu py-1" style={style} data-frame-nav-panel>
     {frames.map(frame => <button key={frame.id} type="button" data-frame-nav-id={frame.id} onClick={() => onLocate?.(frame)}
       className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2">
       <span className={`w-2.5 h-2.5 rounded-tag shrink-0 ${(FRAME_COLORS[frame.data.frameColor ?? 'gray'] ?? FRAME_COLORS.gray).dot}`} />

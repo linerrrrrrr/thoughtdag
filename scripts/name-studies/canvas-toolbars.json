@@ -1,0 +1,16 @@
+{
+  "capture": "./canvas-toolbars.mjs",
+  "target": "projectBar",
+  "names": {
+    "header": "画布顶部工具栏",
+    "projectBar": "左上角画布与模型切换栏",
+    "projectButton": "当前画布切换按钮",
+    "actions": "画布操作工具栏",
+    "projectMenu": "画布切换菜单",
+    "frameMenu": "分区导航菜单"
+  },
+  "states": [
+    { "theme": "light" },
+    { "theme": "dark" }
+  ]
+}

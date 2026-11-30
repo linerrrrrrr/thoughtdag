@@ -1,5 +1,5 @@
 import { appSettings } from '../../lib/disk-storage';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ModelIcon, SettingsIcon } from '../../lib/ui-icons';
@@ -7,6 +7,7 @@ import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
 import { followAnchoredMenu } from '../../lib/anchored-menu';
+import { nodeHeaderFocusTarget } from '../../lib/node-header-focus';
 import { useUiStore } from '../../lib/ui-store';
 import { useModels, ensureAgentsFresh, getModelsOnce, recheckAgents, type ModelInfo } from '../../lib/use-models';
 import { isAgentModel, runtimeOf } from '../../lib/agents/agent-runtime';
@@ -30,7 +31,8 @@ export default function ModelPicker() {
   const panelPosition = useCanvasPanelPosition(open, 'left');
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  const menuId = useId();
 
   useEffect(() => { if (open) void ensureAgentsFresh(); }, [open]);
   useDismissableLayer({
@@ -60,7 +62,7 @@ export default function ModelPicker() {
   }
   const description = t('toolbar.model') + ' · ' + label;
   return <div ref={rootRef} className="relative">
-    <button ref={triggerRef} type="button" data-model-picker-trigger aria-expanded={open}
+    <button ref={triggerRef} type="button" data-model-picker-trigger aria-expanded={open} aria-controls={open ? menuId : undefined}
       className="bg-card border border-line rounded-control h-8 px-2.5 flex items-center gap-1.5 hover:bg-wash transition-colors text-ink-muted max-w-[190px]"
       data-tooltip={description} data-tooltip-icon-only data-tooltip-overflow aria-label={description}
       onClick={event => { event.stopPropagation(); setOpen(previous => !previous); }}>
@@ -68,18 +70,29 @@ export default function ModelPicker() {
       <span className="text-control truncate font-medium">{label}</span>
       <ChevronDown size={12} strokeWidth={1.75} className="shrink-0" aria-hidden />
     </button>
-    {open && <div ref={menuRef} className="canvas-tool-panel canvas-model-menu" style={panelPosition}
-      data-type-surface="portal" data-model-picker-panel>
+    {open && <section ref={menuRef} id={menuId} className="canvas-tool-panel canvas-model-menu" style={panelPosition}
+      aria-label={t('settingsAI.defaultModel')} data-type-surface="portal" data-model-picker-panel="default">
       <CanvasModelMenu models={<CanvasModelList models={models} activeId={activeId} pending={data?.agentsPending}
         onPick={id => { setSelectedModel(id === data?.default ? null : id); setOpen(false); }} />}
         onSettings={() => { setOpen(false); useUiStore.getState().setApiKeyModalOpen(true, 'providers'); }} />
-    </div>}
+    </section>}
   </div>;
 }
 
 type ModelSource = ReturnType<typeof groupBySource>[number];
 type SourceLane = 'api' | 'codex';
-type SourceView = { lane: SourceLane; sourceKey?: string; direct?: boolean };
+type SourceView = {
+  lane: SourceLane;
+  sourceKey?: string;
+  direct?: boolean;
+  canvas?: { host: HTMLElement; nodeId: string };
+};
+const panelLabels = {
+  'agent-models': 'model.agentSettingsPanel',
+  'api-models': 'model.apiSettingsPanel',
+  'agent-sources': 'model.agentSourcesPanel',
+  'api-sources': 'model.apiConnectionsPanel',
+} as const;
 const SOURCE_MODEL_KEY = 'thoughtdag.lastDraftModelBySource';
 
 function storedSourceModels(): Record<string, string> {
@@ -120,42 +133,96 @@ function AgentModelParameters({ model, options, preference, onChange }: {
 }) {
   const t = useT();
   const { levels, inherited, effort } = modelEffort(model, options, preference);
+  const effortId = useId();
   const sliderLevels = inherited ? levels : ['', ...levels];
   const effortIndex = Math.max(0, sliderLevels.indexOf(effort ?? ''));
-  const effortLabel = effort ? effortName(effort) : t('model.effortDefault');
-  const selectedLevel = levels.indexOf(effort ?? '');
+  const lastIndex = sliderLevels.length - 1;
+  const stopsRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLSpanElement>(null);
+  const drag = useRef<{ pointer: number; offset: number } | null>(null);
+  const [dragPosition, setDragPosition] = useState<number | null>(null);
+  const position = Math.min(dragPosition ?? effortIndex, lastIndex);
+  const nearest = Math.round(position);
+  const previewEffort = sliderLevels[nearest];
+  const effortLabel = previewEffort ? effortName(previewEffort) : t('model.effortDefault');
+  const selectedLevel = levels.indexOf(previewEffort ?? '');
   const fast = modelFast(model, options);
   const setEffort = (level: string) => onChange({ ...options, effort: level });
 
-  return <div className="agent-options-parameters">
-    <div className="agent-options-heading text-control">
-      <span>{t('model.effort')}</span>
-      {levels.length > 0 && <button type="button" className="agent-options-reset" data-agent-effort-reset
-        disabled={!options?.effort} aria-label={t('model.resetEffort')} data-tooltip={t('model.resetEffort')}
-        onClick={() => setEffort('')}>
-        <RotateCcw size={15} strokeWidth={1.75} aria-hidden />
-      </button>}
+  function pointerPosition(clientX: number) {
+    const stops = stopsRef.current!.getBoundingClientRect();
+    if (!lastIndex || !stops.width) return 0;
+    const x = clientX - (drag.current?.offset ?? 0) - stops.left;
+    const raw = Math.max(0, Math.min(lastIndex, x / stops.width * lastIndex));
+    const closest = Math.round(raw);
+    // Pin the thumb inside a small detent while leaving space to track the pointer freely.
+    const detent = Math.min(.15, 5 * lastIndex / stops.width);
+    return Math.abs(raw - closest) <= detent ? closest : raw;
+  }
+
+  function startDrag(event: PointerEvent<HTMLInputElement>) {
+    if (!event.isPrimary || event.button !== 0 || drag.current) return;
+    event.preventDefault();
+    const thumb = thumbRef.current!.getBoundingClientRect();
+    const offset = event.clientX - (thumb.left + thumb.width / 2);
+    drag.current = { pointer: event.pointerId, offset: Math.abs(offset) < thumb.width / 2 ? offset : 0 };
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragPosition(pointerPosition(event.clientX));
+  }
+
+  function finishDrag(event: PointerEvent<HTMLInputElement>, commit: boolean) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    const index = Math.round(pointerPosition(event.clientX));
+    drag.current = null;
+    setDragPosition(null);
+    if (commit) setEffort(sliderLevels[index]);
+  }
+
+  return <section className="agent-options-parameters" aria-label={t('model.agentParameters')} data-agent-model-parameters>
+    <div className="agent-options-effort" role="group" aria-labelledby={`${effortId}-label`} data-agent-effort-field>
+      <header className="agent-options-heading text-control">
+        <label id={`${effortId}-label`} htmlFor={lastIndex > 0 ? effortId : `${effortId}-value`}>{t('model.effort')}</label>
+        {levels.length > 0 && <button type="button" className="agent-options-reset" data-agent-effort-reset
+          disabled={!options?.effort} aria-label={t('model.resetEffort')} data-tooltip={t('model.resetEffort')}
+          onClick={() => setEffort('')}>
+          <RotateCcw size={15} strokeWidth={1.75} aria-hidden />
+        </button>}
+      </header>
+      <output id={`${effortId}-value`} htmlFor={lastIndex > 0 ? effortId : undefined} aria-labelledby={`${effortId}-label`}
+        className="agent-options-value text-page" aria-live="polite" data-agent-effort-label>{effortLabel}</output>
+      {levels.length > 0 && <div className="agent-options-bars" role="group" aria-label={t('model.effortLevels')}>
+        {levels.map((level, index) => (
+          <button key={level} type="button" aria-label={effortName(level)} aria-pressed={level === previewEffort}
+            data-tooltip={effortName(level)} data-filled={index < selectedLevel || undefined} onClick={() => setEffort(level)}>
+            <span style={{ height: ((index + 1) * 100 / levels.length) + '%' }} />
+          </button>
+        ))}
+      </div>}
+      {lastIndex > 0 && <div className="agent-options-slider" data-dragging={dragPosition !== null || undefined}
+        style={{ '--effort-fill': (position * 100 / lastIndex) + '%' } as CSSProperties}>
+        <div ref={stopsRef} className="agent-effort-stops" aria-hidden="true">
+          <span className="agent-effort-fill" />
+          {sliderLevels.map((level, index) => <span key={level} className="agent-effort-tick"
+            data-filled={index <= position || undefined} style={{ left: (index * 100 / lastIndex) + '%' }} />)}
+          <span ref={thumbRef} className="agent-effort-thumb" />
+        </div>
+        <input id={effortId} type="range" min={0} max={lastIndex} step={1} value={nearest}
+          aria-valuetext={effortLabel} data-agent-effort-slider
+          data-cursor={dragPosition === null ? 'draggable' : 'dragging'}
+          onPointerDown={startDrag}
+          onPointerMove={event => { if (drag.current?.pointer === event.pointerId) setDragPosition(pointerPosition(event.clientX)); }}
+          onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event, false)}
+          onLostPointerCapture={event => finishDrag(event, false)}
+          onChange={event => { if (!drag.current) setEffort(sliderLevels[event.currentTarget.valueAsNumber]); }} />
+      </div>}
     </div>
-    <span className="agent-options-value text-page" aria-live="polite" data-agent-effort-label>{effortLabel}</span>
-    {levels.length > 0 && <div className="agent-options-bars" role="group" aria-label={t('model.effort')}>
-      {levels.map((level, index) => (
-        <button key={level} type="button" aria-label={effortName(level)} aria-pressed={level === effort}
-          data-tooltip={effortName(level)} data-filled={index < selectedLevel || undefined} onClick={() => setEffort(level)}>
-          <span style={{ height: ((index + 1) * 100 / levels.length) + '%' }} />
-        </button>
-      ))}
-    </div>}
-    {sliderLevels.length > 1 && <input type="range" min={0} max={sliderLevels.length - 1}
-      step={1} value={effortIndex} aria-label={t('model.effort')} aria-valuetext={effortLabel}
-      data-agent-effort-slider data-cursor="resize-width" className="agent-options-slider"
-      style={{ '--effort-fill': (effortIndex * 100 / (sliderLevels.length - 1)) + '%' } as CSSProperties}
-      onChange={event => setEffort(sliderLevels[event.currentTarget.valueAsNumber])} />}
     {model?.supportsFast && <div className="agent-options-speed">
-      <Zap size={15} strokeWidth={1.75} aria-hidden />
+      <Zap size={15} strokeWidth={1.75} className={fast ? 'text-accent' : undefined} aria-hidden />
       <CanvasSettingSwitch label="Fast" aria-label={t('model.fast')} checked={fast} data-agent-fast
         onChange={() => onChange({ ...options, fast: !fast })} />
     </div>}
-  </div>;
+  </section>;
 }
 
 interface DraftExecutionPickerProps {
@@ -166,11 +233,12 @@ interface DraftExecutionPickerProps {
   agentOptions?: AgentTurnOptions;
   onPick: (id: string) => void;
   onAgentOptionsChange: (options: AgentTurnOptions | undefined) => void;
+  onOpenChange?: (open: boolean) => void;
   variant?: 'landing' | 'node';
 }
 
 export function DraftExecutionPicker({
-  kind, models, value, inheritedModel, agentOptions, onPick, onAgentOptionsChange, variant = 'node',
+  kind, models, value, inheritedModel, agentOptions, onPick, onAgentOptionsChange, onOpenChange, variant = 'node',
 }: DraftExecutionPickerProps) {
   const t = useT();
   const data = useModels();
@@ -180,7 +248,9 @@ export function DraftExecutionPicker({
   const [apiFailed, setApiFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const ownerNode = useRef<HTMLElement | null>(null);
+  const modelButton = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
   const panelId = useId();
   const open = view !== null;
   const groups = groupBySource(models);
@@ -188,6 +258,9 @@ export function DraftExecutionPicker({
   const activeSource = groups.find(source => source.models.some(model => model.id === activeId));
   const activeModel = activeSource?.models.find(model => model.id === activeId);
   const viewSource = groups.find(source => source.key === view?.sourceKey);
+  const atModelButton = !!viewSource || !!view?.direct;
+  const canvasHost = view?.canvas?.host;
+  const panelKind = `${view?.lane === 'api' ? 'api' : 'agent'}-${viewSource ? 'models' : 'sources'}` as const;
   const visibleSources = groups.filter(source => source.agent === (view?.lane === 'codex'));
   const split = !!viewSource?.models.some(model => runtimeOf(model.id) === 'codex' && (model.efforts?.length || model.supportsFast));
   const pending = view?.lane === 'codex' ? data?.agentsPending : apiPending;
@@ -213,7 +286,11 @@ export function DraftExecutionPicker({
       setView(null);
       return;
     }
-    setView({ lane: nextLane, sourceKey, direct });
+    const node = event.currentTarget.closest<HTMLElement>('.react-flow__node[data-id]');
+    ownerNode.current = node;
+    const host = node?.closest<HTMLElement>('[data-type-surface="canvas-viewport"]');
+    const canvas = host && node?.dataset.id ? { host, nodeId: node.dataset.id } : undefined;
+    setView({ lane: nextLane, sourceKey, direct, canvas });
     if (nextLane === 'codex') void ensureAgentsFresh();
     else if (!data) loadApiSources();
   }
@@ -230,7 +307,7 @@ export function DraftExecutionPicker({
     const picked = preferredModel(source);
     rememberSourceModel(source.key, picked.id);
     onPick(picked.id);
-    setView({ lane: source.agent ? 'codex' : 'api', sourceKey: source.key });
+    setView(current => current && { ...current, sourceKey: source.key, direct: false });
   }
 
   function selectModel(source: ModelSource, model: ModelInfo) {
@@ -249,32 +326,49 @@ export function DraftExecutionPicker({
     useUiStore.getState().setApiKeyModalOpen(true, sourceLane === 'api' ? 'providers' : 'agents');
   }
 
-  const showSources = () => setView(current => current && { lane: current.lane });
+  const showSources = () => setView(current => current && { ...current, sourceKey: undefined, direct: false });
   const escapeToSources = !!viewSource && !view?.direct;
   useDismissableLayer({
-    dismissOnFocusOutside: true, open, refs: [rootRef, menuRef], restoreFocusRef: openerRef, restoreFocus: !escapeToSources,
+    dismissOnFocusOutside: true, open, refs: [rootRef, menuRef], restoreFocus: !escapeToSources,
+    restoreFocusRef: { get current() {
+      const opener = openerRef.current;
+      if (opener?.isConnected && opener.getClientRects().length) return opener;
+      // Releasing an idle node at overview zoom removes the full composer.
+      return nodeHeaderFocusTarget(ownerNode.current) ?? ownerNode.current;
+    } },
     onDismiss: reason => { if (reason === 'escape' && escapeToSources) showSources(); else setView(null); },
   });
 
   useLayoutEffect(() => {
-    const anchor = openerRef.current;
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
+
+  useLayoutEffect(() => {
+    if (!view) return;
+    const anchor = atModelButton ? modelButton.current
+      : rootRef.current?.querySelector<HTMLButtonElement>(`[data-node-execution-option="${view.lane}"]`);
     const menu = menuRef.current;
-    if (!view || !anchor || !menu) return;
-    if (!split) return followAnchoredMenu(anchor, menu, anchor.hasAttribute('data-model-picker-trigger') ? 'end' : 'start');
+    if (!anchor || !menu) return;
+    const canvas = canvasHost && { host: canvasHost, onAnchorHidden: () => setView(null) };
+    if (!split) return followAnchoredMenu(anchor, menu, atModelButton ? 'end' : 'start', 6, canvas);
 
     const composer = anchor.closest<HTMLElement>('.landing-composer, .node-question-composer, .focus-message-editor') ?? document.documentElement;
-    let previousLayoutWidth: number | undefined;
+    let previousLayout: { width: number; scale: number } | undefined;
     let centerFraction = 0.5;
-    return followAnchoredMenu(anchor, menu, (rect, width) => {
-      // Keep the split panel centered through label changes; a resized composer can wrap its trigger.
+    return followAnchoredMenu(anchor, menu, (rect, width, scale) => {
+      // A new model name can move the button to another row. Follow its near
+      // edge vertically, keeping the panel steady horizontally until resize or zoom.
       const bounds = composer.getBoundingClientRect();
-      if (composer.offsetWidth !== previousLayoutWidth && bounds.width > 0) {
-        previousLayoutWidth = composer.offsetWidth;
+      if (bounds.width > 0 && (!previousLayout || previousLayout.scale !== scale
+        || Math.abs(previousLayout.width - bounds.width) > .1)) {
+        previousLayout = { width: bounds.width, scale };
         centerFraction = (rect.left + rect.width / 2 - bounds.left) / bounds.width;
       }
       return bounds.left + centerFraction * bounds.width - width / 2;
-    });
-  }, [view, split]);
+    }, 6, canvas);
+  }, [view, atModelButton, canvasHost, split]);
 
   useEffect(() => {
     if (!open) return;
@@ -285,15 +379,15 @@ export function DraftExecutionPicker({
     if (list && next && list.classList.contains('agent-options-list')) {
       list.scrollTop = next.offsetTop - (list.clientHeight - next.offsetHeight) / 2;
     } else if (menu && next) {
-      const targetBottom = next.getBoundingClientRect().bottom;
+      const target = next.getBoundingClientRect();
       const menuBottom = menu.getBoundingClientRect().bottom;
-      if (targetBottom > menuBottom) menu.scrollTop += targetBottom - menuBottom;
+      if (target.bottom > menuBottom && target.height) menu.scrollTop += (target.bottom - menuBottom) * next.offsetHeight / target.height;
     }
     next?.focus({ preventScroll: true });
   }, [open, view?.lane, viewSource?.key]);
 
   return <div ref={rootRef} className="contents">
-    <div className={variant === 'landing' ? 'landing-execution-options' : 'draft-execution-options flex items-center gap-1'} role="group" aria-label={t('nodeExecution.type')}>
+    <div className={variant === 'landing' ? 'landing-execution-options' : 'draft-execution-options flex items-center gap-1'} data-draft-source-picker role="group" aria-label={t('nodeExecution.type')}>
       {(['api', 'codex'] as const).map(option => {
         const SourceIcon = option === 'api' ? ApiSourceIcon : AgentSourceIcon;
         const label = t(option === 'api' ? 'nodeExecution.api' : 'settings.agents');
@@ -301,8 +395,8 @@ export function DraftExecutionPicker({
         const modeLabel = sourceLabel ? (option === 'api' ? 'API' : 'Agent') + ' · ' + sourceLabel : label;
         const selectedStyle = lane === option ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-line/50';
         return <button key={option} type="button" aria-label={sourceLabel ? label + ' · ' + sourceLabel : label} aria-pressed={lane === option}
-          aria-controls={view?.lane === option && !view.direct ? panelId : undefined}
-          aria-expanded={view?.lane === option && !view.direct && !viewSource}
+          aria-controls={view?.lane === option && !atModelButton ? panelId : undefined}
+          aria-expanded={view?.lane === option && !atModelButton}
           data-node-execution-option={option} data-tooltip={modeLabel} data-tooltip-overflow data-tooltip-icon-only
           className={variant === 'landing' ? 'draft-execution-button text-control' : 'draft-execution-button h-8 px-2.5 rounded-control text-control transition-colors ' + selectedStyle}
           onClick={event => browse(event, option)}>
@@ -313,9 +407,9 @@ export function DraftExecutionPicker({
       })}
     </div>
     <div className="relative draft-model-trigger-anchor">
-      <button type="button"
+      <button ref={modelButton} type="button"
         className={'text-control px-3 py-2 rounded-control transition-colors flex items-center gap-1.5 max-w-[200px] ' + (value ? 'bg-accent/10 text-accent' : 'bg-wash hover:bg-line text-ink-muted')}
-        aria-label={description} aria-expanded={open && !!view?.direct} aria-controls={view?.direct ? panelId : undefined}
+        aria-label={description} aria-expanded={open && atModelButton} aria-controls={atModelButton ? panelId : undefined}
         data-tooltip={description} data-tooltip-icon-only data-tooltip-overflow data-model-picker-trigger
         onClick={event => browse(event, lane, activeSource?.key, true)}>
         <ModelIcon size={14} strokeWidth={1.75} className="shrink-0" aria-hidden />
@@ -326,9 +420,10 @@ export function DraftExecutionPicker({
       </button>
     </div>
     {view && createPortal(
-      <div ref={menuRef} id={panelId}
-        className={'fixed z-[90] bg-card border border-line rounded-overlay shadow-lg overflow-y-auto overscroll-contain nodrag nopan nowheel draft-source-panel' + (split ? ' agent-options-portal' : '')}
-        data-type-surface="portal" data-model-picker-panel
+      <section ref={menuRef} id={panelId} aria-label={t(panelLabels[panelKind])}
+        className={(canvasHost ? 'absolute' : 'fixed') + ' z-[90] bg-card border border-line rounded-overlay shadow-lg overflow-y-auto overscroll-contain nodrag nopan nowheel draft-source-panel' + (split ? ' agent-options-portal' : '')}
+        data-type-surface={canvasHost ? 'node-model-menu' : 'portal'} data-model-picker-panel={panelKind}
+        data-node-model-picker={view.canvas?.nodeId}
         onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
         onDoubleClick={event => event.stopPropagation()}
         onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}>
@@ -344,9 +439,10 @@ export function DraftExecutionPicker({
             <span className="draft-source-title">{[viewSource.label, viewSource.detail].filter(Boolean).join(' · ')}</span>
           </div>
           <div className={split ? 'agent-options-grid' : undefined} data-agent-model-options={split || undefined}>
-            <div className={split ? 'agent-options-catalog' : undefined}>
-              {split && <div className="agent-options-heading text-control">{t('model.shortTitle')}</div>}
-              <div className={split ? 'agent-options-list nowheel' : 'draft-source-list'} role="group" aria-label={t('model.chooseModel')}
+            <section className={split ? 'agent-options-catalog' : undefined} data-draft-model-catalog
+              aria-label={t(view.lane === 'api' ? 'model.apiModelList' : 'model.agentModelList')}>
+              {split && <h3 className="agent-options-heading text-control">{t('model.shortTitle')}</h3>}
+              <div className={split ? 'agent-options-list nowheel' : 'draft-source-list'}
                 data-draft-model-list data-agent-model-list={split || undefined}>
                 {viewSource.models.map(model => {
                   const selected = model.id === activeModel?.id;
@@ -358,8 +454,8 @@ export function DraftExecutionPicker({
                   </button>;
                 })}
               </div>
-            </div>
-            {split && <AgentModelParameters model={activeModel} options={agentOptions} preference={preference} onChange={onAgentOptionsChange} />}
+            </section>
+            {split && <AgentModelParameters key={activeModel?.id} model={activeModel} options={agentOptions} preference={preference} onChange={onAgentOptionsChange} />}
           </div>
         </> : <div data-draft-source-list={view.lane}>
           <div className="draft-source-heading text-control">
@@ -407,8 +503,8 @@ export function DraftExecutionPicker({
             </button>
           </div>
         </div>}
-      </div>,
-      document.body,
+      </section>,
+      canvasHost ?? document.body,
     )}
   </div>;
 }

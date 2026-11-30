@@ -10,7 +10,7 @@ import type { ThoughtData } from '../../types';
 import { DraftExecutionPicker } from './ModelPicker';
 
 /** Selection is explicit and local; dismissing the model menu never sends the draft. */
-export default function NodeExecutionPicker({ nodeId }: { nodeId: string }) {
+export default function NodeExecutionPicker({ nodeId, onOpenChange }: { nodeId: string; onOpenChange?: (open: boolean) => void }) {
   const data = useStore(state => state.nodes.find(node => node.id === nodeId)?.data);
   const setModel = useStore(state => state.setNodeModel);
   const setAgentOptions = useStore(state => state.setNodeAgentOptions);
@@ -27,7 +27,7 @@ export default function NodeExecutionPicker({ nodeId }: { nodeId: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2 nodrag nopan" data-node-execution-picker={nodeId}
       onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-      <DraftExecutionPicker kind={kind} models={choices} value={catalogModel(choices, data.model)?.id ?? data.model}
+      <DraftExecutionPicker kind={kind} models={choices} onOpenChange={onOpenChange} value={catalogModel(choices, data.model)?.id ?? data.model}
         inheritedModel={catalogModel(choices, inherited)?.id ?? inherited} agentOptions={data.agentOptions}
         onPick={model => setModel(nodeId, model)} onAgentOptionsChange={options => setAgentOptions(nodeId, options)} />
     </div>

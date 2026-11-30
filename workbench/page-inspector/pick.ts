@@ -1,7 +1,7 @@
 import { cards } from '../catalog';
-import { controlSelector } from './element-info';
-import { dockedPanelAt, pointTarget } from './ownership';
+import { dockedPanelAt, inspectableTarget } from './ownership';
 import { inspectionBounds } from './selection-surfaces';
+import { graphAtCanvasPoint } from './graph-ownership';
 
 type Dispose = () => void;
 
@@ -12,8 +12,8 @@ function childDocument(frame: HTMLIFrameElement) {
 
 // The picker lives outside the zoomed application body. Coordinates from
 // pointer events and getBoundingClientRect() are both viewport CSS pixels.
-function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): Element | null {
-  const stack = doc.elementsFromPoint(x,y).filter(el => !shield.contains(el));
+export function hitAtDocumentPoint(doc:Document, x:number, y:number, shield?:Element):Element | null {
+  const stack = doc.elementsFromPoint(x,y).filter(el => !shield?.contains(el) && !el.closest('[data-workbench-pick-surface],[data-workbench-area-surface]'));
   let target = stack[0];
   if (!target) return null;
   while (target.shadowRoot) {
@@ -21,7 +21,7 @@ function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): El
     if (!inner || inner === target) break;
     target = inner;
   }
-  if (target.localName !== 'iframe') return target;
+  if (target.localName !== 'iframe') return graphAtCanvasPoint(target,x,y) ?? target;
   const frame = target as HTMLIFrameElement;
   const inner = childDocument(frame);
   if (!inner?.body || !frame.offsetWidth || !frame.offsetHeight) return frame;
@@ -29,10 +29,10 @@ function elementAt(doc: Document, x: number, y: number, shield: HTMLElement): El
   if (!rect.width || !rect.height) return frame;
   const localX = (x - rect.left) * frame.offsetWidth / rect.width - frame.clientLeft;
   const localY = (y - rect.top) * frame.offsetHeight / rect.height - frame.clientTop;
-  return elementAt(inner, localX, localY, shield) ?? frame;
+  return hitAtDocumentPoint(inner,localX,localY,shield) ?? frame;
 }
 
-function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure?: (rect:DOMRect)=>void): Dispose {
+function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure?: (rect:DOMRect)=>void, preview = element.ownerDocument): Dispose {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) return () => {};
@@ -40,15 +40,24 @@ function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure
   box.dataset.workbenchOutline = variant;
   box.setAttribute('aria-hidden', 'true');
   box.style.cssText = 'position:fixed;left:0;top:0;margin:0;padding:0;pointer-events:none;box-sizing:border-box;transition-property:none;z-index:2147483647;';
-  box.style.border = variant === 'hover'
-    ? '2px dashed var(--color-accent-strong, #6357cb)'
-    : '2px solid var(--color-accent-strong, #6357cb)';
-  box.style.boxShadow = 'inset 0 0 0 1px rgba(255,255,255,.85)';
-  doc.documentElement.append(box);
+  const edgeMark = element.matches('[data-graph-edge]') ? 'data-workbench-edge-' + variant : null;
+  if (edgeMark) element.setAttribute(edgeMark,'');
+  else {
+    box.style.border = variant === 'hover'
+      ? '2px dashed var(--color-accent-strong, #6357cb)'
+      : '2px solid var(--color-accent-strong, #6357cb)';
+    box.style.boxShadow = 'inset 0 0 0 1px rgba(255,255,255,.85)';
+  }
+  // Keep transient outline mutations outside the product's selector tree.
+  (doc.querySelector('[data-workbench-pick-surface]')?.shadowRoot ?? doc.documentElement).append(box);
   let animation = 0;
   let last = '';
+  const schedule = () => {
+    if (!animation) animation = win.requestAnimationFrame(update);
+  };
   const update = () => {
-    if (!element.isConnected) { box.remove(); return; }
+    animation = 0;
+    if (!element.isConnected) { dispose(); return; }
     const rect = inspectionBounds(element);
     const { left, top, width, height } = rect;
     onMeasure?.(rect);
@@ -59,15 +68,49 @@ function drawOutline(element: Element, variant: 'hover' | 'selection', onMeasure
       box.style.width = width + 'px';
       box.style.height = height + 'px';
       box.style.visibility = width || height ? 'visible' : 'hidden';
+      // Follow a moving transform until its painted bounds settle.
+      schedule();
     }
-    animation = win.requestAnimationFrame(update);
+  };
+  const changes = new MutationObserver(schedule);
+  const resize = new ResizeObserver(schedule);
+  const events = new AbortController();
+  const options = {capture:true, passive:true, signal:events.signal};
+  // An embedded document can stay still while its host moves in the preview.
+  for (let anchor:Element | null = element; anchor;) {
+    const owner:Document = anchor.ownerDocument;
+    resize.observe(anchor);
+    if (anchor.parentElement) resize.observe(anchor.parentElement);
+    resize.observe(owner.documentElement);
+    changes.observe(owner.documentElement,{attributes:true});
+    // Outlines and the pointer shield are outside the product body. Their own
+    // style updates must not wake up the geometry reader.
+    if (owner.body) changes.observe(owner.body,{subtree:true,attributes:true,childList:true,characterData:true});
+    for (const name of ['scroll','resize','load','transitionstart','transitionend','animationstart','animationend'])
+      owner.defaultView?.addEventListener(name,schedule,options);
+    owner.fonts.addEventListener('loadingdone',schedule,options);
+    let root = anchor.getRootNode();
+    while ('host' in root) {
+      changes.observe(root,{subtree:true,attributes:true,childList:true,characterData:true});
+      root.addEventListener('scroll',schedule,options);
+      root = (root as ShadowRoot).host.getRootNode();
+    }
+    anchor = owner !== preview ? owner.defaultView?.frameElement ?? null : null;
+  }
+  const dispose = () => {
+    win.cancelAnimationFrame(animation);
+    changes.disconnect();
+    resize.disconnect();
+    events.abort();
+    box.remove();
+    if (edgeMark) element.removeAttribute(edgeMark);
   };
   update();
-  return () => { win.cancelAnimationFrame(animation); box.remove(); };
+  return dispose;
 }
 
-export function outlineSelection(element: Element, onMeasure?: (rect:DOMRect)=>void): Dispose {
-  return drawOutline(element, 'selection', onMeasure);
+export function outlineSelection(element: Element, onMeasure?: (rect:DOMRect)=>void, preview = element.ownerDocument): Dispose {
+  return drawOutline(element, 'selection', onMeasure, preview);
 }
 
 export function attachPicking(doc: Document, onPick: (target: Element) => void, onEscape?: () => void): Dispose {
@@ -81,13 +124,13 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
   const label = doc.createElement('span');
   label.dataset.workbenchDockLabel = '';
   label.hidden = true;
+  shield.attachShadow({mode:'open'}).append(doc.createElement('slot'));
   shield.append(label);
   doc.documentElement.append(shield);
 
-  const inspectable = (element: Element) => pointTarget(element.closest(controlSelector) ?? element);
   const targetAt = (x: number, y: number) => {
-    const hit = elementAt(doc,x,y,shield);
-    return hit && inspectable(hit);
+    const hit = hitAtDocumentPoint(doc,x,y,shield);
+    return hit && inspectableTarget(hit);
   };
   let hovered: Element | null = null;
   let removeHover: Dispose | undefined;
@@ -109,17 +152,26 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     label.style.transform = `translate(${left}px, ${top}px)`;
   };
   const block = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  let pendingHover = 0;
+  let pointerX = 0, pointerY = 0;
+  const scheduleHover = (x:number,y:number) => {
+    pointerX = x; pointerY = y;
+    if (!pendingHover) pendingHover = win.requestAnimationFrame(() => {
+      pendingHover = 0;
+      hoverAt(pointerX,pointerY);
+    });
+  };
   const move = (event: PointerEvent) => {
-    hoverAt(event.clientX,event.clientY);
+    scheduleHover(event.clientX,event.clientY);
     event.stopImmediatePropagation();
   };
-  const leave = () => hover(null);
+  const leave = () => { win.cancelAnimationFrame(pendingHover); pendingHover = 0; hover(null); };
   const wheel = (event: WheelEvent) => {
     // The transparent hit surface is outside scrollable settings panels and
     // documents. Route ordinary wheel movement to their native scrolling box.
     // Browser zoom shortcuts keep their normal default.
     if (event.ctrlKey || event.metaKey) return;
-    let element = elementAt(doc, event.clientX, event.clientY, shield);
+    let element = hitAtDocumentPoint(doc,event.clientX,event.clientY,shield);
     while (element) {
       const owner = element.ownerDocument;
       const style = owner.defaultView?.getComputedStyle(element);
@@ -134,7 +186,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
         element.scrollBy({left: dx * unit, top: dy * unit, behavior: 'instant'});
         if (scrollLeft !== element.scrollLeft || scrollTop !== element.scrollTop) {
           block(event);
-          hoverAt(event.clientX,event.clientY);
+          scheduleHover(event.clientX,event.clientY);
           return;
         }
       }
@@ -145,7 +197,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     block(event);
     if (event.button !== 0) return;
     const target = targetAt(event.clientX,event.clientY);
-    if (target) { hover(null); onPick(target); }
+    if (target) { leave(); onPick(target); }
   };
   const key = (event: KeyboardEvent) => {
     event.stopImmediatePropagation();
@@ -155,8 +207,11 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     if (event.key === 'Escape') { onEscape?.(); return; }
     if (event.key === 'Enter' || event.key === ' ') {
       const focused = (event.currentTarget as Window).document.activeElement;
-      if (focused && focused !== focused.ownerDocument.body) onPick(inspectable(focused));
-      else if (hovered) onPick(hovered);
+      if (focused && focused !== focused.ownerDocument.body) onPick(inspectableTarget(focused));
+      else {
+        const target = pendingHover ? targetAt(pointerX,pointerY) : hovered;
+        if (target) onPick(target);
+      }
     }
   };
 
@@ -178,7 +233,7 @@ export function attachPicking(doc: Document, onPick: (target: Element) => void, 
     shield.removeEventListener('wheel', wheel);
     shield.removeEventListener('pointerleave', leave);
     removeKeys();
-    removeHover?.();
+    leave();
     shield.remove();
   };
 }

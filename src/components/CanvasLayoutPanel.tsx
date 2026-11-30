@@ -155,7 +155,7 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
     finally { task.finish(); if (pending.current === task) pending.current = undefined; }
   };
   const errorMessage = t(canvasLayoutErrorKey(error));
-  return <div ref={panel} style={panelPosition} className="canvas-tool-panel canvas-layout-panel nodrag nopan nowheel" role="dialog" aria-labelledby="canvas-layout-title" aria-busy={busy} data-canvas-layout-panel
+  return <div ref={panel} id="canvas-layout-panel" style={panelPosition} className="canvas-tool-panel canvas-layout-panel nodrag nopan nowheel" role="dialog" aria-labelledby="canvas-layout-title" aria-busy={busy} data-canvas-layout-panel
     onKeyDown={handleCanvasPanelKeyDown}>
     <div className="canvas-layout-header flex shrink-0 items-center justify-between gap-3 px-4 py-3 border-b border-line">
       <h2 id="canvas-layout-title" className="text-title font-semibold">{t('canvasLayout.title')}</h2>

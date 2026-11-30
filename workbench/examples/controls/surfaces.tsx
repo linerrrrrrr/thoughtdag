@@ -8,7 +8,7 @@ import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
 import { Copy, Memory } from './feedback';
 import { Map } from './dialogs';
-import { approval, agentModel, modelData, sampleId } from './fixtures';
+import { approval, agentModel, apiModel, modelData, sampleId } from './fixtures';
 import './surfaces.css';
 
 // Internal parts remain owned by their product components. Enter the host's normal
@@ -68,12 +68,18 @@ export function Fold() {
 export function Toggle() {
   return <div data-memory-part="toggle"><Memory /></div>;
 }
-export function Parameters() {
-  const [model, select] = useState(agentModel);
+function OpenPicker({lane, sources = false}: {lane:'api' | 'codex'; sources?:boolean}) {
+  const [model, select] = useState(lane === 'api' ? apiModel : agentModel);
   const [options, change] = useState<AgentTurnOptions | undefined>({ effort: 'medium' });
-  return <FocusPart target="[data-agent-effort-slider]" open="[data-model-picker-trigger]"><DraftExecutionPicker value={model}
-    kind="codex" models={modelData.models} agentOptions={options} onPick={select} onAgentOptionsChange={change} /></FocusPart>;
+  const panel = (lane === 'api' ? 'api' : 'agent') + (sources ? '-sources' : '-models');
+  return <FocusPart target={`[data-model-picker-panel="${panel}"]`}
+    open={sources ? `[data-node-execution-option="${lane}"]` : '[data-model-picker-trigger]'}><DraftExecutionPicker value={model}
+    kind={lane} models={modelData.models} agentOptions={options} onPick={select} onAgentOptionsChange={change} /></FocusPart>;
 }
+export const AgentModels = () => <OpenPicker lane="codex" />;
+export const ApiModels = () => <OpenPicker lane="api" />;
+export const AgentSources = () => <OpenPicker lane="codex" sources />;
+export const ApiSources = () => <OpenPicker lane="api" sources />;
 export function ManualCopy() {
   useEffect(() => {
     // Exercise the production fallback without using the operating system clipboard.

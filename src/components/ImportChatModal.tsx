@@ -45,7 +45,7 @@ export default function ImportChatModal({
   return (
     <div className="fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-6">
       <div
-        ref={layerRef} role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1}
+        ref={layerRef} role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1} data-import-chat-dialog
         className="bg-card border border-line rounded-panel shadow-lg w-full max-w-lg max-h-[calc(80*var(--ui-vh))] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
@@ -54,7 +54,7 @@ export default function ImportChatModal({
             <h2 className="text-section font-semibold text-ink">{t('import.title')}</h2>
             <p className="text-control text-ink-muted mt-1">{t('import.subtitle')}</p>
           </div>
-          <button disabled={busy} onClick={onClose} className="text-ink-faint hover:text-ink transition-colors shrink-0 mt-0.5">
+          <button disabled={busy} onClick={onClose} aria-label={fmt(t('common.closeNamed'), { name: t('import.title') })} className="text-ink-faint hover:text-ink transition-colors shrink-0 mt-0.5">
             <X size={16} strokeWidth={1.75} />
           </button>
         </div>

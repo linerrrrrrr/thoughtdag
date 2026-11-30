@@ -18,7 +18,7 @@ assert.equal(repeat.length, 2, 'Only highlighted prose has ruler handles');
 assert.deepEqual(repeat.map(item => item.occurrence), [0, 1]);
 assert.notEqual(repeat[0].id, repeat[1].id);
 const fallbackTicks = overviewRulerTicks(repeat, 100);
-const measuredTicks = overviewRulerTicks(repeat, 100, 1, new Map([[repeat[1].id, 0]]));
+const measuredTicks = overviewRulerTicks(repeat, 100, new Map([[repeat[1].id, 0]]));
 assert.equal(measuredTicks[0].mark, repeat[1], 'Measuring layout preserves the passage identity and source fraction');
 assert.equal(measuredTicks[0].top, 0, 'A measured zero is a valid track position');
 assert.equal(measuredTicks[1].top, fallbackTicks[0].top);

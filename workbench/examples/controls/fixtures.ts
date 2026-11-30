@@ -5,13 +5,15 @@ import { useUiStore } from '../../../src/lib/ui-store';
 import { setModelsCache, type ModelData } from '../../../src/lib/use-models';
 import { saveProviders } from '../../../src/lib/runtime-providers';
 import type { ApprovalRequest, ApprovalRecord, ThoughtNode } from '../../../src/types';
+import { initialModel, initialModelCapabilities } from '../picker-models';
 
 export const at = '2026-05-07T10:00:00.000Z';
-export const apiModel = 'preview/chat', agentModel = 'codex/codex/gpt-6.2-sol';
+export const apiModel = 'preview/chat', agentModel = initialModel;
+const agentCapabilities = { ...initialModelCapabilities, defaultEffort: 'medium' };
 export const modelData: ModelData = {
   models: [
     { id: apiModel, name: '对话模型', sourceLabel: '示例连接', provider: 'API', vision: true },
-    { id: agentModel, name: 'GPT-6.2-Sol', provider: '__agent__', vision: true, efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', supportsFast: true },
+    { id: agentModel, name: 'GPT-6.2-Sol', provider: '__agent__', vision: true, ...agentCapabilities },
     { id: 'harness/agent/' + apiModel, name: '对话模型 · 工具', provider: '__agent__', vision: false },
   ],
   default: apiModel,
@@ -45,7 +47,10 @@ export const demoNodes: ThoughtNode[] = [sampleNode,
 export function createPreviewAgentBridge(): DesktopAgentsBridge {
   return {
     capabilities: { nativePicker: false }, available: async () => ({ codex: 'preview' }),
-    models: async () => ({ installed: true, default: 'gpt-6.2-sol', models: [{ provider: 'codex', id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', reasoning: true, vision: true }] }),
+    models: async runtime => ({ installed: true, default: 'gpt-6.2-sol', models: [{
+      provider: 'codex', id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', reasoning: true, vision: true,
+      ...(runtime === 'codex' ? agentCapabilities : {}),
+    }] }),
     run: async () => 'sample-run', abort: async () => true, workspace: async () => '/preview/reading',
     canvasWorkspace: async () => '/preview/reading', pickCwd: async () => '/preview/backup', guardWrite: async () => true,
     answer: async () => true, writeMaterials: async () => ({ written: [], dir: null }),

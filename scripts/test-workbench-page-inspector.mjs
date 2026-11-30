@@ -45,6 +45,10 @@ try {
   const product = outer.frameLocator('.pi-stage > iframe');
   const details = outer.getByRole('complementary',{name:'组件详情'});
   const hierarchy = details.getByRole('navigation',{name:'组件层级'});
+  const related = details.getByRole('navigation',{name:'关联组件'});
+  const children = details.getByRole('navigation',{name:'直接下级'});
+  const returnToPick = details.getByRole('button',{name:'返回最初点选的对象',exact:true});
+  const parentObject = details.locator('dl[aria-label="对象归属"] dt').filter({hasText:/^直接上级$/}).locator('+ dd');
   const pick = outer.getByRole('button',{name:'点选组件',exact:true});
   const operate = outer.getByRole('button',{name:'操作页面',exact:true});
   const scenes = outer.getByRole('combobox',{name:'选择页面'});
@@ -130,6 +134,41 @@ try {
   const overviewIds = await nodes.evaluateAll(cards=>cards.map(card=>card.dataset.id).sort());
   assert.ok(overviewIds.filter(id=>id.startsWith('scenario-frame-')).length >= 8);
   assert.ok(overviewIds.filter(id=>!id.startsWith('scenario-frame-')).length >= 30);
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({width:1440,height:1400});
+  await focusGroup('all');
+  await inView(survey);
+  async function annotationMetrics(title) {
+    const label = product.getByRole('button',{name:title,exact:true});
+    await inView(label);
+    return label.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      for (const x of [.08,.5,.92]) for (const y of [.15,.5,.85]) {
+        const hit = document.elementFromPoint(rect.left + rect.width * x,rect.top + rect.height * y);
+        if (!button.contains(hit)) throw new Error(`Edge annotation "${button.textContent}" is covered at (${x}, ${y}) by ${hit?.closest('[data-id]')?.dataset.id ?? hit?.tagName}`);
+      }
+      const viewport = button.closest('.react-flow__viewport');
+      const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a;
+      return {width:rect.width,height:rect.height,zoom};
+    });
+  }
+  const labeledGroups = [['conversation','遮荫记录'],['material','网页引用']];
+  const overviewLabels = await Promise.all(labeledGroups.map(([,title])=>annotationMetrics(title)));
+  for (const [index,[group,title]] of labeledGroups.entries()) {
+    await focusGroup(group);
+    const detail = await annotationMetrics(title);
+    const overview = overviewLabels[index];
+    assert.ok(overview.zoom < detail.zoom);
+    const ratio = Math.min(overview.zoom,1) / Math.min(detail.zoom,1);
+    for (const dimension of ['width','height']) {
+      assert.ok(Math.abs(overview[dimension] - detail[dimension] * ratio) < 1,
+        `Edge annotation "${title}" ${dimension} follows its route in the full overview`);
+    }
+  }
+  await page.setViewportSize(desktopViewport);
+  await focusGroup('all');
+  await inView(survey);
+  console.log('PASS · both edge annotations remain fully exposed and shrink in the canvas overview');
   // The full overview exposes the header and the body as distinct surfaces.
   // Hover and commit must agree even when several elements share a React owner.
   const river = node('branch-river');
@@ -154,6 +193,18 @@ try {
   }
   await focusGroup('conversation');
   await inView(riverHeader);
+  const annotation = product.getByRole('button',{name:'遮荫记录',exact:true});
+  await pick.click();
+  await pointAt(annotation);
+  await details.getByRole('heading',{name:'连线标注 · 遮荫记录',exact:true}).waitFor();
+  await checkOutline('selection',annotation);
+  assert.equal(await parentObject.innerText(),'续接上文连线 · 遮荫记录');
+  await hierarchy.getByRole('button',{name:'续接上文连线 · 遮荫记录',exact:true}).click();
+  await product.locator('[data-graph-edge][data-workbench-edge-selection]').waitFor();
+  await children.getByRole('button',{name:'连线方向箭头',exact:true}).waitFor();
+  await children.getByRole('button',{name:'连线标注 · 遮荫记录',exact:true}).click();
+  await checkOutline('selection',annotation);
+  await operate.click();
   const riverBox = await river.boundingBox();
   await page.mouse.move(riverBox.x - 20, riverBox.y - 20);
   await page.mouse.down();
@@ -168,16 +219,22 @@ try {
   await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 0.5});
   assert.match(await details.getByRole('link',{name:'打开「画布框选区域」的目录样例'}).getAttribute('href'), /parts-canvas--selection-region/);
   await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 8});
-  await pickSurface(product.locator('[data-selection-region-resize] .resize-grip'),0.5,'框选范围手柄');
+  await pickSurface(product.locator('[data-selection-region-resize] .resize-grip'),0.5,'框选范围手柄 · 调整框选范围');
   await page.mouse.move(box.x + box.width / 2, box.y - 8);
-  await checkOutline('hover', product.locator('.react-flow__pane'));
+  const groupFrame = node('scenario-frame-conversation').locator('[data-frame-node]');
+  const frameBounds = await groupFrame.boundingBox();
+  const outsideX = box.x + box.width / 2, outsideY = box.y - 8;
+  const overFrame = outsideX >= frameBounds.x && outsideX < frameBounds.x + frameBounds.width &&
+    outsideY >= frameBounds.y && outsideY < frameBounds.y + frameBounds.height;
+  await checkOutline('hover', overFrame ? groupFrame : product.locator('.react-flow__pane'));
   await pickSurface(riverHeader,0.05,'问答节点顶栏',headerPoint);
   assert.match(await details.getByRole('link',{name:'打开「问答节点顶栏」的目录样例'}).getAttribute('href'),/parts-canvas--thought-node-header/);
-  await hierarchy.getByRole('button',{name:'问答节点',exact:true}).click();
-  await details.getByRole('heading',{name:'问答节点',exact:true}).waitFor();
+  await hierarchy.getByRole('button',{name:'问答节点 · 河岸路线',exact:true}).click();
+  await details.getByRole('heading',{name:'问答节点 · 河岸路线',exact:true}).waitFor();
+  assert.equal(await parentObject.innerText(),'画布分区 · 对话分支与汇合');
   await checkOutline('selection',river.locator('[data-node-overview-surface]'));
   await pickSurface(riverHeader.getByText('API 聊天',{exact:true}),0.5,'节点执行方式标记');
-  await pickSurface(readRiver,0.5,'节点阅读入口');
+  await pickSurface(readRiver,0.5,'节点阅读入口 · 查看详情');
   assert.equal(await region.count(),1);
   assert.deepEqual(await product.locator('.react-flow__node.selected').evaluateAll(nodes=>nodes.map(node=>node.dataset.id)),['branch-river']);
   assert.equal(await river.count(),1);
@@ -187,7 +244,7 @@ try {
     await page.getByRole('button',{name:new RegExp(action + '$')}).click();
     await outer.locator(`html[data-theme="${theme}"]`).waitFor();
     await product.locator(`html[data-theme="${theme}"]`).waitFor();
-    await details.getByRole('heading',{name:'节点阅读入口',exact:true}).waitFor();
+    await details.getByRole('heading',{name:'节点阅读入口 · 查看详情',exact:true}).waitFor();
     assert.equal(await pick.getAttribute('aria-pressed'),'true');
     assert.equal(await region.count(),1);
   }
@@ -211,7 +268,7 @@ try {
   await dockLabel.waitFor();
   assert.equal(await dockLabel.textContent(),'右侧工具卡位 › 选区属性面板');
   await page.mouse.click(hitX,hitY);
-  await hierarchy.getByRole('button',{name:'命中元素 <header>',pressed:true}).waitFor();
+  await hierarchy.getByRole('button',{name:'选区属性标题栏',exact:true,pressed:true}).waitFor();
   const location = details.getByRole('definition').filter({hasText:'右侧工具卡位'});
   await location.waitFor();
   const sampleLink = details.getByRole('link',{name:'打开「选区属性面板」的目录样例'});
@@ -231,7 +288,7 @@ try {
   await checkPosition(properties);
   await page.setViewportSize({width:1370,height:890});
   await checkPosition(properties);
-  await hierarchy.getByRole('button',{name:'推进版工作区',exact:true}).click();
+  await details.getByRole('button',{name:'推进版工作区',exact:true}).click();
   assert.equal(await location.count(),0);
   await details.getByRole('link',{name:'打开「推进版工作区」的目录样例'}).waitFor();
   await page.setViewportSize({width:1500,height:920});
@@ -255,10 +312,10 @@ try {
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
   const oldBox = await parked.boundingBox(), groupBox = await groupRegion.boundingBox();
-  await pickSurface(parked,0.5,'画布框选区域',{x:oldBox.x+oldBox.width/2,y:oldBox.y+1});
+  await pickSurface(parked,0.5,'保留的画布框选区域',{x:oldBox.x+oldBox.width/2,y:oldBox.y+1});
   const overlap = {x:groupBox.x+groupBox.width/2,y:groupBox.y+1};
   assert.ok(overlap.x > oldBox.x && overlap.x < oldBox.x+oldBox.width && overlap.y > oldBox.y && overlap.y < oldBox.y+oldBox.height);
-  await pickSurface(groupRegion,0.5,'画布框选区域',overlap);
+  await pickSurface(groupRegion,0.5,'多选对象包围框',overlap);
   assert.equal(await parked.getAttribute('data-selection-region-mode'),'inactive');
   console.log('PASS · inspector resolves the resume border and the overlapping independent group without activating either');
   await operate.click();
@@ -332,6 +389,125 @@ try {
   const rendered = await nodes.evaluateAll(elements=>elements.map(el=>el.dataset.id).sort());
   assert.deepEqual(rendered,overviewIds,'The overview should still contain all sample nodes and groups');
   assert.ok(await product.locator('.react-flow__edge').count() >= 10,'The overview must contain connected cases');
+
+  // Open the real node popup so a point immediately outside it can hit the canvas.
+  await focusNode('agent-ready');
+  const agentDraft = node('agent-ready');
+  const agentCard = agentDraft.locator(':scope > [data-type-surface="canvas-geometry"]');
+  const agentTitle = '问答节点 · 本地 Agent 提问';
+  await inView(agentDraft);
+  await agentDraft.locator('[data-model-picker-trigger]').click();
+  const modelPanel = product.locator('[data-model-picker-panel="agent-models"]');
+  const titleBar = modelPanel.locator('.draft-source-heading');
+  const sourceTitle = titleBar.locator('.draft-source-title');
+  const modelList = modelPanel.locator('[data-draft-model-catalog]');
+  const parameters = modelPanel.locator('[data-agent-model-parameters]');
+  const effortField = parameters.locator('[data-agent-effort-field]');
+  const effort = parameters.getByRole('slider',{name:'思考强度',exact:true});
+  await effort.click({trial:true});
+  const effortBefore = await effort.inputValue();
+  await pick.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  const panelBox = await modelPanel.boundingBox();
+  const headerBoxInPanel = await titleBar.boundingBox();
+  const sourceBox = await sourceTitle.boundingBox();
+  // UI zoom can leave the one-pixel outer border between two CSS coordinates.
+  const border = await modelPanel.evaluate(panel=>{
+    const bounds = panel.getBoundingClientRect(), y = Math.floor(bounds.y+bounds.height/2);
+    for (const x of [Math.floor(bounds.left),Math.ceil(bounds.left),Math.floor(bounds.right)-1,Math.floor(bounds.right)]) {
+      const hit = document.elementsFromPoint(x,y).find(el=>!el.closest('[data-workbench-pick-surface],[data-workbench-outline]'));
+      if (hit === panel) return {x:x-bounds.x,y:y-bounds.y};
+    }
+    throw new Error('Could not locate an exposed model panel border');
+  });
+  for (const point of [
+    {x:panelBox.x+border.x,y:panelBox.y+border.y},
+    {x:headerBoxInPanel.x+headerBoxInPanel.width-8,y:headerBoxInPanel.y+headerBoxInPanel.height/2},
+    {x:sourceBox.x+sourceBox.width/2,y:sourceBox.y+sourceBox.height/2},
+  ]) {
+    await pickSurface(modelPanel,0.5,'Agent 模型设置面板',point);
+    await checkPosition(modelPanel);
+  }
+  const modelSample = details.getByRole('link',{name:/目录样例/});
+  assert.equal(new URL(await modelSample.getAttribute('href'),base).searchParams.get('path'),'/story/source-picker--via-source');
+  const panelRadius = await modelPanel.evaluate(el=>getComputedStyle(el).borderRadius);
+  await details.locator('.pi-values > div').filter({hasText:'圆角'}).getByText(panelRadius,{exact:true}).waitFor();
+  const panelCode = details.locator('.wb-source-evidence');
+  await panelCode.locator('summary').filter({hasText:/src\/components\/ui\/ModelPicker\.tsx:\d+/}).click();
+  await panelCode.locator('pre').filter({hasText:'data-model-picker-panel='}).filter({hasText:'draft-source-panel'}).waitFor();
+  await children.getByRole('button',{name:'Agent 模型列表',exact:true}).waitFor();
+  assert.equal(await children.getByRole('button',{name:'思考强度滑块',exact:true}).count(),0);
+  for (const [title,target,parent] of [
+    ['Agent 模型参数区',parameters,'Agent 模型设置面板'],
+    ['思考强度设置',effortField,'Agent 模型参数区'],
+    ['思考强度滑块',effort,'思考强度设置'],
+  ]) {
+    await children.getByRole('button',{name:title,exact:true}).click();
+    await details.getByRole('heading',{name:title,level:2,exact:true}).waitFor();
+    assert.equal(await hierarchy.getByRole('button').last().getAttribute('aria-label'),title);
+    assert.equal(await parentObject.innerText(),parent);
+    await checkOutline('selection',target);
+    await checkPosition(target);
+    if (target === effortField) assert.equal(await children.getByRole('button',{name:/Fast|快速模式/i}).count(),0);
+  }
+
+  await pickSurface(titleBar.locator('[data-draft-source-back]'),0.5,'返回 Agent 来源列表按钮');
+  const scrollArea = await modelList.locator('[data-draft-model-list]').boundingBox();
+  await pickSurface(modelList,0.5,'Agent 模型列表',
+    {x:scrollArea.x+scrollArea.width/2,y:scrollArea.y+scrollArea.height-8});
+  await pickSurface(modelList.locator('[data-draft-model-option]').first(),0.5,/GPT-6\.2-Sol/);
+  await pickSurface(parameters,0.01,'Agent 模型参数区');
+  await pickSurface(effort,0.4,'思考强度滑块');
+  assert.equal(await effort.inputValue(),effortBefore);
+  const fieldPath = ['Agent 模型设置面板','Agent 模型参数区','思考强度设置','思考强度滑块'];
+  const stepNames = await hierarchy.getByRole('button').evaluateAll(steps=>steps.map(step=>step.getAttribute('aria-label') ?? step.textContent.trim()));
+  assert.deepEqual(stepNames.slice(-fieldPath.length - 1),[agentTitle,...fieldPath],'The node owns the open panel and its controls');
+  assert.equal(new Set(stepNames).size,stepNames.length,'Each layer has a single selectable entry');
+  assert.equal(await hierarchy.getByRole('button',{name:'来源选择器',exact:true}).count(),0);
+  assert.equal(await hierarchy.getByRole('button',{name:'画布',exact:true}).count(),1);
+  assert.equal(await parentObject.innerText(),'思考强度设置');
+  const canvasPane = product.locator('.react-flow__pane');
+  for (const [navigation,title,target,parent] of [
+    [hierarchy,'思考强度设置',effortField,'Agent 模型参数区'],
+    [hierarchy,'Agent 模型参数区',parameters,'Agent 模型设置面板'],
+    [hierarchy,'Agent 模型设置面板',modelPanel,agentTitle],
+    [hierarchy,agentTitle,agentCard],
+    [related,'来源选择器',agentDraft.locator('[data-draft-source-picker]')],
+    [hierarchy,'画布',canvasPane],
+  ]) {
+    await navigation.getByRole('button',{name:title,exact:true}).click();
+    await details.getByRole('heading',{name:title,level:2,exact:true}).waitFor();
+    await hierarchy.getByRole('button',{name:title,exact:true,pressed:true}).waitFor();
+    assert.equal(await hierarchy.getByRole('button').last().getAttribute('aria-label'),title);
+    assert.equal(await details.getByRole('navigation').getByRole('button',{pressed:true}).count(),1);
+    if (navigation === related) assert.equal(await hierarchy.getByRole('button',{name:'Agent 模型设置面板',exact:true}).count(),0);
+    if (parent) assert.equal(await parentObject.innerText(),parent);
+    await checkOutline('selection',target);
+    await checkPosition(target);
+    if (target === agentCard) {
+      await children.getByRole('button',{name:'Agent 模型设置面板',exact:true}).click();
+      assert.equal(await parentObject.innerText(),agentTitle);
+      await checkOutline('selection',modelPanel);
+    }
+    await returnToPick.click();
+    await hierarchy.getByRole('button',{name:'思考强度滑块',exact:true,pressed:true}).waitFor();
+    const restored = await hierarchy.getByRole('button').evaluateAll(steps=>steps.map(step=>step.getAttribute('aria-label')));
+    assert.deepEqual(restored,stepNames);
+    await checkOutline('selection',effort);
+  }
+  const fast = parameters.getByRole('switch');
+  await pointAt(fast);
+  await checkOutline('selection',fast);
+  await hierarchy.getByRole('button',{name:'Agent 模型参数区',exact:true}).waitFor();
+  assert.equal(await hierarchy.getByRole('button',{name:'思考强度设置',exact:true}).count(),0,
+    'Fast belongs to the parameters region independently of the effort field');
+  await pickSurface(canvasPane,0.5,'画布',
+    {x:Math.ceil(panelBox.x+panelBox.width)+2,y:panelBox.y+panelBox.height/2});
+  assert.ok(await modelPanel.isVisible(),'Inspection on either side of the border keeps the popup open');
+  await operate.click();
+  await agentDraft.locator('[data-model-picker-trigger]').click();
+  await modelPanel.waitFor({state:'detached'});
+
   await focusGroup('conversation');
   await inView(survey);
   await page.reload();
@@ -355,7 +531,7 @@ try {
   await product.locator('[data-landing-page]').waitFor();
   await pick.click();
   await pointAt(product.locator('[data-node-execution-option="codex"]'));
-  await details.getByRole('heading',{name:'来源选择器',exact:true}).waitFor();
+  await details.getByRole('heading',{name:/^来源选择器 · Agent 执行/}).waitFor();
   assert.equal(await product.locator('[data-draft-model-source]').count(),0);
   await operate.click();
   await product.locator('[data-node-execution-option="codex"]').click();
@@ -363,7 +539,7 @@ try {
   await row.waitFor();
   await pick.click();
   await pointAt(row,0.72);
-  await details.getByRole('heading',{name:'来源选项行',exact:true}).waitFor();
+  await details.getByRole('heading',{name:'来源选项行 · Codex',exact:true}).waitFor();
   assert.ok(await row.isVisible());
   assert.ok(!(await product.locator('[data-agent-model-options]').count()));
   const sourceCard = details.getByRole('link',{name:'打开「来源选项行」的目录样例'});
@@ -371,16 +547,17 @@ try {
   await sourceTab.frameLocator('#storybook-preview-iframe').locator('[data-workbench-card="source-row"]').waitFor();
   await sourceTab.close();
   await details.getByText('var(--radius-control)',{exact:true}).waitFor();
-  await hierarchy.getByRole('button',{name:'来源选择器',exact:true}).click();
+  await related.getByRole('button',{name:'来源选择器',exact:true}).click();
   await details.getByRole('heading',{name:'来源选择器',exact:true}).waitFor();
-  await hierarchy.getByRole('button',{name:/命中元素/}).click();
+  await returnToPick.click();
+  await hierarchy.getByRole('button',{name:'来源选项行 · Codex',exact:true,pressed:true}).waitFor();
   assert.deepEqual(await details.locator('.pi-values dt').allTextContents(),['字号','行高','圆角']);
   await operate.click();
   await row.click();
   await product.locator('[data-agent-model-options]').waitFor();
   await pick.click();
   await pointAt(product.locator('[data-agent-model-options] .agent-options-model').first());
-  assert.ok(await hierarchy.getByRole('button',{name:'模型设置',exact:true}).count());
+  await hierarchy.getByRole('button',{name:'Agent 模型设置面板',exact:true}).waitFor();
 
   await scenes.selectOption('canvas');
   await focusGroup('conversation');
@@ -408,6 +585,36 @@ try {
   await operate.click();
   await section.click();
   assert.equal(await section.getAttribute('aria-current'),'page');
+  const previewZoom = product.locator('[data-canvas-typography-preview-zoom]');
+  const chartZoom = product.locator('[data-canvas-type-scrubber]');
+  const sizeHandle = product.locator('[data-canvas-type-handle="bodySize"]');
+  const initialZoom = await previewZoom.inputValue();
+  await previewZoom.scrollIntoViewIfNeeded();
+  await pick.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  await pickSurface(previewZoom,0.4,'预览画布缩放滑块');
+  await details.getByRole('button',{name:'收起详情'}).click();
+  await chartZoom.scrollIntoViewIfNeeded();
+  await pickSurface(chartZoom,0.4,'字号曲线 · 预览画布缩放滑块');
+  await details.getByRole('button',{name:'收起详情'}).click();
+  const anchor = await sizeHandle.locator('.curve-anchor').boundingBox();
+  await pickSurface(sizeHandle,0.5,'字号曲线 · 100% 时的正文字号滑块',
+    {x:anchor.x+anchor.width/2, y:anchor.y+anchor.height/2});
+  assert.equal(await previewZoom.inputValue(),initialZoom);
+  await operate.click();
+  // Both controls edit the same setting and expose the same accessible name.
+  // The inspector should identify the actual edit surface in the title.
+  await product.locator('[data-settings-section="edges"]').click();
+  const curvature = product.locator('[data-routing-curvature]');
+  const curvatureNumber = curvature.getByRole('spinbutton',{name:'曲线弯曲',exact:true});
+  const curvatureSlider = curvature.getByRole('slider',{name:'曲线弯曲',exact:true});
+  await curvatureNumber.scrollIntoViewIfNeeded();
+  const previousCurvature = await curvatureNumber.inputValue();
+  await pick.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  await pickSurface(curvatureNumber,0.5,'曲线弯曲数字输入框');
+  await pickSurface(curvatureSlider,0.5,'曲线弯曲滑块');
+  assert.equal(await curvatureNumber.inputValue(),previousCurvature);
 
   await page.setViewportSize({width:375,height:812});
   await page.goto(new URL('iframe.html?id=page-inspector--inspect&viewMode=story&globals=theme:dark',base).href);

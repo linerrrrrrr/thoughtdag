@@ -38,7 +38,7 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
     const checkerFiles = (await fs.readdir(path.join(root, 'scripts')))
       .filter(file => /^check-(?:typography|cursors|settings-spacing|spacing-sources)(?:-[\w-]+)?\.mjs$/.test(file)).map(file => 'scripts/' + file);
     const files = ['package.json', 'vite.config.ts', 'scripts/design-registry-vite.ts', 'src',
-      'public', 'runtime', 'desktop', 'vendor/design-references', 'server.mjs', ...checkerFiles,
+      'public', 'runtime', 'desktop', 'workbench/examples/canvas-fixture.tsx', 'vendor/design-references', 'server.mjs', ...checkerFiles,
       ...(await fs.readdir(root)).filter(file => /\.html?$/.test(file))];
     for (const name of files) {
       const target = path.join(fixture, name);

@@ -1,11 +1,12 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { History, ImageDown, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useDateLocale, useI18n, useT, fmt } from '../../i18n';
 import { collectTimeline } from '../../lib/timeline';
+import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
 import { type LadderLevel } from '../../lib/ladder';
 import { LadderMorph } from '../ZoomText';
 import { useLadderCacheVersion } from '../../lib/local-ladder-cache';
@@ -37,7 +38,9 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
   // (topic, takeaway, brief, abstract) hands off at the half-steps with the
   // same word morph the plaques use. The modal keeps one height throughout.
   const [detail, setDetail] = useState(1);
+  const detailId = useId();
   const level = Math.round(detail) as LadderLevel;
+  const levelName = t(`ladder.level${level}` as 'ladder.level0');
   // no CSS transition on the padding: the slider moves in hundredths, and exact layout is needed to hold the anchor below
   const rowStyle = { paddingTop: 4 + detail * 5, paddingBottom: 4 + detail * 5 };
   // Zoom around the reader's place: the row under the pointer (else the one at the middle of the list) keeps its
@@ -100,11 +103,12 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
           <History size={15} strokeWidth={1.75} className="text-accent" />
           <span className="text-section font-semibold text-ink">{t('tlov.title')}</span>
           <span className="text-meta text-ink-faint">{fmt(t('tlov.count'), { n: entries.length })}</span>
-          <label className="flex items-center gap-2 ml-3 text-control text-ink-faint">
-            <span>{t('tlov.detail')}</span>
-            <input type="range" min={0} max={3} step={0.01} value={detail} onChange={(e) => changeDetail(Number(e.target.value))} className="w-28 accent-accent" data-tlov-detail />
-            <span className="text-ink-muted w-8">{t(`ladder.level${level}` as 'ladder.level0')}</span>
-          </label>
+          <div className="flex items-center gap-2 ml-3 text-control text-ink-faint">
+            <label htmlFor={detailId}>{t('tlov.detail')}</label>
+            <input id={detailId} type="range" min={0} max={3} step={0.01} value={detail} aria-valuetext={levelName}
+              onChange={(e) => changeDetail(Number(e.target.value))} className="w-28 accent-accent" data-tlov-detail />
+            <output htmlFor={detailId} className="text-ink-muted w-8" aria-live="off">{levelName}</output>
+          </div>
           <div className="flex-1" />
           <button
             onClick={() => { close(); useUiStore.getState().setThoughtMapOpen(true); }}
@@ -115,7 +119,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
             <ImageDown size={13} strokeWidth={1.75} />
             {t('tmap.export')}
           </button>
-          <button onClick={close} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -153,12 +157,14 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
           )}
         </div>
 
-        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-3" style={{ '--timeline-detail': detail } as CSSProperties} data-timeline-overview>
+        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-3" style={{ '--timeline-detail': detail } as CSSProperties} data-timeline-overview
+          role="list" aria-label={t('tlov.records')}>
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('tlov.empty')}</p>}
           {entries.map((e, i) => {
             const prevDay = i > 0 ? dayOf(entries[i - 1].createdAt) : undefined;
             const day = dayOf(e.createdAt);
             const newDay = i === 0 || day !== prevDay;
+            const entry = fmt(t('tlov.record'),{n:i + 1,name:overviewEntryExcerpt(e.topic || e.label || e.nodeName) || t('ctx.unnamedNode')});
             return (
               <div key={e.id}>
                 {newDay && (
@@ -166,7 +172,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
                     {day || t('tlov.undated')}
                   </div>
                 )}
-                <div className="group flex items-start gap-2.5 border-b border-line/50 last:border-0" style={rowStyle} data-entry={e.id} onMouseEnter={() => { hoverId.current = e.id; }} onMouseLeave={() => { if (hoverId.current === e.id) hoverId.current = null; }}>
+                <div role="listitem" aria-label={entry} className="group flex items-start gap-2.5 border-b border-line/50 last:border-0" style={rowStyle} data-entry={e.id} onMouseEnter={() => { hoverId.current = e.id; }} onMouseLeave={() => { if (hoverId.current === e.id) hoverId.current = null; }}>
                   <span
                     className="w-2 h-2 shape-circle shrink-0"
                     style={{ background: e.color, opacity: e.archived ? 0.35 : 1 }}
@@ -189,7 +195,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
                   <button
                     className="shrink-0 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors opacity-0 group-hover:opacity-100"
                     onClick={() => { close(); onLocate(e.id); }}
-                    aria-label={t('hlov.locateTitle')}
+                    aria-label={fmt(t('overview.locateRecord'),{entry})}
                   >
                     {t('tlov.locate')}
                   </button>

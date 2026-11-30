@@ -30,6 +30,7 @@ try {
   const mode = page.getByRole('button',{name:'框选对象',exact:true});
   const operate = page.getByRole('button',{name:'操作页面',exact:true});
   const results = page.getByRole('complementary',{name:'框选结果'});
+  const pointDetails = page.getByRole('complementary',{name:'组件详情'});
   const rows = results.locator('li[data-area-kind]');
   const shield = product.locator('[data-workbench-area-surface]');
   const scenes = page.getByRole('combobox',{name:'选择页面'});
@@ -38,9 +39,10 @@ try {
   const edgeId = 'survey-question--branch-river';
   const edge = product.locator('.react-flow__edge[data-id="' + edgeId + '"]');
 
-  async function focusGroup(id) {
-    await product.locator('html[data-scenario-ready="true"]').evaluate((_,id) =>
-      window.dispatchEvent(new CustomEvent('workbench:focus-scenario',{detail:id})),id);
+  async function focusScenario(id, {singleNode=false}={}) {
+    const event = singleNode ? 'workbench:focus-scenario-node' : 'workbench:focus-scenario';
+    await product.locator('html[data-scenario-ready="true"]').evaluate((_,{event,id}) =>
+      window.dispatchEvent(new CustomEvent(event,{detail:id})),{event,id});
     // React Flow reapplies its camera and reroutes edges during the next paints.
     await product.locator('.react-flow__viewport').evaluate(async viewport=>{
       let previous = '', matches = 0;
@@ -92,13 +94,15 @@ try {
     [...conversation].sort());
   await row('frame',frameId).waitFor();
   await row('edge',edgeId).waitFor();
+  assert.match(await row('node','branch-river').innerText(), /问答节点 · 河岸路线/);
+  assert.match(await row('node','branch-river').innerText(), /画布分区 · 对话分支与汇合/);
   const titles = await rows.allTextContents();
   assert.ok(titles.every(text=>text.trim().length>8),'Each result needs a name and an explanation');
   assert.match(await row('node','branch-river').innerText(), /连续树荫/);
   const detailCard = row('node','branch-river').getByRole('link',{name:/说明卡/});
   assert.match(await detailCard.getAttribute('href'), /\?path=%2Fstory%2F/);
   const headerJump = results.getByRole('button',{name:'定位到问答节点顶栏',exact:true});
-  assert.equal(await headerJump.count(),0,'A fully contained node already represents its parts');
+  await headerJump.first().waitFor();
   assert.deepEqual(await Promise.all(groupObjects.map(card=>card.evaluate(el=>el.style.transform))),before);
   assert.equal(await product.locator('.react-flow__node.selected').count(),0);
   const viewport = product.locator('.react-flow__viewport');
@@ -118,7 +122,91 @@ try {
   assert.notEqual(await viewport.evaluate(element=>element.style.transform),overviewTransform);
   await jump('frame',frameId);
   await jump('edge',edgeId);
-  await focusGroup('conversation');
+  // A full-node marquee includes the visible content and controls within it.
+  await focusScenario('question-reasoning',{singleNode:true});
+  const reasoningNode = node('question-reasoning');
+  const reasoningToggle = reasoningNode.locator('[data-reasoning-toggle]');
+  const highlight = reasoningNode.locator('mark.highlight-mark');
+  const reference = reasoningNode.getByRole('link',{name:/河岸现场记录/});
+  await draw(union([await reasoningNode.boundingBox()]));
+  await row('node','question-reasoning').waitFor();
+  for (const [title,target] of [
+    [/^高亮.*路程短就一定更快吗？/,reasoningNode.locator('[data-conversation-question] p',{hasText:'路程短就一定更快吗？'})],
+    [/^高亮段落 · 距离和等候时间都要考虑/,reasoningNode.locator('[data-conversation-answer] p')],
+    [/^高亮.*思考过程/,reasoningToggle],
+    [/^高亮高亮片段 · 等候时间$/,highlight],
+    [/^高亮.*河岸现场记录/,reference],
+  ]) {
+    await results.getByRole('button',{name:title}).click();
+    await target.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  }
+  assert.equal(await reasoningToggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await results.getByRole('button',{name:/^高亮.*删除高亮/}).count(),0);
+  await draw(union([await highlight.boundingBox()],1));
+  await results.getByRole('button',{name:'高亮高亮片段 · 等候时间',exact:true}).waitFor();
+  assert.equal(await rows.count(),1,'A marquee around the highlight only includes the marked text');
+
+  // The ruler is drawn outside the node. Its track and its yellow port have
+  // different visible bounds even though they share a component card.
+  const ruler = reasoningNode.locator('[data-overview-ruler]');
+  const track = ruler.locator('[data-overview-ruler-track]');
+  const tick = ruler.locator('[data-overview-ruler-mark]');
+  const tickAction = page.getByRole('button',{name:/^高亮.*等候时间/});
+  const tickRow = rows.filter({has:tickAction});
+  const trackRow = rows.filter({has:page.locator('a[href*="parts-canvas--overview-ruler"]')}).filter({hasNot:tickAction});
+  const rulerBounds = union(await Promise.all([ruler.boundingBox(),tick.boundingBox()]));
+  await draw(rulerBounds);
+  for (const [result,target] of [[trackRow,ruler],[tickRow,tick]]) {
+    await result.locator('.pi-area-highlight').click();
+    await target.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  }
+  const trackTitle = await trackRow.locator('strong').innerText();
+  const trackBox = await track.boundingBox();
+  const tickBox = await tick.boundingBox();
+  // Leave room for a real marquee gesture while excluding the wider painted tick.
+  const lineBounds = union([trackBox],(tickBox.width - trackBox.width) / 4);
+  const lineWidth = lineBounds.right - lineBounds.left;
+  assert.ok(lineWidth >= 3 && lineWidth < tickBox.width);
+  await draw(lineBounds);
+  await trackRow.locator('.pi-area-highlight').click();
+  await ruler.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  assert.equal(await tickRow.count(),0,'The painted line fits inside this marquee but the tick does not');
+  await draw(union([await tick.boundingBox()],1));
+  await tickRow.locator('.pi-area-highlight').click();
+  await tick.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  assert.equal(await trackRow.count(),0,'The tick alone must not select the full ruler');
+  assert.equal(await row('node','question-reasoning').count(),0);
+
+  const cover = await ruler.evaluateHandle(track=>{
+    const box = track.getBoundingClientRect();
+    const cover = track.ownerDocument.createElement('button');
+    cover.setAttribute('aria-label','遮挡标尺的测试按钮');
+    Object.assign(cover.style,{position:'fixed',left:box.x+'px',top:box.y+'px',width:box.width+'px',
+      height:box.height+'px',padding:'0',border:'0',background:'white',zIndex:'2147483646'});
+    track.ownerDocument.documentElement.append(cover);
+    return cover;
+  });
+  await draw(rulerBounds);
+  await results.getByRole('button',{name:/^高亮.*遮挡标尺的测试按钮/}).waitFor();
+  assert.equal(await trackRow.count(),0,'An opaque control must cover the painted track');
+  assert.equal(await tickRow.count(),0,'An opaque control must cover the tick');
+  await cover.evaluate(element=>element.remove());
+  await cover.dispose();
+
+  await page.getByRole('button',{name:'点选组件',exact:true}).click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  const lineBox = await track.boundingBox();
+  await page.mouse.click(lineBox.x+lineBox.width/2,lineBox.y+lineBox.height/4);
+  await pointDetails.getByRole('heading',{name:trackTitle,exact:true}).waitFor();
+  await operate.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor({state:'detached'});
+  assert.ok(await track.evaluate(line=>{
+    const box = line.getBoundingClientRect();
+    const hit = line.ownerDocument.elementFromPoint(box.x+box.width/2,box.y+box.height/4);
+    return hit?.closest('.react-flow') && !hit.closest('[data-overview-ruler]');
+  }),'Normal canvas interaction must pass through the bare ruler line');
+  await mode.click();
+  await focusScenario('conversation');
 
   // Select just the wire at its actual path midpoint. A frame or large node
   // that surrounds this small box must not be reported as a contained object.
@@ -153,16 +241,16 @@ try {
   await headerJump.waitFor();
   assert.equal(await row('node','branch-river').count(),0,'A header alone must not select its whole node');
   assert.match(await results.getByRole('link',{name:'问答节点顶栏的说明卡'}).getAttribute('href'), /parts-canvas--thought-node-header/);
-  await focusGroup('agent');
+  await focusScenario('agent');
   await header.waitFor({state:'detached'});
   await headerJump.click();
   await header.and(product.locator('[data-workbench-area-focused]')).waitFor();
-  await focusGroup('conversation');
+  await focusScenario('conversation');
   const details = node('survey-question').getByRole('button',{name:'查看详情',exact:true});
   await draw(union([await details.boundingBox()],1));
-  const detailJump = results.getByRole('button',{name:'定位到查看详情',exact:true});
+  const detailJump = results.getByRole('button',{name:'定位到节点阅读入口 · 查看详情',exact:true});
   await detailJump.waitFor();
-  await focusGroup('agent');
+  await focusScenario('agent');
   await details.waitFor({state:'detached'});
   await detailJump.click();
   await details.and(product.locator('[data-workbench-area-focused]')).waitFor();
@@ -172,7 +260,7 @@ try {
   // A retained marquee, its grips and the graph behind its tinted surface
   // can all be inspected without changing the product selection.
   await results.getByRole('button',{name:'收起框选结果'}).click();
-  await focusGroup('conversation');
+  await focusScenario('conversation');
   const threeNodes = ['survey-question','branch-river','branch-market'].map(node);
   const selectionBounds = union(await Promise.all(threeNodes.map(card=>card.boundingBox())),6);
   await page.mouse.move(selectionBounds.left,selectionBounds.top);
@@ -204,14 +292,13 @@ try {
   assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
   await draw(union([await rangeGrip.boundingBox()],1));
   assert.equal(await regionRow.count(),0);
-  await results.getByRole('button',{name:'定位到框选范围手柄',exact:true}).click();
+  await results.getByRole('button',{name:'定位到框选范围手柄 · 调整框选范围',exact:true}).click();
   await checkOutline(rangeGrip);
   await draw(union([await grip.boundingBox()],1));
   assert.equal(await regionRow.count(),0);
-  await results.getByRole('button',{name:'定位到选区尺寸控制柄',exact:true}).click();
+  await results.getByRole('button',{name:/^定位到选区尺寸控制柄 · 调整所选对象宽高/}).click();
   await checkOutline(grip);
   await page.getByRole('button',{name:'点选组件',exact:true}).click();
-  const pointDetails = page.getByRole('complementary',{name:'组件详情'});
   const surfaceBox = await region.boundingBox();
   await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
   await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
@@ -222,7 +309,7 @@ try {
   await checkOutline(region);
   const cornerBox = await grip.boundingBox();
   await page.mouse.click(cornerBox.x+cornerBox.width/2,cornerBox.y+cornerBox.height/2);
-  await pointDetails.getByRole('heading',{name:'选区尺寸控制柄',exact:true}).waitFor();
+  await pointDetails.getByRole('heading',{name:/^选区尺寸控制柄 · 调整所选对象宽高/}).waitFor();
   await checkOutline(grip);
   assert.equal(await product.locator('.react-flow__node.selected').count(),3);
   await operate.click();
@@ -295,7 +382,62 @@ try {
   assert.equal(await product.locator('[data-agent-model-options]').count(),0);
   await operate.click();
   await source.click();
-  await product.locator('[data-agent-model-options]').waitFor();
+  const parameters = product.locator('[data-agent-model-options] .agent-options-parameters');
+  await parameters.waitFor();
+  const effortHeading = parameters.locator('.agent-options-heading');
+  const effortSlider = parameters.getByRole('slider',{name:'思考强度',exact:true});
+  const initialEffort = await effortSlider.inputValue();
+  const effortParts = [
+    [effortHeading, '思考强度标题行', '思考强度设置'],
+    [effortHeading.getByText('思考强度',{exact:true}), '思考强度标签', '思考强度标题行'],
+    [parameters.locator('[data-agent-effort-label]'), '思考强度当前值', '思考强度设置'],
+    [effortSlider, '思考强度滑块', '思考强度设置'],
+  ];
+  await page.getByRole('button',{name:'点选组件',exact:true}).click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  const hierarchy = pointDetails.getByRole('navigation',{name:'组件层级'});
+  const directParent = pointDetails.locator('dl[aria-label="对象归属"] dt').filter({hasText:/^直接上级$/}).locator('+ dd');
+  for (const [target,title,parent] of effortParts) {
+    const box = await target.boundingBox();
+    await page.mouse.click(box.x + box.width/2,box.y + box.height/2);
+    await pointDetails.getByRole('heading',{level:2,name:title,exact:true}).waitFor();
+    await hierarchy.getByRole('button',{name:title,exact:true,pressed:true}).waitFor();
+    assert.equal(await hierarchy.getByRole('button',{name:title,exact:true}).count(),1);
+    assert.equal(await directParent.innerText(),parent);
+    await checkOutline(target);
+  }
+  const effortReset = effortHeading.locator('[data-agent-effort-reset]');
+  const resetBounds = await effortReset.boundingBox();
+  await page.mouse.click(resetBounds.x+resetBounds.width/2,resetBounds.y+resetBounds.height/2);
+  await hierarchy.getByRole('button',{name:/恢复默认思考强度按钮$/,pressed:true}).waitFor();
+  assert.equal(await directParent.innerText(),'思考强度标题行');
+  await hierarchy.getByRole('button',{name:'思考强度标题行',exact:true}).click();
+  await checkOutline(effortHeading);
+  await mode.click();
+  await shield.waitFor();
+  const modelPanel = product.locator('[data-model-picker-panel="agent-models"]');
+  await draw(union([await modelPanel.boundingBox()]));
+  const panelRow = rows.filter({has:page.getByRole('button',{name:'高亮Agent 模型设置面板',exact:true})});
+  const panelLink = panelRow.getByRole('link',{name:/说明卡/});
+  assert.equal(new URL(await panelLink.getAttribute('href'),base).searchParams.get('path'),'/story/source-picker--via-source');
+  assert.doesNotMatch(await panelRow.innerText(),/直接上级\s*来源选择器/);
+  await panelRow.getByRole('button',{name:'高亮Agent 模型设置面板',exact:true}).click();
+  await checkOutline(modelPanel);
+  await results.getByRole('button',{name:'高亮Agent 模型列表',exact:true}).click();
+  await checkOutline(modelPanel.locator('[data-draft-model-catalog]'));
+  await results.getByRole('button',{name:'高亮Agent 模型参数区',exact:true}).click();
+  await checkOutline(parameters);
+  await results.getByRole('button',{name:'高亮思考强度设置',exact:true}).click();
+  await checkOutline(parameters.locator('[data-agent-effort-field]'));
+  for (const [target,title,parent] of effortParts) {
+    const item = rows.filter({has:page.getByRole('button',{name:'高亮'+title,exact:true})});
+    await item.getByText('直接上级 '+parent,{exact:true}).waitFor();
+    await item.getByRole('button',{name:'高亮'+title,exact:true}).click();
+    await checkOutline(target);
+  }
+  assert.equal(await effortSlider.inputValue(),initialEffort,'Inspection must preserve the selected effort');
+  await operate.click();
+  await results.getByRole('button',{name:'收起框选结果'}).click();
 
   await page.setViewportSize({width:390,height:844});
   await scenes.selectOption('canvas');
@@ -305,7 +447,7 @@ try {
   await shield.waitFor();
   // In the full overview the first node is underneath the product's tool
   // palette at this width. Reveal this group before boxing its visible node.
-  await focusGroup('conversation');
+  await focusScenario('conversation');
   await draw(union([await node('survey-question').boundingBox()]));
   await row('node','survey-question').waitFor();
   await jump('node','survey-question');

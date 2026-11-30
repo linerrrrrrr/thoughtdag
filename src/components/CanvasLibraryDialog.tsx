@@ -66,7 +66,7 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated }
   }
 
   return (
-    <div className="absolute inset-0 z-10 grid place-items-center bg-black/40 p-3">
+    <div data-library-dialog-backdrop className="absolute inset-0 z-10 grid place-items-center bg-black/40 p-3">
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} data-library-dialog={action.type}
         className="w-full max-w-sm max-h-full overflow-y-auto rounded-panel border border-line bg-card shadow-lg p-4 text-control text-ink">
         <header className="flex items-center justify-between gap-3 mb-3">

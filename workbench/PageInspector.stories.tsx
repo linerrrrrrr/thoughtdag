@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BoxSelect, Crosshair, Hand, PanelRightOpen, RotateCcw } from 'lucide-react';
-import { resolveOwners } from './page-inspector/ownership';
+import { inspectionHierarchy } from './page-inspector/ownership';
 import { boundsInPreview } from './page-inspector/element-info';
 import { attachPicking, outlineSelection } from './page-inspector/pick';
-import { SelectionDetails, type Selection } from './page-inspector/SelectionDetails';
+import { SelectionDetails } from './page-inspector/SelectionDetails';
 import { pageInspectorId } from './navigation';
 import { scenarioGroups } from './page-inspector/scenario-groups';
 import { ModelServiceControl } from './page-inspector/ModelServiceControl';
@@ -26,12 +26,11 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
     return requested && scenarioGroups.some(item=>item.id === requested) ? requested : 'all';
   });
   const [ready,setReady] = useState(false);
-  const [selection,setSelection] = useState<Selection | null>(null);
+  const [selection,setSelection] = useState<ReturnType<typeof inspectionHierarchy> | null>(null);
   const [bounds,setBounds] = useState<DOMRect | null>(null);
-  const [active,setActive] = useState(0);
+  const [element,setElement] = useState<Element | null>(null);
   const [show,setShow] = useState(false);
   const [side,setSide] = useState<'left'|'right'>('right');
-  const element = selection?.owners[active]?.element ?? selection?.target;
   useEffect(() => {
     const win = doc?.defaultView;
     if (!win) return;
@@ -43,13 +42,12 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   useEffect(() => {
     if (!doc || !picking) return;
     return attachPicking(doc, target => {
-      const owners = resolveOwners(target);
       const rect = boundsInPreview(target,doc);
       const width = doc.documentElement.clientWidth;
       // Keep the initial hit visible when it is near the right edge.
       setSide(width > 0 && rect.left + rect.width/2 > width - 345 ? 'left' : 'right');
-      setSelection({target,owners});
-      setActive(owners.findIndex(owner => owner.element === target));
+      setSelection(inspectionHierarchy(target));
+      setElement(target);
       setShow(true);
     }, () => { setShow(false); setTool('operate'); });
   },[doc,picking]);
@@ -60,17 +58,18 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       const rect = boundsInPreview(element,doc,local);
       const key = [rect.x,rect.y,rect.width,rect.height].map(Math.round).join(',');
       if (key !== previous) { previous = key; setBounds(rect); }
-    });
+    },doc);
   },[doc,element,show,picking]);
   useEffect(() => {
-    if (!selection || !doc?.body) return;
+    const target = selection?.path.at(-1)?.element;
+    if (!target || !doc?.body) return;
     const check = () => {
-      if (!selection.target.isConnected || !element?.isConnected) { setSelection(null); setShow(false); }
+      if (!target.isConnected || !element?.isConnected) { setSelection(null); setElement(null); setShow(false); }
     };
     const monitor = new MutationObserver(check);
     monitor.observe(doc.body,{subtree:true,childList:true});
-    if (selection.target.ownerDocument !== doc && selection.target.ownerDocument.body)
-      monitor.observe(selection.target.ownerDocument.body,{subtree:true,childList:true});
+    if (target.ownerDocument !== doc && target.ownerDocument.body)
+      monitor.observe(target.ownerDocument.body,{subtree:true,childList:true});
     return () => monitor.disconnect();
   },[selection,doc,element]);
 
@@ -111,7 +110,7 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       <iframe ref={frame} title={'推进版整页 · ' + scenes[scene]} src={src.href}
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
         onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);exitArea();}} />
-      {show && selection && <SelectionDetails selection={selection} bounds={bounds} activeIndex={active} choose={setActive}
+      {show && selection && element && <SelectionDetails selection={selection} bounds={bounds} element={element} choose={setElement}
         close={()=>setShow(false)} side={side}/>}
       {doc && (tool==='area' || areaOpen) && <AreaInspection doc={doc} drawing={tool==='area'} open={areaOpen}
         setOpen={setAreaOpen} exit={exitArea}/>}

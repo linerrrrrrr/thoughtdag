@@ -18,7 +18,9 @@ const config: StorybookConfig = {
     });
   },
   core: { disableTelemetry: true },
-  features: { sidebarOnboardingChecklist: false },
+  // The workbench draws its own pick and area outlines. Storybook's unused
+  // highlighter otherwise reads every element's overflow on subtree changes.
+  features: { sidebarOnboardingChecklist: false, highlight: false },
 };
 
 export default config;

@@ -36,7 +36,7 @@ export function AreaInspection({doc,drawing,open,setOpen,exit}:Props) {
       clearHighlight();
       const detail: CanvasAreaQuery = {rect,items:[]};
       doc.defaultView?.dispatchEvent(new CustomEvent(areaQueryEvent,{detail}));
-      const components = collectAreaComponents(doc,rect,detail.items);
+      const components = collectAreaComponents(doc,rect);
       for (const item of components) if (item.nodeControl) item.projectId = detail.projectId;
       setItems([...detail.items,...components]);
       setFocused('');
@@ -83,18 +83,22 @@ export function AreaInspection({doc,drawing,open,setOpen,exit}:Props) {
           <ul>{rows.map(item=>{
             const key = itemKey(item);
             const card = item.cardKey && cards[item.cardKey];
+            const parentId = item.parentTitle ? 'parent-' + item.id : undefined;
             return <li key={key} data-area-kind={item.kind} data-area-id={item.id}>
               <div className="pi-area-result">
-                <button type="button" className="pi-area-highlight" aria-label={'高亮'+item.title} aria-current={focused===key ? 'true' : undefined} onClick={()=>focusItem(item,'highlight')}>
+                <button type="button" className="pi-area-highlight" aria-label={'高亮'+item.title} aria-describedby={parentId}
+                  aria-current={focused===key ? 'true' : undefined} onClick={()=>focusItem(item,'highlight')}>
                   <strong>{item.title}</strong>
-                  <small>{item.typeLabel}{item.dockName && ' · '+item.dockName}</small>
-                  <span>{item.description}</span>
+                  <small id={parentId}>{item.parentTitle ? '直接上级 ' + item.parentTitle : item.typeLabel}{item.dockName && ' · '+item.dockName}</small>
+                  {item.description && <span>{item.description}</span>}
                 </button>
-                <button type="button" className="pi-area-locate pi-icon" aria-label={'定位到'+item.title} title={'定位到'+item.title} onClick={()=>focusItem(item,'locate')}>
+                <button type="button" className="pi-area-locate pi-icon" aria-label={'定位到'+item.title} aria-describedby={parentId}
+                  title={'定位到'+item.title} onClick={()=>focusItem(item,'locate')}>
                   <LocateFixed size={15} aria-hidden="true"/>
                 </button>
               </div>
-              {card && <a className="pi-area-card" href={storyLink(card.storyId)} target="_blank" rel="noreferrer" aria-label={item.title+'的说明卡'}>说明卡 <ExternalLink size={12}/></a>}
+              {card && <a className="pi-area-card" href={storyLink(card.storyId)} target="_blank" rel="noreferrer"
+                aria-label={item.title+'的说明卡'} aria-describedby={parentId}>说明卡 <ExternalLink size={12}/></a>}
             </li>;
           })}</ul>
         </section>;

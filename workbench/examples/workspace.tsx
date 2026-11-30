@@ -69,7 +69,7 @@ function Startup() {
 }
 export const workspaceExamples: Record<string,Example> = {
   App: entry('推进版工作区','工作区','在本地样例画布中选择节点、打开侧栏，或从工具栏进入设置。',Workspace),
-  Canvas: entry('画布工作面','工作区','平移、缩放或选择示例图中的节点和连线。',Workspace),
+  Canvas: entry('画布','工作区','平移、缩放或选择示例图中的节点和连线。',Workspace),
   NodeDispatch: entry('画布节点类型','画布节点','选择示例画布里的问答和资料节点，比较各自的外观与操作。',Workspace),
   StartupProgress: entry('本地数据启动进度','应用启动','查看数据核对进度；样例读取完成后进入画布。',Startup),
   BrowserImportChoice: entry('旧画布导入选择','应用启动','选择直接打开或导入示例旧画布，观察启动提示和完成后的画布。',Startup),

@@ -1,5 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, type NodeProps } from '@xyflow/react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, useStore as useFlowStore, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useStore } from '../../src/store';
 import { useProjects, type ProjectMeta } from '../../src/store/projects';
@@ -21,6 +21,7 @@ import ParadigmNode from '../../src/components/ParadigmNode';
 import NodeConnectionHandles from '../../src/components/NodeConnectionHandles';
 import ThoughtEdgeView from '../../src/components/ThoughtEdgeView';
 import ConfirmDialog from '../../src/components/ui/ConfirmDialog';
+import { provideGraphIdentities } from '../page-inspector/graph-model';
 import './canvas.css';
 
 export const question = '为什么有些笔记更容易找回？';
@@ -114,7 +115,18 @@ const byView = { diagram: selectionIds, thought: ['question'], content: ['note']
 
 export function Diagram({ view = 'diagram', children, leftDragPans = false }: { view?: GraphView; children?: ReactNode; leftDragPans?: boolean }) {
   const graphNodes = useStore(s => s.nodes), graphEdges = useStore(s => s.edges);
+  const zoom = useFlowStore(s => s.transform[2]);
   const ids = byView[view];
+  const diagram = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = diagram.current;
+    if (!host) return;
+    return provideGraphIdentities(host, root => {
+      if (root !== host.querySelector('.react-flow')) return;
+      const graph = useStore.getState();
+      return { nodes:graph.nodes.filter(n => ids.includes(n.id)), edges:graph.edges.filter(e => ids.includes(e.source) && ids.includes(e.target)), paradigm:view === 'paradigm' };
+    });
+  }, [ids, view]);
   useLayoutEffect(() => {
     if (view === 'diagram') return;
     useStore.setState(state => ({ selectedNodeId: ids[0], selectedNodeIds: ids, nodes: state.nodes.map(n => ({
@@ -123,8 +135,9 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false }: { 
   }, [ids, view]);
   const nodes = graphNodes.filter(n => ids.includes(n.id));
   const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target));
-  return <div className="wb-canvas-diagram"><View.Provider value={view}>
+  return <div className="wb-canvas-diagram" ref={diagram}><View.Provider value={view}>
     <ReactFlow<ThoughtNode, ThoughtEdge> data-type-surface="canvas-viewport" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      style={{ '--tdag-zoom': zoom } as CSSProperties}
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}
       proOptions={{ hideAttribution: true }}
       onNodesChange={changes => useStore.setState(s => {

@@ -206,21 +206,26 @@ try {
     const legacy = node('offscreen-document', 4900, 40, { stepKind: 'file', detailLevel: 'full', attachments: [
       { id: 'legacy-text', name: 'Legacy.docx', type: 'text/plain', size: 15, content: '', editedText: 'Saved legacy document text' },
     ] });
+    const distantReview = node('offscreen-review', 5400, 40, { stepKind: 'human', question: '复核远处的笔记' });
     useConnectionLayoutPreferences.getState().setSettings({ enabled: false });
     await createProject('阅读示例', 'paradigm');
     // The canvas centers the newest node. Keep that target in the visible group
     // so the export consistently exercises the two virtualized materials.
-    window.__store.getState().setNodes([human, link, note, legacy, prompt]);
+    window.__store.getState().setNodes([human, link, note, legacy, distantReview, prompt]);
     window.__store.getState().setEdges([
       { id: 'review', source: prompt.id, target: human.id, data: { label: '复核' } },
       { id: 'source', source: link.id, target: human.id }, { id: 'notes', source: human.id, target: note.id },
+      { id: 'distant-source', source: note.id, target: distantReview.id, data: { label: '远处的连线' } },
     ]);
     await window.__rf.setViewport({ x: 36, y: 36, zoom: 1 });
   });
   await app.locator('.react-flow__node[data-id="prompt"]').waitFor();
   await app.locator('.react-flow__node[data-id="offscreen-note"]').waitFor({ state: 'detached' });
   await app.locator('.react-flow__node[data-id="offscreen-document"]').waitFor({ state: 'detached' });
+  await app.locator('.react-flow__edge[data-id="distant-source"]').waitFor({ state: 'detached' });
   await app.locator('[data-toolbar-more]').click();
+  await app.evaluate(() => window.__contextInspection.getState().trace('human', 'review'));
+  await app.locator('[data-context-edge-id="review"]').waitFor({ state: 'attached' });
   const [workflow] = await Promise.all([app.waitForEvent('download'), app.locator('[data-menu-export-html]').click()]);
   await workflow.saveAs(secondary);
   await editor.close();
@@ -421,8 +426,38 @@ try {
   assert.equal(await page.locator(sourceRow).first().textContent(), sourceName);
   assert.equal(await page.locator(editable).count(), 0);
   await page.goto(pathToFileURL(secondary).href);
+  const offlineFlow = page.locator('.react-flow[data-export-camera]');
+  const remoteLabel = offlineFlow.locator('[data-edge-annotation]').filter({ hasText: '远处的连线' });
+  const zoom = () => page.locator('.react-flow__viewport').evaluate(world => new DOMMatrix(getComputedStyle(world).transform).a);
+  const initialLabel = await remoteLabel.boundingBox();
+  const initialLabelScale = Math.min(await zoom(), 1);
+  for (const target of [.15, .5, .6, 1, 2]) {
+    await offlineFlow.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0, deltaY: -Math.log2(target / await zoom()) / .002 });
+    assert.ok(Math.abs(await zoom() - target) < .001);
+    const label = await remoteLabel.boundingBox();
+    const labelScale = Math.min(target, 1) / initialLabelScale;
+    for (const dimension of ['width', 'height']) {
+      assert.ok(Math.abs(label[dimension] - initialLabel[dimension] * labelScale) < .1,
+        `A virtualized edge label follows the canvas up to its working ${dimension} at ${target * 100}%`);
+    }
+    const measurements = await page.locator('[data-type-surface="edge-order"][data-context-edge-id="review"]').evaluate(badge => {
+      const rect = badge.getBoundingClientRect();
+      const path = document.querySelector('.react-flow__edge[data-id="review"] .react-flow__edge-path');
+      const matrix = path.getScreenCTM(), length = path.getTotalLength();
+      let distance = Infinity;
+      for (let i = 0; i <= 500; i++) {
+        const point = path.getPointAtLength(length * i / 500).matrixTransform(matrix);
+        distance = Math.min(distance, Math.hypot(point.x - rect.x - rect.width / 2, point.y - rect.y - rect.height / 2));
+      }
+      return { width: rect.width, distance };
+    });
+    const factor = Math.min(1, target / .6);
+    assert.ok(Math.abs(measurements.width - 22 * factor) < .2, 'Offline inspection badge follows its bounded scale');
+    assert.ok(Math.abs(measurements.distance - 16 * factor) < 1, 'Offline inspection badge offset follows the same scale');
+  }
+  await page.reload();
   const prompt = card('prompt'), human = card('human'), note = card('offscreen-note');
-  assert.equal(await page.locator('.react-flow__node[data-id]').count(), 5);
+  assert.equal(await page.locator('.react-flow__node[data-id]').count(), 6);
   assert.match(await prompt.textContent(), /提取要点/);
   assert.match(await prompt.textContent(), /列出材料中的\*\*关键证据\*\*/);
   assert.match(await card('offscreen-document').locator('[data-document-card]').textContent(), /Saved legacy document text/);

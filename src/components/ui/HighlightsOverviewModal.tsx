@@ -9,6 +9,7 @@ import { useUiStore } from '../../lib/ui-store';
 import { downloadMarkdown } from '../../lib/export';
 import { isImeComposing } from '../../utils';
 import { useT, fmt } from '../../i18n';
+import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
 
 // Every highlight on the canvas, in one place: the essence the reading
 // left behind. Two lenses (by time = the reading journey, by node = the
@@ -54,7 +55,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
     const sorted = sort === 'time'
       ? [...out].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
       : out; // canvas order = grouped by node already
-    return sorted.map((e, i) => ({ ...e, showGroup: sort === 'node' && (i === 0 || sorted[i - 1].nodeTitle !== e.nodeTitle) }));
+    return sorted.map((e, i) => ({ ...e, showGroup: sort === 'node' && (i === 0 || sorted[i - 1].nodeId !== e.nodeId) }));
   }, [open, nodes, sort]);
 
   const layerRef = useRef<HTMLDivElement>(null);
@@ -104,22 +105,25 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
           <div className="flex-1" />
           {sortBtn('time', t('hlov.byTime'))}
           {sortBtn('node', t('hlov.byNode'))}
-          <button onClick={close} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('hlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
+        <div role="list" aria-label={t('hlov.records')} className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('hlov.empty')}</p>}
-          {entries.map((e) => {
+          {entries.map((e, i) => {
+            const entry = fmt(t('hlov.record'),{n:i + 1,name:overviewEntryExcerpt(e.text) || e.nodeTitle});
+            const locate = fmt(t('overview.locateRecord'),{entry});
             return (
               <div key={e.hlId}>
                 {e.showGroup && (
                   <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate">{e.nodeTitle}</div>
                 )}
-                <div className="group flex items-start gap-2.5 py-1.5 border-b border-line/50 last:border-0">
+                <div role="listitem" aria-label={entry} className="group flex items-start gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <input
                     type="checkbox"
+                    aria-label={fmt(t('hlov.selectRecord'),{entry})}
                     checked={picked.has(e.hlId)}
                     onChange={() => togglePick(e.hlId)}
                     className="mt-1 accent-amber-500 shrink-0"
@@ -128,19 +132,19 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                     <mark className="bg-amber-100 text-amber-800 px-0.5 rounded-tag">{e.text}</mark>
                   </span>
                   {sort === 'time' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
                       {e.nodeTitle.slice(0, 14)}{e.nodeTitle.length > 14 ? '…' : ''}
                     </button>
                   )}
                   {sort === 'node' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={t('hlov.locateTitle')}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
                       <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   )}
                   {e.at && <span className="shrink-0 text-meta text-ink-faint font-mono mt-0.5">{e.at.slice(5, 10)}</span>}
                   <button
                     onClick={() => removeHighlight(e.nodeId, e.hlId)}
-                    aria-label={t('actions.deleteHighlight')}
+                    aria-label={fmt(t('hlov.deleteRecord'),{entry})}
                     className="w-5 h-5 rounded-control flex items-center justify-center transition-colors shrink-0 opacity-0 group-hover:opacity-100 object-action-danger" data-icon-only
                   >
                     <Trash2 size={12} strokeWidth={1.75} />

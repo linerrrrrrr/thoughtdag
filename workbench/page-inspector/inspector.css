@@ -73,7 +73,16 @@ body[data-type-surface="screen"]:has(.pi-shell) { zoom: 1; }
 .pi-area-card { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 6px; padding-block: 2px; color: var(--color-accent-strong); }
 .pi-area-card:hover { text-decoration: underline; }
 .react-flow__node[data-workbench-area-focused],
-.react-flow__node [data-workbench-area-focused] { outline: 3px solid var(--color-accent-strong); outline-offset: 3px; }
+.react-flow__node [data-workbench-area-focused]:not([data-overview-ruler]),
+[data-overview-ruler][data-workbench-area-focused] > [data-overview-ruler-track] {
+  outline: 3px solid var(--color-accent-strong);
+  outline-offset: 3px;
+}
+/* Expose only the painted track to the inspector's hit test. The product
+   lets pointer events pass through the track to the underlying canvas. */
+html:has(> [data-workbench-area-surface], > [data-workbench-pick-surface]) [data-overview-ruler-track] {
+  pointer-events: auto;
+}
 .react-flow__edge[data-workbench-area-focused] .react-flow__edge-path {
   stroke: var(--color-accent-strong) !important; stroke-width: 4px !important; vector-effect: non-scaling-stroke;
 }
@@ -97,10 +106,17 @@ body[data-type-surface="screen"]:has(.pi-shell) { zoom: 1; }
 .pi-details header > div { min-width: 0; overflow-wrap: anywhere; }
 .pi-details header > button { flex: none; }
 .pi-details-body { padding: 12px 16px 16px; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
-.pi-description { margin: 0 0 8px; }
 .pi-details h3 { font-size: var(--text-control); font-weight: 650; margin: 14px 0 6px; }
-.pi-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.pi-owners button { display: inline-flex; gap: 4px; align-items: center; padding: 3px 7px; border: 1px solid var(--color-line); border-radius: var(--radius-control); font-size: var(--text-meta); }
+.pi-owners ol, .pi-owners ul { list-style: none; margin: 0; padding: 0; }
+.pi-path li > ol { margin-inline-start: 9px; padding-inline-start: 9px; border-inline-start: 1px solid var(--color-line); }
+.pi-owners button { max-width: 100%; text-align: start; overflow-wrap: anywhere; padding: 3px 7px; border-radius: var(--radius-control); font-size: var(--text-meta); }
+.pi-path button { margin-block: 1px; }
+.pi-neighbors ul { display: flex; flex-wrap: wrap; gap: 3px 6px; }
+.pi-neighbors li { display: flex; align-items: baseline; gap: 3px; min-width: 0; max-width: 100%; }
+.pi-neighbors li small { color: var(--color-ink-muted); font-size: var(--text-meta); }
+.pi-neighbors li small { flex: none; white-space: nowrap; }
+.pi-neighbors button { min-width: 0; border: 1px solid var(--color-line); }
+.pi-expand { margin-block-start: 4px; color: var(--color-accent-strong); font-size: var(--text-meta); }
 .pi-card-link { max-width: 100%; margin-top: 4px; color: var(--color-accent-strong); font-weight: 550; }
 .pi-card-link svg { flex: none; }
 .pi-location { margin: 0; }

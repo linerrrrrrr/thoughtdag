@@ -41,6 +41,11 @@ const trigger = () => picker().locator('[data-model-picker-trigger]');
 const panel = () => page.locator('[data-model-picker-panel]');
 const nodeData = () => page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id).data, id);
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const setReadingView = (zoom, bodySize, bodyExponent) => page.evaluate(async settings => {
+  const { useCanvasTypographyPreferences } = await window.__importLive('/src/lib/canvas-typography-preferences.ts');
+  useCanvasTypographyPreferences.getState().setSettings({ bodySize: settings.bodySize, bodyExponent: settings.bodyExponent, summaryExponent: 0 });
+  window.__rf.setViewport({ x: 150, y: 120, zoom: settings.zoom }, { duration: 0 });
+}, { zoom, bodySize, bodyExponent });
 const check = label => console.log(`PASS ${label}`);
 const moveAnchorTo = async (anchor, heightFraction) => {
   await settle();
@@ -51,39 +56,52 @@ const moveAnchorTo = async (anchor, heightFraction) => {
   }, heightFraction);
   await settle();
 };
-const assertSide = async (anchor, side) => {
+const assertAnchored = async (anchor, expectedSide) => {
   await settle();
-  const a = await anchor.boundingBox(), p = await panel().boundingBox();
-  assert.ok(a && p);
-  const height = page.viewportSize().height;
-  assert.equal(height - a.y - a.height >= a.y ? 'below' : 'above', side, 'Fixture anchor must be on the intended half of the screen.');
-  const gap = side === 'below' ? p.y - a.y - a.height : a.y - p.y - p.height;
-  const scale = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')));
-  assert.ok(Math.abs(gap - 6 * scale) < 2, `Expected menu ${side} the opener: ${JSON.stringify({ a, p, gap })}`);
-};
-const assertAnchored = async anchor => {
-  await page.waitForFunction(el => {
+  const geometry = await anchor.evaluate(async button => {
     const menu = document.querySelector('[data-model-picker-panel]');
-    if (!menu) return false;
-    const a = el.getBoundingClientRect(), p = menu.getBoundingClientRect();
-    const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'));
-    const gap = 6 * scale, inset = 8 * scale;
-    const anchorRight = menu.querySelector('[data-agent-model-options]') ? (a.left + a.right + p.width) / 2 : a.right;
-    const expectedRight = Math.max(p.width + inset, Math.min(anchorRight, window.innerWidth - inset));
-    return Math.abs(p.right - expectedRight) < 2
-      && (Math.abs(p.top - a.bottom - gap) < 2 || Math.abs(a.top - p.bottom - gap) < 2);
-  }, await anchor.elementHandle(), { timeout: 3000 });
-  const a = await anchor.boundingBox(), p = await panel().boundingBox(), viewport = page.viewportSize();
-  assert.ok(a && p);
-  assert.ok(p.x >= -1 && p.y >= -1 && p.x + p.width <= viewport.width + 1 && p.y + p.height <= viewport.height + 1,
-    `Menu must stay in the viewport: ${JSON.stringify({ a, p, viewport })}`);
-  const anchorRight = await panel().locator('[data-agent-model-options]').count() ? a.x + (a.width + p.width) / 2 : a.x + a.width;
-  const expectedRight = Math.max(p.width + 6, Math.min(anchorRight, viewport.width - 6));
-  assert.ok(Math.abs(p.x + p.width - expectedRight) < 2, `Menu must follow its trigger horizontally: ${JSON.stringify({ a, p })}`);
-  const belowGap = p.y - (a.y + a.height), aboveGap = a.y - (p.y + p.height);
-  assert.ok(Math.abs(belowGap - 4.5) < 2 || Math.abs(aboveGap - 4.5) < 2,
-    `Menu must remain beside its trigger: ${JSON.stringify({ a, p, belowGap, aboveGap })}`);
-  return { a, p };
+    // The camera, the node's responsive layout, and the portal update on successive paints.
+    let previous = '', stable = 0;
+    for (let frame = 0; frame < 60 && stable < 3; frame++) {
+      await new Promise(requestAnimationFrame);
+      const sample = [button, menu].flatMap(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }).join(',');
+      stable = sample === previous ? stable + 1 : 0;
+      previous = sample;
+    }
+    const item = menu.querySelector('.agent-options-model');
+    const canvas = button.closest('.react-flow');
+    const bounds = canvas?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
+    const reader = canvas && document.querySelector('[data-focus-panel]')?.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return {
+      a: rect.toJSON(), p: menu.getBoundingClientRect().toJSON(),
+      top: Math.max(bounds.top, 0), bottom: Math.min(bounds.bottom, innerHeight),
+      left: Math.max(bounds.left, 0), right: Math.min(bounds.right, reader?.left ?? innerWidth, innerWidth),
+      // Measure each control in screen pixels per logical pixel, including all ancestor transforms.
+      scale: rect.height / button.offsetHeight, itemScale: item.getBoundingClientRect().height / item.offsetHeight,
+      centered: !!menu.querySelector('[data-agent-model-options]'), alignEnd: button.hasAttribute('data-model-picker-trigger'),
+      canvasOwner: canvas?.contains(menu) ?? false, onCanvas: !!canvas,
+    };
+  });
+  const { a, p, top, bottom, left, right, scale, itemScale, centered, alignEnd } = geometry;
+  const diagnostic = JSON.stringify(geometry);
+  assert.equal(geometry.canvasOwner, geometry.onCanvas, 'The canvas menu belongs to the canvas rendering layer.');
+  assert.ok(Math.abs(itemScale - scale) < 0.04, `Menu controls and their opener share the same scale: ${diagnostic}`);
+  const side = bottom - a.bottom >= a.top - top ? 'below' : 'above';
+  if (expectedSide) assert.equal(side, expectedSide);
+  const gap = side === 'below' ? p.top - a.bottom : a.top - p.bottom;
+  assert.ok(Math.abs(gap - 6 * scale) < 1.5, `Menu opens ${side} its anchor: ${diagnostic}`);
+  const inset = 8 * scale;
+  assert.ok(p.left >= left + inset - 1.5 && p.top >= top + inset - 1.5
+    && p.right <= right - inset + 1.5 && p.bottom <= bottom - inset + 1.5,
+    `Menu must stay within the available surface: ${diagnostic}`);
+  const preferred = centered ? a.left + (a.width - p.width) / 2 : alignEnd ? a.right - p.width : a.left;
+  const expectedLeft = Math.max(left + inset, Math.min(preferred, right - inset - p.width));
+  assert.ok(Math.abs(p.left - expectedLeft) < 1.5, `Menu aligns horizontally with its current anchor: ${diagnostic}`);
+  return geometry;
 };
 
 try {
@@ -100,7 +118,7 @@ try {
     window.__store.getState().setNodes([{ id, type: 'thought', width: 560, height: 300, position: { x: 0, y: 0 }, data: {
       executionKind: 'codex', question: '', response: '', responses: [], responseIndex: -1,
       isCollapsed: false, isEditing: true, questionEditor: 'canvas', isEditingResponse: false, isLoading: false,
-      detailLevel: 'full', tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
+      tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
     } }]);
     window.__store.getState().setEdges([]);
     window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 });
@@ -155,8 +173,20 @@ try {
   await page.keyboard.press('Escape');
   check('A menu opened from an idle composer stays open without losing the draft.');
 
+  await page.mouse.click(1000, 800);
+  assert.equal((await nodeData()).isEditing, false);
   await trigger().click();
-  await assertAnchored(trigger());
+  const baseline = await assertAnchored(trigger());
+  for (const [zoom, bodySize, bodyExponent] of [[0.5, 16, 1], [1.6, 16, 1], [0.5, 20, 0.5]]) {
+    await setReadingView(zoom, bodySize, bodyExponent);
+    const current = await assertAnchored(trigger());
+    const expected = bodySize / 16 * Math.min(zoom, 1) ** bodyExponent;
+    assert.ok(Math.abs(current.itemScale - expected) < 0.04, `Model rows use the node's configured reading curve at ${zoom}×.`);
+    assert.ok(Math.abs(current.p.width - baseline.p.width * expected) < 2, 'The full panel follows the same scale as its rows.');
+    assert.equal(await card().locator('[data-canvas-question-editor]').inputValue(), 'Unsent draft');
+  }
+  await page.evaluate(async () => (await window.__importLive('/src/lib/canvas-typography-preferences.ts')).useCanvasTypographyPreferences.getState().reset());
+  check('The open node menu and draft survive zooming across the detail threshold and live changes to the reading curve.');
   await page.evaluate(() => window.__rf.setViewport({ x: 200, y: 210, zoom: 0.8 }, { duration: 0 }));
   await page.waitForFunction(() => {
     const matrix = new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')).transform);
@@ -189,7 +219,7 @@ try {
   const list = panel().locator('[data-agent-model-list]');
   const lastLong = panel().getByRole('button', { name: 'test-model-24', exact: true });
   await lastLong.waitFor({ state: 'attached' });
-  await assertSide(trigger(), 'above');
+  await assertAnchored(trigger(), 'above');
   assert.equal(await list.evaluate(el => el.scrollHeight > el.clientHeight), true);
   const menuBox = await list.boundingBox();
   const zoomBefore = await page.evaluate(() => window.__rf.getViewport().zoom);
@@ -207,22 +237,24 @@ try {
       await opener.click();
       const source = panel().locator(`[data-draft-source-list="${lane}"] [data-draft-model-source]`);
       await source.waitFor();
-      await assertSide(opener, side);
+      await assertAnchored(opener, side);
       await source.click();
       await panel().locator('[data-draft-model-list]').waitFor();
       assert.equal(await panel().locator('[data-agent-model-options]').count(), lane === 'codex' ? 1 : 0);
-      await assertSide(opener, side);
-      await panel().locator('[data-draft-source-back]').click();
+      await assertAnchored(trigger(), side);
+      if (side === 'above') await page.keyboard.press('Escape');
+      else await panel().locator('[data-draft-source-back]').click();
       await source.waitFor();
-      await assertSide(opener, side);
+      await assertAnchored(opener, side);
       await page.keyboard.press('Escape');
+      assert.equal(await opener.evaluate(el => el === document.activeElement), true);
     }
   }
   await moveAnchorTo(trigger(), 0.5);
   await trigger().click();
   const centered = await trigger().boundingBox();
   assert.equal(centered.y + centered.height / 2, page.viewportSize().height / 2, 'The direct opener is exactly centered.');
-  await assertSide(trigger(), 'below');
+  await assertAnchored(trigger(), 'below');
   await page.keyboard.press('Escape');
   check('API and Agent source lists, model lists and parameters stay on the side with more room through forward and back navigation.');
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 }));
@@ -232,7 +264,7 @@ try {
   const previousEffort = await page.evaluate(() => window.__ui.getState().agentEffort);
   await lastLong.click();
   assert.equal((await nodeData()).model, 'codex/codex/test-model-24');
-  assert.equal((await nodeData()).isEditing, true);
+  assert.equal((await nodeData()).isEditing, false, 'Picking a model on an idle draft keeps its question editor idle.');
   await panel().getByRole('slider').press('End');
   await panel().locator('[data-agent-fast]').click();
   assert.deepEqual((await nodeData()).agentOptions, { effort: 'high', fast: true });
@@ -240,23 +272,53 @@ try {
   assert.equal(await trigger().locator('.lucide-zap').isVisible(), true, 'Fast mode has its own indicator.');
   await settle();
   assert.equal((await panel().boundingBox()).x, nodeOptions.x, 'Editing model options keeps the panel fixed within the node.');
+  await setReadingView(.35, 20, .5);
+  const zoomedOptions = await assertAnchored(trigger());
+  assert.ok(zoomedOptions.centered);
   await page.keyboard.press('Escape');
   assert.equal(await panel().count(), 0);
+  await card().locator('[data-node-detail-level]:not([data-node-detail-level="full"])').waitFor();
+  assert.equal(await card().evaluate(el => el.contains(document.activeElement)), true,
+    'When the composer folds after Escape, focus returns to the same node.');
+  await setReadingView(1, 16, 1);
   assert.equal(await page.evaluate(() => window.__ui.getState().agentEffort), previousEffort);
   assert.equal(await card().locator('[data-canvas-question-editor]').inputValue(), 'Unsent draft');
   check('Long lists scroll independently and a node model selection preserves the default thinking effort.');
 
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.evaluate(id => {
+    window.__ui.getState().setPanelOpen(true, id);
+    window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 });
+  }, id);
+  const reader = page.locator('[data-focus-panel]');
+  await reader.waitFor();
+  await trigger().click();
+  await trigger().evaluate(button => {
+    const view = window.__rf.getViewport(), rect = button.getBoundingClientRect();
+    const edge = document.querySelector('[data-focus-panel]').getBoundingClientRect().left;
+    window.__rf.setViewport({ ...view, x: view.x + edge - 20 - rect.right }, { duration: 0 });
+  });
+  const besideReader = await assertAnchored(trigger());
+  assert.ok(Math.abs(besideReader.p.right - besideReader.right + 8 * besideReader.scale) < 1.5,
+    'The node menu shifts at the reading panel edge.');
+  await page.evaluate(() => {
+    const view = window.__rf.getViewport();
+    window.__rf.setViewport({ ...view, x: view.x + 800 }, { duration: 0 });
+  });
+  await panel().waitFor({ state: 'detached' });
+  check('A node menu stays within the uncovered canvas beside the reader and dismisses when its anchor leaves.');
+  await page.evaluate(id => {
     window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === id
       ? { ...node, data: { ...node.data, isEditing: true, questionEditor: 'panel' } } : node), selectedNodeId: id, selectedNodeIds: [id] }));
     window.__ui.getState().setPanelOpen(true, id);
     window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 });
   }, id);
-  const reader = page.locator('[data-focus-panel]');
   const readerTrigger = reader.locator('[data-node-execution-picker] [data-model-picker-trigger]');
   await readerTrigger.click();
   const { p: readerOptions } = await assertAnchored(readerTrigger);
+  await page.evaluate(() => window.__rf.setViewport({ x: -140, y: 75, zoom: 0.5 }, { duration: 0 }));
+  const readerAtHalf = await assertAnchored(readerTrigger);
+  assert.equal(readerAtHalf.p.width, readerOptions.width, 'The reader menu retains interface density while the canvas zooms.');
   assert.equal(await panel().getByRole('slider').getAttribute('aria-valuetext'), 'High');
   assert.equal(await panel().getByRole('switch').getAttribute('aria-checked'), 'true');
   await panel().getByRole('button', { name: 'test-model-1', exact: true }).click();

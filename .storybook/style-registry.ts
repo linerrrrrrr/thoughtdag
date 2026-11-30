@@ -18,9 +18,9 @@ const localFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileType
   return entry.isDirectory() ? localFiles(file) : [file];
 });
 
-function declarations(file: string, css: string, offset = 0): Rule[] {
+function declarations(file: string, sheet: postcss.Root, offset = 0): Rule[] {
   const rules: Rule[] = [];
-  postcss.parse(css, {from: file}).walkDecls(decl => {
+  sheet.walkDecls(decl => {
     if (!(decl.prop in properties) || decl.parent?.type !== 'rule') return;
     const selector = decl.parent.selector;
     const names = [...selector.matchAll(/\.([A-Za-z][\w-]*)|\[(data-[\w-]+)(?:=["']([^"']+)["'])?/g)]
@@ -48,16 +48,14 @@ function componentText(entry: Entry, source: string, ast: ts.SourceFile) {
   return { text: owner.getText(ast), start: ast.getLineAndCharacterOfPosition(owner.getStart(ast)).line };
 }
 
-function getRegistry() {
-  const inventory = JSON.parse(fs.readFileSync('workbench/generated/inventory.json', 'utf8')) as Entry[];
-  const cssFiles = [...localFiles('src'), ...localFiles('runtime/design-system'), ...localFiles('runtime/status-pages')].filter(p => p.endsWith('.css'));
+function getRegistry(inventory: Entry[], cssFiles: string[]) {
   const definitions: Record<string, { source:string; value:string }[]> = {};
   const rules = cssFiles.flatMap(file => {
-    const css = fs.readFileSync(file,'utf8');
-    postcss.parse(css,{from:file}).walkDecls(/^--/,decl => {
+    const sheet = postcss.parse(fs.readFileSync(file,'utf8'), {from:file});
+    sheet.walkDecls(/^--/,decl => {
       (definitions[decl.prop] ??= []).push({ source:file + '#L' + decl.source?.start?.line, value:decl.value });
     });
-    return declarations(file, css);
+    return declarations(file, sheet);
   });
   const cssIndex = fs.readFileSync('src/index.css', 'utf8');
   const tokenDefs = new Set([...cssIndex.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map(m => m[1]));
@@ -101,7 +99,7 @@ function getRegistry() {
       }
     }
     const localRules = entry.file.endsWith('.html') ? [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].flatMap(m =>
-      declarations(entry.file, m[1], text.slice(0,m.index).split('\n').length - 1)) : [];
+      declarations(entry.file, postcss.parse(m[1], {from:entry.file}), text.slice(0,m.index).split('\n').length - 1)) : [];
     for (const rule of rules.concat(localRules)) {
       if (!localRules.includes(rule) && (!rule.names.length || !rule.names.every(n => identifiers.has(n)))) continue;
       add(rule.selector, rule.property, rule.value, rule.source);
@@ -119,18 +117,24 @@ function getRegistry() {
 
 export function componentStyleRegistry(): Plugin {
   const id = 'virtual:workbench-style-registry';
+  const inventoryFile = 'workbench/generated/inventory.json';
+  const styleRoots = ['src', 'runtime/design-system', 'runtime/status-pages'];
+  let inputs = new Set<string>();
   return {
     name: 'workbench-style-registry',
     resolveId(source) { if (source === id) return '\0' + id; },
     load(source) {
       if (source !== '\0' + id) return;
-      const files = [...localFiles('src/components'), ...localFiles('src/design-system'), ...localFiles('runtime/status-pages'),
-        'src/App.tsx','src/index.css','workbench/generated/inventory.json'];
-      for (const file of files) this.addWatchFile(path.resolve(file));
-      return 'export default ' + JSON.stringify(getRegistry());
+      const inventory = JSON.parse(fs.readFileSync(inventoryFile, 'utf8')) as Entry[];
+      const cssFiles = styleRoots.flatMap(localFiles).filter(file => file.endsWith('.css'));
+      inputs = new Set([inventoryFile, ...inventory.map(entry => entry.file), ...cssFiles]);
+      for (const file of inputs) this.addWatchFile(path.resolve(file));
+      return 'export default ' + JSON.stringify(getRegistry(inventory, cssFiles));
     },
     handleHotUpdate(ctx) {
-      if (!/(\/src\/|\/runtime\/|\/workbench\/generated\/inventory\.json$)/.test(ctx.file.replaceAll('\\','/'))) return;
+      const file = path.relative(process.cwd(), ctx.file).replaceAll('\\','/');
+      const addedStylesheet = file.endsWith('.css') && styleRoots.some(root => file.startsWith(root + '/'));
+      if (!inputs.has(file) && !addedStylesheet) return;
       const mod = ctx.server.moduleGraph.getModuleById('\0' + id);
       if (mod) { ctx.server.moduleGraph.invalidateModule(mod); return [...ctx.modules, mod]; }
     },

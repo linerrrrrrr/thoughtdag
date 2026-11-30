@@ -1,0 +1,16 @@
+{
+  "capture": "./agent-panel.mjs",
+  "target": "panel",
+  "names": {
+    "panel": "Agent 模型设置面板",
+    "list": "Agent 模型列表",
+    "parameters": "Agent 模型参数区",
+    "sources": "Agent 来源选择面板",
+    "trigger": "节点模型设置按钮",
+    "canvas": "画布"
+  },
+  "states": [
+    { "theme": "light", "model": "GPT-6.2-Sol", "effort": "Medium" },
+    { "theme": "dark", "model": "GPT-6.2-Astra", "effort": "Max" }
+  ]
+}

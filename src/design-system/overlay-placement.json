@@ -145,12 +145,13 @@
       ]
     },
     {
-      "id": "trigger-menus",
-      "title": "按钮与输入区的弹出菜单",
-      "frame": "同一控件可以由按钮、打开的菜单和菜单内的视图组成。位置记录到具体视图，入口记录到按钮或选项。",
-      "fallback": "使用跟随按钮的菜单定位器。选上下空间较大的一侧，水平收进窗口，按剩余高度显示和滚动。滚动、换行、画布平移或缩放时重新定位。",
-      "coexistence": "菜单覆盖在所属输入区或面板之上，父界面保留。",
+      "id": "draft-execution",
+      "title": "提问输入区的来源与模型",
+      "frame": "画布节点打开的菜单归属该节点，在画布内展开，可以越过节点边缘。文字、按钮、面板尺寸和锚点间距跟随完整节点的正文缩放。首页和右侧详情从各自输入区打开时使用界面缩放。",
+      "fallback": "菜单放在锚点上下净空较大的一侧，间隔 6 个菜单单位，边缘留 8 个菜单单位。画布节点以当前画布可见区域为边界，避让右侧节点详情；首页与详情以窗口为边界。宽度受可用空间限制，长列表内部滚动。平移、缩放或调整尺寸时跟随锚点，画布锚点完全离开可见区域时收起。",
+      "coexistence": "同一输入区共用一张菜单。浏览期间节点保留完整工作视图，关闭后继续遵循其详细程度和编辑状态。",
       "evidence": [
+        "src/components/ui/ModelPicker.tsx#data-node-model-picker",
         "src/lib/anchored-menu.ts#followAnchoredMenu"
       ],
       "surfaces": [
@@ -158,7 +159,7 @@
           "id": "draft-source",
           "name": "选择 API／Agent 来源",
           "entry": "首页、节点草稿或右侧提问编辑区的「API 聊天」「Agent · …」。模型名按钮尚无可识别来源时也可以进入来源列表。",
-          "natural": "由来源按钮打开时对齐该按钮左边。模型名按钮在无已知来源时借用此列表，现行做法对齐该按钮右边。",
+          "natural": "由来源按钮打开或从模型设置返回时，对齐该来源按钮左边。由模型名按钮直接打开且来源尚未识别时，对齐模型名按钮右边。",
           "coexistence": "选具体来源后，在同一菜单容器中切到模型视图。「管理连接」则关闭菜单并打开对应的设置页。",
           "evidence": [
             "src/components/ui/ModelPicker.tsx#data-draft-source-list",
@@ -170,15 +171,26 @@
           "id": "draft-model",
           "name": "输入区模型设置",
           "entry": "同一输入区的模型名按钮，或在来源列表中点具体来源（如 Codex）",
-          "natural": "两个入口都以当前输入区的模型名按钮为参照。带参数的双栏面板对齐按钮中心，单栏模型列表对齐按钮右边。",
+          "natural": "两个入口都以当前输入区的模型名按钮为参照。单栏模型列表对齐按钮右边，双栏参数面板打开时对齐按钮中心。切换模型或参数导致按钮标签变长、变短时，双栏面板保持横向位置。改变画布缩放、阅读尺度或输入区宽度时重新对齐。",
           "coexistence": "与来源列表共用容器。经来源列表进入时 Esc 先回列表，直接打开时 Esc 关闭。",
-          "difference": "当前定位取首次点击的按钮。经「Agent · Codex → Codex」仍对齐来源按钮，直接点模型名则对齐模型名。这里登记的统一参照是位置建议，尚未实施。",
           "evidence": [
             "src/components/ui/ModelPicker.tsx#function chooseSource",
-            "src/components/ui/ModelPicker.tsx#const anchor = openerRef.current",
+            "src/components/ui/ModelPicker.tsx#const anchor = atModelButton",
             "src/components/ui/ModelPicker.tsx#data-draft-model-list"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "trigger-menus",
+      "title": "按钮与输入区的弹出菜单",
+      "frame": "同一控件可以由按钮、打开的菜单和菜单内的视图组成。位置记录到具体视图，入口记录到按钮或选项。",
+      "fallback": "使用跟随按钮的菜单定位器。选上下空间较大的一侧，水平收进窗口，按剩余高度显示和滚动。滚动、换行、画布平移或缩放时重新定位。",
+      "coexistence": "菜单覆盖在所属输入区或面板之上，父界面保留。",
+      "evidence": [
+        "src/lib/anchored-menu.ts#followAnchoredMenu"
+      ],
+      "surfaces": [
         {
           "id": "recall-menu",
           "name": "回忆设置",

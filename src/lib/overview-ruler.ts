@@ -19,25 +19,25 @@ export interface OverviewRulerMark {
   occurrence?: number;
 }
 
-export const rulerGeometry = { inset: 8, gap: 16, tickWidth: 9 } as const;
+export const rulerGeometry = { inset: 8, gap: 12, tickWidth: 6 } as const;
 export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number }
-const tickCache = new WeakMap<OverviewRulerMark[], { trackHeight: number; scale: number; ticks: OverviewRulerTick[] }>();
+const tickCache = new WeakMap<OverviewRulerMark[], { trackHeight: number; ticks: OverviewRulerTick[] }>();
 
-/** Close passages keep their reading position and get separate horizontal hit areas. */
-export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: number, scale = 1,
+/** Ports occupy canvas coordinates, including the lanes for nearby passages. */
+export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: number,
   measured?: ReadonlyMap<string, number>): OverviewRulerTick[] {
   const previous = !measured?.size ? tickCache.get(marks) : undefined;
-  if (previous?.trackHeight === trackHeight && previous.scale === scale) return previous.ticks;
+  if (previous?.trackHeight === trackHeight) return previous.ticks;
   const ticks = marks.map(mark => ({ mark, left: 0, top: measured?.get(mark.id) ?? mark.fraction * trackHeight }));
   if (measured?.size) ticks.sort((a, b) => a.top - b.top);
   const laneEnds: number[] = [];
   for (const tick of ticks) {
     let lane = laneEnds.findIndex(end => end <= tick.top);
     if (lane < 0) lane = laneEnds.length;
-    laneEnds[lane] = tick.top + 12 * scale;
-    tick.left = lane * 16 * scale;
+    laneEnds[lane] = tick.top + 12;
+    tick.left = lane * 12;
   }
-  if (!measured?.size) tickCache.set(marks, { trackHeight, scale, ticks });
+  if (!measured?.size) tickCache.set(marks, { trackHeight, ticks });
   return ticks;
 }
 

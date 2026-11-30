@@ -1271,7 +1271,7 @@ function Canvas() {
   }, [readerDock.docked, selectedNodeId]);
 
   return (
-    <div className="relative w-full h-full" inert={settingsOpen} data-searching={searching || undefined}>
+    <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
       {/* Canvas — steps aside by the docked reader's width; the focus panel floats on top of it */}
       <div
         className="absolute inset-y-0 right-0" data-cursor="neutral"
@@ -1771,6 +1771,7 @@ function Canvas() {
             onClick={() => setSearchOpen(true)}
             className="bg-card border border-line rounded-control w-8 h-8 flex items-center justify-center hover:bg-wash transition-colors text-ink-muted hover:text-accent"
             data-tooltip={t('search.entryTitle')} aria-label={t('search.entryTitle')}
+            aria-expanded={searchOpen} aria-controls={searchOpen ? 'canvas-search-panel' : undefined}
             data-search-entry
           >
             <Search size={15} strokeWidth={1.75} />
@@ -1798,14 +1799,14 @@ function Canvas() {
       {/* Canvas tools share the right toolbar and its panel dock. */}
       {!isViewerMode && (
         <div className="canvas-toolbar canvas-toolbar-main relative z-10" data-top-toolbar data-selection-menu>
-        {hasNodes && <div className="canvas-toolbar-group">
+        {hasNodes && <div className="canvas-toolbar-group" data-canvas-toolbar-group="view">
         {hasNodes && frames.length > 0 && (
           <div ref={frameNavRef} className="contents">
             <button
               onClick={() => setFrameNavOpen((v) => !v)}
               className="canvas-toolbar-button canvas-toolbar-secondary"
               data-tooltip={t('toolbar.frames')} aria-label={t('toolbar.frames')}
-              aria-expanded={frameNavOpen}
+              aria-expanded={frameNavOpen} aria-controls={frameNavOpen ? 'canvas-frame-navigation' : undefined}
               data-frame-nav-trigger
             >
               <Frame size={16} strokeWidth={1.75} />
@@ -1822,7 +1823,7 @@ function Canvas() {
           <button
             onClick={() => setChatOpen((v) => !v)}
             className="canvas-toolbar-button canvas-toolbar-secondary"
-            aria-pressed={chatOpen}
+            aria-pressed={chatOpen} aria-controls={showChatPanel ? 'canvas-question-panel' : undefined}
             data-tooltip={t('chat.entryTitle')} aria-label={t('chat.entryTitle')}
             data-chat-entry
           >
@@ -1833,7 +1834,7 @@ function Canvas() {
           <button
             onClick={() => setSearchOpen(true)}
             className="canvas-toolbar-button"
-            aria-expanded={searchOpen}
+            aria-expanded={searchOpen} aria-controls={searchOpen ? 'canvas-search-panel' : undefined}
             data-tooltip={t('search.entryTitle')} aria-label={t('search.entryTitle')}
             data-search-entry
           >
@@ -1859,14 +1860,14 @@ function Canvas() {
           data-tooltip={t('canvasLayout.title')}
           data-tooltip-icon-only
           aria-label={t('canvasLayout.title')}
-          aria-expanded={showLayoutPanel}
+          aria-expanded={showLayoutPanel} aria-controls={showLayoutPanel ? 'canvas-layout-panel' : undefined}
           data-layout-entry
         >
           <SlidersHorizontal size={16} strokeWidth={1.75} />
           <span className="canvas-toolbar-label">{t('canvasLayout.title')}</span>
         </button>
         </div>}
-        <div className="canvas-toolbar-group">
+        <div className="canvas-toolbar-group" data-canvas-toolbar-group="settings">
         <button type="button" data-settings-entry aria-haspopup="dialog" className="canvas-toolbar-button canvas-toolbar-icon"
           aria-label={t('settings.title')} data-tooltip={t('settings.title')} data-tooltip-icon-only
           aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'workspace-settings' : undefined}
@@ -1882,13 +1883,13 @@ function Canvas() {
             onClick={() => setMoreOpen((v) => !v)}
             className="canvas-toolbar-button"
             aria-label={t('toolbar.more')}
-            aria-expanded={moreOpen}
+            aria-expanded={moreOpen} aria-controls={moreOpen ? 'canvas-more-menu' : undefined}
             data-toolbar-more
           >
             <MoreHorizontal size={16} strokeWidth={1.75} />
           </button>
           {moreOpen && (
-            <div className="canvas-tool-panel canvas-tool-menu py-1" style={toolbarPanelPosition} data-toolbar-more-panel>
+            <div id="canvas-more-menu" className="canvas-tool-panel canvas-tool-menu py-1" style={toolbarPanelPosition} data-toolbar-more-panel>
               <div className="canvas-toolbar-overflow">
                 {hasNodes && <button type="button" data-menu-detail
                   disabled={detailScope.kind === 'unavailable'}
@@ -2129,6 +2130,7 @@ function Canvas() {
       }} />
       {edgeMenu && (
         <div
+          data-edge-context-menu
           className="fixed z-50 bg-card border border-line rounded-overlay shadow-lg py-1 min-w-[120px]"
           style={{ left: screenToUi(edgeMenu.x), top: screenToUi(edgeMenu.y) }}
         >

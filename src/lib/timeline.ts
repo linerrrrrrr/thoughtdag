@@ -1,5 +1,6 @@
 import type { ThoughtNode, ThoughtData } from '../types';
 import { requestLocalLadder } from './local-ladder-cache';
+import { getNodeDisplayName } from './node-display-name';
 import type { Ladder } from '../types';
 
 // Shared by the timeline rail and the timeline overview modal: every
@@ -18,6 +19,8 @@ export const DOT_COLOR: Record<string, string> = {
 
 export type TimelineEntry = {
   id: string;
+  nodeName: string;
+  nodeNumber?: number;
   label: string;
   /** Micro topic (≤6 CJK chars) when the judge wrote one — narrow surfaces
       lead with it. */
@@ -74,6 +77,8 @@ export function collectTimeline(nodes: ThoughtNode[], now: number, opts: { /** a
       return {
         entry: {
           id: n.id,
+          nodeName: getNodeDisplayName(d, summary || ''),
+          nodeNumber: d.nodeNumber,
           // 120 chars: sixty was plenty for CJK but truncated English
           // takeaways mid-clause (narrow surfaces clamp via CSS anyway).
           label: (summary || materialName(d) || d.question || '').slice(0, 120),

@@ -12,3 +12,23 @@ body[data-type-surface='screen']:has([data-workbench-directory]) {
   --ui-vh: 1vh;
   --ui-dvh: 1dvh;
 }
+/* Passive paint remains inspectable while the workbench blocks product input. */
+html:has(> [data-workbench-pick-surface], > [data-workbench-area-surface]) [data-edge-direction] { pointer-events: visiblePainted; }
+html:has(> [data-workbench-pick-surface], > [data-workbench-area-surface]) [data-merge-order][data-context-edge-id] { pointer-events: auto; }
+html:has(> [data-workbench-pick-surface], > [data-workbench-area-surface]) .react-flow__handle.tdag-port-used { pointer-events: auto !important; }
+[data-workbench-edge-hover] .react-flow__edge-path, [data-workbench-edge-selection] .react-flow__edge-path {
+  stroke: var(--color-accent-strong) !important;
+  stroke-width: 3px !important;
+  vector-effect: non-scaling-stroke;
+}
+
+/* These interiors already scale with their card. Stop raw camera variables
+   here so zooming the gallery doesn't restyle every text run, icon and editor.
+   Screen-sized menus, overview rulers and edge annotations use the live zoom
+   on separate surfaces. Reading scale and the resolved overview scale inherit. */
+.react-flow [data-node-detail-level] > :where([data-type-surface='conversation'], [data-type-surface='canvas-object']),
+.react-flow :where([data-type-surface='frame-label'], .react-flow__minimap, .tdag-auto-handle, .tdag-legacy-port) {
+  --tdag-zoom: initial;
+  --canvas-compact-compensation: initial;
+  --canvas-summary-compensation: initial;
+}

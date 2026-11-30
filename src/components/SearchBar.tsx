@@ -7,6 +7,7 @@ import { nodeKindIcons } from '../lib/content-icons';
 import { useStore } from '../store';
 import { useUiStore } from '../lib/ui-store';
 import { searchCanvas, type SearchHit } from '../lib/canvas-search';
+import { getNodeNameSource } from '../lib/node-display-name';
 import { isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
 import './SearchBar.css';
@@ -96,7 +97,7 @@ export default function SearchBar({
   };
 
   return (
-    <div ref={layerRef} className="canvas-tool-panel canvas-search-panel flex flex-col" style={position} data-canvas-search>
+    <div ref={layerRef} id="canvas-search-panel" className="canvas-tool-panel canvas-search-panel flex flex-col" style={position} data-canvas-search>
       <div className="min-h-0 flex flex-col">
         <div className="canvas-search-row">
           <Search size={15} strokeWidth={1.75} className="text-ink-faint shrink-0" />
@@ -131,9 +132,9 @@ export default function SearchBar({
             {matches.slice(0, SHOW_LIMIT).map((m, i) => {
               const Icon = nodeKindIcons[m.kind];
               const node = nodes.find((n) => n.id === m.nodeId);
-              const title = node?.data.question || '—';
+              const title = getNodeNameSource(node?.data ?? {}, m.snippet || t('ctx.unnamedNode'));
               return (
-                <li key={m.nodeId}>
+                <li key={m.nodeId} data-search-result={m.nodeId}>
                   <button
                     onClick={() => locate(m)}
                     onMouseEnter={() => setCursor(i)}
@@ -142,7 +143,7 @@ export default function SearchBar({
                   >
                     <p className={`text-control font-medium truncate flex items-center gap-1.5 ${i === cursor ? 'text-accent' : 'text-ink'}`}>
                       <Icon size={12} strokeWidth={1.75} className="text-ink-faint shrink-0" />
-                      <span className="truncate flex-1 min-w-0">{title}</span>
+                      <span data-search-result-title className="truncate flex-1 min-w-0">{title}</span>
                       {m.archived && <Archive size={11} strokeWidth={1.75} className="text-ink-faint shrink-0" />}
                       {m.count > 1 && <span className="text-meta text-ink-faint font-normal shrink-0">×{m.count}</span>}
                     </p>

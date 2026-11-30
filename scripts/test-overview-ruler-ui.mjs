@@ -44,6 +44,28 @@ const graph = () => page.evaluate(() => ({
   edges: window.__rf.getEdges().map(({ id, source, target, sourceHandle }) => ({ id, source, target, sourceHandle })),
 }));
 
+function measureRuler(element) {
+  const tick = element.getBoundingClientRect();
+  const node = element.closest('.react-flow__node').getBoundingClientRect();
+  const track = element.closest('[data-overview-ruler]').querySelector('[data-overview-ruler-track]').getBoundingClientRect();
+  const x = tick.left + tick.width / 2, y = tick.top + tick.height / 2;
+  const hits = (x, y) => element.contains(document.elementFromPoint(x, y));
+  const offsets = Array.from({ length: 51 }, (_, i) => i - 25);
+  return {
+    geometry: { width: tick.width, height: tick.height, trackWidth: track.width, gap: tick.left - node.right },
+    centerReceivesPointer: hits(x, y),
+    hitWidth: offsets.filter(dx => hits(x + dx, y)).length,
+    hitHeight: offsets.filter(dy => hits(x, y + dy)).length,
+  };
+}
+
+function assertHitTarget(metrics) {
+  assert.ok(metrics.centerReceivesPointer, 'The colored stripe must receive its own pointer events');
+  // Sampling whole screen pixels can change the count by one at either end.
+  assert.ok(Math.abs(metrics.hitWidth - 16) <= 1 && Math.abs(metrics.hitHeight - 14) <= 1,
+    'The transparent target measures 16 × 14 screen pixels: ' + JSON.stringify(metrics));
+}
+
 async function drag(source, destination) {
   const box = await source.boundingBox();
   assert.ok(box, 'The rendered highlight handle has a hit area');
@@ -76,7 +98,7 @@ async function assertWireAtMark(edgeId, sourceId, handle) {
       ]),
       liveHandles: window.__rf.getInternalNode(sourceId)?.internals.handleBounds?.source,
       edge: window.__rf.getEdges().find(edge => edge.id === edgeId) };
-    return p.x >= box.left - 2 && p.x <= box.right + 2 && Math.abs(p.y - (box.top + box.height / 2)) < 3;
+    return Math.abs(p.x - box.right) < 2 && Math.abs(p.y - (box.top + box.height / 2)) < 2;
   };
   const args = { edgeId, sourceId, handle };
   try { await page.waitForFunction(endpoint, args); }
@@ -169,6 +191,27 @@ try {
   assert.equal(await reader.count(), 0, 'Dragging to a node must not open the material reader');
   console.log('PASS two highlights link independently to the same target');
 
+  const earlyMark = mark('note', early);
+  const initialMetrics = await earlyMark.evaluate(measureRuler);
+  assertHitTarget(initialMetrics);
+  const baseline = initialMetrics.geometry;
+  assert.ok(Math.abs(baseline.width - 6) < .25 && Math.abs(baseline.height - 2) < .25,
+    'The visible tick is a 6 × 2 canvas-unit stripe at 100%');
+  assert.ok(Math.abs(baseline.trackWidth - 1) < .25 && Math.abs(baseline.gap - 12) <= 1,
+    'The one-unit track sits just outside the right edge of the card: ' + JSON.stringify(baseline));
+  for (const zoom of [.4, 2]) {
+    await camera(zoom);
+    await assertWireAtMark(wires[0].id, 'note', early);
+    const metrics = await earlyMark.evaluate(measureRuler);
+    assertHitTarget(metrics);
+    for (const [key, value] of Object.entries(baseline)) {
+      assert.ok(Math.abs(metrics.geometry[key] - value * zoom) < .25,
+        `Ruler ${key} at ${zoom * 100}%: expected ${value * zoom}, received ${metrics.geometry[key]}`);
+    }
+  }
+  await camera(1);
+  console.log('PASS painted ticks, track and gap follow the canvas at 40%, 100% and 200%');
+
   await card('file').locator('[data-pdf-mode="highlight"]').click();
   const textBox = await span.boundingBox();
   await page.mouse.move(textBox.x + 1, textBox.y + textBox.height / 2);
@@ -208,14 +251,16 @@ try {
   console.log('PASS document scrolling and canvas zoom keep wires attached');
 
   await page.setViewportSize({ width: 680, height: 720 });
-  const detailAndLighting = (detail, lighting) => page.evaluate(async ({ detail, lighting }) => {
+  const detailAndLighting = (detail, lighting, lang) => page.evaluate(async ({ detail, lighting, lang }) => {
     const { setNodeDetail } = await import('/src/lib/node-detail.ts');
     const { useAppearance } = await import('/src/lib/appearance.ts');
+    const { useI18n } = await import('/src/i18n/index.ts');
     setNodeDetail(window.__store.getState().nodes.map(node => node.id), detail);
     useAppearance.getState().setLighting(lighting);
+    useI18n.getState().setLang(lang);
     window.__ui.getState().setPanelOpen(false);
-  }, { detail, lighting });
-  await detailAndLighting('compact', 'dark');
+  }, { detail, lighting, lang });
+  await detailAndLighting('compact', 'dark', 'en');
   await camera(0.4);
   await card('note').locator('[data-node-overview-surface="compact"]').waitFor();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
@@ -223,18 +268,10 @@ try {
     await assertWireAtMark(wire.id, id, handle);
   }
   const compactMark = mark('note', late);
-  const hit = await compactMark.evaluate(element => {
-    const rect = element.getBoundingClientRect();
-    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-    const hits = (x, y) => element.contains(document.elementFromPoint(x, y));
-    const offsets = Array.from({ length: 51 }, (_, i) => i - 25);
-    return { width: rect.width, height: rect.height, centerReceivesPointer: hits(x, y),
-      hitWidth: offsets.filter(dx => hits(x + dx, y)).length, hitHeight: offsets.filter(dy => hits(x, y + dy)).length };
-  });
-  assert.equal(hit.centerReceivesPointer, true, 'The compact mark must not be covered by an edge or card');
-  console.log('Compact mark in screen pixels at 40%', hit);
-  assert.ok(hit.hitWidth >= 11 && hit.hitHeight >= 11,
-    'Highlight ports should retain a 12 by 12 screen-pixel hit area, allowing one pixel for rounding');
+  assert.match(await compactMark.getAttribute('aria-label'), /drag to connect/);
+  const compactMetrics = await compactMark.evaluate(measureRuler);
+  assertHitTarget(compactMetrics);
+  console.log('Compact mark in screen pixels at 40%', compactMetrics);
   await page.evaluate(() => {
     const state = window.__ui.getState();
     state.toasts.forEach(toast => state.dismissToast(toast.id));
@@ -252,7 +289,8 @@ try {
   await page.evaluate(() => window.__store.getState().undo());
   assert.deepEqual((await graph()).ids, beforeCompactDrop.ids);
   await page.setViewportSize({ width: 1780, height: 1120 });
-  await detailAndLighting('full', 'light');
+  await detailAndLighting('full', 'light', 'zh');
+  assert.match(await mark('note', late).getAttribute('aria-label'), /拖动连线/);
   await camera(1);
   await assertWireAtMark(wires[1].id, 'note', late);
   console.log('PASS narrow dark canvas keeps compact highlight ports attached and draggable at 40% zoom');

@@ -1,3 +1,7 @@
+button[data-edge-annotation] {
+  pointer-events: auto;
+}
+
 .tdag-context-order {
   display: flex;
   align-items: center;

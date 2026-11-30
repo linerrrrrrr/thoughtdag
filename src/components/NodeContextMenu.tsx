@@ -98,7 +98,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   </button>;
 
   return createPortal((
-    <div ref={ref} tabIndex={-1} data-type-surface="portal" data-selection-menu data-node-header-overflow={header ? true : undefined}
+    <div ref={ref} tabIndex={-1} data-type-surface="portal" data-node-context-menu data-selection-menu data-node-header-overflow={header ? true : undefined}
       data-cursor="neutral" onBlur={renaming ? renameDismiss.onBlur : undefined}
       onPointerDown={header ? event => event.stopPropagation() : undefined}
       onMouseDown={header ? event => event.stopPropagation() : undefined}

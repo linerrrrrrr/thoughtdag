@@ -84,11 +84,12 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
       {nodeData && <NodeExecutionBadge data={nodeData} />}
 
       <div ref={menuRef} data-export-omit="edit" className="relative">
-        <button ref={menuButtonRef} onClick={() => setMenuOpen((v) => !v)} aria-label={t('panel.more')} aria-expanded={menuOpen} className={`${iconBtn} ${menuOpen ? 'bg-line/50 text-ink' : ''}`}>
+        <button ref={menuButtonRef} onClick={() => setMenuOpen((v) => !v)} aria-label={t('panel.more')} aria-expanded={menuOpen}
+          aria-controls={menuOpen ? 'node-details-more-menu' : undefined} className={`${iconBtn} ${menuOpen ? 'bg-line/50 text-ink' : ''}`}>
           <Ellipsis size={17} strokeWidth={1.75} />
         </button>
         {menuOpen && (
-          <div className="absolute right-0 top-full mt-1 bg-card border border-line rounded-overlay shadow-lg py-1 w-[210px] z-30 animate-fade-in">
+          <div id="node-details-more-menu" data-focus-more-menu className="absolute right-0 top-full mt-1 bg-card border border-line rounded-overlay shadow-lg py-1 w-[210px] z-30 animate-fade-in">
             {threadId && <button type="button" className={menuItem} onClick={() => { setMenuOpen(false); void openOriginalCodexThread(threadId); }}>
               <ExternalLink size={15} strokeWidth={1.75} /> {t('ctx.openCodexThread')}
             </button>}

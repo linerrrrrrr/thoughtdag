@@ -98,7 +98,39 @@ try {
   await page.locator('[data-selection-region-target="edges"]').waitFor();
 
   await open('LabelLayer');
-  await page.locator('[data-edge-annotation]').click();
+  const annotation = page.locator('[data-edge-annotation]');
+  const labelGeometry = () => annotation.evaluate(label => {
+    const rect = label.getBoundingClientRect();
+    const route = document.querySelector('.react-flow__edge-path');
+    const center = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const camera = route.getScreenCTM();
+    const anchor = center.matrixTransform(camera.inverse());
+    const scale = Math.min(camera.a, 1);
+    return { width: rect.width, height: rect.height, x: anchor.x, y: anchor.y,
+      expectedWidth: label.offsetWidth * scale, expectedHeight: label.offsetHeight * scale };
+  });
+  const initial = await labelGeometry();
+  for (const delta of [700, -1800]) {
+    await annotation.hover();
+    await page.mouse.wheel(0, delta);
+    await page.waitForFunction(delta => {
+      const camera = document.querySelector('.react-flow__edge-path').getScreenCTM().a;
+      const zoom = parseFloat(getComputedStyle(document.querySelector('.react-flow')).getPropertyValue('--tdag-zoom'));
+      return Math.abs(zoom - camera) < .001 && (delta > 0 ? zoom < .6 : zoom > 1.5);
+    }, delta);
+    const actual = await labelGeometry();
+    assert.ok(Math.abs(actual.width - actual.expectedWidth) < 1 && Math.abs(actual.height - actual.expectedHeight) < 1,
+      'The label shrinks with the diagram and stops growing at its reading size');
+    assert.ok(Math.hypot(initial.x - actual.x, initial.y - actual.y) < 1, 'Edge label stays at its canvas anchor');
+  }
+  assert.ok(await annotation.evaluate(label => {
+    const rect = label.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const center = document.elementFromPoint(x, rect.top + rect.height / 2);
+    const outside = document.elementFromPoint(x, rect.bottom + 4);
+    return label.contains(center) && outside && !outside.closest('.react-flow__edgelabel-renderer');
+  }), 'Only the visible label intercepts clicks at high zoom');
+  await annotation.click();
   await page.locator('.react-flow__edge.selected').waitFor();
 
   await open('PaletteDragPreview');

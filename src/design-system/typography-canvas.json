@@ -30,6 +30,9 @@
     "src/components/NodeOverview.tsx": {
       "[data-node-overview]": "overview"
     },
+    "src/components/OverviewRuler.tsx": {
+      "[data-overview-ruler]": "canvas-geometry"
+    },
     "src/components/ParadigmNode.tsx": {
       "[data-node-paradigm]": "canvas-geometry",
       ".paradigm-header": "canvas-object",
@@ -44,7 +47,7 @@
       "[data-selection-target-control]": "canvas-screen-tools"
     },
     "src/components/ThoughtEdgeView.tsx": {
-      ".static-edge-label": "edge-label",
+      ".static-edge-label": "canvas-geometry",
       ".tdag-context-order": "edge-order",
       ".edge-label-content": "edge-label"
     },
@@ -59,6 +62,9 @@
     "src/components/ui/CanvasTypographyPreview.tsx": {
       ".type-demo-world": "type-preview-camera",
       "[data-canvas-typography-node]": "type-preview"
+    },
+    "src/components/ui/ModelPicker.tsx": {
+      ".draft-source-panel": ["node-model-menu", "portal"]
     },
     "src/components/ui/TimelineBar.tsx": {
       ".canvas-timeline": "canvas-screen-tools"

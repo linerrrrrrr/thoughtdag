@@ -1,13 +1,13 @@
 import { appSettings } from '../../lib/disk-storage';
 import { isConversationStart } from '../../lib/graph';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ClipboardCopy, ImageDown, Loader2, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { useUiStore, toast } from '../../lib/ui-store';
 import { useProjects } from '../../store/projects';
-import { useI18n, useT } from '../../i18n';
+import { fmt, useI18n, useT } from '../../i18n';
 import {
   extractStructure, computeStats, tidyPositions, handPositions,
   statParts, fallbackCaption, attributionLine, textWeight, clampWeight, TMAP_SITE_URL,
@@ -206,6 +206,8 @@ function Artifact({ structure, positions, stats, title, subtitle, mapLang, paper
 export default function ThoughtMapDialog() {
   const open = useUiStore((s) => s.thoughtMapOpen);
   const t = useT();
+  const formId = useId();
+  const typeSizeId = `${formId}-type-size`;
   const uiLang = useI18n((s) => s.lang);
   const nodes = useStore((s) => s.nodes);
   const edges = useStore((s) => s.edges);
@@ -382,13 +384,14 @@ export default function ThoughtMapDialog() {
   ];
 
   const seg = (
+    field: string,
     entries: [string, string][],
     cur: string,
     set: (v: string) => void,
   ) => (
     <div className="flex rounded-control border border-line overflow-hidden">
       {entries.map(([v, label], i) => (
-        <button key={v} onClick={() => set(v)}
+        <button key={v} onClick={() => set(v)} aria-label={field + ' · ' + label} aria-pressed={cur === v}
           className={`flex-1 px-2 py-1.5 text-control whitespace-nowrap transition-colors ${i > 0 ? 'border-l border-line' : ''} ${cur === v ? 'bg-accent/10 text-accent font-medium' : 'text-ink-muted hover:bg-wash'}`}>
           {label}
         </button>
@@ -401,7 +404,7 @@ export default function ThoughtMapDialog() {
       <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('tmap.title')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(1128px,calc(96*var(--ui-vw)))] max-h-[calc(95*var(--ui-vh))] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-4">
           <div className="text-section font-semibold text-ink">{t('tmap.title')}{step === 'share' ? ` · ${t('tmap.shareStep')}` : ''}</div>
-          <button onClick={close} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tmap.title') })} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -413,41 +416,42 @@ export default function ThoughtMapDialog() {
               <div className="text-control font-mono tracking-[0.18em] uppercase text-ink-faint">{t('tmap.groupText')}</div>
               <div>
                 <div className="text-control text-ink-faint mb-1 flex items-center justify-between">
-                  <span>{t('tmap.publicTitle')}</span>
+                  <label htmlFor={`${formId}-title`}>{t('tmap.publicTitle')}</label>
                   <button onClick={() => void draft()} disabled={drafting} data-tmap-draft
                     className="flex items-center gap-1 text-control text-accent hover:bg-accent/10 rounded-tag px-1.5 py-0.5 transition-colors disabled:opacity-50">
                     {drafting ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} strokeWidth={1.75} />}
                     {drafting ? t('tmap.drafting') : t('tmap.draft')}
                   </button>
                 </div>
-                <input value={title} onChange={(e) => setTitle(clampWeight(e.target.value, TITLE_MAX))} data-tmap-title placeholder={t('tmap.subtitlePh')}
+                <input id={`${formId}-title`} value={title} onChange={(e) => setTitle(clampWeight(e.target.value, TITLE_MAX))} data-tmap-title placeholder={t('tmap.subtitlePh')}
                   className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
                 <div className="text-meta text-ink-faint font-mono text-right mt-0.5">{textWeight(title)}/{TITLE_MAX}</div>
               </div>
               <div>
-                <div className="text-control text-ink-faint mb-1">{t('tmap.subtitle')}</div>
-                <input value={subtitle} onChange={(e) => setSubtitle(clampWeight(e.target.value, SUB_MAX))} placeholder={t('tmap.subtitlePh')} data-tmap-subtitle
+                <label htmlFor={`${formId}-subtitle`} className="block text-control text-ink-faint mb-1">{t('tmap.subtitle')}</label>
+                <input id={`${formId}-subtitle`} value={subtitle} onChange={(e) => setSubtitle(clampWeight(e.target.value, SUB_MAX))} placeholder={t('tmap.subtitlePh')} data-tmap-subtitle
                   className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
               </div>
               <div>
-                <div className="text-control text-ink-faint mb-1">{t('tmap.sig')}</div>
-                <input value={sig} placeholder={t('tmap.subtitlePh')} data-tmap-sig
+                <label htmlFor={`${formId}-signature`} className="block text-control text-ink-faint mb-1">{t('tmap.sig')}</label>
+                <input id={`${formId}-signature`} value={sig} placeholder={t('tmap.subtitlePh')} data-tmap-sig
                   onChange={(e) => { const v = clampWeight(e.target.value, 48); setSig(v); appSettings.setItem('thoughtdag.tmapSignature', v); }}
                   className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
               </div>
-              <div className="flex items-center gap-2">
+              <div role="group" aria-label={t('tmap.sigPos')} data-artwork-setting className="flex items-center gap-2">
                 <span className="text-control text-ink-faint w-[56px] shrink-0">{t('tmap.sigPos')}</span>
-                <div className="flex-1">{seg([['byline', t('tmap.sigByline')], ['corner', t('tmap.sigCorner')]], sigPos, (v) => { setSigPos(v as 'byline' | 'corner'); appSettings.setItem('thoughtdag.tmapSigPos', v); })}</div>
+                <div className="flex-1">{seg(t('tmap.sigPos'), [['byline', t('tmap.sigByline')], ['corner', t('tmap.sigCorner')]], sigPos, (v) => { setSigPos(v as 'byline' | 'corner'); appSettings.setItem('thoughtdag.tmapSigPos', v); })}</div>
               </div>
-              <div className="text-control font-mono tracking-[0.18em] uppercase text-ink-faint mt-auto">{t('tmap.size')}</div>
-              {([[t('tmap.slTitle'), tst, setTst], [t('tmap.slSub'), tss, setTss], [t('tmap.statsLbl'), tsx, setTsx]] as [string, number, (v: number) => void][]).map(([label, val, set]) => (
-                <div key={label} className="flex items-center gap-3">
-                  <span className="text-control text-ink-faint w-[44px] shrink-0">{label}</span>
-                  <input type="range" min={0.85} max={1.45} step={0.05} value={val} onChange={(e) => set(parseFloat(e.target.value))}
-                    className="flex-1 accent-[color:var(--color-accent)]" />
-                  <span className="text-meta text-ink-faint font-mono w-[34px] text-right">{val.toFixed(2)}</span>
-                </div>
-              ))}
+              <div id={typeSizeId} className="text-control font-mono tracking-[0.18em] uppercase text-ink-faint mt-auto">{t('tmap.size')}</div>
+              {([['tmap.slTitle', tst, setTst], ['tmap.slSub', tss, setTss], ['tmap.statsLbl', tsx, setTsx]] as const).map(([field, val, set]) => {
+                const id = `${typeSizeId}-${field}`;
+                return <div key={field} className="flex items-center gap-3">
+                  <label id={`${id}-label`} htmlFor={id} className="text-control text-ink-faint w-[44px] shrink-0">{t(field)}</label>
+                  <input id={id} type="range" aria-labelledby={`${id}-label ${typeSizeId}`} min={0.85} max={1.45} step={0.05} value={val}
+                    onChange={(e) => set(parseFloat(e.target.value))} className="flex-1 accent-[color:var(--color-accent)]" />
+                  <output htmlFor={id} className="text-meta text-ink-faint font-mono w-[34px] text-right" aria-live="off">{val.toFixed(2)}</output>
+                </div>;
+              })}
               <div className="text-control font-mono tracking-[0.18em] uppercase text-ink-faint mt-auto">{t('tmap.groupStyle')}</div>
               {([
                 [t('tmap.layout'), [['tidy', t('tmap.tidy')], ['hand', t('tmap.hand')]], layout, (v: string) => setLayout(v as 'tidy' | 'hand')],
@@ -455,9 +459,9 @@ export default function ThoughtMapDialog() {
                 [t('tmap.paper'), [['light', t('tmap.paperLight')], ['dark', t('tmap.paperDark')]], paper, (v: string) => setPaper(v as 'light' | 'dark')],
                 [t('tmap.mapLang'), [['zh', '中文'], ['en', 'EN']], mapLang, (v: string) => setMapLang(v as 'zh' | 'en')],
               ] as [string, [string, string][], string, (v: string) => void][]).map(([label, entries, cur, set]) => (
-                <div key={label} className="flex items-center gap-2">
+                <div key={label} role="group" aria-label={label} data-artwork-setting className="flex items-center gap-2">
                   <span className="text-control text-ink-faint w-[56px] shrink-0">{label}</span>
-                  <div className="flex-1">{seg(entries, cur, set)}</div>
+                  <div className="flex-1">{seg(label, entries, cur, set)}</div>
                 </div>
               ))}
             </div>
@@ -487,9 +491,9 @@ export default function ThoughtMapDialog() {
                 [t('tmap.dateLbl'), [['on', t('tmap.show')], ['off', t('tmap.hide')]], showDate ? 'on' : 'off', (v: string) => setShowDate(v === 'on')],
                 [t('tmap.dateMode'), [['span', t('tmap.dateSpan')], ['today', t('tmap.dateToday')]], dateMode, (v: string) => setDateMode(v as 'today' | 'span')],
               ] as [string, [string, string][], string, (v: string) => void][]).map(([label, entries, cur, set], i) => (
-                <div key={label} className={`flex items-center gap-2 ${i === 3 && !showDate ? 'opacity-40 pointer-events-none' : ''}`}>
+                <div key={label} role="group" aria-label={label} data-artwork-setting className={`flex items-center gap-2 ${i === 3 && !showDate ? 'opacity-40 pointer-events-none' : ''}`}>
                   <span className="text-control text-ink-faint w-[56px] shrink-0">{label}</span>
-                  <div className="flex-1">{seg(entries, cur, set)}</div>
+                  <div className="flex-1">{seg(label, entries, cur, set)}</div>
                 </div>
               ))}
               <div className="flex-1" />

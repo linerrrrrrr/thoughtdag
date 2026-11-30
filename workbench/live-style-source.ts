@@ -65,8 +65,6 @@ export function measure(element: Element) {
   const doc = element.ownerDocument;
   const origins = instrument(doc,element);
   const computed = doc.defaultView!.getComputedStyle(element);
-  const tag = element.localName;
-  const name = element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent?.trim().slice(0,30);
   const readings = properties.map(prop => {
     let source = origins.get(computed.getPropertyValue(prop.trace).trim());
     if (prop.inherit && (source?.value === 'inherit' || source?.value === 'unset')) {
@@ -86,5 +84,5 @@ export function measure(element: Element) {
     source:selectors.length ? {value:declarations.join(' / '),selector:selectors.join(' · ')} : undefined,
   };
   const values = [...readings.slice(0,2),radius];
-  return { name: name ? tag + ' · ' + name : tag, values };
+  return { values };
 }

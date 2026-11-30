@@ -100,7 +100,7 @@ async function checkConversationRulerGeometry() {
   });
   const report = card('report');
   await report.locator('[data-conversation-answer] mark.highlight-mark').last().waitFor();
-  for (const [zoom, size] of [[1, 16], [0.75, 16], [0.75, 19]]) {
+  for (const [zoom, size] of [[1, 16], [.80, 16], [.81, 16], [0.75, 16], [0.75, 19]]) {
     await page.evaluate(async size => {
       const { useCanvasTypographyPreferences } = await import('/src/lib/canvas-typography-preferences.ts');
       const { settings, setSettings } = useCanvasTypographyPreferences.getState();
@@ -129,6 +129,16 @@ async function checkConversationRulerGeometry() {
     assert.equal(rows.length, 2);
     assert.ok(rows.every(row => row.tick != null && Math.abs(row.y - row.tick) < 3),
       `Ruler ticks must align with the highlighted table cell and last list item at zoom ${zoom}, font ${size}: ${JSON.stringify(rows)}`);
+    const gaps = await report.evaluate(node => {
+      const ruler = node.querySelector('[data-overview-ruler]');
+      const right = ruler.parentElement.getBoundingClientRect().right;
+      const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
+      const marks = [...ruler.querySelectorAll('[data-overview-ruler-mark]')];
+      return { tick: Math.min(...marks.map(mark => mark.getBoundingClientRect().left)) - right,
+        axis: track.left + track.width / 2 - right };
+    });
+    assert.ok(Math.abs(gaps.tick - 12 * zoom) < .1 && Math.abs(gaps.axis - 15 * zoom) < .1,
+      `Ruler gap from the conversation's outer border at zoom ${zoom}: ${JSON.stringify(gaps)}`);
   }
   const box = await report.boundingBox();
   const ruler = await report.locator('[data-overview-ruler]').boundingBox();

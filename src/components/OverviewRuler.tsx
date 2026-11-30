@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Handle, Position, useStore as useFlowStore, useUpdateNodeInternals } from '@xyflow/react';
 import type { ThoughtData } from '../types';
 import { fmt, useT } from '../i18n';
@@ -72,9 +72,6 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
     const ruler = rulerRef.current;
     if (ruler) return observeRulerLayout(ruler, marks, textSurface, setLayout);
   }, [marks, textSurface]);
-  // Compensate for zoom in steps so handle bounds need not be remeasured every frame.
-  const scale = useFlowStore(state => marks.length
-    ? Math.max(1, Math.min(3, Math.round(2 / state.transform[2]) / 2)) : 1);
   const connectable = useFlowStore(state => state.nodesConnectable && state.nodeLookup.get(id)?.connectable !== false);
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => {
@@ -89,17 +86,21 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
     }
     return () => { active = false; };
   }, [id, data.attachments]);
-  const ticks = useMemo(() => overviewRulerTicks(marks, layout?.height ?? 0, scale, layout?.tops), [marks, layout, scale]);
+  const ticks = useMemo(() => overviewRulerTicks(marks, layout?.height ?? 0, layout?.tops), [marks, layout]);
+  // The containing block ends inside the shell border. Start the gap at its outer edge.
+  const leftOffset = (layout?.borderRight ?? 1) + rulerGeometry.gap;
   const hadMarks = useRef(false);
   useLayoutEffect(() => {
     if (ticks.length || hadMarks.current) updateNodeInternals(id);
     hadMarks.current = ticks.length > 0;
-  }, [id, ticks, updateNodeInternals]);
+  }, [id, ticks, leftOffset, updateNodeInternals]);
   if (ticks.length === 0) return null;
-  return <div ref={rulerRef} className="overview-ruler nodrag nopan" data-overview-ruler role="group" aria-label={t('overviewRuler.title')}
-    style={{ '--ruler-scale': scale, top: rulerGeometry.inset, bottom: rulerGeometry.inset,
-      width: rulerGeometry.tickWidth * scale, left: `calc(100% + ${rulerGeometry.gap * scale}px)` } as CSSProperties}
+  return <div ref={rulerRef} className="overview-ruler nodrag nopan" data-overview-ruler data-type-surface="canvas-geometry"
+    role="group" aria-label={t('overviewRuler.title')}
+    style={{ top: rulerGeometry.inset, bottom: rulerGeometry.inset, width: rulerGeometry.tickWidth,
+      left: `calc(100% + ${leftOffset}px)` }}
     onDoubleClick={event => event.stopPropagation()}>
+    <span data-overview-ruler-track aria-hidden="true" />
     {ticks.map(({ mark, left, top }) => {
       const excerpt = mark.text.trim();
       const passage = excerpt.length > 160 ? excerpt.slice(0, 159) + '…' : excerpt || t('overviewRuler.area');
@@ -108,7 +109,7 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
       return <Handle key={mark.id} id={mark.id} type="source" position={Position.Right}
         isConnectable={connectable} isConnectableStart={connectable} isConnectableEnd={false}
         className="overview-ruler-mark nodrag nopan" data-overview-ruler-mark={mark.id} data-export-ruler-label={fmt(t('overviewRuler.jump'), { text: location })}
-        style={{ top, left, width: rulerGeometry.tickWidth * scale, backgroundColor: mark.color }}
+        style={{ top, left, backgroundColor: mark.color }}
         role="button" tabIndex={0} aria-label={label} data-tooltip={label}
         onPointerDownCapture={event => { delete event.currentTarget.dataset.rulerDragged; }}
         onClickCapture={event => {

@@ -3,6 +3,7 @@ import type { OverviewRulerMark } from './overview-ruler';
 
 export interface RulerLayout {
   height: number;
+  borderRight: number;
   /** CSS pixels from the top of this track. Unmounted passages have no entry. */
   tops: Map<string, number>;
 }
@@ -40,12 +41,13 @@ export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[
       const top = passageTop(range, card, track, height);
       if (top !== undefined) tops.set(id, top);
     }
-    publish({ height, tops });
+    publish({ height, borderRight: parseFloat(getComputedStyle(card).borderRightWidth), tops });
   };
   const resize = new ResizeObserver(measure);
   const bind = () => {
     ranges.clear();
     resize.disconnect();
+    resize.observe(card);
     resize.observe(ruler);
     if (body) {
       for (const turn of ['question', 'response'] as const) {

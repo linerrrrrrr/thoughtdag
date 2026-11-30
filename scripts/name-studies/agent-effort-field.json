@@ -1,0 +1,16 @@
+{
+  "capture": "./agent-effort.mjs",
+  "target": "field",
+  "names": {
+    "parameters": "Agent 模型参数区",
+    "field": "思考强度设置",
+    "heading": "思考强度标题行",
+    "value": "思考强度当前值",
+    "slider": "思考强度滑块",
+    "levels": "思考强度档位控件组"
+  },
+  "states": [
+    { "theme": "light", "model": "GPT-6.2-Sol", "effort": "Medium" },
+    { "theme": "dark", "model": "GPT-6.2-Astra", "effort": "Max" }
+  ]
+}

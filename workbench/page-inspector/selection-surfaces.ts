@@ -19,7 +19,18 @@ export function selectionPartKey(element:Element) {
   if (element.matches(rangeGrip)) return 'SelectionRegionResizeHandle';
 }
 
+export function selectionRegionTitle(element:Element) {
+  if (!element.matches(regionSelector)) return;
+  if (element.hasAttribute('data-selection-resizer')) return '多选对象包围框';
+  if (element.getAttribute('data-selection-region-mode') === 'inactive') return '保留的画布框选区域';
+  return '画布框选区域';
+}
+
 export function inspectionBounds(element:Element) {
+  if (element.hasAttribute('data-overview-ruler')) {
+    const track = element.querySelector(':scope > [data-overview-ruler-track]');
+    if (track) return track.getBoundingClientRect();
+  }
   const grip = element.matches(handleSelector) && element.querySelector('.resize-grip');
   return (grip || element).getBoundingClientRect();
 }

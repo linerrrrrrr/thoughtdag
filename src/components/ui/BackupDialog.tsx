@@ -33,7 +33,7 @@ export default function BackupDialog() {
           <div className="text-title font-semibold text-ink flex items-center gap-2">
             <FolderSync size={15} strokeWidth={1.75} className={dir ? 'text-emerald-600' : 'text-accent'} /> {t('backup.dialogTitle')}
           </div>
-          <button onClick={close} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('backup.dialogTitle') })} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>

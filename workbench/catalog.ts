@@ -35,6 +35,8 @@ export interface ComponentCard {
   bindings: StyleBinding[];
   sources: string[];
   placement?: Placement;
+  selector?: string;
+  ownsWhitespace?: boolean;
 }
 
 type RegisteredSurface = Partial<Placement> & { id: string; natural: string; entry:string };
@@ -76,6 +78,7 @@ function typography(part: string, role: 'control' | 'meta' | 'page', source: str
 export const cards: Record<CardId, ComponentCard> = {
   'source-picker': {
     title: '来源选择器',
+    selector: '[data-draft-source-picker]',
     group: '提问输入区',
     storyId: 'source-picker--closed',
     description: '选择本次提问使用的 API 或 Agent 来源，再进入该来源的模型设置。',
@@ -89,7 +92,7 @@ export const cards: Record<CardId, ComponentCard> = {
       { part: '首页来源按钮', property: '圆角', token: '--radius-control', source: 'src/components/LandingPage.css#.landing-execution-options button, .landing-connect' },
       { part: '菜单外框', property: '圆角', token: '--radius-overlay', source: `${picker}#rounded-overlay shadow-lg overflow-y-auto` },
     ],
-    sources: [`${picker}#export function DraftExecutionPicker`, 'src/components/LandingPage.tsx#<DraftExecutionPicker', 'src/components/ui/NodeExecutionPicker.tsx#<DraftExecutionPicker'],
+    sources: [`${picker}#data-draft-source-picker`, 'src/components/LandingPage.tsx#<DraftExecutionPicker', 'src/components/ui/NodeExecutionPicker.tsx#<DraftExecutionPicker'],
     placement: registeredPlacement('draft-source'),
   },
   'source-row': {
@@ -112,7 +115,9 @@ export const cards: Record<CardId, ComponentCard> = {
     sources: [`${picker}#data-draft-model-source={source.key}`, `${optionStyles}#.draft-source-option {`],
   },
   'model-panel': {
-    title: '模型设置',
+    title: 'Agent 模型设置面板',
+    selector: '[data-model-picker-panel="agent-models"]',
+    ownsWhitespace: true,
     group: '提问输入区',
     storyId: 'source-picker--via-source',
     description: '切换本次提问使用的模型。模型支持推理强度或快速模式时，面板会显示对应设置。',
@@ -128,7 +133,7 @@ export const cards: Record<CardId, ComponentCard> = {
       { part: '模型选项', property: '圆角', token: '--radius-control', source: `${optionStyles}#.agent-options-model {` },
       { part: '强度刻度', property: '圆角', token: '--radius-tag', source: `${optionStyles}#.agent-options-bars button {` },
     ],
-    sources: [`${picker}#data-draft-model-list`, `${picker}#function AgentModelParameters`, 'src/lib/anchored-menu.ts#followAnchoredMenu'],
+    sources: [`${picker}#data-model-picker-panel={panelKind}`, `${picker}#function AgentModelParameters`, 'src/lib/anchored-menu.ts#followAnchoredMenu'],
     placement: registeredPlacement('draft-model'),
   },
   'setting-switch': {
@@ -156,6 +161,7 @@ const overlayForCard: Record<string,string> = {
   ProjectSwitcher:'project-menu', CanvasModelMenu:'canvas-model', MoreActions:'more', CanvasLayoutPanel:'layout',
   CanvasDetailControl:'canvas-detail', CanvasChat:'canvas-chat', SearchBar:'canvas-search', FrameNavigationMenu:'frame-nav',
   DiagnosticsPanel:'diagnostics', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
+  AgentSourcePanel:'draft-source', ApiSourcePanel:'draft-source', ApiModelPanel:'draft-model',
   RecallChip:'recall-menu', NodeContextSources:'node-sources', ArrangeItems:'selection-align', LayerItems:'selection-layers',
   DocxHighlighterButton:'docx-pen', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
   MaterialSwitcherMenu:'material-switcher', NodeContextMenu:'node-context', EdgeContextMenu:'edge-context',
@@ -177,6 +183,7 @@ for (const item of components) {
   const surface = overlay && placementGroups.flatMap(section=>section.surfaces).find(surface=>surface.id===overlay);
   cards[item.key] = {
     title: item.title ?? item.key, group, storyId: item.storyId,
+    selector: item.selector, ownsWhitespace: item.ownsWhitespace,
     description: item.description ?? item.key, hosts: [surface ? surface.entry : group],
     interaction: [item.description ?? item.key], bindings,
     sources: [styleRegistry.sources[item.key]],

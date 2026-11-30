@@ -113,7 +113,7 @@
       "[data-memory-manager]": "portal"
     },
     "src/components/ui/ModelPicker.tsx": {
-      "[data-model-picker-panel]": "portal"
+      "[data-model-picker-panel=default]": "portal"
     },
     "src/components/ui/RecallChip.tsx": {
       "[data-recall-menu]": "portal"
