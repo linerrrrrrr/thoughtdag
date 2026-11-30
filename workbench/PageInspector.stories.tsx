@@ -107,7 +107,7 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       }}><RotateCcw size={16}/></button>}
     </header>
     <div className="pi-stage">
-      <iframe ref={frame} title={'推进版整页 · ' + scenes[scene]} src={src.href}
+      <iframe ref={frame} title={'整页预览 · ' + scenes[scene]} src={src.href}
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
         onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);exitArea();}} />
       {show && selection && element && <SelectionDetails selection={selection} bounds={bounds} element={element} choose={setElement}

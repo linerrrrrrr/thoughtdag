@@ -14,7 +14,7 @@ function Directory() {
   const matches = entries.filter(([key,item]) => (!group || item.group===group) &&
     [key,item.title,item.group,byKey.get(key)?.file ?? ''].some(term => term.toLowerCase().includes(query)));
   return <main className="wb-page" data-workbench-directory><header className="wb-heading">
-    <h1>推进版组件目录</h1><nav className="wb-directory-links" aria-label="浏览方式">
+    <h1>组件目录</h1><nav className="wb-directory-links" aria-label="浏览方式">
       <a className="wb-index-link" href={storyLink(ruleIndex)} target="_top">按样式规则查找 ↗</a></nav>
   </header>
   <div className="wb-directory-filters"><label className="wb-search"><Search size={16}/><input type="search" aria-label="搜索组件" value={search}

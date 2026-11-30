@@ -56,7 +56,7 @@ export function installLocalModelService(sample: ModelData) {
     } catch {
       if (current.signal.aborted) return;
       appSettings.removeItem('workbench.localModelService');
-      status = {state:'sample',message:'未连上本机模型服务。可先打开桌面的「ThoughtDAG 推进版」，再选一次。'};
+      status = {state:'sample',message:'未连上本机模型服务。请打开桌面的「ThoughtDAG 推进版」，再选择一次本机模型服务。'};
     }
     publish();
   };

@@ -225,7 +225,7 @@
     "file": "src/App.tsx",
     "symbol": "App",
     "group": "workspace",
-    "title": "推进版工作区",
+    "title": "工作区",
     "category": "工作区",
     "description": "在本地样例画布中选择节点、打开侧栏，或从工具栏进入设置。",
     "storyId": "parts-workspace--app"

@@ -18,7 +18,7 @@ export function ModelServiceControl({doc}: {doc:Document | null}) {
   return <div className="pi-service">
     <label className="pi-scene-label">API 回答 <select aria-label="API 回答服务" value={status.state === 'sample' ? 'sample' : 'local'}
       onChange={event=>doc?.defaultView?.dispatchEvent(new CustomEvent('workbench:model-service',{detail:event.target.value}))}>
-      <option value="sample">本地样例</option><option value="local">推进版本机服务</option>
+      <option value="sample">本地样例</option><option value="local">本机模型服务（推进版）</option>
     </select></label>
     {status.message && <span className="pi-service-message" role="status">{status.message}</span>}
   </div>;

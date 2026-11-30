@@ -288,9 +288,9 @@ try {
   await checkPosition(properties);
   await page.setViewportSize({width:1370,height:890});
   await checkPosition(properties);
-  await details.getByRole('button',{name:'推进版工作区',exact:true}).click();
+  await details.getByRole('button',{name:'工作区',exact:true}).click();
   assert.equal(await location.count(),0);
-  await details.getByRole('link',{name:'打开「推进版工作区」的目录样例'}).waitFor();
+  await details.getByRole('link',{name:'打开「工作区」的目录样例'}).waitFor();
   await page.setViewportSize({width:1500,height:920});
   console.log('PASS · collapsed catalog navigation, raw-element story link, dock label and live viewport bounds');
   await operate.click();
