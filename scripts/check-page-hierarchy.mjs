@@ -102,6 +102,10 @@ function checkMarkup(ast, resolve, errors) {
       next.section = { headings: 0 };
     }
     if (part === 'item-copy') next.item = { titles: 0 };
+    if (next.page && name === 'article') next.collectionArticle = true;
+    if (next.collectionArticle && !next.item && !hidden && (part === 'metadata' || part === 'item-title')) {
+      report(tag, 'place the visible card title and all metadata rows inside item-copy');
+    }
     if (name === 'h1' && next.page && part !== 'title') report(tag, 'the collection h1 must have data-collection-part="title"');
     if (part === 'title') {
       if (name !== 'h1') report(tag, 'the collection title belongs on the h1');

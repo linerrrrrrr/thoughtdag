@@ -510,6 +510,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
           data: {
             ...n.data,
             responses: newResponses,
+            interruptedResponses: n.data.interruptedResponses?.filter((_, i) => i !== versionIndex),
             responseIndex: newIndex,
             response: newResponses[newIndex],
             questions, question,

@@ -106,7 +106,6 @@ button.question-attachment-face:hover { border-color: var(--color-accent); }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.node-question-composer .question-composer-content > .node-ask-textarea { min-height: 3.2em; }
 .node-question-composer .node-ask-actions {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

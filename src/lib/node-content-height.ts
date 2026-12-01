@@ -11,6 +11,36 @@ export function pixelDimension(value: unknown): number | undefined {
   return Number.isFinite(size) && size > 0 ? size : undefined;
 }
 
+/** Size the writing area in its own CSS pixels, including soft wraps and a trailing newline. */
+export function fitQuestionTextarea(input: HTMLTextAreaElement): boolean {
+  // Measure against the native one-row height even when an attachment tray
+  // gives the field extra space. Suppress the temporary scrollbar during reflow.
+  input.style.height = 'auto';
+  input.style.flex = 'none';
+  input.style.overflowY = 'hidden';
+  const rowHeight = input.clientHeight;
+  const border = input.offsetHeight - rowHeight;
+  const textHeight = input.scrollHeight;
+  input.style.flex = '';
+  input.style.overflowY = '';
+  input.style.height = `${textHeight + border}px`;
+  return textHeight > rowHeight + 1;
+}
+
+/** Measure the draft's natural canvas height while preserving the saved dimensions. */
+export function measureDraftCardHeight(card: HTMLElement): number {
+  const height = card.style.height;
+  const resized = card.dataset.thoughtResized;
+  try {
+    card.style.height = 'auto';
+    delete card.dataset.thoughtResized;
+    return card.offsetHeight;
+  } finally {
+    card.style.height = height;
+    if (resized !== undefined) card.dataset.thoughtResized = resized;
+  }
+}
+
 // A compact content identity prevents a height chosen for an expanded view
 // being applied to a different question or answer after edits or undo/redo.
 export function contentHeightKey(data: Pick<ThoughtData, 'question' | 'response' | 'responseIndex'>): string {

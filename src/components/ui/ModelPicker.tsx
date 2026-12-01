@@ -125,11 +125,12 @@ function modelFast(model: ModelInfo | undefined, options?: AgentTurnOptions): bo
   return !!model?.supportsFast && (options?.fast ?? model.defaultFast) === true;
 }
 
-function AgentModelParameters({ model, options, preference, onChange }: {
+function AgentModelParameters({ model, options, preference, onChange, onConfirm }: {
   model?: ModelInfo;
   options?: AgentTurnOptions;
   preference: string;
   onChange: (options: AgentTurnOptions) => void;
+  onConfirm: () => void;
 }) {
   const t = useT();
   const { levels, inherited, effort } = modelEffort(model, options, preference);
@@ -147,7 +148,9 @@ function AgentModelParameters({ model, options, preference, onChange }: {
   const effortLabel = previewEffort ? effortName(previewEffort) : t('model.effortDefault');
   const selectedLevel = levels.indexOf(previewEffort ?? '');
   const fast = modelFast(model, options);
-  const setEffort = (level: string) => onChange({ ...options, effort: level });
+  const setEffort = (level: string) => {
+    if (options?.effort !== level) onChange({ ...options, effort: level });
+  };
 
   function pointerPosition(clientX: number) {
     const stops = stopsRef.current!.getBoundingClientRect();
@@ -194,7 +197,8 @@ function AgentModelParameters({ model, options, preference, onChange }: {
       {levels.length > 0 && <div className="agent-options-bars" role="group" aria-label={t('model.effortLevels')}>
         {levels.map((level, index) => (
           <button key={level} type="button" aria-label={effortName(level)} aria-pressed={level === previewEffort}
-            data-tooltip={effortName(level)} data-filled={index < selectedLevel || undefined} onClick={() => setEffort(level)}>
+            data-tooltip={fmt(t('model.effortLevelShortcut'), { level: effortName(level) })} data-filled={index < selectedLevel || undefined}
+            onClick={() => setEffort(level)} onDoubleClick={onConfirm}>
             <span style={{ height: ((index + 1) * 100 / levels.length) + '%' }} />
           </button>
         ))}
@@ -310,13 +314,15 @@ export function DraftExecutionPicker({
     setView(current => current && { ...current, sourceKey: source.key, direct: false });
   }
 
+  function closeAfterSelection() {
+    setView(null);
+    openerRef.current?.focus({ preventScroll: true });
+  }
+
   function selectModel(source: ModelSource, model: ModelInfo) {
     rememberSourceModel(source.key, model.id);
     onPick(model.id);
-    if (!split) {
-      setView(null);
-      openerRef.current?.focus({ preventScroll: true });
-    }
+    if (!split) closeAfterSelection();
   }
 
   function manageConnections(sourceLane: SourceLane) {
@@ -455,7 +461,8 @@ export function DraftExecutionPicker({
                 })}
               </div>
             </section>
-            {split && <AgentModelParameters key={activeModel?.id} model={activeModel} options={agentOptions} preference={preference} onChange={onAgentOptionsChange} />}
+            {split && <AgentModelParameters key={activeModel?.id} model={activeModel} options={agentOptions} preference={preference}
+              onChange={onAgentOptionsChange} onConfirm={closeAfterSelection} />}
           </div>
         </> : <div data-draft-source-list={view.lane}>
           <div className="draft-source-heading text-control">

@@ -407,7 +407,7 @@
     "group": "canvas",
     "title": "画布预览卡",
     "category": "画布库",
-    "description": "查看小地图，点卡片打开示例画布，或用移动按钮调整所属文件夹。",
+    "description": "点击预览打开画布，点击 UUID 复制标识。卡片下方可改名、移动、归档或删除画布。",
     "storyId": "parts-canvas--canvas-library-card"
   },
   {
@@ -1813,7 +1813,7 @@
   },
   {
     "key": "ProjectUuid",
-    "file": "src/components/ProjectSwitcher.tsx",
+    "file": "src/components/ProjectUuid.tsx",
     "symbol": "ProjectUuid",
     "group": "content",
     "title": "画布唯一标识",

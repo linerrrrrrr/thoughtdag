@@ -47,6 +47,7 @@ import { ApprovalCard } from './ui/ApprovalCard';
 import { AgentTrace } from './ui/AgentTrace';
 import { AgentActivityView } from './ui/AgentActivityView';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../lib/agent-activity';
+import { isStoppedPlaceholder } from '../lib/node-execution';
 import { AgentRerunButton } from './ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
 import { SquareTerminal } from 'lucide-react';
@@ -55,10 +56,8 @@ import { isViewerMode } from '../lib/viewer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { condenseGuard } from '../lib/condense-guard';
-import { measureConversationContentHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
-import { MAX_AUTO_QUESTION_WIDTH, questionWidthForInput } from '../lib/node-question-width';
-import { applySelectionGeometry } from '../lib/node-geometry';
 
 // Camera and resize controls change presentation, not the active editing task.
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
@@ -104,7 +103,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
   const nodeRef = useRef<HTMLDivElement>(null);
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
-  const questionWidthChanged = useRef(false);
+  const [draftCardHeight, setDraftCardHeight] = useState(0);
   const questionEditorRef = useRef<HTMLDivElement>(null);
   const responseEditorRef = useRef<HTMLDivElement>(null);
   const questionActionsRef = useRef<HTMLDivElement>(null);
@@ -129,11 +128,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const canvasConnectionLayout = useContext(CanvasConnectionLayout);
   const connectionLayout = isParadigmNode ? undefined : canvasConnectionLayout;
   const isAwaitingAsk = awaiting === 'ask';
-  const modelUnavailable = useDraftModelUnavailable(!isViewerMode && isAwaitingAsk ? data : undefined);
-  const isFailedQuestion = awaiting === 'failed';
-  const isQuestionComposer = isAwaitingAsk || isFailedQuestion;
+  const modelUnavailable = useDraftModelUnavailable(!isViewerMode && (isAwaitingAsk || awaiting === 'stopped') ? data : undefined);
+  const canResend = awaiting === 'failed' || awaiting === 'stopped';
+  const isQuestionComposer = isAwaitingAsk || canResend;
   const questionEditActive = data.isEditing && data.questionEditor !== 'panel';
-  // Unsent and failed questions keep a composer on both surfaces. Editor ownership
+  // Unsent, failed and stopped questions keep a composer on both surfaces. Editor ownership
   // controls focus and zoom protection, not whether a draft looks sent.
   const editingQuestionHere = !isViewerMode && (!!awaiting || questionEditActive);
   const editingResponseHere = data.isEditingResponse && data.responseEditor !== 'panel';
@@ -151,7 +150,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const overview = zoomedOut || isCollapsed;
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
   const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
-    [id, data.question, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
+    [id, data.question, editingQuestionHere ? editValue : data.question, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
       data.attachments?.length], configuredWidth,
     !!(metadataEditing || questionEditActive || editingResponseHere), fitContentHeight);
   // Glyph tier: the node collapses to one seal — the thinking's skeleton
@@ -325,9 +324,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const handleEditSubmit = () => {
     if (!editValue.trim() || modelUnavailable || nodeFilesPending(id) || condenseGuard()) return;
     useUiStore.getState().setDraft(questionEditKey, '');
-    // Successful answers stay intact on an unchanged revision; a failed
-    // attempt can explicitly resend the same question.
-    if (!data.generationFailed && editValue.trim() === data.question) { setEditing(id, false); return; }
+    if (!canResend && editValue.trim() === data.question) { setEditing(id, false); return; }
     if (isHuman) {
       // Human turn: record the question only — no generation on this node;
       // downstream prompt steps answer (and the cascade advances).
@@ -346,28 +343,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (e.key !== 'Enter' || e.shiftKey || isImeComposing(e)) return;
     e.preventDefault();
     handleEditSubmit();
-  };
-
-  const autoGrowTa = (el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(400, el.scrollHeight)}px`;
-  };
-
-  const growQuestionNode = (input: HTMLTextAreaElement) => {
-    const card = nodeRef.current;
-    if (!card) return;
-    const nextWidth = questionWidthForInput(card, input);
-    if (nextWidth === undefined || condenseGuard()) return;
-    const state = useStore.getState();
-    const nodes = applySelectionGeometry(state.nodes, [id], { width: nextWidth });
-    if (nodes === state.nodes) return;
-    // An unusually flat, ratio-locked card can require more than the cap just
-    // to reach its minimum height. Let the text wrap at its existing width.
-    if ((nodes.find(node => node.id === id)?.width ?? 0) > MAX_AUTO_QUESTION_WIDTH) return;
-    if (!questionWidthChanged.current) state.pushHistory();
-    questionWidthChanged.current = true;
-    state.setNodes(nodes);
   };
 
   const handleResponseEditKeyDown = (e: React.KeyboardEvent) => {
@@ -402,7 +377,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const nodeName = getNodeDisplayName(namingData, nameFallback);
   const nodeNameSource = getNodeNameSource(namingData, nameFallback);
   // Version navigation changes the displayed author. A pin describes the next generation.
-  const generatedModel = data.generatedBy?.[data.responseIndex];
+  const generatedModel = !data.isLoading ? data.generatedBy?.[data.responseIndex] : undefined;
   const headerModel = generatedModel ?? data.model;
   const authorLabel = headerModel && displayModelName(headerModel);
   const modelHint = generatedModel && data.model && generatedModel !== data.model
@@ -436,10 +411,35 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // Stale compact cards keep the warning on their named outline.
   // "Continue last thread" hover: this node is the flight destination
   const isBeacon = useUiStore((s) => s.beaconNodeId === id);
-  // Reduced representations fit their content. Full cards retain their
-  // footprint while temporary editors and disclosures change their contents.
-  const fixedHeight = !overview ? configuredHeight ?? viewHeight.height : undefined;
   const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
+  useLayoutEffect(() => {
+    const input = questionTaRef.current;
+    const card = nodeRef.current;
+    if (!input || !card) return;
+    const fit = () => {
+      const multiline = fitQuestionTextarea(input);
+      setDraftCardHeight(multiline && hasQuestionDraft && configuredHeight != null
+        ? measureDraftCardHeight(card) : 0);
+    };
+    fit();
+    // Zoom and manual width changes can rewrap the same draft without an input event.
+    const column = input.closest<HTMLElement>('.conversation-node-content');
+    if (!column) return;
+    let width = column.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (column.clientWidth === width) return;
+      width = column.clientWidth;
+      fit();
+    });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [editValue, editingQuestionHere, overview, splitEnabled, hasQuestionDraft, configuredHeight, configuredWidth,
+    connectionLayout, data.attachments?.length]);
+  const writingQuestion = editingQuestionHere && hasQuestionDraft;
+  const extendedHeight = writingQuestion && configuredHeight != null && draftCardHeight > configuredHeight
+    ? draftCardHeight : undefined;
+  const heldHeight = writingQuestion && !metadataEditing ? undefined : viewHeight.height;
+  const fixedHeight = overview ? undefined : extendedHeight ?? configuredHeight ?? heldHeight;
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
   const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
   const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -453,7 +453,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       ref={nodeRef}
       data-cursor="inherit" data-type-surface="canvas-geometry"
       style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 520, height: fixedHeight }}
-      data-thought-natural-height={overview || undefined}
+      data-thought-natural-height={overview || extendedHeight != null || undefined}
       data-connection-layout={connectionLayout}
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
       data-node-overview-surface={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
@@ -672,19 +672,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                     void importNodeFiles(id, files);
                   }}
                   onKeyDown={handleEditKeyDown}
-                  onInput={(e) => { growQuestionNode(e.currentTarget); autoGrowTa(e.currentTarget); }}
-                  onBlur={() => {
-                    if (questionWidthChanged.current) useStore.getState().pushHistory();
-                    questionWidthChanged.current = false;
-                  }}
-                  ref={(el) => { questionTaRef.current = el; autoGrowTa(el); }}
+                  ref={questionTaRef}
                   placeholder={data.instruction || (isQuestionComposer ? t('node.askPlaceholder') : undefined)}
                   aria-label={t('panel.question')}
                   data-canvas-question-editor
                   className={isQuestionComposer ? 'node-ask-textarea nodrag nopan nowheel' : `w-full bg-wash border rounded-control p-3 text-body text-ink resize-none focus:outline-none focus:ring-2 ${
                     isHuman ? 'border-warm focus:ring-warm/20' : 'border-accent focus:ring-accent/20'
                   }`}
-                  rows={2}
+                  rows={1}
                   autoFocus={!!questionEditActive}
                 />
               </div>
@@ -696,7 +691,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 <div className="node-ask-actions nodrag nopan" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
                   <div className="flex min-w-0 flex-wrap items-center gap-1" data-ask-toggles>
                     <QuestionFilePicker onAttach={files => void importNodeFiles(id, files)} />
-                    <SearchToggles nodeId={isFailedQuestion ? id : undefined} executionNodeId={id} size={16} />
+                    <SearchToggles nodeId={canResend ? id : undefined} executionNodeId={id} size={16} />
                   </div>
                   <NodeExecutionPicker nodeId={id} onOpenChange={setModelMenuOpen} />
                   <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleEditSubmit}
@@ -882,6 +877,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {/* Keep actions for the displayed version below both scrolling panes. */}
           {data.response && !data.isLoading && !editingResponseHere && !isHuman && !isAwaitingAsk && !data.generationFailed && (
             <div className="conversation-actions nowheel flex flex-wrap items-center gap-0.5 text-ink-faint" data-node-response-footer>
+              {awaiting === 'stopped' && !isStoppedPlaceholder(data.response) && (
+                <span className="text-meta text-ink-muted mr-1">{t('node.generationStopped')}</span>
+              )}
               {!isViewerMode && (
                 <button
                   data-export-omit="run" onClick={(e) => { e.stopPropagation(); void rerunNode(id); }}

@@ -228,32 +228,55 @@ try {
 
   await page.setViewportSize({ width: 1680, height: 1000 });
   await setViewport();
-  const cardWidth = () => card(nodeId).evaluate(element => element.offsetWidth);
-  const startingWidth = await cardWidth();
-  const longLine = '继续输入'.repeat(100);
-  await panelInput().fill(longLine);
-  await settle();
-  assert.equal(await canvasInput().inputValue(), longLine);
-  assert.equal(await cardWidth(), startingWidth, 'Typing in details only updates the shared draft');
-  await canvasInput().fill('第一行');
-  await canvasInput().press('Shift+Enter');
-  await page.keyboard.insertText('第二行');
-  await settle();
-  assert.equal(await canvasInput().inputValue(), '第一行\n第二行');
-  assert.equal(await cardWidth(), startingWidth, 'Short hard lines fit the original node');
-  for (let count = 8; count <= 128 && await cardWidth() === startingWidth; count += 8) {
-    await page.keyboard.insertText('测'.repeat(8));
+  const editorSize = async () => {
     await settle();
+    return canvasInput().evaluate(input => {
+      const shell = input.closest('.react-flow__node');
+      const content = input.parentElement;
+      const buttons = shell.querySelector('.node-ask-actions').getBoundingClientRect();
+      const box = shell.getBoundingClientRect();
+      return { x: box.left, y: box.top, width: shell.offsetWidth, height: shell.offsetHeight,
+        inputHeight: input.clientHeight, textHeight: input.scrollHeight,
+        contentOverflow: content.scrollHeight - content.clientHeight,
+        buttonsVisible: buttons.top >= input.getBoundingClientRect().bottom - 1 && buttons.bottom <= box.bottom + 1 };
+    });
+  };
+  for (const savedHeight of [undefined, 240]) {
+    await page.evaluate(({ id, height }) => window.__store.setState(state => ({
+      nodes: state.nodes.map(node => node.id === id ? { ...node, height } : node),
+    })), { id: nodeId, height: savedHeight });
+    await canvasInput().fill('');
+    const empty = await editorSize();
+    await canvasInput().fill('第一行');
+    await canvasInput().click();
+    const start = await editorSize();
+    await canvasInput().press('End');
+    await canvasInput().press('Shift+Enter');
+    const hard = await editorSize();
+    assert.ok(hard.height > start.height && hard.inputHeight > start.inputHeight, 'The first newline reveals another row');
+    await canvasInput().fill('继续输入'.repeat(36));
+    const soft = await editorSize();
+    assert.ok(soft.height > start.height && soft.inputHeight < 400);
+    for (const size of [hard, soft]) {
+      assert.ok(size.textHeight <= size.inputHeight + 1 && size.contentOverflow <= 1, 'All draft lines fit before the limit');
+    }
+    await canvasInput().fill('继续输入'.repeat(600));
+    const capped = await editorSize();
+    assert.equal(capped.inputHeight, 400);
+    assert.ok(capped.textHeight > capped.inputHeight && capped.contentOverflow <= 1 && capped.buttonsVisible);
+    await page.keyboard.insertText('继续输入'.repeat(60));
+    assert.equal((await editorSize()).height, capped.height);
+    assert.ok(await canvasInput().evaluate(input => { input.scrollTop = input.scrollHeight; return input.scrollTop > 0; }));
+    for (const size of [hard, soft, capped]) {
+      assert.deepEqual([size.x, size.y, size.width], [start.x, start.y, start.width], 'Only the bottom edge moves');
+    }
+    assert.equal(await focused(canvasInput()), true);
+    const stored = await page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id).height, nodeId);
+    assert.equal(stored, savedHeight, 'The draft keeps the saved height policy');
+    await canvasInput().fill('');
+    assert.equal((await editorSize()).height, empty.height, 'Clearing the draft releases its extra height');
   }
-  const grownWidth = await cardWidth();
-  assert.ok(grownWidth > startingWidth && grownWidth < 1024, `Expected partial growth from ${startingWidth}, got ${grownWidth}`);
-  await canvasInput().fill(longLine);
-  await settle();
-  assert.equal(await cardWidth(), 1024, 'The node reaches its automatic width limit');
-  await canvasInput().fill('');
-  await settle();
-  assert.equal(await cardWidth(), 1024, 'Deleting the draft keeps the expanded node width');
-  pass('Canvas input grows only for soft wraps, stops at 1024 canvas pixels, and keeps its width on deletion');
+  pass('Hard and soft wraps grow the canvas editor downward, then the textarea scrolls at 400px');
 
   await panelInput().fill('只明确发送一次');
   await panelInput().press('Enter');

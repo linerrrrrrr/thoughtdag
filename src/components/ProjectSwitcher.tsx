@@ -1,18 +1,20 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Dna, FolderOpen, Loader2, Minimize2, PanelsTopLeft, Pencil, Plus, RefreshCw, Trash2, FileUp } from 'lucide-react';
 import HarnessViewSwitch from './ui/HarnessViewSwitch';
-import { useProjects, switchProject, createProject, renameProject, deleteProject, setProjectArchived, refreshProjectIndex } from '../store/projects';
+import { useProjects, switchProject, createProject, renameProject, setProjectArchived, refreshProjectIndex } from '../store/projects';
 import { useI18n } from '../i18n';
-import { copyText, parseImportFile } from '../lib/export';
+import { parseImportFile } from '../lib/export';
 import ImportChatModal from './ImportChatModal';
 import type { ImportableConversation } from '../lib/import-chat';
-import { confirmDialog, toast } from '../lib/ui-store';
+import { toast } from '../lib/ui-store';
 import { isImeComposing } from '../utils';
 import { useT, t as ti, fmt } from '../i18n';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
+import { useProjectActions } from '../lib/use-project-actions';
+import ProjectUuid from './ProjectUuid';
 
 const CanvasLibrary = lazy(() => import('./CanvasLibrary'));
 
@@ -26,25 +28,6 @@ function relativeTime(ts: number): string {
   const d = Math.floor(h / 24);
   if (d < 30) return fmt(ti('switcher.dayAgo'), { n: d });
   return new Date(ts).toLocaleDateString(useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en-US');
-}
-
-function ProjectUuid({ id }: { id: string }) {
-  const t = useT();
-  const label = t('switcher.copyUuid');
-  return (
-    <button
-      type="button"
-      className="flex min-w-0 basis-full items-baseline gap-1 text-left text-meta text-ink-muted hover:text-accent focus-visible:text-accent"
-      data-tooltip={label} aria-label={`${label} ${id}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        void copyText(id).catch(() => toast('error', t('local.copyFailed')));
-      }}
-    >
-      <span className="shrink-0">UUID</span>
-      <code className="min-w-0 select-all [overflow-wrap:anywhere]">{id}</code>
-    </button>
-  );
 }
 
 export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: () => void; children?: ReactNode }) {
@@ -83,15 +66,7 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
   const sorted = projects.filter((p) => !p.archived).sort((a, b) => b.updatedAt - a.updatedAt);
   const archived = projects.filter((p) => p.archived).sort((a, b) => b.updatedAt - a.updatedAt);
 
-  const confirmDelete = async (p: (typeof projects)[number]) => {
-    const ok = await confirmDialog({
-      title: ti('confirm.deleteCanvasTitle'),
-      message: fmt(ti('confirm.deleteNative'), { name: p.name }),
-      confirmLabel: ti('common.delete'),
-      danger: true,
-    });
-    if (ok) void deleteProject(p.id).then(onSwitched);
-  };
+  const projectActions = useProjectActions(onSwitched);
 
   useDismissableLayer({ open, refs: [rootRef], onDismiss: () => setOpen(false), dismissOnFocusOutside: true });
   const commitRename = () => {
@@ -190,14 +165,14 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
                     <button
                       aria-label={t('confirm.deleteCanvasTitle')}
                       className="opacity-0 group-hover:opacity-100 p-1 rounded-control transition-all shrink-0 object-action-danger" data-icon-only
-                      onClick={(e) => { e.stopPropagation(); void confirmDelete(p); }}
+                      disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'delete'); }}
                     >
                       <Trash2 size={14} strokeWidth={1.75} />
                     </button>
                     <button
                       data-tooltip={t('switcher.archive')} aria-label={t('switcher.archive')}
                       className="opacity-0 group-hover:opacity-100 text-ink-faint hover:text-amber-600 p-1 rounded-control transition-all shrink-0"
-                      onClick={(e) => { e.stopPropagation(); void setProjectArchived(p.id, true).then(onSwitched); }}
+                      disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'archive'); }}
                       data-archive-canvas
                     >
                       <Archive size={14} strokeWidth={1.75} />

@@ -92,6 +92,7 @@ export function namedPartTitle(el:Element, ownerTitle?:string) {
 }
 
 export function contentPartTitle(el:Element):string | undefined {
+  if (el.matches('.node-question-composer')) return '节点提问输入区';
   if (el.matches('[data-conversation-question]')) return '已发送的问题';
   if (el.matches('.conversation-question-actions')) return '问题操作栏';
   if (el.matches('[data-conversation-split-question]')) return '问题阅读区';

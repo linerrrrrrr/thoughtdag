@@ -14,6 +14,7 @@ import { AgentTrace } from '../ui/AgentTrace';
 import ToolProgressLine from '../ui/ToolProgressLine';
 import { AgentActivityView } from '../ui/AgentActivityView';
 import { activeAgentActivity } from '../../lib/agent-activity';
+import { isInterruptedResponse, isStoppedPlaceholder } from '../../lib/node-execution';
 import { AgentRerunButton } from '../ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
 import type { ThoughtData } from '../../types';
@@ -213,6 +214,9 @@ export default function ResponseSection({
           the header's ⋯ menu */}
       {data.response && !data.isLoading && !editingHere && !data.generationFailed && (
         <div className="focus-response-actions flex flex-wrap items-center gap-0.5 text-ink-faint">
+          {isInterruptedResponse(data) && !isStoppedPlaceholder(data.response) && (
+            <span className="text-meta text-ink-muted mr-1">{t('node.generationStopped')}</span>
+          )}
           {!isViewerMode && <button
             data-export-omit="run" onClick={() => void rerunNode(nodeId)}
             className="rounded-control w-7 h-7 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"

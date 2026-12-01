@@ -33,8 +33,18 @@ try {
     window.__ui.getState().setReleaseNotesOpen(false);
     window.__ui.getState().setCanvasDetail('full');
   });
-  const create = async (kind, first = false) => {
-    await page.locator(`[${first ? 'data-landing-page' : 'data-content-palette'}] [data-create-runnable="${kind}"]`).click();
+  const landing = page.locator('[data-landing-page]');
+  await landing.waitFor();
+  assert.equal(await page.locator('[data-create-runnable]').count(), 0, 'The home page has no runnable shortcuts.');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    landing.locator('[data-landing-document]').click(),
+  ]);
+  await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Canvas notes') });
+  await page.locator('[data-material-reader-close]').click();
+
+  const create = async kind => {
+    await page.locator(`[data-content-palette] [data-create-runnable="${kind}"]`).click();
     const id = await page.evaluate(() => window.__store.getState().nodes.at(-1).id);
     const card = page.locator(`.react-flow__node[data-id="${id}"] [data-runnable-node="${kind}"]`);
     await card.waitFor();
@@ -54,7 +64,7 @@ try {
     assert.match(await card.locator('[data-runnable-output]').textContent(), expected);
   };
 
-  const script = await create('python', true);
+  const script = await create('python');
   const source = "from pathlib import Path\nPath('目录示例.txt').write_text('canvas', encoding='utf-8')\nprint(2 + 3)";
   await edit(script, source);
   await script.locator('[data-runnable-save]').click();
@@ -88,8 +98,10 @@ try {
 
   await page.evaluate(async () => { await (await import('/src/lib/persistence.ts')).flushPendingWrites(); });
   await page.reload();
-  await page.waitForFunction(() => window.__store?.getState().nodes.length === 4);
-  const saved = await page.evaluate(() => window.__store.getState().nodes.map(({ data }) => [data.stepKind, data.runResult.source, data.response.trim()]));
+  await page.waitForFunction(() => window.__store?.getState().nodes.length === 5);
+  const saved = await page.evaluate(() => window.__store.getState().nodes
+    .filter(({ data }) => data.stepKind !== 'file')
+    .map(({ data }) => [data.stepKind, data.runResult.source, data.response.trim()]));
   assert.deepEqual(saved, [['python', source, '5'], ['cli', 'echo shell-ok', 'shell-ok'],
     ['notebook-cell', 'count = 20\ncount + 1', '21'], ['notebook-cell', 'count + 2', '22']]);
   assert.equal(requests.length, 7);

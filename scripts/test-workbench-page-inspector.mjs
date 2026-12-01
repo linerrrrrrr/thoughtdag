@@ -402,12 +402,31 @@ try {
   assert.deepEqual(rendered,overviewIds,'The overview should still contain all sample nodes and groups');
   assert.ok(await product.locator('.react-flow__edge').count() >= 10,'The overview must contain connected cases');
 
-  // Open the real node popup so a point immediately outside it can hit the canvas.
   await focusNode('agent-ready');
   const agentDraft = node('agent-ready');
   const agentCard = agentDraft.locator(':scope > [data-type-surface="canvas-geometry"]');
   const agentTitle = '问答节点 · 本地 Agent 提问';
   await inView(agentDraft);
+  const composer = agentDraft.locator('.node-question-composer');
+  const editor = composer.locator('[data-canvas-question-editor]');
+  const draftBefore = await editor.inputValue();
+  await pick.click();
+  await product.locator('[data-workbench-pick-surface]').waitFor();
+  await pickSurface(composer,0.5,'节点提问输入区');
+  assert.equal(await parentObject.innerText(),agentTitle);
+  const composerBox = await composer.boundingBox();
+  const middleY = composerBox.y + composerBox.height / 2;
+  await pickSurface(composer,0,'节点提问输入区',{x:Math.ceil(composerBox.x),y:middleY});
+  await pickSurface(agentCard,0,agentTitle,{x:Math.floor(composerBox.x)-2,y:middleY});
+  await children.getByRole('button',{name:'节点提问输入区',exact:true}).click();
+  await checkOutline('selection',composer);
+  await pickSurface(editor,0.5,'问题多行输入框');
+  assert.equal(await parentObject.innerText(),'节点提问输入区');
+  await pickSurface(composer.locator('[data-ask-submit]'),0.5,'发送按钮');
+  assert.equal(await editor.inputValue(),draftBefore);
+  await operate.click();
+
+  // Open the real node popup so a point immediately outside it can hit the canvas.
   await agentDraft.locator('[data-model-picker-trigger]').click();
   const modelPanel = product.locator('[data-model-picker-panel="agent-models"]');
   const titleBar = modelPanel.locator('.draft-source-heading');

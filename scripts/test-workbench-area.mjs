@@ -215,6 +215,17 @@ try {
   assert.notEqual(await viewport.evaluate(element=>element.style.transform),overviewTransform);
   await jump('frame',frameId);
   await jump('edge',edgeId);
+
+  await focusScenario('agent-ready',{singleNode:true});
+  const composer = node('agent-ready').locator('.node-question-composer');
+  await draw(union([await composer.boundingBox()],1));
+  const composerRow = resultNamed('节点提问输入区');
+  await hoverPreview(composer);
+  await checkHoveredRow(composerRow);
+  await composerRow.getByRole('button',{name:'高亮节点提问输入区',exact:true}).click();
+  await composer.and(focusedObject).waitFor();
+  assert.equal(await row('node','agent-ready').count(),0);
+
   // A full-node marquee includes the visible content and controls within it.
   await focusScenario('question-reasoning',{singleNode:true});
   const reasoningNode = node('question-reasoning');

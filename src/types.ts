@@ -324,6 +324,8 @@ export interface ThoughtData extends Record<string, unknown> {
   displaySummary?: string;
   response: string;
   responses: string[];
+  /** Whole-turn interruptions, in answer version order. Older canvases may omit this. */
+  interruptedResponses?: boolean[];
   /** Question wording per version, parallel to `responses` — a version is a
       (question, answer) PAIR, so an edited question never orphans the
       answers written against the old wording. Absent = every version shares

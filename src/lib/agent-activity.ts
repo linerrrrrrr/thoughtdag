@@ -1,5 +1,6 @@
 import type { AgentActivityEntry, ThoughtData } from '../types';
 import { codexVersionThreadIds } from './codex-thread-link';
+import { isInterruptedResponse } from './node-execution';
 
 /** Live (including a recovered interrupted run), otherwise the selected version. */
 export function activeAgentActivity(data: Pick<ThoughtData, 'agentActivity' | 'agentActivities' | 'responseIndex'>): AgentActivityEntry[] {
@@ -46,6 +47,7 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     ...data,
     response,
     responses: [...data.responses, response],
+    interruptedResponses: [...data.responses.map((_, i) => isInterruptedResponse(data, i)), true],
     codexThreadIds: threadIds || data.liveCodexThreadId
       ? [...Array.from({ length: count }, (_, i) => threadIds?.[i] ?? null), data.liveCodexThreadId ?? null] : undefined,
     liveCodexThreadId: undefined,

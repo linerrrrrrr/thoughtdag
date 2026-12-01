@@ -4,6 +4,7 @@ import { Panel, useNodesInitialized, useReactFlow, useStore as useFlowStore } fr
 import { useStore } from '../../src/store';
 import { useProjects } from '../../src/store/projects';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
+import { useProjectActions } from '../../src/lib/use-project-actions';
 import { nodeDetailScope } from '../../src/lib/node-detail';
 import { useUiStore } from '../../src/lib/ui-store';
 import { CanvasToolbarOverflowContext } from '../../src/lib/use-responsive-canvas-header';
@@ -25,7 +26,7 @@ import ConnectionProperties from '../../src/components/ConnectionProperties';
 import EdgeAvoidancePreview from '../../src/components/EdgeAvoidancePreview';
 import EdgeCurvePreview from '../../src/components/EdgeCurvePreview';
 import { EdgeRelationOptions, EdgeRouteOptions } from '../../src/components/EdgeInspectorControls';
-import { Diagram, project, selectionIds, useFixtureSelection } from './canvas-fixture';
+import { Diagram, selectionIds, useFixtureSelection } from './canvas-fixture';
 
 export function ChatExample() {
   const [open, setOpen] = useState(true);
@@ -91,12 +92,16 @@ export function LibraryExample() {
   const [open, setOpen] = useState(true);
   const trigger = useRef<HTMLButtonElement>(null);
   return <><button className="wb-canvas-trigger" ref={trigger} onClick={() => setOpen(true)}>画布库</button>
-    {open && <CanvasLibrary triggerRef={trigger} onClose={() => setOpen(false)} onSwitched={() => setOpen(false)} />}</>;
+    {open && <CanvasLibrary triggerRef={trigger} onClose={() => setOpen(false)} onSwitched={() => {}} />}</>;
 }
 export function LibraryCardExample() {
   const [action, setAction] = useState<LibraryAction | null>(null);
   const [opened, setOpened] = useState(false);
-  return <><CanvasLibraryCard project={project} active onOpen={() => setOpened(true)} onMove={() => setAction({ type: 'move', projectId: project.id })} />
+  const project = useProjects(state => state.projects.find(p => p.id === state.activeId));
+  const projectActions = useProjectActions(() => setOpened(false));
+  if (!project) return null;
+  return <><CanvasLibraryCard project={project} active busy={projectActions.busy} onOpen={() => setOpened(true)}
+    onMove={() => setAction({ type: 'move', projectId: project.id })} onManage={action => void projectActions.run(project, action)} />
     {opened && <><Diagram /><button className="wb-canvas-trigger" onClick={() => setOpened(false)}>收起画布</button></>}
     {action && <CanvasLibraryDialog action={action} onClose={() => setAction(null)} onFolderCreated={() => setAction(null)} />}</>;
 }

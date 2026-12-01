@@ -28,7 +28,7 @@ import { isViewerMode } from '../lib/viewer';
 import type { Reference } from '../types';
 import type { StoreState } from './types';
 import { settleAgentActivity, upsertAgentActivity } from '../lib/agent-activity';
-import { nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../lib/node-execution';
+import { isInterruptedResponse, nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../lib/node-execution';
 import { toolAttachmentsFingerprint, type CodexNativeHistory } from '../lib/agents/codex-history';
 import type { CodexVisualSnapshot } from '../lib/codex-visuals';
 import { captureCodexVisuals } from '../lib/codex-visual-host';
@@ -264,10 +264,11 @@ export async function runNodeGeneration(
         // so repeated retries don't stack failure entries.
         const failText = new Set([t('node.failedPlaceholder'), t('node.emptyResponse')]);
         const kept = versionMode === 'append' || failed || activityStatus === 'interrupted'
-          ? n.data.responses.map((r, i) => ({ r, q: n.data.questions?.[i], by: n.data.generatedBy?.[i], rs: n.data.reasonings?.[i], rt: n.data.reasoningTokens?.[i], at: n.data.generatedAts?.[i], ed: n.data.editedAts?.[i], gw: n.data.gatewaySearches?.[i], ef: n.data.generatedEfforts?.[i], ac: n.data.agentActivities?.[i], ch: n.data.codexHistories?.[i], threadId: n.data.codexThreadIds?.[i] ?? n.data.codexHistories?.[i]?.threadId, visuals: n.data.codexVisuals?.[i] })).filter(({ r, ac }) => r && !(failed && failText.has(r) && !ac?.length))
+          ? n.data.responses.map((r, i) => ({ i, r, q: n.data.questions?.[i], by: n.data.generatedBy?.[i], rs: n.data.reasonings?.[i], rt: n.data.reasoningTokens?.[i], at: n.data.generatedAts?.[i], ed: n.data.editedAts?.[i], gw: n.data.gatewaySearches?.[i], ef: n.data.generatedEfforts?.[i], ac: n.data.agentActivities?.[i], ch: n.data.codexHistories?.[i], threadId: n.data.codexThreadIds?.[i] ?? n.data.codexHistories?.[i]?.threadId, visuals: n.data.codexVisuals?.[i] })).filter(({ r, ac }) => r && !(failed && failText.has(r) && !ac?.length))
           : [];
         const now = new Date().toISOString();
         const responses = [...kept.map(({ r }) => r), response];
+        const interruptedResponses = [...kept.map(({ i }) => isInterruptedResponse(n.data, i)), activityStatus === 'interrupted'];
         // the (question, answer) pair rail: editQuestion pinned old wordings
         // already; anything still absent shared the current wording
         const questions = [...kept.map(({ q }) => q ?? n.data.question), n.data.question];
@@ -287,7 +288,7 @@ export async function runNodeGeneration(
           ? [...kept.map(v => codexThreadId(v.threadId)), runThreadId] : undefined;
         const codexVisuals = visualSnapshots || kept.some(v => v.visuals?.length)
           ? [...kept.map(v => v.visuals), visualSnapshots] : undefined;
-        return { ...n, data: { ...n.data, response, responses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };
