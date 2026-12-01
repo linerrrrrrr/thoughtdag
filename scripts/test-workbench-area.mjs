@@ -293,7 +293,7 @@ try {
   const tick = ruler.locator('[data-overview-ruler-mark]');
   const tickAction = page.getByRole('button',{name:/^高亮.*等候时间/});
   const tickRow = rows.filter({has:tickAction});
-  const trackRow = rows.filter({has:page.getByRole('button',{name:/^高亮节点高亮标尺/})}).filter({hasNot:tickAction});
+  const trackRow = rows.filter({has:page.getByRole('button',{name:/^高亮节点概览标尺/})}).filter({hasNot:tickAction});
   const rulerBounds = union(await Promise.all([ruler.boundingBox(),tick.boundingBox()]));
   await draw(rulerBounds);
   for (const [result,target] of [[trackRow,ruler],[tickRow,tick]]) {
@@ -311,7 +311,8 @@ try {
   await trackRow.getByRole('button',{name:/^高亮/}).click();
   await ruler.and(product.locator('[data-workbench-area-focused]')).waitFor();
   assert.equal(await tickRow.count(),0,'The painted line fits inside this marquee but the tick does not');
-  await draw(union([await tick.boundingBox()],1));
+  // A one-pixel tick needs room above and below for the minimum marquee height.
+  await draw(union([await tick.boundingBox()],3));
   await tickRow.getByRole('button',{name:/^高亮/}).click();
   await tick.and(product.locator('[data-workbench-area-focused]')).waitFor();
   assert.equal(await trackRow.count(),0,'The tick alone must not select the full ruler');

@@ -1,6 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
-import { edgeRelation, isStructuralEdge, type EdgeRelation } from './graph';
+import { chapterReferenceHandle, edgeRelation, isStructuralEdge, type EdgeRelation } from './graph';
 
 export interface EdgeEditSettings {
   relation: EdgeRelation;
@@ -103,8 +103,9 @@ export function applyEdgeSettings(
     delete data.isAssociation;
     if (settings.relation === 'continue') {
       delete data.isCrossLink;
+      delete data.chapterHandle;
       result = {
-        ...result, sourceHandle: rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
+        ...result, sourceHandle: chapterReferenceHandle(edge) ? 'continue' : rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
         style: { ...edge.style, strokeDasharray: undefined },
       };
     } else if (settings.relation === 'reference') {

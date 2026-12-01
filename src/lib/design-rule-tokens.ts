@@ -13,6 +13,7 @@ const lengths = {
   surfaceInset: '--spacing-surface-inset', canvasInset: '--spacing-canvas-inset',
   toolbarInset: '--spacing-toolbar-inset', controlGap: '--spacing-control-gap',
   sectionGap: '--spacing-section-gap', related: '--spacing-related', controlSize: '--spacing-control-size',
+  overviewControlMin: '--overview-control-min-size', overviewIconMin: '--overview-icon-min-size', overviewIcon: '--overview-icon-size',
   port: '--port-diameter', overviewPort: '--overview-port-diameter',
   portHit: '--port-hit-width', overviewPortHit: '--overview-port-hit-width',
   collectionGroup: '--collection-group-gap', collectionHeading: '--collection-heading-gap', collectionDetail: '--collection-detail-gap',
@@ -28,6 +29,7 @@ export interface DesignRuleTokens {
   length: Record<keyof typeof lengths, number>;
   settingsGap: Record<keyof typeof settingsSpacing.roles, number>;
   pageInset: number;
+  borderStep: number;
 }
 
 /** Resolve rem, calc and container units in the mounted settings surface.
@@ -49,6 +51,8 @@ export function readDesignRuleTokens(element: HTMLElement): DesignRuleTokens {
   const samples = roles.map(role => [role, box('var(--text-' + role + ')'),
     box('calc(var(--text-' + role + ') * var(--text-' + role + '--line-height))')] as const);
   const dimensions = Object.entries(lengths).map(([key, token]) => [key, box('var(' + token + ')')] as const);
+  const hairline = box('0px');
+  hairline.style.borderLeft = '0.001px solid transparent';
   host.append(probe);
   try {
     const px = (target: HTMLElement) => parseFloat(getComputedStyle(target).width);
@@ -64,6 +68,7 @@ export function readDesignRuleTokens(element: HTMLElement): DesignRuleTokens {
       length: Object.fromEntries(dimensions.map(([name, item]) => [name, px(item)])) as DesignRuleTokens['length'],
       settingsGap: Object.fromEntries(gaps) as DesignRuleTokens['settingsGap'],
       pageInset: parseFloat(css.paddingInlineStart),
+      borderStep: hairline.getBoundingClientRect().width || 1,
     };
   } finally {
     probe.remove();

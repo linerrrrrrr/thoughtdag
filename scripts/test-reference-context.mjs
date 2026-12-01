@@ -1,6 +1,6 @@
-// Exercise the real context compiler; only browser attachment I/O is stubbed.
+// Exercise the real context compiler without attachment I/O or model calls.
 import assert from 'node:assert/strict';
-import { buildSync } from 'esbuild';
+import { build, buildSync } from 'esbuild';
 import { mkdtempSync, readFileSync, unlinkSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,6 +25,8 @@ import { fence } from '../lib/notebook';
 import { getContextPath, isConversationStart } from '../lib/graph';
 import { activeSummary } from '../utils';
 export { getContextPath } from '../lib/graph';
+export { overviewRulerMarks } from '../lib/overview-ruler';
+export { buildCanvasChat } from '../lib/canvas-chat';
 export { ladderContextFor } from '../lib/ladder-context';
 export { compileContextBundle } from '../lib/context-bundle';
 export { questionAttachmentText, questionAttachmentPatch } from '../lib/question-attachment-edit';
@@ -61,12 +63,17 @@ const fixture = () => ({
 const textOf = (result) => result.messages.map((message) => message.content).join('\n');
 
 try {
-  buildSync({ stdin: { contents: `${source}\n${scopeSource}\nexport { partitionContext } from '../lib/graph'; export * from '../lib/node-numbers';`,
+  await build({ stdin: { contents: `${source}\n${scopeSource}\nexport { partitionContext } from '../lib/graph'; export * from '../lib/node-numbers';`,
     resolveDir: join(root, 'src/store'), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle,
+    plugins: [{ name: 'offline-model', setup(builder) {
+      builder.onLoad({ filter: /[/\\]background-model\.ts$/ }, () => ({
+        contents: 'export function backgroundCall() { throw new Error("Unexpected model request"); }',
+      }));
+    } }],
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
     getContextPath, collectMapLines, ladderContextFor, contextChainMarkdown, setExportGraph, compileContextBundle,
-    questionAttachmentText, questionAttachmentPatch } = await import(pathToFileURL(bundle).href);
+    questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat } = await import(pathToFileURL(bundle).href);
 
   test('runnable nodes carry attributed execution records on both edge types', () => {
     const run = node('script', { stepKind: 'python', question: 'print(2)', response: '1',
@@ -197,6 +204,38 @@ try {
     const graph = fixture(); graph.edges.push(edge('source', 'target'));
     const mapLines = collectMapLines('target', graph.nodes, graph.edges).join('\n');
     assert.ok(!mapLines.includes('Opening question of the map: QUESTION_material_SENTINEL'));
+  });
+
+  await asyncTest('section references retain their range in exports and summary inputs', async () => {
+    const source = node('source', { response: '## First\nOutside section\n\n## Second\nIncluded section',
+      summary: 'Whole-document takeaway' });
+    const nodes = [source, node('target')];
+    const heading = overviewRulerMarks(source.data).find(mark => mark.text === 'Second').id;
+    const edges = [edge('source', 'target', { isCrossLink: true, chapterHandle: heading })];
+    const bundle = await compileContextBundle('target', nodes, edges, {});
+    assert.deepEqual(bundle.context.messages[0].selection, {
+      mode: 'section', reason: 'heading-reference', source_handle: heading,
+    });
+    setExportGraph({ nodes, edges });
+    assert.match(contextChainMarkdown('target'), /## Second\s+Included section/);
+    assert.doesNotMatch(contextChainMarkdown('target'), /Outside section|QUESTION_source_SENTINEL/);
+    assert.deepEqual(collectMapLines('target', nodes, edges), []);
+  });
+
+  test('canvas chat reference text and its delivery record follow the selected heading and budget', () => {
+    const source = node('notes', { stepKind: 'note', question: '# One\nOmitted body\n# Two\nIncluded body' });
+    const nodes = [source, node('target')];
+    const heading = overviewRulerMarks(source.data).find(mark => mark.text === 'Two').id;
+    const edges = [edge('notes', 'target', { isCrossLink: true, chapterHandle: heading })];
+    const chat = budget => buildCanvasChat(nodes, edges, 'target', 'Read the selected context.', [], 'en', budget);
+    const sent = chat(40000);
+    const referenceText = sent.messages[0].content.split('[Referenced nodes]\n')[1];
+    assert.match(referenceText, /# Two\nIncluded body/);
+    assert.doesNotMatch(referenceText, /Omitted body/);
+    assert.deepEqual(sent.context.filter(item => item.layer === 'reference'), [{ layer: 'reference', node: 'notes', chars: referenceText.length }]);
+    const skipped = chat(1);
+    assert.doesNotMatch(skipped.messages[0].content, /\[Referenced nodes\]/);
+    assert.ok(skipped.context.every(item => item.layer !== 'reference'));
   });
 
   test('a separately continued ancestor still reaches the target and is not hidden by a reference', () => {
@@ -411,6 +450,16 @@ try {
     assert.ok(pair[1].data.isCrossLink);
     const text = textOf(globalThis.__capturedGeneration);
     assert.ok(text.includes('ANSWER_source_SENTINEL') && !text.includes('ANSWER_ancestor_SENTINEL'));
+  });
+
+  await asyncTest('an explicit whole-node mention can accompany a section reference', async () => {
+    const source = node('source', { nodeNumber: 3, response: '## First\nOutside section\n\n## Second\nIncluded section' });
+    const heading = overviewRulerMarks(source.data).find(mark => mark.text === 'Second').id;
+    const store = makeStore({ nodes: [source, node('target', { responses: [] })],
+      edges: [edge('source', 'target', { isCrossLink: true, chapterHandle: heading })] });
+    await store.get().editQuestion('target', 'Compare the whole turn #3.');
+    assert.ok(store.get().edges.some(edge => edge.source === 'source' && edge.data.isCrossLink && !edge.data.chapterHandle));
+    assert.match(textOf(globalThis.__capturedGeneration), /Outside section/);
   });
 
   for (const hasParent of [false, true]) await asyncTest(`first-generation @mention with ${hasParent ? 'a continuation parent' : 'no parent'} includes the referenced turn and each own item once`, async () => {

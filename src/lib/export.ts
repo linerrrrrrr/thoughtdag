@@ -4,7 +4,8 @@ import { useStore, stripTransient } from '../store';
 import { getModelsOnce, reconcileModelId } from './use-models';
 import { useProjects, projectStorageKey, adoptImportedProject, switchProject } from '../store/projects';
 import { detectFormat, listConversations, type ImportableConversation } from './import-chat';
-import { getContextPath } from './graph';
+import { chapterReferenceHandle, partitionContext } from './graph';
+import { rulerChapterExcerpt } from './overview-ruler';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationEdge } from './normalize-graph';
 import { countTokens } from '../utils';
@@ -302,22 +303,36 @@ function nodeToMd(n: ThoughtNode): string {
   return parts.join('\n');
 }
 
-export function nodesToMarkdown(ordered: ThoughtNode[], subtitle: string): string {
-  const totalTok = ordered.reduce((s, n) => s + countTokens(n.data.question + n.data.response), 0);
+function markdownForEntries(entries: { node: ThoughtNode; excerpt?: string }[], subtitle: string): string {
+  const totalTok = entries.reduce((sum, { node, excerpt }) => sum + countTokens(excerpt ?? node.data.question + node.data.response), 0);
+  const nodeCount = new Set(entries.map(entry => entry.node.id)).size;
   return [
     `# ${activeProjectName()}`,
     '',
-    `> ${subtitle} · exported ${new Date().toISOString().slice(0, 10)} · ${ordered.length} nodes · ~${totalTok} tokens`,
+    `> ${subtitle} · exported ${new Date().toISOString().slice(0, 10)} · ${nodeCount} nodes · ~${totalTok} tokens`,
     '',
-    ordered.map(nodeToMd).join('\n---\n\n'),
+    entries.map(({ node, excerpt }) => excerpt ?? nodeToMd(node)).join('\n---\n\n'),
   ].join('\n');
+}
+
+export function nodesToMarkdown(ordered: ThoughtNode[], subtitle: string): string {
+  return markdownForEntries(ordered.map(node => ({ node })), subtitle);
 }
 
 // Entry ①: the full context chain of one node (topological, roots first)
 export function contextChainMarkdown(nodeId: string): string {
   const { nodes, edges } = useStore.getState();
-  const ordered = getContextPath(nodeId, nodes, edges);
-  return nodesToMarkdown(ordered, t('export.contextChain'));
+  const { materials, references, mainline } = partitionContext(nodeId, nodes, edges);
+  const entries: { node: ThoughtNode; excerpt?: string }[] = materials.map(node => ({ node }));
+  for (const { source: node, edge } of references) {
+    const chapter = chapterReferenceHandle(edge);
+    if (!chapter) entries.push({ node });
+    else {
+      const excerpt = rulerChapterExcerpt(node.data, chapter);
+      if (excerpt && !node.data.archived) entries.push({ node, excerpt });
+    }
+  }
+  return markdownForEntries([...entries, ...mainline.map(node => ({ node }))], t('export.contextChain'));
 }
 
 // Entry ②: a multi-selection, in reading order (top-to-bottom, then left-to-right)

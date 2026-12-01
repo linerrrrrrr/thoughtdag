@@ -4,7 +4,8 @@
   /* Visible ticks take precedence where the resize target extends beyond the shell. */
   z-index: 13;
 }
-/* React Flow reads port bounds immediately after a resize or a lane change. */
+.content-card[data-node-detail-level='full'] > .overview-ruler { --ruler-parent-border: 0px; }
+/* React Flow measures the painted strokes as connection ports. */
 .overview-ruler,
 .overview-ruler .overview-ruler-mark {
   transition-property: none;
@@ -12,23 +13,24 @@
 .overview-ruler > [data-overview-ruler-track] {
   position: absolute;
   inset: 0 auto 0 50%;
-  width: 1px;
+  width: var(--ruler-track-width);
   transform: translateX(-50%);
   background: var(--color-line);
 }
 .overview-ruler .react-flow__handle.overview-ruler-mark {
-  width: 100%;
   min-width: 0;
-  height: 2px;
+  height: var(--ruler-tick-height);
   min-height: 0;
-  margin-top: -1px;
+  margin-top: calc(-.5 * var(--ruler-tick-height));
   right: auto;
   transform: none;
   border: 0;
   border-radius: 0;
-  background: var(--color-amber-500);
+  background: var(--ruler-highlight-color);
   pointer-events: auto;
 }
+.overview-ruler .overview-ruler-mark[data-ruler-kind='chapter'] { background: var(--ruler-chapter-color); }
+.overview-ruler .overview-ruler-mark[data-ruler-kind='section'] { background: var(--ruler-section-color); }
 /* Keep the painted port above every transparent target, even when nearby
    targets overlap at overview zoom. Only the target uses screen dimensions. */
 .overview-ruler .overview-ruler-mark::after {
@@ -36,11 +38,10 @@
   position: absolute;
   z-index: -1;
   top: 50%;
-  /* Let the target expand into the canvas without covering the card edge. */
-  left: 0;
-  width: max(100%, calc(16px / var(--tdag-zoom, 1)));
-  height: max(100%, calc(14px / var(--tdag-zoom, 1)));
-  transform: translateY(-50%);
+  left: 50%;
+  width: max(100%, calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
+  height: max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1)));
+  transform: translate(-50%, -50%);
 }
 .overview-ruler-mark:is(:hover, :focus-visible, .connectingfrom) {
   outline: 1px solid var(--color-accent);

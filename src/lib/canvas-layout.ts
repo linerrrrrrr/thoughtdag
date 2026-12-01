@@ -5,6 +5,7 @@ import { frameMembers, isFrameNode, nodeRect } from './frames';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 import type { LayoutProblem, LayoutShape, LayoutSolution } from './layout-model';
 import { carriesContext, edgeRelation, isStructuralEdge, orderConversationEdges } from './graph';
+import { layoutSpacing } from './layout-spacing';
 
 export interface CanvasLayoutOptions {
   direction: 'vertical' | 'horizontal';
@@ -16,7 +17,6 @@ export type CanvasLayoutError = 'empty-selection' | 'cycle' | 'boundary-conflict
   | 'obstacle-conflict' | 'frame-conflict' | 'layout-failed' | 'stale-layout';
 export interface CanvasLayoutResult { nodes: ThoughtNode[]; error?: CanvasLayoutError }
 
-const SPACING = { compact: { gap: 48, crossGap: 40 }, standard: { gap: 80, crossGap: 64 }, relaxed: { gap: 128, crossGap: 96 } };
 const widthOf = (node: ThoughtNode) => node.width ?? node.measured?.width ?? (isFrameNode(node) ? nodeRect(node).width : NODE_CSS_WIDTH);
 const heightOf = (node: ThoughtNode) => isFrameNode(node) ? node.height ?? node.measured?.height ?? 420 : nodeHeight(node);
 const compare = (a: ThoughtNode, b: ThoughtNode) => (a.data.createdAt ?? '').localeCompare(b.data.createdAt ?? '') || a.id.localeCompare(b.id);
@@ -122,7 +122,7 @@ export async function planCanvasLayout(
   const problem: LayoutProblem = { shapes, links: live.filter((edge) => ids.has(edge.source) || ids.has(edge.target)).map((edge) => ({
     id: edge.id, source: edge.source, target: edge.target, structural: structuralIds.has(edge.id), continuation: continuation.has(edge.id),
     auxiliary: edge.data?.isCrossLink ? 'reference' : undefined,
-  })), options: { direction: options.direction, method: options.method, ...SPACING[options.density],
+  })), options: { direction: options.direction, method: options.method, ...layoutSpacing[options.density],
     framePadding: FRAME_CONTENT_PADDING } };
   let solution: LayoutSolution;
   try { solution = await solve(problem); } catch { return fail('layout-failed'); }

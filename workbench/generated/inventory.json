@@ -697,7 +697,7 @@
     "group": "controls",
     "title": "尺寸效果预览",
     "category": "设置",
-    "description": "调整预览倍率，查看节点圆角随画布缩放的效果。",
+    "description": "调整预览倍率，比较两张简略笔记之间的可见净空。",
     "storyId": "parts-controls--design-rule-effect"
   },
   {
@@ -1705,9 +1705,9 @@
     "file": "src/components/OverviewRuler.tsx",
     "symbol": "OverviewRuler",
     "group": "canvas",
-    "title": "节点高亮标尺",
+    "title": "节点概览标尺",
     "category": "画布节点",
-    "description": "在节点右侧点击高亮刻度定位原文，刻度也可作为连线起点。",
+    "description": "蓝色标示章，灰色标示节，黄色标示高亮。点击右侧刻度定位原文。",
     "storyId": "parts-canvas--overview-ruler"
   },
   {

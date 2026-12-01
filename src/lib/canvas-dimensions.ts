@@ -42,6 +42,16 @@ const css = dimensionRules<string>({
 
 export const projectLength = (worldLength: number, zoom: number) => worldLength * zoom;
 
+/** Geometry is in canvas units. The transparent hit minima are in screen pixels. */
+const rulerTickHeight = 1;
+export const rulerGeometry = {
+  inset: 8, axisOffset: 18, trackWidth: 2 * rulerTickHeight, tickWidth: 20, tickHeight: rulerTickHeight,
+  hitWidth: 16, hitHeight: 14,
+} as const;
+
+/** Side ports share a header-height baseline, even when card bodies differ. */
+export const sideAnchorOffset = (height: number) => Math.min(56, Math.max(0, height - 12));
+
 export function projectedBounds(bounds: { x: number; y: number; width: number; height: number }, cameraX: number, cameraY: number, zoom: number) {
   return {
     left: cameraX + projectLength(bounds.x, zoom), top: cameraY + projectLength(bounds.y, zoom),

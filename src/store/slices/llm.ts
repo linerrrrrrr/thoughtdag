@@ -23,7 +23,7 @@ function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode
   const numbered = resolveNodeNumberReferences(question, nodes);
   const wanted = new Set([...picked, ...numbered.nodes.map(node => node.id)]);
   if (!wanted.size) return edges;
-  const upstream = new Set(getContextPath(targetId, nodes, edges).map(node => node.id));
+  const upstream = new Set(getContextPath(targetId, nodes, edges, { wholeNodesOnly: true }).map(node => node.id));
   const extra: ThoughtEdge[] = [];
   for (const id of wanted) {
     if (id === targetId || upstream.has(id) || !nodes.some(n => n.id === id && n.data.stepKind !== 'frame')) continue;

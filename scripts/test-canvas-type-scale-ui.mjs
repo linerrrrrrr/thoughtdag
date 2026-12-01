@@ -146,6 +146,116 @@ async function checkSettingsMargin() {
   near(await ruleValue(), actual, 'Settings margin follows the current container width');
 }
 
+async function checkNodePairSpacing() {
+  async function measuredGap(axis) {
+    await settle();
+    // The scaled settings surface can finish applying an inherited camera
+    // transform on the following paint after input or changing the example.
+    await page.waitForFunction(() => {
+      const camera = document.querySelector('[data-pair-fit] .rule-pair-world');
+      const css = getComputedStyle(camera);
+      return Math.abs(new DOMMatrix(css.transform).a - parseFloat(css.getPropertyValue('--pair-scale'))) < .00001;
+    });
+    return settingsPanel.locator('[data-pair-fit]').evaluate((sample, axis) => {
+      const a = sample.querySelector('[data-rule-pair-card="A"]').getBoundingClientRect();
+      const b = sample.querySelector('[data-rule-pair-card="B"]').getBoundingClientRect();
+      const gap = axis === 'x' ? Math.max(b.left - a.right, a.left - b.right) : Math.max(b.top - a.bottom, a.top - b.bottom);
+      return gap / Number(sample.dataset.pairFit);
+    }, axis);
+  }
+  await ruleSelect.selectOption('nodeRowGap');
+  await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
+  await settingsPanel.locator('[data-rule-direction]').selectOption('vertical');
+  await settingsPanel.locator('[data-rule-layout-density]').selectOption('standard');
+  for (const zoom of [4, 11, 22, 44, 50, 100, 200]) {
+    await previewZoom.fill(String(zoom));
+    near(await measuredGap('y'), await ruleValue(), 'Visible gap between two compact note outlines at ' + zoom + '%');
+  }
+  await settingsPanel.locator('[data-rule-placement]').selectOption('manual');
+  await previewZoom.fill('11');
+  await settingsPanel.locator('[data-rule-coordinate="y"]').fill('40');
+  const overlap = await ruleValue();
+  assert.ok(overlap < 0, 'A compact note can overlap its neighbor at a close manual pitch');
+  near(await measuredGap('y'), overlap, 'Negative gap matches the overlapping borders');
+  await settingsPanel.locator('[data-rule-coordinate="y"]').fill('-40');
+  near(await measuredGap('y'), overlap, 'Moving B across the origin preserves the signed edge clearance');
+  await ruleSelect.selectOption('nodeColumnGap');
+  await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
+  near(await measuredGap('x'), 64 * .11, 'Vertical standard layout uses the cross-axis gap between columns');
+  await settingsPanel.locator('[data-rule-direction]').selectOption('horizontal');
+  near(await measuredGap('x'), 80 * .11, 'Horizontal layout uses the chain gap between columns');
+  await settingsPanel.locator('[data-rule-layout-density]').selectOption('compact');
+  near(await measuredGap('x'), 48 * .11, 'Changing sample density uses the actual compact layout value');
+}
+
+async function compactInteriorMeasurement(element, id) {
+  return element.evaluate((root, id) => {
+    const overview = root.querySelector('.node-overview--compact');
+    const css = getComputedStyle(overview);
+    const ratio = overview.getBoundingClientRect().width / parseFloat(css.width);
+    const heading = root.querySelector('.node-overview-heading');
+    switch (id) {
+      case 'compactPaddingY': return parseFloat(css.paddingTop) * ratio;
+      case 'compactPaddingX': return parseFloat(css.paddingLeft) * ratio;
+      case 'compactHeadingMin': return parseFloat(getComputedStyle(heading).minHeight) * ratio;
+      case 'compactActionSize': return heading.querySelector('button').getBoundingClientRect().height;
+      case 'compactIconSize': return heading.querySelector('button svg').getBoundingClientRect().width;
+      case 'compactIdentityGap': {
+        const identity = root.querySelector('.node-overview-identity').getBoundingClientRect();
+        const title = heading.getBoundingClientRect();
+        return getComputedStyle(root.querySelector('.node-overview-caption')).display === 'flex' ?
+          title.left - identity.right : title.top - identity.bottom;
+      }
+      default: throw new Error(id);
+    }
+  }, id);
+}
+
+async function checkCompactInteriors() {
+  const camera = await viewport();
+  const ids = ['compactPaddingY', 'compactPaddingX', 'compactHeadingMin', 'compactActionSize', 'compactIconSize', 'compactIdentityGap'];
+  let maxError = 0;
+  for (const zoom of [11, 22, 32, 33, 44, 100]) {
+    await setZoom(zoom / 100);
+    await previewZoom.fill(String(zoom));
+    for (const id of ids) {
+      await ruleSelect.selectOption(id);
+      await settle();
+      const expected = await ruleValue();
+      const specimen = ruleSample(id);
+      const fit = Number(await specimen.getAttribute('data-compact-fit'));
+      const node = card(id === 'compactIdentityGap' ? 'compact-file' : 'compact');
+      const previewValue = await compactInteriorMeasurement(specimen, id) / fit;
+      const liveValue = await compactInteriorMeasurement(node, id);
+      near(previewValue, expected, id + ' rendered preview at ' + zoom + '%');
+      near(liveValue, expected, id + ' live node at ' + zoom + '%');
+      maxError = Math.max(maxError, Math.abs(previewValue - expected), Math.abs(liveValue - expected));
+      if (zoom === 11 && id === 'compactHeadingMin') {
+        assert.ok((await node.locator('.node-overview-heading').boundingBox()).height > expected,
+          'At low zoom the action and text line box can exceed the heading minimum');
+      }
+      if ((zoom === 11 && id === 'compactHeadingMin') || (zoom === 32 && id === 'compactIdentityGap')) {
+        await settingsPanel.locator('[data-canvas-typography-settings]').screenshot({ path: output + '/' + id + '-' + zoom + '.png' });
+      }
+    }
+  }
+  await previewZoom.fill('22');
+  await ruleSelect.selectOption('compactIdentityGap');
+  for (const width of [300, 960]) {
+    await settingsPanel.locator('[data-rule-input="width"]').fill(String(width));
+    await settle();
+    const specimen = ruleSample('compactIdentityGap');
+    const flow = await specimen.locator('.node-overview-caption').evaluate(el => getComputedStyle(el).display);
+    assert.equal(flow, width === 300 ? 'flex' : 'block', 'A file can switch the direction of its identity gap by width');
+    near(await compactInteriorMeasurement(specimen, 'compactIdentityGap') / Number(await specimen.getAttribute('data-compact-fit')),
+      await ruleValue(), 'File identity gap follows available width at ' + width);
+  }
+  await settingsPanel.locator('[data-rule-input="width"]').fill('520');
+  await page.evaluate(previous => window.__rf.setViewport(previous, { duration: 0 }), camera);
+  await settle();
+  console.log('PASS compact card measurements, maximum difference from screen readout ' + maxError.toFixed(3) + 'px');
+}
+
 async function checkRuleBindings() {
   const ids = await ruleSelect.locator('option').evaluateAll(options => options.map(option => option.value));
   assert.equal(new Set(ids).size, ids.length, 'Each property has one binding');
@@ -158,7 +268,16 @@ async function checkRuleBindings() {
     assert.ok(id === 'baseline' ? current === 0 : current > 0, 'Resolved source value for ' + id);
     assert.ok((await settingsPanel.locator('[data-design-rule-function] p').innerText()).trim(), 'Formula for ' + id);
   }
+  await checkCompactInteriors();
   await previewZoom.fill('100');
+  for (const [id, dimension, value] of [
+    ['rulerGap', 'width', 18], ['rulerTick', 'width', 20], ['rulerThickness', 'height', 1], ['rulerTrack', 'width', 2],
+  ]) {
+    await ruleSelect.selectOption(id);
+    await settle();
+    near(await ruleValue(), value, id + ' at 100%');
+    near((await ruleSample(id).boundingBox())[dimension], value, id + ' sample matches its curve');
+  }
   await ruleSelect.selectOption('summaryTitle');
   near(await ruleValue(), await screenFont(card('overview').locator('.node-overview-name, .node-summary-name').first()), 'Title uses its real overview role');
   near(await screenFont(ruleSample('summaryTitle')), await ruleValue(), 'Preview title uses the same role');
@@ -182,6 +301,7 @@ async function checkRuleBindings() {
   near(await ruleValue(), 16, 'Incomplete input retains the last valid sample');
   await settingsPanel.locator('[data-rule-input="width"]').fill('300');
   await settingsPanel.locator('[data-canvas-typography-settings]').screenshot({ path: output + '/horizontal-inset.png' });
+  await checkNodePairSpacing();
   await checkSettingsMargin();
   await ruleSelect.selectOption('body');
   await previewZoom.fill('100');
@@ -240,6 +360,8 @@ try {
         generatedAts: ['2026-05-01T00:00:00Z'], reasonings: ['Reviewing the question.'],
         agentActivities: id === 'activity' ? [[{ id: 'step', kind: 'reasoning', status: 'completed',
           text: 'Reviewing the question.', startedAt: 1000, endedAt: 3000 }]] : undefined } }));
+    nodes.push({ ...nodes[3], id: 'compact-file', position: { x: 15, y: 730 }, data: { ...nodes[3].data,
+      stepKind: 'file', attachments: [{ id: 'source', name: 'Reading.pdf', type: 'application/pdf', content: '' }] } });
     window.__store.setState({ nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
   });
   await answer.waitFor();

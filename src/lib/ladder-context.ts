@@ -5,7 +5,8 @@
 // context for selection when the compiled context itself is out of reach
 // (agents, older nodes) or too large to resend.
 import type { ThoughtNode, ThoughtEdge } from '../types';
-import { getContextPath, isStructuralEdge } from './graph';
+import { chapterReferenceHandle, isStructuralEdge, partitionContext } from './graph';
+import { rulerChapterExcerpt } from './overview-ruler';
 import { levelText } from './ladder-core';
 import { requestLocalLadder } from './local-ladder-cache';
 import { activeSummary, activeTopic, countTokens } from '../utils';
@@ -27,16 +28,19 @@ function stepLine(n: ThoughtNode, full: boolean): string | null {
 
 /** The thread behind a node, oldest first, trimmed from the old end to the token budget; and its parent's answer. */
 export function ladderContextFor(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[], budgetTokens = 1400): LadderContext {
-  const ordered = getContextPath(nodeId, nodes, edges);
+  const { materials, references, mainline } = partitionContext(nodeId, nodes, edges);
   const parents = edges.filter((e) => e.target === nodeId && isStructuralEdge(e)).map((e) => e.source);
   const parentId = parents[0];
   const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
   const parentAnswer = parent && !parent.data.stepKind ? (parent.data.responses?.[parent.data.responseIndex] ?? parent.data.response) || undefined : undefined;
   const lines: string[] = [];
-  for (const n of ordered) {
-    if (n.id === nodeId) continue;
-    if (n.data.archived) continue; // an archived step is out of the context, so out of the thread the summariser reads
-    const line = stepLine(n, n.id === parentId);
+  const ordered: { source: ThoughtNode; edge?: ThoughtEdge }[] = [
+    ...materials.map(source => ({ source })), ...references, ...mainline.map(source => ({ source })),
+  ];
+  for (const { source: n, edge } of ordered) {
+    if (n.id === nodeId || n.data.archived) continue;
+    const handle = edge && chapterReferenceHandle(edge);
+    const line = handle ? rulerChapterExcerpt(n.data, handle)?.slice(0, 600) : stepLine(n, n.id === parentId);
     if (line) lines.push(line);
   }
   while (lines.length > 1 && countTokens(lines.join('\n')) > budgetTokens) lines.shift();

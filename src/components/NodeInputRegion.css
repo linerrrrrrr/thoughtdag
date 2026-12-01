@@ -70,7 +70,20 @@
 .input-source-action:hover { color: var(--color-accent-strong); }
 .input-source-row[data-input-excluded] .input-source-copy { opacity: .65; }
 .input-source-change { grid-column: 1 / -1; white-space: normal; color: var(--color-warm); padding: 0 var(--spacing-control-gap) var(--spacing-related); }
-[data-input-compact] .node-input-groups { gap: var(--spacing-control-gap); }
+[data-input-compact] .node-input-heading {
+  min-height: calc(44px * var(--overview-density));
+  gap: var(--overview-gap);
+  padding: var(--overview-gap) calc(var(--spacing-section-gap) * var(--overview-density));
+}
+[data-input-compact] .node-input-groups {
+  gap: var(--overview-small-gap);
+  padding: calc(var(--spacing-section-gap) * var(--overview-density)) var(--overview-gap);
+}
+[data-input-compact] .input-source-heading {
+  min-height: calc(24px * var(--overview-density));
+  gap: var(--overview-small-gap);
+  padding-inline: var(--overview-small-gap);
+}
 [data-input-compact] .node-input-label {
   min-width: 0;
   overflow: hidden;
@@ -82,10 +95,10 @@
 /* Keep counts visible when the overview has only a few characters of width. */
 @container (max-width: 120px) {
   [data-input-compact] .node-input-heading {
-    gap: var(--spacing-control-gap);
-    padding-inline: var(--spacing-control-gap);
+    gap: var(--overview-small-gap);
+    padding-inline: var(--overview-small-gap);
   }
   [data-input-compact] .node-input-heading > svg { display: none; }
-  [data-input-compact] .node-input-groups { padding-inline: var(--spacing-control-gap); }
+  [data-input-compact] .node-input-groups { padding-inline: var(--overview-small-gap); }
   [data-input-compact] .input-source-heading { padding-inline: 0; }
 }

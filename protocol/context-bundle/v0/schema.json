@@ -132,9 +132,12 @@
           "required": ["mode", "reason"],
           "additionalProperties": false,
           "properties": {
-            "mode": { "const": "full" },
+            "mode": { "enum": ["full", "section"] },
+            "source_handle": { "type": "string", "pattern": "^ruler/chapter/" },
             "reason": { "type": "string" }
-          }
+          },
+          "if": { "properties": { "mode": { "const": "section" } } },
+          "then": { "required": ["source_handle"] }
         }
       }
     },

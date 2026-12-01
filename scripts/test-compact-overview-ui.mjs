@@ -30,7 +30,14 @@ const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const settle = () => page.waitForTimeout(300);
 const zoom = async value => {
   await page.evaluate(value => window.__rf.setViewport({ x: 100, y: 120, zoom: value }, { duration: 0 }), value);
-  await settle();
+  await page.waitForFunction(value => {
+    const canvas = document.querySelector('.react-flow');
+    const viewport = canvas.querySelector('.react-flow__viewport');
+    const matrix = new DOMMatrix(getComputedStyle(viewport).transform);
+    return Math.abs(matrix.a - value) < .0001 && Math.abs(matrix.e - 100) < .1 && Math.abs(matrix.f - 120) < .1
+      && Math.abs(parseFloat(getComputedStyle(canvas).getPropertyValue('--tdag-zoom')) - value) < .0001;
+  }, value);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height, data }) => ({
   id, position, width, height, keepOverviewHeight: data.keepOverviewHeight, question: data.question, response: data.response,
@@ -58,8 +65,9 @@ try {
       { id: 'note-500', type: 'thought', position: { x: 600, y: 500 }, width: 520, height: 500, data: data('材料名称', { stepKind: 'note', keepOverviewHeight: true }) },
       { id: 'file-natural', type: 'thought', position: { x: 1200, y: 500 }, width: 520, data: data('文件名称', { stepKind: 'file', attachments: [{ id: 'a', name: 'data.csv', type: 'text/csv', size: 4, content: 'a,b' }] }) },
       { id: 'file-500', type: 'thought', position: { x: 1800, y: 500 }, width: 520, height: 500, data: data('文件名称', { stepKind: 'file', keepOverviewHeight: true, attachments: [{ id: 'b', name: 'data.csv', type: 'text/csv', size: 4, content: 'a,b' }] }) },
+      { id: 'file-wide', type: 'thought', position: { x: 2400, y: 500 }, width: 960, data: data('同一份文件的较宽卡片', { stepKind: 'file', attachments: [{ id: 'c', name: 'data.csv', type: 'text/csv', size: 4, content: 'a,b' }] }) },
       { id: 'target', type: 'thought', position: { x: 600, y: 1100 }, width: 520, data: data('下游') },
-      { id: 'long-name', type: 'thought', position: { x: 2400, y: 0 }, width: 520, height: 500, data: data('中英文混合长标题 Mixed technical name 继续换行，测试缩略卡片的上下间距和两行截断。', { keepOverviewHeight: true }) },
+      { id: 'long-name', type: 'thought', position: { x: 2400, y: 0 }, width: 360, height: 500, data: data('中英文混合长标题 Mixed technical name 继续换行，测试缩略卡片的上下间距和两行截断。', { keepOverviewHeight: true }) },
       { id: 'short-latin', type: 'thought', position: { x: 1200, y: 1100 }, width: 520, height: 380, data: data('kkk', { keepOverviewHeight: true }) },
       { id: 'short-zh', type: 'thought', position: { x: 1800, y: 1100 }, width: 520, height: 500, data: data('待提问', { keepOverviewHeight: true }) },
     ];
@@ -72,7 +80,7 @@ try {
 
   for (const theme of ['light', 'dark']) {
     await page.evaluate(async theme => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme), theme);
-    for (const level of [.04, .115, .25, .7]) {
+    for (const level of [.04, .115, .22, .25, .32, .321, .44, .7]) {
       await zoom(level);
       for (const [natural, resized] of [
         ['thought-natural', 'thought-380'], ['thought-natural', 'thought-500'], ['thought-natural', 'thought-regular-size'],
@@ -101,13 +109,25 @@ try {
           near(metrics.name.top - metrics.card.top, metrics.card.bottom - metrics.name.bottom, `${id} name has balanced vertical space`, .75);
         }
       }
+      for (const id of ['file-500', 'file-wide']) {
+        const details = await node(id).evaluate(element => {
+          const name = element.querySelector('[data-node-name]');
+          const badge = element.querySelector('.node-file-type').getBoundingClientRect();
+          const title = name.getBoundingClientRect();
+          return { sameRow: badge.top < title.bottom && badge.bottom > title.top, lines: getComputedStyle(name).webkitLineClamp };
+        });
+        const tight = level <= .32 && id !== 'file-wide';
+        assert.equal(details.sameRow, tight, id + ' badge joins title only under both width and zoom pressure at ' + level);
+        assert.equal(details.lines, tight ? '1' : '2', id + ' title line limit at ' + level);
+      }
     }
     await zoom(.25);
     await page.screenshot({ path: `${output}/${theme}.png` });
-    if (theme === 'dark') await page.screenshot({ path: `${output}/title-alignment.png`, clip: { x: 390, y: 385, width: 300, height: 65 } });
+    if (theme === 'dark') await node('short-zh').screenshot({ path: `${output}/title-alignment.png` });
   }
-  console.log('PASS compact cards fit names and file identities at four zoom levels in both themes');
+  console.log('PASS compact cards fit names and file identities at eight zoom levels and two widths in both themes');
   assert.deepEqual(await geometry(), before, 'Compact rendering keeps positions, saved sizes and content');
+  await zoom(.35);
   for (const id of ['thought-380', 'short-latin', 'short-zh']) {
     const textMetrics = await node(id).evaluate(element => {
       const name = element.querySelector('[data-node-name]');
@@ -200,6 +220,10 @@ try {
   assert.deepEqual(await geometry(), before, 'Reload retains the saved dimensions and content');
   near((await box('thought-natural')).height, (await box('thought-380')).height, 'Reload retains content-sized compact cards', .5);
   console.log('PASS summary, full detail and reload preserve saved geometry and content');
+  await zoom(.115);
+  await node('thought-380').locator('[data-node-details]').click();
+  await page.locator('[data-focus-panel] [data-node-details-close]').click();
+  console.log('PASS the compact reading button opens its panel at 11.5% zoom');
   assert.deepEqual(errors, [], 'No browser errors');
   assert.deepEqual(writes, [], 'No model API writes');
 } catch (error) {

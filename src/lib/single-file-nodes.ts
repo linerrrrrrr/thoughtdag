@@ -4,7 +4,7 @@ import { highlightFoundIn } from './highlight-match';
 import { isOverviewRulerHandle, overviewRulerMarks, remapOverviewRulerHandle } from './overview-ruler';
 import { buildIncomingContext, upstreamFingerprint } from '../store/context-builder';
 import { DEFAULT_NODE_WIDTH } from './constants';
-import { carriesContext, edgeRelation, isStructuralEdge } from './graph';
+import { carriesContext, chapterReferenceHandle, edgeRelation, isStructuralEdge } from './graph';
 
 /** Find room for another file without moving any existing canvas object. */
 export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width = DEFAULT_NODE_WIDTH): { x: number; y: number } {
@@ -97,7 +97,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
   const covered = new Set<string>();
   for (const edge of graph.edges) {
     const added = addedBySource.get(edge.source);
-    if (!added) continue;
+    if (!added || chapterReferenceHandle(edge)) continue;
     const owner = edge.sourceHandle && markOwners.get(edge.source)?.get(edge.sourceHandle);
     if (owner) covered.add(generalKey(owner.source, edge));
     else for (const source of [edge.source, ...added]) covered.add(generalKey(source, edge));
@@ -105,6 +105,11 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
   const edges = graph.edges.flatMap(edge => {
     const added = addedBySource.get(edge.source);
     if (!added) return [edge];
+    const chapter = chapterReferenceHandle(edge);
+    if (chapter) {
+      const owner = markOwners.get(edge.source)?.get(chapter);
+      return owner ? [{ ...edge, ...owner, data: { ...edge.data, chapterHandle: owner.sourceHandle } }] : [edge];
+    }
     const owner = edge.sourceHandle && markOwners.get(edge.source)?.get(edge.sourceHandle);
     return [edge.source, ...added].flatMap(source => {
       // The tick follows its own file. Retain the other files as context,

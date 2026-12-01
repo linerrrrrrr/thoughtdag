@@ -4,7 +4,7 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, DEFAULT_NODE_WIDTH, FRAME_COLORS } from '../../lib/constants';
 import { healLegacyNoteEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
-import { carriesContext, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
+import { carriesContext, chapterReferenceHandle, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
 import { pruneHighlights } from '../../lib/highlight-match';
 import { toast, useUiStore } from '../../lib/ui-store';
@@ -21,7 +21,7 @@ import { pixelDimension } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
 import { liveDocxRulerData, savedDocxRulerEdges } from '../../lib/docx-ruler-data';
-import { resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
+import { isChapterRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
 import { questionHeightRatio } from '../../lib/conversation-split';
 import { getCachedModels } from '../../lib/use-models';
@@ -45,8 +45,9 @@ function asStructuralEdge(edge: ThoughtEdge): ThoughtEdge {
   const data = { ...edge.data };
   delete data.isCrossLink;
   delete data.isAssociation;
+  delete data.chapterHandle;
   return {
-    ...edge, sourceHandle: rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
+    ...edge, sourceHandle: chapterReferenceHandle(edge) ? 'continue' : rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
     style: { stroke: COLORS.accent, strokeWidth: 2 },
     markerEnd: { type: 'arrowclosed', color: COLORS.accent, width: 18, height: 18 }, data,
   };
@@ -266,13 +267,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const pair = edges.filter(e => e.source === sourceId && e.target === targetId);
     const rulerData = liveDocxRulerData(src.data);
     if (markId && resolveRulerHandle(rulerData, markId) !== markId) return;
-    if (pair.some(e => resolveRulerHandle(rulerData, e.sourceHandle) === markId)) return;
+    if (pair.some(e => (chapterReferenceHandle(e) ?? resolveRulerHandle(rulerData, e.sourceHandle)) === markId)) return;
     // MATERIAL sources wire SOLID by default. A dashed reference carries a
     // node's Q/A transcript — a material has none, so a dashed wire from a
     // material is a nearly-empty gesture that LOOKS like "file connected"
     // (the exact misreading a real canvas produced). Solid is the only
     // honest default; the toast offers the way back down.
-    if (['note', 'file', 'link'].includes(src.data.stepKind ?? '')) {
+    if (!isChapterRulerHandle(markId) && ['note', 'file', 'link'].includes(src.data.stepKind ?? '')) {
       get().pushHistory();
       const matEdge: ThoughtEdge = {
         id: markId ? `edge-${generateId()}` : `edge-${sourceId}-${targetId}`,
@@ -315,11 +316,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       animated: true,
       // createdAt only here: manual connect is the one edge born
       // independently of a node (elsewhere edge time = target's createdAt)
-      data: { isCrossLink: true, createdAt: new Date().toISOString() },
+      data: { isCrossLink: true, createdAt: new Date().toISOString(),
+        ...(isChapterRulerHandle(markId) && { chapterHandle: markId }) },
     };
     set((state) => ({ edges: [...state.edges, newEdge] }));
     get().logEvent('connect', newEdge.id);
     get().pushHistory();
+    if (isChapterRulerHandle(markId)) return;
     // Price tag at the moment of connection — BOTH prices, so it's a
     // decision, not a nudge. When the source has no upstream chain the two
     // relationships carry the same conversation, so no choice is needed.
@@ -836,7 +839,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         source: idMap.get(e.source)!,
         target: idMap.get(e.target)!,
         sourceHandle: e.sourceHandle && remapOverviewRulerHandle(e.sourceHandle, attIdMap, highlightIds.get(e.source)!),
-        data: e.data ? { ...e.data } : e.data,
+        data: e.data?.chapterHandle ? { ...e.data, chapterHandle: remapOverviewRulerHandle(e.data.chapterHandle, attIdMap, highlightIds.get(e.source)!) }
+          : e.data ? { ...e.data } : e.data,
       }));
 
     const newIds = copies.map((c) => c.id);

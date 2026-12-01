@@ -1,5 +1,8 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import { sideAnchorOffset } from './canvas-dimensions';
+export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
+import { chapterReferenceHandle } from './graph';
 import { isOverviewRulerHandle, overviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
 
 export type LayoutDirection = 'horizontal' | 'vertical';
@@ -26,11 +29,6 @@ const FIXED_HORIZONTAL = { source: 'right', target: 'left' } as const;
 const FIXED_VERTICAL = { source: 'bottom', target: 'top' } as const;
 export const fixedConnectionSides = (layout: ConnectionLayout) => layout === 'top' ? FIXED_VERTICAL : FIXED_HORIZONTAL;
 export const supportsFixedPorts = (stepKind: unknown) => stepKind !== 'human' && stepKind !== 'prompt' && stepKind !== 'frame';
-
-/** Side ports share a header-height baseline, even when card bodies differ. */
-export function sideAnchorOffset(height: number): number {
-  return Math.min(56, Math.max(0, height - 12));
-}
 
 function rect(node: ThoughtNode): NodeRect {
   return {
@@ -81,7 +79,7 @@ function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, t
     sourceHandle: tick?.mark.id ?? anchorHandle('source', sourceSide), targetHandle: anchorHandle('target', targetSide),
     sourceSide, targetSide,
     axis: sourceSide === 'left' || sourceSide === 'right' ? 'horizontal' : 'vertical',
-    sourceAnchor: tick ? { x: source.x + source.width + rulerGeometry.gap + tick.left + rulerGeometry.tickWidth,
+    sourceAnchor: tick ? { x: source.x + source.width + rulerGeometry.axisOffset + tick.width / 2,
       y: source.y + rulerGeometry.inset + tick.top }
       : pointFor(source, sourceSide),
     targetAnchor: pointFor(target, targetSide),
@@ -100,7 +98,7 @@ export function resolveEdgeAnchors(
   if (!source || !target || source.id === target.id || source.data.stepKind === 'frame'
     || target.data.stepKind === 'frame' || MATERIAL_KINDS.has(target.data.stepKind ?? '')) return null;
   const a = rect(source), b = rect(target);
-  const handle = resolveRulerHandle(source.data, edge.sourceHandle);
+  const handle = resolveRulerHandle(source.data, chapterReferenceHandle(edge) ?? edge.sourceHandle);
   const tick = handle
     ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, a.height - 2 * rulerGeometry.inset))
       .find(item => item.mark.id === handle) : undefined;

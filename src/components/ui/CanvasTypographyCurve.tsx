@@ -29,11 +29,11 @@ interface Props {
 
 export default function CanvasTypographyCurve({ rule, context, zoom, onChange, onSelectRule, onZoom }: Props) {
   const t = useT();
-  const { settings, tokens, width: exampleWidth, height: exampleHeight } = context;
+  const { settings, tokens, width: exampleWidth, height: exampleHeight, pair } = context;
   const reading = readingIds.some(id => id === rule.id);
   const lines = useMemo(() => {
     const requested = reading ? readingIds.map(id => designRules.find(item => item.id === id)!) : [rule];
-    const base: RuleContext = { tokens, width: exampleWidth, height: exampleHeight, settings, zoom: 1 };
+    const base: RuleContext = { tokens, width: exampleWidth, height: exampleHeight, settings, pair, zoom: 1 };
     return requested.map(item => {
       const stops = new Set(designRuleKnots(item, base));
       for (let percent = minZoom; percent <= maxZoom; percent += 2) stops.add(percent / 100);
@@ -41,7 +41,7 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
         .sort((a, b) => a - b).map(z => [z * 100, item.evaluate({ ...base, zoom: z })]);
       return { item, points };
     });
-  }, [reading, rule, tokens, exampleWidth, exampleHeight, settings]);
+  }, [reading, rule, tokens, exampleWidth, exampleHeight, settings, pair]);
   const title = useId(), hint = useId();
   const svg = useRef<SVGSVGElement>(null);
   const [focused, setFocused] = useState<Field | null>(null);
@@ -64,7 +64,8 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
   const lower = Math.floor(smallest / step) * step;
   const upper = Math.max(step, Math.ceil((reading ? Math.max(typeMaximum, largest) : largest) / step) * step);
   const ticks = Array.from({ length: Math.round((upper - lower) / step) + 1 }, (_, i) => lower + i * step);
-  const plot = { left: Math.max(29, String(Math.round(upper)).length * 8 + 10), right: width - 23, top: 17, bottom: height - 41 };
+  const labelWidth = Math.max(String(Math.round(lower)).length, String(Math.round(upper)).length);
+  const plot = { left: Math.max(29, labelWidth * 8 + 10), right: width - 23, top: 17, bottom: height - 41 };
   const plotX = (z: number) => plot.left + (z - minZoom) / (maxZoom - minZoom) * (plot.right - plot.left);
   const plotY = (size: number) => plot.bottom - (size - lower) / (upper - lower) * (plot.bottom - plot.top);
   const drag = useRef<{ pointerId: number; target: Target; offsetY: number } | null>(null);
@@ -204,7 +205,8 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
     </svg>
     <dl className="canvas-type-curve-legend">
       {lines.map(({ item }) => <div key={item.id} data-series={item.id} data-current-rule={item.id === rule.id || undefined}>
-        <dt><i aria-hidden="true" />{reading ? t(seriesLabels[item.id as keyof typeof seriesLabels]) : t('canvasType.currentValue')}</dt>
+        <dt><i aria-hidden="true" />{reading ? t(seriesLabels[item.id as keyof typeof seriesLabels])
+          : t(item.sample === 'rowGap' || item.sample === 'columnGap' ? 'canvasType.visibleGap' : 'canvasType.currentValue')}</dt>
         <dd><b>{screenSize(item.evaluate(context))} px</b></dd>
       </div>)}
     </dl>

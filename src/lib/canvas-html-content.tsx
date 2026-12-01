@@ -31,6 +31,8 @@ import { remarkSourceListNumbers } from './remark-source-list-numbers';
 import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
 import { findRichHighlightRange } from './document-highlights';
 import { overviewRulerMarks } from './overview-ruler';
+import { isMarkdownAttachment } from './ruler-chapters';
+import { indexRulerHeadings, remarkRulerHeadings, rulerHeadingAttributes } from './ruler-heading-navigation';
 import { attachmentHighlights, conversationHighlightTexts } from './highlight-match';
 
 export function escapeHtml(text: string): string {
@@ -69,6 +71,7 @@ const readingSchema = {
   ...defaultSchema,
   tagNames: [...readingTags, 'input'],
   attributes: {
+    ...rulerHeadingAttributes,
     a: ['href'], img: ['src', 'alt'], code: [['className', /^language-./, 'math-inline', 'math-display']],
     ol: ['start'], li: ['value'], td: ['colSpan', 'rowSpan'], th: ['colSpan', 'rowSpan'],
     input: [['type', 'checkbox'], 'checked'],
@@ -77,7 +80,7 @@ const readingSchema = {
 };
 
 // These plugins run in the exporter. Only their passive markup travels.
-const readingRemarkPlugins = [remarkGfm, remarkMath, remarkFileCitations];
+const readingRemarkPlugins = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
 const questionRemarkPlugins = [...readingRemarkPlugins, remarkSourceListNumbers];
 
 function readingMarkdown(source: string, highlights: string[] = [], base?: string, remarkPlugins: PluggableList = readingRemarkPlugins) {
@@ -226,9 +229,10 @@ async function attachmentBody(nodeId: string, att: Attachment, highlights: strin
     return markdown(saved ?? '', highlights) + (att.figures ?? [])
       .map((fig, i) => imageHtml(`data:${fig.mimeType};base64,${fig.data}`, `${att.name} · ${i + 1}`)).join('');
   }
+  if (isMarkdownAttachment(att)) return markdown(await loadAttachmentContent(att) || saved || '', highlights);
   if (saved !== undefined) return markdown(saved, highlights);
   const content = await loadAttachmentContent(att);
-  if (highlights.length || /\.(?:md|markdown)$/i.test(att.name) || att.type === 'text/markdown') return markdown(content, highlights);
+  if (highlights.length) return markdown(content, highlights);
   return content ? `<pre>${escapeHtml(content)}</pre>` : '';
 }
 
@@ -309,7 +313,8 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
       if (data.linkSnapshotHtml) body += `<div data-reading-primary>${await htmlMaterial(data.linkSnapshotHtml, assets, data.linkUrl)}</div>`;
       if (data.question) {
         const text = markdown(data.question, highlights, data.linkUrl);
-        body += data.linkSnapshotHtml ? disclosure(t('reader.viewText'), text) : `<div data-reading-primary>${text}</div>`;
+        const copy = `<div data-reading-markdown>${text}</div>`;
+        body += data.linkSnapshotHtml ? disclosure(t('reader.viewText'), copy) : `<div data-reading-primary>${copy}</div>`;
       }
       break;
     case 'file': body = markdown(data.question ?? '', highlights); break;
@@ -334,7 +339,22 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   const template = document.createElement('template');
   template.innerHTML = body;
   await assets.embed(template.content);
+  const headingScopes = new Map<string, ReturnType<typeof indexRulerHeadings>>();
   marks.forEach((mark, index) => {
+    if (mark.chapter) {
+      const selector = mark.attachmentId ? `[data-reading-file="${CSS.escape(mark.attachmentId)}"]`
+        : data.stepKind === 'link' ? '[data-reading-markdown]'
+        : data.stepKind === 'note' ? '[data-reading-primary]'
+        : mark.source === 'question' ? '[data-reading-question]' : '[data-reading-answer]';
+      let find = headingScopes.get(selector);
+      if (!find) {
+        find = indexRulerHeadings(template.content.querySelectorAll<HTMLElement>(selector));
+        headingScopes.set(selector, find);
+      }
+      const heading = find(mark);
+      if (heading) heading.dataset.rulerTarget = String(index);
+      return;
+    }
     if (mark.source === 'question') {
       const scope = template.content.querySelectorAll<HTMLElement>('[data-reading-question]');
       const range = findHighlightedPassage(scope, mark.text, mark.occurrence);

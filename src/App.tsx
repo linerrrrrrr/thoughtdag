@@ -27,6 +27,7 @@ import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
 import { canvasGrid } from './lib/canvas-grid';
+import { minimapNodeClass } from './lib/canvas-minimap';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
@@ -751,10 +752,8 @@ function Canvas() {
     window.getSelection()?.removeAllRanges();
     document.body.classList.add('tdag-connecting');
   }, []);
-  // Dropping a wire on empty canvas = "continue from here": a fresh ask
-  // node at the drop point, wired as a solid child (same as a follow-up).
-  // Wiring to an EXISTING node stays a dashed reference — the distinction
-  // is newborn vs. existing conversation, not which handle you aimed at.
+  // A blank drop creates an unsent question. A heading carries its selected
+  // section into that draft; an ordinary source starts a follow-up.
   const onConnectEnd = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectEnd']>>((event, connectionState) => {
     document.body.classList.remove('tdag-connecting');
     if (isParadigm) return;
@@ -1552,7 +1551,7 @@ function Canvas() {
         <ThoughtMapPill panelShiftWidth={occupiedPanelWidth} />
         <TimelineBar />
         {!showLanding && !isViewerUnavailable && <CanvasControls leftDragPans={leftDragPans} onTogglePan={() => setLeftDragPans(active => !active)}>
-        {nodes.length > 0 && <MiniMap className="canvas-pannable-minimap"
+        {nodes.length > 0 && <MiniMap className="canvas-pannable-minimap" nodeClassName={minimapNodeClass}
           nodeColor={(node) => {
             const data = node.data as Record<string, unknown>;
             // information density over decoration: type is color, archived

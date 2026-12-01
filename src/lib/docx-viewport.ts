@@ -56,15 +56,19 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     listeners.forEach(listener => listener());
   };
 
-  // The native contained editor owns its scrollport below the application host.
-  // Discover the scrolling element by browser layout, without private APIs.
+  const canScroll = (candidate: HTMLElement) => {
+    const style = getComputedStyle(candidate);
+    return (/auto|scroll/.test(style.overflowY) && candidate.scrollHeight > candidate.clientHeight + 1)
+      || (/auto|scroll/.test(style.overflowX) && candidate.scrollWidth > candidate.clientWidth + 1);
+  };
+
   const scrollport = (): HTMLElement | null => {
-    const candidates = [element, ...element.querySelectorAll<HTMLElement>('*')];
-    return candidates.find(candidate => {
-      const style = getComputedStyle(candidate);
-      return (/auto|scroll/.test(style.overflowY) && candidate.scrollHeight > candidate.clientHeight + 1)
-        || (/auto|scroll/.test(style.overflowX) && candidate.scrollWidth > candidate.clientWidth + 1);
-    }) ?? null;
+    // The contained editor scrolls its sub-document. Resolve its current mount
+    // on each lookup since the engine can replace it when a file is reloaded.
+    const documentPort = element.querySelector<HTMLElement>('.superdoc__sub-document');
+    if (documentPort && canScroll(documentPort)) return documentPort;
+    // Other layouts can put the scrollable overflow on a different element.
+    return [element, ...element.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? null;
   };
 
   const currentZoom = () => {

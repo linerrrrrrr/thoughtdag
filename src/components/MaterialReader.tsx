@@ -32,6 +32,7 @@ import HighlighterButton from './ui/HighlighterButton';
 import { useReaderDock, READER_MIN_WIDTH, READER_DEFAULT_WIDTH, READER_STRIP_WIDTH, DOCK_MIN_WINDOW, type ReaderDock } from '../lib/reader-dock';
 import { screenToUi, uiToScreen, uiViewport } from '../lib/ui-scale';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
+import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
 import { findRichHighlightRange } from '../lib/document-highlights';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
 import { formatAnchorPages } from '../lib/pdf-mark';
@@ -764,6 +765,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         if (!revealMountedPdfHighlight(body, mark)) return false;
         setLanding(null);
         return true;
+      } else if (mark.chapter) {
+        const selector = mark.attachmentId
+          ? `[data-reader-highlight-content][data-reading-attachment="${CSS.escape(mark.attachmentId)}"]`
+          : '[data-reader-highlight-content]:not([data-reading-attachment])';
+        target = indexRulerHeadings(body.querySelectorAll<HTMLElement>(selector))(mark);
       } else {
         const rich = body.querySelector<HTMLElement>('[data-document-rich-body]');
         const saved = editableAttachment?.documentHighlights?.find(item => item.id === mark.documentMarkId);

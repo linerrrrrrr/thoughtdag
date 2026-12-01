@@ -77,7 +77,7 @@ export const controlsExamples: Record<string, Example> = {
   CanvasTypographyCurve: entry(setup, '画布字号曲线', '拖动曲线的控制点，或聚焦控制点后用方向键调整。', pick.Curve),
   CanvasTypographyPreview: entry(setup, '画布字号预览', '拖动预览、缩放或播放缩放过程，观察文本尺寸。', pick.Preview),
   CanvasTypographySettings: entry(setup, '画布字号与尺寸', '选择属性，查看计算方式与预览，并可调整画布字号曲线。', pick.CanvasTypographySettings),
-  DesignRuleEffect: entry(setup, '尺寸效果预览', '调整预览倍率，查看节点圆角随画布缩放的效果。', pick.RuleEffect),
+  DesignRuleEffect: entry(setup, '尺寸效果预览', '调整预览倍率，比较两张简略笔记之间的可见净空。', pick.RuleEffect),
   CondenseDialog: entry(overlays, '对话提炼', '查看示例对话链，选择片段并调整提炼范围。', dialogs.Condense),
   ConfirmDialog: entry(overlays, '操作确认', '在取消和确认之间选择，或按 Esc 收起。', dialogs.Confirm),
   GlobalTooltip: entry(overlays, '工具提示', '将鼠标停在“适合窗口”按钮上，或按 Tab 聚焦按钮查看提示。', pick.Tooltip),

@@ -1,5 +1,7 @@
 import { canvasTypeVariables } from './canvas-typography';
+import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
+import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
 
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
@@ -19,29 +21,67 @@ import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
   const panels = new Map([...document.querySelectorAll('template[data-reading-node]')].map(el => [el.dataset.readingNode, el]));
   const readActions = '[data-open-export-reader],[data-document-open],[data-node-details],[data-overview-ruler-mark],[data-material-reader-close],[data-reader-expand],[data-reader-dock],[data-reader-strip-expand],[data-node-details-close]';
   const svg = flow.querySelector('.react-flow__minimap-svg');
+  const minimapRects = new Map();
+  for (const rect of svg?.querySelectorAll('.react-flow__minimap-node') ?? []) {
+    const key = [...rect.classList].find(name => name.startsWith(MINIMAP_NODE_CLASS_PREFIX));
+    if (key) minimapRects.set(key, rect);
+  }
   const patterns = [...flow.querySelectorAll('.react-flow__background pattern')].map(el => ({
     el, gap: Number(el.getAttribute('width')) / zoom, circle: el.querySelector('circle'), path: el.querySelector('path'),
     radius: Number(el.querySelector('circle')?.getAttribute('r')) / zoom,
   }));
   // Read-only projection also includes nodes rendered off screen during export.
   // Use the rendered shell after fonts load or reading disclosures change height.
-  const shellObserver = new ResizeObserver(entries => {
-    for (const { target } of entries) {
+  const boxes = [...world.querySelectorAll('.react-flow__node[data-id]')].map(el => {
+    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    const minimapRect = minimapRects.get(minimapNodeClass(el.dataset));
+    return { el, minimapRect, x: m.e, y: m.f, width: el.offsetWidth, height: el.offsetHeight };
+  });
+  const byElement = new Map(boxes.map(box => [box.el, box]));
+  const redrawEdges = bindOfflineEdges(flow, world);
+  const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
+  let right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
+  const shells = [...world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]')];
+  const dirtyShells = new Set();
+  let geometryFrame = 0;
+  function refreshGeometry() {
+    geometryFrame = 0;
+    let resized = false;
+    for (const target of dirtyShells) {
       const width = target.offsetWidth, height = target.offsetHeight;
       if (!width || !height) continue;
       target.style.setProperty('--node-shell-width', width + 'px');
       target.style.setProperty('--node-short-side', Math.min(width, height) + 'px');
+      const box = byElement.get(target.closest('.react-flow__node'));
+      if (!box) continue;
+      if (box.minimapRect) {
+        // React Flow measures its node wrapper, including when the card inside has a larger minimum width.
+        const mapWidth = box.el.offsetWidth, mapHeight = box.el.offsetHeight;
+        if (box.minimapRect.width.baseVal.value !== mapWidth) box.minimapRect.setAttribute('width', mapWidth);
+        if (box.minimapRect.height.baseVal.value !== mapHeight) box.minimapRect.setAttribute('height', mapHeight);
+      }
+      if (width === box.width && height === box.height) continue;
+      box.width = width;
+      box.height = height;
+      updateOfflineSidePorts(target, height);
+      resized = true;
     }
-  });
-  for (const card of world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]')) {
+    dirtyShells.clear();
+    if (resized) {
+      right = Math.max(...boxes.map(b => b.x + b.width));
+      bottom = Math.max(...boxes.map(b => b.y + b.height));
+      redrawEdges(boxes);
+      updateMinimap();
+    }
+  }
+  function queueGeometry(changes) {
+    for (const target of changes) dirtyShells.add(target);
+    if (!geometryFrame) geometryFrame = requestAnimationFrame(refreshGeometry);
+  }
+  const shellObserver = new ResizeObserver(entries => queueGeometry(entries.map(entry => entry.target)));
+  for (const card of shells) {
     shellObserver.observe(card, { box: 'border-box' });
   }
-  const boxes = [...world.querySelectorAll('.react-flow__node[data-id]')].map(el => {
-    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-    return { x: m.e, y: m.f, width: el.offsetWidth, height: el.offsetHeight };
-  });
-  const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
-  const right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
   let trigger, opened, detailTrigger, moved = false;
   let panEnabled = flow.querySelector('.react-flow__controls-pan')?.getAttribute('aria-pressed') === 'true';
   let readingId = flow.dataset.openReader;
@@ -68,6 +108,7 @@ import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
       for (const [name, value] of Object.entries(canvasTypeVariables(typography, zoom))) {
         flow.style.setProperty(name, value);
       }
+      queueGeometry(shells);
       for (const { element, width, topSpace, naturalWidth, naturalHeight } of frameHeaders) {
         const scale = frameHeaderScale(zoom, width, topSpace, naturalWidth, naturalHeight);
         element.style.setProperty('--frame-label-scale', scale);

@@ -3,7 +3,8 @@ import { isRunnableKind } from '../types';
 import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
-import { partitionContext, type ContextReference } from '../lib/graph';
+import { chapterReferenceHandle, partitionContext, type ContextReference } from '../lib/graph';
+import { rulerChapterExcerpt } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
 import { countTokens } from '../utils';
@@ -32,6 +33,8 @@ export interface MessageSource {
   attachmentIds?: string[];
   /** reference blocks: the referenced (dashed-edge source) node */
   refSourceId?: string;
+  /** Identity of the selected heading in the referenced node, including its source. */
+  chapterHandle?: string;
   part?: 'attachment' | 'question' | 'response' | 'reference';
 }
 
@@ -83,7 +86,12 @@ function transcriptLines(node: ThoughtNode): string[] {
 
 /** The full text of one dashed-edge reference block. Exported so the edge
     chip and the follow-up preview can price a reference without drift. */
-export function referenceBlockContent(ref: ContextReference): string {
+export function referenceBlockContent(ref: Pick<ContextReference, 'source'> & Partial<Pick<ContextReference, 'edge'>>): string {
+  const chapter = ref.edge && chapterReferenceHandle(ref.edge);
+  if (chapter) {
+    const text = rulerChapterExcerpt(ref.source.data, chapter);
+    return text ? `[Reference]\n${text}` : '';
+  }
   const lines: string[] = [`[Reference: ${nodeTitle(ref.source)}]`];
   if (isRunnableKind(ref.source.data.stepKind)) lines.push(runnableRecord(ref.source.data));
   else lines.push(...transcriptLines(ref.source));
@@ -204,7 +212,7 @@ export function upstreamParts(nodeId: string, nodes: ThoughtNode[], edges: Thoug
   const { messages, sources } = compileContext(nodeId, normalized, edges, 'raw');
   const byNode = new Map<string, string[]>();
   messages.forEach((m, i) => {
-    const uid = sources?.[i]?.nodeId;
+    const uid = sources[i].nodeId ?? sources[i].refSourceId;
     if (!uid || uid === nodeId) return;
     const txt = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
     const list = byNode.get(uid) ?? [];
@@ -395,8 +403,12 @@ function compileContext(
   // ── L1b: references — one fenced block per dashed edge
   for (const ref of references) {
     if (ref.source.data.archived) continue;
-    messages.push({ role: 'user', content: referenceBlockContent(ref) });
-    sources.push({ layer: 'reference', refSourceId: ref.source.id, part: 'reference' });
+    const content = referenceBlockContent(ref);
+    if (!content) continue;
+    messages.push({ role: 'user', content });
+    const chapterHandle = chapterReferenceHandle(ref.edge);
+    sources.push({ layer: 'reference', refSourceId: ref.source.id, part: 'reference',
+      ...(chapterHandle ? { chapterHandle } : {}) });
   }
 
   closeLayer('reference');

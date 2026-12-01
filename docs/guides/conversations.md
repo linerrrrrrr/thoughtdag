@@ -45,7 +45,9 @@ Drag a connection from the source node to empty canvas, then enter and send a qu
 
 Turn on the pen in **Highlights**, then select a passage in your question, a follow-up instruction, or the answer. Releasing the mouse saves the highlight for that speaker. Press Esc to put the pen away and resume ordinary text selection.
 
-When a document or conversation has highlights, an **overview ruler** appears to the right of its node. Each tick marks a passage's position in the full text. Click a tick to jump to its highlight. Drag a tick to another node to connect them, or to empty canvas to start a connected question. Send the question when you're ready. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Hover over the pen to choose a color. Click the pen again or press Esc to stop marking. Save writes your highlights and text edits to the node document.
+The **overview ruler** on the right of a node shows Markdown headings and highlights in reading order. Blue ticks mark chapters, gray ticks mark sections and yellow ticks mark highlights. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
+
+Highlight ticks can also start connections. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Hover over the pen to choose a color. Click the pen again or press Esc to stop marking. Save writes your highlights and text edits to the node document.
 
 ## Edit a node
 

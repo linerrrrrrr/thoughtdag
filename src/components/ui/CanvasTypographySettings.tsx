@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { fmt, useI18n, useT } from '../../i18n';
-import { designRules, readDesignRuleTokens, type DesignRuleTokens, type RuleContext } from '../../lib/design-rule-catalog';
+import { designRules, notePairGeometry, readDesignRuleTokens, type DesignRuleTokens, type NodePairInputs, type RuleContext } from '../../lib/design-rule-catalog';
+import { readCanvasLayoutOptions } from '../../lib/canvas-layout-preferences';
 import { DEFAULT_CANVAS_TYPOGRAPHY, normalizeCanvasTypography, type CanvasTypography } from '../../lib/canvas-typography';
 import { canvasTypographyDraftKey, useCanvasTypographyPreferences } from '../../lib/canvas-typography-preferences';
 import { useUiStore } from '../../lib/ui-store';
@@ -26,6 +27,11 @@ export default function CanvasTypographySettings() {
   const rule = designRules.find(item => item.id === ruleId)!;
   const [example, setExample] = useState({ width: '520', height: '300' });
   const [validSize, setValidSize] = useState({ width: 520, height: 300 });
+  const [pair, setPair] = useState<NodePairInputs>(() => {
+    const { density, direction, method } = readCanvasLayoutOptions();
+    return { placement: method === 'manual' ? 'manual' : 'auto', density, direction };
+  });
+  const [manualCoordinate, setManualCoordinate] = useState<{ nextX?: string; nextY?: string }>({});
   const section = useRef<HTMLElement>(null);
   const rootMeasure = useRef<HTMLSpanElement>(null);
   const [tokens, setTokens] = useState<DesignRuleTokens | null>(null);
@@ -43,7 +49,10 @@ export default function CanvasTypographySettings() {
   const settings = useCanvasTypographyPreferences(state => state.settings);
   const savedDraft = useUiStore(state => state.drafts[canvasTypographyDraftKey]);
   const draft = useMemo(() => readDraft(savedDraft, settings), [savedDraft, settings]);
-  const context: RuleContext | null = tokens && { ...validSize, settings: draft, tokens, zoom: previewZoom / 100 };
+  const context: RuleContext | null = tokens && { ...validSize, settings: draft, tokens, pair, zoom: previewZoom / 100 };
+  const axis = rule.sample === 'rowGap' ? 'y' : rule.sample === 'columnGap' ? 'x' : undefined;
+  const coordinate = axis === 'x' ? 'nextX' : 'nextY';
+  const pairGeometry = context && axis ? notePairGeometry(axis, context) : null;
   const dirty = !sameCurve(draft, settings);
   const canReset = dirty || !sameCurve(settings, DEFAULT_CANVAS_TYPOGRAPHY);
   const reading = ['body', 'summary', 'compact'].includes(rule.id);
@@ -77,6 +86,38 @@ export default function CanvasTypographySettings() {
             {!valid && <span className="text-control text-warm" role="status">{t('canvasType.sizeInvalid')}</span>}
           </label>;
         })}
+        {axis && <>
+          <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasType.placement')}</span>
+            <select value={pair.placement} data-rule-placement onChange={e => setPair({ ...pair, placement: e.currentTarget.value as NodePairInputs['placement'] })}>
+              <option value="auto">{t('canvasType.autoPlacement')}</option>
+              <option value="manual">{t('canvasType.manualPlacement')}</option>
+            </select>
+          </label>
+          {pair.placement === 'auto' ? <>
+            <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasLayout.direction')}</span>
+              <select value={pair.direction} data-rule-direction onChange={e => setPair({ ...pair, direction: e.currentTarget.value as NodePairInputs['direction'] })}>
+                {(['vertical', 'horizontal'] as const).map(key => <option key={key} value={key}>{t(`canvasLayout.${key}`)}</option>)}
+              </select>
+            </label>
+            <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasLayout.density')}</span>
+              <select value={pair.density} data-rule-layout-density onChange={e => setPair({ ...pair, density: e.currentTarget.value as NodePairInputs['density'] })}>
+                {(['compact', 'standard', 'relaxed'] as const).map(key => <option key={key} value={key}>{t(`canvasLayout.${key}`)}</option>)}
+              </select>
+            </label>
+          </> : pairGeometry && <label className="rule-settings-dimension">
+            <span className="settings-field-title">{t(axis === 'x' ? 'canvasType.startX' : 'canvasType.startY')}</span>
+            <span className="rule-number-input"><input type="number" step="any" min={-Number.MAX_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER}
+              value={manualCoordinate[coordinate] ?? pairGeometry.nextStart} data-rule-coordinate={axis}
+              aria-invalid={manualCoordinate[coordinate] === '' || Math.abs(Number(manualCoordinate[coordinate] ?? 0)) > Number.MAX_SAFE_INTEGER}
+              onChange={e => {
+                const { value, valueAsNumber } = e.currentTarget;
+                setManualCoordinate(previous => ({ ...previous, [coordinate]: value }));
+                if (Number.isFinite(valueAsNumber) && Math.abs(valueAsNumber) <= Number.MAX_SAFE_INTEGER) {
+                  setPair(previous => ({ ...previous, [coordinate]: valueAsNumber }));
+                }
+              }} /><span>{t('canvasType.canvasPx')}</span></span>
+          </label>}
+        </>}
       </div>
       {context && <>
         <CanvasTypographyPreview rule={rule} context={context} zoom={previewZoom} onZoom={setPreviewZoom}
@@ -87,6 +128,11 @@ export default function CanvasTypographySettings() {
       <div className="rule-function" data-design-rule-function>
         <span className="text-meta text-ink-muted">{t('canvasType.formula')}</span>
         <p>{rule.formula[lang]}</p>
+        {pairGeometry && <div className="rule-pair-readout text-control text-ink-muted">
+          {pair.placement === 'auto' && <span className="rule-pair-notice">{t('canvasType.layoutGapHint')}</span>}
+          <span data-rule-world-gap>{fmt(t('canvasType.savedGap'), { value: Number(pairGeometry.savedGap.toFixed(2)) })}</span>
+          <span data-rule-projected-gap>{fmt(t('canvasType.projectedGap'), { value: Number(pairGeometry.projectedGap.toFixed(2)) })}</span>
+        </div>}
         {rule.id === 'body' && <span className="rule-formula-values text-control text-ink-muted">
           {fmt(t('canvasType.bodyInputs'), { size: draft.bodySize, exponent: draft.bodyExponent })}
         </span>}

@@ -116,7 +116,7 @@ function noteSummaryFailure(e: unknown): void {
     tagged takeaways (nearest 8), prefixed by the map's opening question. */
 export function collectMapLines(nodeId: string, nodes: StoreState['nodes'], edges: StoreState['edges']): string[] {
   // an archived step is out of the context, so out of the map the summariser aligns with (as in ladderContextFor)
-  const ordered = getContextPath(nodeId, nodes, edges).filter((n) => !n.data.archived);
+  const ordered = getContextPath(nodeId, nodes, edges, { wholeNodesOnly: true }).filter((n) => !n.data.archived);
   const TAG: Record<string, string> = { ruleout: 'RULEOUT', decision: 'DECISION', pivot: 'PIVOT', open: 'OPEN' };
   const lines = ordered
     .filter((n) => n.id !== nodeId)
@@ -424,7 +424,7 @@ export async function runNodeGeneration(
     // question is the last one), every image's type and bytes, the model
     // and every tool switch. Fires again on a retry. Light metadata only,
     // like every canvas event — never the text itself.
-    const members = [...new Set((opts.sources ?? []).map((s) => s.nodeId).filter((id): id is string => !!id))];
+    const members = [...new Set((opts.sources ?? []).map((s) => s.nodeId ?? s.refSourceId).filter((id): id is string => !!id))];
     const commitDispatch = async (p: { messages: ContextMessage[]; images: ImageAttachment[]; model: string; toolPrefs: { web?: boolean; scholar?: boolean; mcp?: boolean }; lane: string }) => {
       const imageDigests = await Promise.all(p.images.map(async (img) => ({ type: img.mimeType, sha: await sha256Hex(img.data) })));
       const sha = await sha256Hex(canonicalStringify({ messages: p.messages, images: imageDigests, model: p.model, tools: { web: !!p.toolPrefs.web, scholar: !!p.toolPrefs.scholar, mcp: !!p.toolPrefs.mcp } }));

@@ -18,6 +18,16 @@ import { buildContentNode } from '../../src/lib/content';
 import { Diagram, answer, ladder, question, useFixtureNode } from './canvas-fixture';
 
 export function ThoughtExample() { return <Diagram view="thought" />; }
+export function OverviewRulerExample() {
+  useLayoutEffect(() => {
+    const response = '## 去程观察\n沿河步行约八分钟。\n\n### 等候时间\n早高峰过桥，等灯约三分钟。';
+    useStore.setState(state => ({ nodes: state.nodes.map(node => node.id === 'question' ? {
+      ...node, data: { ...node.data, question: '过桥要预留多久？', response, responses: [response], responseIndex: 0,
+        highlights: [{ id: 'wait', text: '等灯约三分钟' }] },
+    } : node) }));
+  }, []);
+  return <Diagram view="thought" />;
+}
 export function ThoughtHeaderExample() {
   const panelNodeId = useUiStore(s => s.panelOpen ? s.panelNodeId : null);
   useLayoutEffect(() => { setNodeDetail('question','summary'); }, []);

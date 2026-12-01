@@ -40,8 +40,9 @@ attachment that reached the model channel, with its projection mode
 - **Materials carry a dedup `fingerprint`** (`name|size|head`), not a
   cryptographic digest — vaulted payloads may not be in memory at compile
   time. A later version upgrades this to sha256 artifact references.
-- **`selection.mode` is always `full`** — v0 compiles what the graph wires
-  in; partial selections come later.
+- Heading references use `selection.mode: "section"`. The `source_handle`
+  identifies the heading whose text and subsections enter the message.
+  Other messages use `selection.mode: "full"`.
 - Continuity Manifest and Run Bundle are separate (future) documents; this
   format only describes the next turn's input.
 

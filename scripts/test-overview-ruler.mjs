@@ -5,9 +5,11 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export * from './src/lib/overview-ruler.ts';
   export * from './src/lib/docx-ruler-data.ts';
   export { setDraftDocxHighlights } from './src/lib/docx-highlight-drafts.ts';
+  export { buildIncomingContext, upstreamFingerprint, upstreamParts } from './src/store/context-builder.ts';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false });
 const { overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
-  liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights } =
+  liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
+  buildIncomingContext, upstreamFingerprint, upstreamParts } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 const base = { question: '', response: '', attachments: [], highlights: [] };
 const mark = { id: 'id/含%20', text: 'read here' };
@@ -21,7 +23,13 @@ const fallbackTicks = overviewRulerTicks(repeat, 100);
 const measuredTicks = overviewRulerTicks(repeat, 100, new Map([[repeat[1].id, 0]]));
 assert.equal(measuredTicks[0].mark, repeat[1], 'Measuring layout preserves the passage identity and source fraction');
 assert.equal(measuredTicks[0].top, 0, 'A measured zero is a valid track position');
-assert.equal(measuredTicks[1].top, fallbackTicks[0].top);
+assert.equal(measuredTicks[1].top, 14, 'The next mark clears the first without leaving the common axis');
+assert.equal(fallbackTicks[0].top, repeat[0].fraction * 100, 'An isolated mark keeps its exact source position');
+const crowded = Array.from({ length: 5 }, (_, id) => ({ ...repeat[0], id: String(id), fraction: .5 }));
+const packed = overviewRulerTicks(crowded, 20);
+assert.deepEqual(packed.map(tick => tick.top), [0, 5, 10, 15, 20], 'A short track keeps every port in reading order');
+assert.deepEqual(packed.map(tick => tick.mark.id), crowded.map(mark => mark.id));
+assert.ok(packed.every(tick => tick.left === 0 && tick.width === 20), 'Crowding never creates an extra column');
 assert.equal(overviewRulerTicks(repeat, 100), fallbackTicks, 'Screen coordinates never enter the source geometry cache');
 assert.ok(repeat[0].fraction < .2 && repeat[1].fraction > .8);
 assert.equal(overviewRulerMarks(answer), repeat, 'Canvas geometry can reuse the marks by data identity');
@@ -129,3 +137,89 @@ assert.deepEqual(overviewRulerMarks(liveDocxRulerData(source.data)), []);
 setDraftDocxHighlights(docx, undefined);
 assert.equal(liveDocxRulerData(source.data), source.data);
 console.log('PASS overview ruler positions, PDF and DOCX marks, attachment scopes, and draft/saved wire endpoints');
+
+const markdown = [
+  'Intro outside any chapter.', '', '## First **chapter**', 'Top-level text.',
+  '### Detail / %', 'Section body.', '#### Evidence', 'Nested evidence.',
+  '~~~md', '# Sample code', '~~~', '', '> # Quoted heading', '', '$$', '# Formula', '$$', '',
+  '### Detail / %', 'Repeated sibling.', '', 'Second chapter', '--------------', '',
+  'Text outside first chapter.', '### Detail / %', 'Another parent.',
+].join('\r\n');
+const file = { id: 'doc/%文', name: 'source.MD', type: 'text/plain', content: markdown };
+const material = { ...base, stepKind: 'file', attachments: [file, { ...file, id: 'txt', name: 'other.txt' }] };
+const chapters = overviewRulerMarks(material);
+assert.deepEqual(chapters.map(m => [m.text, m.chapter.kind]), [
+  ['First chapter', 'chapter'], ['Detail / %', 'section'], ['Evidence', 'section'],
+  ['Detail / %', 'section'], ['Second chapter', 'chapter'], ['Detail / %', 'section'],
+]);
+assert.ok(overviewRulerTicks(chapters, 100).every(tick => tick.left === 0 && tick.width === 20));
+assert.deepEqual(chapters.filter(m => m.chapter.depth === 3).map(m => m.chapter.ordinal), [0, 1, 2]);
+assert.equal(new Set(chapters.map(m => m.id)).size, chapters.length);
+assert.ok(chapters.every(m => m.attachmentId === file.id && isOverviewRulerHandle(m.id)));
+const [first, detail, , duplicate, , otherParent] = chapters;
+assert.match(rulerChapterExcerpt(material, first.id), /Repeated sibling\./);
+assert.match(rulerChapterExcerpt(material, detail.id), /Nested evidence\./);
+assert.doesNotMatch(rulerChapterExcerpt(material, detail.id), /Top-level text|Repeated sibling|Another parent/);
+assert.equal(rulerChapterExcerpt(material, duplicate.id), '### Detail / %\r\nRepeated sibling.');
+assert.equal(rulerChapterExcerpt(material, otherParent.id), '### Detail / %\r\nAnother parent.');
+const copied = { ...material, attachments: [{ ...file, id: 'copy/%文' }] };
+assert.deepEqual(overviewRulerMarks(copied).map(m => m.id),
+  chapters.map(m => remapOverviewRulerHandle(m.id, new Map([[file.id, 'copy/%文']]), new Map())));
+const moved = { ...material, attachments: [{ ...file, content: '## Unrelated\n\n' + markdown }] };
+assert.equal(rulerChapterExcerpt(moved, otherParent.id), rulerChapterExcerpt(material, otherParent.id));
+for (const content of ['\uFEFF# Only chapter\r\nBody', '\uFEFF# First\r\nBody\r\n# Second\r\nEnd']) {
+  const withBom = { ...material, attachments: [{ ...file, content }] };
+  const found = overviewRulerMarks(withBom);
+  assert.equal(found.length, content.includes('# Second') ? 2 : 1);
+  for (const mark of found) {
+    assert.equal(content[mark.chapter.start], '#', 'Markdown locations are offsets in the original file, including its BOM');
+    assert.equal(rulerChapterExcerpt(withBom, mark.id).split('\r\n')[0], '# ' + mark.text);
+  }
+}
+const turns = overviewRulerMarks({ ...base, question: markdown, response: markdown });
+assert.equal(turns.length, 2 * chapters.length);
+assert.equal(new Set(turns.map(m => m.id)).size, turns.length, 'A question and answer have separate heading identities');
+assert.equal(overviewRulerMarks({ ...base, question: markdown, stepKind: 'python' }).length, 0);
+assert.equal(overviewRulerMarks({ ...base, attachments: [{ ...pdf, extractedText: markdown }] }).filter(m => m.chapter).length, 0);
+console.log('PASS chapter hierarchy, section ranges, duplicate headings, source identity and remapping');
+
+const fileNode = { id: 'chapters', data: material };
+const ancestor = { id: 'irrelevant ancestor', data: { ...base, response: 'Unrelated upstream turn.' } };
+const current = { id: 'current', data: { ...base, question: 'Ask' } };
+const later = { id: 'later', data: { ...base, question: 'Follow up' } };
+const nodes = [fileNode, ancestor, current, later];
+const chapterEdge = (mark, target = 'current') => ({
+  id: target + mark.id, source: fileNode.id, target, sourceHandle: mark.id,
+  data: { isCrossLink: true, chapterHandle: mark.id },
+});
+const chapterEdges = [chapterEdge(detail), chapterEdge(otherParent), chapterEdge(detail, 'later'),
+  { id: 'before', source: ancestor.id, target: fileNode.id }, { id: 'after', source: current.id, target: later.id }];
+const incoming = (ns = nodes, es = chapterEdges) => buildIncomingContext(later.id, ns, es);
+const scopedContext = incoming();
+assert.deepEqual(scopedContext.sources.filter(s => s.layer === 'reference'), [detail, otherParent].map(mark => ({
+  layer: 'reference', refSourceId: fileNode.id, part: 'reference', chapterHandle: mark.id,
+})));
+const modelText = scopedContext.messages.map(m => m.content).join('\n');
+const sentExcerpts = scopedContext.messages.filter(m => m.canvasSource.chapterHandle).map(m => m.content).join('\n');
+assert.equal(upstreamParts(later.id, nodes, chapterEdges)[fileNode.id].text, sentExcerpts,
+  'Source inspection and change detection use exactly the chapter content sent');
+assert.match(modelText, /Nested evidence/);
+assert.match(modelText, /Another parent/);
+assert.doesNotMatch(modelText, /Unrelated upstream|Intro outside|Repeated sibling|Text outside first chapter/);
+assert.deepEqual(scopedContext.images, []);
+const revised = body => nodes.map(node => node !== fileNode ? node : {
+  ...node, data: { ...material, attachments: [{ ...file, content: body }] },
+});
+const changedElsewhere = revised(markdown.replace('Intro outside any chapter.', 'A revised introduction.'));
+assert.equal(upstreamFingerprint(later.id, changedElsewhere, chapterEdges), upstreamFingerprint(later.id, nodes, chapterEdges));
+const changedInside = revised(markdown.replace('Nested evidence.', 'Updated observation.'));
+assert.match(incoming(changedInside).messages[0].content, /Updated observation/);
+assert.notEqual(upstreamFingerprint(later.id, changedInside, chapterEdges), upstreamFingerprint(later.id, nodes, chapterEdges));
+const missing = revised('Entirely different text.');
+const detachedEdges = chapterEdges.map(e => e.data?.chapterHandle ? { ...e, sourceHandle: 'out-right' } : e);
+assert.ok(incoming(missing, detachedEdges).sources.every(s => s.refSourceId !== fileNode.id));
+const ordinary = { id: 'whole file', source: fileNode.id, target: later.id };
+assert.ok(incoming(nodes, [...chapterEdges, ordinary]).messages.some(m => m.content.includes('Intro outside any chapter.')));
+assert.ok(incoming(nodes, chapterEdges.map(e => e.data?.chapterHandle
+  ? { ...e, data: { ...e.data, isAssociation: true } } : e)).sources.every(s => s.refSourceId !== fileNode.id));
+console.log('PASS scoped context, multiple references, regular links, missing headings and live upstream fingerprints');

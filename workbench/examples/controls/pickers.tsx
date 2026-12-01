@@ -80,7 +80,7 @@ export function Preview({ rule = bodyRule } = {}) {
   return <div ref={ref}>{context && <CanvasTypographyPreview rule={rule} context={context} zoom={zoom} onZoom={setZoom}
     playing={playing} onPlayingChange={setPlaying} />}</div>;
 }
-export function RuleEffect() { return <Preview rule={designRules.find(rule => rule.id === 'outerRadius')!} />; }
+export function RuleEffect() { return <Preview rule={designRules.find(rule => rule.id === 'nodeRowGap')!} />; }
 export function Execution() { return <NodeExecutionPicker nodeId={draftId} />; }
 export function Badge() {
   const [model, select] = useState(apiModel);

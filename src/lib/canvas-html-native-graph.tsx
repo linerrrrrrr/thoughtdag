@@ -12,13 +12,14 @@ import { currentNativeGraph } from './canvas-html-native-source';
 import { clonePassiveElement } from './canvas-html-surface';
 import { canvasHtmlAssets } from './canvas-html-assets';
 import { isContentKind } from './content';
-import { effectiveNodeGeometry } from './node-geometry';
-import { resolveEdgeAnchors } from './edge-anchors';
-import { createEdgeRoutingContext } from './edge-path';
+import { effectiveNodeGeometry, nodeGeometryMinimum } from './node-geometry';
+import { handleSide, resolveEdgeAnchors } from './edge-anchors';
+import { createEdgeRoutingContext, resolveEdgeRoute } from './edge-path';
+import { carriesContext } from './graph';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
 import { useConnectionLayoutPreferences, type ConnectionLayout } from './connection-layout-preferences';
 import { CanvasEdgeRouting, CanvasConnectionLayout, StaticEdgeLabels } from './edge-routing-context';
-import { isOverviewRulerHandle, overviewRulerMarks } from './overview-ruler';
+import { isOverviewRulerHandle, overviewRulerMarks, rulerGeometry } from './overview-ruler';
 import { getNodeNameSource } from './node-display-name';
 import { activeSummary } from '../utils';
 import { t } from '../i18n';
@@ -112,15 +113,37 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
   }
 }
 
-function markNativeNode(element: HTMLElement, node: ThoughtNode) {
+function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolean) {
   element.dataset.exportNode = node.id;
   if (node.data.stepKind === 'frame') element.dataset.exportFrame = '';
   const marks = overviewRulerMarks(node.data);
   const indices = new Map(marks.map((mark, index) => [mark.id, index]));
+  // After a card leaves the viewport its edge retains the last measured port.
+  // Place the static tick at that same height, including when the text wraps.
+  const trackHeight = (node.measured?.height ?? 0) - 2 * rulerGeometry.inset;
+  const frozenTops = new Map<string, number>();
+  if (!mounted && trackHeight > 0 && marks.length) {
+    // A legacy material can declare a narrower wrapper than its CSS minimum.
+    // The full card places its absolute ruler against that wrapper.
+    const ruler = element.querySelector<HTMLElement>('.content-card[data-node-detail-level="full"] > [data-overview-ruler]');
+    if (ruler && node.measured?.width) {
+      const overhang = nodeGeometryMinimum(node).width - node.measured.width;
+      if (overhang > 0) ruler.style.marginLeft = `${overhang}px`;
+    }
+    for (const handle of node.handles ?? []) {
+      if (handle.type !== 'source' || !handle.id || !indices.has(handle.id)) continue;
+      frozenTops.set(handle.id, (handle.y + (handle.height ?? 0) / 2 - rulerGeometry.inset) / trackHeight * 100);
+    }
+  }
   for (const tick of element.querySelectorAll<HTMLElement>('[data-overview-ruler-mark]')) {
-    const index = indices.get(tick.dataset.overviewRulerMark!);
+    const id = tick.dataset.overviewRulerMark!;
+    const index = indices.get(id);
     if (index === undefined) tick.remove();
-    else tick.dataset.rulerIndex = String(index);
+    else {
+      tick.dataset.rulerIndex = String(index);
+      const top = frozenTops.get(id);
+      if (top !== undefined) tick.style.top = `${top}%`;
+    }
   }
   for (const button of element.querySelectorAll('button[aria-label]')) {
     if (button.getAttribute('aria-label') === t('reader.open')) button.setAttribute('data-open-export-reader', node.id);
@@ -166,7 +189,7 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
     return { ...node, initialWidth: size.width, initialHeight: size.height, measured: size, handles };
   });
   const byId = new Map(nodes.map(node => [node.id, node]));
-  const edges = inputEdges.flatMap(edge => {
+  const edges = inputEdges.flatMap<ThoughtEdge>(edge => {
     const source = byId.get(edge.source), target = byId.get(edge.target);
     if (!source || !target || source.hidden || target.hidden || edge.hidden) return [];
     const anchors = resolveEdgeAnchors(edge, byId, undefined, undefined, layout);
@@ -264,13 +287,35 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     const id = object?.getAttribute('data-id');
     const node = id && byId.get(id);
     if (object && node) {
-      markNativeNode(object as HTMLElement, node);
+      markNativeNode(object as HTMLElement, node, visibleNodes.has(node.id));
       copies.set(node.id, object as HTMLElement);
     }
   }
+  const routing = createEdgeRoutingContext(nodes, edges, useEdgeRoutingPreferences.getState().settings);
+  const incoming = new Map<string, string[]>();
+  const arrival = (edge: ThoughtEdge) => JSON.stringify([edge.target, edge.targetHandle]);
+  for (const edge of edges.filter(carriesContext)) {
+    const key = arrival(edge);
+    if (!incoming.has(key)) incoming.set(key, []);
+    incoming.get(key)!.push(edge.id);
+  }
+  // Keep the route and port choices from the visible canvas. Reflow in a
+  // standalone file only requires geometry, including for offscreen objects.
+  const wireGeometry = edges.map(edge => {
+    const siblings = incoming.get(arrival(edge)) ?? [];
+    return {
+      id: edge.id, source: edge.source, target: edge.target,
+      sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle,
+      sourceSide: handleSide(edge.sourceHandle), targetSide: handleSide(edge.targetHandle),
+      mode: resolveEdgeRoute(edge.data?.route, byId.get(edge.source)?.data.edgeRouteDefault, routing.settings.defaultRoute),
+      lane: routing.lanes.get(edge.id), incomingIndex: Math.max(0, siblings.indexOf(edge.id)), incomingCount: siblings.length,
+    };
+  });
   return {
     mount(root: HTMLElement, readings?: ReadonlyMap<string, string>) {
       const viewport = root.querySelector('.react-flow__viewport');
+      const canvas = viewport?.closest<HTMLElement>('.react-flow');
+      if (canvas) canvas.dataset.exportRoutes = JSON.stringify({ settings: routing.settings, fixedPorts: !!layout, edges: wireGeometry });
       const ordered = nodes.flatMap(node => copies.has(node.id) ? [copies.get(node.id)!] : []);
       viewport?.querySelector(nodeLayer)?.replaceChildren(...ordered);
       viewport?.querySelector(edgeLayer)?.replaceChildren(...wires.filter((el): el is Element => !!el));

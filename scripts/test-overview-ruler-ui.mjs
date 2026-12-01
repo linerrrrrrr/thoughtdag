@@ -38,6 +38,10 @@ const ready = () => page.waitForFunction(() => window.__rf && window.__ui && win
   undefined, { timeout: 60000 });
 const camera = async zoom => {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 45, y: 45, zoom }, { duration: 0 }), zoom);
+  await page.waitForFunction(zoom => {
+    const world = document.querySelector('.react-flow__viewport');
+    return world && Math.abs(new DOMMatrix(getComputedStyle(world).transform).a - zoom) < .001;
+  }, zoom);
 };
 const graph = () => page.evaluate(() => ({
   ids: window.__store.getState().nodes.map(node => node.id),
@@ -46,13 +50,16 @@ const graph = () => page.evaluate(() => ({
 
 function measureRuler(element) {
   const tick = element.getBoundingClientRect();
-  const node = element.closest('.react-flow__node').getBoundingClientRect();
-  const track = element.closest('[data-overview-ruler]').querySelector('[data-overview-ruler-track]').getBoundingClientRect();
+  const ruler = element.closest('[data-overview-ruler]');
+  const node = ruler.parentElement.getBoundingClientRect();
+  const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
+  const axis = track.left + track.width / 2;
   const x = tick.left + tick.width / 2, y = tick.top + tick.height / 2;
   const hits = (x, y) => element.contains(document.elementFromPoint(x, y));
   const offsets = Array.from({ length: 51 }, (_, i) => i - 25);
   return {
-    geometry: { width: tick.width, height: tick.height, trackWidth: track.width, gap: tick.left - node.right },
+    geometry: { width: tick.width, height: tick.height, trackWidth: track.width,
+      axisOffset: axis - node.right, beforeAxis: axis - tick.left, afterAxis: tick.right - axis },
     centerReceivesPointer: hits(x, y),
     hitWidth: offsets.filter(dx => hits(x + dx, y)).length,
     hitHeight: offsets.filter(dy => hits(x, y + dy)).length,
@@ -62,8 +69,8 @@ function measureRuler(element) {
 function assertHitTarget(metrics) {
   assert.ok(metrics.centerReceivesPointer, 'The colored stripe must receive its own pointer events');
   // Sampling whole screen pixels can change the count by one at either end.
-  assert.ok(Math.abs(metrics.hitWidth - 16) <= 1 && Math.abs(metrics.hitHeight - 14) <= 1,
-    'The transparent target measures 16 × 14 screen pixels: ' + JSON.stringify(metrics));
+  assert.ok(Math.abs(metrics.hitWidth - Math.max(16, metrics.geometry.width)) <= 1 && Math.abs(metrics.hitHeight - 14) <= 1,
+    'The pointer target includes the complete visible stripe and stays at least 16 × 14 screen pixels: ' + JSON.stringify(metrics));
 }
 
 async function drag(source, destination) {
@@ -195,10 +202,11 @@ try {
   const initialMetrics = await earlyMark.evaluate(measureRuler);
   assertHitTarget(initialMetrics);
   const baseline = initialMetrics.geometry;
-  assert.ok(Math.abs(baseline.width - 6) < .25 && Math.abs(baseline.height - 2) < .25,
-    'The visible tick is a 6 × 2 canvas-unit stripe at 100%');
-  assert.ok(Math.abs(baseline.trackWidth - 1) < .25 && Math.abs(baseline.gap - 12) <= 1,
-    'The one-unit track sits just outside the right edge of the card: ' + JSON.stringify(baseline));
+  assert.ok(Math.abs(baseline.width - 20) < .1 && Math.abs(baseline.height - 1) < .1,
+    'The visible tick is a 20 × 1 canvas-unit stripe at 100%');
+  assert.ok(Math.abs(baseline.trackWidth - 2 * baseline.height) < .1 && Math.abs(baseline.axisOffset - 18) < .1 &&
+    Math.abs(baseline.beforeAxis - 10) < .1 && Math.abs(baseline.afterAxis - 10) < .1,
+    'The stripe spans 10 units on each side of the track, centered 18 units outside the card: ' + JSON.stringify(baseline));
   for (const zoom of [.4, 2]) {
     await camera(zoom);
     await assertWireAtMark(wires[0].id, 'note', early);
@@ -317,6 +325,65 @@ try {
   await span.waitFor();
   await card('file').locator('[data-pdf-annotation]').first().waitFor();
   await page.screenshot({ path: `${output}/overview-ruler.png` });
+
+  await page.evaluate(() => {
+    const state = window.__store.getState();
+    const question = '# 河岸记录\n\n共享背景。\n\n## 步行路程\n\n沿河一千米。\n\n## 路口等候\n\n等候时间为两分钟。\n\n# 市场记录\n\n市场周日休息。';
+    const nodes = state.nodes.filter(node => ['note', 'target'].includes(node.id))
+      .map(node => node.id === 'note' ? { ...node, data: { ...node.data, question,
+        highlights: [{ id: 'waiting', text: '等候时间' }] } } : node);
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges: [] }], historyIndex: 0 });
+  });
+  await camera(1);
+  const chapter = card('note').locator('[data-ruler-kind="chapter"]').first();
+  const section = card('note').locator('[data-ruler-kind="section"]').last();
+  await section.waitFor();
+  assert.equal(await marks('note').count(), 5);
+  assert.equal(await card('note').locator('[data-overview-ruler-track]').count(), 1);
+  for (const tick of await marks('note').all()) {
+    const metrics = await tick.evaluate(measureRuler);
+    for (const dimension of ['width', 'height', 'axisOffset', 'beforeAxis', 'afterAxis']) {
+      assert.ok(Math.abs(metrics.geometry[dimension] - baseline[dimension]) < .1,
+        `Chapters, sections and highlights share the same ${dimension} on the right-hand track`);
+    }
+    assert.ok(metrics.centerReceivesPointer, 'Each co-located range keeps its own pointer target');
+  }
+  for (const [theme, colors] of [
+    ['dark', ['rgb(117, 165, 255)', 'rgb(170, 170, 170)', 'rgb(241, 217, 73)']],
+    ['light', ['rgb(50, 103, 200)', 'rgb(116, 116, 116)', 'rgb(171, 145, 0)']],
+  ]) {
+    await detailAndLighting('full', theme, 'zh');
+    const rendered = await marks('note').evaluateAll(elements => Object.fromEntries(
+      elements.map(el => [el.dataset.rulerKind, getComputedStyle(el).backgroundColor])));
+    assert.deepEqual([rendered.chapter, rendered.section, rendered.highlight], colors);
+    const noteBox = await card('note').boundingBox(), rulerBox = await chapter.boundingBox();
+    await page.screenshot({ path: `${output}/ruler-kinds-${theme}.png`, clip: {
+      x: noteBox.x - 8, y: noteBox.y - 8,
+      width: rulerBox.x + rulerBox.width - noteBox.x + 16, height: noteBox.height + 16,
+    } });
+  }
+  const scopedText = id => page.evaluate(async id => {
+    const { buildIncomingContext } = await import('/src/store/context-builder.ts');
+    const { nodes, edges } = window.__store.getState();
+    return buildIncomingContext(id, nodes, edges).messages.map(message => message.content).join('\n');
+  }, id);
+  await drag(section, destination);
+  const sectionId = await section.getAttribute('data-overview-ruler-mark');
+  const sectionWire = await waitForWire('note', sectionId, 'target');
+  await assertWireAtMark(sectionWire.id, 'note', sectionId);
+  const sectionContext = await scopedText('target');
+  assert.match(sectionContext, /## 路口等候\s+等候时间为两分钟。/);
+  assert.doesNotMatch(sectionContext, /沿河一千米|市场周日休息|共享背景/);
+  const chapterId = await chapter.getAttribute('data-overview-ruler-mark');
+  await drag(chapter, { x: 1100, y: 815 });
+  const chapterWire = await waitForWire('note', chapterId);
+  assert.notEqual(chapterWire.target, 'target');
+  await assertWireAtMark(chapterWire.id, 'note', chapterId);
+  const chapterContext = await scopedText(chapterWire.target);
+  assert.match(chapterContext, /共享背景[\s\S]*沿河一千米[\s\S]*等候时间为两分钟/);
+  assert.doesNotMatch(chapterContext, /市场周日休息/);
+  console.log('PASS dragging a heading to a question or empty canvas supplies just its Markdown range');
 
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);

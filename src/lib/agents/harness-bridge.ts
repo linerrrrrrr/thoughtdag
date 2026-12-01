@@ -116,10 +116,10 @@ export async function harnessOutbound(nodeId: string, model: string | undefined)
       const parent = nodes.find((n) => n.id === parentId);
       const source = parent?.data.importSource;
       if (source?.runner === 'dsh' && source.sessionId && source.itemIds?.[0]) {
-        // Recompile when a saved native history might retain a disconnected ancestor.
+        // The saved session can omit a new chapter reference or retain a disconnected ancestor.
         const ancestors = walkUpAncestors(parentId, nodes, edges.filter(isStructuralEdge));
         const ancestorIds = new Set(ancestors.ordered.map((node) => node.id));
-        if (edges.some((edge) => !carriesContext(edge) && ancestorIds.has(edge.target))) return base;
+        if (edges.some((edge) => !isStructuralEdge(edge) && ancestorIds.has(edge.target))) return base;
         const hasLaterTurn = edges.some((edge) => edge.source === parentId && nodes.some((n) => n.id === edge.target && n.data.importSource?.sessionId === source.sessionId));
         const unchanged = !parent?.data.source || (parent.data.source.question === parent.data.question && parent.data.source.response === parent.data.response);
         const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();

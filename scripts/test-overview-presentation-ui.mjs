@@ -31,6 +31,7 @@ await page.addInitScript(() => {
 });
 const root = id => page.locator('.react-flow__node[data-id="' + id + '"] > [data-node-detail-level]');
 const near = (actual, expected, label, tolerance = .7) => assert.ok(Math.abs(actual - expected) <= tolerance, label + ': ' + actual + ' vs ' + expected);
+const layoutDensity = zoom => Math.min(1, Math.max(.11, zoom) / .44);
 const settle = () => page.waitForTimeout(100);
 const zoom = async value => {
   await page.evaluate(value => window.__rf.setViewport({ x: 100, y: 110, zoom: value }, { duration: 0 }), value);
@@ -82,7 +83,10 @@ async function checkResponsiveHeader(lang) {
     const [box, left, right] = await Promise.all([card, fold, read].map(locator => locator.boundingBox()));
     near(box.width, width * scale, label + ' projected width');
     for (const button of [left, right]) {
-      assert.ok(button && button.width >= 23.5 && button.height >= 23.5, label + ' main hit target');
+      assert.ok(button, label + ' main hit target');
+      const hit = Math.max(24, 32 * layoutDensity(scale)) * .75;
+      near(button.width, hit, label + ' main target width');
+      near(button.height, hit, label + ' main target height');
       assert.ok(button.x >= box.x && button.x + button.width <= box.x + box.width, label + ' main action fits');
     }
     near(left.y + left.height / 2, right.y + right.height / 2, label + ' main actions share one row');
@@ -97,7 +101,7 @@ async function checkResponsiveHeader(lang) {
         text: summary.querySelector('[data-node-name]').getBoundingClientRect().left - summary.getBoundingClientRect().left,
       };
     });
-    near(inset.header, 6, label + ' minimum inset');
+    near(inset.header, 6 * layoutDensity(scale), label + ' minimum inset at this scale');
     near(inset.text, inset.header, label + ' summary and header share an inset');
     const visible = await card.locator('.thought-node-header button:visible').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
     if (width === 365 && scale === .5) reference = visible;
@@ -260,14 +264,14 @@ try {
               near(m.font, (detail === 'compact' ? 14 : 16) * .75 * scale, label + ' type role');
               const layoutWidth = m.width / (.75 * scale);
               const inset = layoutWidth <= 256 ? 8 : layoutWidth <= 384 ? 12 : 16;
-              near(m.inset, inset, label + ' density at the content scale');
+              near(m.inset, inset * layoutDensity(value), label + ' density at the content scale');
               near(m.radius, Math.min(14 * value, .06 * Math.min(m.width, m.height)), label + ' visible short-side corner');
               near(m.width, width * value, label + ' saved width');
               near(m.height, m.wrapperHeight, label + ' visible geometry');
               assert.deepEqual(m.overflow, [], label + ' content stays within the card');
               if (m.action != null) {
-                near(m.action, 32 * .75 * scale, label + ' hit area');
-                near(m.icon, 16 * .75 * scale, label + ' icon');
+                near(m.action, Math.max(24, 32 * layoutDensity(value)) * .75 * scale, label + ' hit area');
+                near(m.icon, Math.max(12, 16 * layoutDensity(value)) * .75 * scale, label + ' icon');
               }
               measured++;
             }

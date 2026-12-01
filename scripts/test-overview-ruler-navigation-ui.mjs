@@ -32,11 +32,15 @@ await context.addInitScript(() => {
   localStorage.setItem('thoughtdag.lang', 'zh');
 });
 const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
-const marks = id => card(id).locator('[data-overview-ruler] [data-overview-ruler-mark]');
+const marks = id => card(id).locator('[data-ruler-kind="highlight"]');
 const ready = () => page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated(),
   undefined, { timeout: 60000 });
 const camera = async zoom => {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 45, y: 45, zoom }, { duration: 0 }), zoom);
+  await page.waitForFunction(zoom => {
+    const world = document.querySelector('.react-flow__viewport');
+    return world && Math.abs(new DOMMatrix(getComputedStyle(world).transform).a - zoom) < .001;
+  }, zoom);
 };
 const graph = () => page.evaluate(() => ({
   ids: window.__store.getState().nodes.map(node => node.id),
@@ -134,11 +138,15 @@ async function checkConversationRulerGeometry() {
       const right = ruler.parentElement.getBoundingClientRect().right;
       const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
       const marks = [...ruler.querySelectorAll('[data-overview-ruler-mark]')];
-      return { tick: Math.min(...marks.map(mark => mark.getBoundingClientRect().left)) - right,
-        axis: track.left + track.width / 2 - right };
+      const axis = track.left + track.width / 2;
+      return { axis: axis - right, marks: marks.map(mark => {
+        const box = mark.getBoundingClientRect();
+        return [axis - box.left, box.right - axis];
+      }) };
     });
-    assert.ok(Math.abs(gaps.tick - 12 * zoom) < .1 && Math.abs(gaps.axis - 15 * zoom) < .1,
-      `Ruler gap from the conversation's outer border at zoom ${zoom}: ${JSON.stringify(gaps)}`);
+    assert.ok(Math.abs(gaps.axis - 18 * zoom) < .1 &&
+      gaps.marks.every(halves => halves.every(half => Math.abs(half - 10 * zoom) < .1)),
+      `Ruler symmetry and axis offset from the conversation's outer border at zoom ${zoom}: ${JSON.stringify(gaps)}`);
   }
   const box = await report.boundingBox();
   const ruler = await report.locator('[data-overview-ruler]').boundingBox();
@@ -160,10 +168,13 @@ try {
   await ready();
   await checkConversationRulerGeometry();
   await page.evaluate(content => {
+    // Leave an isolated late highlight for the exact proportional-position check.
+    // Adjacent headings share the rail and move apart to preserve their pointer targets.
+    const observations = Array.from({ length: 65 }, (_, i) => `观测点 ${i + 1} 的附加记录。`);
     const body = [
-      '起始观测：**沿河**复查。',
-      ...Array.from({ length: 65 }, (_, i) => `观测点 ${i + 1} 的附加记录。`),
-      '后续观测：**沿河**复查。',
+      '## 起点', '### **测量**方法', '起始观测：**沿河**复查。',
+      ...observations.slice(0, 40), '> ### 测量方法', '## 终点', '### **测量**方法',
+      ...observations.slice(40), '后续观测：**沿河**复查。',
       ...Array.from({ length: 12 }, (_, i) => `补充记录 ${i + 1}。`),
     ].join('\n\n');
     const highlights = [{ id: 'repeated', text: '沿河复查' }];
@@ -182,7 +193,7 @@ try {
       ] }),
       make('target', 850, 150, 470, 420, { question: '复查哪些路段？', response: body, responses: [body], highlights }),
       make('two-files', 800, 690, 480, 300, { stepKind: 'file', attachments: ['first', 'second'].map(id => ({
-        id, name: `${id}.txt`, type: 'text/plain', content: '各路段共用同一句记录。', size: 32,
+        id, name: `${id}.md`, type: 'text/markdown', content: '## 记录\n\n各路段共用同一句记录。', size: 32,
       })) }),
     ];
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [],
@@ -220,6 +231,13 @@ try {
   await page.keyboard.press('Enter');
   await assertInReadingViewport(passage(card('note'), '起始观测'));
   console.log('PASS repeat clicks and keyboard activation navigate to the requested occurrence in the material');
+
+  const sectionTicks = card('note').locator('[data-ruler-kind="section"]');
+  const lastSection = scope => scope.locator('h3[data-ruler-heading="测量方法"]').last();
+  assert.equal(await sectionTicks.count(), 2, 'A heading inside a block quote has no section port');
+  await sectionTicks.last().press('Enter');
+  await assertInReadingViewport(lastSection(card('note')));
+  assert.equal(await reader.count(), 0);
 
   const answerTick = marks('target').last();
   await answerTick.click();
@@ -273,6 +291,9 @@ try {
     'Opening a docked ruler jump must override an earlier selection of another material');
   await marks('note').first().click();
   await assertInReadingViewport(passage(readingSurface, '起始观测'));
+  await sectionTicks.last().click();
+  await assertInReadingViewport(lastSection(readingSurface));
+  assert.equal(await lastSection(readingSurface).getAttribute('data-ruler-destination'), '');
   assert.deepEqual(await graph(), beforeJumps, 'Navigation must never create a question or a wire');
   console.log('PASS compact-card ticks reveal the passage in the reader and each later click moves to its own occurrence');
 
@@ -304,6 +325,12 @@ try {
   assert.equal(await firstFile.locator('p').textContent(), await secondFile.locator('mark.highlight-mark').textContent());
   assert.equal(await firstFile.locator('mark.highlight-mark').count(), 0);
   console.log('PASS a highlight in the combined reader stays on the selected attachment after reopening');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+  await reader.waitFor({ state: 'detached' });
+  await card('two-files').locator('[data-ruler-kind="chapter"][data-overview-ruler-mark*="/second/"]').press('Enter');
+  await assertInReadingViewport(secondFile.locator('h2[data-ruler-destination]'));
+  assert.equal(await firstFile.count(), 0);
+  console.log('PASS repeated Markdown sections and attachment chapters land on their own headings in cards and readers');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

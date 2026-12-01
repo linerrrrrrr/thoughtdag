@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, Link } from 'lucide-react';
 import { useStore } from '../../store';
 import { useContextInspection } from '../../lib/context-inspection';
-import { isSingleNodeReference, isStructuralEdge } from '../../lib/graph';
+import { chapterReferenceHandle, isSingleNodeReference, isStructuralEdge } from '../../lib/graph';
+import { referencedHeading } from '../../lib/node-input-sources';
 import { getNodeNameSource } from '../../lib/node-display-name';
 import { isViewerMode } from '../../lib/viewer';
 import { useT } from '../../i18n';
@@ -25,9 +26,11 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
   const references = inspect ? edges.filter(edge => edge.target === nodeId && isSingleNodeReference(edge)) : [];
   if (!inspect && incoming.length < 2) return null;
 
-  const labelOf = (sourceId: string): string => {
-    const n = nodes.find((x) => x.id === sourceId);
-    if (!n) return sourceId.slice(0, 8);
+  const labelOf = (edge: ThoughtEdge): string => {
+    const n = nodes.find((x) => x.id === edge.source);
+    if (!n) return edge.source.slice(0, 8);
+    const chapter = chapterReferenceHandle(edge);
+    if (chapter) return referencedHeading(n, chapter)?.text ?? t('contextSources.missingHeading');
     return getNodeNameSource(n.data, t('ctx.unnamedNode'));
   };
 
@@ -66,7 +69,7 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
       <span className="context-source-number" aria-hidden={kind !== 'ordered' || undefined}>
         {kind === 'ordered' ? index + 1 : <Link size={13} strokeWidth={1.75} />}
       </span>
-      <span className="context-source-name">{labelOf(edge.source)}
+      <span className="context-source-name">{labelOf(edge)}
       </span>
       {kind === 'ordered' && incoming.length > 1 && !isViewerMode && <span className="context-source-actions">
         <button type="button" className="context-source-action" disabled={index === 0}
@@ -90,7 +93,8 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
       {references.length > 0 && <div className="context-source-group">
         <div className="context-source-group-title">{t('contextSources.references')}</div>
         {references.map((edge, index) => sourceRow(edge, index, 'reference'))}
-        <p className="context-source-hint">{t('contextSources.referenceHint')}</p>
+        <p className="context-source-hint">{t(references.some(edge => chapterReferenceHandle(edge))
+          ? 'contextSources.headingHint' : 'contextSources.referenceHint')}</p>
       </div>}
     </div>
   );

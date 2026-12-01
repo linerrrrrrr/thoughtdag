@@ -4,7 +4,7 @@ import { attachmentFingerprint } from './attachment-fingerprint';
 import { countTokens } from '../utils';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
-import { carriesContext } from './graph';
+import { carriesContext, chapterReferenceHandle } from './graph';
 
 // Context Bundle v0 — the compiler's portable output: what the target model
 // should see next, and where every piece came from. This file is the
@@ -43,7 +43,7 @@ export interface BundleMessageItem {
     node_id?: string;
     attachment_id?: string;
   };
-  selection: { mode: 'full'; reason: string };
+  selection: { mode: 'full'; reason: string } | { mode: 'section'; reason: string; source_handle: string };
 }
 
 export interface BundleMaterial {
@@ -153,6 +153,7 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
       source: e.source,
       target: e.target,
       isCrossLink: e.data?.isCrossLink || undefined,
+      chapterHandle: chapterReferenceHandle(e),
     }));
   return { nodes: nodePart, edges: edgePart };
 }
@@ -197,7 +198,9 @@ export async function compileContextBundle(
         node_id: src.nodeId ?? src.refSourceId,
         attachment_id: src.attachmentId,
       },
-      selection: { mode: 'full', reason: `structural-${src.layer}` },
+      selection: src.chapterHandle
+        ? { mode: 'section', reason: 'heading-reference', source_handle: src.chapterHandle }
+        : { mode: 'full', reason: `structural-${src.layer}` },
     };
   });
 

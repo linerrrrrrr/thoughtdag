@@ -58,7 +58,7 @@ export const canvasExamples: Record<string, Example> = {
   NodeResizeControls: example(nodes, '节点尺寸控制柄', '拖动选中节点边缘的控制柄，调整宽度、高度或两者。', node.ThoughtExample),
   ResizeGrip: example(nodes, '尺寸调节标记', '在节点边缘找到横向、纵向和对角线标记，拖动改变尺寸。', node.ThoughtExample),
   NodeTokenUsage: example(nodes, '节点用量条', '对照不同回答长度，查看问题、回答和推理在用量条中的占比。', node.TokenExample),
-  OverviewRuler: example(nodes, '节点高亮标尺', '在节点右侧点击高亮刻度定位原文，刻度也可作为连线起点。', node.ThoughtExample),
+  OverviewRuler: example(nodes, '节点概览标尺', '蓝色标示章，灰色标示节，黄色标示高亮。点击右侧刻度定位原文。', node.OverviewRulerExample),
   ZoomText: example(nodes, '随缩放变化的摘要', '拖动缩放滑块，观察摘要如何随画布比例改变层级。', node.ZoomExample),
   LadderMorph: example(nodes, '分层摘要过渡', '在四个层级间拖动，观察相同词语在摘要过渡中的位置。', node.LadderExample, 'ZoomText'),
   FrameNode: example(selections, '画布分区', '拖动分区、编辑标题，或拖动边缘调整区域大小。', node.FrameExample),

@@ -7,8 +7,8 @@ import { fmt, useT } from '../i18n';
 import { useConnectionLayoutPreferences } from '../lib/connection-layout-preferences';
 import { useContextInspection } from '../lib/context-inspection';
 import { getNodeNameSource } from '../lib/node-display-name';
-import { changedInputFiles, inputGraph } from '../lib/node-input-sources';
-import { inheritedAttachments, isSingleNodeReference } from '../lib/graph';
+import { changedInputFiles, inputGraph, referencedHeading } from '../lib/node-input-sources';
+import { chapterReferenceHandle, inheritedAttachments, isSingleNodeReference } from '../lib/graph';
 import { isContentKind } from '../lib/content';
 import { useUiStore } from '../lib/ui-store';
 import { isViewerMode } from '../lib/viewer';
@@ -61,14 +61,15 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
       for (const edge of graph.incoming.get(nodeId) ?? []) {
         const owner = graph.byId.get(edge.source);
         if (!owner || owner.data.stepKind === 'frame') continue;
-        if (isContentKind(owner.data.stepKind)) {
+        const material = isContentKind(owner.data.stepKind);
+        if (material && !chapterReferenceHandle(edge)) {
           direct.add(owner.id);
           if (showAttachments) {
             const attachment = owner.data.stepKind === 'file' ? owner.data.attachments?.[0] : undefined;
             materials.push({ kind: 'material', owner, edge, attachment });
             if (attachment) files.add(owner.id);
           }
-        } else turns.push({ kind: 'conversation', owner, edge });
+        } else turns.push({ kind: material ? 'material' : 'conversation', owner, edge });
       }
       if (showAttachments) {
         for (const attachment of target.data.attachments ?? []) materials.push({ kind: 'local', owner: target, attachment });
@@ -89,19 +90,26 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
   const renderRow = (row: SourceRow) => {
     const { kind, owner, attachment, edge } = row;
     const sourceName = getNodeNameSource(owner.data, t('ctx.unnamedNode'));
-    const name = attachment?.name || sourceName;
+    const chapterHandle = edge && chapterReferenceHandle(edge);
+    const heading = referencedHeading(owner, chapterHandle);
+    const name = chapterHandle ? heading?.text ?? t('contextSources.missingHeading') : attachment?.name || sourceName;
     const Icon = attachment ? fileIconFor(attachment.name, attachment.type) : nodeKindIcons[canvasNodeKind(owner)];
     let origin = '';
     if (kind === 'material') origin = t(owner.data.stepKind === 'file' ? 'inputRegion.sharedFile' : 'inputRegion.material');
     if (kind === 'conversation' && edge && isSingleNodeReference(edge)) origin = t('inputRegion.reference');
     if (kind === 'local') origin = t('inputRegion.local');
     if (kind === 'inherited') origin = fmt(t('inputRegion.inherited'), { name: sourceName });
+    if (chapterHandle) {
+      const file = heading?.attachmentId && owner.data.attachments?.find(item => item.id === heading.attachmentId);
+      origin = fmt(t('inputRegion.headingSource'), { name: file ? file.name : sourceName });
+    }
     const excluded = !!attachment && (data.excludedAttachmentIds?.includes(attachment.id) ||
       (row.ancestorExcluded && !data.includedAttachmentIds?.includes(attachment.id)));
     const trace = () => { if (edge) useContextInspection.getState().trace(nodeId, edge.id); };
     const onOpen = () => {
       if (kind === 'conversation') { trace(); return; }
-      useUiStore.getState().setReaderNodeId(owner.id, attachment ? { attachmentId: attachment.id } : undefined);
+      useUiStore.getState().setReaderNodeId(owner.id, heading ? { rulerMark: heading, attachmentId: heading.attachmentId }
+        : attachment ? { attachmentId: attachment.id } : undefined);
     };
     const openLabel = fmt(t(kind === 'conversation' ? 'inputRegion.trace' : 'inputRegion.open'), { name });
     const actionLabel = fmt(t(edge ? 'inputRegion.disconnect' : 'inputRegion.remove'), { name });

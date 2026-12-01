@@ -1,9 +1,12 @@
 import { indexHighlightedPassages } from './highlight-navigation';
+import { indexRulerHeadings, rulerHeadingRange } from './ruler-heading-navigation';
 import type { OverviewRulerMark } from './overview-ruler';
 
 export interface RulerLayout {
   height: number;
   borderRight: number;
+  borderTop: number;
+  borderBottom: number;
   /** CSS pixels from the top of this track. Unmounted passages have no entry. */
   tops: Map<string, number>;
 }
@@ -41,7 +44,17 @@ export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[
       const top = passageTop(range, card, track, height);
       if (top !== undefined) tops.set(id, top);
     }
-    publish({ height, borderRight: parseFloat(getComputedStyle(card).borderRightWidth), tops });
+    // Full material cards place absolute children against the React Flow
+    // wrapper. Conversation and overview shells establish their own block.
+    const block = ruler.offsetParent instanceof HTMLElement ? ruler.offsetParent : card;
+    const style = getComputedStyle(block);
+    const bounds = block.getBoundingClientRect();
+    const shell = card.getBoundingClientRect();
+    const zoom = bounds.width / block.offsetWidth || 1;
+    publish({ height, tops,
+      borderRight: parseFloat(style.borderRightWidth) + (shell.right - bounds.right) / zoom,
+      borderTop: parseFloat(style.borderTopWidth) + (bounds.top - shell.top) / zoom,
+      borderBottom: parseFloat(style.borderBottomWidth) + (shell.bottom - bounds.bottom) / zoom });
   };
   const resize = new ResizeObserver(measure);
   const bind = () => {
@@ -54,10 +67,17 @@ export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[
         const turnMarks = marks.filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn);
         if (!turnMarks.length) continue;
         const selector = surface === 'note' ? '[data-content-body] .markdown-body' : `[data-highlight-turn="${turn}"]`;
-        const find = indexHighlightedPassages(body.querySelectorAll<HTMLElement>(selector));
+        const scopes = body.querySelectorAll<HTMLElement>(selector);
+        const find = turnMarks.some(mark => !mark.chapter) ? indexHighlightedPassages(scopes) : undefined;
+        const findHeading = turnMarks.some(mark => mark.chapter) ? indexRulerHeadings(scopes) : undefined;
         const occurrences = new Map<string, Range[]>();
         for (const mark of turnMarks) {
-          const matches = occurrences.get(mark.text) ?? [...find(mark.text)];
+          if (mark.chapter) {
+            const heading = findHeading?.(mark);
+            if (heading) ranges.set(mark.id, rulerHeadingRange(heading));
+            continue;
+          }
+          const matches = occurrences.get(mark.text) ?? [...find!(mark.text)];
           occurrences.set(mark.text, matches);
           const range = matches[mark.occurrence ?? 0];
           if (range) ranges.set(mark.id, range);

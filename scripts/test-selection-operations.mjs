@@ -170,6 +170,33 @@ try {
     assert.deepEqual(imported.map(edge => graph.edges.find(e => e.id === edge.id)?.sourceHandle), handles);
     assert.equal(new Set(graph.edges.map(edge => edge.id)).size, 4);
   });
+  await test('chapter links stay scoped to their Markdown attachment after split and copy', () => {
+    const source = node('file'), target = node('target');
+    source.data = { ...source.data, stepKind: 'file', attachments: [
+      { id: 'extra', name: 'notes.txt', type: 'text/plain', content: 'Other material' },
+      { id: 'main', name: 'notes.md', type: 'text/markdown', content: '# First\nBody\n\n# Second\nMore' },
+    ] };
+    const chapter = overviewRulerMarks(source.data).find(mark => mark.text === 'Second').id;
+    const store = makeStore(), state = () => store.getState();
+    store.setState({ nodes: [source, target], edges: [] });
+    state().addCrossLink(source.id, target.id, chapter);
+    state().addCrossLink(source.id, target.id, chapter);
+    assert.equal(state().edges.length, 1);
+    assert.equal(state().edges[0].data.isCrossLink, true);
+    assert.equal(state().edges[0].data.chapterHandle, chapter);
+    const graph = splitLegacyFileNodes({ nodes: state().nodes, edges: state().edges });
+    assert.equal(graph.edges.length, 1);
+    const owner = graph.nodes.find(node => node.data.attachments[0]?.id === 'main');
+    assert.equal(graph.edges[0].source, owner.id);
+    store.setState(graph);
+    state().duplicateSelection([owner.id, target.id]);
+    const copy = state().nodes.find(node => node.selected && node.data.stepKind === 'file');
+    const copyHandle = overviewRulerMarks(copy.data).find(mark => mark.text === 'Second').id;
+    const wire = state().edges.find(edge => edge.source === copy.id);
+    assert.notEqual(copyHandle, chapter);
+    assert.equal(wire.sourceHandle, copyHandle);
+    assert.equal(wire.data.chapterHandle, copyHandle);
+  });
   await test('legacy metadata does not block whole-canvas or selection layout and undo', async () => {
     for (const arrange of [state => state.relayout(), state => state.alignSelection(['a', 'b', 'c'])]) {
       const store = start(true); const state = () => store.getState();

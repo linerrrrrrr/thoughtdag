@@ -1,6 +1,11 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { upstreamParts } from '../store/context-builder';
-import { carriesContext } from './graph';
+import { carriesContext, chapterReferenceHandle } from './graph';
+import { overviewRulerMarks } from './overview-ruler';
+
+export function referencedHeading(node: ThoughtNode, handle: string | undefined) {
+  return handle ? overviewRulerMarks(node.data).find(mark => mark.id === handle && mark.chapter) : undefined;
+}
 
 interface InputGraph {
   nodes: ThoughtNode[];
@@ -19,7 +24,8 @@ export function inputGraph({ nodes, edges }: { nodes: ThoughtNode[]; edges: Thou
     n.id === previous.nodes[i].id && n.data === previous.nodes[i].data);
   const sameEdges = previous && edges.length === previous.edges.length && edges.every((e, i) => {
     const old = previous.edges[i];
-    return e.id === old.id && e.source === old.source && e.target === old.target && e.data === old.data;
+    return e.id === old.id && e.source === old.source && e.target === old.target && e.data === old.data
+      && chapterReferenceHandle(e) === chapterReferenceHandle(old);
   });
   if (previous && sameNodes && sameEdges) {
     latest = { nodes, edges, graph: previous };

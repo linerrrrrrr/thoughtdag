@@ -546,6 +546,8 @@ export interface ThoughtEdge extends Edge {
     route?: 'auto' | 'curve' | 'orthogonal';
     label?: string;
     isCrossLink?: boolean;
+    /** The heading range selected for context, independent of the rendered port. */
+    chapterHandle?: string;
     /** A visual relationship only. Overrides the underlying context behavior. */
     isAssociation?: boolean;
     /** Position of this edge's upstream BLOCK in the target's context when

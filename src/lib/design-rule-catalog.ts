@@ -1,18 +1,24 @@
-import { canvasTypeScale, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, type CanvasTypography } from './canvas-typography';
+import { canvasTypeScale, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, overviewLayoutScale, OVERVIEW_LAYOUT_FULL_ZOOM, OVERVIEW_LAYOUT_MIN_ZOOM, OVERVIEW_TIGHT_ZOOM, type CanvasTypography } from './canvas-typography';
+import { layoutAxisGap } from './layout-spacing';
+import type { CanvasLayoutOptions } from './canvas-layout';
 import {
   edgeHitWidth, edgeLabelScale, edgeOrderScale, edgeStrokeScale, nodeHorizontalInset, nodeInnerRadius,
-  nodeOuterRadius, projectLength, resizeMarkSize, RESIZE_HIT_SIZE, SELECTED_EDGE_WIDTH,
+  nodeOuterRadius, projectLength, resizeMarkSize, rulerGeometry, RESIZE_HIT_SIZE, SELECTED_EDGE_WIDTH,
   EDGE_ORDER_MIN_ZOOM, EDGE_STROKE_MIN_ZOOM,
 } from './canvas-dimensions';
 import { canvasGrid } from './canvas-grid';
 import { frameHeaderScale } from './frame-sizing';
-import { rulerGeometry } from './overview-ruler';
 import { typeRoles, type DesignRuleTokens, type TypeRole } from './design-rule-tokens';
 
 export { readDesignRuleTokens, type DesignRuleTokens } from './design-rule-tokens';
 
 export type RuleSample = 'width' | 'height' | 'radius' | 'insetX' | 'insetY' | 'text' | 'lineHeight'
-  | 'gap' | 'stroke' | 'handle' | 'hit' | 'positionX' | 'positionY' | 'size' | 'baseline';
+  | 'gap' | 'rowGap' | 'columnGap' | 'compactInterior' | 'stroke' | 'handle' | 'hit' | 'positionX' | 'positionY' | 'size' | 'baseline';
+export interface NodePairInputs extends Pick<CanvasLayoutOptions, 'density' | 'direction'> {
+  placement: 'auto' | 'manual';
+  nextX?: number;
+  nextY?: number;
+}
 export interface RuleContext {
   /** Camera scale (1 = 100%). Width and height use canvas coordinates. */
   zoom: number;
@@ -20,6 +26,7 @@ export interface RuleContext {
   height: number;
   settings: CanvasTypography;
   tokens: DesignRuleTokens;
+  pair?: NodePairInputs;
 }
 export interface DesignRule {
   id: string;
@@ -56,6 +63,49 @@ function overview(c: RuleContext, role: TypeRole, compact = false) {
   const s = canvasTypeScale(c.settings, c.zoom);
   const scale = compact ? s.compactCompensation : s.summaryCompensation * s.summary;
   return projectLength(c.tokens.type[role].size * c.tokens.density * scale, c.zoom);
+}
+
+function compactGeometry(c: RuleContext) {
+  const { length, borderStep } = c.tokens;
+  const scale = c.tokens.density * canvasTypeScale(c.settings, c.zoom).compactCompensation;
+  const layout = overviewLayoutScale(c.zoom);
+  const stroke = Math.max(1, Math.floor(scale / borderStep + 1e-8)) * borderStep;
+  const inset = nodeHorizontalInset(c.width / scale, length.toolbarInset, length.controlGap, length.surfaceInset);
+  const paddingX = inset * layout;
+  const available = (c.width - 2 * stroke) / scale - 2 * paddingX;
+  // NodeOverview's inline-size container tests the content box, after padding and border.
+  const inlineIdentity = c.zoom <= OVERVIEW_TIGHT_ZOOM && available <= 224;
+  const headingMin = length.controlSize * layout;
+  return {
+    scale, stroke, inset, inlineIdentity, paddingX, paddingY: length.toolbarInset * layout,
+    headingMin, action: Math.max(length.overviewControlMin, headingMin),
+    icon: Math.max(length.overviewIconMin, length.overviewIcon * layout),
+    identityGap: (inlineIdentity ? length.related : length.controlGap) * layout,
+  };
+}
+
+function compactRule(id: string, key: 'paddingX' | 'paddingY' | 'headingMin' | 'action' | 'icon' | 'identityGap',
+  label: Copy, formula: Copy, inputs?: DesignRule['inputs']) {
+  return rule(id, 'node', 'compactInterior', label, formula, c => {
+    const geometry = compactGeometry(c);
+    return projectLength(geometry[key] * geometry.scale, c.zoom);
+  }, inputs);
+}
+
+/** Two equal, fixed-footprint notes locked to a compact one-line name.
+ * The measured composition has no actions, file identity or second line.
+ * The browser snaps its border to the measured CSS layout increment before camera projection. */
+export function notePairGeometry(axis: 'x' | 'y', c: RuleContext) {
+  const pair = c.pair ?? { placement: 'auto', density: 'standard', direction: 'vertical' };
+  const extent = axis === 'x' ? c.width : c.height;
+  const autoStart = extent + layoutAxisGap(axis, pair);
+  const nextStart = pair.placement === 'manual' ? (axis === 'x' ? pair.nextX : pair.nextY) ?? autoStart : autoStart;
+  const { scale, stroke, paddingY, headingMin } = compactGeometry(c);
+  const lineBox = Math.max(c.tokens.type.control.line, headingMin);
+  const compactHeight = (2 * paddingY + lineBox) * scale + 2 * stroke;
+  const savedGap = Math.abs(nextStart) - extent;
+  const visibleGap = projectLength(Math.abs(nextStart) - (axis === 'x' ? c.width : compactHeight), c.zoom);
+  return { nextStart, compactHeight, savedGap, projectedGap: projectLength(savedGap, c.zoom), visibleGap };
 }
 
 const screenType = wording('界面字级 × 界面密度；画布缩放时保持不变。', 'Interface type size × interface density, constant across canvas zoom.');
@@ -106,6 +156,14 @@ function portDimension(key: 'port' | 'overviewPort' | 'portRadius' | 'portHit' |
 }
 
 export const designRules: readonly DesignRule[] = [
+  rule('nodeRowGap', 'world', 'rowGap', wording('上下两张简略笔记的净空', 'Vertical gap between compact notes'),
+    wording('两张笔记的上沿距离 × 倍率 − 简略笔记的屏幕高度。A 位于原点，两张均锁定简略、名称单行且无按钮。负值表示重叠。',
+      'Distance between top edges × zoom − the compact note’s screen height. A starts at the origin. Both notes are locked to compact with a one-line name and no actions. A negative gap indicates overlap.'),
+    c => notePairGeometry('y', c).visibleGap, 'size'),
+  rule('nodeColumnGap', 'world', 'columnGap', wording('左右两张简略笔记的净空', 'Horizontal gap between compact notes'),
+    wording('（两个左边缘之间的距离 − 节点宽度）× 画布倍率。A 位于原点，两张笔记等宽。负值表示重叠。',
+      'Distance between left edges minus the node width, multiplied by zoom. A starts at the origin and both notes have the same width. A negative gap indicates overlap.'),
+    c => notePairGeometry('x', c).visibleGap, 'width'),
   rule('body', 'node', 'text', wording('完整正文字号', 'Full body text'),
     wording(
       '正文基准字号 × min(倍率, 1) 的正文指数次方，随浏览器根字号换算。',
@@ -121,6 +179,24 @@ export const designRules: readonly DesignRule[] = [
       'Control size × interface density × min(1, zoom ÷ 0.22).',
     ),
     c => overview(c, 'control', true)),
+  compactRule('compactPaddingY', 'paddingY', wording('简略卡上下内边距', 'Compact card vertical padding'),
+    wording('上、下各一侧的内边距 = 工具栏内距 × 留白系数，再换算为屏幕尺寸。留白系数从 11% 时的 ¼ 增至 44% 时的 1。',
+      'Padding on each edge = toolbar inset × spacing factor, projected to the screen. The factor rises from ¼ at 11% zoom to 1 at 44%.')),
+  compactRule('compactPaddingX', 'paddingX', wording('简略卡左右内边距', 'Compact card horizontal padding'),
+    wording('每侧内边距 = 按节点逻辑宽度分档的内距 × 留白系数，再换算为屏幕尺寸。',
+      'Padding on each edge = the inset step for the logical node width × spacing factor, projected to the screen.'), 'width'),
+  compactRule('compactHeadingMin', 'headingMin', wording('简略标题栏最小高度', 'Compact heading minimum height'),
+    wording('标线高度 = 标准控件尺寸 × 留白系数，再换算为屏幕尺寸。标题栏还须容纳文字行盒和操作按钮，实际高度可高于标线。',
+      'The marker shows standard control size × spacing factor, projected to the screen. The title line box and action can make the actual heading taller.')),
+  compactRule('compactActionSize', 'action', wording('简略操作按钮边长', 'Compact action button size'),
+    wording('将标准控件尺寸乘以留白系数，与按钮最小边长取较大值，再换算为屏幕尺寸。',
+      'Take the greater of the minimum button size and the standard control size × spacing factor, then project to the screen.')),
+  compactRule('compactIconSize', 'icon', wording('简略操作图标边长', 'Compact action icon size'),
+    wording('将图标基准边长乘以留白系数，与图标最小边长取较大值，再换算为屏幕尺寸。',
+      'Take the greater of the minimum icon size and the base icon size × spacing factor, then project to the screen.')),
+  compactRule('compactIdentityGap', 'identityGap', wording('简略文件类型与标题间距', 'Compact file type to heading gap'),
+    wording('分行时取类型标签下方的间距。同排时取标签右侧的间距。两者分别采用控件间距与相关项间距，乘以留白系数后投影。窄卡在 32% 及以下可同排。',
+      'Stacked labels use the control gap below the type. Inline labels use the related-item gap beside it. Both follow the spacing factor and screen projection. Narrow cards can switch to one row at 32% zoom or below.'), 'width'),
   rule('summaryTitle', 'node', 'text', wording('摘要标题字号', 'Summary title'),
     summaryRule,
     c => overview(c, 'title')),
@@ -244,18 +320,24 @@ export const designRules: readonly DesignRule[] = [
   portDimension('portRadius', 'radius', '端口圆角', 'Port radius'),
   portDimension('portHit', 'hit', '完整节点端口命中宽度', 'Full node port hit width'),
   portDimension('overviewPortHit', 'hit', '概览端口命中宽度', 'Overview port hit width'),
-  rule('rulerGap', 'interaction', 'gap', wording('标尺到节点的间距', 'Ruler offset'),
+  rule('rulerGap', 'interaction', 'gap', wording('标尺中轴到节点的距离', 'Ruler axis offset'),
     wording(
-      '标尺到节点外缘的画布距离 × 倍率。',
-      'Canvas distance to the outer edge × zoom.',
+      '节点右边缘到标尺中轴的画布距离 × 倍率。',
+      'Canvas distance from the right card edge to the ruler axis × zoom.',
     ),
-    c => projectLength(rulerGeometry.gap, c.zoom)),
-  rule('rulerTick', 'interaction', 'width', wording('高亮标尺刻度宽度', 'Highlight ruler tick width'),
+    c => projectLength(rulerGeometry.axisOffset, c.zoom)),
+  rule('rulerTick', 'interaction', 'width', wording('标尺刻度长度', 'Ruler tick length'),
     wording(
-      '刻度的画布宽度 × 倍率。',
-      'Canvas tick width × zoom.',
+      '刻度的画布长度 × 倍率。章、节和高亮以中轴为中心，两侧等长。',
+      'Canvas tick length × zoom. Each chapter, section or highlight tick extends equally on either side of the axis.',
     ),
     c => projectLength(rulerGeometry.tickWidth, c.zoom)),
+  rule('rulerThickness', 'interaction', 'stroke', wording('标尺刻度厚度', 'Ruler tick thickness'),
+    wording('刻度的画布厚度 × 倍率。', 'Canvas tick thickness × zoom.'),
+    c => projectLength(rulerGeometry.tickHeight, c.zoom)),
+  rule('rulerTrack', 'interaction', 'width', wording('标尺轴线宽度', 'Ruler track width'),
+    wording('竖向轴线的画布宽度 × 倍率。', 'Canvas track width × zoom.'),
+    c => projectLength(rulerGeometry.trackWidth, c.zoom)),
   ...screenRoles,
   rule('interfacePageInset', 'settings', 'insetX', wording('当前设置页页边距', 'Current settings page margin'),
     wording(
@@ -302,16 +384,40 @@ export function designRuleValue(id: string, context: RuleContext) {
  * thresholds through the live rule, including non-default reading exponents. */
 export function designRuleKnots(selected: DesignRule, context: RuleContext): number[] {
   const points = new Set([.04, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, EDGE_STROKE_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM, 1, 2]);
-  if (selected.id === 'insetX' || selected.id === 'contentX') {
+  if (selected.sample === 'rowGap' || selected.sample === 'compactInterior') {
+    points.add(OVERVIEW_LAYOUT_MIN_ZOOM);
+    points.add(OVERVIEW_LAYOUT_FULL_ZOOM);
+  }
+  if (selected.id === 'compactActionSize' || selected.id === 'compactIconSize') {
+    const { overviewControlMin, controlSize, overviewIconMin, overviewIcon } = context.tokens.length;
+    points.add(OVERVIEW_LAYOUT_FULL_ZOOM * (selected.id === 'compactActionSize' ? overviewControlMin / controlSize : overviewIconMin / overviewIcon));
+  }
+  if (selected.sample === 'rowGap' || selected.id === 'compactIdentityGap') {
+    points.add(OVERVIEW_LAYOUT_FULL_ZOOM * context.tokens.type.control.line / context.tokens.length.controlSize);
+    const { borderStep, density } = context.tokens;
+    for (let n = 2; n <= density / (borderStep * COMPACT_MIN_ZOOM); n++) {
+      const threshold = density / (n * borderStep);
+      points.add(threshold);
+      points.add(threshold + .000001);
+    }
+  }
+  function markSteps(at: (zoom: number) => number) {
     function split(left: number, right: number, low: number, high: number) {
       if (low === high) return;
       if (right - left < .000001) { points.add(left); points.add(right); return; }
       const mid = (left + right) / 2;
-      const value = logicalInset({ ...context, zoom: mid });
+      const value = at(mid);
       split(left, mid, low, value);
       split(mid, right, value, high);
     }
-    split(.04, 2, logicalInset({ ...context, zoom: .04 }), logicalInset({ ...context, zoom: 2 }));
+    const intervals = [...points].sort((a, b) => a - b);
+    intervals.slice(1).forEach((end, i) => split(intervals[i], end, at(intervals[i]), at(end)));
   }
+  if (selected.id === 'insetX' || selected.id === 'contentX')
+    markSteps(zoom => logicalInset({ ...context, zoom }));
+  if (selected.id === 'compactPaddingX' || selected.id === 'compactIdentityGap')
+    markSteps(zoom => compactGeometry({ ...context, zoom }).inset);
+  if (selected.id === 'compactIdentityGap')
+    markSteps(zoom => Number(compactGeometry({ ...context, zoom }).inlineIdentity));
   return [...points].sort((a, b) => a - b);
 }

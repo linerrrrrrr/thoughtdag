@@ -12,6 +12,14 @@ export const DEFAULT_CANVAS_TYPOGRAPHY: Readonly<CanvasTypography> = {
 
 export const SUMMARY_MIN_ZOOM = 0.32;
 export const COMPACT_MIN_ZOOM = 0.22;
+export const OVERVIEW_LAYOUT_FULL_ZOOM = 0.44;
+export const OVERVIEW_LAYOUT_MIN_ZOOM = 0.11;
+export const OVERVIEW_TIGHT_ZOOM = SUMMARY_MIN_ZOOM;
+
+/** Reduce the space around overview text before its natural height crowds nearby nodes. */
+export function overviewLayoutScale(zoom: number): number {
+  return Math.min(1, Math.max(zoom, OVERVIEW_LAYOUT_MIN_ZOOM) / OVERVIEW_LAYOUT_FULL_ZOOM);
+}
 
 export const CANVAS_TYPE_LIMITS = {
   bodySize: { min: 12, max: 24, step: 1 },
@@ -51,5 +59,7 @@ export function canvasTypeVariables(settings: CanvasTypography, zoom: number) {
     '--canvas-summary-type-scale': scale.summary,
     '--canvas-summary-compensation': scale.summaryCompensation,
     '--canvas-compact-compensation': scale.compactCompensation,
+    '--canvas-overview-layout-scale': overviewLayoutScale(zoom),
+    '--canvas-overview-tight': zoom <= OVERVIEW_TIGHT_ZOOM ? 1 : 0,
   };
 }

@@ -136,6 +136,7 @@ async function snapshot(page, lighting, zoom) {
       throw new Error('The fixture needs its full conversation, one overview mark, and canvas controls');
     }
     const shellRect = shell.getBoundingClientRect(), tick = marks[0].getBoundingClientRect();
+    const axis = track.getBoundingClientRect(), axisX = axis.left + axis.width / 2;
     const shellStyle = getComputedStyle(shell), bodyStyle = getComputedStyle(answer);
     const button = controls.getBoundingClientRect();
     // Canonicalize different Chromium CSS color serialization formats to sRGB.
@@ -166,8 +167,9 @@ async function snapshot(page, lighting, zoom) {
         nodeWidth: shellRect.width, border: parseFloat(shellStyle.borderRightWidth),
         corner: parseFloat(shellStyle.borderTopRightRadius), answerFont: parseFloat(bodyStyle.fontSize),
         answerLine: parseFloat(bodyStyle.lineHeight), questionFont: parseFloat(getComputedStyle(question).fontSize),
-        answerWidth: answer.getBoundingClientRect().width, rulerGap: tick.left - shellRect.right,
-        trackWidth: track.getBoundingClientRect().width, tickWidth: tick.width, tickHeight: tick.height,
+        answerWidth: answer.getBoundingClientRect().width, rulerGap: axisX - shellRect.right,
+        rulerCenterError: tick.left + tick.width / 2 - axisX,
+        trackWidth: axis.width, tickWidth: tick.width, tickHeight: tick.height,
         interfaceScale: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')),
         conversationScale: parseFloat(shellStyle.getPropertyValue('--canvas-conversation-scale')),
         controlWidth: button.width, controlHeight: button.height,
@@ -253,6 +255,9 @@ try {
       }
       for (const zoom of [1, .215]) {
         const ref = await snapshot(story, lighting, zoom);
+        for (const [name, units] of Object.entries({ rulerGap: 18, rulerCenterError: 0, tickWidth: 20, tickHeight: 1, trackWidth: 2 })) {
+          assert.ok(Math.abs(ref.metrics[name] - units * zoom) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
+        }
         assert.ok(Math.abs(ref.metrics.conversationScale - (lighting === 'dark' ? 18 / 16 : 1)) < .001,
           'The workbench must apply the fixture’s canvas typography setting');
         for (const [name, page] of targets) compare(ref, await snapshot(page, lighting, zoom), `${name} ${lighting} ${zoom}`);

@@ -1,8 +1,15 @@
 import type { Attachment, Highlight, ThoughtData } from '../types';
+import { isRunnableKind } from '../types';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { attachmentHighlights, proseOccurrences, renderedHighlightText } from './highlight-match';
 import { isNotebook } from './notebook';
 import { isPdfPointNote } from './pdf-mark';
+import { isChapterRulerHandle } from './graph';
+import { isMarkdownAttachment, markdownChapterMarks, type RulerChapter } from './ruler-chapters';
+import { rulerGeometry } from './canvas-dimensions';
+
+export { isChapterRulerHandle } from './graph';
+export { rulerGeometry } from './canvas-dimensions';
 
 export interface OverviewRulerMark {
   id: string;
@@ -17,25 +24,32 @@ export interface OverviewRulerMark {
   documentMarkId?: string;
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
+  chapter?: RulerChapter;
 }
 
-export const rulerGeometry = { inset: 8, gap: 12, tickWidth: 6 } as const;
-export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number }
+export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number; width: number }
 const tickCache = new WeakMap<OverviewRulerMark[], { trackHeight: number; ticks: OverviewRulerTick[] }>();
 
-/** Ports occupy canvas coordinates, including the lanes for nearby passages. */
+/** The two sweeps spread a cluster above and below its original location.
+ * Roomy passages keep their measured positions. A full rail divides its
+ * remaining height evenly while preserving a separate port for each mark. */
 export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: number,
   measured?: ReadonlyMap<string, number>): OverviewRulerTick[] {
   const previous = !measured?.size ? tickCache.get(marks) : undefined;
   if (previous?.trackHeight === trackHeight) return previous.ticks;
-  const ticks = marks.map(mark => ({ mark, left: 0, top: measured?.get(mark.id) ?? mark.fraction * trackHeight }));
-  if (measured?.size) ticks.sort((a, b) => a.top - b.top);
-  const laneEnds: number[] = [];
-  for (const tick of ticks) {
-    let lane = laneEnds.findIndex(end => end <= tick.top);
-    if (lane < 0) lane = laneEnds.length;
-    laneEnds[lane] = tick.top + 12;
-    tick.left = lane * 12;
+  const ticks = marks.map(mark => ({ mark, left: 0, width: rulerGeometry.tickWidth,
+    top: measured?.get(mark.id) ?? mark.fraction * trackHeight })).sort((a, b) => a.top - b.top);
+  const spacing = Math.min(rulerGeometry.hitHeight, trackHeight / Math.max(1, ticks.length - 1));
+  const forward: number[] = [];
+  for (let i = 0; i < ticks.length; i++) {
+    forward.push(Math.max(ticks[i].top, i ? forward[i - 1] + spacing : 0));
+  }
+  let backward = trackHeight;
+  for (let i = ticks.length - 1; i >= 0; i--) {
+    backward = Math.min(ticks[i].top, backward);
+    const bottom = trackHeight - (ticks.length - 1 - i) * spacing;
+    ticks[i].top = Math.min(bottom, Math.max(i * spacing, (forward[i] + backward) / 2));
+    backward -= spacing;
   }
   if (!measured?.size) tickCache.set(marks, { trackHeight, ticks });
   return ticks;
@@ -47,7 +61,7 @@ const encode = encodeURIComponent;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
 export function isOverviewRulerHandle(id: string | null | undefined): boolean {
-  return typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id);
+  return isChapterRulerHandle(id) || (typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id));
 }
 
 /** Older conversations also exposed an answer tick on any attachment that
@@ -72,16 +86,18 @@ export function remapOverviewRulerHandle(id: string, attachmentIds: ReadonlyMap<
     for (const [from, to] of map) if (encode(from) === value) return encode(to);
     return value;
   };
+  if (kind === 'chapter') return `${PREFIX}chapter/${remap(attachmentId, attachmentIds)}/${markId}/${occurrence}`;
   return kind === 'text'
     ? `${PREFIX}text/${remap(attachmentId, attachmentIds)}/${remap(markId, highlightIds)}/${occurrence}`
     : `${PREFIX}mark/${remap(attachmentId, attachmentIds)}/${markId}`;
 }
 
-function textSection(source: string, highlights: Highlight[], attachmentId?: string, turn?: Highlight['source'], measureUnmarked = false) {
+function textSection(source: string, highlights: Highlight[], attachmentId?: string, turn?: Highlight['source'],
+  chapters: OverviewRulerMark[] = [], measureUnmarked = false) {
   const applicable = highlights.filter(mark => mark.source === turn && mark.text.trim() && (!mark.attachmentId || mark.attachmentId === attachmentId));
-  if ((!applicable.length && !measureUnmarked) || !source.trim()) return { length: 0, marks: [] };
+  if ((!applicable.length && !measureUnmarked) || !source.trim()) return { length: source.length, marks: chapters };
   const rendered = renderedHighlightText(source);
-  const result: OverviewRulerMark[] = [];
+  const result = [...chapters];
   for (const mark of applicable) {
     const needle = mark.text.replace(/\s+/g, ' ').trim();
     let occurrence = 0;
@@ -135,9 +151,14 @@ function documentMarks(att: Attachment): OverviewRulerMark[] {
 /** Conversation fallback for surfaces without mounted text. The question and
  * answer share a continuous reading order independent of attached documents. */
 function conversationMarks(data: ThoughtData, highlights: Highlight[]): OverviewRulerMark[] {
-  if (!highlights.some(mark => !mark.attachmentId && mark.text.trim())) return [];
-  const question = textSection(data.question ?? '', highlights, undefined, 'question', true);
-  const answer = textSection(data.response ?? '', highlights, undefined, undefined, true);
+  const q = data.question ?? '', a = data.response ?? '';
+  const markdown = data.stepKind !== 'frame' && !isRunnableKind(data.stepKind);
+  const questionChapters = markdown ? markdownChapterMarks(q, 'question') : [];
+  const answerChapters = markdown ? markdownChapterMarks(a, 'response') : [];
+  const hasHighlights = highlights.some(mark => !mark.attachmentId && mark.text.trim());
+  if (!questionChapters.length && !answerChapters.length && !hasHighlights) return [];
+  const question = textSection(q, highlights, undefined, 'question', questionChapters, hasHighlights);
+  const answer = textSection(a, highlights, undefined, undefined, answerChapters, hasHighlights);
   const total = question.length + answer.length;
   return [
     ...question.marks.map(mark => ({ ...mark, fraction: mark.fraction * question.length / total })),
@@ -156,12 +177,16 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
     const question = textSection(data.question ?? '', highlights, undefined, 'question');
     if (question.marks.length) sections.push(question.marks);
     const primary = data.stepKind === 'file' ? data.response : data.question;
-    if (primary) sections.push(textSection(primary, highlights).marks);
+    if (primary) {
+      const chapters = data.stepKind === 'file' ? [] : markdownChapterMarks(primary, 'question');
+      sections.push(textSection(primary, highlights, undefined, undefined, chapters).marks);
+    }
   }
   for (const att of data.attachments ?? []) {
     const source = attachmentText(att);
     if (!source && !isEditableDocument(att)) continue;
-    sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id).marks, ...documentMarks(att)]);
+    const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : [];
+    sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id, undefined, chapters).marks, ...documentMarks(att)]);
   }
   // Materials map each readable document to a span in node order. Conversation
   // attachments use the same document coordinates on a separate reading surface.
@@ -171,4 +196,14 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   marks.sort((a, b) => a.fraction - b.fraction);
   cache.set(data, marks);
   return marks;
+}
+
+/** Read the live source so edits inside a linked chapter reach downstream context. */
+export function rulerChapterExcerpt(data: ThoughtData, handle: string): string | undefined {
+  if (!isChapterRulerHandle(handle)) return;
+  const mark = overviewRulerMarks(data).find(mark => mark.id === handle);
+  if (!mark?.chapter) return;
+  const attachment = mark.attachmentId && data.attachments?.find(att => att.id === mark.attachmentId);
+  const source = attachment ? attachmentText(attachment) : mark.source === 'question' ? data.question : data.response;
+  return source?.slice(mark.chapter.start, mark.chapter.end).trimEnd();
 }

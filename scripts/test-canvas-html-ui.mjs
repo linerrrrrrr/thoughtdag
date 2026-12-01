@@ -111,6 +111,7 @@ try {
       'Evidence. '.repeat(150) + 'End of the complete answer.',
       '![Embedded preview](' + location.origin + '/export-test-image.png)',
       '![Unavailable preview](https://example.invalid/unavailable.png)',
+      '## Appendix', '### **Method** details', 'Offline appendix text.',
     ].join('\n\n');
     const question = 'Which finding matters?\n\n1. Disclosure\n1. 信息披露\n2. Ownership\n2. 所有权';
     const previousQuestion = 'Earlier question?\n\n3. Topic\n3. 主题';
@@ -191,6 +192,7 @@ try {
   await app.evaluate(async () => {
     const { useConnectionLayoutPreferences } = await import('/src/lib/connection-layout-preferences.ts');
     const { createProject } = await import('/src/store/projects.ts');
+    const { overviewRulerMarks } = await import('/src/lib/overview-ruler.ts');
     const template = window.__store.getState().nodes.find(n => n.id === 'qa');
     const blank = { ...template, position: { x: 20, y: 40 }, width: 470, height: 290, style: { width: 470, height: 290 },
       data: { question: '', response: '', responses: [], responseIndex: -1, isEditing: false, isLoading: false,
@@ -201,8 +203,10 @@ try {
     const link = node('link', 580, 440, { stepKind: 'link', linkUrl: 'https://example.org/article', linkTitle: '原文快照',
       linkSnapshotHtml: '<link rel="stylesheet" href="' + location.origin + '/export-test-style.css"><article class="original-layout"><p>网页中的<strong>原始段落</strong>。</p><div class="end-band"></div></article>', question: '网页中的原始段落。',
       highlights: [{ id: 'quote', text: '网页中的原始段落。' }] });
-    const note = node('offscreen-note', 4200, 40, { stepKind: 'note', displayName: '远处的笔记',
-      question: '| 名称 | 数量 |\n| --- | ---: |\n| 已复核 | 42 |' });
+    const note = node('offscreen-note', 4200, 40, { stepKind: 'note', displayName: '远处的笔记', detailLevel: 'full',
+      question: ['# 记录', Array(12).fill('- 事项').join('\n'), '## 数据',
+        '| 名称 | 数量 |\n| --- | ---: |\n| 已复核 | 42 |', '补充说明。'.repeat(500)].join('\n\n') });
+    const section = overviewRulerMarks(note.data).find(mark => mark.chapter?.kind === 'section');
     const legacy = node('offscreen-document', 4900, 40, { stepKind: 'file', detailLevel: 'full', attachments: [
       { id: 'legacy-text', name: 'Legacy.docx', type: 'text/plain', size: 15, content: '', editedText: 'Saved legacy document text' },
     ] });
@@ -215,11 +219,29 @@ try {
     window.__store.getState().setEdges([
       { id: 'review', source: prompt.id, target: human.id, data: { label: '复核' } },
       { id: 'source', source: link.id, target: human.id }, { id: 'notes', source: human.id, target: note.id },
-      { id: 'distant-source', source: note.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
+      { id: 'distant-source', source: note.id, sourceHandle: section.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
     ]);
     await window.__rf.setViewport({ x: 36, y: 36, zoom: 1 });
   });
   await app.locator('.react-flow__node[data-id="prompt"]').waitFor();
+  // Measure a wrapped section once, then export after both endpoints leave the
+  // viewport. Its live reading position differs from its source-text fraction.
+  const remoteTick = '.react-flow__node[data-id="offscreen-note"] [data-ruler-kind="section"]';
+  await app.evaluate(() => window.__rf.setViewport({ x: -4010, y: 30, zoom: 1 }));
+  await app.waitForFunction(selector => {
+    const tick = document.querySelector(selector);
+    const path = document.querySelector('.react-flow__edge[data-id="distant-source"] .react-flow__edge-path');
+    if (!tick || !path) return false;
+    const box = tick.getBoundingClientRect(), port = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+    return box.top - tick.parentElement.getBoundingClientRect().top > 30
+      && Math.hypot(box.right - port.x, box.top + box.height / 2 - port.y) < .5;
+  }, remoteTick);
+  const positionOnRail = el => {
+    const tick = el.getBoundingClientRect(), rail = el.parentElement.getBoundingClientRect();
+    return (tick.top + tick.height / 2 - rail.top) / rail.height;
+  };
+  const liveSectionPosition = await app.locator(remoteTick).evaluate(positionOnRail);
+  await app.evaluate(() => window.__rf.setViewport({ x: 36, y: 36, zoom: 1 }));
   await app.locator('.react-flow__node[data-id="offscreen-note"]').waitFor({ state: 'detached' });
   await app.locator('.react-flow__node[data-id="offscreen-document"]').waitFor({ state: 'detached' });
   await app.locator('.react-flow__edge[data-id="distant-source"]').waitFor({ state: 'detached' });
@@ -293,13 +315,33 @@ try {
 
   // Check the application's visible ruler and edge, using the exported mark ID.
   const pdfTick = files.locator('[data-overview-ruler-mark="ruler/mark/pdf/passage"]');
-  const gap = await pdfTick.evaluate(el => {
-    const bounds = el.getBoundingClientRect();
-    const path = document.querySelector('.react-flow__edge[data-id="connection"] .react-flow__edge-path');
-    const tip = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
-    return Math.hypot(bounds.right - tip.x, bounds.y + bounds.height / 2 - tip.y);
-  });
-  assert.ok(gap < 5, 'The reference edge starts on its document highlight (' + gap + ' px)');
+  assert.equal(await pdfTick.evaluate(el => getComputedStyle(el).backgroundColor),
+    dark ? 'rgb(241, 217, 73)' : 'rgb(171, 145, 0)', 'A source-colored PDF highlight uses the export theme’s yellow ruler tick');
+  const exportCamera = page.locator('.react-flow[data-export-camera]');
+  const exportZoom = () => exportCamera.locator('.react-flow__viewport').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
+  const fittedZoom = await exportZoom();
+  const fittedTick = await pdfTick.boundingBox();
+  for (const targetZoom of [.4, 1, 2, fittedZoom]) {
+    await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0,
+      clientX: fittedTick.x + fittedTick.width / 2, clientY: fittedTick.y + fittedTick.height / 2,
+      deltaY: -Math.log2(targetZoom / await exportZoom()) / .002 });
+    assert.ok(Math.abs(await exportZoom() - targetZoom) < .001);
+    const ruler = await pdfTick.evaluate(el => {
+      const tick = el.getBoundingClientRect(), host = el.closest('[data-overview-ruler]');
+      const card = host.parentElement.getBoundingClientRect();
+      const rail = host.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
+      const axis = rail.left + rail.width / 2;
+      const path = document.querySelector('.react-flow__edge[data-id="connection"] .react-flow__edge-path');
+      const tip = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+      return { left: axis - tick.left, right: tick.right - axis, height: tick.height, trackWidth: rail.width, offset: axis - card.right,
+        edgeGap: Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y) };
+    });
+    for (const [dimension, units] of Object.entries({ left: 10, right: 10, height: 1, trackWidth: 2, offset: 18 })) {
+      assert.ok(Math.abs(ruler[dimension] - units * targetZoom) < .1,
+        `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
+    }
+    assert.ok(ruler.edgeGap < 1, 'The exported reference edge starts at the right tip of its PDF tick: ' + ruler.edgeGap);
+  }
   await pdfTick.click();
   const pdfInk = reader.locator('[data-pdf-mark="passage"]');
   await pdfInk.waitFor({ state: 'visible' });
@@ -325,6 +367,16 @@ try {
   const answerTick = turnTick('Marked conclusion.');
   await answerTick.press('Enter');
   assert.equal(await reader.locator('[data-reading-answer] mark').textContent(), 'Marked conclusion.');
+  await closeReader();
+  const sectionTick = discussion.locator('[data-ruler-kind="section"]');
+  await sectionTick.press('Enter');
+  const sectionHeading = reader.locator('[data-reading-answer] h3[data-ruler-target]');
+  assert.equal(await sectionHeading.textContent(), 'Method details');
+  assert.equal(await sectionHeading.locator('mark').count(), 0, 'Section navigation preserves the authored heading formatting');
+  assert.ok(await sectionHeading.evaluate(el => {
+    const heading = el.getBoundingClientRect(), bounds = el.closest('[data-reader-body]').getBoundingClientRect();
+    return heading.top >= bounds.top && heading.bottom <= bounds.bottom;
+  }));
   await closeReader();
 
   async function verifyDockAndExpand() {
@@ -430,6 +482,16 @@ try {
   const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');
   await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
   assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
+  const exportedSection = page.locator(remoteTick);
+  assert.ok(Math.abs(await exportedSection.evaluate(positionOnRail) - liveSectionPosition) < .002,
+    'An offscreen chapter port retains its measured reading position in the exported HTML');
+  const exportedTipGap = await exportedSection.evaluate(el => {
+    const tick = el.getBoundingClientRect();
+    const path = document.querySelector('.react-flow__edge[data-id="distant-source"] .react-flow__edge-path');
+    const tip = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+    return Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y);
+  });
+  assert.ok(exportedTipGap < .5, 'The exported offscreen reference starts at the right tip of its section tick: ' + exportedTipGap);
   const remoteLabel = offlineFlow.locator('[data-edge-annotation]').filter({ hasText: '远处的连线' });
   const zoom = () => page.locator('.react-flow__viewport').evaluate(world => new DOMMatrix(getComputedStyle(world).transform).a);
   const initialLabel = await remoteLabel.boundingBox();

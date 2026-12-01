@@ -63,7 +63,9 @@
       "[data-canvas-typography-node]": "type-preview"
     },
     "src/components/ui/DesignRuleEffect.tsx": {
-      ".rule-effect-world": "rule-effect"
+      ".rule-effect-world": "rule-effect",
+      ".rule-pair-world": "rule-pair-camera",
+      "[data-rule-pair-card]": "canvas-geometry"
     },
     "src/components/ui/ModelPicker.tsx": {
       ".draft-source-panel": ["node-model-menu", "portal"]

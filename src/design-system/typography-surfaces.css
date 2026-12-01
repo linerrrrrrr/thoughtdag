@@ -16,6 +16,27 @@
   --ui-dvh: calc(1dvh / var(--ui-scale));
 }
 
+/* Keep changes to an overview's scale out of unrelated node subtrees. At a
+   whole-canvas zoom those subtrees can contain entire documents and editors. */
+.react-flow__node:not(:has([data-node-overview-surface='summary'])) {
+  --canvas-summary-compensation: initial;
+  --canvas-summary-type-scale: initial;
+}
+.react-flow__node:not(:has([data-node-overview-surface='compact'])) {
+  --canvas-compact-compensation: initial;
+}
+.react-flow__node:not(:has(> [data-node-overview-surface])) {
+  --canvas-overview-layout-scale: initial;
+  --canvas-overview-tight: initial;
+}
+/* Inside a node only the ruler's screen-sized pointer targets use raw camera
+   zoom. Its sibling reading surfaces use their own typography scale. */
+.react-flow__node:not(:has([data-overview-ruler])),
+.react-flow__node [data-type-surface='conversation'],
+.react-flow__node [data-type-surface='canvas-object'] {
+  --tdag-zoom: initial;
+}
+
 /* Saved node bounds, hit targets and ports remain in canvas coordinates.
    Summary and compact geometry expose their compensation to the interiors. */
 [data-type-surface='canvas-geometry'][data-node-overview-surface='summary'] {
@@ -88,5 +109,10 @@
 }
 [data-type-surface='rule-effect'] .effect-lines {
   font-size: var(--sample-body);
+}
+[data-type-surface='rule-pair-camera'] {
+  zoom: calc(1 / var(--ui-scale));
+  transform-origin: top left;
+  transform: scale(var(--pair-scale));
 }
 [data-type-surface='type-preview'] .type-demo-node-level { font-size: .75em; }

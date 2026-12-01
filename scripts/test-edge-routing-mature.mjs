@@ -147,7 +147,7 @@ function maxTurnOver(points, distanceBudget) {
 
 try {
   buildSync({ entryPoints: [join(root, 'src/lib/edge-path.ts')], bundle: true, platform: 'node', format: 'esm', outfile: bundle,
-    define: { 'import.meta.env': '{}' }, logLevel: 'silent' });
+    define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { routeEdge, createEdgeRoutingContext } = await import(pathToFileURL(bundle).href);
   const route = (cards, e, mode = 'curve', context) => {
     const source = cards.find((n) => n.id === e.source), target = cards.find((n) => n.id === e.target);

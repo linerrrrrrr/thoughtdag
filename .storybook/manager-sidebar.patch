@@ -1,0 +1,25 @@
+--- a/dist/manager/runtime.js
++++ b/dist/manager/runtime.js
+@@ -10100,6 +10100,7 @@
+   setState,
+   showPanel,
+   isDesktop,
++  sidebarAvailability,
+   navSize,
+   rightPanelWidth,
+   panelPosition
+@@ -10229,6 +10230,7 @@
+     // we need to rerun this effect when the panel is shown/hidden or when changing between mobile/desktop to re-attach the event listeners
+     showPanel,
+     isDesktop,
++    sidebarAvailability,
+     setState
+   ]), { panelResizerRef, sidebarResizerRef, sidebarMaxWidth, panelMaxSize };
+ }
+@@ -10312,5 +10314,6 @@
+     setState: setInternalDraggingSizeState,
+     isDesktop,
++    sidebarAvailability: api.getNavAvailability(),
+     navSize: customisedNavSize,
+     showPanel: customisedShowPanel,
+     rightPanelWidth,

@@ -21,11 +21,12 @@ import { rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-target';
 import { ConversationLink } from './ConversationLink';
 import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
+import { remarkRulerHeadings, rulerHeadingAttributes } from '../lib/ruler-heading-navigation';
 import { activeCodexVisuals, isCodexVisualAnswer, parseCodexVisuals } from '../lib/codex-visuals';
 import type { ThoughtData } from '../types';
 import { CodexVisual } from './CodexVisual';
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkFileCitations];
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
 const QUESTION_REMARK_PLUGINS = [...REMARK_PLUGINS, remarkSourceListNumbers];
 
 // Raw HTML in an answer is kept for what it is used for (details, sub/sup,
@@ -42,6 +43,7 @@ const SANITIZE_SCHEMA: Schema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'mark'],
   attributes: {
     ...defaultSchema.attributes,
+    ...rulerHeadingAttributes,
     // remark-math marks its code as language-math plus math-inline / math-display; KaTeX reads all three
     code: [['className', /^language-./, 'math-inline', 'math-display']],
     // User highlights injected by this renderer.

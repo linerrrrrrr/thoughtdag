@@ -3,9 +3,18 @@ import { attachmentContextKey } from './attachment-fingerprint';
 
 export type EdgeRelation = 'continue' | 'reference' | 'association';
 
-export function edgeRelation(edge: Pick<ThoughtEdge, 'data'>): EdgeRelation {
+export function isChapterRulerHandle(value?: string | null): value is `ruler/chapter/${string}` {
+  return typeof value === 'string' && /^ruler\/chapter\/[^/]*\/(?:question|response|attachment)\/[^/]+$/.test(value);
+}
+
+export function chapterReferenceHandle(edge: Pick<ThoughtEdge, 'data' | 'sourceHandle'>): string | undefined {
+  const handle = edge.data?.chapterHandle ?? edge.sourceHandle;
+  return isChapterRulerHandle(handle) ? handle : undefined;
+}
+
+export function edgeRelation(edge: Pick<ThoughtEdge, 'data' | 'sourceHandle'>): EdgeRelation {
   if (edge.data?.isAssociation) return 'association';
-  return edge.data?.isCrossLink ? 'reference' : 'continue';
+  return edge.data?.isCrossLink || chapterReferenceHandle(edge) ? 'reference' : 'continue';
 }
 
 export function isStructuralEdge(edge: ThoughtEdge): boolean {
@@ -192,12 +201,19 @@ export function partitionContext(
   const references: ContextReference[] = [];
   const materialReferences: ContextReference[] = [];
   const seenRefSources = new Set<string>();
+  const seenChapters = new Set<string>();
   for (const edge of crossLinks) {
     if (!mainlineIds.has(edge.target)) continue;
-    if (mainlineIds.has(edge.source)) continue; // already in the conversation
-    if (seenRefSources.has(edge.source)) continue;
     const source = nodes.find((n) => n.id === edge.source);
     if (!source) continue;
+    const chapter = chapterReferenceHandle(edge);
+    if (chapter) {
+      const key = JSON.stringify([source.id, chapter]);
+      if (!seenChapters.has(key)) references.push({ source, edge });
+      seenChapters.add(key);
+      continue;
+    }
+    if (mainlineIds.has(edge.source) || seenRefSources.has(edge.source)) continue;
     seenRefSources.add(edge.source);
     if (CONTENT_KINDS.has(source.data.stepKind ?? '')) {
       // Hand-wired material is still material — full identity block, no trail
@@ -215,11 +231,13 @@ export function partitionContext(
 export function getContextPath(
   nodeId: string,
   nodes: ThoughtNode[],
-  edges: ThoughtEdge[]
+  edges: ThoughtEdge[],
+  { wholeNodesOnly = false } = {},
 ): ThoughtNode[] {
   const { materials, references, mainline } = partitionContext(nodeId, nodes, edges);
   const seen = new Set<string>();
-  return [...materials, ...references.map((reference) => reference.source), ...mainline].filter((node) => {
+  const sources = wholeNodesOnly ? references.filter(ref => !chapterReferenceHandle(ref.edge)) : references;
+  return [...materials, ...sources.map(ref => ref.source), ...mainline].filter((node) => {
     if (seen.has(node.id)) return false;
     seen.add(node.id);
     return true;

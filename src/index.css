@@ -124,6 +124,9 @@
   --spacing-section-gap: 12px;
   --spacing-related: 8px;
   --spacing-control-size: 32px;
+  --overview-control-min-size: 24px;
+  --overview-icon-min-size: 12px;
+  --overview-icon-size: 16px;
   --port-diameter: 12px;
   --overview-port-diameter: 16px;
   --port-hit-width: 28px;
@@ -179,6 +182,9 @@
 
 :root {
   color-scheme: light;
+  --ruler-chapter-color: #3267C8;
+  --ruler-section-color: #747474;
+  --ruler-highlight-color: #AB9100;
   --ui-scale: 0.75;
   --ui-vw: calc(1vw / var(--ui-scale));
   --ui-vh: calc(1vh / var(--ui-scale));
@@ -198,6 +204,9 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --ruler-chapter-color: #75A5FF;
+  --ruler-section-color: #AAAAAA;
+  --ruler-highlight-color: #F1D949;
   --color-surface: #171B22;
   --color-card: #222833;
   --color-wash: #2B3240;

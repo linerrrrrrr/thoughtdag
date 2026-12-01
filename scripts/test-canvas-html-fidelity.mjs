@@ -117,8 +117,11 @@ async function seed(editor, options) {
         question: '开放自习室之前，先把剩余座位数写在入口标牌上。' }),
       node('summary', 72, 540, 380, 88, { detailLevel: 'summary', displayName: '客流', displaySummary: '周六上午较忙。' }),
       node('compact', 510, 540, 310, 64, { detailLevel: 'compact', displayName: '入馆人数' }),
+      node('same origin %/笔记', 510, 540, 246, 124, { stepKind: 'note', detailLevel: 'full', displayName: '同坐标笔记', question: '按日期记录。' }),
+      node('next-row', 510, 735, 310, 64, { detailLevel: 'compact', displayName: '离馆人数' }),
     ];
     const edges = [
+      { id: 'row-link', source: 'compact', target: 'next-row', type: 'smoothstep', data: { label: '下一行' } },
       { id: 'observations', source: 'record', target: 'visits', type: 'smoothstep',
         data: { label: '待核对' }, style: { stroke: '#258373', strokeWidth: 3 } },
       { id: 'followup', source: 'outside', target: 'visits', type: 'smoothstep',
@@ -342,7 +345,7 @@ async function check(browser, url, options) {
       '.react-flow__node[data-id="compact"] .node-overview-name',
       '[data-frame-header] .truncate', '[data-edge-label-for="observations"] [data-edge-annotation]', '.canvas-project-button',
     ];
-    for (const zoom of [afterZoom, .5, .16]) {
+    for (const zoom of [afterZoom, .5, .22, .12, .04, options.camera.zoom]) {
       // A wheel gesture keeps the same exported card projection and exercises
       // the standalone viewer without exposing an internal camera API.
       if (zoom !== afterZoom) await page.locator('.react-flow').evaluate((flow, target) => {
@@ -351,6 +354,21 @@ async function check(browser, url, options) {
       }, zoom);
       await editor.evaluate(zoom => window.__rf.setViewport({ x: 28, y: 28, zoom }, { duration: 0 }), zoom);
       await Promise.all([settle(editor), settle(page)]);
+      // Query by paint color so this comparison is independent of the exporter's ID mapping.
+      const minimapBoxes = surface => surface.locator('.react-flow__minimap-node[x="510"][y="540"]').evaluateAll(rects =>
+        rects.map(rect => [getComputedStyle(rect).fill, rect.width.baseVal.value, rect.height.baseVal.value])
+          .sort((a, b) => a[0].localeCompare(b[0])));
+      const [offlineMap, liveMap] = await Promise.all([minimapBoxes(page), minimapBoxes(editor)]);
+      assert.equal(liveMap.length, 2, 'Both nodes at the same coordinates appear in the minimap');
+      assert.notEqual(liveMap[0][0], liveMap[1][0], 'The fixture uses different node colors at the same origin');
+      assert.deepEqual(offlineMap, liveMap, 'Each offline minimap rectangle follows its own node at ' + zoom);
+      const endpoints = surface => surface.locator('[data-graph-edge="row-link"] .react-flow__edge-path').evaluate(path => {
+        const a = path.getPointAtLength(0), b = path.getPointAtLength(path.getTotalLength());
+        return [a.x, a.y, b.x, b.y];
+      });
+      const [offlineEnds, liveEnds] = await Promise.all([endpoints(page), endpoints(editor)]);
+      assert.ok(offlineEnds.every((v, i) => Math.abs(v - liveEnds[i]) * zoom < 1.5),
+        'After the compact row reflows its offline wire must meet both live ports at ' + zoom + ': ' + offlineEnds + ' / ' + liveEnds);
       for (const selector of typeRoles) {
         const actual = await screenFont(page.locator(selector).first());
         const live = await screenFont(editor.locator(selector).first());

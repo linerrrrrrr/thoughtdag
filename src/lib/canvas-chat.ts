@@ -9,7 +9,8 @@
 import type { ThoughtNode, ThoughtEdge, ThoughtData } from '../types';
 import { isRunnableKind } from '../types';
 import { runnableRecord } from './runnable-record';
-import { edgeRelation, partitionContext } from './graph';
+import { chapterReferenceHandle, edgeRelation, partitionContext } from './graph';
+import { rulerChapterExcerpt } from './overview-ruler';
 import { levelText, sentencesOf } from './ladder-core';
 import type { ContextMessage } from './api';
 import { backgroundCall } from './background-model';
@@ -158,10 +159,20 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
       const block = mats.map((n) => { const text = (n.data.attachments ?? []).map((a) => isEditableDocument(a) ? documentCopyText(a) : a.extractedText ?? '').join('\n') || n.data.question || ''; const s = `${label(n)}\n${clip(text, 900)}`; context.push({ layer: 'material', node: n.id, chars: s.length }); return s; }).join('\n');
       if (used + block.length <= budget) { parts.push(`${lang === 'zh' ? '【材料】' : '[Materials]'}\n${block}`); used += block.length; }
     }
-    const refs = p.references.map((r) => r.source).filter((n) => byId.has(n.id) && n.id !== focus.id);
+    const refs = p.references.filter(({ source }) => byId.has(source.id) && source.id !== focus.id);
     if (refs.length) {
-      const block = refs.map((n) => { const s = excerpt(n); context.push({ layer: 'reference', node: n.id, chars: s.length }); return s; }).join('\n');
-      if (used + block.length <= budget) { parts.push(`${lang === 'zh' ? '【引用进来的节点】' : '[Referenced nodes]'}\n${block}`); used += block.length; }
+      const entries = refs.flatMap(({ source, edge }) => {
+        const handle = chapterReferenceHandle(edge);
+        const section = handle && rulerChapterExcerpt(source.data, handle);
+        if (handle && !section) return [];
+        const text = section ? `[[${byId.get(source.id)}]]\n${clip(section, 1000)}` : excerpt(source);
+        return [{ node: source.id, text }];
+      });
+      const block = entries.map(({ text }) => text).join('\n');
+      if (block && used + block.length <= budget) {
+        parts.push(`${lang === 'zh' ? '【引用进来的节点】' : '[Referenced nodes]'}\n${block}`);
+        for (const { node, text } of entries) context.push({ layer: 'reference', node, chars: text.length });
+      }
     }
   }
   const messages: ContextMessage[] = [{ role: 'system', content: `${lang === 'zh' ? SYSTEM_ZH : SYSTEM_EN}\n\n${parts.join('\n\n')}` }];

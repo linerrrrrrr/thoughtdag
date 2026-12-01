@@ -19,7 +19,19 @@
   min-height: 0;
   overflow: clip;
 }
-[data-node-overview-surface] { --node-shell-stroke: calc(1px * var(--overview-zoom, 1)); }
+[data-node-overview-surface] {
+  --node-shell-stroke: calc(1px * var(--overview-zoom, 1));
+}
+:where([data-node-overview-surface], .node-overview, .node-metadata-overview) {
+  --overview-density: var(--canvas-overview-layout-scale, 1);
+  --overview-inset: calc(var(--node-inset, var(--spacing-surface-inset)) * var(--overview-density));
+  --overview-padding: calc(var(--spacing-toolbar-inset) * var(--overview-density));
+  --overview-gap: calc(var(--spacing-related) * var(--overview-density));
+  --overview-small-gap: calc(var(--spacing-control-gap) * var(--overview-density));
+  --overview-row: calc(var(--spacing-control-size) * var(--overview-density));
+  --overview-control: max(var(--overview-control-min-size), var(--overview-row));
+  --overview-icon: max(var(--overview-icon-min-size), calc(var(--overview-icon-size) * var(--overview-density)));
+}
 .react-flow__node > [data-type-surface='canvas-geometry'][data-node-detail-level] {
   border-radius: var(--node-outer-radius);
 }
@@ -27,7 +39,7 @@
   padding-inline: var(--node-inset);
 }
 
-.react-flow .react-flow__node > [data-node-overview-surface] {
+.react-flow .react-flow__node > [data-node-overview-surface], [data-rule-pair-card] {
   position: relative;
   min-width: 0;
   height: auto;
@@ -42,7 +54,7 @@
   border-left-color: var(--color-accent);
 }
 .react-flow .react-flow__node > [data-node-overview-kind='human'] { border-color: color-mix(in srgb, var(--color-warm) 45%, var(--color-line)); }
-.react-flow .react-flow__node > [data-node-overview-kind='note'] { background: var(--color-material-note); border-color: var(--color-material-note-line); }
+.react-flow .react-flow__node > [data-node-overview-kind='note'], [data-rule-pair-card][data-node-overview-kind='note'] { background: var(--color-material-note); border-color: var(--color-material-note-line); }
 .react-flow .react-flow__node > [data-node-overview-kind='file'] { border-color: var(--color-material-file-line); }
 .react-flow .react-flow__node > [data-node-overview-surface][data-node-paradigm] { border-style: dashed; }
 .react-flow .react-flow__node > [data-node-overview-surface][data-node-stale] { border-color: var(--color-warm); }
@@ -55,26 +67,35 @@
 /* Headers and metadata stay mounted when detail changes, preserving focus,
    editor drafts and their existing explicit-submit behavior. */
 [data-node-overview-surface] .thought-node-header button {
-  min-width: var(--spacing-control-size);
-  min-height: var(--spacing-control-size);
+  min-width: var(--overview-control);
+  min-height: var(--overview-control);
 }
-[data-node-overview-surface] [data-node-details] svg { width: 16px; height: 16px; }
+[data-node-overview-surface] .thought-node-header :is([data-node-header-fold], [data-node-header-menu], [data-node-details], [data-node-header-stop], [data-node-header-delete]) {
+  width: var(--overview-control);
+  height: var(--overview-control);
+}
+[data-node-overview-surface] [data-node-details] svg { width: var(--overview-icon); height: var(--overview-icon); }
 
+:is(.node-overview, .node-metadata-overview) { container: node-overview / inline-size; }
 .node-overview {
-  padding: var(--node-inset, var(--spacing-surface-inset));
+  padding: var(--overview-inset, var(--spacing-surface-inset));
   position: relative;
   color: var(--color-ink);
   min-width: 0;
 }
-.node-overview-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-control-gap); margin-bottom: var(--spacing-related); color: var(--color-ink-muted); font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
+.node-overview-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--overview-small-gap); margin-bottom: var(--overview-gap); color: var(--color-ink-muted); font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
 .node-overview--start .node-overview-identity { color: var(--color-accent-strong); }
 .node-overview--note .node-overview-identity { color: var(--color-material-note-ink); }
 .node-overview--file .node-overview-identity { color: var(--color-material-file-ink); }
 .node-file-type { padding: 2px 4px; border-radius: var(--radius-tag); background: var(--color-material-file-wash); color: var(--color-material-file-ink); font-family: var(--font-mono); white-space: nowrap; }
-.node-overview-heading { display: flex; align-items: center; gap: var(--spacing-related); min-width: 0; min-height: var(--spacing-control-size); }
+.node-overview-heading { display: flex; align-items: center; gap: var(--overview-gap); min-width: 0; min-height: var(--overview-row); }
 .node-overview-action { margin-left: auto; flex-shrink: 0; }
-.node-overview-action button { width: var(--spacing-control-size); height: var(--spacing-control-size); }
-.node-overview-action svg { width: 16px; height: 16px; }
+.node-overview-action button { width: var(--overview-control); height: var(--overview-control); }
+.node-overview-action svg { width: var(--overview-icon); height: var(--overview-icon); }
+/* An inline button's baseline gap would outgrow its reduced padding. */
+@container node-overview not style(--overview-density: 1) {
+  .node-overview-action { display: flex; align-items: center; }
+}
 .node-overview-name {
   min-width: 0;
   font-size: var(--text-title);
@@ -89,7 +110,7 @@
 .node-overview-icon { flex-shrink: 0; font-size: var(--text-control); line-height: var(--text-control--line-height); color: var(--color-ink-muted); }
 .node-overview-icon svg { width: 16px; height: 16px; }
 .node-overview-preview {
-  margin: var(--spacing-related) 0 0;
+  margin: var(--overview-gap) 0 0;
   font-size: var(--text-control);
   font-weight: 400;
   line-height: var(--text-control--line-height);
@@ -100,9 +121,19 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.node-overview-meta { margin-top: var(--spacing-related); font-size: var(--text-meta); line-height: var(--text-meta--line-height); color: var(--color-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-overview--compact { padding-block: var(--spacing-toolbar-inset); }
+.node-overview-meta { margin-top: var(--overview-gap); font-size: var(--text-meta); line-height: var(--text-meta--line-height); color: var(--color-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-overview--compact { padding-block: var(--overview-padding); }
 .node-overview--compact .node-overview-icon { display: none; }
-.node-overview--compact .node-overview-identity { margin-bottom: var(--spacing-control-gap); }
+.node-overview--compact .node-overview-identity { margin-bottom: var(--overview-small-gap); }
 .node-overview--compact .node-file-type { padding: 0; background: transparent; }
 .node-overview--compact .node-overview-name { font-size: var(--text-control); line-height: var(--text-control--line-height); font-weight: 500; }
+
+/* Only a narrow, distant overview trades a second title line for a single
+   wayfinding row. Wide nodes keep the same information even at minimum zoom. */
+@container node-overview (max-width: 224px) and style(--canvas-overview-tight: 1) {
+  .node-overview .node-overview-name, .node-metadata-overview .node-summary-name { -webkit-line-clamp: 1; }
+  .node-metadata-overview .node-summary-text { -webkit-line-clamp: 2; }
+  .node-overview--compact .node-overview-caption { display: flex; align-items: center; gap: var(--overview-gap); }
+  .node-overview--compact .node-overview-identity { flex: none; max-width: 35%; margin: 0; overflow: hidden; }
+  .node-overview--compact .node-overview-heading { flex: 1; }
+}

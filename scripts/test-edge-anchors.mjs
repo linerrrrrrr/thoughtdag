@@ -47,13 +47,13 @@ try {
     assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['right', 'left']);
     assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'c'), nodes)), ['bottom', 'top']);
   });
-  test('unmounted ruler wires originate at the right tip of their own canvas lane', () => {
+  test('unmounted ruler wires start at distinct heights on the common right tip', () => {
     const source = node('a', 10, 20, 200, 100, { stepKind: 'note', question: 'marked',
       highlights: [{ id: 'first', text: 'marked' }, { id: 'second', text: 'marked' }] });
     const nodes = [source, node('b', 600, 20)];
-    for (const [id, x] of [['first', 228], ['second', 240]]) {
+    for (const [id, y] of [['first', 63], ['second', 77]]) {
       const wire = { ...edge(), sourceHandle: `ruler/text//${id}/0` };
-      assert.deepEqual(resolveEdgeAnchors(wire, nodes).sourceAnchor, { x, y: 70 });
+      assert.deepEqual(resolveEdgeAnchors(wire, nodes).sourceAnchor, { x: 238, y });
     }
   });
   test('fixed inputs collect conversation and file edges regardless of position or saved handle IDs', () => {

@@ -49,6 +49,8 @@
 }
 .rule-function p { margin: 0; overflow-wrap: anywhere; font-size: var(--text-control); }
 .rule-formula-values { flex-basis: 100%; font-variant-numeric: tabular-nums; }
+.rule-pair-readout { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: var(--spacing-control-gap) var(--spacing-section-gap); font-variant-numeric: tabular-nums; }
+.rule-pair-notice { flex-basis: 100%; }
 @container settings-fields (min-width: 48rem) {
   .rule-settings-fields { margin-block-end: var(--settings-space-row); }
   .rule-function { margin-block-start: var(--settings-space-row); }
