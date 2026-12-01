@@ -16,7 +16,9 @@ export interface AreaItem {
 
 export type CanvasAreaQuery = {rect:AreaRect;items:AreaItem[];projectId?:string};
 export type AreaAction = 'highlight' | 'locate';
-export type CanvasAreaFocus = {item:AreaItem;action:AreaAction;found:boolean};
+export type CanvasAreaFocus = {item:AreaItem;found:boolean} & (
+  {action:AreaAction} | {action:'inspect';onTarget:(element:Element | null)=>void}
+);
 export const areaQueryEvent = 'workbench:area-query';
 export const areaFocusEvent = 'workbench:area-focus';
 export const areaClearEvent = 'workbench:area-clear';

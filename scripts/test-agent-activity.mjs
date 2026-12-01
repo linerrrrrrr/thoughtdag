@@ -11,7 +11,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'td-activity-'));
 const uiStub = `export const useUiStore={getState:()=>({selectedModel:'codex/model',recallEnabled:false,})}; export const toast=()=>{};`;
 const stubs = {
-  '../lib/graph': 'export const getContextPath=()=>[], isConversationStart=()=>true;',
   './context-builder': 'export const upstreamFingerprint=()=>"hash", upstreamParts=()=>[], recordParts=x=>x, recordsForAgent=x=>x, recordsWithTools=x=>x;',
   '../lib/context-bundle': 'export const sha256Hex=async()=>"hash", canonicalStringify=JSON.stringify;',
   '../lib/highlight-match': 'export const pruneHighlights=x=>x;',

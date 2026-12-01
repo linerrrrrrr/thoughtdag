@@ -6,7 +6,7 @@ import { useProjects, type ProjectMeta } from '../../src/store/projects';
 import { useUiStore } from '../../src/lib/ui-store';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
 import { resolveCanvasSelection } from '../../src/lib/canvas-selection';
-import { anchorHandle } from '../../src/lib/edge-anchors';
+import { anchorHandle, resolveEdgeAnchors } from '../../src/lib/edge-anchors';
 import { makeNode } from '../../src/lib/import-chat';
 import { buildLocalLadder } from '../../src/lib/ladder-core';
 import { appSettings, set as storeValue } from '../../src/lib/disk-storage';
@@ -113,7 +113,9 @@ const nodeTypes = { thought: DiagramNode };
 const edgeTypes = { smoothstep: ThoughtEdgeView };
 const byView = { diagram: selectionIds, thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'], runnable: ['cell'] };
 
-export function Diagram({ view = 'diagram', children, leftDragPans = false }: { view?: GraphView; children?: ReactNode; leftDragPans?: boolean }) {
+export function Diagram({ view = 'diagram', children, leftDragPans = false, autoPorts = false }: {
+  view?: GraphView; children?: ReactNode; leftDragPans?: boolean; autoPorts?: boolean;
+}) {
   const graphNodes = useStore(s => s.nodes), graphEdges = useStore(s => s.edges);
   useCanvasViewportStyles();
   const ids = byView[view];
@@ -134,7 +136,10 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false }: { 
     })) }));
   }, [ids, view]);
   const nodes = graphNodes.filter(n => ids.includes(n.id));
-  const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target));
+  const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target)).map(edge => {
+    const ports = autoPorts && resolveEdgeAnchors(edge, nodes);
+    return ports ? { ...edge, sourceHandle: ports.sourceHandle, targetHandle: ports.targetHandle } : edge;
+  });
   return <div className="wb-canvas-diagram" ref={diagram}><View.Provider value={view}>
     <ReactFlow<ThoughtNode, ThoughtEdge> data-type-surface="canvas-viewport" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}

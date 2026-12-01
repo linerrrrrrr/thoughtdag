@@ -63,29 +63,6 @@
 .node-header-author:empty, .node-header-actions:empty, .node-header-status:empty { display: none; }
 
 .node-header-actions [data-node-header-menu] { display: none; }
-.react-flow[data-small-node-targets~='full'] [data-node-detail-level='full'],
-.react-flow[data-small-node-targets~='summary'] [data-node-detail-level='summary'],
-.react-flow[data-small-node-targets~='compact'] [data-node-detail-level='compact'] {
-  --node-small-screen-trigger: inline-flex;
-  --node-small-inline-trigger: none;
-}
-.react-flow__node:focus-within > [data-node-detail-level],
-[data-node-detail-level]:is([data-node-single-selection], [data-node-header-menu-open]) {
-  --node-active-screen-trigger: var(--node-small-screen-trigger, none);
-  --node-active-inline-trigger: var(--node-small-inline-trigger, inline-flex);
-}
-[data-node-screen-menu] {
-  display: var(--node-active-screen-trigger, none);
-  position: absolute;
-  z-index: 5;
-  bottom: 100%;
-  left: 50%;
-  margin-bottom: calc(6px / var(--tdag-zoom, 1));
-  width: var(--spacing-control-size);
-  height: var(--spacing-control-size);
-  align-items: center;
-  justify-content: center;
-}
 @container node-header (max-width: 430px) {
   .node-header-main > .node-token-usage { display: none; }
   .node-header-author:not(:empty) { border: 0; padding-inline-start: 0; }
@@ -98,9 +75,9 @@
     gap: var(--spacing-control-gap);
   }
   .node-header-actions [data-node-header-delete] { display: none; }
-  .node-header-actions [data-node-header-menu] { display: var(--node-active-inline-trigger, inline-flex); }
+  .node-header-actions [data-node-header-menu] { display: inline-flex; }
 }
-/* Reserve complete hit areas. The screen-space menu carries commands that
+/* Reserve complete hit areas. The header menu carries commands that
    cannot fit alongside the current turn's primary action. */
 @container node-header (max-width: 156px) {
   .node-header-main:has([data-node-header-stop]) .node-header-author { display: none; }

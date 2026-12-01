@@ -306,7 +306,10 @@ try {
   const beforeImport = await activeGraph(page);
   const named = '研究纪要';
   const empty = file('空白.thoughtdag.json', { version: 1, name: '空白画布', nodes: [], edges: [] });
-  const first = file('第一份.thoughtdag.json', { ...graph('first-interview', '点选加入的第一份'), name: named });
+  const interview = graph('first-interview', '点选加入的第一份');
+  interview.nodes.push({ ...interview.nodes[0], id: 'related-interview', position: { x: 750, y: 100 } });
+  interview.edges.push({ id: 'related', source: 'first-interview', target: 'related-interview', data: { isAssociation: true } });
+  const first = file('第一份.thoughtdag.json', { ...interview, name: named });
   await pickFiles(page, [empty, first]);
   await waitForCards(page, 4);
   const second = file('第二份.json', { ...graph('second-interview', '拖入加入的第二份'), name: named });
@@ -325,6 +328,9 @@ try {
   await openLibrary(page);
   await folder(page, researchId).click();
   await waitForCards(page, 5);
+  const related = library(page).locator('.canvas-library-map-edge[data-relation="association"]');
+  await related.waitFor({ state: 'attached' });
+  assert.equal(await related.getAttribute('marker-end'), null);
   await page.screenshot({ path: join(output, 'light-zh-desktop.png') });
   const openExport = () => library(page).locator('[data-library-export]').click();
   await openExport();
@@ -344,6 +350,7 @@ try {
   assert.equal(entries.length, 6);
   assert.ok(entries.every(entry => entry.name.endsWith('.thoughtdag.json')));
   const payloads = await Promise.all(entries.map(async entry => JSON.parse(await entry.async('string'))));
+  assert.deepEqual(payloads.find(record => record.nodes[0]?.id === 'first-interview').edges, interview.edges);
   assert.deepEqual(payloads.map(record => record.name).sort(), ['访谈提纲','前期结论','观察笔记','空白画布',named,named].sort());
   assert.deepEqual(payloads.filter(record => record.name === named).map(record => record.nodes[0].data.question).sort(),
     ['点选加入的第一份','拖入加入的第二份'].sort(), 'Both different same-name canvases must survive as separate archive entries');

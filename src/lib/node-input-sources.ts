@@ -1,5 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { upstreamParts } from '../store/context-builder';
+import { carriesContext } from './graph';
 
 interface InputGraph {
   nodes: ThoughtNode[];
@@ -26,6 +27,7 @@ export function inputGraph({ nodes, edges }: { nodes: ThoughtNode[]; edges: Thou
   }
   const incoming = new Map<string, ThoughtEdge[]>();
   for (const edge of edges) {
+    if (!carriesContext(edge)) continue;
     const list = incoming.get(edge.target);
     if (list) list.push(edge);
     else incoming.set(edge.target, [edge]);

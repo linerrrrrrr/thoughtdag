@@ -19,8 +19,9 @@ import { runnableRecord } from './runnable-record';
 import { fence } from './notebook';
 import type { ProjectMeta, ProjectPlacement } from '../store/projects';
 import type { PersistedState } from '../store/types';
+import { activeProject, activeProjectName, EXPORT_FORMAT_VERSION } from './canvas-export-metadata';
 
-export const EXPORT_FORMAT_VERSION = 1;
+export { activeProjectName, EXPORT_FORMAT_VERSION };
 // Must match the main store's persist `version` — a mismatched envelope
 // silently hydrates to an empty canvas.
 const PERSIST_VERSION = 1;
@@ -39,15 +40,6 @@ export function downloadFile(filename: string, content: string | Blob, mime: str
 export async function copyText(text: string, { notify = true } = {}): Promise<void> {
   await navigator.clipboard.writeText(text);
   if (notify) toast('success', t('toast.copied'));
-}
-
-function activeProject() {
-  const { projects, activeId } = useProjects.getState();
-  return projects.find((p) => p.id === activeId);
-}
-
-export function activeProjectName(): string {
-  return activeProject()?.name ?? 'canvas';
 }
 
 export async function exportActiveProjectHtml(): Promise<void> {

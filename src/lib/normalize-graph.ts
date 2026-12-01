@@ -47,6 +47,7 @@ export function normalizeConversationEdge(edge: ThoughtEdge): ThoughtEdge {
   const special = !!(data.isWatch || data.isBranchFromSelection || data.followsTip);
   for (const key of RETIRED_EDGE_FIELDS) delete data[key];
   if (!special) return { ...edge, data };
+  if (original.isAssociation) return { ...edge, data, animated: false };
   const reference = !!data.isCrossLink;
   return {
     ...edge, data, animated: false,

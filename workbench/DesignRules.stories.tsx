@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ArrowUpRight, Search, SlidersHorizontal } from 'lucide-react';
-import { bindingsForToken, cards, tokens } from './catalog';
+import { bindingsForToken, cards, tokenDefinitions, tokens, useCatalogStyles } from './catalog';
 import { storyLink, useRuleValues } from './navigation';
 import { SourceEvidence } from './SourceEvidence';
 import './workbench.css';
-import styles from 'virtual:workbench-style-registry';
 
 function RuleIndex({ token }: { token: string }) {
+  useCatalogStyles();
   const ruleValue = useRuleValues();
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState(token);
@@ -33,14 +33,14 @@ function RuleIndex({ token }: { token: string }) {
         {!active && <p className="wb-empty">没有匹配的规则。</p>}
       </section>
       {active && <section className="wb-rule-detail" aria-label="规则使用位置">
-        <header><h2><code>{active}</code></h2><span>规则值 <code>{ruleValue(active) === '未定义' ? (styles.definitions[active]?.[0]?.value ?? '由所在组件设置') : ruleValue(active)}</code></span></header>
+        <header><h2><code>{active}</code></h2><span>规则值 <code>{ruleValue(active) === '未定义' ? (tokenDefinitions[active]?.[0]?.value ?? '由所在组件设置') : ruleValue(active)}</code></span></header>
         <table className="wb-bindings"><thead><tr><th>组件卡片</th><th>部位</th><th>属性</th></tr></thead>
           <tbody>{uses.map((use,i) => <tr key={use.cardId + use.part + use.property + i}>
             <td><a href={storyLink(cards[use.cardId].storyId)} target="_top">{cards[use.cardId].title} <ArrowUpRight size={14} /></a></td>
             <td>{use.part}</td><td>{use.property}</td>
           </tr>)}</tbody>
         </table>
-        {styles.definitions[active]?.map(def => <SourceEvidence key={def.source} source={def.source} />)}
+        {tokenDefinitions[active]?.map(def => <SourceEvidence key={def.source} source={def.source} />)}
       </section>}
     </div>
   </main>;

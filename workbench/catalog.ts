@@ -1,4 +1,5 @@
 import overlayRegister from '../src/design-system/overlay-placement.json';
+import { useSyncExternalStore } from 'react';
 import styleRegistry from 'virtual:workbench-style-registry';
 import { components } from './registered';
 
@@ -186,7 +187,7 @@ for (const item of components) {
     selector: item.selector, ownsWhitespace: item.ownsWhitespace,
     description: item.description ?? item.key, hosts: [surface ? surface.entry : group],
     interaction: [item.description ?? item.key], bindings,
-    sources: [styleRegistry.sources[item.key]],
+    sources: [styleRegistry.sources[item.key] ?? item.file],
     ...(overlay && {placement:registeredPlacement(overlay)}),
   };
 }
@@ -198,15 +199,47 @@ interface TokenUse {
 }
 
 const tokenUses = new Map<string, TokenUse[]>();
-for (const cardId of Object.keys(cards) as CardId[]) {
-  for (const binding of cards[cardId].bindings) {
-    for (const token of bindingTokens(binding)) {
-      const usage = tokenUses.get(token) ?? [];
-      usage.push({ cardId, part:binding.part, property:binding.property });
-      tokenUses.set(token, usage);
+function indexTokens() {
+  tokenUses.clear();
+  for (const [cardId,card] of Object.entries(cards)) {
+    for (const binding of card.bindings) {
+      for (const token of bindingTokens(binding)) {
+        const usage = tokenUses.get(token) ?? [];
+        usage.push({ cardId, part:binding.part, property:binding.property });
+        tokenUses.set(token, usage);
+      }
     }
   }
+  return Array.from(tokenUses.keys()).sort();
 }
 
-export const tokens = Array.from(tokenUses.keys()).sort();
+export let tokens = indexTokens();
+export let tokenDefinitions = styleRegistry.definitions;
 export const bindingsForToken = (token: string): readonly TokenUse[] => tokenUses.get(token) ?? [];
+
+let revision = 0;
+const subscribers = new Set<() => void>();
+function subscribe(notify:() => void) {
+  subscribers.add(notify);
+  return () => { subscribers.delete(notify); };
+}
+export function useCatalogStyles() {
+  useSyncExternalStore(subscribe, () => revision);
+}
+
+// A style inspection update must leave the open product UI and its selection
+// mounted. Only the cards and rule index consume this generated data.
+if (import.meta.hot) import.meta.hot.accept('virtual:workbench-style-registry', updated => {
+  if (!updated) return;
+  const registry:typeof styleRegistry = updated.default;
+  for (const item of components) {
+    const card = cards[item.key];
+    if (!card) continue;
+    card.bindings = registry.bindings[item.key] ?? [];
+    card.sources = [registry.sources[item.key] ?? item.file];
+  }
+  tokenDefinitions = registry.definitions;
+  tokens = indexTokens();
+  revision++;
+  for (const notify of subscribers) notify();
+});

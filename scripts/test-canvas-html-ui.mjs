@@ -215,7 +215,7 @@ try {
     window.__store.getState().setEdges([
       { id: 'review', source: prompt.id, target: human.id, data: { label: '复核' } },
       { id: 'source', source: link.id, target: human.id }, { id: 'notes', source: human.id, target: note.id },
-      { id: 'distant-source', source: note.id, target: distantReview.id, data: { label: '远处的连线' } },
+      { id: 'distant-source', source: note.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
     ]);
     await window.__rf.setViewport({ x: 36, y: 36, zoom: 1 });
   });
@@ -427,6 +427,9 @@ try {
   assert.equal(await page.locator(editable).count(), 0);
   await page.goto(pathToFileURL(secondary).href);
   const offlineFlow = page.locator('.react-flow[data-export-camera]');
+  const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');
+  await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
+  assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
   const remoteLabel = offlineFlow.locator('[data-edge-annotation]').filter({ hasText: '远处的连线' });
   const zoom = () => page.locator('.react-flow__viewport').evaluate(world => new DOMMatrix(getComputedStyle(world).transform).a);
   const initialLabel = await remoteLabel.boundingBox();

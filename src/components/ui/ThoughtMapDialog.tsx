@@ -134,7 +134,13 @@ function Artifact({ structure, positions, stats, title, subtitle, mapLang, paper
     structure.edges.forEach((e) => {
       const a = pt[e.s], b = pt[e.t];
       if (!a || !b) return;
-      svg.appendChild(S('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: edgeC, 'stroke-width': ew, ...(e.dashed ? { 'stroke-dasharray': '3 3' } : {}) }));
+      const line = S('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: edgeC, 'stroke-width': ew });
+      if (e.relation === 'reference') line.setAttribute('stroke-dasharray', '3 3');
+      if (e.relation === 'association') {
+        line.setAttribute('stroke-dasharray', '0.5 3');
+        line.setAttribute('stroke-linecap', 'round');
+      }
+      svg.appendChild(line);
     });
     structure.nodes.forEach((n) => {
       const p = pt[n.id];

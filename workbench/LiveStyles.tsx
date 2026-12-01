@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Crosshair } from 'lucide-react';
 import { cards } from './catalog';
 import { measure } from './live-style-source';
@@ -38,34 +38,50 @@ function readSample(element:Element, frame:HTMLIFrameElement) {
 export function LiveStyles({ frame, selector }: {frame:RefObject<HTMLIFrameElement | null>; selector?:string}) {
   const [picking,setPicking] = useState(false);
   const [sample,setSample] = useState<ReturnType<typeof readSample> | null>(null);
+  const selected = useRef<Element | null>(null);
   useEffect(() => {
     const host = frame.current;
     if (!host) return;
     let observer: MutationObserver | undefined;
     let timer = 0;
+    let detachDocument = () => {};
     const attach = () => {
+      detachDocument();
       observer?.disconnect();
       window.clearTimeout(timer);
       setSample(null);
       const doc = host.contentDocument;
       if (!doc?.body) return;
       const find = () => {
-        const el = selector ? doc.querySelector(selector) : firstTarget(doc);
+        const picked = selected.current;
+        const el = picked?.isConnected && picked.ownerDocument.defaultView?.document === picked.ownerDocument
+          ? picked : selector ? doc.querySelector(selector) : firstTarget(doc);
         if (el) { setSample(readSample(inspectableTarget(el),host)); observer?.disconnect(); }
       };
-      observer = new MutationObserver(() => { window.clearTimeout(timer); timer = window.setTimeout(find,80); });
+      const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(find,80); };
+      const embeddedLoaded = (event:Event) => {
+        if ((event.target as Element)?.localName === 'iframe') schedule();
+      };
+      host.addEventListener('workbench:preview-updated', schedule);
+      doc.addEventListener('load', embeddedLoaded, true);
+      detachDocument = () => {
+        host.removeEventListener('workbench:preview-updated', schedule);
+        doc.removeEventListener('load', embeddedLoaded, true);
+      };
+      observer = new MutationObserver(schedule);
       observer.observe(doc.body,{childList:true,subtree:true});
       find();
     };
     host.addEventListener('load',attach);
     attach();
-    return () => { host.removeEventListener('load',attach); observer?.disconnect(); window.clearTimeout(timer); };
+    return () => { host.removeEventListener('load',attach); detachDocument(); observer?.disconnect(); window.clearTimeout(timer); };
   },[frame,selector]);
   useEffect(() => {
     const host = frame.current;
     const doc = host?.contentDocument;
     if (!picking || !host || !doc) return;
     return attachPicking(doc,element => {
+      selected.current = element;
       setSample(readSample(element,host));
       setPicking(false);
     },() => setPicking(false));

@@ -20,9 +20,23 @@ function union(boxes, padding = 3) {
 
 try {
   const page = await browser.newPage({viewport:{width:1450,height:930}, reducedMotion:'reduce', locale:'zh-CN'});
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:base.origin});
   await page.context().routeWebSocket(url => url.host === base.host && url.pathname === '/' && url.searchParams.has('token'), () => {});
   const errors = [];
   page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(new URL('?path=/story/component-directory--all',base).href);
+  const managerPreview = page.frameLocator('#storybook-preview-iframe');
+  await managerPreview.locator('[data-workbench-directory]').waitFor();
+  await page.getByRole('button',{name:'Show sidebar',exact:true}).click();
+  await page.getByRole('link',{name:'全局画布',exact:true}).click();
+  const managerCanvas = managerPreview.frameLocator('.pi-stage > iframe');
+  await managerCanvas.locator('html[data-scenario-ready="true"]').waitFor();
+  await managerPreview.getByRole('button',{name:'框选对象',exact:true}).click();
+  await managerCanvas.locator('[data-workbench-area-surface]').waitFor();
+  await managerPreview.getByRole('complementary',{name:'框选结果'}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('path'),'/story/page-inspector--inspect');
+  console.log('PASS · manager sidebar opens the global canvas and enables rectangle selection');
+
   await page.goto(new URL('iframe.html?id=page-inspector--inspect&viewMode=story',base).href);
 
   const iframe = page.locator('.pi-stage > iframe');
@@ -32,10 +46,32 @@ try {
   const results = page.getByRole('complementary',{name:'框选结果'});
   const pointDetails = page.getByRole('complementary',{name:'组件详情'});
   const rows = results.locator('li[data-area-kind]');
+  const hoveredRows = results.locator('li[data-area-hovered]');
   const shield = product.locator('[data-workbench-area-surface]');
   const scenes = page.getByRole('combobox',{name:'选择页面'});
   const node = id => product.locator('.react-flow__node[data-id="' + id + '"]');
   const row = (kind,id) => results.locator('li[data-area-kind="' + kind + '"][data-area-id="' + id + '"]');
+  const resultNamed = title => rows.filter({has:page.getByRole('button',{name:'高亮'+title,exact:true})});
+  const cardToggle = (item,title,expanded) => item.getByRole('button',{
+    name:(expanded ? '收起' : '打开')+'「'+title+'」的卡片',expanded,exact:true,
+  });
+  const inspectorUrl = page.url();
+  async function openCard(item,title) {
+    await cardToggle(item,title,false).click();
+    const toggle = cardToggle(item,title,true);
+    await toggle.waitFor();
+    await item.getByRole('heading',{name:title,exact:true}).waitFor();
+    assert.ok(await toggle.evaluate(button=>{
+      const card = document.getElementById(button.getAttribute('aria-controls'));
+      const row = button.closest('li');
+      if (!card || !row.contains(card)) return false;
+      const bounds = row.getBoundingClientRect(), detail = card.getBoundingClientRect();
+      return detail.width > 0 && detail.height > 0 && detail.top >= button.getBoundingClientRect().bottom - 1 &&
+        detail.left >= bounds.left - 1 && detail.right <= bounds.right + 1 && detail.bottom <= bounds.bottom + 1;
+    }),'The expanded card must occupy space below the name inside its own result row');
+    assert.equal(page.url(),inspectorUrl);
+    assert.equal(page.context().pages().length,1);
+  }
   const edgeId = 'survey-question--branch-river';
   const edge = product.locator('.react-flow__edge[data-id="' + edgeId + '"]');
 
@@ -77,6 +113,18 @@ try {
       'Jump should reveal the actual selected object');
   }
 
+  async function hoverPreview(target) {
+    const box = await target.boundingBox();
+    assert.ok(box && box.width && box.height);
+    // The inspector shield receives the mouse above the underlying product element.
+    await page.mouse.move(box.x + box.width / 2,box.y + box.height / 2);
+  }
+
+  async function checkHoveredRow(result) {
+    await result.and(hoveredRows).waitFor();
+    assert.equal(await hoveredRows.count(),1);
+  }
+
   await product.locator('html[data-scenario-ready="true"]').waitFor();
   await mode.click();
   await shield.waitFor();
@@ -99,8 +147,26 @@ try {
   const titles = await rows.allTextContents();
   assert.ok(titles.every(text=>text.trim().length>8),'Each result needs a name and an explanation');
   assert.match(await row('node','branch-river').innerText(), /连续树荫/);
-  const detailCard = row('node','branch-river').getByRole('link',{name:/说明卡/});
-  assert.match(await detailCard.getAttribute('href'), /\?path=%2Fstory%2F/);
+  const riverRow = row('node','branch-river');
+  const riverTitle = '问答节点 · 河岸路线';
+  await riverRow.getByRole('button',{name:'复制「'+riverTitle+'」的名称',exact:true}).click();
+  await riverRow.getByRole('status').filter({hasText:'已复制'}).waitFor();
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),riverTitle);
+  assert.equal(await riverRow.locator('[aria-current="true"]').count(),0,'Copying should leave the row selection alone');
+  const resultCount = await rows.count();
+  assert.equal(await results.getByRole('link',{name:/说明卡/}).count(),0);
+  await openCard(riverRow,riverTitle);
+  assert.match(await riverRow.getByRole('link',{name:/说明卡/}).getAttribute('href'), /\?path=%2Fstory%2F/);
+  const marketRow = row('node','branch-market');
+  const marketTitle = await marketRow.locator('strong').innerText();
+  await openCard(marketRow,marketTitle);
+  await cardToggle(riverRow,riverTitle,false).waitFor();
+  assert.equal(await riverRow.getByRole('heading').count(),0);
+  assert.equal(await rows.count(),resultCount);
+  await marketRow.getByRole('button',{name:'收起卡片',exact:true}).press('Escape');
+  await cardToggle(marketRow,marketTitle,false).and(page.locator(':focus')).waitFor();
+  assert.equal(await mode.getAttribute('aria-pressed'),'true');
+  console.log('PASS · result names copy, expand inline, switch rows and restore keyboard focus');
   const headerJump = results.getByRole('button',{name:'定位到问答节点顶栏',exact:true});
   await headerJump.first().waitFor();
   assert.deepEqual(await Promise.all(groupObjects.map(card=>card.evaluate(el=>el.style.transform))),before);
@@ -112,12 +178,39 @@ try {
     [row('frame',frameId),node(frameId)],
     [row('edge',edgeId),edge],
   ]) {
-    await result.locator('strong').click();
+    await result.getByRole('button',{name:/^高亮/}).click();
     await result.locator('[aria-current="true"]').waitFor();
     await object.and(product.locator('[data-workbench-area-focused]')).waitFor();
     assert.equal(await viewport.evaluate(element=>element.style.transform),overviewTransform,
       'Selecting a result should preserve the canvas position and zoom');
   }
+  const focusedObject = product.locator('[data-workbench-area-focused]');
+  await riverRow.getByRole('button',{name:/复制/}).hover();
+  await checkHoveredRow(riverRow);
+  await node('branch-river').and(focusedObject).waitFor();
+  await row('edge',edgeId).locator('[aria-current="true"]').waitFor();
+  const painted = product.locator('[data-workbench-outline="selection"]');
+  await painted.waitFor();
+  const [ring, thumbnail] = await Promise.all([painted.boundingBox(),node('branch-river').boundingBox()]);
+  for (const axis of ['x','y','width','height']) assert.ok(Math.abs(ring[axis] - thumbnail[axis]) < 1);
+  assert.ok(await painted.evaluate(el =>
+    getComputedStyle(el).borderLeftStyle === 'solid' &&
+    parseFloat(getComputedStyle(el).borderLeftWidth) * el.getBoundingClientRect().width / el.offsetWidth >= 1.9
+  ),'The overview node needs a visible border in screen pixels');
+  await hoverPreview(node('branch-river'));
+  await riverRow.and(results.locator('[data-area-hover-owner]')).waitFor();
+  await hoveredRows.getByRole('button',{name:'高亮编辑名称与摘要按钮',exact:true}).waitFor();
+  await riverRow.getByText('当前部件 · 编辑名称与摘要按钮',{exact:true}).waitFor();
+  assert.ok(await riverRow.evaluate(item=>{
+    const viewport = item.closest('.pi-area-scroll').getBoundingClientRect();
+    const title = item.querySelector('strong').getBoundingClientRect();
+    const part = item.querySelector('.pi-area-part-name').getBoundingClientRect();
+    return title.top >= viewport.top - 1 && part.bottom <= viewport.bottom + 1;
+  }),'The overview should show the node name and hovered part together');
+  await mode.hover();
+  await hoveredRows.waitFor({state:'detached'});
+  await edge.and(focusedObject).waitFor();
+  assert.equal(await viewport.evaluate(element=>element.style.transform),overviewTransform);
   await jump('node','branch-market');
   assert.notEqual(await viewport.evaluate(element=>element.style.transform),overviewTransform);
   await jump('frame',frameId);
@@ -142,9 +235,45 @@ try {
   }
   assert.equal(await reasoningToggle.getAttribute('aria-expanded'),'false');
   assert.equal(await results.getByRole('button',{name:/^高亮.*删除高亮/}).count(),0);
+  const highlightRow = rows.filter({has:page.getByRole('button',{name:'高亮高亮片段 · 等候时间',exact:true})});
+  await mode.hover();
+  const restingColor = await highlightRow.evaluate(item=>getComputedStyle(item).backgroundColor);
+  const wasOutside = await highlightRow.evaluate(item=>{
+    const list = item.closest('.pi-area-scroll');
+    const bounds = list.getBoundingClientRect();
+    list.scrollTop = 0;
+    if (item.getBoundingClientRect().top < bounds.bottom) list.scrollTop = list.scrollHeight;
+    const position = item.getBoundingClientRect();
+    return position.bottom <= bounds.top || position.top >= bounds.bottom;
+  });
+  assert.ok(wasOutside,'The nested highlight must start outside the visible portion of the result list');
+  const reasoningView = await viewport.evaluate(element=>element.style.transform);
+  await hoverPreview(highlight);
+  await checkHoveredRow(highlightRow);
+  await highlight.and(focusedObject).waitFor();
+  assert.notEqual(await highlightRow.evaluate(item=>getComputedStyle(item).backgroundColor),restingColor,
+    'The hovered part must visibly highlight its row');
+  assert.ok(await highlightRow.evaluate(item=>{
+    const list = item.closest('.pi-area-scroll').getBoundingClientRect();
+    const position = item.getBoundingClientRect();
+    return position.top >= list.top - 1 && position.bottom <= list.bottom + 1;
+  }),'Hovering the marked words should reveal their specific row in the long list');
+  const toggleRow = rows.filter({has:page.getByRole('button',{name:/^高亮.*思考过程/})});
+  await toggleRow.getByRole('button',{name:/定位/}).hover();
+  await checkHoveredRow(toggleRow);
+  await reasoningToggle.and(focusedObject).waitFor();
+  await operate.hover();
+  await hoveredRows.waitFor({state:'detached'});
+  await reference.and(focusedObject).waitFor();
+  assert.equal(await viewport.evaluate(element=>element.style.transform),reasoningView);
+  assert.equal(await reasoningToggle.getAttribute('aria-expanded'),'false');
   await draw(union([await highlight.boundingBox()],1));
   await results.getByRole('button',{name:'高亮高亮片段 · 等候时间',exact:true}).waitFor();
   assert.equal(await rows.count(),1,'A marquee around the highlight only includes the marked text');
+  assert.equal(await results.locator('[aria-current="true"]').count(),0,'A new marquee clears the previous pinned item');
+  await hoverPreview(reference);
+  await hoveredRows.waitFor({state:'detached'});
+  assert.equal(await focusedObject.count(),0,'Hovering an item outside the new results should leave the preview clear');
 
   // The ruler is drawn outside the node. Its track and its yellow port have
   // different visible bounds even though they share a component card.
@@ -153,11 +282,11 @@ try {
   const tick = ruler.locator('[data-overview-ruler-mark]');
   const tickAction = page.getByRole('button',{name:/^高亮.*等候时间/});
   const tickRow = rows.filter({has:tickAction});
-  const trackRow = rows.filter({has:page.locator('a[href*="parts-canvas--overview-ruler"]')}).filter({hasNot:tickAction});
+  const trackRow = rows.filter({has:page.getByRole('button',{name:/^高亮节点高亮标尺/})}).filter({hasNot:tickAction});
   const rulerBounds = union(await Promise.all([ruler.boundingBox(),tick.boundingBox()]));
   await draw(rulerBounds);
   for (const [result,target] of [[trackRow,ruler],[tickRow,tick]]) {
-    await result.locator('.pi-area-highlight').click();
+    await result.getByRole('button',{name:/^高亮/}).click();
     await target.and(product.locator('[data-workbench-area-focused]')).waitFor();
   }
   const trackTitle = await trackRow.locator('strong').innerText();
@@ -168,11 +297,11 @@ try {
   const lineWidth = lineBounds.right - lineBounds.left;
   assert.ok(lineWidth >= 3 && lineWidth < tickBox.width);
   await draw(lineBounds);
-  await trackRow.locator('.pi-area-highlight').click();
+  await trackRow.getByRole('button',{name:/^高亮/}).click();
   await ruler.and(product.locator('[data-workbench-area-focused]')).waitFor();
   assert.equal(await tickRow.count(),0,'The painted line fits inside this marquee but the tick does not');
   await draw(union([await tick.boundingBox()],1));
-  await tickRow.locator('.pi-area-highlight').click();
+  await tickRow.getByRole('button',{name:/^高亮/}).click();
   await tick.and(product.locator('[data-workbench-area-focused]')).waitFor();
   assert.equal(await trackRow.count(),0,'The tick alone must not select the full ruler');
   assert.equal(await row('node','question-reasoning').count(),0);
@@ -231,6 +360,12 @@ try {
   await draw(around(mid));
   await row('edge',edgeId).waitFor();
   assert.equal(await rows.count(),1);
+  await page.mouse.move(view.x+mid.x,view.y+mid.y);
+  await checkHoveredRow(row('edge',edgeId));
+  await edge.and(focusedObject).waitFor();
+  await page.mouse.move(view.x+clear.x,view.y+clear.y);
+  await hoveredRows.waitFor({state:'detached'});
+  assert.equal(await focusedObject.count(),0,'An empty corner of the edge bounds must not highlight the connection');
   const blank = {left:view.x+view.width/2-22,right:view.x+view.width/2+22,top:view.y+15,bottom:view.y+32};
   await draw(blank,{cancel:true});
   assert.equal(await row('edge',edgeId).count(),1,'Cancel should preserve the last completed region');
@@ -240,7 +375,10 @@ try {
   await draw(union([await header.boundingBox()],1));
   await headerJump.waitFor();
   assert.equal(await row('node','branch-river').count(),0,'A header alone must not select its whole node');
-  assert.match(await results.getByRole('link',{name:'问答节点顶栏的说明卡'}).getAttribute('href'), /parts-canvas--thought-node-header/);
+  const headerResult = resultNamed('问答节点顶栏');
+  await openCard(headerResult,'问答节点顶栏');
+  assert.match(await headerResult.getByRole('link',{name:'查看「问答节点顶栏」的说明卡'}).getAttribute('href'), /parts-canvas--thought-node-header/);
+  await cardToggle(headerResult,'问答节点顶栏',true).click();
   await focusScenario('agent');
   await header.waitFor({state:'detached'});
   await headerJump.click();
@@ -287,7 +425,10 @@ try {
   await regionRow.click();
   await checkOutline(region);
   for (const id of ['survey-question','branch-river','branch-market']) await row('node',id).waitFor();
-  assert.match(await results.getByRole('link',{name:'画布框选区域的说明卡'}).getAttribute('href'),/parts-canvas--selection-region/);
+  const selectionResult = resultNamed('画布框选区域');
+  await openCard(selectionResult,'画布框选区域');
+  assert.match(await selectionResult.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'),/parts-canvas--selection-region/);
+  await selectionResult.getByRole('button',{name:'收起卡片',exact:true}).click();
   assert.equal(await corner.count(),1,'The retained selection keeps its object sizing grips');
   assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
   await draw(union([await rangeGrip.boundingBox()],1));
@@ -352,7 +493,7 @@ try {
   await draw(union([await morePanel.boundingBox()]));
   const more = results.getByRole('button',{name:'定位到更多操作菜单',exact:true});
   await more.waitFor();
-  assert.match(await results.getByRole('button',{name:'高亮更多操作菜单',exact:true}).innerText(),/右侧工具卡位/);
+  assert.match(await resultNamed('更多操作菜单').innerText(),/右侧工具卡位/);
   await more.click();
   assert.ok(await morePanel.isVisible());
   await operate.click();
@@ -366,16 +507,25 @@ try {
   await source.waitFor();
   await mode.click();
   await shield.waitFor();
-  await draw(union([await source.boundingBox()]));
+  const sourceElement = await source.elementHandle();
+  await sourceElement.waitForElementState('stable');
+  await draw(union([await sourceElement.boundingBox()]));
+  await sourceElement.dispose();
   const component = rows.filter({hasText:'Codex'}).filter({has:page.getByRole('button',{name:/定位/})}).first();
   await component.waitFor();
   assert.equal(await component.getAttribute('data-area-kind'),'component');
+  const componentTitle = await component.locator('strong').innerText();
+  await openCard(component,componentTitle);
   const sourceCard = component.getByRole('link',{name:/说明卡/});
-  const popupPromise = page.waitForEvent('popup');
   await sourceCard.click();
-  const popup = await popupPromise;
-  await popup.waitForURL(url=>url.searchParams.get('path') === '/story/source-picker--source-row');
-  await popup.close();
+  const cardDialog = page.getByRole('dialog',{name:'组件说明卡',exact:true});
+  await cardDialog.frameLocator('iframe').locator('[data-workbench-card="source-row"]').waitFor();
+  assert.equal(page.context().pages().length,1,'Opening a result card should keep the same tab');
+  await cardDialog.getByRole('button',{name:'返回检查结果',exact:true}).click();
+  await cardDialog.waitFor({state:'hidden'});
+  await sourceCard.waitFor();
+  await component.getByRole('button',{name:'收起卡片',exact:true}).click();
+  await cardToggle(component,componentTitle,false).and(page.locator(':focus')).waitFor();
   await component.getByRole('button',{name:/定位/}).click();
   await product.locator('[data-workbench-outline="selection"]').waitFor();
   assert.ok(await source.isVisible());
@@ -416,12 +566,29 @@ try {
   await mode.click();
   await shield.waitFor();
   const modelPanel = product.locator('[data-model-picker-panel="agent-models"]');
-  await draw(union([await modelPanel.boundingBox()]));
-  const panelRow = rows.filter({has:page.getByRole('button',{name:'高亮Agent 模型设置面板',exact:true})});
+  // Opening the results column resizes the preview and repositions this popup.
+  const panelElement = await modelPanel.elementHandle();
+  await panelElement.waitForElementState('stable');
+  await draw(union([await panelElement.boundingBox()]));
+  await panelElement.dispose();
+  const panelRow = resultNamed('Agent 模型设置面板');
+  await openCard(panelRow,'Agent 模型设置面板');
   const panelLink = panelRow.getByRole('link',{name:/说明卡/});
   assert.equal(new URL(await panelLink.getAttribute('href'),base).searchParams.get('path'),'/story/source-picker--via-source');
+  await panelRow.getByRole('button',{name:'收起卡片',exact:true}).click();
   assert.doesNotMatch(await panelRow.innerText(),/直接上级\s*来源选择器/);
   await panelRow.getByRole('button',{name:'高亮Agent 模型设置面板',exact:true}).click();
+  await checkOutline(modelPanel);
+  const [effortLabel,effortTitle] = effortParts[1];
+  const effortLabelRow = rows.filter({has:page.getByRole('button',{name:'高亮'+effortTitle,exact:true})});
+  await hoverPreview(effortLabel);
+  await checkHoveredRow(effortLabelRow);
+  await checkOutline(effortLabel);
+  await cardToggle(panelRow,'Agent 模型设置面板',false).hover();
+  await checkHoveredRow(panelRow);
+  await checkOutline(modelPanel);
+  await mode.hover();
+  await hoveredRows.waitFor({state:'detached'});
   await checkOutline(modelPanel);
   await results.getByRole('button',{name:'高亮Agent 模型列表',exact:true}).click();
   await checkOutline(modelPanel.locator('[data-draft-model-catalog]'));
@@ -449,11 +616,18 @@ try {
   // palette at this width. Reveal this group before boxing its visible node.
   await focusScenario('conversation');
   await draw(union([await node('survey-question').boundingBox()]));
-  await row('node','survey-question').waitFor();
+  const narrowRow = row('node','survey-question');
+  const narrowTitle = await narrowRow.locator('strong').innerText();
+  await openCard(narrowRow,narrowTitle);
+  const closeNarrowCard = narrowRow.getByRole('button',{name:'收起卡片',exact:true});
+  const closeBounds = await closeNarrowCard.boundingBox();
+  assert.ok(closeBounds && closeBounds.x >= 0 && closeBounds.x + closeBounds.width <= 390,
+    'The inline card can be closed at a narrow viewport width');
+  await closeNarrowCard.click();
   await jump('node','survey-question');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors,[]);
-  console.log('PASS · rectangle selection, selection borders and visible grips, object jumps, cancellation, portal and narrow layout');
+  console.log('PASS · linked hover, object jumps, selection borders, nested catalog card, portal and narrow layout');
 } finally {
   await browser.close();
 }

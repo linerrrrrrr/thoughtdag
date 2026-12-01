@@ -25,15 +25,13 @@ try {
       export const stripTransient=(nodes)=>nodes;`,
     'disk-storage': `export const appSettings={setItem:()=>{},removeItem:()=>{},getItem:()=>null};
       export const get=async()=>null,set=async()=>{},del=async()=>{};`,
-    export: `export const EXPORT_FORMAT_VERSION=1;
-      export const activeProjectName=()=>globalThis.projects.projects.find(p=>p.id===globalThis.projects.activeId)?.name ?? 'canvas';`,
     viewer: `export const isViewerMode=false;`,
     'attachment-vault': `export const inlineVaultedContent=async(nodes)=>nodes;`,
     'normalize-graph': `export const normalizeConversationGraph=(graph)=>graph;`,
   };
   const plugin = { name: 'state-fixtures', setup(b) {
     b.onResolve({ filter: /^\./ }, (args) => {
-      if (!/(source-navigation|local-backup)\.ts$/.test(args.importer)) return;
+      if (!/(source-navigation|local-backup|canvas-export-metadata)\.ts$/.test(args.importer)) return;
       const key = args.path.split('/').pop();
       if (key in fixture) return { path: key, namespace: 'fixture' };
     });

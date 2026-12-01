@@ -7,22 +7,19 @@ const files = import.meta.glob<string>([
   '/src/App.tsx', '/src/main.tsx', '/src/lib/anchored-menu.ts', '/src/lib/canvas-html*.{ts,tsx,css}', '/runtime/status-pages/*.{html,css}',
   '/runtime/design-system/*.css',
 ], {query:'?raw',import:'default'});
-const cache = new Map<string, Promise<string>>();
 export function SourceEvidence({ source, expanded }: { source: string; expanded?: boolean }) {
   const separator = source.indexOf('#');
   const path = separator < 0 ? source : source.slice(0, separator);
   const marker = separator < 0 ? '' : source.slice(separator + 1);
   const [file,setFile] = useState({ path:'', content:'' });
+  const load = files['/' + path];
   useEffect(() => {
     let active = true;
-    const load = files['/' + path];
     if (load) {
-      const promise = cache.get(path) ?? load();
-      cache.set(path,promise);
-      void promise.then(content => { if (active) setFile({ path,content }); });
+      void load().then(content => { if (active) setFile({ path,content }); });
     }
     return () => { active = false; };
-  },[path]);
+  },[load,path]);
   const lines = file.path === path ? file.content.split(/\r?\n/) : [];
   const lineMarker = /^L(\d+)$/.exec(marker);
   const index = lineMarker ? Number(lineMarker[1])-1 : lines.findIndex(line => line.includes(marker));

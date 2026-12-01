@@ -865,7 +865,7 @@
     "group": "canvas",
     "title": "连线关系选项",
     "category": "画布连线",
-    "description": "选择上下文延续或引用，观察关系图示的选中状态。",
+    "description": "切换续接上文、单节点引用或仅关联，查看目标节点实际收到的前文。",
     "storyId": "parts-canvas--edge-relation-options"
   },
   {
@@ -2317,9 +2317,9 @@
     "file": "src/components/ThoughtEdgeView.tsx",
     "symbol": "ThoughtEdgeView",
     "group": "canvas",
-    "title": "画布连线",
+    "title": "画布连线 · 仅关联",
     "category": "画布连线",
-    "description": "点击连线选中，拖动任一端节点查看路径和箭头随位置更新。",
+    "description": "拖动节点查看点线走向，切换连线用途，对照目标节点收到的问答和附件。",
     "storyId": "parts-canvas--thought-edge-view"
   },
   {

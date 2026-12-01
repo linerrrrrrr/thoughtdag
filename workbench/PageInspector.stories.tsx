@@ -4,10 +4,11 @@ import { inspectionHierarchy } from './page-inspector/ownership';
 import { boundsInPreview } from './page-inspector/element-info';
 import { attachPicking, outlineSelection } from './page-inspector/pick';
 import { SelectionDetails } from './page-inspector/SelectionDetails';
+import { CatalogCardHost } from './page-inspector/CatalogCardLink';
 import { pageInspectorId } from './navigation';
 import { scenarioGroups } from './page-inspector/scenario-groups';
 import { ModelServiceControl } from './page-inspector/ModelServiceControl';
-import { AreaInspection } from './page-inspector/AreaInspection';
+import { AreaInspection, type AreaResultSelection } from './page-inspector/AreaInspection';
 import './page-inspector/inspector.css';
 
 const scenes = {canvas:'综合画布',template:'范式编辑',run:'范式运行',home:'首页',settings:'设置'} as const;
@@ -31,6 +32,18 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   const [element,setElement] = useState<Element | null>(null);
   const [show,setShow] = useState(false);
   const [side,setSide] = useState<'left'|'right'>('right');
+  const [areaResult,setAreaResult] = useState<AreaResultSelection | null>(null);
+  const closeDetails = useCallback((restoreFocus = true) => {
+    setShow(false);
+    setAreaResult(null);
+    if (restoreFocus && areaResult) areaResult.trigger.focus({preventScroll:true});
+  },[areaResult]);
+  const showSelection = useCallback((target:Element,result:AreaResultSelection | null = null) => {
+    setAreaResult(result);
+    setSelection(inspectionHierarchy(target));
+    setElement(target);
+    setShow(true);
+  },[]);
   useEffect(() => {
     const win = doc?.defaultView;
     if (!win) return;
@@ -46,32 +59,30 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
       const width = doc.documentElement.clientWidth;
       // Keep the initial hit visible when it is near the right edge.
       setSide(width > 0 && rect.left + rect.width/2 > width - 345 ? 'left' : 'right');
-      setSelection(inspectionHierarchy(target));
-      setElement(target);
-      setShow(true);
+      showSelection(target);
     }, () => { setShow(false); setTool('operate'); });
-  },[doc,picking]);
+  },[doc,picking,showSelection]);
   useLayoutEffect(() => {
-    if (!doc || !element || !show || !picking) return;
+    if (!doc || !element || !show) return;
     let previous = '';
     return outlineSelection(element, local => {
       const rect = boundsInPreview(element,doc,local);
       const key = [rect.x,rect.y,rect.width,rect.height].map(Math.round).join(',');
       if (key !== previous) { previous = key; setBounds(rect); }
     },doc);
-  },[doc,element,show,picking]);
+  },[doc,element,show]);
   useEffect(() => {
     const target = selection?.path.at(-1)?.element;
     if (!target || !doc?.body) return;
     const check = () => {
-      if (!target.isConnected || !element?.isConnected) { setSelection(null); setElement(null); setShow(false); }
+      if (!target.isConnected || !element?.isConnected) { setSelection(null); setElement(null); closeDetails(); }
     };
     const monitor = new MutationObserver(check);
     monitor.observe(doc.body,{subtree:true,childList:true});
     if (target.ownerDocument !== doc && target.ownerDocument.body)
       monitor.observe(target.ownerDocument.body,{subtree:true,childList:true});
     return () => monitor.disconnect();
-  },[selection,doc,element]);
+  },[selection,doc,element,closeDetails]);
 
   const src = new URL('iframe.html',location.href);
   src.searchParams.set('id',pageInspectorId);
@@ -82,12 +93,15 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
   const changeTool = (next:typeof tool) => {
     setTool(next);
     setShow(false);
+    setAreaResult(null);
     if (next === 'area') setAreaOpen(true);
     if (next === 'pick') setAreaOpen(false);
   };
+  const details = show && selection && element && <SelectionDetails selection={selection} bounds={bounds} element={element}
+    choose={setElement} close={closeDetails} fromArea={!!areaResult} side={side}/>;
   return <main className="pi-shell" data-page-inspector onKeyDown={event=>{
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return;
-    if (show) { event.stopPropagation(); setShow(false); }
+    if (show) { event.stopPropagation(); closeDetails(); }
     else if (tool === 'area' || areaOpen) { event.stopPropagation(); exitArea(); }
   }}>
     <header className="pi-toolbar">
@@ -109,11 +123,12 @@ function Inspector({scene,onScene}: {scene:Scene;onScene:(scene:Scene)=>void}) {
     <div className="pi-stage">
       <iframe ref={frame} title={'整页预览 · ' + scenes[scene]} src={src.href}
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
-        onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);exitArea();}} />
-      {show && selection && element && <SelectionDetails selection={selection} bounds={bounds} element={element} choose={setElement}
-        close={()=>setShow(false)} side={side}/>}
+        onLoad={()=>{setDoc(frame.current?.contentDocument ?? null);setReady(false);setSelection(null);setShow(false);setAreaResult(null);exitArea();}} />
+      {!areaResult && details}
       {doc && (tool==='area' || areaOpen) && <AreaInspection doc={doc} drawing={tool==='area'} open={areaOpen}
-        setOpen={setAreaOpen} exit={exitArea}/>}
+        setOpen={setAreaOpen} exit={exitArea} expanded={areaResult?.item} inspect={showSelection} closeDetails={closeDetails}>
+        {areaResult && details}
+      </AreaInspection>}
     </div>
   </main>;
 }
@@ -124,7 +139,7 @@ function FullPage() {
   const [scene,setScene] = useState<Scene>(initial && Object.hasOwn(scenes,initial) ? initial as Scene : 'canvas');
   if (query.get('wb-example')==='PageInspector') return <div className="pi-product">
     <Suspense fallback={<p>正在打开页面…</p>}><ProductPage scene={scene}/></Suspense></div>;
-  return <Inspector key={scene} scene={scene} onScene={setScene}/>;
+  return <CatalogCardHost><Inspector key={scene} scene={scene} onScene={setScene}/></CatalogCardHost>;
 }
 export default { id:'page-inspector', title:'全局画布' };
 export const Inspect = { name:'全局画布',render:FullPage };

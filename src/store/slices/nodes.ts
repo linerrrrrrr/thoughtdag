@@ -4,7 +4,7 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, DEFAULT_NODE_WIDTH, FRAME_COLORS } from '../../lib/constants';
 import { healLegacyNoteEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
-import { getDescendantIds, walkUpAncestors } from '../../lib/graph';
+import { carriesContext, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
 import { pruneHighlights } from '../../lib/highlight-match';
 import { toast, useUiStore } from '../../lib/ui-store';
@@ -37,13 +37,14 @@ function copiedNodeData(data: ThoughtNode['data']): ThoughtNode['data'] {
 }
 
 function closesStructuralCycle(edge: ThoughtEdge, nodes: ThoughtNode[], edges: ThoughtEdge[]): boolean {
-  const structural = edges.filter(e => !e.data?.isCrossLink);
+  const structural = edges.filter(isStructuralEdge);
   return walkUpAncestors(edge.source, nodes, structural).ordered.some(n => n.id === edge.target);
 }
 
 function asStructuralEdge(edge: ThoughtEdge): ThoughtEdge {
   const data = { ...edge.data };
   delete data.isCrossLink;
+  delete data.isAssociation;
   return {
     ...edge, sourceHandle: rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
     style: { stroke: COLORS.accent, strokeWidth: 2 },
@@ -245,7 +246,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       },
     };
     // Find parent edge and create same type of edge
-    const parentEdge = get().edges.find((e) => e.target === nodeId);
+    const parentEdge = get().edges.find((e) => e.target === nodeId && carriesContext(e));
     const newEdge = parentEdge ? {
       ...parentEdge,
       id: `edge-${parentEdge.source}-${id}`,
@@ -322,7 +323,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     // Price tag at the moment of connection — BOTH prices, so it's a
     // decision, not a nudge. When the source has no upstream chain the two
     // relationships carry the same conversation, so no choice is needed.
-    const { ordered } = walkUpAncestors(sourceId, nodes, edges.filter((e) => !e.data?.isCrossLink));
+    const { ordered } = walkUpAncestors(sourceId, nodes, edges.filter(isStructuralEdge));
     const chain = ordered.filter((n) => n.id !== sourceId && !['note', 'file', 'link'].includes(n.data.stepKind ?? ''));
     if (chain.length > 0) {
       const quoteTok = countTokens(referenceBlockContent({ source: src, edge: newEdge }));
@@ -371,7 +372,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   setEdgeStructural: (edgeId: string, structural: boolean) => {
     const { nodes, edges } = get();
     const edge = edges.find((e) => e.id === edgeId);
-    if (!edge) return;
+    if (!edge || !carriesContext(edge)) return;
     if (structural && closesStructuralCycle(edge, nodes, edges)) {
       toast('error', t('edge.cycleBlocked'));
       return;

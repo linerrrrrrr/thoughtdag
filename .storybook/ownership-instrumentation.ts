@@ -1,19 +1,41 @@
 import type { NodePath, PluginObj, types as BabelTypes } from '@babel/core';
-import inventory from '../workbench/generated/inventory.json';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // Only compiled into the workbench. Use source symbols before React Refresh or
 // production minification changes them; different scenarios may share a renderer.
-const modules = new Map<string, Map<string, string>>();
-for (const item of inventory) {
-  const symbols = modules.get(item.file) ?? new Map<string,string>();
-  if (item.key === item.symbol || !symbols.has(item.symbol)) symbols.set(item.symbol, item.key);
-  modules.set(item.file, symbols);
+type OwnerEntry = { key: string; file: string; symbol: string; marker?: string };
+let inventory: OwnerEntry[] = [];
+let modules = new Map<string, Map<string, string>>();
+let signatures = new Map<string, string>();
+let source: string | undefined;
+
+export function refreshWorkbenchOwnership(root = process.cwd()): string[] {
+  const next = fs.readFileSync(path.join(root, 'workbench/generated/inventory.json'), 'utf8');
+  if (source === next) return [];
+  const entries: OwnerEntry[] = JSON.parse(next);
+  const nextModules = new Map<string, Map<string, string>>();
+  const nextSignatures = new Map<string, string>();
+  for (const item of entries) {
+    const symbols = nextModules.get(item.file) ?? new Map<string,string>();
+    if (item.key === item.symbol || !symbols.has(item.symbol)) symbols.set(item.symbol, item.key);
+    nextModules.set(item.file, symbols);
+    nextSignatures.set(item.file, (nextSignatures.get(item.file) ?? '') + JSON.stringify([item.key,item.symbol,item.marker]));
+  }
+  const affected = [...new Set([...signatures.keys(), ...nextSignatures.keys()])]
+    .filter(file => signatures.get(file) !== nextSignatures.get(file));
+  source = next;
+  inventory = entries;
+  modules = nextModules;
+  signatures = nextSignatures;
+  return affected;
 }
 
 function componentSymbol(fn: NodePath) {
   if ((fn.isFunctionDeclaration() || fn.isFunctionExpression()) && fn.node.id) return fn.node.id.name;
   let parent = fn.parentPath;
   while (parent?.isCallExpression()) parent = parent.parentPath;
+  if (parent?.isExportDefaultDeclaration()) return 'default';
   if (parent?.isVariableDeclarator() && parent.node.id.type === 'Identifier') return parent.node.id.name;
   return undefined;
 }
@@ -25,6 +47,7 @@ export function ownershipInstrumentation({ types:t }: {types:typeof BabelTypes})
       Program(program,state) {
         const filename = state.filename?.replaceAll('\\','/');
         if (!filename) return;
+        if (source === undefined) refreshWorkbenchOwnership();
         const file = filename.slice(filename.lastIndexOf('/src/') + 1);
         const symbols = modules.get(file);
         if (!symbols) return;

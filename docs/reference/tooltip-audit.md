@@ -6,7 +6,7 @@
 
 - 应用自身的 200 处原生 title 触发点：删除 78 处说明性提示；其余 122 处简短名称、快捷键、路径或裁切补全迁移到显式 data-tooltip。应用控件不再写原生 title。
 - 另有 8 处生成/第三方触发点：删除 6 处，保留 2 处并接入统一提示层。两组合计 **208 个触发站点，删除 84 个，保留 124 个**。循环实例不重复计数，渲染器不另计触发点。
-- 截图中的 token 明细及其富内容渲染/CSS 已删除。总量、占比条和工具次数常显，点击与悬停不打开任何明细，也不占一个额外 Tab 焦点。计算口径与拖拽范围保留。
+- 11 月 6 日清理时删除了截图中的 token 悬浮明细及其富内容渲染/CSS，当时仅保留总量、占比条、工具次数和拖拽。后续为这组信息增加了单击与键盘打开明细的入口，悬停仍保持收起。现行行为见[交互标准](./interaction-contract.md)。
 - 删除时间轴的独立浮动预览，保留刻度定位与完整时间线；删除帮助说明标签、问号光标及只为提示存在的图标。
 - 保留的提示统一使用 14px 控件文字、card/ink-muted 表面文字、line-strong 单边界、control 圆角及共享阴影；不添加新的说明卡。显式数据属性不触发系统灰框，鼠标按下/离开不恢复原生 title。
 - 原生 title 不受主题/字号/圆角控制，全部判定不合规；其简短内容只有符合上面条件时才进入统一提示层。ESLint 禁止应用 DOM 新增 title 属性。
@@ -241,7 +241,7 @@ GlobalTooltip 只渲染显式 data-tooltip；不再代理、暂存或恢复任�
 | 199 | [focus-panel/AgentSessionLine.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/focus-panel/AgentSessionLine.tsx) · 原 41 行 | 在终端打开这个会话 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 200 | [focus-panel/AgentSessionLine.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/focus-panel/AgentSessionLine.tsx) · 原 49 行 | 设为这张画布的工作目录 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 
-## 验证范围
+## 2026-11-06 清理时的验证范围
 
 - npm run build、npm run lint、npm run design:check、git diff --check 均通过；90 个受管设计 token 一致。构建保留现有大包及静态/动态导入提示。
 - test-tooltip-ui：保留短提示的显隐、裁切补全、键盘与组合输入、点击后不重新弹出、无原生 title、无 token/时间轴预览、时间线定位与总览通过。

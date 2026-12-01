@@ -2,6 +2,7 @@
 import type { StoreApi } from 'zustand';
 import type { StoreState } from '../../store/types';
 import { useUiStore } from '../ui-store';
+import { carriesContext, isStructuralEdge, walkUpAncestors } from '../graph';
 
 let currentSession: { id: string; title: string | null; cwd: string | null } | null = null;
 export const currentDshSession = (): typeof currentSession => currentSession;
@@ -109,12 +110,16 @@ export async function harnessOutbound(nodeId: string, model: string | undefined)
   try {
     const { useStore } = await import('../../store');
     const { nodes, edges } = useStore.getState();
-    const incoming = edges.filter((e) => e.target === nodeId);
-    if (incoming.length === 1) {
+    const incoming = edges.filter((e) => e.target === nodeId && carriesContext(e));
+    if (incoming.length === 1 && isStructuralEdge(incoming[0])) {
       const parentId = incoming[0].source;
       const parent = nodes.find((n) => n.id === parentId);
       const source = parent?.data.importSource;
       if (source?.runner === 'dsh' && source.sessionId && source.itemIds?.[0]) {
+        // Recompile when a saved native history might retain a disconnected ancestor.
+        const ancestors = walkUpAncestors(parentId, nodes, edges.filter(isStructuralEdge));
+        const ancestorIds = new Set(ancestors.ordered.map((node) => node.id));
+        if (edges.some((edge) => !carriesContext(edge) && ancestorIds.has(edge.target))) return base;
         const hasLaterTurn = edges.some((edge) => edge.source === parentId && nodes.some((n) => n.id === edge.target && n.data.importSource?.sessionId === source.sessionId));
         const unchanged = !parent?.data.source || (parent.data.source.question === parent.data.question && parent.data.source.response === parent.data.response);
         const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();

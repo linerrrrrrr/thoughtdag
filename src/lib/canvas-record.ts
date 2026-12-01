@@ -1,6 +1,6 @@
 import { useStore, stripTransient } from '../store';
 import { useProjects, beforeSwitchHooks } from '../store/projects';
-import { EXPORT_FORMAT_VERSION, activeProjectName } from './export';
+import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
 import type { ThoughtNode } from '../types';
 import { savedDocxRulerEdges } from './docx-ruler-data';

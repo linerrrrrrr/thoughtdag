@@ -217,6 +217,22 @@ try {
       await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readEdges(), after);
     }
   });
+  await probe('a batch can become association-only and undo restores each original purpose', async () => {
+    await fixture();
+    await select([], ['ab', 'bc']);
+    const before = await readEdges();
+    await panel().locator('[data-batch-edge-relation="association"]').check();
+    for (const id of ['ab', 'bc']) {
+      const line = page.locator(`[data-graph-edge="${id}"][data-edge-purpose="association"]`);
+      assert.equal(await line.locator('.react-flow__edge-path').isVisible(), true);
+      assert.equal(await line.locator('[data-edge-direction]').count(), 0);
+    }
+    await close();
+    await reopen();
+    assert.equal(await panel().locator('[data-batch-edge-relation="association"]').isChecked(), true);
+    await undo();
+    assert.deepEqual(await readEdges(), before);
+  });
   await probe('geometry saves on closure and mixed-type edits target only their labeled group', async () => {
     await fixture(); await select(['a', 'f'], ['ab']);
     for (const type of ['nodes', 'frames', 'edges']) await section(type).waitFor();

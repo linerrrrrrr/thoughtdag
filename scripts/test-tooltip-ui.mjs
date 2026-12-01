@@ -1,4 +1,5 @@
 // Explicit short hints must never leak a native or legacy explanatory popup.
+// Run against Vite with THOUGHTDAG_DISK_STORAGE=0. Fixtures only use this browser context.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -16,6 +17,7 @@ await page.routeWebSocket('**', socket => socket.close());
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5193';
 await page.route('**/*', route => {
   const url = new URL(route.request().url());
+  if (url.pathname.startsWith('/__thoughtdag_storage')) return route.fulfill({ status: 404 });
   if (url.pathname.startsWith('/api/')) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(url.pathname);
     return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
@@ -57,6 +59,7 @@ try {
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
   });
   await page.waitForTimeout(400);
+  const startupWrites = [...writes];
 
   const layout = page.locator('[data-layout-entry]');
   await hover(layout);
@@ -105,17 +108,20 @@ try {
   await hover(page.getByRole('button', { name: '左键平移画布', exact: true }));
   assert.equal(await tip.innerText(), '左键平移画布');
 
-  const usage = page.locator('[data-node-token-usage]').first();
+  const usage = page.locator('button[data-node-token-usage]').first();
+  const tokenDetails = page.locator('[data-node-token-details]');
   await hover(usage);
-  await noTip('token metadata has no floating details');
-  for (const attribute of ['title', 'data-tooltip', 'data-tooltip-details', 'tabindex', 'aria-describedby']) {
-    assert.equal(await usage.getAttribute(attribute), null, `token metadata has no ${attribute} trigger`);
+  await noTip('token usage does not create a global hover hint');
+  assert.equal(await tokenDetails.count(), 0, 'the dedicated details card requires activation');
+  for (const attribute of ['title', 'data-tooltip', 'data-tooltip-details']) {
+    assert.equal(await usage.getAttribute(attribute), null, `token usage has no ${attribute} hint`);
   }
   assert.match(await usage.innerText(), /tokens/);
-  await page.screenshot({ path: `${output}/token-without-popup.png` });
-  await page.mouse.down();
-  await noTip('pressing the token estimate does not open a popup');
-  await page.mouse.up();
+  await usage.click();
+  await tokenDetails.waitFor();
+  await noTip('the dedicated token details do not duplicate a global hint');
+  await page.keyboard.press('Escape');
+  await tokenDetails.waitFor({ state: 'detached' });
   await reset();
 
   // Exercise variable-length user content in the actual global tooltip layer.
@@ -190,9 +196,9 @@ try {
   assert.equal(await page.locator('.react-flow__minimap-svg title:not(:empty)').count(), 0, 'minimap title cannot open a native window');
   assert.ok(await page.locator('.react-flow__minimap-svg').getAttribute('aria-label'), 'minimap retains an accessible name');
 
-  assert.deepEqual(writes, [], 'hover/focus and local edits never invoke remote actions');
+  assert.deepEqual(writes, startupWrites, 'hover/focus and local edits never invoke remote actions');
   assert.deepEqual(errors, [], 'no browser errors');
-  console.log('PASS explicit hints, responsive controls, permanent accessible names, no token/timeline popups, keyboard dismissal, click safety, and note editing');
+  console.log('PASS explicit hints, responsive controls, permanent accessible names, click-only token details, timeline navigation, keyboard dismissal, click safety, and note editing');
 } catch (error) {
   await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
   throw error;

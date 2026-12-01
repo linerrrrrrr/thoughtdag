@@ -50,6 +50,9 @@
     "src/components/NodeContextSources.tsx": {
       "[data-context-sources-popover]": "portal"
     },
+    "src/components/NodeTokenUsage.tsx": {
+      "[data-node-token-details]": "portal"
+    },
     "src/components/PdfDocumentView.tsx": {
       "[data-pdf-save]": "portal",
       ".pdf-document-toolbar": "portal",

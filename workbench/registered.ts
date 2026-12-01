@@ -3,6 +3,7 @@ import type { Example } from './example-types';
 
 export interface Registered {
   key:string; symbol:string; group:string; file:string; storyId:string;
+  preview?:string;
   title?:string; category?:string; description?:string; selector?:string; ownsWhitespace?:boolean;
 }
 export const components: Registered[] = inventory;

@@ -1,6 +1,16 @@
 .wb-canvas-fixture { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; position: relative; }
 .wb-canvas-diagram { width: 100%; min-width: 0; height: clamp(270px, 57vh, 460px); position: relative; }
 .wb-canvas-full-diagram .wb-canvas-diagram { height: calc(100 * var(--ui-dvh)); }
+.wb-relation-example .wb-canvas-diagram { height: clamp(180px, 34vh, 300px); }
+.wb-relation-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--spacing-section-gap);
+  padding: var(--spacing-section-gap);
+  border-top: 1px solid var(--color-line);
+}
+.wb-relation-details h3 { margin: 0 0 8px; color: var(--color-ink-muted); font-size: var(--text-control); font-weight: 500; }
+.wb-relation-details output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-control); }
 /* The card embeds a desktop node in a narrow preview column. Its details
    button still needs a visible reading panel within the specimen. */
 [data-example="ThoughtNodeHeader"] .wb-canvas-fixture > [data-focus-panel] { display: flex; }

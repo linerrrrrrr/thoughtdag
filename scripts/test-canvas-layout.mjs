@@ -673,11 +673,12 @@ try {
       assert.equal(changed.error, undefined); assert.deepEqual(normalized(changed.nodes), normalized(expected.nodes));
     }
   });
-  await test('reference links do not alter structural chain placement', async () => {
+  await test('references and associations do not alter structural chain placement', async () => {
     const nodes = [node('a'), node('b'), node('child'), node('next')];
     const structural = [edge('child', 'next')];
     const edges = [...structural, edge('a', 'child', { isCrossLink: true }),
-      edge('b', 'child', { isCrossLink: true }), edge('next', 'a', { isCrossLink: true })];
+      edge('b', 'child', { isCrossLink: true }), edge('next', 'a', { isCrossLink: true }),
+      edge('next', 'child', { isAssociation: true })];
     const expected = await plan(nodes, structural);
     const actual = await plan([...nodes].reverse(), [...edges].reverse());
     assert.equal(expected.error, undefined); assert.equal(actual.error, undefined);

@@ -37,7 +37,6 @@ export function RunnableExample() {
 }
 export function ParadigmExample() { return <Diagram view="paradigm" />; }
 export function FrameExample() { return <Diagram view="frame" />; }
-export function EdgesExample() { return <Diagram />; }
 export function HandlesExample() {
   // A blank connection remains available even in the presence of the incoming example wire.
   useLayoutEffect(() => { useStore.setState({ edges: [] }); }, []);

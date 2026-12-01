@@ -1,7 +1,7 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { resolveEdgeAnchors } from './edge-anchors';
 import { isFrameNode, nodeRect } from './frames';
-import { isSingleNodeReference } from './graph';
+import { edgeRelation, isStructuralEdge, type EdgeRelation } from './graph';
 
 export interface PreviewCard {
   id: string;
@@ -17,7 +17,7 @@ export interface PreviewCard {
 export interface CanvasLibraryPreview {
   count: number;
   cards: PreviewCard[];
-  wires: { id: string; path: string; reference: boolean }[];
+  wires: { id: string; path: string; relation: EdgeRelation }[];
 }
 
 // The thumbnail has a fixed drawing budget even when the project holds
@@ -36,7 +36,7 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
   const drawnEdges = sample(graphEdges, 96);
   const chosen = new Set(sample(savedNodes, 96).map(node => node.id));
   for (const edge of drawnEdges) { chosen.add(edge.source); chosen.add(edge.target); }
-  const incoming = new Set(graphEdges.filter(edge => !isSingleNodeReference(edge)).map(edge => edge.target));
+  const incoming = new Set(graphEdges.filter(isStructuralEdge).map(edge => edge.target));
   const byId = new Map<string, ThoughtNode>();
   const round = (v: number) => Math.round(v * 100) / 100;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -76,7 +76,7 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
     const sx = x(start.x), sy = y(start.y), tx = x(end.x), ty = y(end.y);
     const mx = round((sx + tx) / 2), my = round((sy + ty) / 2);
     const controls = anchors.axis === 'horizontal' ? `${mx} ${sy} ${mx} ${ty}` : `${sx} ${my} ${tx} ${my}`;
-    wires.push({ id: edge.id, path: `M${sx} ${sy}C${controls} ${tx} ${ty}`, reference: isSingleNodeReference(edge) });
+    wires.push({ id: edge.id, path: `M${sx} ${sy}C${controls} ${tx} ${ty}`, relation: edgeRelation(edge) });
   }
   return { count, cards: [...frames, ...cards], wires };
 }

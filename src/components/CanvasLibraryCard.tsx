@@ -74,7 +74,7 @@ export default function CanvasLibraryCard({ project, active, onOpen, onMove }: P
                 <rect key={card.id} className="canvas-library-map-frame" x={card.x} y={card.y} width={card.width} height={card.height} rx="2.5" />
               ))}
               {preview.wires.map(wire => <path key={wire.id} className="canvas-library-map-edge" d={wire.path}
-                strokeDasharray={wire.reference ? '2.4 1.8' : undefined} markerEnd={`url(#${arrowId})`} />)}
+                data-relation={wire.relation} markerEnd={wire.relation === 'association' ? undefined : `url(#${arrowId})`} />)}
               {preview.cards.filter(card => card.kind !== 'frame').map(card => {
                 const {width, height} = card;
                 return <g key={card.id} className={`canvas-library-map-node is-${card.kind}`} transform={`translate(${card.x} ${card.y})`}>

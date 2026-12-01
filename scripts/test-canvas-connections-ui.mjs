@@ -19,6 +19,7 @@ page.setDefaultTimeout(18000);
 const checks = [], errors = [], blockedWrites = [], failures = [];
 page.on('pageerror', (error) => errors.push(error.message));
 await page.routeWebSocket('**', (socket) => socket.close());
+await context.route('**/__thoughtdag_storage**', (route) => route.fulfill({ status: 404 }));
 await context.route('**/api/**', (route) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
   blockedWrites.push(route.request().url());
@@ -39,6 +40,13 @@ const storedGraph = () => page.evaluate(() => {
     historyIndex: state.historyIndex, historyLength: state.history.length,
   };
 });
+const upstreamPayload = target => page.evaluate(async target => {
+  const { buildContext } = await import('/src/store/context-builder.ts');
+  const { nodes, edges } = window.__store.getState();
+  const emptyTarget = nodes.map(node => node.id === target
+    ? { ...node, data: { ...node.data, question: '', response: '', attachments: [] } } : node);
+  return JSON.stringify(buildContext(target, emptyTarget, edges).messages);
+}, target);
 const fixture = async (mode = 'horizontal') => {
   await page.evaluate((mode) => {
     window.__canvasEditing.getState().reset();
@@ -198,9 +206,12 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-canvas-layout-panel]').waitFor({ state: 'detached' });
   await openLayout();
+  assert.equal(await page.locator('[data-layout-density]').locator('input:checked').inputValue(), 'relaxed');
+  await page.locator('[data-layout-cancel]').click();
+  await openLayout();
   assert.equal(await page.locator('[data-layout-density]').locator('input:checked').inputValue(), 'standard');
   await page.locator('[data-layout-cancel]').click();
-  check('layout close keeps session options, IME Escape is ignored and normal Escape cancels them');
+  check('layout close and Escape keep session options, IME Escape is ignored and explicit cancel clears the draft');
 
   await fixture();
   await openEdge('edge-a-b');
@@ -235,22 +246,26 @@ try {
   await fixture();
   await openEdge('edge-b-c');
   await inspector.locator('[data-edge-relation="reference"]').click();
-  assert.equal(await inspector.locator('[data-edge-relation]').count(), 2);
+  assert.equal(await inspector.locator('[data-edge-relation]').count(), 3);
   assert.equal(await inspector.locator('[data-edge-scope], [data-edge-context-toggle], [data-edge-context-preview]').count(), 0);
   const reference = (await storedGraph()).edges.find((e) => e.id === 'edge-b-c');
   assert.equal(reference.data.isCrossLink, true);
-  const payload = await page.evaluate(async () => {
-    const { buildContext } = await import('/src/store/context-builder.ts');
-    const state = window.__store.getState();
-    return JSON.stringify(buildContext('c', state.nodes.map((node) => node.id === 'c'
-      ? { ...node, data: { ...node.data, question: '', response: '' } } : node), state.edges));
-  });
+  const payload = await upstreamPayload('c');
   assert.ok(payload.includes('RESPONSE_b') && !payload.includes('RESPONSE_a') && !payload.includes('QUESTION_a') && !payload.includes('ATTACHMENT_'));
+  await inspector.locator('[data-edge-relation="association"]').check();
+  assert.equal((await storedGraph()).edges.find(e => e.id === 'edge-b-c').data.isAssociation, true);
+  assert.doesNotMatch(await upstreamPayload('c'), /QUESTION_[ab]|RESPONSE_[ab]|ATTACHMENT_/);
+  const association = page.locator('[data-graph-edge="edge-b-c"][data-edge-purpose="association"]');
+  assert.ok(await association.locator('.react-flow__edge-path').evaluate(path => path.getTotalLength() > 0 && getComputedStyle(path).stroke !== 'none'));
+  assert.equal(await association.locator('[data-edge-direction]').count(), 0);
+  assert.equal(await association.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), '2px, 5px');
   await page.screenshot({ path: `${outputDir}/edge-inspector-simple.png` });
   await inspector.getByRole('button', { name: '关闭', exact: true }).click();
   await undo();
+  assert.equal(await upstreamPayload('c'), payload);
+  await undo();
   assert.equal((await storedGraph()).edges.find((e) => e.id === 'edge-b-c').data.isCrossLink, undefined);
-  check('only two relationship choices remain; single-node reference sends no ancestors or attachments');
+  check('single-node reference sends one turn, association draws a dotted line with no arrow or upstream input, and undo restores the reference');
 
   await openEdge('edge-a-b');
   await (await labelInput()).fill('临时标题');
@@ -355,11 +370,16 @@ try {
       window.__canvasEditing.getState().requestProperties();
     }, kind);
     await inspector.waitFor();
-    assert.equal(await inspector.locator('[data-edge-relation]').count(), 0);
+    assert.equal(await inspector.locator('[data-edge-relation]').count(), 2);
+    assert.match(await upstreamPayload('b'), /QUESTION_a/);
+    await inspector.locator('[data-edge-relation="association"]').check();
+    assert.doesNotMatch(await upstreamPayload('b'), /QUESTION_a|ATTACHMENT_a/);
+    await inspector.locator('[data-edge-relation="continue"]').check();
+    assert.match(await upstreamPayload('b'), /QUESTION_a/);
     assert.equal(await inspector.locator('[data-edge-route="curve"]').isEnabled(), true);
     assert.equal(await (await labelInput()).isEnabled(), true);
   }
-  check('material connections retain fixed roles with editable appearance');
+  check('materials can be linked visually and restored to their original input role');
   await page.setViewportSize({ width: 640, height: 900 });
   await page.waitForTimeout(250);
   const box = await inspector.boundingBox();

@@ -34,6 +34,9 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix desktop
       - run: node node_modules/playwright-core/cli.js install chromium
+      - name: Verify that product edits update the open workbench
+        if: runner.os == 'Linux'
+        run: npm run test:storybook-live-sync
       - run: npm run test:source-build
       - run: npm run build
       - name: Compare the same product scene in all four renderers

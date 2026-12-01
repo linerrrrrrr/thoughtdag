@@ -23,7 +23,7 @@ const navigation = [
 // and classes as labels when removing their command.
 const labels = [
   '.canvas-project-button', '[data-edge-annotation]', '[data-node-metadata-toggle]:has([data-node-name], [data-node-preview])',
-  '[data-context-sources-trigger]', '[data-condensed-from]', '[data-stale-badge]', '[data-attachment-open]',
+  '[data-context-sources-trigger]', '[data-node-token-usage]', '[data-condensed-from]', '[data-stale-badge]', '[data-attachment-open]',
   '.input-source-heading', '.input-source-open', '[data-local-path]', '[data-export-reading-label]', '[data-reader-material-picker] > button',
 ].join(',');
 const savedFields = '[data-node-paradigm] input, [data-node-paradigm] textarea, [data-note-editor] textarea, [data-frame-title-editor], [data-node-title-input], [data-node-summary-input], [data-canvas-question-editor], [data-canvas-response-editor], [data-pdf-comment-editor] textarea, [data-extraction-editor] textarea';

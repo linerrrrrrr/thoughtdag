@@ -1,8 +1,16 @@
 import { lazy, Suspense, useRef, type ComponentType } from 'react';
-import { useWorkbenchTheme } from './navigation';
+import { pageInspectorId, storyLink, useWorkbenchTheme } from './navigation';
 import { ComponentCard } from './ComponentCard';
 import { byKey, loadExamples, type Registered } from './registered';
 import { LiveStyles } from './LiveStyles';
+
+// The card and its specimen have separate Vite clients. Measure in the card
+// after the client that owns the rendered DOM has applied its changes.
+if (import.meta.hot) {
+  const notifyCard = () => window.frameElement?.dispatchEvent(new Event('workbench:preview-updated'));
+  import.meta.hot.on('vite:afterUpdate', notifyCard);
+  import.meta.hot.dispose(() => import.meta.hot?.off('vite:afterUpdate', notifyCard));
+}
 
 function RegisteredStory({ entry,Preview }: {entry:Registered; Preview:ComponentType}) {
   const id = entry.key;
@@ -25,6 +33,14 @@ function RegisteredStory({ entry,Preview }: {entry:Registered; Preview:Component
 }
 export function componentStory(key:string) {
   const entry = byKey.get(key)!;
+  if (entry.preview === 'product-page') {
+    return { render: () => <ComponentCard cardId={key} scenario="无独立样例">
+      <div data-workbench-product-page-link>
+        <p>此组件尚无独立样例。</p>
+        <a className="wb-index-link" href={storyLink(pageInspectorId)} target="_top">打开产品页面 ↗</a>
+      </div>
+    </ComponentCard> };
+  }
   const Preview = lazy(async () => {
     const examples = await loadExamples(entry.group);
     if (!examples[key]) throw new Error('Missing interactive example: ' + key);

@@ -42,6 +42,7 @@ const canvas = {
   edges: [
     { id: 'e1', source: 'n1', target: 'n2', type: 'smoothstep' },
     { id: 'e2', source: 'm1', target: 'n2', type: 'smoothstep', data: { isCrossLink: true } },
+    { id: 'related', source: 'n2', target: 'n1', type: 'smoothstep', data: { isAssociation: true } },
   ],
   events: [
     { t: '2026-08-30T09:00:30.000Z', op: 'ask', id: 'n1', d: { chars: 20 } },
@@ -86,10 +87,11 @@ test('canvas turns retain their messages even when they have an agent source', (
   assert.equal(a1.actor, 'model');
 });
 
-test('wires are context edges, mainline or reference — never time order', () => {
+test('only mainline and reference wires are projected as context edges', () => {
   const ev = events(canvasFile);
   const edges = ev.filter((e) => e.kind === 'edge.recorded');
   assert.equal(edges.length, 2);
+  assert.ok(!edges.some((e) => e.source.ref === 'related'));
   assert.ok(edges.every((e) => e.edgeType === 'context'));
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#n1')).via, 'mainline');
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#m1')).via, 'reference');

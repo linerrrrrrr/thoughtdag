@@ -28,7 +28,7 @@ const edge = (source, target, data = {}) => ({
 try {
   await build({
     stdin: { contents: `export * from './lib/edge-edit'; export { buildContext, upstreamFingerprint } from './store/context-builder';`, resolveDir: join(process.cwd(), 'src'), loader: 'ts' },
-    bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent', define: { 'import.meta.env': '{}' },
+    bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent', define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' },
     // The context compiler uses only this pure attachment helper; the
     // attachment upload pipeline itself requires a browser session.
     plugins: [{ name: 'attachment-fingerprint', setup(builder) {
@@ -123,7 +123,25 @@ try {
     assert.equal(result.edge.sourceHandle, 'left');
     assert.equal(result.edge.targetHandle, 'right');
   });
-  test('material and frame links permit appearance edits but no role conversions', () => {
+  test('a relationship can be converted to and from an association without transmitting context', () => {
+    for (const original of [reference, edge('b', 'c')]) {
+      const linked = change(original, { relation: 'association', label: 'Related', route: 'curve' }).edge;
+      assert.equal(readEdgeSettings(linked).relation, 'association');
+      assert.equal(linked.style.strokeDasharray, '2 5');
+      assert.deepEqual(buildContext('c', nodes, replace(linked)), buildContext('c', nodes, [parent]));
+      for (const relation of ['reference', 'continue']) {
+        const restored = change(linked, { relation }, nodes, replace(linked)).edge;
+        assert.deepEqual(readEdgeSettings(restored), { relation, label: 'Related', route: 'curve' });
+        assert.equal(restored.data.isAssociation, undefined);
+      }
+    }
+  });
+  test('associations allow feedback loops and never contribute structural cycle constraints', () => {
+    const backward = edge('c', 'a', { isAssociation: true });
+    assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c'), backward]).error, 'cycle');
+    assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c', { isAssociation: true }), backward]).ok, true);
+  });
+  test('materials can turn intake off and restore their original route, while frames keep their role', () => {
     for (const stepKind of ['file', 'note', 'link', 'frame']) {
       const specialNodes = [node('a'), node('b', { stepKind }), node('c')];
       const materialEdge = edge('b', 'c');
@@ -131,6 +149,17 @@ try {
       const visual = change(materialEdge, { route: 'orthogonal' }, specialNodes);
       assert.equal(visual.ok, true);
       assert.equal(visual.semanticChanged, false);
+      for (const isCrossLink of [false, true]) {
+        const original = edge('b', 'c', { isCrossLink });
+        const association = change(original, { relation: 'association' }, specialNodes);
+        if (stepKind === 'frame') { assert.equal(association.error, 'restricted'); continue; }
+        assert.equal(association.ok, true);
+        assert.equal(readEdgeSettings(association.edge).relation, 'association');
+        assert.deepEqual(buildContext('c', specialNodes, replace(association.edge)), buildContext('c', specialNodes, [parent]));
+        const restored = change(association.edge, { relation: isCrossLink ? 'reference' : 'continue' }, specialNodes, replace(association.edge));
+        assert.equal(restored.ok, true);
+        assert.deepEqual(buildContext('c', specialNodes, replace(restored.edge)), buildContext('c', specialNodes, replace(original)));
+      }
     }
   });
   test('inherited route and empty notes clear only their own optional fields', () => {

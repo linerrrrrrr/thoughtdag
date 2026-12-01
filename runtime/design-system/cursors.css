@@ -66,7 +66,6 @@ body:has(.canvas-pannable-minimap .react-flow__minimap-svg:active) * { cursor: g
 .rich-document-surface [data-resize-handle="bottom-left"] { cursor: nesw-resize; }
 .overview-ruler .react-flow__handle.overview-ruler-mark { cursor: pointer; }
 body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { cursor: crosshair; }
-.node-token-usage { cursor: inherit; }
 
 /* Document chrome, selectable glyphs and adjustable reading panes. */
 .pdf-document-view, .docx-engine, .conversation-divider { cursor: default; }

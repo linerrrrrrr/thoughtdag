@@ -7,24 +7,37 @@ const routes = [
   { value: 'orthogonal', label: 'edgeEditor.routeOrthogonal', path: 'M8 25 H25 Q30 25 30 20 V12 Q30 7 35 7 H52' },
 ] as const;
 
-export function EdgeRelationOptions({ value, canContinue = true, batch = false, onChange }: {
-  value: EdgeEditSettings['relation'] | '';
+type Relation = EdgeEditSettings['relation'];
+const relationCopy = {
+  continue: ['edgeEditor.continue', 'edgeEditor.continueHint'],
+  reference: ['edgeEditor.reference', 'edgeEditor.referenceHint'],
+  association: ['edgeEditor.association', 'edgeEditor.associationHint'],
+  material: ['edgeEditor.material', 'edgeEditor.materialHint'],
+} as const;
+
+export function EdgeRelationOptions({ value, choices = ['continue', 'reference', 'association'], materialInput = false,
+  canContinue = true, batch = false, onChange }: {
+  value: Relation | '';
+  choices?: readonly Relation[];
+  materialInput?: boolean;
   canContinue?: boolean;
   batch?: boolean;
-  onChange: (value: EdgeEditSettings['relation']) => void;
+  onChange: (value: Relation) => void;
 }) {
   const t = useT();
   const name = useId();
   return <div className="edge-inspector-relations">
-    {(['continue', 'reference'] as const).map(relation => <label key={relation} className="edge-inspector-relation"
-      data-selected={value === relation} data-disabled={relation === 'continue' && !canContinue}>
-      <input type="radio" name={name} value={relation} checked={value === relation}
-        disabled={relation === 'continue' && !canContinue}
-        data-connection-relation={relation} data-edge-relation={batch ? undefined : relation} data-batch-edge-relation={batch ? relation : undefined}
-        onChange={() => onChange(relation)} />
-      <span><strong>{t(relation === 'continue' ? 'edgeEditor.continue' : 'edgeEditor.reference')}</strong>
-        <span className="edge-inspector-relation-hint">{t(relation === 'continue' ? 'edgeEditor.continueHint' : 'edgeEditor.referenceHint')}</span></span>
-    </label>)}
+    {choices.map(relation => {
+      const [label, hint] = relationCopy[materialInput && relation !== 'association' ? 'material' : relation];
+      const disabled = relation === 'continue' && !canContinue;
+      return <label key={relation} className="edge-inspector-relation"
+        data-selected={value === relation} data-disabled={disabled}>
+        <input type="radio" name={name} value={relation} checked={value === relation} disabled={disabled}
+          data-connection-relation={relation} data-edge-relation={batch ? undefined : relation} data-batch-edge-relation={batch ? relation : undefined}
+          onChange={() => onChange(relation)} />
+        <span><strong>{t(label)}</strong><span className="edge-inspector-relation-hint">{t(hint)}</span></span>
+      </label>;
+    })}
   </div>;
 }
 

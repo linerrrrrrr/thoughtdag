@@ -42,8 +42,8 @@ try {
 
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
-  await page.goto(local);
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
+  await page.goto(local, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf, undefined, { timeout: 120000 });
   const hash = await page.evaluate(async () => {
     const { useUiStore } = await import('/src/lib/ui-store.ts');
     const { buildViewerLink } = await import('/src/lib/viewer.ts');
@@ -53,9 +53,12 @@ try {
       data: { question: '用于验证的示例问题', response: '用于验证的示例回答', responses: ['用于验证的示例回答'], responseIndex: 0,
         isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0,
         highlights: [], highlightMode: 'off', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [] } };
-    window.__store.getState().setNodes([node]);
-    window.__store.getState().setEdges([]);
-    return new URL(await buildViewerLink([node], [])).hash;
+    const related = { ...node, id: 'related-note', position: { x: 620, y: 0 }, data: { ...node.data, question: '相关的另一项讨论' } };
+    const nodes = [node, related];
+    const edges = [{ id: 'association', source: related.id, target: node.id, type: 'smoothstep', data: { isAssociation: true } }];
+    window.__store.getState().setNodes(nodes);
+    window.__store.getState().setEdges(edges);
+    return new URL(await buildViewerLink(nodes, edges)).hash;
   });
   await page.locator('[data-toolbar-more]').click();
   await page.locator('[data-share-canvas]').click();
@@ -72,8 +75,11 @@ try {
   const payload = JSON.parse(await readFile(await download.path(), 'utf8'));
   assert.equal(payload.sharedReadonly, true);
   assert.equal(payload.nodes[0].data.question, '用于验证的示例问题');
+  assert.equal(payload.edges[0].data.isAssociation, true);
+  await dialog.locator('[data-share-thought-map]').click();
+  await page.locator('[data-artwork-preview="full"] [stroke-dasharray="0.5 3"]').waitFor({ state: 'attached' });
   await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('[data-thought-map]').waitFor({ state: 'hidden' });
 
   await page.evaluate(async () => {
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
@@ -95,6 +101,7 @@ try {
   await localViewer.goto(`${local}${hash}`);
   await localViewer.locator('[data-viewer-badge]').waitFor();
   await localViewer.getByText('用于验证的示例问题').first().waitFor();
+  assert.equal(await localViewer.evaluate(() => window.__store.getState().edges[0].data.isAssociation), true);
   assert.equal(await localViewer.locator('[data-share-canvas]').count(), 0);
   console.log('PASS file exports retain their read-only mark and legacy local viewer still opens');
 

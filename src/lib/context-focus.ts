@@ -1,5 +1,5 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
-import { partitionContext } from './graph';
+import { isStructuralEdge, partitionContext } from './graph';
 
 /** Read-only canvas focus for the union of each selected node's context. */
 export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNode[], edges: ThoughtEdge[]) {
@@ -11,7 +11,7 @@ export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNo
   const ctx = new Set<string>();
   const pathEdgeIds = new Set<string>();
   const refEdgeIds = new Set<string>();
-  const structural = edges.filter(edge => !edge.data?.isCrossLink);
+  const structural = edges.filter(isStructuralEdge);
   const outgoing = new Map<string, ThoughtEdge[]>();
   for (const edge of structural) {
     const list = outgoing.get(edge.source) ?? [];

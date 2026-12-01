@@ -30,6 +30,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+button.node-token-usage:is(:hover, [aria-expanded='true']) { color: var(--color-ink); }
+.node-token-usage:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .node-token-heading { display: flex; align-items: center; gap: 12px; }
 .node-tool-marks { display: inline-flex; align-items: center; gap: 5px; color: inherit; font-size: var(--text-meta); line-height: var(--text-meta--line-height); white-space: nowrap; user-select: none; }
 .node-token-bar {
@@ -43,4 +45,60 @@
   border-radius: var(--radius-tag);
   background: var(--conversation-line, var(--color-line));
   background-clip: padding-box;
+}
+
+.node-token-details {
+  position: fixed;
+  z-index: 90;
+  width: 320px;
+  max-width: calc(100 * var(--ui-vw) - 16px);
+  max-height: var(--menu-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--spacing-surface-inset);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  gap: var(--spacing-section-gap);
+  color: var(--color-ink);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.node-token-details:focus { outline: none; }
+.node-token-details-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--spacing-control-gap) var(--spacing-related);
+}
+.node-token-details-heading h2 {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+}
+.node-token-details-heading > span { white-space: nowrap; }
+.node-token-details table { width: 100%; border-collapse: collapse; }
+.node-token-details th, .node-token-details td { padding-block: var(--spacing-control-gap); }
+.node-token-details th { text-align: start; font-weight: 400; }
+.node-token-details td { padding-inline-start: var(--spacing-related); text-align: end; }
+.node-token-details td:last-child { color: var(--color-ink-muted); }
+.node-token-swatch {
+  display: inline-block;
+  width: 0.65em;
+  height: 0.65em;
+  margin-inline-end: var(--spacing-related);
+  border-radius: var(--radius-tag);
+}
+.node-token-notes {
+  display: grid;
+  gap: var(--spacing-related);
+  padding-block-start: var(--spacing-section-gap);
+  border-block-start: 1px solid var(--color-line);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
 }

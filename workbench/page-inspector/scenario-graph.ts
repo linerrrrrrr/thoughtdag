@@ -27,6 +27,10 @@ function wire(source: string, target: string, data: ThoughtEdge['data'] = {}): T
   return { id: source + '--' + target, source, target, type: 'smoothstep', data };
 }
 
+export function makeRouteAssociation(): ThoughtEdge {
+  return wire('branch-river','branch-market',{isAssociation:true,label:'备选路线'});
+}
+
 function conversation(): Graph {
   return {
     nodes: [
@@ -36,7 +40,8 @@ function conversation(): Graph {
       card('merge-routes', 2, 0.44, '两条路线应该怎么选？', '晴天午后走河岸，降雨时走有遮棚的市集。再记一周的温度和用时。', { displayName: '比较后选路', summaryTypes: ['decision'] }),
     ],
     edges: [wire('survey-question','branch-river',{route:'curve'}), wire('survey-question','branch-market',{route:'orthogonal'}),
-      wire('branch-river','merge-routes',{contextOrder:0,label:'遮荫记录'}), wire('branch-market','merge-routes',{contextOrder:1,route:'auto'})],
+      wire('branch-river','merge-routes',{contextOrder:0,label:'遮荫记录'}), wire('branch-market','merge-routes',{contextOrder:1,route:'auto'}),
+      makeRouteAssociation()],
   };
 }
 

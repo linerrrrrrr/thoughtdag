@@ -1,5 +1,6 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
 import { countTokens } from '../utils';
+import { carriesContext, isSingleNodeReference, isStructuralEdge } from './graph';
 
 // Topology diagnostics: the whole-graph mirror (see TOPOLOGY_DIAGNOSTICS.md).
 // Tier 1 findings are deterministic (zero thresholds, zero false positives
@@ -54,8 +55,8 @@ function adjacency(edges: ThoughtEdge[]): Map<string, string[]> {
 export function runDiagnostics(nodes: ThoughtNode[], edges: ThoughtEdge[]): Finding[] {
   const findings: Finding[] = [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const structural = edges.filter((e) => !e.data?.isCrossLink);
-  const references = edges.filter((e) => e.data?.isCrossLink);
+  const structural = edges.filter(isStructuralEdge);
+  const references = edges.filter(isSingleNodeReference);
   const structAdj = adjacency(structural);
 
   // ── Tier 1.1 residual solid edges: u→v shadowed by a longer solid path ──
@@ -147,7 +148,7 @@ export function runDiagnostics(nodes: ThoughtNode[], edges: ThoughtEdge[]): Find
   }
 
   // ── Tier 2: orphan materials (aggregate of the per-node badge) ──
-  const orphans = nodes.filter((n) => CONTENT_KINDS.has(n.data.stepKind ?? '') && !edges.some((e) => e.source === n.id));
+  const orphans = nodes.filter((n) => CONTENT_KINDS.has(n.data.stepKind ?? '') && !edges.some((e) => e.source === n.id && carriesContext(e)));
   if (orphans.length > 0) {
     findings.push({
       tier: 2, kind: 'orphan-materials', fixable: false,

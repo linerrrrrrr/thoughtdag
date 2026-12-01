@@ -1,6 +1,6 @@
 import type { StoreApi } from 'zustand';
 import { isRunnableKind } from '../types';
-import { getContextPath, isConversationStart } from '../lib/graph';
+import { getContextPath, isConversationStart, isStructuralEdge } from '../lib/graph';
 import { upstreamFingerprint, upstreamParts, recordParts, recordsForAgent, recordsWithTools, type MessageSource } from './context-builder';
 import { resolveNodeNumberReferences } from '../lib/node-numbers';
 import { sha256Hex, canonicalStringify } from '../lib/context-bundle';
@@ -664,11 +664,11 @@ export function triggerParadigmCascade(get: Get, completedNodeId: string): void 
     return !!n.data.response && !n.data.generationFailed;
   };
   for (const edge of edges) {
-    if (edge.source !== completedNodeId || edge.data?.isCrossLink) continue;
+    if (edge.source !== completedNodeId || !isStructuralEdge(edge)) continue;
     const child = byId.get(edge.target);
     if (!child || child.data.stepKind !== 'prompt') continue;
     if (child.data.response || child.data.isLoading || child.data.generationFailed) continue;
-    const parentIds = edges.filter((e) => e.target === child.id && !e.data?.isCrossLink).map((e) => e.source);
+    const parentIds = edges.filter((e) => e.target === child.id && isStructuralEdge(e)).map((e) => e.source);
     if (!parentIds.every(isComplete)) continue; // fan-in: wait for all parents
     // rerunNode sets isLoading synchronously before awaiting, so a sibling
     // completion arriving next tick sees the child as busy — no double fire.
