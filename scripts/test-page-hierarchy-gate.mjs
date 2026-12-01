@@ -28,6 +28,7 @@ await testRegistrationGate({
     await regression(css, /(--collection-group-gap:\s*)[^;]+/, '$1var(--collection-heading-gap)', /expected --collection-group-gap > --collection-heading-gap/);
     await regression('src/index.css', /@import\s+["']\.\/design-system\/collection-page\.css["'];/, '', /import the shared collection-page\.css/);
     await regression('src/components/CanvasLibraryCard.tsx', 'data-collection-part="item-title"', '', /item-copy requires its own visible item-title/);
+    await regression('src/components/CanvasLibraryCard.tsx', '</article>', '<div data-collection-part="metadata">ID</div></article>', /all metadata rows inside item-copy/);
     await regression('src/components/CanvasLibrary.tsx', 'data-collection-part="section-title"', 'hidden data-collection-part="section-title"', /section requires its own visible h2 section-title/);
     await regression('src/components/CanvasLibrary.tsx', 'data-page-profile="collection"', 'data-page-profile="entry"', /an entry main requires its visible h1/);
     for (const override of ['className="lg:text-meta"', 'style={{ fontSize: 12 }}']) {

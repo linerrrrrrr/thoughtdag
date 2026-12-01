@@ -142,6 +142,7 @@
 .conversation-node .node-question-composer:focus-within { border-color: var(--color-accent); }
 .conversation-node .node-ask-send { border-radius: 50%; }
 .conversation-node :is([data-canvas-question-editor], [data-canvas-response-editor]) { font-size: var(--text-body); line-height: var(--text-body--line-height); border-radius: var(--radius-content); }
+.conversation-node [data-canvas-question-editor] { max-height: 400px; overflow-y: auto; }
 .conversation-node :is([data-canvas-question-editor], [data-canvas-response-editor]):not(.node-ask-textarea) { background: var(--conversation-composer-bg); }
 .conversation-node :is(.nowheel, [data-thought-body]), .node-metadata textarea { scrollbar-width: thin; scrollbar-color: var(--conversation-line) transparent; }
 .conversation-node ::selection, [data-focus-panel] ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }

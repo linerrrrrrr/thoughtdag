@@ -5,6 +5,7 @@ import { fmt, t as translate, useT } from '../i18n';
 import { importLibraryCanvas } from '../lib/canvas-library-files';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { useProjectActions } from '../lib/use-project-actions';
 import { refreshProjectIndex, switchProject, useProjects } from '../store/projects';
 import CanvasLibraryCard from './CanvasLibraryCard';
 import CanvasLibraryDialog, { type LibraryAction } from './CanvasLibraryDialog';
@@ -24,7 +25,8 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const t = useT();
   const pageTitleId = useId();
   const sectionTitleId = useId();
-  const { projects, folders, activeId, switching } = useProjects();
+  const { projects, folders, activeId } = useProjects();
+  const projectActions = useProjectActions(onSwitched);
   const activeFolder = projects.find(project => project.id === activeId)?.folderId;
   // null browses all canvases, while an empty string selects unfiled canvases.
   const [scope, setScope] = useState<string | null>(activeFolder ?? null);
@@ -79,7 +81,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     return next;
   });
   const openCanvas = async (id: string) => {
-    if (switching) return;
+    if (projectActions.busy) return;
     try {
       if (id !== activeId) {
         await switchProject(id);
@@ -164,7 +166,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
                   </button>
                 </div>
                 {open && <div className="canvas-library-folder-children">{children.map(p =>
-                  <button type="button" key={p.id} className="canvas-library-nav-row" disabled={switching}
+                  <button type="button" key={p.id} className="canvas-library-nav-row" disabled={projectActions.busy}
                     aria-current={p.id === activeId ? 'page' : undefined} onClick={() => void openCanvas(p.id)}>
                     <span className="truncate">{p.name}</span>
                   </button>)}</div>}
@@ -173,7 +175,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
           </section>
           <section className="canvas-library-nav-section">
             <div className="canvas-library-nav-label"><h3 className="text-control font-medium">{t('library.recent')}</h3></div>
-            {visible.slice(0, 5).map(p => <button key={p.id} type="button" disabled={switching}
+            {visible.slice(0, 5).map(p => <button key={p.id} type="button" disabled={projectActions.busy}
               className="canvas-library-nav-row" onClick={() => void openCanvas(p.id)}><span className="truncate">{p.name}</span></button>)}
           </section>
         </aside>
@@ -231,8 +233,9 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
             <section data-collection-part="section" aria-labelledby={sectionTitleId}>
               <h2 id={sectionTitleId} data-collection-part="section-title">{t(selected ? 'library.folderCanvases' : 'library.canvases')}</h2>
               {members.length ? <div className="canvas-library-grid" data-collection-part="items">
-                {members.map(p => <CanvasLibraryCard key={p.id}
-                  project={p} active={p.id === activeId} onOpen={() => void openCanvas(p.id)} onMove={() => showAction({ type: 'move', projectId: p.id })} />)}
+                {members.map(p => <CanvasLibraryCard key={p.id} project={p} active={p.id === activeId} busy={projectActions.busy}
+                  onOpen={() => void openCanvas(p.id)} onMove={() => showAction({ type: 'move', projectId: p.id })}
+                  onManage={action => void projectActions.run(p, action)} />)}
               </div> : <p className="canvas-library-empty">{t('library.emptyFolder')}</p>}
             </section>
           </div>

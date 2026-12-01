@@ -31,9 +31,9 @@
 }
 .landing-composer {
   padding: 18px;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid var(--conversation-line, var(--color-line));
   border-radius: var(--radius-node);
-  background: var(--color-card);
+  background: var(--conversation-composer-bg, var(--color-wash));
 }
 .landing-composer:focus-within { border-color: var(--color-accent); }
 .landing-composer textarea {
@@ -86,7 +86,7 @@
   font-weight: 600;
 }
 .landing-send:hover:enabled { background: var(--color-action-strong); }
-.landing-send:disabled { background: var(--color-wash); color: var(--color-ink-faint); }
+.landing-send:disabled { background: var(--color-line); color: var(--color-ink-faint); }
 .landing-composer > .question-attachments { margin-bottom: var(--spacing-section-gap); }
 
 .landing-document {

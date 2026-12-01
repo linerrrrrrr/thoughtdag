@@ -1,4 +1,4 @@
-// Exercise the real project switcher and library against an isolated, pre-folder IndexedDB catalog.
+// Exercise the real switcher and library with a pre-folder catalog, optionally migrated to an isolated SQLite database.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import JSZip from 'jszip';
+import { createBrowserStorage } from '../runtime/browser-storage.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
@@ -26,7 +27,7 @@ function graph(id, question) {
 
 async function seedLegacyCatalog(page) {
   const existing = [
-    ['legacy-active', '工作草稿'], ['legacy-research', '访谈提纲'], ['legacy-archive', '前期结论'], ['legacy-other', '版本计划'],
+    ['legacy-active', '工作草稿：用户研究笔记与跨团队产品规划讨论记录（含全部访谈材料）'], ['legacy-research', '访谈提纲'], ['legacy-archive', '前期结论'], ['legacy-other', '版本计划'],
   ].map(([id, name]) => ({ id, name, graph: graph(id + '-node', name + '的原始问题') }));
   await page.evaluate(async projects => {
     localStorage.setItem('thoughtdag.seeded', 'yes');
@@ -58,6 +59,7 @@ async function seedLegacyCatalog(page) {
 const library = page => page.locator('[data-canvas-library]');
 const switcher = page => page.locator('[data-project-switcher] .canvas-project-button');
 const cards = page => library(page).locator('[data-canvas-library-card]');
+const card = (page, id) => library(page).locator('[data-canvas-library-card="' + id + '"]');
 const folder = (page, id) => library(page).locator('[data-library-folder="' + id + '"]');
 const waitForCards = (page, count) => page.waitForFunction(n =>
   document.querySelectorAll('[data-canvas-library] [data-canvas-library-card]').length === n, count);
@@ -101,6 +103,123 @@ async function checkLibraryEntryPoints(page) {
   console.log('PASS double-click from either menu state, Escape focus restoration and keyboard menu entry');
 }
 
+async function checkPageInsets(page, label, inlineInset, requireScroll = false) {
+  const main = library(page).getByRole('main');
+  const sample = await main.evaluate(async el => {
+    await document.fonts.ready;
+    // Allow a changed container width or padding to reach the rendered layout.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const scale = el.currentCSSZoom;
+    const savedTop = el.scrollTop;
+    const scrollTo = top => el.scrollTo({ top, behavior: 'instant' });
+    try {
+      scrollTo(0);
+      const bounds = el.getBoundingClientRect();
+      const left = bounds.left + el.clientLeft * scale;
+      const top = bounds.top + el.clientTop * scale;
+      const right = left + el.clientWidth * scale;
+      const bottom = top + el.clientHeight * scale;
+      const path = el.querySelector('.canvas-library-path');
+      const results = el.querySelector('[data-collection-part="items"], .canvas-library-empty');
+      const anchors = [path, el.querySelector('.canvas-library-titlebar'), el.querySelector('[data-library-upload]'),
+        el.querySelector('[data-collection-part="section-title"]'), results];
+      const edges = anchors.map(anchor => {
+        const rect = anchor.getBoundingClientRect();
+        return { name: anchor.className || anchor.dataset.collectionPart, left: rect.left - left, right: right - rect.right };
+      });
+      const resultCards = [...results.querySelectorAll('[data-canvas-library-card]')];
+      if (resultCards.length) {
+        const columns = getComputedStyle(results).gridTemplateColumns.split(' ').length;
+        edges.push({ name: 'first card', left: resultCards[0].getBoundingClientRect().left - left });
+        if (resultCards.length >= columns) {
+          edges.push({ name: 'last card in first row', right: right - resultCards[columns - 1].getBoundingClientRect().right });
+        }
+      }
+      const firstInset = path.getBoundingClientRect().top - top;
+      scrollTo(el.scrollHeight);
+      const lastBottom = resultCards.length
+        ? Math.max(...resultCards.map(card => card.getBoundingClientRect().bottom))
+        : results.getBoundingClientRect().bottom;
+      return {
+        edges, scale, top: firstInset, bottom: bottom - lastBottom,
+        bottomPadding: parseFloat(getComputedStyle(el).paddingBottom) * scale, scrolled: el.scrollTop > 0,
+      };
+    } finally {
+      scrollTo(savedTop);
+    }
+  });
+  const near = (edge, actual, logical) => {
+    const expected = logical * sample.scale;
+    assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${edge} inset ${actual}px, expected ${expected}px`);
+  };
+  for (const { name, left, right } of sample.edges) {
+    if (left !== undefined) near(name + ' left', left, inlineInset);
+    if (right !== undefined) near(name + ' right', right, inlineInset);
+  }
+  near('top', sample.top, 16);
+  if (requireScroll) assert.ok(sample.scrolled, label + ': exercise the actual end of a scrolling collection');
+  if (sample.scrolled) near('bottom', sample.bottom, 32);
+  else {
+    near('bottom padding', sample.bottomPadding, 32);
+    assert.ok(sample.bottom >= 32 * sample.scale - 1, label + ': short collections must retain their bottom inset');
+  }
+  console.log(`PASS ${label}: page insets, horizontal ${inlineInset * sample.scale}px, top ${sample.top}px, bottom ${sample.scrolled ? sample.bottom + 'px at scroll end' : 'minimum ' + sample.bottomPadding + 'px'}`);
+}
+
+async function checkCardSpacing(page, label) {
+  await page.evaluate(() => document.fonts.ready);
+  const samples = await cards(page).evaluateAll(items => items.map(item => {
+    const rect = el => el.getBoundingClientRect();
+    const title = item.querySelector('[data-collection-part="item-title"]');
+    const meta = item.querySelector('.canvas-library-card-meta');
+    const copy = item.querySelector('[data-project-uuid]');
+    const prefix = copy.querySelector('span'), value = copy.querySelector('code');
+    const body = item.querySelector('.canvas-library-card-body');
+    const actions = item.querySelector('.canvas-library-card-actions');
+    const lines = Array.from(meta.children, rect);
+    const scale = rect(prefix).height / parseFloat(getComputedStyle(prefix).lineHeight);
+    const ruler = document.createElement('div');
+    ruler.style.height = 'var(--collection-detail-gap)';
+    ruler.style.position = 'absolute';
+    item.append(ruler);
+    const gap = rect(ruler).height;
+    ruler.remove();
+    const inset = parseFloat(getComputedStyle(item).getPropertyValue('--spacing-section-gap')) * scale;
+    const target = getComputedStyle(copy, '::after');
+    const extension = target.content === 'none' ? 0 : -parseFloat(target.top) - parseFloat(target.bottom);
+    return {
+      id: item.dataset.canvasLibraryCard, top: rect(item).top, bottom: rect(item).bottom,
+      gridGap: parseFloat(getComputedStyle(item.parentElement).rowGap) * scale,
+      nameGap: Math.min(...lines.map(line => line.top)) - rect(title).bottom,
+      uuidGap: rect(value).top - Math.max(...lines.map(line => line.bottom)),
+      prefixOffset: rect(prefix).top - rect(value).top, gap,
+      hitHeight: rect(copy).height + extension * scale, controlHeight: rect(actions.querySelector('button')).height,
+      bottomGap: rect(body).bottom - Math.max(rect(value).bottom, rect(actions).bottom),
+      cardTail: rect(item).bottom - rect(body).bottom,
+      border: parseFloat(getComputedStyle(item).borderBottomWidth) * scale, inset,
+    };
+  }));
+  let rowTop = null, rowBottom = null;
+  for (const sample of samples) {
+    const { id, nameGap, uuidGap, prefixOffset, gap, hitHeight, controlHeight, bottomGap, cardTail, border, inset } = sample;
+    assert.ok([nameGap, uuidGap].every(actual => Math.abs(actual - gap) <= .5),
+      `${label} / ${id}: title → metadata ${nameGap}px, metadata → UUID text ${uuidGap}px, expected ${gap}px`);
+    assert.ok(Math.abs(prefixOffset) <= .5, `${label} / ${id}: UUID label must align with its first value line`);
+    assert.ok(hitHeight >= controlHeight - .5, `${label} / ${id}: keep the full copy target`);
+    assert.ok(Math.abs(bottomGap - inset) <= .5,
+      `${label} / ${id}: bottom inset after visible content ${bottomGap}px, expected ${inset}px`);
+    assert.ok(Math.abs(cardTail - border) <= .5,
+      `${label} / ${id}: another card's content must not increase this card's bottom inset`);
+    if (rowTop !== null && Math.abs(rowTop - sample.top) > .5) {
+      assert.ok(Math.abs(sample.top - rowBottom - sample.gridGap) <= .5, `${label}: rows must retain the grid gap`);
+      rowBottom = null;
+    }
+    rowTop = sample.top;
+    rowBottom = Math.max(rowBottom ?? sample.bottom, sample.bottom);
+  }
+  console.log(`PASS ${label}: ${samples.length} cards, text gaps ${samples[0].gap}px, bottom insets and copy targets`);
+}
+
 async function checkCollectionHierarchy(page, label) {
   await page.mouse.move(0, 0);
   const main = library(page).getByRole('main');
@@ -131,6 +250,7 @@ async function checkCollectionHierarchy(page, label) {
   const groupGap = sectionBox.y - headerBox.y - headerBox.height;
   const headingGap = firstBox.y - headingBox.y - headingBox.height;
   const detailGap = metaBox.y - nameBox.y - nameBox.height;
+  await checkCardSpacing(page, label);
   assert.ok(groupGap > headingGap && headingGap > detailGap && detailGap > 0,
     `${label}: visible gaps must distinguish sections, their contents and related details; got ${[groupGap, headingGap, detailGap]}`);
 
@@ -237,8 +357,137 @@ const activeGraph = page => page.evaluate(() => ({
   questions: window.__store.getState().nodes.map(node => [node.id, node.data.question]),
 }));
 
+async function checkBackgroundCardActions(page) {
+  const before = await activeGraph(page);
+  const name = '版本计划';
+  await dropFiles(page, [file('重复名称.json', { ...graph('disposable-node', '待删除的测试内容'), name })]);
+  await waitForCards(page, 5);
+  const id = await page.evaluate(name => window.__projects.getState().projects.find(p => p.name === name && p.id !== 'legacy-other').id, name);
+  const target = card(page, id);
+  await page.evaluate(() => {
+    window.libraryClipboard = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { window.libraryClipboard.push(text); },
+    } });
+  });
+  for (const copyId of ['legacy-other', id]) {
+    const uuid = card(page, copyId).getByRole('button', { name: '复制画布 UUID ' + copyId, exact: true });
+    assert.equal(await uuid.locator('code').innerText(), copyId);
+    await uuid.click();
+    if (copyId === 'legacy-other') {
+      const box = await uuid.boundingBox();
+      await page.mouse.click(box.x + 5, box.y - .75);
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.libraryClipboard), ['legacy-other', 'legacy-other', id]);
+  const metadata = target.locator('.canvas-library-card-meta');
+  await metadata.scrollIntoViewIfNeeded();
+  const metadataHit = await metadata.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + 5, box.bottom - .5);
+    return { opensCanvas: !!hit?.closest('.canvas-library-card-open'), hit: hit?.outerHTML.slice(0, 140) };
+  });
+  assert.ok(metadataHit.opensCanvas, 'The expanded copy target must not cover the metadata above it: ' + JSON.stringify(metadataHit));
+
+  const rename = target.getByRole('button', { name: /^重命名画布/ });
+  const editor = target.getByRole('textbox', { name: '画布名称' });
+  const title = target.locator('[data-collection-part="item-title"]');
+  await rename.click();
+  await editor.fill('不保存');
+  for (const key of ['Enter', 'Escape']) {
+    await editor.dispatchEvent('keydown', { key, bubbles: true, isComposing: true, keyCode: 229 });
+    assert.ok(await editor.isVisible(), 'Choosing an IME candidate must keep the name editor open');
+  }
+  await editor.press('Escape');
+  await rename.and(page.locator(':focus')).waitFor();
+  assert.equal(await title.innerText(), name);
+  await rename.click();
+  await editor.fill('   ');
+  await editor.press('Enter');
+  await editor.waitFor({ state: 'hidden' });
+  assert.equal(await title.innerText(), name);
+  await rename.click();
+  await editor.fill('另一份计划');
+  await editor.press('Tab');
+  await target.getByRole('button', { name: '保存' }).and(page.locator(':focus')).waitFor();
+  await library(page).getByRole('heading', { level: 1 }).click();
+  await target.getByText('另一份计划', { exact: true }).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready(page);
+  await openLibrary(page);
+  assert.equal(await title.innerText(), '另一份计划');
+  await rename.click();
+  await editor.fill(name);
+  await editor.press('Enter');
+  await target.getByText(name, { exact: true }).waitFor();
+  await rename.and(page.locator(':focus')).waitFor();
+
+  const remove = target.getByRole('button', { name: '删除画布「' + name + '」', exact: true });
+  const confirm = page.getByRole('alertdialog');
+  await remove.click();
+  assert.ok((await confirm.innerText()).includes('UUID ' + id));
+  await confirm.getByRole('button', { name: '取消' }).and(page.locator(':focus')).waitFor();
+  await page.keyboard.press('Enter');
+  await confirm.waitFor({ state: 'hidden' });
+  assert.ok(await target.isVisible());
+  await remove.click();
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'hidden' });
+  assert.ok(await target.isVisible());
+  await remove.click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await target.waitFor({ state: 'detached' });
+  assert.ok(await card(page, 'legacy-other').isVisible());
+  assert.deepEqual(await activeGraph(page), before);
+  assert.equal(await page.evaluate(async id => (await import('/src/lib/disk-storage.ts')).get('thoughtdag:project:' + id), id), undefined);
+  console.log('PASS per-card UUIDs, same-name targeting, inline rename, IME, cancellation, persisted names and confirmed background deletion');
+}
+
+async function checkLastActiveCardActions(page) {
+  const before = await activeGraph(page);
+  await page.evaluate(async () => {
+    const { setProjectArchived, useProjects } = await import('/src/store/projects.ts');
+    const { projects, activeId } = useProjects.getState();
+    for (const p of projects.filter(p => p.id !== activeId && !p.archived)) await setProjectArchived(p.id, true);
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openLibrary(page);
+  await folder(page, 'all').click();
+  await card(page, before.id).getByRole('button', { name: /^Archive canvas/ }).click();
+  await card(page, before.id).waitFor({ state: 'detached' });
+  const replacement = await activeGraph(page);
+  assert.notEqual(replacement.id, before.id);
+  assert.deepEqual(replacement.questions, []);
+  await card(page, replacement.id).getByRole('button', { name: /^Delete canvas/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await card(page, replacement.id).waitFor({ state: 'detached' });
+  await waitForCards(page, 1);
+  const next = await activeGraph(page);
+  assert.ok(next.id !== before.id && next.id !== replacement.id);
+  assert.deepEqual(next.questions, []);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready(page);
+  assert.deepEqual(await activeGraph(page), next);
+  await switcher(page).click();
+  const menu = page.locator('[data-project-menu]');
+  await menu.locator('[data-archived-canvases]').click();
+  const archived = menu.getByRole('button', { name: 'Copy canvas UUID ' + before.id, exact: true }).locator('..');
+  await archived.locator('[data-restore-canvas]').click();
+  await page.waitForFunction(id => window.__projects.getState().activeId === id, before.id);
+  assert.deepEqual(await activeGraph(page), before);
+  console.log('PASS archive and delete the last active canvas, reload and restore the original graph by UUID');
+}
+
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
-const vite = await createTestServer({ server: { open: false, hmr: false, watch: null }, logLevel: 'error' });
+const sqlite = process.argv.includes('--sqlite');
+const dataRoot = join(output, 'data');
+const vite = await createTestServer({
+  server: { open: false, hmr: false, watch: null }, logLevel: 'error',
+  plugins: sqlite ? [{ name: 'isolated-library-storage', configureServer(server) {
+    server.middlewares.use(createBrowserStorage({ dataRoot, database: true }));
+  } }] : [],
+});
 let browser;
 try {
   await vite.listen();
@@ -251,7 +500,7 @@ try {
   await context.route('**/*', route => {
     const request = new URL(route.request().url());
     if (request.origin !== origin || request.pathname.startsWith('/api/')) return route.abort();
-    if (request.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404, body: '' });
+    if (!sqlite && request.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404, body: '' });
     return route.continue();
   });
   const page = await context.newPage();
@@ -267,12 +516,18 @@ try {
   await folder(page, '').click();
   await waitForCards(page, 4);
   const populatedHeadingGap = await checkCollectionHierarchy(page, 'Chinese light desktop');
+  await checkPageInsets(page, 'Chinese light desktop', 35);
   await page.screenshot({ path: join(output, 'light-zh-collection.png') });
+  await checkBackgroundCardActions(page);
 
   await createNamed(page, '[data-library-new-folder]', '用户研究');
   const emptySection = library(page).getByRole('region', { name: '文件夹内的画布', exact: true });
   const emptyMessage = emptySection.getByText('这里还没有画布。', { exact: true });
   await emptyMessage.waitFor();
+  await checkPageInsets(page, 'Empty folder', 35);
+  await page.setViewportSize({ width: 1400, height: 150 });
+  await checkPageInsets(page, 'Empty folder, short window', 35, true);
+  await page.setViewportSize({ width: 1400, height: 900 });
   const [emptyBox, headingBox] = await Promise.all([emptyMessage.boundingBox(), emptySection.getByRole('heading', { level: 2 }).boundingBox()]);
   assert.ok(Math.abs(emptyBox.y - headingBox.y - headingBox.height - populatedHeadingGap) <= 0.5,
     'An empty collection keeps the heading-to-content gap of a populated collection');
@@ -287,7 +542,8 @@ try {
   await move(page, 'legacy-research', researchId);
   await move(page, 'legacy-archive', researchId);
   await move(page, 'legacy-other', otherId);
-  await page.evaluate(async () => (await import('/src/store/projects.ts')).setProjectArchived('legacy-archive', true));
+  await folder(page, researchId).click();
+  await card(page, 'legacy-archive').getByRole('button', { name: /^归档画布/ }).click();
   await folder(page, researchId).click();
   await waitForCards(page, 1);
   assert.match(await cards(page).innerText(), /访谈提纲/);
@@ -360,10 +616,26 @@ try {
   assert.deepEqual(await activeGraph(page), beforeImport);
   console.log('PASS explicit folder export, archived contents, duplicate filenames and no unrelated canvases');
 
-  await page.evaluate(async () => {
-    (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
-    (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en');
-  });
+  await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await folder(page, 'all').click();
+  await page.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
+  await checkCardSpacing(page, 'Chinese dark desktop');
+  await page.screenshot({ path: join(output, 'dark-zh-desktop.png') });
+  await page.setViewportSize({ width: 1920, height: 600 });
+  await checkPageInsets(page, 'Chinese dark desktop, short window', 40, true);
+  const scrollport = library(page).getByRole('main');
+  for (const edge of ['top', 'right', 'bottom', 'left']) {
+    const property = 'padding-' + edge;
+    await scrollport.evaluate((el, name) => el.style.setProperty(name, '0px'), property);
+    try {
+      await assert.rejects(() => checkPageInsets(page, 'Missing ' + edge, 40, true), new RegExp(edge + ' inset'));
+    } finally {
+      await scrollport.evaluate((el, name) => el.style.removeProperty(name), property);
+    }
+  }
+  console.log('PASS removing each of the four page insets fails the rendered check');
+  await page.evaluate(async () => (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en'));
   await page.setViewportSize({ width: 375, height: 812 });
   const nav = library(page).locator('[data-library-nav-toggle]').first();
   await nav.click();
@@ -372,6 +644,12 @@ try {
   assert.match(await cards(page).innerText(), /版本计划/);
   await page.setViewportSize({ width: 320, height: 812 });
   await checkLongFolderHeader(page, longFolderName);
+  await checkPageInsets(page, '320px, long folder name', 16);
+  await page.setViewportSize({ width: 280, height: 812 });
+  // Wait for the compact container query before measuring the visible edges.
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.canvas-library-main')).paddingInlineStart === '12px',
+    undefined, { timeout: 4000 });
+  await checkPageInsets(page, '280px, compact page', 12);
   await page.setViewportSize({ width: 375, height: 812 });
   await nav.click();
   await folder(page, researchId).click();
@@ -380,11 +658,38 @@ try {
   assert.ok(await library(page).evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
   await page.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
   await checkCollectionHierarchy(page, 'English dark mobile');
+  await page.setViewportSize({ width: 375, height: 600 });
+  await checkPageInsets(page, 'English dark mobile', 16, true);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileCard = card(page, 'legacy-research');
+  const mobileMove = mobileCard.locator('.canvas-library-card-move');
+  await mobileMove.scrollIntoViewIfNeeded();
+  const moveBox = await mobileMove.boundingBox();
+  await page.mouse.click(moveBox.x + moveBox.width / 2, moveBox.y + 1);
+  await page.locator('[data-library-dialog="move"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-library-dialog="move"]').waitFor({ state: 'hidden' });
+  await page.evaluate(() => {
+    window.libraryClipboard = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { window.libraryClipboard.push(text); },
+    } });
+  });
+  const mobileUuid = mobileCard.locator('[data-project-uuid]');
+  const uuidBox = await mobileUuid.boundingBox();
+  await page.mouse.click(uuidBox.x + 5, uuidBox.y - .75);
+  await page.mouse.click(uuidBox.x + 5, uuidBox.y + uuidBox.height + 1.5);
+  assert.deepEqual(await page.evaluate(() => window.libraryClipboard), ['legacy-research', 'legacy-research']);
+  console.log('PASS expanded copy target and the adjacent action remain independently clickable on mobile');
   await page.screenshot({ path: join(output, 'dark-en-mobile.png') });
-  await library(page).locator('[data-canvas-library-card="legacy-research"]').getByRole('button', { name: /^Open/ }).click();
+  const actionButtons = mobileCard.locator('.canvas-library-card-actions button');
+  const [firstAction, secondAction] = await Promise.all([actionButtons.nth(0).boundingBox(), actionButtons.nth(1).boundingBox()]);
+  await page.mouse.click((firstAction.x + firstAction.width + secondAction.x) / 2, firstAction.y + firstAction.height / 2);
   await library(page).waitFor({ state: 'hidden' });
   await page.waitForFunction(() => window.__projects.getState().activeId === 'legacy-research');
   assert.equal((await activeGraph(page)).questions[0][1], '访谈提纲的原始问题');
+  await checkLastActiveCardActions(page);
+  if (sqlite) assert.equal((await readFile(join(dataRoot, 'thoughtdag.sqlite'))).toString('ascii', 0, 15), 'SQLite format 3');
   assert.deepEqual(errors, []);
   console.log('PASS localized mobile navigation and opening the selected canvas. Screenshots:', output);
 } finally {

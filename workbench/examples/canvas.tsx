@@ -27,7 +27,7 @@ export const canvasExamples: Record<string, Example> = {
   CanvasLayoutPanel: example(controls, '画布布局面板', '打开布局面板后切换方向、密度、连线路径，预览并应用到示例图。', tool.LayoutExample),
   CanvasLayoutChoices: example(controls, '布局分段选项', '用单选控件在纵向和横向布局间切换。', tool.LayoutChoiceExample),
   CanvasLibrary: example(library, '画布库', '选择文件夹、搜索画布，或在样例库里创建文件夹。', tool.LibraryExample),
-  CanvasLibraryCard: example(library, '画布预览卡', '查看小地图，点卡片打开示例画布，或用移动按钮调整所属文件夹。', tool.LibraryCardExample),
+  CanvasLibraryCard: example(library, '画布预览卡', '点击预览打开画布，点击 UUID 复制标识。卡片下方可改名、移动、归档或删除画布。', tool.LibraryCardExample),
   CanvasLibraryDialog: example(library, '画布库操作对话框', '为示例画布库新建文件夹，可以提交名称或取消。', tool.LibraryDialogExample),
   NodePreferences: example(controls, '节点偏好', '切换节点的默认显示设置并观察选中态。', NodePreferences, 'CanvasPreferences'),
   InterfacePreferences: example(controls, '界面外观选项', '操作外观选项，查看实时预览及选中态。', InterfacePreferences, 'CanvasPreferences'),

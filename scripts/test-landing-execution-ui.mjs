@@ -241,8 +241,11 @@ async function checkFirstQuestion(kind, width, lang) {
       if (process.env.LANDING_SCREENSHOT_DIR) {
         await page.screenshot({ path: process.env.LANDING_SCREENSHOT_DIR + '/agent-options-' + width + '.png' });
       }
-      await page.keyboard.press('Escape');
-      assert.match(await trigger.getAttribute('aria-label'), /fixture-agent · High/);
+      await xhigh.locator('span').dblclick();
+      assert.equal(await panel.count(), 0, 'Double-clicking an effort bar closes the model settings.');
+      assert.match(await trigger.getAttribute('aria-label'), /fixture-agent · XHigh/);
+      assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+      assert.equal(await input.inputValue(), question);
       assert.doesNotMatch(await trigger.innerText(), /codex-/i);
     } else {
       assert.equal((await trigger.innerText()).trim(), apiName);
@@ -303,7 +306,7 @@ async function checkFirstQuestion(kind, width, lang) {
     });
     assert.deepEqual(sent, {
       count: 1, question, kind, model: kind === 'api' ? apiModel : agentModel, global: defaultModel,
-      agentSends: kind === 'api' ? [] : [{ runtime: 'codex', model: 'codex-fixture-agent', effort: 'high', fast: true }],
+      agentSends: kind === 'api' ? [] : [{ runtime: 'codex', model: 'codex-fixture-agent', effort: 'xhigh', fast: true }],
     });
     assert.deepEqual(apiSends.map(request => request.model), kind === 'api' ? [apiModel] : []);
     if (kind === 'api') {

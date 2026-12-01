@@ -198,8 +198,8 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
                 isEditing={data.isEditing && data.questionEditor === 'panel'}
                 isHuman={data.stepKind === 'human'}
                 awaiting={!!awaiting}
-                executionDraft={!isViewerMode && awaiting === 'ask' ? data : undefined}
-                generationFailed={data.generationFailed && !data.isLoading}
+                executionDraft={!isViewerMode && (awaiting === 'ask' || awaiting === 'stopped') ? data : undefined}
+                canResend={awaiting === 'failed' || awaiting === 'stopped'}
                 placeholder={awaiting ? (data.instruction || t('node.askPlaceholder')) : undefined}
               />
             }

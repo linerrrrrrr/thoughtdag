@@ -4,7 +4,7 @@ import { useUiStore } from '../../lib/ui-store';
 import { draftExecutionModels, ensureAgentsFresh, useModels } from '../../lib/use-models';
 import { catalogModel } from '../../lib/model-sources';
 import { AGENT_RUNTIMES, runtimeOf } from '../../lib/agents/agent-runtime';
-import { nodeExecutionKind, resolveNodeModel } from '../../lib/node-execution';
+import { isInterruptedResponse, modelExecutionKind, nodeExecutionKind, resolveNodeModel } from '../../lib/node-execution';
 import { useT } from '../../i18n';
 import type { ThoughtData } from '../../types';
 import { DraftExecutionPicker } from './ModelPicker';
@@ -16,7 +16,8 @@ export default function NodeExecutionPicker({ nodeId, onOpenChange }: { nodeId: 
   const setAgentOptions = useStore(state => state.setNodeAgentOptions);
   const globalModel = useUiStore(state => state.selectedModel);
   const models = useModels();
-  const editable = !!data && !data.response && !data.responses.length && !data.isLoading && data.stepKind !== 'human';
+  const editable = !!data && !data.isLoading && data.stepKind !== 'human'
+    && ((!data.response && !data.responses.length) || isInterruptedResponse(data));
   const kind = nodeExecutionKind(data);
   useEffect(() => {
     if (editable && kind !== 'api') void ensureAgentsFresh();
@@ -34,11 +35,12 @@ export default function NodeExecutionPicker({ nodeId, onOpenChange }: { nodeId: 
   );
 }
 
-/** Execution identity is separate from the model that wrote an answer. */
+/** A saved answer identifies its author even after the next run is reconfigured. */
 export function NodeExecutionBadge({ data }: { data: Partial<ThoughtData> }) {
   const t = useT();
-  const kind = nodeExecutionKind(data);
-  const runtime = kind === 'legacy-agent' ? runtimeOf(data.model) ?? data.agentSession?.runtime : null;
+  const author = !data.isLoading ? data.generatedBy?.[data.responseIndex ?? -1] : undefined;
+  const kind = author ? modelExecutionKind(author) : nodeExecutionKind(data);
+  const runtime = kind === 'legacy-agent' ? runtimeOf(author ?? data.model) ?? data.agentSession?.runtime : null;
   return <span className="text-meta text-ink-muted shrink-0" data-node-execution-kind={kind}>
     {runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'api' ? 'nodeExecution.api' : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
   </span>;

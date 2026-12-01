@@ -1,3 +1,6 @@
+import type { ThoughtData } from './types';
+import { isInterruptedResponse } from './lib/node-execution';
+
 // Rough token estimate (~4 chars per token).
 export function countTokens(text: string): number {
   // CJK characters run ~1 token each in modern BPEs; Latin ~4 chars/token.
@@ -22,18 +25,19 @@ export function generateId(): string {
   return `node-${Date.now()}-${idCounter++}`;
 }
 
-/** The display summary for a node's ACTIVE version (map layer only). */
-/** A node accepting ITS OWN question: an empty ask node, a failed attempt,
+/** A node accepting ITS OWN question: an empty ask node, a failed or stopped attempt,
     or a paradigm human turn. Everywhere this is non-null, question inputs fill
     THIS node (editQuestion / submitHumanTurn) instead of spawning a child —
     the canvas card and the focus panel share this single source. */
-export function awaitingInput(data: { stepKind?: string; question: string; response: string; isLoading: boolean; generationFailed?: boolean }): 'ask' | 'failed' | 'human' | null {
+export function awaitingInput(data: ThoughtData): 'ask' | 'failed' | 'stopped' | 'human' | null {
   if (data.stepKind === 'human' && !data.question) return 'human';
   if (data.stepKind !== 'human' && !data.isLoading && data.generationFailed) return 'failed';
+  if (!data.isLoading && (!data.stepKind || data.stepKind === 'prompt') && isInterruptedResponse(data)) return 'stopped';
   if (!data.stepKind && !data.question && !data.response && !data.isLoading) return 'ask';
   return null;
 }
 
+/** The display summary for a node's active version (map layer only). */
 export function activeSummary(data: { summaries?: (string | undefined | null)[]; responseIndex: number; summary?: string }): string | undefined {
   return data.summaries?.[data.responseIndex] ?? data.summary ?? undefined;
 }

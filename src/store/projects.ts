@@ -47,15 +47,18 @@ export interface ProjectMeta {
   folderId?: string;
 }
 
-/** Archive/restore a canvas. Archiving the ACTIVE canvas switches away
- *  first — to the newest unarchived one, or a fresh canvas. */
-export async function setProjectArchived(id: string, archived: boolean): Promise<void> {
+/** Keep an editable canvas open when archiving or deleting the current one. */
+async function leaveProjectIfActive(id: string) {
   const { projects, activeId } = useProjects.getState();
-  if (archived && id === activeId) {
-    const rest = projects.filter((p) => p.id !== id && !p.archived).sort((a, b) => b.updatedAt - a.updatedAt);
-    if (rest.length > 0) await switchProject(rest[0].id);
-    else await createProject('My Canvas');
-  }
+  if (id !== activeId) return;
+  const [next] = projects.filter(p => p.id !== id && !p.archived).sort((a, b) => b.updatedAt - a.updatedAt);
+  if (next) await switchProject(next.id);
+  else await createProject('My Canvas');
+  if (useProjects.getState().activeId === id) throw new Error(t('library.actionFailed'));
+}
+
+export async function setProjectArchived(id: string, archived: boolean): Promise<void> {
+  if (archived) await leaveProjectIfActive(id);
   await patchProject(id, { archived });
 }
 
@@ -265,12 +268,7 @@ export async function renameProject(id: string, name: string): Promise<void> {
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  const { projects, activeId } = useProjects.getState();
-  if (id === activeId) {
-    const rest = projects.filter((p) => p.id !== id);
-    if (rest.length > 0) await switchProject(rest[0].id);
-    else await createProject('My Canvas');
-  }
+  await leaveProjectIfActive(id);
   const { removeCanvasDocuments } = await import('../lib/managed-document-file');
   await removeCanvasDocuments(id);
   await idbDel(projectStorageKey(id));

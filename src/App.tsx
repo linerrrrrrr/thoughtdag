@@ -1639,7 +1639,6 @@ function Canvas() {
           onUpdateAttachment={updatePendingAttachment}
           onSubmit={handleSubmit}
           onOpenDocuments={startFromDocuments}
-          onCreateRunnable={kind => spawnContentNode(kind, flowPosAt(null), { findRoom: true })}
           onOpenExample={loadExample}
           draggingFiles={isDraggingLanding}
         />

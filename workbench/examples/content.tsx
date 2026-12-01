@@ -18,7 +18,6 @@ import { readFileToAttachment } from '../../src/lib/attachments';
 import { encodeBytes } from '../../src/lib/attachment-vault';
 import { useUiStore } from '../../src/lib/ui-store';
 import { useStore } from '../../src/store';
-import { t } from '../../src/i18n';
 import type { Attachment } from '../../src/types';
 import { focusExamples } from './content/focus';
 import { documentExamples } from './content/documents';
@@ -45,7 +44,7 @@ function Landing() {
   return <><LandingPage question={draft} onQuestionChange={setDraft} attachments={files.files} pendingFiles={[]}
     onAttach={files.add} onRemoveAttachment={files.remove} onUpdateAttachment={files.save}
     onSubmit={() => setResult('已在样例中提交「' + draft + '」')} onOpenDocuments={async input => { await files.add(input); setResult('已添加 ' + input.length + ' 份材料'); }}
-    onCreateRunnable={kind => setResult('已选择' + t(`palette.${kind}`))} onOpenExample={() => setResult('已选择示例画布')} draggingFiles={false} /><Tutorial />
+    onOpenExample={() => setResult('已选择示例画布')} draggingFiles={false} /><Tutorial />
     {result && <output className="fixed bottom-4 left-4 bg-card border border-line rounded-content p-2 text-control">{result}</output>}</>;
 }
 function Reader() {

@@ -31,7 +31,7 @@ export default function QuestionSection({
   isHuman,
   awaiting,
   executionDraft,
-  generationFailed,
+  canResend,
   placeholder,
   base,
 }: {
@@ -50,8 +50,8 @@ export default function QuestionSection({
       (same rule as the canvas card) and click-away keeps the draft. */
   awaiting?: boolean;
   executionDraft?: Partial<ThoughtData>;
-  /** A failed attempt may explicitly resend the same question. */
-  generationFailed?: boolean;
+  /** Failed and stopped attempts may explicitly resend the same question. */
+  canResend?: boolean;
   placeholder?: string;
 }) {
   const editQuestion = useStore((s) => s.editQuestion);
@@ -95,8 +95,7 @@ export default function QuestionSection({
   const handleEditSubmit = () => {
     if (!editValue.trim() || modelUnavailable || nodeFilesPending(nodeId) || condenseGuard()) return;
     useUiStore.getState().setDraft(draftKey, '');
-    // Only a failed attempt may resend an unchanged question.
-    if (!generationFailed && editValue.trim() === question) { setEditing(nodeId, false); return; }
+    if (!canResend && editValue.trim() === question) { setEditing(nodeId, false); return; }
     if (isHuman) submitHumanTurn(nodeId, editValue.trim());
     else editQuestion(nodeId, editValue.trim());
   };
@@ -144,7 +143,7 @@ export default function QuestionSection({
             <div className="flex items-center justify-end gap-2 mt-1.5">
               {awaiting && !isHuman && <div className="mr-auto flex items-center gap-1" data-ask-toggles>
                 <QuestionFilePicker onAttach={files => void importNodeFiles(nodeId, files)} />
-                <SearchToggles nodeId={generationFailed ? nodeId : undefined} executionNodeId={nodeId} size={15} />
+                <SearchToggles nodeId={canResend ? nodeId : undefined} executionNodeId={nodeId} size={15} />
               </div>}
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleEditSubmit}
                 disabled={!editValue.trim() || filesPending || modelUnavailable} data-question-send

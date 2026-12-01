@@ -1,9 +1,24 @@
 import type { AgentTurnOptions, ThoughtData } from '../types';
+import { en } from '../i18n/en';
+import { zh } from '../i18n/zh';
 
 /** Other agent runtimes, including imported sessions, are identified by the model's runtime prefix. */
 export type NodeExecutionKind = 'api' | 'codex' | 'legacy-agent';
 type NodeData = Partial<ThoughtData> | undefined;
 type ModelChoice = { id: string };
+
+export function isStoppedPlaceholder(text?: string): boolean {
+  return text === en['node.stoppedPlaceholder'] || text === zh['node.stoppedPlaceholder'];
+}
+
+export function isInterruptedResponse(data: Partial<ThoughtData>, index = data.responseIndex ?? -1): boolean {
+  const recorded = data.interruptedResponses?.[index];
+  if (typeof recorded === 'boolean') return recorded;
+  // Older versions recorded the empty-stop message or a native turn event.
+  // An interrupted tool alone does not determine how the turn ended.
+  return isStoppedPlaceholder(data.responses?.[index])
+    || !!data.agentActivities?.[index]?.some(entry => entry.sourceType === 'turn' && entry.status === 'interrupted');
+}
 
 const runtimePrefix = (model?: string | null): string | undefined => {
   if (!model) return undefined;

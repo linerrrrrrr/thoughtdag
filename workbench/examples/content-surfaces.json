@@ -114,12 +114,6 @@
     "group": "content"
   },
   {
-    "key": "ProjectUuid",
-    "file": "src/components/ProjectSwitcher.tsx",
-    "symbol": "ProjectUuid",
-    "group": "content"
-  },
-  {
     "key": "QuestionAttachmentTile",
     "file": "src/components/QuestionAttachments.tsx",
     "symbol": "QuestionAttachmentTile",
