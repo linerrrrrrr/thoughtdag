@@ -504,9 +504,9 @@
     "file": "src/components/ui/CanvasTypographySettings.tsx",
     "symbol": "CanvasTypographySettings",
     "group": "controls",
-    "title": "画布字号设置",
+    "title": "画布字号与尺寸",
     "category": "设置",
-    "description": "调整缩放曲线，在同一预览中比较文字后应用。",
+    "description": "选择属性，查看计算方式与预览，并可调整画布字号曲线。",
     "storyId": "parts-controls--canvas-typography-settings"
   },
   {
@@ -689,6 +689,16 @@
     "category": "设置",
     "description": "在按来源分组的下拉列表中更改回答模型。",
     "storyId": "parts-controls--default-model-settings"
+  },
+  {
+    "key": "DesignRuleEffect",
+    "file": "src/components/ui/DesignRuleEffect.tsx",
+    "symbol": "DesignRuleEffect",
+    "group": "controls",
+    "title": "尺寸效果预览",
+    "category": "设置",
+    "description": "调整预览倍率，查看节点圆角随画布缩放的效果。",
+    "storyId": "parts-controls--design-rule-effect"
   },
   {
     "key": "DesktopAuthorization",

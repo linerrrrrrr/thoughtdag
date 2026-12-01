@@ -347,6 +347,8 @@ Canvas cards use an 8px horizontal inset through 256 logical pixels of content w
 
 The canvas shell uses the smaller of the node radius token and 6% of the visible short side in canvas units. This uses the outline of the current representation, including its natural summary height. Nested contours account for the shell border in their own coordinate space. Screen-space panels retain their panel radius.
 
+Settings → Node display plots the registered sizes in screen CSS pixels against camera zoom. Reading preferences, canvas geometry, and interface tokens each supply their own inputs. The chart and the effect preview evaluate the same property with the same sample bounds. See [dimension rules by surface](docs/reference/design-dimensions.md) and the [property catalog](src/lib/design-rule-catalog.ts).
+
 References for these choices include [React Flow contextual zoom](https://reactflow.dev/examples/interaction/contextual-zoom), [Spectrum container spacing](https://spectrum.adobe.com/foundations/layout-and-structure/containers), [Fluent toolbar overflow](https://fluent2.microsoft.design/components/web/react/core/toolbar/usage/) and [Excalidraw’s bounded corner radius](https://github.com/excalidraw/excalidraw/blob/f4e5226a3d84d51758e5967c23674f3671c11ea5/packages/element/src/utils.ts#L528-L546).
 
 ## Toolbar and card visibility

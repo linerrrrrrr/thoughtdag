@@ -5,13 +5,19 @@
 [data-type-surface='canvas-geometry'][data-node-detail-level] {
   --node-interior-scale: var(--overview-zoom, 1);
   --node-layout-width: calc(var(--node-content-column, var(--node-shell-width, 520px)) / var(--node-interior-scale));
-  --node-inset: clamp(var(--spacing-toolbar-inset), round(up, calc(var(--node-layout-width) / 32), var(--spacing-control-gap)), var(--spacing-surface-inset));
-  --node-corner-ratio: 0.06;
-  --node-outer-radius: min(var(--radius-node), calc(var(--node-short-side, 240px) * var(--node-corner-ratio)));
-  --node-inner-radius: max(0px, calc((var(--node-outer-radius) - var(--node-shell-stroke, 1px)) / var(--node-interior-scale)));
 }
-.conversation-node[data-node-detail-level='full'] {
+[data-type-surface='canvas-geometry'][data-node-detail-level='full'] {
   --node-interior-scale: var(--canvas-conversation-scale, 1);
+}
+/* A locked full card can be smaller than one of its controls. Clip only
+   its reading area; ports, resize targets and the overview ruler stay free. */
+.node-reading-frame {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
 }
 [data-node-overview-surface] { --node-shell-stroke: calc(1px * var(--overview-zoom, 1)); }
 .react-flow__node > [data-type-surface='canvas-geometry'][data-node-detail-level] {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { useCanvasEditing } from '../lib/canvas-editing';
+import { projectedBounds } from '../lib/canvas-dimensions';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
@@ -88,7 +89,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   return <>{createPortal(<div ref={ref} data-type-surface="canvas-geometry" data-selection-region data-selection-region-target={target}
     data-selection-region-mode={mode} data-selection-region-surface data-selection-additive={additive || undefined}
     className="selection-region nodrag"
-    style={{ left: x + region.rect.x * zoom, top: y + region.rect.y * zoom, width: region.rect.width * zoom, height: region.rect.height * zoom }}
+    style={projectedBounds(region.rect, x, y, zoom)}
     role="group" aria-label={t('selection.region')}
     onPointerDown={event => { if (event.button === 0) event.stopPropagation(); }}
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>

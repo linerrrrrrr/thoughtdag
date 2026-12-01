@@ -65,7 +65,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
       }}>
         <NodeOverview name={getNodeDisplayName(data, t('paradigm.titlePlaceholder'))} preview={data.instruction}
           compact={tier === 'glyph'} previewAlways={!!fixed} typeLabel={t(`paradigm.kind.${kind}`)} />
-      </div> : <>
+      </div> : <div className="node-reading-frame">
 
       {/* header: drag handle + kind switcher + delete */}
       <div className="paradigm-header flex shrink-0 items-center justify-between px-5 py-2 border-b border-line/60 drag-handle" data-type-surface="canvas-object">
@@ -141,7 +141,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
         )}
       </div>
 
-      </>}
+      </div>}
     </div>
   );
 }

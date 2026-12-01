@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { screenFont } from './fixtures/screen-font.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const output = resolve('local-tests/canvas-html-fidelity');
@@ -88,8 +89,12 @@ async function assertPresent(page, names) {
 
 async function seed(editor, options) {
   await editor.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui, undefined, { timeout: 90000 });
-  await editor.evaluate(async ({ camera, panel }) => {
+  await editor.evaluate(async ({ camera, panel, theme }) => {
     const { useProjects, renameProject } = await import('/src/store/projects.ts');
+    if (theme === 'dark') {
+      const { useCanvasTypographyPreferences } = await import('/src/lib/canvas-typography-preferences.ts');
+      useCanvasTypographyPreferences.getState().setSettings({ bodySize: 20, bodyExponent: .5, summaryExponent: .5 });
+    }
     await renameProject(useProjects.getState().activeId, '阅览室观察笔记');
     const ui = window.__ui.getState();
     ui.setTutorialOpen(false);
@@ -103,13 +108,15 @@ async function seed(editor, options) {
     const answer = '先记录**最常出现的等待环节**，再试验分流。\n\n| 观察时段 | 入馆人数 |\n| --- | ---: |\n| 09:00–10:00 | 32 |\n| 10:00–11:00 | 48 |\n\n把登记和问询分开，两处服务台分别计时。';
     const nodes = [
       node('group', 26, 26, 1100, 500, { stepKind: 'frame', question: '周末观察', frameColor: 'blue' }),
-      node('visits', 72, 105, 468, 355, { displayName: '入口处的等待', question: '周末到馆读者较多，应该先观察哪个环节？',
+      node('visits', 72, 105, 468, 355, { detailLevel: 'full', displayName: '入口处的等待', question: '周末到馆读者较多，应该先观察哪个环节？',
         response: answer, responses: [answer], model: 'writing-model', tokenCount: 172,
         highlights: [{ id: 'waiting', text: '最常出现的等待环节' }], highlightMode: 'tag' }),
       node('record', 663, 160, 408, 254, { stepKind: 'note', displayName: '现场记录',
         question: '同一队列里，有人归还图书，也有人询问自习座位。\n\n**下次观察**\n\n- 记录两类读者各自的等待时间。\n- 标明临时增加服务台的时刻。' }),
       node('outside', 2920, 180, 435, 250, { stepKind: 'note', displayName: '二层阅览区',
         question: '开放自习室之前，先把剩余座位数写在入口标牌上。' }),
+      node('summary', 72, 540, 380, 88, { detailLevel: 'summary', displayName: '客流', displaySummary: '周六上午较忙。' }),
+      node('compact', 510, 540, 310, 64, { detailLevel: 'compact', displayName: '入馆人数' }),
     ];
     const edges = [
       { id: 'observations', source: 'record', target: 'visits', type: 'smoothstep',
@@ -277,8 +284,6 @@ async function check(browser, url, options) {
       await assertPresent(editor, ['askMaterial', 'send']);
       readerReference = await captureReference(editor, readerSelectors, 'reader');
     }
-    await context.close();
-
     const page = await offline.newPage(), requests = [], errors = [];
     page.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
     page.on('pageerror', error => errors.push(error.message));
@@ -330,6 +335,35 @@ async function check(browser, url, options) {
     await page.waitForFunction(initial => getComputedStyle(document.querySelector('.react-flow__viewport')).transform !== initial, camera);
     const afterZoom = await transform.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
     assert.ok(afterZoom > options.camera.zoom);
+    if (readerReference) await editor.locator('[data-material-reader-close]').click();
+    const typeRoles = [
+      '.react-flow__node[data-id="visits"] .conversation-answer',
+      '.react-flow__node[data-id="summary"] :is(.node-summary-text, .node-overview-preview)',
+      '.react-flow__node[data-id="compact"] .node-overview-name',
+      '[data-frame-header] .truncate', '[data-edge-label-for="observations"] [data-edge-annotation]', '.canvas-project-button',
+    ];
+    for (const zoom of [afterZoom, .5, .16]) {
+      // A wheel gesture keeps the same exported card projection and exercises
+      // the standalone viewer without exposing an internal camera API.
+      if (zoom !== afterZoom) await page.locator('.react-flow').evaluate((flow, target) => {
+        const current = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
+        flow.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log2(target / current) / .002, ctrlKey: true, cancelable: true }));
+      }, zoom);
+      await editor.evaluate(zoom => window.__rf.setViewport({ x: 28, y: 28, zoom }, { duration: 0 }), zoom);
+      await Promise.all([settle(editor), settle(page)]);
+      for (const selector of typeRoles) {
+        const actual = await screenFont(page.locator(selector).first());
+        const live = await screenFont(editor.locator(selector).first());
+        assert.ok(Math.abs(actual - live) < .12, selector + ' at ' + zoom + ': offline ' + actual + ', editor ' + live);
+      }
+      for (const [selector, property] of [
+        [regions.edge, 'stroke-width'], [regions.conversation, 'padding-inline-start'], [regions.frame, 'width'],
+      ]) {
+        const read = surface => surface.locator(selector).evaluate((el, name) => el.computedStyleMap().get(name).to('px').value, property);
+        const [actual, live] = await Promise.all([read(page), read(editor)]);
+        assert.ok(Math.abs(actual - live) < .12, property + ' at ' + zoom + ': offline ' + actual + ', editor ' + live);
+      }
+    }
     await page.locator('.react-flow__controls-fitview').click();
     await page.waitForFunction(() => {
       const rect = document.querySelector('.react-flow__node[data-id="outside"]').getBoundingClientRect();

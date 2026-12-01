@@ -207,7 +207,10 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
   // File identity and document tools need more vertical room than a note or link.
   const shortCard = availableHeight <= (kind === 'file' ? 340 : 220);
-  const bodyLimit = kind === 'note' && !fitContentHeight ? NOTE_BODY_MAX : attachments.some(isEditableDocument) ? DOCUMENT_BODY_MAX : undefined;
+  // The page viewport has a canvas-space height even when the file header
+  // and surrounding reading controls follow the conversation curve.
+  const documentHeight = `calc(${DOCUMENT_BODY_MAX}px / var(--canvas-conversation-scale, 1))`;
+  const bodyLimit = kind === 'note' && !fitContentHeight ? NOTE_BODY_MAX : attachments.some(isEditableDocument) ? documentHeight : undefined;
   const nameLabel = data.displayName && <div className="material-node-name text-title font-semibold text-ink"
     data-tooltip={nodeNameSource} data-tooltip-overflow={nodeNameSource === nodeName || undefined} data-node-name>{nodeName}</div>;
 
@@ -297,8 +300,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       }}
       onDragOver={(e) => { if (kind === 'file') { e.preventDefault(); e.stopPropagation(); } }}
     >
-      {/* Pure source: material feeds context, nothing flows INTO it — hence no target handle. */}
-
+      <div className="node-reading-frame">
       {/* Header: drag handle, material identity and actions. */}
       <div className="material-header flex items-center justify-between px-surface-inset py-section-gap border-b drag-handle shrink-0" data-type-surface="canvas-object">
         <div className="flex items-center gap-2 min-w-0">
@@ -376,8 +378,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       <div className="material-content p-surface-inset nodrag nopan flex-1 min-h-0 flex flex-col" data-type-surface="canvas-object"
         style={resized ? undefined : {
           maxHeight: bodyLimit,
-          height: singleNativeDocument ? DOCUMENT_BODY_MAX : undefined,
-          flex: singleNativeDocument ? `0 0 ${DOCUMENT_BODY_MAX}px` : undefined,
+          height: singleNativeDocument ? documentHeight : undefined,
+          flex: singleNativeDocument ? `0 0 ${documentHeight}` : undefined,
         }}>
         {!shortCard && nameLabel}
         {/* a quote from the why layer says where it came from, above its text */}
@@ -526,6 +528,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         )}
       </div>
 
+      </div>
       {!isViewerMode && (selected || selectedNodeId === id) && !zoomedOut && <NodeResizeControls id={id} />}
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'note' ? 'note' : undefined} />

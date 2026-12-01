@@ -1,12 +1,21 @@
+import { canvasTypeVariables } from './canvas-typography';
+import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
+
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
 (() => {
   const flow = document.querySelector('.react-flow[data-export-camera]');
   const world = flow.querySelector('.react-flow__viewport');
   const initial = JSON.parse(flow.dataset.exportCamera);
+  const typography = JSON.parse(flow.dataset.exportTypography);
   const canvasArea = flow.parentElement;
   const panelHost = canvasArea.parentElement;
   let { x, y, zoom } = initial;
+  let styledZoom = zoom;
+  const frameHeaders = [...world.querySelectorAll('[data-frame-header]')].map(element => ({
+    element, width: Number(element.dataset.frameWidth), topSpace: Number(element.dataset.frameTopSpace),
+    naturalWidth: Number(element.dataset.frameNaturalWidth), naturalHeight: Number(element.dataset.frameNaturalHeight),
+  }));
   const panels = new Map([...document.querySelectorAll('template[data-reading-node]')].map(el => [el.dataset.readingNode, el]));
   const readActions = '[data-open-export-reader],[data-document-open],[data-node-details],[data-overview-ruler-mark],[data-material-reader-close],[data-reader-expand],[data-reader-dock],[data-reader-strip-expand],[data-node-details-close]';
   const svg = flow.querySelector('.react-flow__minimap-svg');
@@ -53,7 +62,18 @@
     flow.style.setProperty('--export-camera-x', x + 'px');
     flow.style.setProperty('--export-camera-y', y + 'px');
     flow.style.setProperty('--export-camera-zoom', zoom);
-    flow.style.setProperty('--tdag-zoom', zoom);
+    if (zoom !== styledZoom) {
+      styledZoom = zoom;
+      flow.style.setProperty('--tdag-zoom', zoom);
+      for (const [name, value] of Object.entries(canvasTypeVariables(typography, zoom))) {
+        flow.style.setProperty(name, value);
+      }
+      for (const { element, width, topSpace, naturalWidth, naturalHeight } of frameHeaders) {
+        const scale = frameHeaderScale(zoom, width, topSpace, naturalWidth, naturalHeight);
+        element.style.setProperty('--frame-label-scale', scale);
+        element.style.width = Math.max(0, width - FRAME_HEADER_INSET * 2) / scale + 'px';
+      }
+    }
     for (const { el, gap, circle, path, radius } of patterns) {
       const step = gap * zoom;
       el.setAttribute('width', step); el.setAttribute('height', step);

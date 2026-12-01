@@ -54,6 +54,7 @@
       "[data-node-token-details]": "portal"
     },
     "src/components/PdfDocumentView.tsx": {
+      ".pdf-page-viewport": "native-document",
       "[data-pdf-save]": "portal",
       ".pdf-document-toolbar": "portal",
       "[data-pdf-save-status]": "portal",

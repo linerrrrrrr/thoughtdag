@@ -340,7 +340,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
         onClose={() => setActiveId(null)} onCancel={() => cancelComment(active)} onSave={comment => saveComment(active, comment)} onDelete={() => removeAnnotation(active)} />}
       {compact && fallbackNotice}
     </div>
-    <div ref={pageViewport} className="pdf-page-viewport" data-content-body={compact || undefined}>
+    <div ref={pageViewport} className="pdf-page-viewport" data-type-surface="native-document" data-content-body={compact || undefined}>
       {savedPages !== undefined ? <div className="pdf-document-pages" dangerouslySetInnerHTML={{ __html: savedPages }} />
       : error ? <div className="pdf-document-fallback" data-pdf-fallback>
         {!compact && fallbackNotice}

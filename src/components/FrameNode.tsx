@@ -112,6 +112,8 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
       {/* The label adapts to existing space; it never expands the region. */}
       <div
         data-frame-header data-type-surface="frame-label"
+        data-frame-width={width} data-frame-top-space={topSpace}
+        data-frame-natural-width={naturalSize.width} data-frame-natural-height={naturalSize.height}
         className="absolute drag-handle pointer-events-auto flex items-center gap-2 min-w-0"
         style={{ left: FRAME_HEADER_INSET, top: FRAME_HEADER_INSET, '--frame-label-scale': barScale, width: Math.max(0, width - FRAME_HEADER_INSET * 2) / barScale } as CSSProperties}
       >

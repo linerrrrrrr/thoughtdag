@@ -103,7 +103,17 @@ try {
   // Adding the fixture node schedules a 400ms camera animation after 100ms.
   await page.waitForTimeout(550);
   await compact.locator('[data-pdf-mode="highlight"]').click();
-  await page.evaluate(() => window.__rf.setViewport({ x: 90, y: 10, zoom: .65 }, { duration: 0 }));
+  const camera = { x: 90, y: 10, zoom: .65 };
+  await page.evaluate(camera => window.__rf.setViewport(camera, { duration: 0 }), camera);
+  // Pointer input uses painted screen coordinates. The flow store can already
+  // hold the requested transform while the PDF is still at its previous position.
+  await page.waitForFunction(({ camera, position, width }) => {
+    const flow = document.querySelector('.react-flow').getBoundingClientRect();
+    const card = document.querySelector('.react-flow__node[data-id="pdf-geometry"]').getBoundingClientRect();
+    return Math.abs(card.left - flow.left - camera.x - position.x * camera.zoom) < 1
+      && Math.abs(card.top - flow.top - camera.y - position.y * camera.zoom) < 1
+      && Math.abs(card.width - width * camera.zoom) < 1;
+  }, { camera, position: node.position, width: node.width });
   await drag(compact, [1, 4, 36], [1, 0, 24]);
   await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].pdfAnnotations?.length === 1);
   checkSelection((await marks())[0], 1, 0, 24, 4, 36);

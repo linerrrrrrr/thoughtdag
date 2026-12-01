@@ -57,7 +57,7 @@
   },
   "pages": {
     "general": "界面与操作 · 外观设置、画布操作",
-    "nodes": "节点显示 · 详细程度、固定输入区、画布字号",
+    "nodes": "节点显示 · 详细程度、固定输入区、画布字号与尺寸",
     "edges": "连线走向 · 默认走线、曲线参数与避障",
     "providers": "回答模型 · 默认模型、连接与添加表单",
     "agents": "Agent 执行 · 本机连接、执行设置",
@@ -65,6 +65,10 @@
     "tools": "搜索、识图与记忆 · 能力设置、记忆"
   },
   "bindings": [
+    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields", "property": "row-gap", "role": "heading", "pages": ["nodes"]},
+    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields label", "property": "gap", "role": "heading", "pages": ["nodes"]},
+    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields", "property": "margin-block-end", "role": "row", "pages": ["nodes"]},
+    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-function", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-row", "property": "row-gap", "role": "heading", "pages": ["general", "providers", "agents", "judge", "tools"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-caption", "property": "margin-block-end", "role": "heading", "pages": ["providers"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-layout-field legend", "property": "margin-bottom", "role": "heading", "pages": ["edges", "nodes"]},

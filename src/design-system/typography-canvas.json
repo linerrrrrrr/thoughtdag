@@ -62,6 +62,9 @@
       ".type-demo-world": "type-preview-camera",
       "[data-canvas-typography-node]": "type-preview"
     },
+    "src/components/ui/DesignRuleEffect.tsx": {
+      ".rule-effect-world": "rule-effect"
+    },
     "src/components/ui/ModelPicker.tsx": {
       ".draft-source-panel": ["node-model-menu", "portal"]
     },

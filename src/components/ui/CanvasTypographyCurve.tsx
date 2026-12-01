@@ -1,33 +1,47 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { fmt, useT } from '../../i18n';
-import { canvasTypePreview, type CanvasTypography } from '../../lib/canvas-typography';
+import { designRuleKnots, designRuleValue, designRules, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { CANVAS_TYPE_LIMITS, type CanvasTypography } from '../../lib/canvas-typography';
 import './CanvasTypographyCurve.css';
 
 type Field = keyof CanvasTypography;
-type Series = keyof ReturnType<typeof canvasTypePreview>;
 type Target = Field | 'zoom';
 
-const minZoom = 4, maxZoom = 200, maxSize = 24;
+const minZoom = 4, maxZoom = 200;
 const anchors = { bodySize: 100, bodyExponent: 50, summaryExponent: 200 } as const;
 const seriesLabels = {
   body: 'canvasType.curveBody', summary: 'canvasType.curveSummary', compact: 'canvasType.curveCompact',
 } as const;
-const series: Series[] = ['body', 'summary', 'compact'];
+const readingIds = ['body', 'summary', 'compact'] as const;
 const fields: Field[] = ['bodyExponent', 'bodySize', 'summaryExponent'];
 const roleFor = (field: Field) => field === 'summaryExponent' ? 'summary' : 'body';
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const rounded = (n: number, digits: number) => Number(n.toFixed(digits));
 
 interface Props {
-  settings: CanvasTypography;
+  rule: DesignRule;
+  context: RuleContext;
   zoom: number;
-  rootSize: number;
   onChange: (field: Field, value: number) => void;
+  onSelectRule: (id: string) => void;
   onZoom: (percent: number) => void;
 }
 
-export default function CanvasTypographyCurve({ settings, zoom, rootSize, onChange, onZoom }: Props) {
+export default function CanvasTypographyCurve({ rule, context, zoom, onChange, onSelectRule, onZoom }: Props) {
   const t = useT();
+  const { settings, tokens, width: exampleWidth, height: exampleHeight } = context;
+  const reading = readingIds.some(id => id === rule.id);
+  const lines = useMemo(() => {
+    const requested = reading ? readingIds.map(id => designRules.find(item => item.id === id)!) : [rule];
+    const base: RuleContext = { tokens, width: exampleWidth, height: exampleHeight, settings, zoom: 1 };
+    return requested.map(item => {
+      const stops = new Set(designRuleKnots(item, base));
+      for (let percent = minZoom; percent <= maxZoom; percent += 2) stops.add(percent / 100);
+      const points = [...stops].filter(z => z >= minZoom / 100 && z <= maxZoom / 100)
+        .sort((a, b) => a - b).map(z => [z * 100, item.evaluate({ ...base, zoom: z })]);
+      return { item, points };
+    });
+  }, [reading, rule, tokens, exampleWidth, exampleHeight, settings]);
   const title = useId(), hint = useId();
   const svg = useRef<SVGSVGElement>(null);
   const [focused, setFocused] = useState<Field | null>(null);
@@ -41,30 +55,43 @@ export default function CanvasTypographyCurve({ settings, zoom, rootSize, onChan
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const plot = { left: 29, right: width - 23, top: 17, bottom: height - 24 };
+  const values = lines.flatMap(line => line.points.map(([, value]) => value));
+  const largest = Math.max(1, ...values), smallest = Math.min(0, ...values);
+  const roughStep = (largest - smallest) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const typeMaximum = sizeAtAnchor('bodySize', CANVAS_TYPE_LIMITS.bodySize.max);
+  const step = reading ? typeMaximum / 4 : magnitude * ([1, 2, 2.5, 5, 10].find(n => n * magnitude >= roughStep) ?? 10);
+  const lower = Math.floor(smallest / step) * step;
+  const upper = Math.max(step, Math.ceil((reading ? Math.max(typeMaximum, largest) : largest) / step) * step);
+  const ticks = Array.from({ length: Math.round((upper - lower) / step) + 1 }, (_, i) => lower + i * step);
+  const plot = { left: Math.max(29, String(Math.round(upper)).length * 8 + 10), right: width - 23, top: 17, bottom: height - 41 };
   const plotX = (z: number) => plot.left + (z - minZoom) / (maxZoom - minZoom) * (plot.right - plot.left);
-  const plotY = (size: number) => plot.bottom - size / maxSize * (plot.bottom - plot.top);
+  const plotY = (size: number) => plot.bottom - (size - lower) / (upper - lower) * (plot.bottom - plot.top);
   const drag = useRef<{ pointerId: number; target: Target; offsetY: number } | null>(null);
-  const sizes = canvasTypePreview(settings, zoom / 100);
-  const screenSize = (size: number) => rounded(size * rootSize / 16, 2);
-  const sizeAtAnchor = (field: Field) => canvasTypePreview(settings, anchors[field] / 100)[roleFor(field)];
-  const summaryBase = canvasTypePreview(settings, 1).summary;
+  const screenSize = (size: number) => rounded(size, 2);
+  function sizeAtAnchor(field: Field, value = settings[field]) {
+    return designRuleValue(roleFor(field), { ...context, zoom: anchors[field] / 100, settings: { ...settings, [field]: value } });
+  }
   const bounds = (field: Field): [number, number] => {
-    if (field === 'bodySize') return [12, 24];
-    if (field === 'bodyExponent') return [settings.bodySize / 2, settings.bodySize];
-    return [summaryBase, summaryBase * 2];
+    const { min, max } = CANVAS_TYPE_LIMITS[field];
+    const first = sizeAtAnchor(field, min), last = sizeAtAnchor(field, max);
+    return [Math.min(first, last), Math.max(first, last)];
   };
   function changeField(field: Field, value: number) {
-    const next = field === 'bodySize' ? clamp(Math.round(value), 12, 24)
-      : clamp(rounded(Math.round(value * 20) / 20, 2), 0, 1);
+    const { min, max, step } = CANVAS_TYPE_LIMITS[field];
+    const next = clamp(rounded(min + Math.round((value - min) / step) * step, 2), min, max);
     if (next !== settings[field]) onChange(field, next);
   }
   function changeSize(field: Field, size: number) {
-    const [min, max] = bounds(field);
-    const target = clamp(size, min, max);
-    if (field === 'bodySize') changeField(field, target);
-    else if (field === 'bodyExponent') changeField(field, Math.log(target / settings.bodySize) / Math.log(.5));
-    else changeField(field, Math.log2(target / summaryBase));
+    const { min, max, step } = CANVAS_TYPE_LIMITS[field];
+    let nearest: number = min;
+    let distance = Infinity;
+    for (let i = 0; i <= Math.round((max - min) / step); i++) {
+      const candidate = rounded(min + i * step, 2);
+      const delta = Math.abs(sizeAtAnchor(field, candidate) - size);
+      if (delta < distance) { nearest = candidate; distance = delta; }
+    }
+    changeField(field, nearest);
   }
   function point(event: PointerEvent<SVGElement>) {
     const rect = svg.current!.getBoundingClientRect();
@@ -83,14 +110,17 @@ export default function CanvasTypographyCurve({ settings, zoom, rootSize, onChan
     drag.current = { pointerId: event.pointerId, target, offsetY };
     svg.current!.setPointerCapture(event.pointerId);
     if (target === 'zoom') scrub(pos.x);
-    else onZoom(anchors[target]);
+    else {
+      onSelectRule(roleFor(target));
+      onZoom(anchors[target]);
+    }
   }
   function move(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const pos = point(event);
     if (active.target === 'zoom') scrub(pos.x);
-    else changeSize(active.target, (plot.bottom - pos.y + active.offsetY) * maxSize / (plot.bottom - plot.top));
+    else changeSize(active.target, lower + (plot.bottom - pos.y + active.offsetY) * (upper - lower) / (plot.bottom - plot.top));
   }
   function stop(event: PointerEvent<SVGSVGElement>) {
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -107,52 +137,50 @@ export default function CanvasTypographyCurve({ settings, zoom, rootSize, onChan
     if (target === 'zoom') {
       onZoom(clamp(direction ? zoom + direction : event.key === 'Home' ? minZoom : maxZoom, minZoom, maxZoom));
     } else {
+      onSelectRule(roleFor(target));
       onZoom(anchors[target]);
       if (direction) {
-        const step = target === 'bodySize' ? 1 : target === 'bodyExponent' ? -.05 : .05;
-        changeField(target, settings[target] + direction * step);
+        const { min, max, step } = CANVAS_TYPE_LIMITS[target];
+        const slope = Math.sign(sizeAtAnchor(target, max) - sizeAtAnchor(target, min));
+        changeField(target, settings[target] + direction * step * slope);
       } else {
         const [min, max] = bounds(target);
         changeSize(target, event.key === 'Home' ? min : max);
       }
     }
   }
-  // Include both compensation thresholds and 100% so the kinks stay exact.
-  const paths: Record<Series, string[]> = { body: [], summary: [], compact: [] };
-  for (let percent = minZoom; percent <= maxZoom; percent += 2) {
-    const sample = canvasTypePreview(settings, percent / 100);
-    for (const role of series) paths[role].push(`${rounded(plotX(percent), 2)},${rounded(plotY(sample[role]), 2)}`);
-  }
-  const highlighted = hovered ?? focused;
+  const highlighted = reading ? hovered ?? focused : null;
   const valueLabel = highlighted && `${screenSize(sizeAtAnchor(highlighted))} px`;
   return <figure className="canvas-type-curve" aria-labelledby={title} data-canvas-typography-curve>
     <figcaption className="flex flex-wrap items-baseline justify-between gap-x-2">
-      <span id={title} className="text-control font-medium">{t('canvasType.curveTitle')}</span>
-      <span className="text-meta text-ink-muted">{t('canvasType.curveY')}</span>
+      <span id={title} className="text-control font-medium">{t(reading ? 'canvasType.curveTitle' : 'canvasType.functionPlot')}</span>
+      <span className="text-meta text-ink-muted">{t(reading || rule.sample === 'text' ? 'canvasType.curveY' : 'canvasType.dimensionY')}</span>
     </figcaption>
     <svg ref={svg} viewBox={`0 0 ${width} ${height}`} data-canvas-type-chart data-cursor="neutral" role="group"
       aria-labelledby={title} aria-describedby={hint} onPointerMove={move}
       onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
-      <desc id={hint}>{t('canvasType.curveHint')}</desc>
+      <desc id={hint}>{t(reading ? 'canvasType.curveHint' : 'canvasType.scrubHint')}</desc>
       <g className="curve-grid" aria-hidden="true">
-        {[0, 6, 12, 18, 24].map(n => <g key={n}>
+        {ticks.map(n => <g key={n}>
           <line x1={plot.left} x2={plot.right} y1={plotY(n)} y2={plotY(n)} />
           <text x={plot.left - 5} y={plotY(n)} textAnchor="end" dominantBaseline="central">{screenSize(n)}</text>
         </g>)}
-        {[minZoom, 50, 100, 150, maxZoom].map(n => <text key={n} x={plotX(n)} y={height - 6} textAnchor="middle">{n}%</text>)}
+        {[minZoom, 50, 100, 150, maxZoom].map(n => <text key={n} x={plotX(n)} y={height - 23} textAnchor="middle">{n}%</text>)}
+        <text x={(plot.left + plot.right) / 2} y={height - 5} textAnchor="middle">{t('canvasType.axisZoom')}</text>
       </g>
       <g className="curve-data" aria-hidden="true">
-        {series.map(role => <polyline key={role} data-series={role} points={paths[role].join(' ')} />)}
+        {lines.map(({ item, points }) => <polyline key={item.id} data-series={item.id}
+          points={points.map(([percent, value]) => `${rounded(plotX(percent), 2)},${rounded(plotY(value), 2)}`).join(' ')} />)}
         <line className="curve-guide" x1={plotX(zoom)} x2={plotX(zoom)} y1={plot.top} y2={plot.bottom} />
-        {(['body', 'summary'] as const).map(role => <circle key={role} data-series={role}
-          cx={plotX(zoom)} cy={plotY(sizes[role])} r="2.75" />)}
+        {lines.map(({ item }) => <circle key={item.id} data-series={item.id}
+          cx={plotX(zoom)} cy={plotY(item.evaluate(context))} r={item.id === rule.id ? 4 : 2.5} />)}
       </g>
       <rect x={plot.left - 8} y={plot.top - 8} width={Math.max(1, plot.right - plot.left + 16)} height={plot.bottom - plot.top + 18}
         className="curve-scrubber" data-cursor="resize-width" tabIndex={0} role="slider" aria-orientation="horizontal"
         aria-label={t('canvasType.previewZoom')} aria-valuemin={minZoom} aria-valuemax={maxZoom}
         aria-valuenow={zoom} aria-valuetext={`${zoom}%`} aria-describedby={hint} data-canvas-type-scrubber
         onPointerDown={event => start(event, 'zoom')} onKeyDown={event => key(event, 'zoom')} />
-      {fields.map(field => {
+      {reading && fields.map(field => {
         const [min, max] = bounds(field);
         const n = anchors[field], value = screenSize(sizeAtAnchor(field));
         const label = fmt(t('canvasType.pointLabel'), { zoom: n, role: t(seriesLabels[roleFor(field)]) });
@@ -175,9 +203,9 @@ export default function CanvasTypographyCurve({ settings, zoom, rootSize, onChan
       </g>}
     </svg>
     <dl className="canvas-type-curve-legend">
-      {series.map(role => <div key={role} data-series={role}>
-        <dt><i aria-hidden="true" />{t(seriesLabels[role])}</dt>
-        <dd><b>{screenSize(sizes[role])} px</b></dd>
+      {lines.map(({ item }) => <div key={item.id} data-series={item.id} data-current-rule={item.id === rule.id || undefined}>
+        <dt><i aria-hidden="true" />{reading ? t(seriesLabels[item.id as keyof typeof seriesLabels]) : t('canvasType.currentValue')}</dt>
+        <dd><b>{screenSize(item.evaluate(context))} px</b></dd>
       </div>)}
     </dl>
   </figure>;

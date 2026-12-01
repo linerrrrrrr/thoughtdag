@@ -223,7 +223,7 @@ npm run test:storybook-ownership
 | 规范样张 | `npm run test:design-ui` | 样张字号、表面、窄宽度、焦点、草稿与完整页面滚动，以及无 API/浏览器存储副作用；不能替代实际功能回归 |
 | 共享字号、编辑态与概览文字 | `node scripts/test-typography-ui.mjs` | 深浅主题、中英文、节点/380px 阅读栏的字号与行高、编辑态、60%/30% 概览屏幕字号、宽窄菜单 |
 | 应用字号注册与构建拦截 | `npm run typography:check`、`npm run test:typography-gate` | 检查渲染源码与登记项，临时移除真实输入坞的缩放标记，要求生产构建和开发服务器拒绝、恢复后通过 |
-| 画布字号设置 | `node scripts/test-canvas-type-scale-ui.mjs` | 字号设置在节点显示页保持展开，检查拖点与键盘编辑曲线、横向选倍率、节点预览平移和播放、预览与实际字号、320px 窄屏、草稿与应用、刷新及恢复默认 |
+| 画布字号与尺寸 | `node scripts/test-canvas-type-scale-ui.mjs` | 逐项检查属性曲线、函数和预览，实测摘要标题与简略名称、内边距断点与响应式页边距。复核键盘/拖点、播放与平移、320px 窄屏、草稿与应用、刷新、恢复默认及实际节点几何 |
 | 顶部控件和响应式收纳 | `node scripts/test-toolbar-responsive-ui.mjs` | 不同窗口、语言与阅读栏宽度下的单行布局、溢出入口、搜索、焦点恢复 |
 | 工具卡片外壳和切换 | `node scripts/test-toolbar-cards-ui.mjs` | 卡片显示位置、宽度、切换、草稿保留及窄屏 |
 | Agent 与 API 连接 | `node scripts/test-agent-api-connections-ui.mjs` | 设置中的回答模型与 Agent 执行入口、连接状态、画布执行设置、草稿切换、内层 Esc、显式提交及无隐式调用 |

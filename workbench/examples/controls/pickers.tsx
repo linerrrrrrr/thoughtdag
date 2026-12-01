@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import AgentConnectionSection from '../../../src/components/ui/AgentConnectionSection';
 import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
 import AgentPermissionChip from '../../../src/components/ui/AgentPermissionChip';
@@ -12,7 +12,8 @@ import SettingsNavigation from '../../../src/components/ui/SettingsNavigation';
 import CanvasTypographyCurve from '../../../src/components/ui/CanvasTypographyCurve';
 import CanvasTypographyPreview from '../../../src/components/ui/CanvasTypographyPreview';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
-import { DEFAULT_CANVAS_TYPOGRAPHY } from '../../../src/lib/canvas-typography';
+import { DEFAULT_CANVAS_TYPOGRAPHY, type CanvasTypography } from '../../../src/lib/canvas-typography';
+import { designRules, readDesignRuleTokens, type DesignRuleTokens } from '../../../src/lib/design-rule-catalog';
 import type { SettingsSection } from '../../../src/lib/ui-store';
 import SearchToggles from '../../../src/components/ui/SearchToggles';
 import LangSwitch from '../../../src/components/ui/LangSwitch';
@@ -49,17 +50,37 @@ export function Navigation() {
   const [page, change] = useState<SettingsSection>('general');
   return <SettingsNavigation section={page} onChange={change} />;
 }
+function useExampleContext(zoom: number, settings: CanvasTypography) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [tokens, setTokens] = useState<DesignRuleTokens | null>(null);
+  useLayoutEffect(() => {
+    const host = ref.current!;
+    const measure = () => setTokens(readDesignRuleTokens(host));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, context: tokens && { width: 520, height: 300, zoom: zoom / 100, tokens, settings } };
+}
+const bodyRule = designRules.find(rule => rule.id === 'body')!;
 export function Curve() {
   const [settings, change] = useState(DEFAULT_CANVAS_TYPOGRAPHY);
+  const [ruleId, setRuleId] = useState(bodyRule.id);
   const [zoom, setZoom] = useState(100);
-  return <CanvasTypographyCurve settings={settings} rootSize={16} zoom={zoom} onZoom={setZoom}
-    onChange={(field, value) => change(previous => ({ ...previous, [field]: value }))} />;
+  const { ref, context } = useExampleContext(zoom, settings);
+  const rule = designRules.find(item => item.id === ruleId)!;
+  return <div ref={ref}>{context && <CanvasTypographyCurve rule={rule} context={context} zoom={zoom} onZoom={setZoom} onSelectRule={setRuleId}
+    onChange={(field, value) => change(previous => ({ ...previous, [field]: value }))} />}</div>;
 }
-export function Preview() {
+export function Preview({ rule = bodyRule } = {}) {
   const [zoom, setZoom] = useState(100);
   const [playing, setPlaying] = useState(false);
-  return <CanvasTypographyPreview settings={DEFAULT_CANVAS_TYPOGRAPHY} zoom={zoom} onZoom={setZoom} playing={playing} onPlayingChange={setPlaying} />;
+  const { ref, context } = useExampleContext(zoom, DEFAULT_CANVAS_TYPOGRAPHY);
+  return <div ref={ref}>{context && <CanvasTypographyPreview rule={rule} context={context} zoom={zoom} onZoom={setZoom}
+    playing={playing} onPlayingChange={setPlaying} />}</div>;
 }
+export function RuleEffect() { return <Preview rule={designRules.find(rule => rule.id === 'outerRadius')!} />; }
 export function Execution() { return <NodeExecutionPicker nodeId={draftId} />; }
 export function Badge() {
   const [model, select] = useState(apiModel);

@@ -9,6 +9,7 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
 import { edgeAdornments } from '../lib/edge-adornments';
+import { edgeDimensionStyles, edgeHitWidth, SELECTED_EDGE_WIDTH } from '../lib/canvas-dimensions';
 import { carriesContext, edgeRelation, isStructuralEdge } from '../lib/graph';
 import './ThoughtEdgeView.css';
 
@@ -56,16 +57,14 @@ export default function ThoughtEdgeView({
   // and thicken the stroke as selection feedback.
   const baseStyle: CSSProperties | undefined = association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
     strokeDasharray: '2 5', strokeLinecap: 'round' } : style;
-  const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: 2.5, opacity: 1 }
+  const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: SELECTED_EDGE_WIDTH, opacity: 1 }
     : inspecting ? { ...baseStyle, opacity: activeEdgeId ? 0.45 : 1 } : baseStyle;
   // Follow the canvas scale down to 32%, then keep a thin, proportional
   // screen-space minimum without changing the separate interaction path.
-  const strokeScale = Math.max(1, 0.32 / Math.max(zoom, 0.01));
-  const baseStrokeWidth = edgeStyle?.strokeWidth;
-  const visibleEdgeStyle = strokeScale === 1 ? edgeStyle : {
+  const baseStrokeWidth = edgeStyle?.strokeWidth ?? 'var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default, 1))';
+  const visibleEdgeStyle = {
     ...edgeStyle,
-    strokeWidth: typeof baseStrokeWidth === 'number' ? baseStrokeWidth * strokeScale
-      : `calc((${baseStrokeWidth ?? 'var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default, 1))'}) * ${strokeScale})`,
+    strokeWidth: `calc((${baseStrokeWidth}) * var(--edge-stroke-scale))`,
   };
 
   // Order is inspection information, not a permanent part of the wire.
@@ -87,11 +86,12 @@ export default function ThoughtEdgeView({
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}>
+    <g data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}
+      style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'] } as CSSProperties}>
       <BaseEdge
         path={path}
         style={visibleEdgeStyle}
-        interactionWidth={Math.max(interactionWidth ?? 20, 14 / Math.max(zoom, 0.01))}
+        interactionWidth={edgeHitWidth(zoom, interactionWidth)}
       />
       {adornments && <path
         data-edge-direction={id}
@@ -114,6 +114,7 @@ export default function ThoughtEdgeView({
               data-type-surface="edge-order" data-merge-order={mergeIndex + 1} data-context-edge-id={id}
               style={{
                 color: stroke,
+                '--edge-order-scale': edgeDimensionStyles['--edge-order-scale'],
                 '--edge-order-offset-x': `${(badge?.normalX ?? 0) * 16}px`,
                 '--edge-order-offset-y': `${(badge?.normalY ?? 0) * 16}px`,
               } as CSSProperties}
@@ -139,7 +140,8 @@ export default function ThoughtEdgeView({
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
             }}
           >
-            <div className="edge-label-content flex flex-col items-center gap-1" data-type-surface="edge-label" data-edge-label-for={id}>
+            <div className="edge-label-content flex flex-col items-center gap-1" data-type-surface="edge-label" data-edge-label-for={id}
+              style={{ '--edge-label-scale': edgeDimensionStyles['--edge-label-scale'] } as CSSProperties}>
               {label && (isViewerMode
                 ? <span className={annotationClass} data-edge-annotation>{label}</span>
                 : <button type="button" onClick={(event) => {

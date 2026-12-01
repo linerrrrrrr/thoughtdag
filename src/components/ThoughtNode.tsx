@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useContext, type CSSProperties } from 'react';
 import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
@@ -26,6 +26,7 @@ import OverviewRuler from './OverviewRuler';
 import NodeDetailsButton from './NodeDetailsButton';
 import NodeContextMenu from './NodeContextMenu';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { dockDimensionStyles } from '../lib/canvas-dimensions';
 import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
@@ -523,6 +524,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         <div
           className="drag-handle w-full"
           data-glyph-node
+          style={connectionLayout === 'dock' ? dockDimensionStyles as CSSProperties : undefined}
           data-node-details-header
           data-node-stale={isStale || undefined}
         >
@@ -536,7 +538,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           />
         </div>
       ) : (
-      <div className="conversation-node-content" data-type-surface="conversation">
+      <div className="conversation-node-content" data-type-surface="conversation"
+        style={connectionLayout === 'dock' ? dockDimensionStyles as CSSProperties : undefined}>
       {/* Header */}
       <div data-node-details-header data-type-surface="overview" className="thought-node-header shrink-0 border-b border-line drag-handle">
         <div className="node-header-main">

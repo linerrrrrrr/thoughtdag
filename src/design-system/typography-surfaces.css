@@ -27,8 +27,15 @@
 [data-type-surface='canvas-object'] { zoom: 1; }
 /* Content-height measurements are saved in unscaled canvas units. */
 [data-type-surface='canvas-geometry'][data-measure-content-height] { --canvas-conversation-scale: 1; }
-[data-node-detail-level='full'] > [data-type-surface='conversation'] {
+[data-node-detail-level='full'] > [data-type-surface='conversation'],
+[data-node-detail-level='full'] > .node-reading-frame > [data-type-surface='canvas-object'] {
   zoom: var(--canvas-conversation-scale, 1);
+}
+/* File metadata follows the reading curve. Original pages use their own
+   document coordinates inside the file card, independent of its type size. */
+.material-content :is(.pdf-page-viewport, [data-document-rich-body], .docx-edit-preview-body)[data-type-surface='native-document'],
+.material-content [data-type-surface='docx-viewport'] {
+  zoom: calc(1 / var(--canvas-conversation-scale, 1));
 }
 /* Node menus are siblings of the camera. Apply the camera and reading scales
    together so text, icons and hit targets match their opener. */
@@ -50,10 +57,10 @@
 /* Edge labels and frame headers use transforms: their measured canvas
    anchor remains fixed while their text and controls change screen size. */
 [data-type-surface='edge-order'] {
-  transform: scale(calc(1 / max(.6, var(--tdag-zoom, 1)))) translate(var(--edge-order-offset-x, 0px), var(--edge-order-offset-y, 0px));
+  transform: scale(var(--edge-order-scale, 1)) translate(var(--edge-order-offset-x, 0px), var(--edge-order-offset-y, 0px));
 }
 /* Annotations shrink with their route in the overview and stop growing at 100%. */
-[data-type-surface='edge-label'] { transform: scale(calc(1 / max(1, var(--tdag-zoom, 1)))); }
+[data-type-surface='edge-label'] { transform: scale(var(--edge-label-scale, 1)); }
 [data-type-surface='frame-label'] {
   transform: scale(var(--frame-label-scale, 1));
   transform-origin: top left;
@@ -65,9 +72,21 @@
   transform: translate(calc(-50% + var(--preview-pan-x)), calc(-50% + var(--preview-pan-y))) scale(var(--preview-scale));
 }
 [data-type-surface='type-preview'][data-canvas-typography-node='full'] {
-  font-size: calc(var(--text-body) * var(--canvas-conversation-scale) / var(--ui-scale));
+  font-size: var(--sample-body);
 }
 [data-type-surface='type-preview'][data-canvas-typography-node='summary'] {
-  font-size: calc(var(--text-control) * var(--canvas-summary-compensation) * var(--canvas-summary-type-scale));
+  font-size: var(--sample-summary);
+}
+[data-type-surface='type-preview'][data-canvas-typography-node='summary'] strong {
+  font-size: var(--sample-summary-title);
+}
+[data-type-surface='type-preview'][data-canvas-typography-node='compact'] {
+  font-size: var(--sample-compact);
+}
+[data-type-surface='rule-effect'] .effect-text {
+  font-size: var(--sample-value);
+}
+[data-type-surface='rule-effect'] .effect-lines {
+  font-size: var(--sample-body);
 }
 [data-type-surface='type-preview'] .type-demo-node-level { font-size: .75em; }

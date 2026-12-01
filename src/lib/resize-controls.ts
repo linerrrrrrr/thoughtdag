@@ -1,13 +1,14 @@
 import type { CSSProperties } from 'react';
+import { RESIZE_HIT_SIZE, resizeMarkSize } from './canvas-dimensions';
 
 /** Screen-space targets stay usable independently of the visible grip. */
-export const RESIZE_HIT_SIZE = 32;
+export { RESIZE_HIT_SIZE };
 export const RESIZE_TARGET_GAP = 4;
 
 export function resizeControlStyle(zoom: number, canvasSpace = false): CSSProperties {
   return {
     '--resize-scale': canvasSpace ? zoom : 1,
-    '--resize-mark-size': `${Math.min(16, Math.max(12, 14 * zoom))}px`,
+    '--resize-mark-size': `${resizeMarkSize(zoom)}px`,
     '--resize-hit-size': `${RESIZE_HIT_SIZE}px`,
   } as CSSProperties;
 }

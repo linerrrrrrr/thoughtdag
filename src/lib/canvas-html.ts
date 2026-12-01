@@ -9,6 +9,7 @@ import { isRunnableKind } from '../types';
 import { canvasHtmlAssets, mathStyles } from './canvas-html-assets';
 import { escapeHtml, renderNodeReadingHtml } from './canvas-html-content';
 import { captureNativeGraph } from './canvas-html-native-graph';
+import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { captureCanvasSurface, clonePassiveElement } from './canvas-html-surface';
 import { applyReadonlyCanvas } from './canvas-html-readonly';
 import { DOCK_MIN_WINDOW, READER_MIN_WIDTH, readerDockGeometry } from './reader-dock';
@@ -20,7 +21,7 @@ import { overviewRulerMarks } from './overview-ruler';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
 import cursorStyles from '../../runtime/design-system/cursors.css?raw';
-import navigation from './canvas-html-viewer.js?raw';
+import navigation from 'virtual:thoughtdag-offline-canvas';
 
 /** Freeze the actual application at export time. The file carries its DOM and
  * styles, plus navigation code. Application event handlers never enter the file. */
@@ -31,10 +32,12 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const width = uiViewport().width;
   const dock = readerDockGeometry(Math.max(DOCK_MIN_WINDOW, width), true, readerWidth, document.querySelector('[data-focus-panel]') ? panelWidth : 0);
   const overlay = readerDockGeometry(width, false, readerWidth, 0);
+  const typography = useCanvasTypographyPreferences.getState().settings;
   const [surface, graph] = await Promise.all([captureCanvasSurface(assets), captureNativeGraph(nodes, edges, kind, assets)]);
   if (!surface) throw new Error('The canvas is not mounted');
   const flow = surface.root.querySelector<HTMLElement>('.react-flow')!;
   flow.dataset.exportCamera = JSON.stringify(surface.camera);
+  flow.dataset.exportTypography = JSON.stringify(typography);
   flow.dataset.readerMode = readerMode;
   if (wheelPans) flow.dataset.wheelPans = '';
   if (readerNodeId) flow.dataset.openReader = readerNodeId;

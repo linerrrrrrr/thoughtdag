@@ -1,12 +1,14 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from 'react';
 import { LocateFixed, Pause, Play } from 'lucide-react';
 import { useT } from '../../i18n';
-import { canvasTypeVariables, type CanvasTypography } from '../../lib/canvas-typography';
+import { designRuleValue, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import DesignRuleEffect from './DesignRuleEffect';
 import { screenToUi } from '../../lib/ui-scale';
 import './CanvasTypographyPreview.css';
 
 interface Props {
-  settings: CanvasTypography;
+  rule: DesignRule;
+  context: RuleContext;
   zoom: number;
   onZoom: (percent: number) => void;
   playing: boolean;
@@ -17,7 +19,7 @@ const minZoom = 4;
 const maxZoom = 200;
 const center = { x: 0, y: 0 };
 
-export default function CanvasTypographyPreview({ settings, zoom, onZoom, playing, onPlayingChange }: Props) {
+export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, playing, onPlayingChange }: Props) {
   const t = useT();
   const zoomId = useId();
   const titleId = useId();
@@ -25,6 +27,10 @@ export default function CanvasTypographyPreview({ settings, zoom, onZoom, playin
   const [pan, setPan] = useState(center);
   const drag = useRef<{ id: number; x: number; y: number; origin: typeof center } | null>(null);
   const factor = zoom / 100;
+  const nodeType = ['body', 'summary', 'summaryTitle', 'compact'].includes(rule.id);
+  const canvasSpace = rule.group === 'node' || rule.group === 'world' || rule.group === 'interaction';
+  const gridStep = designRuleValue('grid-dots', context) / context.tokens.density;
+  const localSize = (id: string) => designRuleValue(id, context) / (context.tokens.density * factor) + 'px';
   const manualZoom = (percent: number) => {
     onPlayingChange(false);
     onZoom(Math.max(minZoom, Math.min(maxZoom, percent)));
@@ -66,11 +72,12 @@ export default function CanvasTypographyPreview({ settings, zoom, onZoom, playin
 
   const playbackLabel = t(playing ? 'canvasType.pause' : 'canvasType.play');
   return <section className="type-demo" aria-labelledby={titleId} data-canvas-typography-preview>
-    <h5 id={titleId} className="text-control font-medium">{t('canvasType.previewTitle')}</h5>
+    <h5 id={titleId} className="text-control font-medium">{t(nodeType ? 'canvasType.previewTitle' : 'canvasType.effectTitle')}</h5>
     <div className="type-demo-frame">
-      <div ref={stage} className="type-demo-stage" data-canvas-typography-stage role="group" tabIndex={0}
+      <div ref={stage} className="type-demo-stage" data-canvas-typography-stage data-screen-sample={!canvasSpace || undefined} role="group" tabIndex={0}
         aria-labelledby={titleId} aria-description={t('canvasType.previewPanHint')}
-        style={{ backgroundPosition: `calc(50% + ${pan.x}px) calc(50% + ${pan.y}px)`, backgroundSize: `${Math.max(5, 18 * factor)}px ${Math.max(5, 18 * factor)}px` }}
+        style={{ backgroundPosition: `calc(50% + ${pan.x}px) calc(50% + ${pan.y}px)`,
+          backgroundSize: `${gridStep}px ${gridStep}px`, '--preview-dot-radius': factor / (2 * context.tokens.density) + 'px' } as CSSProperties}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
           drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: pan };
@@ -88,19 +95,25 @@ export default function CanvasTypographyPreview({ settings, zoom, onZoom, playin
           event.preventDefault();
           setPan(({ x, y }) => ({ x: x + delta[0], y: y + delta[1] }));
         }}>
-        <div className="type-demo-world" data-type-surface="type-preview-camera" style={{
-          ...canvasTypeVariables(settings, factor),
+        {nodeType ? <div className="type-demo-world" data-type-surface="type-preview-camera" style={{
+          '--sample-body': localSize('body'),
+          '--sample-summary': localSize('summary'),
+          '--sample-summary-title': localSize('summaryTitle'),
+          '--sample-compact': localSize('compact'),
           '--preview-scale': factor,
           '--preview-pan-x': `${pan.x}px`,
           '--preview-pan-y': `${pan.y}px`,
-        } as CSSProperties}>
-          {(['body', 'summary'] as const).map(role => <div key={role} className="type-demo-node"
+        } as CSSProperties} data-compact-only={rule.id === 'compact' || undefined}>
+          {rule.id === 'compact' ? <div className="type-demo-node" data-canvas-typography-node="compact" data-type-surface="type-preview">
+            <span className="type-demo-node-level">{t('detail.compact')}</span>
+            <strong data-canvas-typography-sample="compact" data-rule-sample="compact">{t('canvasType.previewQuestion')}</strong>
+          </div> : (['body', 'summary'] as const).map(role => <div key={role} className="type-demo-node"
             data-canvas-typography-node={role === 'body' ? 'full' : 'summary'} data-type-surface="type-preview">
             <span className="type-demo-node-level">{t(role === 'body' ? 'detail.full' : 'detail.summary')}</span>
-            <strong>{t('canvasType.previewQuestion')}</strong>
-            <p data-canvas-typography-sample={role}>{t('canvasType.previewAnswer')}</p>
+            <strong data-canvas-typography-heading={role} data-rule-sample={role === 'summary' && rule.id === 'summaryTitle' ? rule.id : undefined}>{t('canvasType.previewQuestion')}</strong>
+            <p data-canvas-typography-sample={role} data-rule-sample={role === rule.id ? rule.id : undefined}>{t('canvasType.previewAnswer')}</p>
           </div>)}
-        </div>
+        </div> : <DesignRuleEffect rule={rule} context={context} pan={pan} />}
       </div>
       <div className="type-demo-controls">
         <button type="button" aria-label={playbackLabel} data-tooltip={playbackLabel}

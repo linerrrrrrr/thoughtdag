@@ -1,0 +1,78 @@
+/** Numeric samples and CSS formulas share one definition. CSS evaluates the
+ * local column, border and zoom after layout, including in exported canvases. */
+interface DimensionMath<T> {
+  divide(value: T, divisor: T): T;
+  multiply(value: T, factor: number): T;
+  subtract(a: T, b: T): T;
+  min(a: T, b: T): T;
+  max(a: T, b: T): T;
+  roundUp(value: T, step: T): T;
+  scalar(value: number): T;
+  zeroLength: T;
+}
+
+const cornerRatio = 0.06;
+export const EDGE_STROKE_MIN_ZOOM = .32;
+export const EDGE_ORDER_MIN_ZOOM = .6;
+export const SELECTED_EDGE_WIDTH = 2.5;
+function dimensionRules<T>(math: DimensionMath<T>) {
+  const { divide, multiply, subtract, min, max, roundUp, scalar, zeroLength } = math;
+  return {
+    inset: (width: T, minimum: T, step: T, maximum: T) =>
+      max(minimum, min(maximum, roundUp(divide(width, scalar(32)), step))),
+    outerRadius: (shortSide: T, limit: T) => min(limit, multiply(shortSide, cornerRatio)),
+    innerRadius: (radius: T, stroke: T, scale: T) => max(zeroLength, divide(subtract(radius, stroke), scale)),
+    edgeStroke: (zoom: T) => max(scalar(1), divide(scalar(EDGE_STROKE_MIN_ZOOM), zoom)),
+    edgeLabel: (zoom: T) => divide(scalar(1), max(scalar(1), zoom)),
+    edgeOrder: (zoom: T) => divide(scalar(1), max(scalar(EDGE_ORDER_MIN_ZOOM), zoom)),
+  };
+}
+
+const numbers = dimensionRules<number>({
+  divide: (a, b) => a / b, multiply: (a, b) => a * b, subtract: (a, b) => a - b,
+  min: Math.min, max: Math.max, roundUp: (n, step) => Math.ceil(n / step) * step,
+  scalar: n => n, zeroLength: 0,
+});
+const css = dimensionRules<string>({
+  divide: (a, b) => `calc(${a} / ${b})`, multiply: (a, b) => `calc(${a} * ${b})`,
+  subtract: (a, b) => `calc(${a} - ${b})`, min: (a, b) => `min(${a}, ${b})`,
+  max: (a, b) => `max(${a}, ${b})`, roundUp: (n, step) => `round(up, ${n}, ${step})`,
+  scalar: String, zeroLength: '0px',
+});
+
+export const projectLength = (worldLength: number, zoom: number) => worldLength * zoom;
+
+export function projectedBounds(bounds: { x: number; y: number; width: number; height: number }, cameraX: number, cameraY: number, zoom: number) {
+  return {
+    left: cameraX + projectLength(bounds.x, zoom), top: cameraY + projectLength(bounds.y, zoom),
+    width: projectLength(bounds.width, zoom), height: projectLength(bounds.height, zoom),
+  };
+}
+
+export const nodeHorizontalInset = (logicalWidth: number, minimum = 8, step = 4, maximum = 16) =>
+  numbers.inset(logicalWidth, minimum, step, maximum);
+export const nodeOuterRadius = (shortSide: number, limit = 14) => numbers.outerRadius(shortSide, limit);
+export const nodeInnerRadius = numbers.innerRadius;
+export const edgeStrokeScale = numbers.edgeStroke;
+export const edgeLabelScale = numbers.edgeLabel;
+export const edgeOrderScale = numbers.edgeOrder;
+export const edgeHitWidth = (zoom: number, base = 20) => Math.max(base, 14 / zoom);
+export const resizeMarkSize = (zoom: number) => Math.min(16, Math.max(12, 14 * zoom));
+export const RESIZE_HIT_SIZE = 32;
+
+const camera = 'var(--tdag-zoom, 1)';
+const interior = 'var(--node-interior-scale, 1)';
+export const shellDimensionStyles = {
+  '--node-inset': css.inset('var(--node-layout-width)', 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)'),
+  '--node-outer-radius': css.outerRadius('var(--node-short-side, 240px)', 'var(--radius-node)'),
+  '--node-inner-radius': css.innerRadius('var(--node-outer-radius)', 'var(--node-shell-stroke, 1px)', interior),
+};
+export const dockDimensionStyles = {
+  '--dock-radius': css.outerRadius('max(0px, var(--node-content-column))', 'var(--node-outer-radius, var(--radius-node))'),
+  '--node-inner-radius': css.innerRadius('var(--dock-radius)', 'calc(1px * var(--dock-scale, 1))', interior),
+};
+export const edgeDimensionStyles = {
+  '--edge-stroke-scale': css.edgeStroke(camera),
+  '--edge-label-scale': css.edgeLabel(camera),
+  '--edge-order-scale': css.edgeOrder(camera),
+};

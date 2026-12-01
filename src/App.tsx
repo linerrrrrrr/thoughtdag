@@ -26,6 +26,7 @@ import CanvasDetailControl from './components/CanvasDetailControl';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
+import { canvasGrid } from './lib/canvas-grid';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
@@ -1537,11 +1538,11 @@ function Canvas() {
         {paperTexture === 'grid' ? (
           <>
             {/* the drafting board: fine grid + a major line every 5 cells */}
-            <Background id="grid-fine" variant={BackgroundVariant.Lines} gap={22} color="var(--canvas-grid-fine)" />
-            <Background id="grid-major" variant={BackgroundVariant.Lines} gap={110} color="var(--canvas-grid-major)" />
+            <Background id="grid-fine" variant={BackgroundVariant.Lines} gap={canvasGrid.fine} color="var(--canvas-grid-fine)" />
+            <Background id="grid-major" variant={BackgroundVariant.Lines} gap={canvasGrid.major} color="var(--canvas-grid-major)" />
           </>
         ) : (
-          <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--canvas-dot)" />
+          <Background variant={BackgroundVariant.Dots} gap={canvasGrid.dots} size={1} color="var(--canvas-dot)" />
         )}
         <ZoomTierTag />
         <NativeGraphSource />

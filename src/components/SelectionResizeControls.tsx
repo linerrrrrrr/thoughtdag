@@ -4,6 +4,7 @@ import { useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { nodesRect, resolveCarriedNodeIds } from '../lib/frames';
 import { effectiveNodeGeometry, resizeSelectionBy } from '../lib/node-geometry';
+import { projectedBounds } from '../lib/canvas-dimensions';
 import { RESIZE_HIT_SIZE, RESIZE_TARGET_GAP, resizeControlStyle } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -160,7 +161,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   return createPortal(<div ref={ref} data-type-surface="canvas-geometry" data-selection-resizer data-selection-region-surface={!region || undefined}
     role="group" aria-label={t('selection.region')} data-selection-gesture={active || undefined}
     data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
-    style={{ left: x + bounds.x * zoom, top: y + bounds.y * zoom, width: bounds.width * zoom, height: bounds.height * zoom }}>
+    style={projectedBounds(bounds, x, y, zoom)}>
     {movable && <button type="button" data-selection-move className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
       aria-label={t('selection.move')} onPointerDown={event => start(event, 'move')} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}

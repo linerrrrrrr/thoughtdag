@@ -1,5 +1,3 @@
-import { UI_SCALE } from './ui-scale';
-
 export interface CanvasTypography {
   bodySize: number;
   bodyExponent: number;
@@ -12,19 +10,26 @@ export const DEFAULT_CANVAS_TYPOGRAPHY: Readonly<CanvasTypography> = {
   summaryExponent: 0,
 };
 
-const SUMMARY_MIN_ZOOM = 0.32;
-const COMPACT_MIN_ZOOM = 0.22;
+export const SUMMARY_MIN_ZOOM = 0.32;
+export const COMPACT_MIN_ZOOM = 0.22;
 
-function bounded(value: unknown, min: number, max: number, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+export const CANVAS_TYPE_LIMITS = {
+  bodySize: { min: 12, max: 24, step: 1 },
+  bodyExponent: { min: 0, max: 1, step: .05 },
+  summaryExponent: { min: 0, max: 1, step: .05 },
+} as const;
+
+function bounded(field: keyof CanvasTypography, value: unknown): number {
+  const { min, max } = CANVAS_TYPE_LIMITS[field];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : DEFAULT_CANVAS_TYPOGRAPHY[field];
 }
 
 export function normalizeCanvasTypography(value: unknown): CanvasTypography {
   const data = (value ?? {}) as Partial<CanvasTypography>;
   return {
-    bodySize: bounded(data.bodySize, 12, 24, DEFAULT_CANVAS_TYPOGRAPHY.bodySize),
-    bodyExponent: bounded(data.bodyExponent, 0, 1, DEFAULT_CANVAS_TYPOGRAPHY.bodyExponent),
-    summaryExponent: bounded(data.summaryExponent, 0, 1, DEFAULT_CANVAS_TYPOGRAPHY.summaryExponent),
+    bodySize: bounded('bodySize', data.bodySize),
+    bodyExponent: bounded('bodyExponent', data.bodyExponent),
+    summaryExponent: bounded('summaryExponent', data.summaryExponent),
   };
 }
 
@@ -46,15 +51,5 @@ export function canvasTypeVariables(settings: CanvasTypography, zoom: number) {
     '--canvas-summary-type-scale': scale.summary,
     '--canvas-summary-compensation': scale.summaryCompensation,
     '--canvas-compact-compensation': scale.compactCompensation,
-  };
-}
-
-/** Screen sizes at the default 16px root, including the overview's interface density. */
-export function canvasTypePreview(settings: CanvasTypography, zoom: number) {
-  const scale = canvasTypeScale(settings, zoom);
-  return {
-    body: 16 * zoom * scale.conversation,
-    summary: 14 * UI_SCALE * zoom * scale.summaryCompensation * scale.summary,
-    compact: 14 * UI_SCALE * zoom * scale.compactCompensation,
   };
 }

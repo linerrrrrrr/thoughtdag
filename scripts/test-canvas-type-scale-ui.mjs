@@ -131,6 +131,62 @@ async function openSettings() {
   await chart.waitFor();
 }
 
+const ruleSelect = settingsPanel.locator('[data-design-rule-select]');
+const ruleValue = () => settingsPanel.locator('.canvas-type-curve-legend [data-current-rule] b').innerText().then(parseFloat);
+const ruleSample = id => settingsPanel.locator('[data-rule-sample="' + id + '"]');
+
+async function checkSettingsMargin() {
+  await ruleSelect.selectOption('interfacePageInset');
+  await settle();
+  const actual = await settingsPanel.locator('.settings-page-scroll').evaluate(el => {
+    const density = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'));
+    return parseFloat(getComputedStyle(el).paddingInlineStart) * density;
+  });
+  assert.ok(actual > 0);
+  near(await ruleValue(), actual, 'Settings margin follows the current container width');
+}
+
+async function checkRuleBindings() {
+  const ids = await ruleSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.equal(new Set(ids).size, ids.length, 'Each property has one binding');
+  for (const id of ids) {
+    await ruleSelect.selectOption(id);
+    await ruleSample(id).waitFor({ state: 'attached' });
+    const line = await curveHeights(id);
+    assert.ok(line.length >= 2 && line.every(Number.isFinite), 'Finite curve for ' + id);
+    const current = await ruleValue();
+    assert.ok(id === 'baseline' ? current === 0 : current > 0, 'Resolved source value for ' + id);
+    assert.ok((await settingsPanel.locator('[data-design-rule-function] p').innerText()).trim(), 'Formula for ' + id);
+  }
+  await previewZoom.fill('100');
+  await ruleSelect.selectOption('summaryTitle');
+  near(await ruleValue(), await screenFont(card('overview').locator('.node-overview-name, .node-summary-name').first()), 'Title uses its real overview role');
+  near(await screenFont(ruleSample('summaryTitle')), await ruleValue(), 'Preview title uses the same role');
+  await ruleSelect.selectOption('compact');
+  await previewZoom.fill('16');
+  await expectSample('compact', await ruleValue(), 'Compact sample follows the low zoom curve');
+  await ruleSelect.selectOption('outerRadius');
+  await settingsPanel.locator('[data-rule-input="width"]').fill('300');
+  await settingsPanel.locator('[data-rule-input="height"]').fill('120');
+  await previewZoom.fill('100');
+  near(await ruleValue(), 7.2, 'Outer radius uses the visible short side');
+  await ruleSelect.selectOption('insetX');
+  await previewZoom.fill('128');
+  near(await ruleValue(), 12, '384 logical pixels use the middle inset');
+  await previewZoom.fill('129');
+  near(await ruleValue(), 16, 'The next zoom crosses the inset threshold');
+  await settle();
+  near((await ruleSample('insetX').boundingBox()).width, 16, 'Inset preview is drawn in screen pixels');
+  await settingsPanel.locator('[data-rule-input="width"]').fill('');
+  assert.equal(await settingsPanel.locator('[data-rule-input="width"]').getAttribute('aria-invalid'), 'true');
+  near(await ruleValue(), 16, 'Incomplete input retains the last valid sample');
+  await settingsPanel.locator('[data-rule-input="width"]').fill('300');
+  await settingsPanel.locator('[data-canvas-typography-settings]').screenshot({ path: output + '/horizontal-inset.png' });
+  await checkSettingsMargin();
+  await ruleSelect.selectOption('body');
+  await previewZoom.fill('100');
+}
+
 async function adjustHandle(name, key, count) {
   const slider = handle(name);
   await slider.focus();
@@ -201,8 +257,8 @@ try {
   await settingsPanel.getByRole('heading', { name: '连线走向', exact: true }).waitFor();
   assert.equal(await settingsPanel.getByText('这些设置用于各画布。选中一条连线，可单独指定它的走线。', { exact: true }).count(), 0);
   await openSettings();
-  await settingsPanel.getByRole('heading', { name: '画布字号', level: 4 }).waitFor();
-  assert.equal(await settingsPanel.getByRole('button', { name: '画布字号', exact: true }).count(), 0);
+  await settingsPanel.getByRole('heading', { name: '画布字号与尺寸', level: 4 }).waitFor();
+  assert.equal(await settingsPanel.getByRole('button', { name: '画布字号与尺寸', exact: true }).count(), 0);
   assert.equal(await settingsPanel.getByText('设定各画布的默认显示方式。单个节点可以锁定自己的详细程度。', { exact: true }).count(), 0);
   assert.equal(await settingsPanel.getByText('上游对话和文件接入同一个端口，延伸使用独立出口。', { exact: true }).count(), 0);
   await settingsPanel.locator('[data-canvas-detail]:checked').click();
@@ -210,6 +266,7 @@ try {
   assert.ok(await chart.isVisible(), 'The typography editor stays open when another node setting receives focus');
   const savedViewport = await viewport();
   const initialSettings = await storedSettings();
+  await checkRuleBindings();
   assert.deepEqual(await Promise.all(['bodySize', 'bodyExponent', 'summaryExponent'].map(handleSize)), [16, 8, 10.5]);
   const compactCurve = await curveHeights('compact');
   await previewZoom.fill('16');
@@ -318,6 +375,8 @@ try {
   const narrowChart = await chart.boundingBox();
   assert.ok(narrowChart.width > 140 && narrowChart.x >= 0 && narrowChart.x + narrowChart.width <= 321, 'The graph fits the narrow panel');
   await settingsPanel.screenshot({ path: output + '/settings-narrow.png' });
+  await checkSettingsMargin();
+  await ruleSelect.selectOption('body');
   await reset.click();
   await page.setViewportSize({ width: 1600, height: 1100 });
   await expectReading(2, 16, 10.5);
@@ -379,6 +438,30 @@ try {
     mountHeights.push(heights);
   }
   assert.deepEqual(mountHeights[1], mountHeights[0], 'First mount at 200% and 100% yields the same canonical height limit and saved height');
+  // File chrome and authored pages share a card, with different zoom rules.
+  // Keep the node count stable so installing the fixture does not move the camera.
+  await page.evaluate(() => {
+    const source = window.__store.getState().nodes[0];
+    const file = { id: 'original', name: 'original.docx', type: 'text/plain', content: 'Original',
+      documentHtml: '<p style="font-size:20px">Author text</p>' };
+    const nodes = ['note', 'link', 'file', 'python'].map((stepKind, index) => ({
+      ...source, id: stepKind, width: 440, height: 420, position: { x: index * 15, y: index * 10 },
+      data: { ...source.data, stepKind, detailLevel: 'full', question: 'Source', response: 'Result',
+        linkTitle: 'Snapshot', attachments: stepKind === 'file' ? [file] : [] },
+    }));
+    window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [] });
+  });
+  const originalText = card('file').locator('[data-document-rich-body] p');
+  await originalText.waitFor();
+  for (const zoom of [.5, 1, 2]) {
+    await setZoom(zoom);
+    for (const [node, selector] of [['note', '.markdown-body'], ['link', '.material-link-title'],
+      ['file', '.material-file-name'], ['python', '.runnable-source-view'], ['python', '.runnable-stdout']]) {
+      near(await screenFont(card(node).locator(selector)), 16 * Math.min(1, zoom), node + ' reading role at ' + zoom);
+    }
+    near(await screenFont(originalText), 20 * zoom, 'Authored document size at ' + zoom);
+    near((await card('note').boundingBox()).width, 440 * zoom, 'Stored material width at ' + zoom);
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(apiWrites, []);
   console.log('PASS curve editing, keyboard controls, preview playback and camera, screen sizes, saved preferences, geometry and reset');

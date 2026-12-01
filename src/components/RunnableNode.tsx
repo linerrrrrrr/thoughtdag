@@ -78,7 +78,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
           <NodeOverview name={summaryName} preview={data.displaySummary ?? data.response} compact={tier === 'glyph'} previewAlways={!!fixed}
             typeLabel={label} icon={<Icon size={16} strokeWidth={1.75} />} meta={task ? t('runnable.running') : sourceEdit ? t('runnable.agentChanges') : status} />
         </div>
-      ) : <>
+      ) : <div className="node-reading-frame">
         <div className="material-header runnable-header flex shrink-0 items-center gap-2 border-b py-section-gap drag-handle" data-type-surface="canvas-object">
           <Icon size={16} strokeWidth={1.75} className="shrink-0 text-ink-muted" />
           <span className="text-control font-medium text-ink">{label}</span>
@@ -144,8 +144,8 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
               : result && <p className="text-control text-ink-faint" data-runnable-output>{t('runnable.emptyOutput')}</p>}
           </section>}
         </div>
-        {editable && active && <NodeResizeControls id={id} />}
-      </>}
+      </div>}
+      {!overview && editable && active && <NodeResizeControls id={id} />}
     </div>
   );
 }
