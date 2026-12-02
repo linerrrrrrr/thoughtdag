@@ -40,49 +40,89 @@
   position: absolute;
   z-index: 5;
   padding: 0;
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-content);
-  background: var(--color-card);
+  background: transparent;
   color: var(--color-accent);
-  box-shadow: var(--shadow-sm);
   pointer-events: auto;
   touch-action: none;
   user-select: none;
 }
-.selection-size-pad:hover, .selection-size-pad:focus-visible,
-.selection-resizer[data-selection-gesture="pad"] .selection-size-pad { border-color: currentColor; }
-.selection-size-pad:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.selection-size-pad[data-pad-style="cross"] {
+  border-color: var(--color-line-strong);
+  background: var(--color-card);
+}
+.selection-size-pad:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.selection-resizer[data-selection-gesture="pad"] .selection-size-pad:focus-visible { outline: none; }
 .selection-size-pad-grid {
-  --guide-x: clamp(5px, var(--pad-x), calc(100% - 5px));
-  --guide-y: clamp(5px, var(--pad-y), calc(100% - 5px));
-  --grid-line: color-mix(in srgb, var(--color-line) 70%, transparent);
   position: absolute;
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
-  background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--grid-line) 1px),
-    linear-gradient(to bottom, transparent calc(100% - 1px), var(--grid-line) 1px);
-  background-size: 25% 25%;
 }
 .selection-size-pad-grid::before, .selection-size-pad-grid::after {
   content: '';
   position: absolute;
-  background: currentColor;
-  opacity: 0.55;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 1px;
+  color: var(--color-ink-muted);
+  background: linear-gradient(to right, currentColor 0 7px, transparent 7px calc(100% - 7px), currentColor calc(100% - 7px));
+  opacity: 0.8;
+  transform: translate(-50%, -50%);
 }
-.selection-size-pad-grid::before { inset-block: 0; left: var(--guide-x); width: 1px; }
-.selection-size-pad-grid::after { inset-inline: 0; top: var(--guide-y); height: 1px; }
+.selection-size-pad-grid::after { transform: translate(-50%, -50%) rotate(90deg); }
+.selection-size-pad[data-pad-style="cross"] .selection-size-pad-grid::before,
+.selection-size-pad[data-pad-style="cross"] .selection-size-pad-grid::after {
+  width: 100%;
+  background: currentColor;
+  opacity: 0.45;
+}
+.selection-size-pad[data-pad-axis="x"] .selection-size-pad-grid::before,
+.selection-size-pad[data-pad-axis="y"] .selection-size-pad-grid::after {
+  color: var(--color-accent);
+  height: 2px;
+  opacity: 1;
+}
+.selection-size-pad[data-pad-axis="x"] .selection-size-pad-grid::after,
+.selection-size-pad[data-pad-axis="y"] .selection-size-pad-grid::before { opacity: 0.24; }
+.selection-size-pad[data-pad-style="dot"] .selection-size-pad-grid::before,
+.selection-size-pad[data-pad-style="dot"] .selection-size-pad-grid::after {
+  width: calc(100% - 12px);
+  height: 1px;
+  opacity: 0;
+  background: currentColor;
+}
+.selection-size-pad[data-pad-style="dot"][data-pad-axis="x"] .selection-size-pad-grid::before,
+.selection-size-pad[data-pad-style="dot"][data-pad-axis="y"] .selection-size-pad-grid::after,
+.selection-size-pad[data-pad-style="dot"][data-pad-axis="xy"] .selection-size-pad-grid::before {
+  color: var(--color-accent);
+  opacity: 0.85;
+}
+.selection-size-pad[data-pad-style="dot"][data-pad-axis="xy"] .selection-size-pad-grid::before {
+  transform: translate(-50%, -50%) rotate(var(--pad-angle));
+}
 .selection-size-pad-thumb {
   position: absolute;
   z-index: 1;
-  left: var(--guide-x);
-  top: var(--guide-y);
-  width: 9px;
-  height: 9px;
+  left: clamp(6px, var(--pad-x), calc(100% - 6px));
+  top: clamp(6px, var(--pad-y), calc(100% - 6px));
+  width: 7px;
+  height: 7px;
   transform: translate(-50%, -50%);
-  border: 2px solid var(--color-card);
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 1px currentColor;
+}
+.selection-size-pad[data-pad-style="dot"] .selection-size-pad-thumb {
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+  background: radial-gradient(circle, currentColor 0 1.5px, var(--color-card) 2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .selection-resizer:not([data-selection-gesture="pad"]) .selection-size-pad:not([data-pad-axis]) .selection-size-pad-thumb {
+    transition: left 120ms ease-out, top 120ms ease-out;
+  }
 }

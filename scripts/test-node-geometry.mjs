@@ -54,6 +54,27 @@ try {
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
 
+  test('locked cards follow the continuous dominant axis across opposing quantized pad steps', () => {
+    let cards = [node('narrow', 450, 280, { lockAspectRatio: true }), node('wide', 660, 310, { lockAspectRatio: true }),
+      node('free', 500, 300)];
+    const direction = { x: 175, y: -100 };
+    const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-8, `${value} differs from ${expected}`);
+    for (const [dx, dy] of [[3, -2], [3, -1], [undefined, -1], [1, undefined], [0, -1], [3, 0]]) {
+      const next = resizeSelectionBy(cards, cards, dx, dy, direction);
+      near(next[0].width, cards[0].width + (dx ?? 0));
+      near(next[0].width / next[0].height, 450 / 280);
+      near(next[1].height, cards[1].height + (dy ?? 0));
+      near(next[1].width / next[1].height, 660 / 310);
+      assert.equal(next[2].width, cards[2].width + (dx ?? 0));
+      assert.equal(next[2].height, cards[2].height + (dy ?? 0));
+      if (!dx) assert.equal(next[0], cards[0]);
+      if (!dy) assert.equal(next[1], cards[1]);
+      cards = next;
+    }
+    const redirected = resizeSelectionBy(cards, cards, 2, -1, { x: 50, y: -150 });
+    near(redirected[0].height, cards[0].height - 1);
+    near(redirected[1].height, cards[1].height - 1);
+  });
   test('full-content height sums actual question and answer content without ratio blank space', () => {
     const style = { width: '600px' };
     const content = height => ({ get offsetHeight() { return height * Math.ceil(600 / parseFloat(style.width)); }, get scrollHeight() { return this.offsetHeight; } });

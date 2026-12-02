@@ -29,6 +29,21 @@ try {
     assert.equal(selectionDisplacement(original, [original[0], moved[1]], ['a']), null);
     assert.equal(selectionDisplacement(original, [{ ...moved[0], width: 250 }, moved[1]], ['a', 'b']), null);
   });
+  test('sizing captured members and undoing it preserve the original range until the next query', () => {
+    const original = [node('a', 10, 20), node('b', 250, 40)];
+    const range = rect(0, 0, 230, 150);
+    const members = enclosed(original, range);
+    assert.deepEqual(members, ['a']);
+    const resized = [{ ...original[0], width: 450, height: 320 }, original[1]];
+    assert.deepEqual(selectionDisplacement(original, resized, members), { x: 0, y: 0 });
+    assert.deepEqual(selectionDisplacement(resized, original, members), { x: 0, y: 0 });
+    assert.deepEqual(selectionDisplacement(resized, original, [], { resizeIds: members }), { x: 0, y: 0 });
+    assert.equal(selectionDisplacement(original, [{ ...original[0], position: { x: 15, y: 20 } }, original[1]],
+      [], { resizeIds: members }), null);
+    assert.deepEqual(enclosed(resized, range), []);
+    assert.deepEqual(enclosed(resized, { ...range, width: 500, height: 400 }), ['a', 'b']);
+    assert.equal(selectionDisplacement(original, [original[0], { ...original[1], width: 300 }], members), null);
+  });
   test('touching or intersecting a card never selects it', () => {
     const nodes = [node('a', 100, 100)];
     assert.deepEqual(enclosed(nodes, rect(0, 0, 150, 150)), []);

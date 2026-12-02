@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
@@ -6,6 +6,8 @@ import { nodesRect, resolveCarriedNodeIds } from '../lib/frames';
 import { effectiveNodeGeometry, resizeSelectionBy } from '../lib/node-geometry';
 import { projectedBounds } from '../lib/canvas-dimensions';
 import { placeSelectionPad, useSelectionPadObstacles } from '../lib/selection-pad-placement';
+import { createSizePadMotion, padCenter } from '../lib/selection-size-pad';
+import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
 import { RESIZE_HIT_SIZE, RESIZE_TARGET_GAP, resizeControlStyle } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -17,25 +19,20 @@ import ResizeGrip from './ResizeGrip';
 import './SelectionResizeControls.css';
 
 type Direction = 'move' | 'width' | 'height' | 'both' | 'pad';
-type PadDrag = {
-  rect: DOMRect;
-  offsetX: number;
-  offsetY: number;
-  widthSpan: number;
-  heightSpan: number;
-  startInRange: boolean;
-};
 type Gesture = {
   x: number; y: number; zoom: number; pointerId: number;
   direction: Direction; originals: ThoughtNode[]; changed: boolean; clickedId?: string;
   region: SelectionRegion | null; target: SelectionTarget; regionMode: SelectionRegionMode;
-  pad?: PadDrag;
+  pad?: ReturnType<typeof createSizePadMotion>;
 };
 
 // Screen-space dimensions keep the pad usable even on a zoomed-out marquee.
 const padSize = 64;
 const padGap = 6;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(min, value), max);
+// The trial URLs select a visual treatment without changing a canvas or its preferences.
+const requestedPadStyle = new URLSearchParams(window.location.search).get('sizePad');
+const padStyle = requestedPadStyle === 'cross' || requestedPadStyle === 'dot' ? requestedPadStyle : 'ticks';
 
 function resizeObjects(originals: ThoughtNode[], dx?: number, dy?: number) {
   const graph = useStore.getState();
@@ -76,7 +73,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const contextOrigin = useRef<{ x: number; y: number } | null>(null);
   const [active, setActive] = useState<Direction | null>(null);
   const [padAnchor, setPadAnchor] = useState<{ x: number; y: number } | null>(null);
-  const [padPoint, setPadPoint] = useState({ x: 0.5, y: 0.5 });
+  const [padPoint, setPadPoint] = useState(padCenter);
   const [padFocused, setPadFocused] = useState(false);
   const padStatusId = useId();
   const t = useT();
@@ -85,19 +82,23 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const sizeObjects = !region || handleTarget === 'objects';
   const bounds = region && !sizeObjects ? region.rect : nodesRect(selected);
   const movable = region ? mode === 'editing' && selected.length > 0 : selected.length > 1;
-  const padObstacles = useSelectionPadObstacles(region && mode === 'editing' && selected.length ? pane : null);
-  const finish = (cancel = false) => {
+  const padRegion = mode === 'editing' && !drawing && !connecting && selected.length > 0 ? region : null;
+  const padObstacles = useSelectionPadObstacles(padRegion ? pane : null);
+  const finish = useCallback((cancel = false) => {
     const drag = gesture.current;
     gesture.current = null;
     setActive(null);
     if (drag?.pad) {
+      drag.pad.stop();
       setPadAnchor(null);
-      setPadPoint({ x: 0.5, y: 0.5 });
+      setPadPoint(padCenter);
     }
     if (!drag?.changed) return;
     if (cancel) {
-      useCanvasEditing.getState().setSelectionRegion(drag.region, drag.regionMode);
-      if (drag.region) useCanvasEditing.getState().setSelectionTarget(drag.target);
+      if (!drag.pad) {
+        useCanvasEditing.getState().setSelectionRegion(drag.region, drag.regionMode);
+        if (drag.region) useCanvasEditing.getState().setSelectionTarget(drag.target);
+      }
       const previous = new Map(drag.originals.map(node => [node.id, node]));
       useStore.setState(state => ({ nodes: state.nodes.map(node => {
         const original = previous.get(node.id);
@@ -107,9 +108,23 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
             data: { ...node.data, keepOverviewHeight: original.data.keepOverviewHeight, contentHeightIntent: original.data.contentHeightIntent,
               fitContentHeight: original.data.fitContentHeight } };
       }) }));
-      if (drag.pad?.startInRange) useCanvasEditing.getState().setSelectionHandleTarget('range');
     } else useStore.getState().pushHistory();
-  };
+  }, [setPadPoint]);
+  useLayoutEffect(() => {
+    if (!padRegion) return;
+    const stopPad = () => {
+      if (gesture.current?.pad) finish();
+      else setPadPoint(padCenter);
+    };
+    const onVisibility = () => { if (document.hidden) stopPad(); };
+    window.addEventListener('blur', stopPad);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', stopPad);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopPad();
+    };
+  }, [padRegion, target, finish]);
   useDismissableLayer({
     open: !drawing && selected.length > 1 && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
     onDismiss: () => {
@@ -139,7 +154,9 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const start = (event: PointerEvent<HTMLButtonElement>, direction: Direction) => {
     if (direction === 'move' && event.button === 2) contextOrigin.current = { x, y };
     if (event.button !== 0 || gesture.current || (direction === 'move' && leftDragPans) || condenseGuard()) return;
-    event.preventDefault(); event.stopPropagation();
+    // Let the pad's native pointer focus keep the keyboard outline out of a drag.
+    if (direction !== 'pad') event.preventDefault();
+    event.stopPropagation();
     if (region && mode !== 'editing') useCanvasEditing.getState().resumeSelectionRegion();
     const state = useStore.getState();
     const hit = direction === 'move' ? document.elementsFromPoint(event.clientX, event.clientY).find(element => element.matches('.react-flow__node')) : undefined;
@@ -155,42 +172,41 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     }
     const moving = direction === 'move' ? new Set(resolveCarriedNodeIds(state.nodes, state.selectedNodeIds)) : null;
     const originals = moving ? state.nodes.filter(node => moving.has(node.id)) : selected;
-    event.currentTarget.focus({ preventScroll: true });
+    if (direction !== 'pad') event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     const editing = useCanvasEditing.getState();
-    gesture.current = { x: event.clientX, y: event.clientY, zoom, pointerId: event.pointerId, direction, originals, changed: false, clickedId,
+    const drag: Gesture = { x: event.clientX, y: event.clientY, zoom, pointerId: event.pointerId, direction, originals, changed: false, clickedId,
       region: editing.selectionRegion, target: editing.selectionTarget, regionMode: editing.selectionRegionMode };
+    gesture.current = drag;
     setActive(direction);
     if (direction === 'pad') {
-      const sizes = originals.map(effectiveNodeGeometry);
-      const rect = event.currentTarget.getBoundingClientRect();
-      const offsetX = event.clientX - rect.left - rect.width / 2;
-      const offsetY = event.clientY - rect.top - rect.height / 2;
-      const grabbedThumb = Math.hypot(offsetX, offsetY) <= 6;
-      gesture.current.pad = { rect, offsetX: grabbedThumb ? offsetX : 0, offsetY: grabbedThumb ? offsetY : 0,
-        widthSpan: Math.min(...sizes.map(size => size.width)), heightSpan: Math.min(...sizes.map(size => size.height)),
-        startInRange: handleTarget === 'range' };
+      const members = new Set(originals.map(node => node.id));
+      drag.pad = createSizePadMotion(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY, (dx, dy, velocity) => {
+        const graph = useStore.getState();
+        // Increment from the actual size each tick so reversal works immediately at a size limit.
+        const live = graph.nodes.filter(node => members.has(node.id));
+        const next = resizeSelectionBy(graph.nodes, live, dx || undefined, dy || undefined, velocity);
+        if (next === graph.nodes) return;
+        if (!drag.changed) graph.pushHistory();
+        drag.changed = true;
+        graph.setNodes(next);
+      });
       setPadAnchor({ x: padLeft, y: padTop });
-      move(event);
+      setPadPoint(drag.pad.point(event.clientX, event.clientY));
     }
   };
   const move = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = gesture.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
-    let dx = drag.direction === 'height' ? undefined : (event.clientX - drag.x) / drag.zoom;
-    let dy = drag.direction === 'width' ? undefined : (event.clientY - drag.y) / drag.zoom;
     if (drag.pad) {
-      const { rect, offsetX, offsetY, widthSpan, heightSpan } = drag.pad;
-      const px = clamp((event.clientX - rect.left - offsetX) / rect.width, 0, 1);
-      const py = clamp((event.clientY - rect.top - offsetY) / rect.height, 0, 1);
-      setPadPoint({ x: px, y: py });
-      dx = Math.round((px - 0.5) * widthSpan);
-      dy = Math.round((0.5 - py) * heightSpan);
-      if (!drag.changed && !dx && !dy) return;
-    } else if (!drag.changed && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
+      setPadPoint(drag.pad.point(event.clientX, event.clientY));
+      return;
+    }
+    const dx = drag.direction === 'height' ? undefined : (event.clientX - drag.x) / drag.zoom;
+    const dy = drag.direction === 'width' ? undefined : (event.clientY - drag.y) / drag.zoom;
+    if (!drag.changed && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
     if (!drag.changed) {
       useStore.getState().pushHistory();
-      if (drag.pad) useCanvasEditing.getState().setSelectionHandleTarget('objects');
       if (drag.region && drag.regionMode === 'inactive') useCanvasEditing.getState().setSelectionRegion(null);
     }
     drag.changed = true;
@@ -206,7 +222,12 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     } else resizeObjects(drag.originals, dx, dy);
   };
   const resizeWithKeys = (event: KeyboardEvent<HTMLButtonElement>, direction: Exclude<Direction, 'move'>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || gesture.current) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (gesture.current) {
+      // Let the canvas shortcut undo the completed hold in one step.
+      if (gesture.current.pad && canvasHistoryCommand(event)) finish();
+      return;
+    }
     const horizontal = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const vertical = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     if ((!horizontal || direction === 'height') && (!vertical || direction === 'width')) return;
@@ -214,7 +235,9 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     if (condenseGuard()) return;
     if (region && mode !== 'editing') useCanvasEditing.getState().resumeSelectionRegion();
     if (!region && retained) useCanvasEditing.getState().setSelectionRegion(null);
-    if (direction === 'pad') useCanvasEditing.getState().setSelectionHandleTarget('objects');
+    if (direction === 'pad') {
+      setPadPoint({ x: 0.5 + horizontal * 0.25, y: 0.5 + vertical * 0.25, axis: horizontal ? 'x' : 'y' });
+    }
     const step = event.shiftKey ? 10 : 1;
     const state = useStore.getState();
     state.pushHistory();
@@ -225,7 +248,10 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const release = (event: PointerEvent<HTMLButtonElement>, cancel = false) => {
     if (event.pointerId !== gesture.current?.pointerId) return;
     event.stopPropagation();
-    if (!cancel) move(event);
+    if (!cancel) {
+      if (gesture.current.pad) gesture.current.pad.flush();
+      else move(event);
+    }
     const clickedId = !cancel && !gesture.current?.changed ? gesture.current?.clickedId : undefined;
     finish(cancel);
     // A click drills into a selected node; a drag still moves the whole selection.
@@ -290,14 +316,23 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       onKeyDown={event => resizeWithKeys(event, direction)}><ResizeGrip direction={direction} /></button>)}
     {region && mode === 'editing' && !connecting && (onScreen || active === 'pad') &&
       <><button type="button" data-selection-size-pad className="selection-size-pad nodrag nopan"
-        aria-label={t('selection.sizePad')} aria-describedby={padStatusId} data-tooltip={t('selection.sizePad')}
+        data-pad-style={padStyle} data-pad-axis={padPoint.axis}
+        aria-label={t('selection.sizePad')} aria-describedby={padStatusId}
         data-cursor={active === 'pad' ? 'dragging' : 'crosshair'}
         style={{ left: padLeft - screen.left, top: padTop - screen.top, width: padSize, height: padSize,
-          '--pad-x': `${padPoint.x * 100}%`, '--pad-y': `${padPoint.y * 100}%` } as CSSProperties}
+          '--pad-x': `${padPoint.x * 100}%`, '--pad-y': `${padPoint.y * 100}%`,
+          '--pad-angle': `${Math.atan2(padPoint.y - 0.5, padPoint.x - 0.5)}rad` } as CSSProperties}
         onPointerDown={event => start(event, 'pad')} onPointerMove={move}
         onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
         onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
-        onFocus={() => setPadFocused(true)} onBlur={() => setPadFocused(false)}
+        onFocus={() => setPadFocused(true)} onBlur={() => {
+          setPadFocused(false);
+          if (gesture.current?.pad) finish();
+          else setPadPoint(padCenter);
+        }}
+        onKeyUp={event => {
+          if (!gesture.current?.pad && event.key.startsWith('Arrow')) setPadPoint(padCenter);
+        }}
         onKeyDown={event => resizeWithKeys(event, 'pad')}>
         <span className="selection-size-pad-grid" aria-hidden="true"><span className="selection-size-pad-thumb" /></span>
       </button>

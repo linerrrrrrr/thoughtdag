@@ -111,6 +111,23 @@ async function frameMarquee() {
   const box = await node('f').boundingBox(); assert.ok(box);
   await draw({ x: box.x - 12, y: box.y - 12, width: box.width + 24, height: box.height + 24 });
 }
+async function sizePadFixture() {
+  await fixture();
+  await page.evaluate(() => {
+    // Leave just a few pixels of clearance between the second material card and the drawn range.
+    window.__store.setState(state => {
+      const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
+        ? { ...node, position: node.id === 'b' ? { ...node.position, x: 1155 } : node.position,
+            width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
+            data: { ...node.data, stepKind: 'note', detailLevel: 'summary' } } : node);
+      return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
+    });
+  });
+  await frameMarquee(); await selected(['a', 'b'], []);
+}
+const readScope = () => page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
+const dimensionChanges = (id, axis, value, direction = 1) => page.waitForFunction(({ id, axis, value, direction }) =>
+  (window.__store.getState().nodes.find(node => node.id === id)[axis] - value) * direction > 0, { id, axis, value, direction });
 async function probe(name, run) {
   if (process.env.CHECK_MATCH && !name.includes(process.env.CHECK_MATCH)) return;
   try { await run(); checks.push(name); console.log(`PASS ${name}`); }
@@ -123,18 +140,37 @@ async function probe(name, run) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5198', { waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing && window.__ui);
-  await probe('the XY pad on a marquee resizes its selected nodes in one undo step', async () => {
-    await fixture();
-    await page.evaluate(() => {
-      // Distinct, uncapped card sizes make shared deltas observable on both axes.
-      window.__store.setState(state => {
-        const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
-          ? { ...node, width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
-              data: { ...node.data, stepKind: 'note', detailLevel: 'summary' } } : node);
-        return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
-      });
-    });
-    await frameMarquee(); await selected(['a', 'b'], []);
+  await probe('the XY pad variants have distinct appearances and share silent hover and drag behavior', async () => {
+    const url = new URL(page.url());
+    const openVariant = async style => {
+      if (style) url.searchParams.set('sizePad', style);
+      else url.searchParams.delete('sizePad');
+      await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing && window.__ui);
+    };
+    const images = new Set(), pad = page.locator('[data-selection-size-pad]');
+    try {
+      for (const style of ['cross', 'ticks', 'dot']) {
+        await openVariant(style); await sizePadFixture();
+        assert.equal(await pad.getAttribute('data-pad-style'), style);
+        assert.ok((await pad.getAttribute('aria-label'))?.trim(), 'The pad retains an accessible name');
+        await pad.hover(); await page.waitForTimeout(500);
+        assert.equal(await page.getByRole('tooltip').count(), 0, `Hovering the ${style} pad shows no floating explanation`);
+        assert.equal(await pad.getAttribute('title'), null);
+        images.add((await pad.screenshot({ path: `${output}/xy-pad-${style}.png` })).toString('base64'));
+        const captured = await readScope(), before = (await readGeometry()).find(node => node.id === 'a');
+        const box = await pad.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 16, y - 16);
+        await dimensionChanges('a', 'width', before.width); await dimensionChanges('a', 'height', before.height);
+        await page.mouse.up(); await selected(['a', 'b'], []); assert.deepEqual(await readScope(), captured);
+        assert.equal(await pad.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'Pointer sizing leaves the keyboard focus ring hidden');
+      }
+      assert.equal(images.size, 3, 'The three URLs render visibly different controls');
+    } finally { await openVariant(null); }
+    await sizePadFixture(); assert.equal(await pad.getAttribute('data-pad-style'), 'ticks');
+  });
+  await probe('the XY pad continuously sizes its captured nodes without moving the marquee', async () => {
+    await sizePadFixture();
     const pad = page.locator('[data-selection-size-pad]');
     await pad.waitFor();
     const range = await page.locator('[data-selection-region]').boundingBox();
@@ -148,11 +184,27 @@ try {
     assert.ok(grip.y + grip.height <= box.y, 'The range grip and pad have distinct hit areas');
     await corner.click();
     assert.equal(await page.evaluate(() => window.__canvasEditing.getState().selectionHandleTarget), 'range');
-    const before = await readGeometry(), wiring = await readEdges();
+    const before = await readGeometry(), wiring = await readEdges(), captured = await readScope();
+    const assertRetained = async () => {
+      assert.deepEqual(await readScope(), captured, 'The hand-drawn rectangle and its frozen candidates are retained');
+      assert.deepEqual(await page.locator('[data-selection-region]').boundingBox(), range, 'The original marquee is still painted');
+      assert.deepEqual(await pad.boundingBox(), box);
+      await selected(['a', 'b'], []);
+    };
     await page.screenshot({ path: `${output}/xy-pad-bottom-right.png` });
     await page.mouse.move(center.x, center.y); await page.mouse.down();
-    await page.mouse.move(center.x + box.width / 4, center.y - box.height / 4, { steps: 8 });
+    await page.mouse.move(center.x + 14, center.y - 14, { steps: 4 });
+    await dimensionChanges('a', 'width', before.find(node => node.id === 'a').width);
+    const first = (await readGeometry()).find(node => node.id === 'a');
+    await dimensionChanges('a', 'width', first.width + 12);
+    await dimensionChanges('a', 'height', first.height);
+    assert.equal(await pad.getAttribute('data-pad-axis'), 'xy');
+    await page.waitForFunction(right => document.querySelector('.react-flow__node[data-id="b"]').getBoundingClientRect().right > right,
+      range.x + range.width);
+    await page.mouse.move(center.x, center.y);
     const live = await readGeometry();
+    await page.waitForTimeout(180);
+    assert.deepEqual(await readGeometry(), live, 'Returning to center stops the rate before release');
     const delta = axis => live.find(node => node.id === 'a')[axis] - before.find(node => node.id === 'a')[axis];
     assert.ok(delta('width') > 0 && delta('height') > 0, 'Up and right increases both dimensions during the drag');
     for (const original of before) {
@@ -161,43 +213,123 @@ try {
       assert.equal(current.width, original.width + delta('width')); assert.equal(current.height, original.height + delta('height'));
       assert.deepEqual(current.position, original.position);
     }
-    assert.deepEqual(await pad.boundingBox(), box, 'The hit surface stays fixed under the pointer');
+    await assertRetained();
+    await page.mouse.move(center.x + 18, center.y - 15);
+    await dimensionChanges('a', 'width', live.find(node => node.id === 'a').width);
     await page.mouse.up();
-    assert.deepEqual(await readGeometry(), live);
+    const committed = await readGeometry();
+    await page.waitForTimeout(180);
+    assert.deepEqual(await readGeometry(), committed, 'Release stops a deflected pad');
+    assert.deepEqual(await pad.evaluate(el => ['--pad-x', '--pad-y'].map(key => el.style.getPropertyValue(key))), ['50%', '50%'],
+      'The thumb returns to its visual midpoint after release');
     assert.deepEqual(await readEdges(), wiring);
-    await selected(['a', 'b'], []);
-    assert.equal(await page.evaluate(() => window.__canvasEditing.getState().selectionHandleTarget), 'objects');
-    await page.waitForFunction(() => {
-      const bounds = document.querySelector('[data-selection-object-bounds]')?.getBoundingClientRect();
-      const pad = document.querySelector('[data-selection-size-pad]')?.getBoundingClientRect();
-      return bounds && pad && Math.abs(bounds.right - pad.right) <= 1 && Math.abs(pad.top - bounds.bottom - 20) < 1;
-    });
-    const next = await pad.boundingBox();
-    await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2); await page.mouse.down();
-    await page.mouse.move(next.x + next.width / 4, next.y + next.height * 0.75, { steps: 6 });
-    assert.notDeepEqual(await readGeometry(), live);
+    await assertRetained();
+    await page.mouse.move(center.x, center.y); await page.mouse.down();
+    await page.mouse.move(center.x - 14, center.y + 14);
+    const prior = committed.find(node => node.id === 'a');
+    await dimensionChanges('a', 'width', prior.width, -1); await dimensionChanges('a', 'height', prior.height, -1);
+    const decreasing = (await readGeometry()).find(node => node.id === 'a');
+    await dimensionChanges('a', 'width', decreasing.width - 4, -1);
     await page.keyboard.press('Escape'); await page.mouse.up();
-    assert.deepEqual(await readGeometry(), live, 'Escape cancels the active gesture');
+    assert.deepEqual(await readGeometry(), committed, 'Escape rolls back every tick of the active gesture');
+    await assertRetained();
     await undo(); assert.deepEqual(await readGeometry(), before, 'One undo rolls back the entire two-axis edit');
-    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), live);
+    await assertRetained();
+    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), committed);
+    await assertRetained();
   });
-  await probe('the XY pad follows the active object type and supports taps and keyboard sizing', async () => {
+  await probe('the XY pad snaps near the axes and holds the axis chosen by pressing an arm', async () => {
+    await sizePadFixture();
+    const pad = page.locator('[data-selection-size-pad]'), box = await pad.boundingBox();
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const captured = await readScope();
+    for (const { axis, dx, dy, locked } of [
+      { axis: 'x', dx: 21, dy: 2, locked: false }, { axis: 'y', dx: -2, dy: -19, locked: false },
+      { axis: 'x', dx: 19, dy: 0, locked: true }, { axis: 'y', dx: 0, dy: -23, locked: true },
+    ]) {
+      const selectedAxis = axis === 'x' ? 'width' : 'height', untouched = axis === 'x' ? 'height' : 'width';
+      const original = (await readGeometry()).find(node => node.id === 'a');
+      await page.mouse.move(center.x + (locked ? dx : 0), center.y + (locked ? dy : 0)); await page.mouse.down();
+      await page.mouse.move(center.x + dx, center.y + dy);
+      await dimensionChanges('a', selectedAxis, original[selectedAxis]);
+      if (locked) {
+        const atArm = (await readGeometry()).find(node => node.id === 'a');
+        await page.mouse.move(center.x + 19, center.y - 19);
+        await dimensionChanges('a', selectedAxis, atArm[selectedAxis]);
+      }
+      assert.equal(await pad.getAttribute('data-pad-axis'), axis);
+      await page.mouse.up();
+      const sized = (await readGeometry()).find(node => node.id === 'a');
+      assert.equal(sized[untouched], original[untouched], `The ${axis} gesture preserves its other dimension`);
+      assert.deepEqual(await readScope(), captured);
+    }
+    const original = (await readGeometry()).find(node => node.id === 'a');
+    await page.mouse.move(center.x, center.y); await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 12, center.y);
+    await dimensionChanges('a', 'width', original.width);
+    // Drive the browser event directly so headless focus emulation cannot mask an actual window blur.
+    await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    const paused = await readGeometry();
+    await page.waitForTimeout(180); await page.mouse.up();
+    assert.deepEqual(await readGeometry(), paused, 'Losing window focus stops captured motion even with the pointer outside the pad');
+    assert.deepEqual(await readScope(), captured);
+    await page.mouse.move(center.x, center.y); await page.mouse.down(); await page.mouse.move(center.x + 20, center.y);
+    await dimensionChanges('a', 'width', paused.find(node => node.id === 'a').width);
+    await page.mouse.move(center.x, center.y); await page.mouse.up();
+    const released = await readGeometry(); await page.waitForTimeout(180);
+    assert.deepEqual(await readGeometry(), released, 'Releasing at center leaves no scheduled size changes');
+  });
+  await probe('the XY pad stops at the true midpoint and a history shortcut ends the active hold', async () => {
+    await sizePadFixture();
+    const pad = page.locator('[data-selection-size-pad]'), box = await pad.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const before = await readGeometry(), captured = await readScope();
+    await page.mouse.move(x + 5, y); await page.mouse.down(); await page.mouse.move(x + 23, y);
+    await dimensionChanges('a', 'width', before.find(node => node.id === 'a').width + 5);
+    await page.mouse.move(x, y);
+    const neutral = await readGeometry();
+    assert.equal(await pad.getAttribute('data-pad-axis'), null);
+    await page.waitForTimeout(240);
+    assert.deepEqual(await readGeometry(), neutral, 'Returning an offset thumb grab to the physical crosshair stops all motion');
+    await page.mouse.move(x + 22, y - 17);
+    await dimensionChanges('a', 'height', neutral.find(node => node.id === 'a').height + 4);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await readGeometry(), before, 'Ctrl+Z during a hold undoes the entire stroke');
+    await page.mouse.move(x + 26, y - 24); await page.waitForTimeout(200); await page.mouse.up();
+    assert.deepEqual(await readGeometry(), before, 'The captured pointer cannot restart the undone gesture');
+    await page.keyboard.press('Control+Shift+z');
+    const restored = (await readGeometry()).find(node => node.id === 'a');
+    assert.ok(restored.width > neutral.find(node => node.id === 'a').width && restored.height > neutral.find(node => node.id === 'a').height);
+    assert.deepEqual(await readScope(), captured); await selected(['a', 'b'], []);
+  });
+  await probe('the XY pad follows the active object type and retains the range through keyboard sizing', async () => {
     await fixture(); await frameMarquee(); await choose('edges');
     const pad = page.locator('[data-selection-size-pad]');
     assert.equal(await pad.isVisible(), false, 'Connections have no width or height');
     await choose('frames'); await selected(['f'], []);
-    const before = await readGeometry(), frame = before.find(node => node.id === 'f');
+    const before = await readGeometry(), frame = before.find(node => node.id === 'f'), captured = await readScope();
     const box = await pad.boundingBox();
     assert.ok(box);
-    await pad.click({ position: { x: box.width * 0.75, y: box.height * 0.25 } });
+    await pad.click({ position: { x: box.width * 0.75, y: box.height * 0.25 }, delay: 200 });
     const afterTap = await readGeometry(), resized = afterTap.find(node => node.id === 'f');
     assert.ok(resized.width > frame.width && resized.height > frame.height);
     assert.deepEqual(resized.position, frame.position);
     assert.deepEqual(afterTap.filter(node => node.id !== 'f'), before.filter(node => node.id !== 'f'),
       'Sizing a frame leaves its enclosed nodes untouched');
-    await pad.focus(); await page.keyboard.press('Shift+ArrowLeft'); await page.keyboard.press('ArrowUp');
+    await pad.focus(); await page.keyboard.down('Shift');
+    for (const [key, axis] of [['ArrowLeft', 'x'], ['ArrowUp', 'y']]) {
+      await page.keyboard.down(key);
+      assert.equal(await pad.getAttribute('data-pad-axis'), axis);
+      assert.ok(await pad.evaluate((el, axis) => parseFloat(el.style.getPropertyValue('--pad-' + axis)) < 50, axis),
+        'The highlighted axis shows the actual direction of the keypress');
+      await page.keyboard.up(key);
+      if (axis === 'x') await page.keyboard.up('Shift');
+      assert.equal(await pad.getAttribute('data-pad-axis'), null);
+      assert.deepEqual(await pad.evaluate(el => ['--pad-x', '--pad-y'].map(key => el.style.getPropertyValue(key))), ['50%', '50%']);
+    }
     const stepped = (await readGeometry()).find(node => node.id === 'f');
     assert.equal(stepped.width, resized.width - 10); assert.equal(stepped.height, resized.height + 1);
+    assert.deepEqual(await readScope(), captured); await selected(['f'], []);
     const announced = await pad.evaluate(el => (el.getAttribute('aria-describedby') ?? '').split(/\s+/)
       .map(id => document.getElementById(id)).find(item => item?.tagName === 'OUTPUT')?.textContent);
     assert.equal(announced, `宽度 ${stepped.width} px，高度 ${stepped.height} px`, 'The pad announces the actual keyboard-adjusted dimensions');
@@ -231,10 +363,11 @@ try {
         return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
       }), `The adjusted pad receives pointer input next to ${obstacle}`);
       const before = await readGeometry(), box = await pad.boundingBox();
-      await pad.click({ position: { x: box.width * 0.75, y: box.height / 2 } });
+      const captured = await readScope();
+      await pad.click({ position: { x: box.width * 0.75, y: box.height / 2 }, delay: 160 });
       const after = await readGeometry();
       for (const id of ['a', 'b']) assert.ok(after.find(node => node.id === id).width > before.find(node => node.id === id).width);
-      await selected(['a', 'b'], []); await page.locator('[data-selection-object-bounds]').waitFor();
+      await selected(['a', 'b'], []); await range.waitFor(); assert.deepEqual(await readScope(), captured);
     }
   });
   await probe('marquee classifies frames separately and retains the same three candidate sets', async () => {

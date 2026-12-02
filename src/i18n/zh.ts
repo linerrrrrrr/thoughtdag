@@ -105,7 +105,7 @@ export const zh: Record<keyof typeof en, string> = {
   'selection.resizeWidth': '调整所选对象宽度（左右方向键，Shift 加速至 10 px）',
   'selection.resizeHeight': '调整所选对象高度（上下方向键，Shift 加速至 10 px）',
   'selection.resizeBoth': '调整所选对象宽高（方向键，Shift 加速至 10 px）',
-  'selection.sizePad': '调节所选对象尺寸：向右加宽，向上增高。方向键微调，按住 Shift 每次调 10 px。',
+  'selection.sizePad': '按住横轨调宽、纵轨调高，从中心斜拖可同时调整。向右加宽，向上增高，离中心越远越快。松手即停。方向键微调，Shift 加速至 10 px。',
   'selection.padDimensions': '宽度 {width} px，高度 {height} px',
   'selection.editEdges': '连线属性',
   'selection.edgesSelected': '连线 {n} 条',
