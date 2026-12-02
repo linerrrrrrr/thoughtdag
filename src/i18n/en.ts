@@ -105,6 +105,8 @@ export const en = {
   'selection.resizeWidth': 'Resize selected widths (Left/Right; Shift for 10 px)',
   'selection.resizeHeight': 'Resize selected heights (Up/Down; Shift for 10 px)',
   'selection.resizeBoth': 'Resize selected objects (arrow keys, Shift for 10 px)',
+  'selection.sizePad': 'Resize selected objects. Right adds width, up adds height. Use arrow keys for 1 px or hold Shift for 10 px.',
+  'selection.padDimensions': 'Width {width} px, height {height} px',
   'selection.editEdges': 'Connection properties',
   'selection.edgesSelected': '{n} connections',
   'selection.keepEach': 'Keep each current value',

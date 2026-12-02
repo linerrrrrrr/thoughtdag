@@ -35,3 +35,54 @@
 .selection-region-grips[data-narrow] .resize-grip { transform: none; }
 .selection-region-resize { left: 0; top: 0; }
 .selection-region-resize .resize-grip-both { transform: rotate(180deg) translate(-6px, -6px); }
+
+.selection-size-pad {
+  position: absolute;
+  z-index: 5;
+  padding: 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.selection-size-pad:hover, .selection-size-pad:focus-visible,
+.selection-resizer[data-selection-gesture="pad"] .selection-size-pad { border-color: currentColor; }
+.selection-size-pad:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.selection-size-pad-grid {
+  --guide-x: clamp(5px, var(--pad-x), calc(100% - 5px));
+  --guide-y: clamp(5px, var(--pad-y), calc(100% - 5px));
+  --grid-line: color-mix(in srgb, var(--color-line) 70%, transparent);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--grid-line) 1px),
+    linear-gradient(to bottom, transparent calc(100% - 1px), var(--grid-line) 1px);
+  background-size: 25% 25%;
+}
+.selection-size-pad-grid::before, .selection-size-pad-grid::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+  opacity: 0.55;
+}
+.selection-size-pad-grid::before { inset-block: 0; left: var(--guide-x); width: 1px; }
+.selection-size-pad-grid::after { inset-inline: 0; top: var(--guide-y); height: 1px; }
+.selection-size-pad-thumb {
+  position: absolute;
+  z-index: 1;
+  left: var(--guide-x);
+  top: var(--guide-y);
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--color-card);
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+}

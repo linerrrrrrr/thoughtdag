@@ -123,6 +123,120 @@ async function probe(name, run) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5198', { waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing && window.__ui);
+  await probe('the XY pad on a marquee resizes its selected nodes in one undo step', async () => {
+    await fixture();
+    await page.evaluate(() => {
+      // Distinct, uncapped card sizes make shared deltas observable on both axes.
+      window.__store.setState(state => {
+        const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
+          ? { ...node, width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
+              data: { ...node.data, stepKind: 'note', detailLevel: 'summary' } } : node);
+        return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
+      });
+    });
+    await frameMarquee(); await selected(['a', 'b'], []);
+    const pad = page.locator('[data-selection-size-pad]');
+    await pad.waitFor();
+    const range = await page.locator('[data-selection-region]').boundingBox();
+    const box = await pad.boundingBox();
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    assert.ok(Math.abs(box.x + box.width - range.x - range.width) < 1 && Math.abs(box.y - range.y - range.height - 20) < 1,
+      'The pad aligns with the right edge and leaves room below the bottom-right range grip');
+    assert.ok(await pad.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), center));
+    const corner = page.locator('[data-selection-region-axis="both"]');
+    const grip = await corner.boundingBox();
+    assert.ok(grip.y + grip.height <= box.y, 'The range grip and pad have distinct hit areas');
+    await corner.click();
+    assert.equal(await page.evaluate(() => window.__canvasEditing.getState().selectionHandleTarget), 'range');
+    const before = await readGeometry(), wiring = await readEdges();
+    await page.screenshot({ path: `${output}/xy-pad-bottom-right.png` });
+    await page.mouse.move(center.x, center.y); await page.mouse.down();
+    await page.mouse.move(center.x + box.width / 4, center.y - box.height / 4, { steps: 8 });
+    const live = await readGeometry();
+    const delta = axis => live.find(node => node.id === 'a')[axis] - before.find(node => node.id === 'a')[axis];
+    assert.ok(delta('width') > 0 && delta('height') > 0, 'Up and right increases both dimensions during the drag');
+    for (const original of before) {
+      const current = live.find(node => node.id === original.id);
+      if (!['a', 'b'].includes(original.id)) { assert.deepEqual(current, original); continue; }
+      assert.equal(current.width, original.width + delta('width')); assert.equal(current.height, original.height + delta('height'));
+      assert.deepEqual(current.position, original.position);
+    }
+    assert.deepEqual(await pad.boundingBox(), box, 'The hit surface stays fixed under the pointer');
+    await page.mouse.up();
+    assert.deepEqual(await readGeometry(), live);
+    assert.deepEqual(await readEdges(), wiring);
+    await selected(['a', 'b'], []);
+    assert.equal(await page.evaluate(() => window.__canvasEditing.getState().selectionHandleTarget), 'objects');
+    await page.waitForFunction(() => {
+      const bounds = document.querySelector('[data-selection-object-bounds]')?.getBoundingClientRect();
+      const pad = document.querySelector('[data-selection-size-pad]')?.getBoundingClientRect();
+      return bounds && pad && Math.abs(bounds.right - pad.right) <= 1 && Math.abs(pad.top - bounds.bottom - 20) < 1;
+    });
+    const next = await pad.boundingBox();
+    await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2); await page.mouse.down();
+    await page.mouse.move(next.x + next.width / 4, next.y + next.height * 0.75, { steps: 6 });
+    assert.notDeepEqual(await readGeometry(), live);
+    await page.keyboard.press('Escape'); await page.mouse.up();
+    assert.deepEqual(await readGeometry(), live, 'Escape cancels the active gesture');
+    await undo(); assert.deepEqual(await readGeometry(), before, 'One undo rolls back the entire two-axis edit');
+    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), live);
+  });
+  await probe('the XY pad follows the active object type and supports taps and keyboard sizing', async () => {
+    await fixture(); await frameMarquee(); await choose('edges');
+    const pad = page.locator('[data-selection-size-pad]');
+    assert.equal(await pad.isVisible(), false, 'Connections have no width or height');
+    await choose('frames'); await selected(['f'], []);
+    const before = await readGeometry(), frame = before.find(node => node.id === 'f');
+    const box = await pad.boundingBox();
+    assert.ok(box);
+    await pad.click({ position: { x: box.width * 0.75, y: box.height * 0.25 } });
+    const afterTap = await readGeometry(), resized = afterTap.find(node => node.id === 'f');
+    assert.ok(resized.width > frame.width && resized.height > frame.height);
+    assert.deepEqual(resized.position, frame.position);
+    assert.deepEqual(afterTap.filter(node => node.id !== 'f'), before.filter(node => node.id !== 'f'),
+      'Sizing a frame leaves its enclosed nodes untouched');
+    await pad.focus(); await page.keyboard.press('Shift+ArrowLeft'); await page.keyboard.press('ArrowUp');
+    const stepped = (await readGeometry()).find(node => node.id === 'f');
+    assert.equal(stepped.width, resized.width - 10); assert.equal(stepped.height, resized.height + 1);
+    const announced = await pad.evaluate(el => (el.getAttribute('aria-describedby') ?? '').split(/\s+/)
+      .map(id => document.getElementById(id)).find(item => item?.tagName === 'OUTPUT')?.textContent);
+    assert.equal(announced, `宽度 ${stepped.width} px，高度 ${stepped.height} px`, 'The pad announces the actual keyboard-adjusted dimensions');
+    await fixture(); await page.mouse.move(430, 750); await page.mouse.down();
+    await page.mouse.move(490, 795, { steps: 8 }); await page.mouse.up();
+    await page.locator('[data-selection-region]').waitFor(); await selected([], []);
+    assert.equal(await pad.isVisible(), false, 'An empty selection has no size control');
+  });
+  await probe('the XY pad remains reachable when its anchor pans under canvas tools', async () => {
+    for (const obstacle of ['.react-flow__controls', '[data-selection-properties]']) {
+      await fixture(); await frameMarquee(); await selected(['a', 'b'], []);
+      const range = page.locator('[data-selection-region]'), pad = page.locator('[data-selection-size-pad]');
+      const original = await range.boundingBox(), start = await pad.boundingBox(), overlay = await page.locator(obstacle).boundingBox();
+      const destination = {
+        x: Math.max(40, overlay.x + overlay.width / 2),
+        y: overlay.y + overlay.height / 2,
+      };
+      const dx = destination.x - start.x - start.width / 2, dy = destination.y - start.y - start.height / 2;
+      await page.evaluate(({ dx, dy }) => {
+        const viewport = window.__rf.getViewport();
+        return window.__rf.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 0 });
+      }, { dx, dy });
+      await page.waitForFunction(({ x, y }) => {
+        const range = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
+        return range && Math.abs(range.left - x) < 1 && Math.abs(range.top - y) < 1;
+      }, { x: original.x + dx, y: original.y + dy });
+      assert.ok(await page.locator(obstacle).evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), destination),
+        `The original anchor is covered by ${obstacle}`);
+      assert.ok(await pad.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }), `The adjusted pad receives pointer input next to ${obstacle}`);
+      const before = await readGeometry(), box = await pad.boundingBox();
+      await pad.click({ position: { x: box.width * 0.75, y: box.height / 2 } });
+      const after = await readGeometry();
+      for (const id of ['a', 'b']) assert.ok(after.find(node => node.id === id).width > before.find(node => node.id === id).width);
+      await selected(['a', 'b'], []); await page.locator('[data-selection-object-bounds]').waitFor();
+    }
+  });
   await probe('marquee classifies frames separately and retains the same three candidate sets', async () => {
     await fixture(); await frameMarquee();
     await selected(['a', 'b'], []);
