@@ -56,6 +56,23 @@ function SetRegion() {
 export function RegionExample() {
   return <div className="wb-canvas-full-diagram"><SelectionResizeExample withRegion /></div>;
 }
+export function SpringPadExample() {
+  const ready = useStore(state => state.nodes.some(node => node.id === 'observation' && node.data.stepKind === 'note'));
+  useLayoutEffect(() => {
+    useStore.setState(state => {
+      const nodes = state.nodes.filter(node => selectionIds.includes(node.id)).map(node => node.id === 'observation'
+        ? { ...node, width: 840, height: 240, position: { x: 0, y: 0 }, data: { ...node.data,
+          stepKind: 'note' as const, displayName: '访谈笔记', question: '# 访谈笔记\n回看收藏时，更容易记起当时在解决的问题。' } }
+        : { ...node, width: 900, height: 260, position: { x: 0, y: 308 } });
+      return { nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 };
+    });
+    useCanvasEditing.getState().setSelectionRegion({ nodeIds: selectionIds, edgeIds: [], frameIds: [],
+      rect: { x: -24, y: -24, width: 958, height: 624 } });
+  }, []);
+  return ready && <div className="wb-canvas-full-diagram"><Diagram view="sizing">
+    <SelectionRegion /><SelectionResizeControls leftDragPans={false} onNodeContextMenu={() => {}} />
+  </Diagram></div>;
+}
 export function SelectionTargetExample() {
   const nodes = useStore(state => state.nodes);
   const edges = useStore(state => state.edges);

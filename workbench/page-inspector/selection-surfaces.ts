@@ -1,7 +1,8 @@
 const regionSelector = '[data-selection-region-surface]';
 const sizeGrip = '[data-selection-shape-edges] [data-resize-edge]';
 const rangeGrip = '[data-selection-region-resize],[data-selection-region-axis]';
-const handleSelector = [sizeGrip,rangeGrip].join(',');
+const springPad = '[data-selection-size-pad]';
+const handleSelector = [sizeGrip,rangeGrip,springPad].join(',');
 const fillSelector = '[data-selection-region-hit],[data-selection-move]';
 export const selectionPartsSelector = [regionSelector,handleSelector].join(',');
 
@@ -17,6 +18,7 @@ export function selectionPartKey(element:Element) {
   if (element.matches(regionSelector)) return 'SelectionRegion';
   if (element.matches(sizeGrip)) return 'SelectionResizeControls';
   if (element.matches(rangeGrip)) return 'SelectionRegionResizeHandle';
+  if (element.matches(springPad)) return 'SelectionSpringPad';
 }
 
 export function selectionRegionTitle(element:Element) {

@@ -68,6 +68,7 @@
     "src/components/SelectionRegion.tsx": ["SelectionRegion"],
     "src/components/SelectionRegionResizeHandle.tsx": ["SelectionRegionResizeHandle"],
     "src/components/SelectionResizeControls.tsx": ["SelectionResizeControls"],
+    "src/components/SelectionSpringPad.tsx": ["SelectionSpringPad"],
     "src/components/SelectionTargetControl.tsx": ["SelectionTargetControl"],
     "src/components/SelectionToolbar.tsx": ["GeometryEditor", "SelectionToolbar"],
     "src/components/SuperDocEditor.tsx": ["LiveDocxEditor", "SuperDocEditor"],

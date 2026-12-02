@@ -2229,6 +2229,16 @@
     "storyId": "parts-canvas--selection-resize-controls"
   },
   {
+    "key": "SelectionSpringPad",
+    "file": "src/components/SelectionSpringPad.tsx",
+    "symbol": "SelectionSpringPad",
+    "group": "canvas",
+    "title": "选区尺寸摇杆",
+    "category": "画布选区与分区",
+    "description": "按住圆点向右拖，笔记到 860 像素宽时停住，对话还会变宽。继续按住并往左推，两张卡片会立即一起收窄。",
+    "storyId": "parts-canvas--selection-spring-pad"
+  },
+  {
     "key": "SelectionTargetControl",
     "file": "src/components/SelectionTargetControl.tsx",
     "symbol": "SelectionTargetControl",

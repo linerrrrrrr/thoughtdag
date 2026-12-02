@@ -65,6 +65,7 @@ export const SelectionInspector = { ...componentStory('SelectionInspector'), nam
 export const SelectionRegion = { ...componentStory('SelectionRegion'), name: "画布框选区域" };
 export const SelectionRegionResizeHandle = { ...componentStory('SelectionRegionResizeHandle'), name: "框选范围手柄" };
 export const SelectionResizeControls = { ...componentStory('SelectionResizeControls'), name: "批量调整节点边缘" };
+export const SelectionSpringPad = { ...componentStory('SelectionSpringPad'), name: "选区尺寸摇杆" };
 export const SelectionTargetControl = { ...componentStory('SelectionTargetControl'), name: "框选对象切换" };
 export const SelectionToolbar = { ...componentStory('SelectionToolbar'), name: "选区对象操作" };
 export const SourceGroup = { ...componentStory('SourceGroup'), name: "节点输入来源分组" };

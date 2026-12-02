@@ -76,6 +76,7 @@ export const canvasExamples: Record<string, Example> = {
   SelectionRegion: example(selections, '画布框选区域', '拖动选区的蓝色填色区域，移动选框和所选对象。', selection.RegionExample),
   SelectionRegionResizeHandle: example(selections, '框选范围手柄', '拖动框选范围的角或边缘更新命中对象。缩到一点后，拉动右下角可重新展开。', selection.RegionExample, 'SelectionRegion'),
   SelectionResizeControls: example(selections, '批量调整节点边缘', '框选后，拖动任一选中对象的边或角可批量调节尺寸。在选区属性中启用画布尺寸调整，也可直接拖动整组的包围框。', selection.SelectionResizeExample),
+  SelectionSpringPad: example(selections, '选区尺寸摇杆', '按住圆点向右拖，笔记到 860 像素宽时停住，对话还会变宽。继续按住并往左推，两张卡片会立即一起收窄。', selection.SpringPadExample),
   SelectionTargetControl: example(selections, '框选对象切换', '切换框内的节点或连线，观察下方示例图的选中状态。', selection.SelectionTargetExample),
   SelectionToolbar: example(selections, '选区对象操作', '查看多选节点的尺寸、排列与批量操作。', selection.SelectionToolbarExample),
   AppearanceChoices: example(controls, '配色与背景选项', '选择明暗配色或纸张背景，观察组内的选中状态与小样。', part.AppearanceExample, 'CanvasPreferences'),

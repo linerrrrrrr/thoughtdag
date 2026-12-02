@@ -35,6 +35,7 @@ const choose = type => page.locator(`[data-selection-target="${type}"]`).click()
 const edgeLabel = () => page.locator('[data-edge-label], [data-batch-edge-label]');
 const edgeDelete = () => page.locator('[data-connection-delete]');
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
+const springPad = page.locator('[data-selection-size-pad]');
 const readSelection = () => page.evaluate(() => ({
   nodes: [...window.__store.getState().selectedNodeIds].sort(),
   edges: window.__store.getState().edges.filter(edge => edge.selected).map(edge => edge.id).sort(),
@@ -134,6 +135,28 @@ async function shapeFixture({ touchCorner = false, summaryId } = {}) {
   await selected(['a', 'b'], []);
 }
 const readScope = () => page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
+const readHistoryPosition = () => page.evaluate(() => {
+  const { history, historyIndex } = window.__store.getState();
+  return [history.length, historyIndex];
+});
+async function limitFixture(bothAtLimit = false) {
+  await fixture();
+  await page.evaluate(bothAtLimit => window.__store.setState(state => {
+    const nodes = state.nodes.map(item => {
+      if (!['a', 'b'].includes(item.id)) return item;
+      const material = item.id === 'a' || bothAtLimit;
+      return { ...item, width: bothAtLimit ? 860 : material ? 850 : 500, height: 290,
+        data: { ...item.data, stepKind: material ? 'note' : undefined, detailLevel: 'full' } };
+    });
+    return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
+  }), bothAtLimit);
+  await frameMarquee();
+  await selected(['a', 'b'], []);
+}
+async function padMiddle() {
+  const box = await springPad.boundingBox(); assert.ok(box);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
 const directions = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const cursors = { left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize',
   'top-left': 'nwse-resize', 'bottom-right': 'nwse-resize', 'top-right': 'nesw-resize', 'bottom-left': 'nesw-resize' };
@@ -185,7 +208,15 @@ try {
     const region = await range.boundingBox(), a = await node('a').boundingBox(), b = await node('b').boundingBox();
     assert.ok(region.x < a.x && region.y < a.y && region.y + region.height > b.y + b.height,
       'The selection has visible whitespace around the actual cards');
-    assert.equal(await page.locator('[data-selection-size-strip], [data-selection-size-pad], [data-resize-edge] .resize-grip, [data-selection-region-grips] .resize-grip').count(), 0);
+    assert.equal(await page.locator('[data-selection-size-strip], [data-resize-edge] .resize-grip, [data-selection-region-grips] .resize-grip').count(), 0);
+    assert.equal(await springPad.getAttribute('data-pad-style'), 'cross');
+    const padBounds = await springPad.boundingBox();
+    assert.ok(Math.abs(padBounds.x + padBounds.width - region.x - region.width) < 1 &&
+      Math.abs(padBounds.y - region.y - region.height - 20) < 1, 'The pad sits below the separate lower-right range corner');
+    await springPad.hover(); await page.waitForTimeout(500);
+    assert.equal(await page.getByRole('tooltip').count(), 0);
+    assert.equal(await springPad.getAttribute('title'), null);
+    assert.ok(await springPad.getAttribute('aria-label'));
     for (const id of ['a', 'b']) {
       const edges = page.locator('[data-shape-node-id="' + id + '"] [data-resize-edge]');
       assert.deepEqual((await edges.evaluateAll(items => items.map(item => item.dataset.resizeEdge))).sort(), [...directions].sort());
@@ -195,7 +226,7 @@ try {
           && css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.boxShadow === 'none';
       })), 'All eight edge regions have accessible names and no painted control');
     }
-    await page.mouse.move(100, 80); await page.screenshot({ path: output + '/shape-handles.png' });
+    await page.mouse.move(100, 80); await page.screenshot({ path: output + '/direct-edges-spring-pad.png' });
     for (const [index, edge] of directions.entries()) {
       const id = index % 2 ? 'a' : 'b', before = await readGeometry();
       const dx = edge.includes('left') ? -11 : 11, dy = edge.includes('top') ? -11 : 11;
@@ -209,6 +240,151 @@ try {
         await undo();
       }
     }
+  });
+  await probe('the spring pad reverses a capped note immediately while a wider conversation keeps moving', async () => {
+    await limitFixture();
+    const before = await readGeometry(), scope = await readScope(), range = page.locator('[data-selection-region]');
+    const rect = await range.boundingBox(), start = await padMiddle(), originalPad = await springPad.boundingBox();
+    await page.mouse.move(start.x, start.y); await page.mouse.down();
+    await page.mouse.move(start.x + 30, start.y - 22);
+    await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width >= 720);
+    await page.mouse.move(start.x, start.y);
+    const neutral = await readGeometry(), note = neutral.find(n => n.id === 'a'), conversation = neutral.find(n => n.id === 'b');
+    assert.equal(note.width, 860);
+    assert.ok(note.height > 290 && conversation.height > 290);
+    await page.waitForTimeout(140); assert.deepEqual(await readGeometry(), neutral);
+    await page.mouse.move(start.x - 13, start.y);
+    await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width - 3, conversation.width);
+    await page.mouse.move(start.x, start.y);
+    const reversed = await readGeometry(), a = reversed.find(n => n.id === 'a'), b = reversed.find(n => n.id === 'b');
+    const decrement = conversation.width - b.width, discarded = conversation.width - 500 - 10;
+    assert.ok(decrement > 0 && decrement < discarded / 2, 'The reversal is far smaller than the excess travel past the material limit');
+    assert.equal(a.width, 860 - decrement, 'The capped note and uncapped conversation reverse on the same steps');
+    assert.equal(a.height, note.height); assert.equal(b.height, conversation.height);
+    assert.deepEqual(await springPad.boundingBox(), originalPad);
+    assert.deepEqual(await range.boundingBox(), rect); assert.deepEqual(await readScope(), scope);
+    await page.mouse.up(); await page.waitForTimeout(140);
+    assert.deepEqual(await readGeometry(), reversed); assert.equal(await springPad.getAttribute('data-pad-axis'), null);
+    await undo(); assert.deepEqual(await readGeometry(), before);
+    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), reversed);
+    await page.mouse.move(start.x + 18, start.y); await page.mouse.down(); await page.mouse.move(start.x - 15, start.y - 20);
+    await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width, b.width);
+    await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(120);
+    assert.deepEqual(await readGeometry(), reversed); assert.deepEqual(await readScope(), scope);
+  });
+  await probe('direct group and single corners reverse at the width limit without disturbing the other axis', async () => {
+    for (const single of [false, true]) {
+      await limitFixture();
+      if (single) await select(['a']);
+      const before = await readGeometry(), box = await node('a').boundingBox(), scope = await readScope();
+      await dragShapeEdge(box, 'bottom-right', .5, 110, 11, async () => {
+        const capped = await readGeometry(), note = capped.find(n => n.id === 'a');
+        assert.equal(note.width, 860); assert.ok(Math.abs(note.height - 310) < 1);
+        if (!single) assert.ok(Math.abs(capped.find(n => n.id === 'b').width - 700) < 1);
+        await page.mouse.move(box.x + box.width + 99, box.y + box.height + 11);
+        const reversed = await readGeometry();
+        assert.ok(Math.abs(reversed.find(n => n.id === 'a').width - 840) < 1, 'A 20-unit reversal immediately leaves the clamp');
+        assert.equal(reversed.find(n => n.id === 'a').height, note.height);
+        const neighbor = reversed.find(n => n.id === 'b');
+        if (single) assert.deepEqual(neighbor, before.find(n => n.id === 'b'));
+        else {
+          assert.ok(Math.abs(neighbor.width - 680) < 1);
+          assert.equal(neighbor.height, capped.find(n => n.id === 'b').height);
+        }
+        if (single) await page.keyboard.press('Escape');
+      });
+      if (!single) await undo();
+      assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readScope(), scope);
+    }
+  });
+  await probe('pushing already capped widths through the spring pad or the border creates no undo step', async () => {
+    await limitFixture(true);
+    const before = await readGeometry(), history = await readHistoryPosition(), scope = await readScope();
+    const start = await padMiddle();
+    await page.mouse.move(start.x + 20, start.y); await page.mouse.down();
+    await page.waitForTimeout(250); await page.mouse.up();
+    await springPad.focus(); await page.keyboard.press('Shift+ArrowRight');
+    await dragShapeEdge(await node('a').boundingBox(), 'right', .63, 77, 20);
+    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readHistoryPosition(), history);
+    assert.deepEqual(await readScope(), scope);
+    await select(['a']);
+    const singleHistory = await readHistoryPosition();
+    await dragShapeEdge(await node('a').boundingBox(), 'right', .63, 77, 20);
+    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readHistoryPosition(), singleHistory);
+  });
+  await probe('a spring hold stops when a captured member disappears or the selection switches to connections', async () => {
+    for (const remove of [true, false]) {
+      await limitFixture();
+      const start = await padMiddle();
+      await page.mouse.move(start.x + 23, start.y); await page.mouse.down();
+      await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width > 520);
+      if (remove) {
+        await page.evaluate(() => window.__store.getState().setNodes(window.__store.getState().nodes.filter(n => n.id !== 'a')));
+        await node('a').waitFor({ state: 'detached' });
+      } else {
+        await page.evaluate(() => document.querySelector('[data-selection-target="edges"]').click());
+        await springPad.waitFor({ state: 'detached' });
+      }
+      await page.waitForFunction(() => !document.querySelector('[data-pad-active]'));
+      const stopped = await readGeometry();
+      await page.mouse.move(start.x + 28, start.y); await page.waitForTimeout(160); await page.mouse.up();
+      assert.deepEqual(await readGeometry(), stopped);
+      if (remove) assert.ok(stopped.every(n => n.id !== 'a'));
+    }
+  });
+  await probe('the spring pad follows wheel panning, preserves summary heights separately, and yields to a layout preview', async () => {
+    await shapeFixture({ summaryId: 'b' });
+    const baseline = await readGeometry(), scope = await readScope(), start = await padMiddle();
+    const range = page.locator('[data-selection-region]'), savedRange = await range.boundingBox();
+    const summary = node('b').locator('[data-node-overview-surface]'), savedCard = await summary.boundingBox();
+    const wheelPans = await page.evaluate(() => {
+      const ui = window.__ui.getState(); ui.setWheelPans(true); return ui.wheelPans;
+    });
+    try {
+      await page.mouse.move(start.x, start.y); await page.mouse.wheel(24, 60);
+      await page.waitForFunction(y => Math.abs(document.querySelector('[data-selection-region]').getBoundingClientRect().y - y) > 8, savedRange.y);
+      const panned = await range.boundingBox(), pad = await padMiddle();
+      assert.ok(Math.abs(pad.x - start.x - (panned.x - savedRange.x)) < 1 && Math.abs(pad.y - start.y - (panned.y - savedRange.y)) < 1);
+      await springPad.focus(); await page.keyboard.down('Shift'); await page.keyboard.down('ArrowUp');
+      assert.equal(await springPad.getAttribute('data-pad-axis'), 'y');
+      await page.keyboard.up('ArrowUp'); await page.keyboard.up('Shift');
+      const resized = await readGeometry(); assert.equal(resized.find(n => n.id === 'a').height, baseline.find(n => n.id === 'a').height + 10);
+      assert.deepEqual(resized.find(n => n.id === 'b'), baseline.find(n => n.id === 'b'));
+      await page.waitForFunction(height => {
+        const box = document.querySelector('.react-flow__node[data-id="b"] [data-node-overview-surface]').getBoundingClientRect();
+        return Math.abs(box.height - height - 5.5) < 1;
+      }, savedCard.height);
+      assert.deepEqual(await readScope(), scope); assert.deepEqual(await range.boundingBox(), panned);
+      await undo(); assert.deepEqual(await readGeometry(), baseline);
+      await page.evaluate(() => window.__canvasEditing.getState().setLayoutPreview(window.__store.getState().nodes));
+      await springPad.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('[data-selection-resize]').count(), 0);
+      assert.deepEqual(await readGeometry(), baseline);
+    } finally {
+      await page.evaluate(previous => {
+        window.__canvasEditing.getState().setLayoutPreview(null); window.__ui.getState().setWheelPans(previous);
+      }, wheelPans);
+    }
+  });
+  await probe('a spring pad near the viewport bottom leaves the coincident range and member border reachable', async () => {
+    await shapeFixture({ touchCorner: true });
+    const range = page.locator('[data-selection-region]'), starting = await range.boundingBox(), scope = await readScope();
+    const dy = 950 - starting.y - starting.height;
+    await page.evaluate(dy => {
+      const vp = window.__rf.getViewport(); return window.__rf.setViewport({ ...vp, y: vp.y + dy }, { duration: 0 });
+    }, dy);
+    await page.waitForFunction(() => Math.abs(document.querySelector('[data-selection-region]').getBoundingClientRect().bottom - 950) < 1);
+    const box = await node('b').boundingBox(), rect = await range.boundingBox(), pad = await springPad.boundingBox();
+    const touch = { x: box.x + box.width - 1, y: rect.y + rect.height - 52 };
+    assert.ok(touch.y > box.y && touch.y < box.y + box.height && Math.abs(touch.x - rect.x - rect.width) < 2);
+    assert.ok(touch.x < pad.x || touch.x >= pad.x + pad.width || touch.y < pad.y || touch.y >= pad.y + pad.height);
+    assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-resize-edge]')?.dataset.resizeEdge, touch), 'right');
+    const center = await padMiddle();
+    assert.equal(await springPad.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), center), true);
+    const before = await readGeometry();
+    await dragShapeEdge(box, 'right', (touch.y - box.y) / box.height, 11, 0);
+    assertResized(before, await readGeometry(), ['a', 'b'], 'right', 20, 0);
+    assert.deepEqual(await readScope(), scope); await undo();
   });
   await probe('a node corner touching the hand-drawn range resizes the group while a free range edge changes the search area', async () => {
     await shapeFixture({ touchCorner: true });

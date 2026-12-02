@@ -47,13 +47,122 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { applySelectionGeometry: apply, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy, resizeFromEdge, resizeEdges, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
+  const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy, resizeFromEdge, restoreResizeGeometry, resizeEdges, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
     attachments: [], highlights: [], tokenCount: 0, ...data,
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
+
+  test('each card immediately follows a reversal after reaching its own maximum or minimum', () => {
+    const cards = [node('a', 600, 300, { stepKind: 'note' }, -40), node('b', 800, 400, { stepKind: 'note' }, 700)];
+    const drag = createResizeGesture(cards, 'left');
+    let current = cards;
+    for (const [dx, expected] of [[-100, [700, 860]], [-80, [780, 860]], [40, [740, 820]], [450, [340, 370]], [-10, [350, 380]]]) {
+      current = drag.advance(current, dx, 0);
+      assert.deepEqual(current.map(n => n.width), expected);
+      assert.deepEqual(current.map(n => n.position.x + n.width), cards.map(n => n.position.x + n.width));
+    }
+    assert.equal(drag.advance(current, 0, 0), current);
+    assert.equal(drag.advance(current, NaN, 1), current);
+    assert.equal(drag.advance(current, Infinity, 0), current);
+    assert.equal(drag.advance(current, 1, 0, { x: NaN, y: 0 }), current);
+    assert.equal(drag.advance(current, 0, -120), current);
+    assert.equal(createResizeGesture([], 'right').advance(current, 10, 0), current);
+  });
+
+  test('mixed full and reduced cards keep each opposite corner through independent two-axis clipping', () => {
+    const full = node('full', 400, 300, {stepKind: 'note'}, 30, 40);
+    const reduced = { ...node('small', 800, 600, {stepKind: 'note'}, 500, 100), measured: { width: 800, height: 60 } };
+    const cards = [full, reduced];
+    const drag = createResizeGesture(cards, 'top-right', new Set(['small']));
+    let current = drag.advance(cards, 300, 70);
+    assert.deepEqual([current[0].width, current[0].height, current[0].position.y], [700, 230, 110]);
+    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [860, 32, 128, 600]);
+    current = drag.advance(current, -10, -6);
+    assert.deepEqual([current[0].width, current[0].height, current[0].position.y], [690, 236, 104]);
+    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [850, 38, 122, 600]);
+  });
+
+  test('legacy widths stay still going farther out, move one increment inward and rejoin current limits', () => {
+    for (const overview of [false, true]) {
+      for (const lockAspectRatio of [false, true]) {
+        const cards = [node('m', 940, 470, {stepKind: 'note', lockAspectRatio})];
+        const drag = createResizeGesture(cards, 'right', overview ? new Set(['m']) : undefined);
+        assert.equal(drag.advance(cards, 20, 0), cards);
+        let current = drag.advance(cards, -1, 0);
+        assert.equal(current[0].width, 939);
+        assert.equal(drag.advance(current, 1, 0), current);
+        current = drag.advance(current, -100, 0);
+        assert.equal(current[0].width, 839);
+        current = drag.advance(current, 22, 0);
+        assert.equal(current[0].width, 860);
+        assert.equal(drag.advance(current, 90, 0), current);
+      }
+    }
+    const cards = [node('small', 250, 300, {stepKind: 'note'})], drag = createResizeGesture(cards, 'left');
+    assert.equal(drag.advance(cards, 10, 0), cards);
+    const current = drag.advance(cards, -5, 0);
+    assert.equal(current[0].width, 255);
+    assert.equal(drag.advance(current, 6, 0), current);
+  });
+
+  test('cancel restores presence of geometry fields and keeps independent edits and current measurements', () => {
+    const original = node('a');
+    delete original.height;
+    original.data.overviewResizeHeight = undefined;
+    const live = {...original, height: 300, width: 880, measured: {width: 880, height: 72}, position: {x: 5, y: 7},
+      data: {...original.data, response: 'new', fitContentHeight: undefined, overviewResizeHeight: 72, keepOverviewHeight: true}};
+    const restored = restoreResizeGeometry(live, original);
+    assert.deepEqual(restored, {...original, measured: live.measured, data: {...original.data, response: 'new'}});
+    assert.equal(restoreResizeGeometry(restored, original), restored);
+  });
+  test('locked ratio multiplication lands exactly on stored width bounds', () => {
+    const cards = [node('odd', 369, 243, {stepKind: 'note', lockAspectRatio: true})];
+    for (const overview of [undefined, new Set(['odd'])]) {
+      const drag = createResizeGesture(cards, 'right', overview);
+      const capped = drag.advance(cards, 990, 0);
+      assert.equal(capped[0].width, 860);
+      assert.equal(drag.advance(capped, .01, 0), capped);
+      const minimum = drag.advance(capped, -1000, 0);
+      assert.equal(minimum[0].width, 340);
+      assert.equal(drag.advance(minimum, -.01, 0), minimum);
+    }
+  });
+
+  test('fractional steps round-trip to natural fields while preserving fresh content and ignoring remeasurement', () => {
+    const start = { ...node('natural', 600, 300, {fitContentHeight: true}, -50, 40), width: undefined, height: undefined, measured: {width: 520, height: 411.75} };
+    const cards = [start], drag = createResizeGesture(cards, 'top-left');
+    let current = cards;
+    for (let i = 0; i < 5; i++) current = drag.advance(current, -0.3, -0.1);
+    assert.ok(Math.abs(current[0].height - 412.25) < 1e-9);
+    current = [{ ...current[0], measured: {width: 221, height: 99}, data: { ...current[0].data, response: 'Live answer' } }];
+    current = drag.advance(current, 1.5, 0.5);
+    assert.deepEqual([current[0].width, current[0].height, current[0].position], [undefined, undefined, start.position]);
+    assert.equal(current[0].data.response, 'Live answer');
+    assert.equal(current[0].data.fitContentHeight, true);
+    assert.equal(current[0].data.contentHeightIntent, undefined);
+  });
+
+  test('locked corners follow each card’s unquantized dominant axis across opposing steps and reversals', () => {
+    const cards = [node('wide', 800, 240, {stepKind: 'note', lockAspectRatio: true}),
+      node('tall', 400, 400, {stepKind: 'note', lockAspectRatio: true})];
+    const drag = createResizeGesture(cards, 'bottom-right');
+    const direction = {x: 20, y: -10};
+    let current = drag.advance(cards, 1, 0, direction);
+    assert.equal(current[0], cards[0]);
+    assert.deepEqual(sizes(current), [[800, 240], [401, 401]]);
+    current = drag.advance(current, 0, -1, direction);
+    assert.equal(current[0].height, 239);
+    assert.deepEqual(sizes(current).at(1), [401, 401]);
+    current = drag.advance(current, 200, -1, {x: 300, y: -1});
+    assert.deepEqual(sizes(current), [[860, 258], [601, 601]]);
+    current = drag.advance(current, -7, 0, {x: -10, y: 0});
+    assert.ok(Math.abs(current[0].width - 853) < 1e-9);
+    assert.ok(Math.abs(current[0].height - 255.9) < 1e-9);
+    assert.deepEqual(sizes(current).at(1), [594, 594]);
+  });
 
   test('all eight handles resize in pointer coordinates and keep the opposite edge fixed', () => {
     const original = node('a', 600, 400, {}, 100, 50);
@@ -329,6 +438,50 @@ try {
     assert.equal(resizeSelectionBy(nodes, nodes, undefined, 1), nodes);
     assert.equal(resizeSelectionBy(nodes, nodes, undefined, 100), nodes);
   }));
+  test('incremental resizes release the content limit on reversal and follow changes in available height', () => {
+    let limit = 500;
+    withHeightLimits({ a: () => limit, b: 580 }, () => {
+      const cards = [node('a', 600, 450), node('b', 600, 500)];
+      const drag = createResizeGesture(cards, 'bottom');
+      let current = drag.advance(cards, 0, 100);
+      assert.deepEqual(sizes(current), [[600, 500], [600, 580]]);
+      assert.equal(drag.advance(current, 0, 50), current);
+      current = drag.advance(current, 0, -10);
+      assert.deepEqual(sizes(current), [[600, 490], [600, 570]]);
+      limit = 540;
+      current = drag.advance(current, 0, 20);
+      assert.deepEqual(sizes(current), [[600, 510], [600, 580]]);
+      current = drag.advance(current, 0, 2000);
+      assert.deepEqual(sizes(current), [[600, 540], [600, 580]]);
+      limit = 300;
+      current = drag.advance(current, 0, -1);
+      assert.deepEqual(sizes(current), [[600, 300], [600, 579]]);
+    });
+  });
+  test('a fresh streamed answer replaces the old height intent during the gesture', () => {
+    let limit = 700;
+    withHeightLimits({ a: () => limit }, () => {
+      const [original] = apply([node('a')], ['a'], {height: 510});
+      const drag = createResizeGesture([original], 'bottom');
+      limit = 380;
+      const fresh = [{...original, data: {...original.data, response: 'new answer'}}];
+      const capped = drag.advance(fresh, 0, 5);
+      assert.equal(capped[0].height, 380);
+      assert.equal(capped[0].data.response, 'new answer');
+      assert.notEqual(capped[0].data.contentHeightIntent.content, original.data.contentHeightIntent.content);
+      assert.equal(drag.advance(capped, 0, -1)[0].height, 379);
+    });
+  });
+  test('repeating locked outward steps at a width-dependent content boundary produces no further changes', () => {
+    withHeightLimits({ a: width => Math.max(240, 878.75 - (width ?? 600) * .41) }, () => {
+      const cards = [node('a', 600, 300, {lockAspectRatio: true})], drag = createResizeGesture(cards, 'right');
+      const capped = drag.advance(cards, 1200, 0);
+      for (const outward of [6, 2, .03, .7, 40]) assert.equal(drag.advance(capped, outward, 0), capped);
+      const reversed = drag.advance(capped, -3, 0);
+      assert.ok(Math.abs(reversed[0].width - (capped[0].width - 3)) < 1e-9);
+      assert.equal(reversed[0].width / reversed[0].height, 2);
+    });
+  });
   test('saved oversized cards tighten to content height on either resize direction', () => withHeightLimits({ a: 500 }, () => {
     const nodes = [node('a', 600, 800)];
     assert.equal(apply(nodes, ['a'], { height: 799 })[0].height, 500);

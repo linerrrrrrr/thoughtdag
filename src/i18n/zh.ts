@@ -117,6 +117,8 @@ export const zh: Record<keyof typeof en, string> = {
   'selection.edgesSelected': '连线 {n} 条',
   'selection.keepEach': '保留各自原值',
   'selection.mixedValue': '多个值',
+  'selection.sizePad': '调节所选对象的尺寸。横轨调宽，纵轨调高，从中心斜拖可同时调整。向右加宽，向上增高。离中心越远越快，回中或松手即停。方向键微调 1 px，按住 Shift 微调 10 px。',
+  'selection.padDimensions': '宽度 {width} px，高度 {height} px',
   'selection.region': '框选范围',
   'selection.resumeRegion': '继续编辑框选范围',
   'selection.resizeRegion': '调整框选范围',
