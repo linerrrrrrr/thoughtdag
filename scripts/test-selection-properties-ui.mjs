@@ -410,9 +410,18 @@ try {
     const viewport = await page.evaluate(() => window.__rf.getViewport());
     const range = page.locator('[data-selection-region]'), initialRange = await range.boundingBox();
     assert.ok(original && initialRange);
+    const panDistance = 630;
     await page.mouse.move(130, 120); await page.mouse.down({ button: 'middle' });
-    await page.mouse.move(130, 750, { steps: 10 }); await page.mouse.up({ button: 'middle' });
+    await page.mouse.move(130, 120 + panDistance, { steps: 10 }); await page.mouse.up({ button: 'middle' });
     await node('b').waitFor({ state: 'detached' });
+    // The summary can unmount one pointer move before the pan finishes rendering.
+    await page.waitForFunction(expectedY => {
+      const area = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
+      const card = document.querySelector('.react-flow__node[data-id="a"]')?.getBoundingClientRect();
+      const border = document.querySelector('[data-shape-node-id="a"]')?.getBoundingClientRect();
+      return area && card && border && Math.abs(area.y - expectedY) < 1
+        && Math.abs(card.bottom - border.bottom) < 1 && Math.abs(card.left - border.left) < 1;
+    }, initialRange.y + panDistance);
     const pannedRange = await range.boundingBox(), visible = await node('a').boundingBox();
     assert.ok(visible && visible.y + visible.height < 1000);
     await dragShapeEdge(visible, 'bottom', .27, 0, 22);
