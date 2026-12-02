@@ -111,41 +111,60 @@ async function frameMarquee() {
   const box = await node('f').boundingBox(); assert.ok(box);
   await draw({ x: box.x - 12, y: box.y - 12, width: box.width + 24, height: box.height + 24 });
 }
-async function sizeStripFixture() {
+async function shapeFixture({ touchCorner = false, summaryId } = {}) {
   await fixture();
-  await page.evaluate(() => {
+  await page.evaluate(summaryId => {
     // Leave just a few pixels of clearance between the second material card and the drawn range.
     window.__store.setState(state => {
       const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
         ? { ...node, position: node.id === 'b' ? { ...node.position, x: 1155 } : node.position,
             width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
-            data: { ...node.data, stepKind: 'note', detailLevel: 'summary' } } : node);
+            data: { ...node.data, stepKind: 'note', detailLevel: node.id === summaryId ? 'summary' : 'full' } } : node);
       return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
     });
-  });
-  await frameMarquee(); await selected(['a', 'b'], []);
+  }, summaryId);
+  if (touchCorner) {
+    await page.waitForFunction(() => Math.abs(document.querySelector('.react-flow__node[data-id="b"]').getBoundingClientRect().width - 460 * .55) < 1);
+    const frame = await node('f').boundingBox(), b = await node('b').boundingBox();
+    const x = Math.floor(frame.x - 12), y = Math.floor(frame.y - 12);
+    await draw({ x, y, width: Math.ceil(b.x + b.width) - x, height: Math.ceil(b.y + b.height) - y });
+  } else {
+    await frameMarquee();
+  }
+  await selected(['a', 'b'], []);
 }
 const readScope = () => page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
-const strip = page.locator('[data-selection-size-strip]');
-const axisControl = axis => strip.locator(`[data-size-axis="${axis}"]`);
-async function dragAxis(axis, dx, dy, whileHeld) {
-  const button = axisControl(axis);
-  await button.hover();
-  const box = await button.boundingBox(); assert.ok(box);
-  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
-  await page.mouse.move(x, y); await page.mouse.down();
+const directions = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
+const cursors = { left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize',
+  'top-left': 'nwse-resize', 'bottom-right': 'nwse-resize', 'top-right': 'nesw-resize', 'bottom-left': 'nesw-resize' };
+async function dragShapeEdge(box, edge, fraction, dx, dy, whileHeld) {
+  const x = box.x + (edge.includes('left') ? 0 : edge.includes('right') ? box.width : box.width * fraction);
+  const y = box.y + (edge.includes('top') ? 0 : edge.includes('bottom') ? box.height : box.height * fraction);
+  await page.mouse.move(x, y);
+  const hit = await page.evaluate(({ x, y }) => {
+    const element = document.elementFromPoint(x, y);
+    const resize = element?.closest('[data-resize-edge]');
+    return { edge: resize?.getAttribute('data-resize-edge'), cursor: element && getComputedStyle(element).cursor,
+      owner: element?.outerHTML.slice(0, 250) };
+  }, { x, y });
+  assert.equal(hit.edge, edge, 'The object border owns this point: ' + JSON.stringify({ edge, fraction, x, y, hit }));
+  assert.equal(hit.cursor, cursors[edge]);
+  await page.mouse.down();
   try {
-    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
     if (whileHeld) await whileHeld();
   } finally { await page.mouse.up(); }
 }
-function assertDelta(before, after, ids, dx, dy) {
+function assertResized(before, after, ids, edge, dx, dy) {
+  const left = edge.includes('left'), top = edge.includes('top');
   for (const original of before) {
     const current = after.find(node => node.id === original.id);
     if (!ids.includes(original.id)) { assert.deepEqual(current, original); continue; }
-    assert.deepEqual(current.position, original.position);
-    assert.ok(Math.abs(current.width - original.width - dx) < 0.01, `${original.id} width: ${current.width} != ${original.width} + ${dx}`);
-    assert.ok(Math.abs(current.height - original.height - dy) < 0.01, `${original.id} height: ${current.height} != ${original.height} + ${dy}`);
+    const near = (a, b, label) => assert.ok(Math.abs(a - b) < 1, original.id + ' ' + label + ': ' + a + ' != ' + b);
+    near(current.width, original.width + (left ? -dx : edge.includes('right') ? dx : 0), 'width');
+    near(current.height, original.height + (top ? -dy : edge.includes('bottom') ? dy : 0), 'height');
+    near(current.position.x, original.position.x + (left ? dx : 0), 'x');
+    near(current.position.y, original.position.y + (top ? dy : 0), 'y');
   }
 }
 async function probe(name, run) {
@@ -160,147 +179,131 @@ async function probe(name, run) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5198', { waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing && window.__ui);
-  await probe('size strip variants provide three distinct draggable controls without hover explanations', async () => {
-    const url = new URL(page.url());
-    const openVariant = async style => {
-      if (style) url.searchParams.set('sizeControls', style);
-      else url.searchParams.delete('sizeControls');
-      await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing && window.__ui);
-    };
-    const images = new Set();
-    try {
-      for (const style of ['labels', 'values', 'icons']) {
-        await openVariant(style); await sizeStripFixture();
-        assert.equal(await strip.getAttribute('data-size-style'), style);
-        assert.equal(await strip.getByRole('button').count(), 3);
-        for (const axis of ['width', 'height', 'both']) {
-          const button = axisControl(axis);
-          assert.ok(await button.getAttribute('aria-label'));
-          await button.hover(); await page.waitForTimeout(500);
-          assert.equal(await page.getByRole('tooltip').count(), 0);
-          assert.equal(await button.getAttribute('title'), null);
-        }
-        if (style === 'icons') assert.equal(await strip.locator('.size-axis-value:visible').count(), 0);
-        else {
-          assert.equal(await axisControl('width').locator('.size-axis-value').innerText(), '400–460');
-          assert.equal(await axisControl('height').locator('.size-axis-value').innerText(), '270–290');
-        }
-        if (style === 'labels') assert.ok(await strip.locator('.size-axis-label:visible').count() >= 2);
-        images.add((await strip.screenshot({ path: output + '/size-strip-' + style + '.png' })).toString('base64'));
-        const captured = await readScope(), before = await readGeometry();
-        await dragAxis('both', 22, 11);
-        assertDelta(before, await readGeometry(), ['a', 'b'], 40, 20);
-        await selected(['a', 'b'], []); assert.deepEqual(await readScope(), captured);
-      }
-      assert.equal(images.size, 3, 'The three styles render distinct controls');
-    } finally { await openVariant(null); }
-    await sizeStripFixture(); assert.equal(await strip.getAttribute('data-size-style'), 'values');
-  });
-  await probe('size strip drags use canvas distance at both zoom levels and keep the original marquee', async () => {
-    await sizeStripFixture();
-    const captured = await readScope(), wiring = await readEdges(), range = page.locator('[data-selection-region]');
-    const frame = await range.boundingBox(), box = await strip.boundingBox();
-    assert.ok(Math.abs(box.x + box.width - frame.x - frame.width) < 1.5 && box.y > frame.y + frame.height,
-      'The controls sit below the bottom-right corner of the drawn marquee');
-    const corner = page.locator('[data-selection-region-axis="both"]'), grip = await corner.boundingBox();
-    assert.ok(grip.y + grip.height <= box.y);
-    await corner.click(); await page.screenshot({ path: output + '/size-strip-bottom-right.png' });
-    for (const zoom of [0.55, 0.25]) {
-      await page.evaluate(zoom => window.__rf.setViewport({ x: 80, y: 30, zoom }, { duration: 0 }), zoom);
-      await page.waitForFunction(({ zoom, rect }) => {
-        const painted = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
-        return window.__rf.getViewport().zoom === zoom && painted
-          && Math.abs(painted.width - rect.width * zoom) < 1 && Math.abs(painted.height - rect.height * zoom) < 1;
-      }, { zoom, rect: captured.rect });
-      const painted = await range.boundingBox();
-      for (const axis of ['width', 'height', 'both']) {
-        const before = await readGeometry();
-        await dragAxis(axis, 22, 11, async () => {
-          const live = await readGeometry();
-          assertDelta(before, live, ['a', 'b'], axis === 'height' ? 0 : 22 / zoom, axis === 'width' ? 0 : 11 / zoom);
-          await page.waitForTimeout(180);
-          assert.deepEqual(await readGeometry(), live, 'Holding a stationary pointer preserves the drag result');
-          assert.deepEqual(await range.boundingBox(), painted);
-          assert.deepEqual(await readScope(), captured);
-          if (axis !== 'height') {
-            const card = await node('b').boundingBox();
-            assert.ok(card.x + card.width > painted.x + painted.width, 'A resized card can extend past the drawn rectangle');
-          }
-        });
-        const committed = await readGeometry();
-        await page.waitForTimeout(150); assert.deepEqual(await readGeometry(), committed);
-        await selected(['a', 'b'], []); assert.deepEqual(await readScope(), captured); assert.deepEqual(await readEdges(), wiring);
-        await undo(); assert.deepEqual(await readGeometry(), before, 'A complete drag is undone in one step');
-        await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), committed);
-        await undo(); assert.deepEqual(await readScope(), captured);
+  await probe('object borders resize the captured group at arbitrary edge positions and preserve the drawn range', async () => {
+    await shapeFixture();
+    const range = page.locator('[data-selection-region]'), captured = await readScope(), wiring = await readEdges();
+    const region = await range.boundingBox(), a = await node('a').boundingBox(), b = await node('b').boundingBox();
+    assert.ok(region.x < a.x && region.y < a.y && region.y + region.height > b.y + b.height,
+      'The selection has visible whitespace around the actual cards');
+    assert.equal(await page.locator('[data-selection-size-strip], [data-selection-size-pad], [data-resize-edge] .resize-grip, [data-selection-region-grips] .resize-grip').count(), 0);
+    for (const id of ['a', 'b']) {
+      const edges = page.locator('[data-shape-node-id="' + id + '"] [data-resize-edge]');
+      assert.deepEqual((await edges.evaluateAll(items => items.map(item => item.dataset.resizeEdge))).sort(), [...directions].sort());
+      assert.ok(await edges.evaluateAll(items => items.every(el => {
+        const css = getComputedStyle(el);
+        return el.getAttribute('aria-label') && !el.textContent.trim() && parseFloat(css.borderWidth || '0') === 0
+          && css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.boxShadow === 'none';
+      })), 'All eight edge regions have accessible names and no painted control');
+    }
+    await page.mouse.move(100, 80); await page.screenshot({ path: output + '/shape-handles.png' });
+    for (const [index, edge] of directions.entries()) {
+      const id = index % 2 ? 'a' : 'b', before = await readGeometry();
+      const dx = edge.includes('left') ? -11 : 11, dy = edge.includes('top') ? -11 : 11;
+      for (const fraction of edge.includes('-') ? [0.5] : [.24, .76]) {
+        await dragShapeEdge(await node(id).boundingBox(), edge, fraction, dx, dy);
+        const after = await readGeometry(); assertResized(before, after, ['a', 'b'], edge, dx / .55, dy / .55);
+        assert.deepEqual(await readScope(), captured); await selected(['a', 'b'], []);
+        assert.deepEqual(await range.boundingBox(), region); assert.deepEqual(await readEdges(), wiring);
+        await undo(); assert.deepEqual(await readGeometry(), before);
+        await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), after);
+        await undo();
       }
     }
   });
-  await probe('size strip clicks are inert and Escape restores a live diagonal resize', async () => {
-    await sizeStripFixture();
-    const before = await readGeometry(), captured = await readScope();
-    const historyIndex = () => page.evaluate(() => window.__store.getState().historyIndex);
-    const initialIndex = await historyIndex();
-    await axisControl('width').hover(); await page.mouse.down();
-    try {
-      await page.waitForTimeout(200); assert.deepEqual(await readGeometry(), before, 'A press without movement cannot resize');
-    } finally { await page.mouse.up(); }
-    for (const axis of ['width', 'both', 'height']) await axisControl(axis).click({ delay: 200 });
-    assert.deepEqual(await readGeometry(), before); assert.equal(await historyIndex(), initialIndex);
-    await dragAxis('both', -11, -11, async () => {
-      assertDelta(before, await readGeometry(), ['a', 'b'], -20, -20);
-      await page.keyboard.press('Escape'); assert.deepEqual(await readGeometry(), before);
-    });
-    assert.deepEqual(await readGeometry(), before); assert.equal(await historyIndex(), initialIndex);
-    assert.deepEqual(await readScope(), captured); await selected(['a', 'b'], []);
-  });
-  await probe('size strip keyboard steps and object types correspond to the active selection', async () => {
-    await fixture(); await frameMarquee(); await choose('edges'); assert.equal(await strip.isVisible(), false);
-    await choose('frames'); await selected(['f'], []);
-    const before = await readGeometry(), captured = await readScope();
-    await dragAxis('both', -11, 11); assertDelta(before, await readGeometry(), ['f'], -20, 20);
+  await probe('a node corner touching the hand-drawn range resizes the group while a free range edge changes the search area', async () => {
+    await shapeFixture({ touchCorner: true });
+    const range = page.locator('[data-selection-region]'), rect = await range.boundingBox();
+    const card = await node('b').boundingBox(), before = await readGeometry(), scope = await readScope();
+    assert.ok(Math.abs(rect.x + rect.width - card.x - card.width) <= 1 && Math.abs(rect.y + rect.height - card.y - card.height) <= 1);
+    await dragShapeEdge(card, 'bottom-right', .5, 11, 22);
+    assertResized(before, await readGeometry(), ['a', 'b'], 'bottom-right', 20, 40);
+    assert.deepEqual(await readScope(), scope);
     await undo();
-    await axisControl('width').focus(); await page.keyboard.press('Shift+ArrowRight');
-    assertDelta(before, await readGeometry(), ['f'], 10, 0);
-    await page.keyboard.press('ArrowDown'); assertDelta(before, await readGeometry(), ['f'], 10, 0);
-    await axisControl('height').focus(); await page.keyboard.press('ArrowDown');
-    await axisControl('both').focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Shift+ArrowUp');
-    const after = await readGeometry(), frame = after.find(node => node.id === 'f');
-    assertDelta(before, after, ['f'], 9, -9); assert.deepEqual(await readScope(), captured);
-    assert.equal(await axisControl('both').evaluate(el => (el.getAttribute('aria-describedby') ?? '').split(/\s+/)
-      .map(id => document.getElementById(id)).find(item => item?.matches('[data-selection-size-status]'))?.textContent),
-      '宽度 ' + frame.width + ' px，高度 ' + frame.height + ' px');
-    await fixture(); await page.mouse.move(430, 750); await page.mouse.down();
-    await page.mouse.move(490, 795, { steps: 8 }); await page.mouse.up();
-    await page.locator('[data-selection-region]').waitFor(); await selected([], []); assert.equal(await strip.isVisible(), false);
+    const rangeRight = page.locator('[data-selection-region-axis="width"]');
+    const hit = await rangeRight.boundingBox(); assert.ok(hit);
+    const x = hit.x + hit.width / 2, y = hit.y + hit.height / 2;
+    assert.equal(await rangeRight.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y }), true);
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 22, y, { steps: 5 }); await page.mouse.up();
+    assert.deepEqual(await readGeometry(), before);
+    assert.ok(Math.abs((await readScope()).rect.width - scope.rect.width - 40) <= 1);
   });
-  await probe('size strip controls remain reachable as the marquee pans under canvas tools', async () => {
-    for (const obstacle of ['.react-flow__controls', '[data-selection-properties]']) {
-      await sizeStripFixture();
-      const range = page.locator('[data-selection-region]'), original = await range.boundingBox();
-      const start = await strip.boundingBox(), overlay = await page.locator(obstacle).boundingBox();
-      const covered = { x: overlay.x + 12, y: overlay.y + Math.min(70, overlay.height / 2) };
-      const dx = covered.x - (start.x + 6), dy = covered.y - (start.y + start.height / 2);
-      await page.evaluate(({ dx, dy }) => {
-        const vp = window.__rf.getViewport();
-        return window.__rf.setViewport({ ...vp, x: vp.x + dx, y: vp.y + dy }, { duration: 0 });
-      }, { dx, dy });
-      await page.waitForFunction(({ x, y }) => {
-        const rect = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
-        return rect && Math.abs(rect.left - x) < 1 && Math.abs(rect.top - y) < 1;
-      }, { x: original.x + dx, y: original.y + dy });
-      assert.ok(await page.locator(obstacle).evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), covered));
-      for (const axis of ['width', 'height', 'both']) {
-        assert.ok(await axisControl(axis).evaluate(el => {
-          const rect = el.getBoundingClientRect();
-          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-        }), 'Each control still owns its pointer target beside ' + obstacle);
-      }
-      const before = await readGeometry(), captured = await readScope();
-      await dragAxis('width', 11, 11); assertDelta(before, await readGeometry(), ['a', 'b'], 20, 0);
-      assert.deepEqual(await readScope(), captured);
-    }
+  await probe('an offscreen summary member resizes its visible height when its full-detail neighbor is dragged', async () => {
+    await shapeFixture({ summaryId: 'b' });
+    const summary = node('b').locator('[data-node-overview-surface]');
+    const original = await summary.boundingBox(), before = await readGeometry(), scope = await readScope();
+    const viewport = await page.evaluate(() => window.__rf.getViewport());
+    const range = page.locator('[data-selection-region]'), initialRange = await range.boundingBox();
+    assert.ok(original && initialRange);
+    await page.mouse.move(130, 120); await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(130, 750, { steps: 10 }); await page.mouse.up({ button: 'middle' });
+    await node('b').waitFor({ state: 'detached' });
+    const pannedRange = await range.boundingBox(), visible = await node('a').boundingBox();
+    assert.ok(visible && visible.y + visible.height < 1000);
+    await dragShapeEdge(visible, 'bottom', .27, 0, 22);
+    const after = await readGeometry(), delta = 22 / viewport.zoom;
+    const originalFull = before.find(item => item.id === 'a'), resizedFull = after.find(item => item.id === 'a');
+    assert.ok(Math.abs(resizedFull.height - originalFull.height - delta) < 1);
+    assert.deepEqual(after.filter(item => item.id !== 'a'), before.filter(item => item.id !== 'a'),
+      'The offscreen summary keeps its independent full-detail geometry');
+    const savedHeight = await page.evaluate(() => window.__store.getState().nodes.find(item => item.id === 'b').data.overviewResizeHeight);
+    assert.ok(Math.abs(savedHeight - (original.height + 22) / viewport.zoom) < 1);
+    assert.equal(await node('b').count(), 0);
+    assert.deepEqual(await readScope(), scope); assert.deepEqual(await range.boundingBox(), pannedRange);
+    await selected(['a', 'b'], []);
+    await page.evaluate(vp => window.__rf.setViewport(vp, { duration: 0 }), viewport);
+    await page.waitForFunction(original => {
+      const rect = document.querySelector('.react-flow__node[data-id="b"] [data-node-overview-surface]')?.getBoundingClientRect();
+      return rect && Math.abs(rect.height - original.height - 22) < 1 && Math.abs(rect.y - original.y) < 1;
+    }, original).catch(async error => {
+      throw new Error('Restored summary geometry differs from its expected bottom-edge resize: ' +
+        JSON.stringify({ original, current: await summary.boundingBox(), savedHeight, viewport }), { cause: error });
+    });
+    assert.deepEqual(await range.boundingBox(), initialRange);
+    await undo();
+    await page.waitForFunction(height => Math.abs(document.querySelector('.react-flow__node[data-id="b"] [data-node-overview-surface]').getBoundingClientRect().height - height) < 1,
+      original.height);
+    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readScope(), scope);
+  });
+  await probe('object edges work at a second zoom and cancel without replacing the range or changing members', async () => {
+    await shapeFixture();
+    const captured = await readScope(), before = await readGeometry();
+    await page.evaluate(() => window.__rf.setViewport({ x: 240, y: 90, zoom: .8 }, { duration: 0 }));
+    await page.waitForFunction(width => Math.abs(document.querySelector('[data-selection-region]').getBoundingClientRect().width - width) < 1,
+      captured.rect.width * .8);
+    const box = await node('a').boundingBox();
+    await dragShapeEdge(box, 'left', .68, -24, 16, async () => {
+      assertResized(before, await readGeometry(), ['a', 'b'], 'left', -30, 20);
+      await page.keyboard.press('Escape');
+    });
+    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readScope(), captured); await selected(['a', 'b'], []);
+    await dragShapeEdge(await node('a').boundingBox(), 'bottom-left', .5, -16, 24);
+    assertResized(before, await readGeometry(), ['a', 'b'], 'bottom-left', -20, 30);
+    assert.deepEqual(await readScope(), captured);
+  });
+  await probe('edges of the tight group and a selected frame resize without moving unselected frame contents', async () => {
+    await shapeFixture();
+    await panel().locator('[data-selection-handle-toggle]').click();
+    await page.waitForFunction(() => {
+      const union = document.querySelector('[data-selection-shape-edges]:not([data-shape-node-id])')?.getBoundingClientRect();
+      const members = ['a', 'b'].map(id => document.querySelector('.react-flow__node[data-id="' + id + '"]')?.getBoundingClientRect());
+      return union && members.every(Boolean) && Math.abs(union.left - Math.min(...members.map(box => box.left))) < 1
+        && Math.abs(union.top - Math.min(...members.map(box => box.top))) < 1;
+    });
+    const tight = page.locator('[data-selection-shape-edges]:not([data-shape-node-id])');
+    const bounds = await tight.boundingBox(), before = await readGeometry();
+    await dragShapeEdge(bounds, 'top-left', .5, -11, -22);
+    assertResized(before, await readGeometry(), ['a', 'b'], 'top-left', -20, -40);
+    await undo(); assert.deepEqual(await readGeometry(), before);
+    await panel().locator('[data-selection-handle-toggle]').click();
+    await choose('frames'); await selected(['f'], []);
+    const captured = await readScope(), frame = await node('f').boundingBox();
+    await dragShapeEdge(frame, 'left', .71, -11, 0);
+    assertResized(before, await readGeometry(), ['f'], 'left', -20, 0);
+    assert.deepEqual(await readScope(), captured);
+    const resized = await readGeometry(), top = page.locator('[data-shape-node-id="f"] [data-resize-edge="top"]');
+    await top.focus(); await page.keyboard.press('Shift+ArrowUp');
+    assertResized(resized, await readGeometry(), ['f'], 'top', 0, -10);
+    await choose('edges'); assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
   });
   await probe('marquee classifies frames separately and retains the same three candidate sets', async () => {
     await fixture(); await frameMarquee();
@@ -322,13 +325,14 @@ try {
       assert.match(await panel().innerText(), /选区属性/);
       assert.equal(await page.locator('[data-selection-region-resize]').isVisible(), true);
       const sizing = panel().locator('[data-selection-handle-toggle]');
-      assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
       if (type === 'edges') {
+        assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
         assert.equal(await sizing.count(), 0, 'Connections have no object sizing controls');
       } else {
+        assert.ok(await page.locator('[data-selection-resize]:visible').count() >= 8, 'A spatial selection exposes its object borders immediately');
         await sizing.click();
         assert.equal(await page.locator('[data-selection-region-resize]:visible').count(), 0);
-        assert.equal(await page.locator('[data-selection-resize]:visible').count(), 3,
+        assert.equal(await page.locator('[data-selection-resize]:visible').count(), 8,
           'Explicit sizing uses the visible object bounds for one frame or several nodes');
         await sizing.click();
         await page.locator('[data-selection-region-resize]').waitFor();

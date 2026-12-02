@@ -442,7 +442,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const extendedHeight = writingQuestion && configuredHeight != null && draftCardHeight > configuredHeight
     ? draftCardHeight : undefined;
   const heldHeight = writingQuestion && !metadataEditing ? undefined : viewHeight.height;
-  const fixedHeight = overview ? undefined : extendedHeight ?? configuredHeight ?? heldHeight;
+  const fixedHeight = overview ? data.overviewResizeHeight : extendedHeight ?? configuredHeight ?? heldHeight;
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
   const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
   const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -460,6 +460,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       data-connection-layout={connectionLayout}
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
       data-node-overview-surface={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
+      data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
       data-node-overview-kind={overview ? (isHuman ? 'human' : isStart ? 'start' : 'thought') : undefined}
       data-node-stale={isStale || undefined}
       data-node-detail-locked={data.detailLevel || undefined}
@@ -500,9 +501,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDropTarget(true); }}
       onDragLeave={() => setIsDropTarget(false)}
     >
-      {!isViewerMode && (selected || selectedNodeId === id) && !zoomedOut && !isCollapsed && (
-        <NodeResizeControls id={id} />
-      )}
+      {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview={overview} />}
       {data.focusRole === 'down' && !glyphTier && (
         // Context Focus: floating corner tag — the card may have no meta
         // row yet (unanswered follow-up), so it cannot live there

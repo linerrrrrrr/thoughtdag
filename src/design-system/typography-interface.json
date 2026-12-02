@@ -79,8 +79,7 @@
       "[data-selection-region-grips]": "canvas-geometry"
     },
     "src/components/SelectionResizeControls.tsx": {
-      "[data-selection-resizer]": "canvas-geometry",
-      "[data-selection-size-strip]": "canvas-screen-tools"
+      "[data-selection-resizer]": "canvas-geometry"
     },
     "src/components/SuperDocEditor.tsx": {
       "[data-superdoc-toolbar]": "portal",

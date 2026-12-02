@@ -1,5 +1,9 @@
 .selection-region, .selection-resizer { position: absolute; z-index: 4; pointer-events: none; }
 .selection-resizer { z-index: 5; }
+/* In a marquee, a node's actual contour wins when it meets the range.
+   The range remains above the move surface in the surrounding whitespace. */
+.selection-resizer:not([data-selection-region-surface]) { z-index: auto; }
+.selection-resizer:not([data-selection-region-surface], [data-single-selection-move]) > .selection-move-surface { z-index: 5; }
 [data-selection-region-surface] { border: 1px solid var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
 /* Within the pane, the viewport (z-index 2) owns object hits while editing.
    A retained marquee sits above it and accepts clicks across its entire fill. */
@@ -10,7 +14,6 @@
 .selection-resizer[data-single-selection-move] { z-index: auto; }
 .selection-resizer[data-single-selection-move] > .selection-move-surface { z-index: 1; }
 .react-flow__pane:has(.selection-region[data-selection-additive]) .selection-resizer[data-single-selection-move] > .selection-move-surface { pointer-events: none; }
-.selection-resizer[data-single-selection-move] > .selection-resize-handle { z-index: 5; }
 .selection-region-hit { position: absolute; z-index: 1; inset: -1px; pointer-events: auto; padding: 0; border: 0; background: transparent; }
 .selection-region[data-selection-additive] > .selection-region-hit { pointer-events: none; }
 .selection-region-hit:focus-visible { outline: 2px solid var(--color-accent); }
@@ -19,7 +22,9 @@
 .react-flow:has([data-selection-resizer], .react-flow__selection) .react-flow__node.selected .react-flow__resize-control { display: none; }
 .selection-move-surface { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; pointer-events: auto; touch-action: none; background: transparent; }
 .selection-move-surface:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.selection-resize-handle { position: absolute; z-index: 1; width: var(--resize-hit-size); height: var(--resize-hit-size); pointer-events: auto; transform: translate(-50%, -50%); }
+.selection-resize-handle { position: absolute; z-index: 1; width: var(--resize-hit-size); height: var(--resize-hit-size); padding: 0; border: 0; background: transparent; pointer-events: auto; touch-action: none; transform: translate(-50%, -50%); }
+.selection-resize-handle:focus-visible { outline: 1px solid var(--color-accent); }
+.selection-resize-handle[hidden] { display: none; }
 .selection-resize-width { left: 100%; top: 50%; }
 .selection-resize-height { left: 75%; top: 100%; }
 .selection-resize-both { left: 100%; top: 100%; }
@@ -32,71 +37,5 @@
 /* Keep range grips above the selection's move surface. */
 .selection-region-grips { position: absolute; z-index: 6; pointer-events: none; }
 .selection-region-grips > .selection-resize-height { left: 50%; }
-.selection-region-grips[data-narrow] .resize-grip { transform: none; }
 .selection-region-resize { left: 0; top: 0; }
-.selection-region-resize .resize-grip-both { transform: rotate(180deg) translate(-6px, -6px); }
-
-.selection-size-anchor {
-  position: absolute;
-  z-index: 5;
-  pointer-events: none;
-}
-.selection-size-strip {
-  position: relative;
-  display: flex;
-  width: max-content;
-  height: 32px;
-  border-radius: var(--radius-content);
-  background: var(--color-card);
-  color: var(--color-ink);
-  pointer-events: auto;
-  user-select: none;
-  white-space: nowrap;
-}
-.selection-size-strip::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--color-line);
-  border-radius: inherit;
-  pointer-events: none;
-}
-.selection-size-strip > button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: none;
-  min-width: 32px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--color-ink-muted);
-  font-size: var(--text-control);
-  line-height: 1;
-  touch-action: none;
-  user-select: none;
-}
-.selection-size-strip > button:first-child { border-radius: var(--radius-content) 0 0 var(--radius-content); }
-.selection-size-strip > button:last-of-type { border-radius: 0 var(--radius-content) var(--radius-content) 0; }
-.selection-size-strip > button + button::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  height: 14px;
-  width: 1px;
-  background: var(--color-line);
-  pointer-events: none;
-}
-.selection-size-strip > button:hover { background: var(--color-wash); color: var(--color-ink); }
-.selection-size-strip > button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-.selection-size-strip > button[data-dragging="true"] {
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card));
-  color: var(--color-accent-strong);
-}
-.selection-size-strip > button > * { pointer-events: none; }
-.selection-size-strip svg { flex: none; width: 15px; height: 15px; }
-.selection-size-strip .size-axis-value { color: var(--color-ink); font-variant-numeric: tabular-nums; }
-.selection-size-strip > button[data-dragging="true"] .size-axis-value { color: inherit; }
-.selection-size-strip[data-size-style="icons"] > button { width: 32px; padding: 0; }
+[data-selection-shape-edges] { position: absolute; z-index: 7; pointer-events: none; }

@@ -186,14 +186,20 @@ async function clearFromBlank() {
 const nodeGeometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
 async function handlePoint(selector, cursor) {
   const handle = page.locator(selector);
-  await handle.hover();
+  await handle.waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const box = await handle.boundingBox();
-  assert.ok(box && box.width >= 24 && box.height >= 24, `The resize target is visible and usable: ${selector}`);
-  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const edge = await handle.getAttribute('data-resize-edge');
+  assert.ok(box && (edge ? box.width > 0 && box.height > 0 : box.width >= 24 && box.height >= 24),
+    `The resize target is visible and usable: ${selector}`);
+  const point = { x: box.x + box.width * (edge === 'top' || edge === 'bottom' ? .29 : .5),
+    y: box.y + box.height * (edge === 'left' || edge === 'right' ? .29 : .5) };
   await page.mouse.move(point.x, point.y);
   const hit = await handle.evaluate((el, point) => {
     const target = document.elementFromPoint(point.x, point.y);
-    return { owns: el.contains(target), cursor: target && getComputedStyle(target).cursor };
+    const sameGroupEdge = el.hasAttribute('data-resize-edge') && target?.closest('[data-resize-edge]')?.getAttribute('data-resize-edge') === el.getAttribute('data-resize-edge')
+      && target.closest('[data-selection-resizer]') === el.closest('[data-selection-resizer]');
+    return { owns: el.contains(target) || sameGroupEdge, cursor: target && getComputedStyle(target).cursor };
   }, point);
   assert.deepEqual(hit, { owns: true, cursor }, `The resize handle owns its pointer target: ${selector}`);
   return point;
@@ -502,7 +508,7 @@ try {
   await probe('another selected object owns its geometry while the previous marquee can be resumed', async () => {
     await fixture(); await singleNodeMarquee();
     const saved = await region();
-    await node('b').locator('[data-node-details-header]').click();
+    await node('b').locator('[data-node-details-header]').click({ position: { x: 20, y: 8 } });
     await selected(['b'], []);
     await page.locator('[data-selection-section="nodes"]').waitFor();
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
@@ -513,11 +519,11 @@ try {
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Picking a line does not expose obsolete node handles');
     assert.deepEqual(await region(), saved);
     await resumeRegion('nodes'); await selected(['a'], []);
-    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 8);
     await switchResizeTarget();
     await handlePoint('[data-selection-resize="both"]', 'nwse-resize');
   });
-  await probe('covering an empty marquee edits one boundary and offers explicit batch resizing', async () => {
+  await probe('covering an empty marquee retains the drawn range and enables direct and tight-boundary batch resizing', async () => {
     await fixture();
     await page.evaluate(() => {
       const graph = window.__store.getState(), [left, file, outside] = graph.nodes;
@@ -547,7 +553,7 @@ try {
       assert.deepEqual((await region()).edgeIds, ['bc']);
       assert.equal(await page.locator('[data-selection-region-surface]:visible').count(), 1);
       assert.equal(await rangeGrips.count(), 1);
-      assert.equal(await objects.count(), 0, 'The node union cannot leave grips in the gap between cards');
+      assert.equal(await objects.count(), 16, 'Both selected cards expose their eight actual edges');
       assert.equal(await owner.count(), 0);
     };
 
@@ -563,7 +569,7 @@ try {
     await switchResizeTarget();
     assert.equal(await rangeGrips.count(), 0);
     assert.equal(await page.locator('[data-selection-region]:visible').count(), 0);
-    assert.equal(await objects.count(), 3);
+    assert.equal(await objects.count(), 8);
     const a = await node('a').boundingBox(), b = await node('b').boundingBox();
     const expectedBounds = { left: a.x, top: b.y, right: b.x + b.width, bottom: a.y + a.height };
     await page.waitForFunction(expected => {
@@ -581,7 +587,8 @@ try {
       const current = resized.find(item => item.id === original.id);
       if (original.id === 'c') { assert.deepEqual(current, original); continue; }
       near(current.width, original.width + 25, 'selected node width');
-      near(current.height, original.height + 35, 'selected node height');
+      assert.equal(current.height, original.height, 'A reduced card keeps its full-detail height');
+      near((await node(original.id).boundingBox()).height, (original.id === 'a' ? a : b).height + 35, 'selected overview height');
       assert.deepEqual(current.position, original.position);
     }
     await switchResizeTarget(); await verifyRange();
@@ -720,10 +727,10 @@ try {
       const width = before.rect.width * zoom, height = before.rect.height * zoom;
       const visibleGrips = page.locator('[data-selection-region-resize]:visible, [data-selection-region-axis]:visible');
       if (before.nodeIds.length) {
-        // Bring the two corners within the same pointer hit area while keeping the PDF fully enclosed.
+        // Keep this range gesture clear of the newly resizable PDF corner.
         const card = await node('a').boundingBox(), area = await page.locator('[data-selection-region]').boundingBox();
-        await dragFrom(await grip('both'), card.x + card.width + 2 - area.x - area.width,
-          card.y + card.height + 2 - area.y - area.height);
+        await dragFrom(await grip('both'), card.x + card.width + 12 - area.x - area.width,
+          card.y + card.height + 12 - area.y - area.height);
         await selected(['a'], []);
         await page.locator('[data-canvas-detail-trigger]').click();
         await page.locator('[data-canvas-detail-panel]').waitFor();
@@ -789,11 +796,13 @@ try {
       if (before.nodeIds.length) {
         await switchResizeTarget();
         const card = await node('a').boundingBox();
-        const heightGrip = await handlePoint('[data-selection-resize="height"]', 'ns-resize');
-        near(heightGrip.y, card.y + card.height, 'the object height grip stays on the summary card');
+        const heightGrip = { x: card.x + card.width * .29, y: card.y + card.height };
+        assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-resize-edge]')?.dataset.resizeEdge,
+          heightGrip), 'bottom', 'The actual PDF summary border receives the resize gesture');
         await dragFrom(heightGrip, 0, -40);
-        assert.ok((await nodeGeometry()).find(item => item.id === 'a').height < geometry.find(item => item.id === 'a').height);
-        assert.deepEqual((await region()).rect, restored.rect, 'Shrinking the full PDF height preserves the range around its summary');
+        assert.ok((await node('a').boundingBox()).height < card.height, 'Dragging the summary border shrinks its visible height');
+        assert.equal((await nodeGeometry()).find(item => item.id === 'a').height, geometry.find(item => item.id === 'a').height);
+        assert.deepEqual((await region()).rect, restored.rect, 'Shrinking the PDF summary preserves the drawn range');
       }
     });
   }

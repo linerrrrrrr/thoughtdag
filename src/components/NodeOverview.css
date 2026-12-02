@@ -19,6 +19,16 @@
   min-height: 0;
   overflow: clip;
 }
+/* Cropping a deliberately shortened preview must leave ports and its live edges reachable. */
+[data-overview-sized] > :is(.drag-handle, .node-overview, .conversation-node-content) {
+  max-height: 100%;
+  min-height: 0;
+  overflow: clip;
+}
+[data-overview-sized] > .conversation-node-content {
+  display: flex;
+  flex-direction: column;
+}
 [data-node-overview-surface] {
   --node-shell-stroke: calc(1px * var(--overview-zoom, 1));
 }

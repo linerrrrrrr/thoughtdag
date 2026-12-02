@@ -69,7 +69,8 @@ export const edgeStrokeScale = numbers.edgeStroke;
 export const edgeLabelScale = numbers.edgeLabel;
 export const edgeOrderScale = numbers.edgeOrder;
 export const edgeHitWidth = (zoom: number, base = defaultEdgeHitWidth) => Math.max(base, minimumEdgeHitWidth / zoom);
-export const resizeMarkSize = (zoom: number) => Math.min(16, Math.max(12, 14 * zoom));
+export const SHAPE_EDGE_HIT = 10;
+export const SHAPE_CORNER_HIT = 16;
 export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';

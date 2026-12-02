@@ -60,7 +60,6 @@
     "src/components/ProjectUuid.tsx": ["ProjectUuid"],
     "src/components/QuestionAttachmentDialog.tsx": ["QuestionAttachmentDialog"],
     "src/components/QuestionAttachments.tsx": ["QuestionAttachmentTile", "QuestionAttachmentTray", "QuestionAttachments", "QuestionFilePicker", "SentQuestionAttachments"],
-    "src/components/ResizeGrip.tsx": ["ResizeGrip"],
     "src/components/RichDocumentEditor.tsx": ["LinkEditor", "RichDocumentBody", "RichDocumentEditor", "Tool", "imageFile"],
     "src/components/RunnableNode.tsx": ["RunnableNode"],
     "src/components/SearchBar.tsx": ["SearchBar"],

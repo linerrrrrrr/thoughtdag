@@ -238,7 +238,7 @@
 .effect-handle-box { width: 9rem; height: 5rem; border-radius: var(--radius-content); }
 .effect-target { position: absolute; right: 0; bottom: 0; height: var(--sample-value); width: var(--sample-value); }
 [data-effect-kind='hit'] .effect-target { display: grid; place-items: center; outline: 1px dashed var(--color-accent-strong); background: var(--sample-wash); }
-.effect-target i { display: block; height: var(--sample-mark); width: var(--sample-mark); border-right: 2px solid var(--color-accent-strong); border-bottom: 2px solid var(--color-accent-strong); }
+.effect-handle-box[data-shape-side-hit] .effect-target { top: 0; bottom: 0; height: 100%; translate: 50% 0; }
 .effect-handle-box[data-edge-hit] { height: 0; outline: 0; }
 .effect-handle-box[data-edge-hit] .effect-target { width: 100%; bottom: auto; top: 0; translate: 0 -50%; }
 .effect-handle-box[data-edge-hit] i { width: 100%; height: 1px; border: 0; background: var(--color-accent-strong); }

@@ -32,6 +32,7 @@ try {
   await build({
     stdin: { contents: `
       export * from './lib/node-geometry';
+      export { resizeEdges } from './lib/resize-controls';
       export { registerNodeContentHeightMeasure, measureConversationContentHeight } from './lib/node-content-height';
       import { create } from 'zustand';
       import { createNodeSlice } from './store/slices/nodes';
@@ -46,13 +47,61 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { applySelectionGeometry: apply, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
+  const { applySelectionGeometry: apply, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy, resizeFromEdge, resizeEdges, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
     attachments: [], highlights: [], tokenCount: 0, ...data,
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
+
+  test('all eight handles resize in pointer coordinates and keep the opposite edge fixed', () => {
+    const original = node('a', 600, 400, {}, 100, 50);
+    const untouched = node('b');
+    const expected = {
+      left: [130, 50, 570, 400], right: [100, 50, 630, 400],
+      top: [100, 25, 600, 425], bottom: [100, 50, 600, 375],
+      'top-left': [130, 25, 570, 425], 'top-right': [100, 25, 630, 425],
+      'bottom-left': [130, 50, 570, 375], 'bottom-right': [100, 50, 630, 375],
+    };
+    assert.deepEqual(new Set(resizeEdges), new Set(Object.keys(expected)));
+    for (const edge of resizeEdges) {
+      const state = [original, untouched], resized = resizeFromEdge(state, [original], edge, 30, -25);
+      const { position, width, height } = resized[0];
+      assert.deepEqual([position.x, position.y, width, height], expected[edge], edge);
+      if (position.x === original.position.x && position.y === original.position.y) assert.equal(position, original.position);
+      assert.equal(resized[1], untouched);
+      assert.equal(resizeFromEdge(resized, [original], edge, 30, -25), resized, 'Repeating a pointer position has no side effects');
+      assert.equal(resizeFromEdge(state, [original], edge, NaN, -25), state);
+    }
+  });
+  test('group corner drags keep each original anchor after clipping and aspect locking', () => {
+    const cards = [node('a', 600, 300, { stepKind: 'note' }, 50, -30),
+      node('b', 800, 400, { stepKind: 'note', lockAspectRatio: true }, 700, -80)];
+    const resized = resizeFromEdge(cards, cards, 'top-left', -400, -50);
+    assert.deepEqual(sizes(resized), [[860, 350], [860, 430]]);
+    for (const [index, card] of resized.entries()) {
+      const original = cards[index];
+      assert.equal(card.position.x + card.width, original.position.x + original.width);
+      assert.equal(card.position.y + card.height, original.position.y + original.height);
+    }
+    assert.equal(resizeFromEdge(resized, cards, 'top-left', -500, -50), resized);
+    const upper = resizeFromEdge(cards, cards, 'top', 80, -20);
+    assert.deepEqual(sizes(upper), [[600, 320], [840, 420]]);
+    assert.deepEqual(upper.map(card => card.position), [{ x: 50, y: -50 }, { x: 700, y: -100 }]);
+  });
+  test('dragging back restores natural dimensions and position after live measurements or content updates', () => {
+    const original = { ...node('a', 600, 300, { fitContentHeight: true }, -75, 40), width: undefined, height: undefined,
+      measured: { width: 520, height: 460 } };
+    const [resized] = resizeFromEdge([original], [original], 'top-left', 20, 30);
+    assert.deepEqual([resized.width, resized.height, resized.position], [500, 430, { x: -55, y: 70 }]);
+    const live = { ...resized, measured: { width: 500, height: 430 }, data: { ...resized.data, response: 'Updated while dragging' } };
+    const [restored] = resizeFromEdge([live], [original], 'top-left', 0, 0);
+    assert.deepEqual([restored.width, restored.height, restored.position], [undefined, undefined, original.position]);
+    assert.equal(restored.data.fitContentHeight, true);
+    assert.equal(restored.data.contentHeightIntent, original.data.contentHeightIntent);
+    assert.equal(restored.data.response, live.data.response);
+  });
 
   test('full-content height sums actual question and answer content without ratio blank space', () => {
     const style = { width: '600px' };
@@ -74,6 +123,41 @@ try {
     split.offsetHeight = 600;
     root.dataset.nodeDetailLevel = 'summary';
     assert.equal(measureConversationContentHeight(root), undefined);
+  });
+  test('mixed-detail edge resizing uses each visible height and keeps the reduced card’s full-card settings', () => {
+    const reduced = { ...node('r', 600, 460, { lockAspectRatio: true, fitContentHeight: true }, 20, 100),
+      measured: { width: 600, height: 100 } };
+    const full = node('f', 600, 450, {}, 800, 120);
+    const original = [reduced, full], overview = new Set(['r']);
+    const next = resizeFromEdge(original, original, 'top', 0, -20, overview);
+    assert.deepEqual(next.map(n => [n.width, n.height, n.data.overviewResizeHeight, n.position.y]),
+      [[720, 460, 120, 80], [600, 470, undefined, 100]]);
+    assert.equal(next[0].data.fitContentHeight, true);
+    const returned = resizeFromEdge(next, original, 'top', 0, 0, overview);
+    assert.deepEqual(returned.map(n => [n.width, n.height, n.data.overviewResizeHeight, n.position.y]),
+      [[600, 460, undefined, 100], [600, 450, undefined, 120]]);
+    const narrowed = resizeFromEdge(original, original, 'left', 30, 0, overview);
+    assert.deepEqual([narrowed[0].width, narrowed[0].data.overviewResizeHeight, narrowed[0].position], [570, 95, { x: 50, y: 100 }]);
+    const unlocked = [{ ...reduced, data: { ...reduced.data, lockAspectRatio: false } }];
+    assert.equal(resizeFromEdge(unlocked, unlocked, 'right', 30, 0, overview)[0].data.overviewResizeHeight, undefined);
+    assert.equal(resizeFromEdge(unlocked, unlocked, 'bottom', 0, -500, overview)[0].data.overviewResizeHeight, 32);
+  });
+  test('reduced card height and its anchor survive undo and redo while its answer streams', () => {
+    const original = { ...node('a', 600, 500, { isLoading: true, lockAspectRatio: true }, -20, 55),
+      measured: { width: 600, height: 100 } };
+    const store = makeStore(), nodes = [original], edges = [];
+    store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+    const resized = resizeFromEdge(nodes, nodes, 'top', 0, -30, new Set(['a']));
+    store.setState({ nodes: resized }); store.getState().pushHistory();
+    store.setState({ nodes: resized.map(n => ({ ...n, data: { ...n.data, response: 'new answer chunk' } })) });
+    store.getState().undo();
+    const [undone] = store.getState().nodes;
+    assert.deepEqual([undone.width, undone.height, undone.position.y, undone.data.overviewResizeHeight], [600, 500, 55, undefined]);
+    assert.equal(undone.data.response, 'new answer chunk');
+    store.getState().redo();
+    const [redone] = store.getState().nodes;
+    assert.deepEqual([redone.width, redone.height, redone.position.y, redone.data.overviewResizeHeight], [780, 500, 25, 130]);
+    assert.equal(redone.data.response, 'new answer chunk');
   });
   test('numeric width and height use the stored card size over compact preview measurements', () => {
     const n = { ...node('a'), measured: { width: 520, height: 90 } };

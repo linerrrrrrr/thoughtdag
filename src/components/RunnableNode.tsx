@@ -67,8 +67,9 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
     <div className={`content-card runnable-node w-full h-full min-w-0 flex flex-col bg-card rounded-node border border-line ${active ? 'node-selected' : ''} ${data.archived ? 'opacity-35' : ''}`}
       data-type-surface="canvas-geometry" data-cursor="inherit" data-runnable-node={kind}
       data-node-overview-kind={overview ? kind : undefined} data-node-overview-surface={overview ? level : undefined}
+      data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
       data-node-detail-level={level} data-node-detail-locked={data.detailLevel || undefined}
-      style={nodeShellMetrics(width, height)}
+      style={{ ...nodeShellMetrics(width, height), height: overview ? data.overviewResizeHeight : undefined }}
       onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) useStore.getState().setSelectedNodeId(id); }}>
       <NodeConnectionHandles id={id} large={overview} />
       {overview ? (
@@ -145,7 +146,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
           </section>}
         </div>
       </div>}
-      {!overview && editable && active && <NodeResizeControls id={id} />}
+      {editable && <NodeResizeControls id={id} selected={active} overview={overview} />}
     </div>
   );
 }

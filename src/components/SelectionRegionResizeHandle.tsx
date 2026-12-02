@@ -8,7 +8,6 @@ import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useStore } from '../store';
 import type { ThoughtNode } from '../types';
 import { isImeComposing } from '../utils';
-import ResizeGrip from './ResizeGrip';
 
 const handles = ['origin', 'width', 'height', 'both'] as const;
 type Handle = typeof handles[number];
@@ -99,7 +98,7 @@ export default function SelectionRegionResizeHandle({ region, style }: { region:
         data-selection-region-resize={origin || undefined} data-selection-region-axis={origin ? undefined : handle}
         hidden={capturedOnly ? handle !== active : !fits[handle] || (connecting && !active)}
         className={`selection-resize-handle selection-resize-${direction}${origin ? ' selection-region-resize' : ''} nodrag nopan`}
-        aria-label={label} data-tooltip={label} style={resizeControlStyle(zoom)} data-resize-active={active === handle || undefined}
+        aria-label={label} style={resizeControlStyle(zoom)} data-resize-active={active === handle || undefined}
         onPointerDown={event => {
           if (event.button !== 0 || drag.current) return;
           event.stopPropagation();
@@ -122,7 +121,7 @@ export default function SelectionRegionResizeHandle({ region, style }: { region:
           activate();
           resize(region, handle, dx * step, dy * step, paths());
           restoreGripFocus(event.currentTarget);
-        }}><ResizeGrip direction={direction} /></button>;
+        }} />;
     })}
   </div>;
 }

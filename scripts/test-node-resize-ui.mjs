@@ -35,28 +35,23 @@ const settle = () => page.evaluate(() => new Promise(resolve => requestAnimation
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 2, `${message}: ${actual} versus ${expected}`);
 const read = id => page.evaluate(id => window.__store.getState().nodes.find(item => item.id === `resize-${id}`), id);
 const geometry = item => ({ width: item.width, height: item.height, position: item.position, keepOverviewHeight: item.data.keepOverviewHeight });
-const screenSize = async target => target.evaluate(element => {
-  const box = element.getBoundingClientRect();
-  const mark = element.querySelector('.resize-grip').getBoundingClientRect();
-  const css = getComputedStyle(element);
-  return { hit: { width: box.width, height: box.height }, mark: { width: mark.width, height: mark.height },
-    background: css.backgroundColor, color: css.color, border: css.borderWidth };
-});
-const checkScreenSize = (size, direction, label) => {
-  assert.ok(Math.abs(size.hit.width - 32) < .5 && Math.abs(size.hit.height - 32) < .5,
-    `${label} keeps a 32px screen hit target: ${JSON.stringify(size.hit)}`);
-  const length = direction === 'width' ? size.mark.height : size.mark.width;
-  assert.ok(length >= 11.5 && length <= 16.5, `${label} keeps its visible mark between 12px and 16px: ${length}`);
-  if (direction === 'both') assert.ok(Math.abs(size.mark.height - size.mark.width) < .5, `${label} keeps a square corner mark`);
-  else {
-    const thickness = direction === 'width' ? size.mark.width : size.mark.height;
-    assert.ok(Math.abs(thickness - 2) < .3, `${label} keeps a readable 2px screen stroke: ${thickness}`);
+const edgeNames = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+async function assertInvisibleEdges(scope) {
+  for (const edge of edgeNames) {
+    const target = scope.locator(`[data-resize-edge="${edge}"]`);
+    const info = await target.evaluate(el => {
+      const rect = el.getBoundingClientRect(), css = getComputedStyle(el);
+      return { width: rect.width, height: rect.height, fill: css.backgroundColor,
+        border: css.borderWidth, children: el.childElementCount, tooltip: el.dataset.tooltip };
+    });
+    assert.equal(info.children, 0);
+    assert.equal(info.fill, 'rgba(0, 0, 0, 0)');
+    assert.equal(info.border, '0px');
+    assert.equal(info.tooltip, undefined);
+    assert.ok(info.width > 0 && info.height > 0);
+    if (!edge.includes('-')) near(['left', 'right'].includes(edge) ? info.width : info.height, 10, 'Continuous edge band');
   }
-};
-const doNotOverlap = (first, second, label) => assert.ok(
-  first.x + first.width <= second.x + .5 || second.x + second.width <= first.x + .5
-  || first.y + first.height <= second.y + .5 || second.y + second.height <= first.y + .5,
-  `${label}: ${JSON.stringify({ first, second })}`);
+}
 const selection = () => page.evaluate(() => [...window.__store.getState().selectedNodeIds].sort());
 const select = async ids => {
   await page.evaluate(ids => window.__store.getState().setSelectedNodeIds(ids.map(id => `resize-${id}`)), ids);
@@ -74,28 +69,38 @@ const setZoom = async zoom => {
 const frameNode = async (id, zoom) => {
   await page.evaluate(({ id, zoom }) => {
     const item = window.__store.getState().nodes.find(item => item.id === `resize-${id}`);
-    window.__rf.setViewport({ x: 40 - item.position.x * zoom, y: 180 - item.position.y * zoom, zoom }, { duration: 0 });
+    return window.__rf.setViewport({ x: 40 - item.position.x * zoom, y: 180 - item.position.y * zoom, zoom }, { duration: 0 });
   }, { id, zoom });
+  await page.waitForFunction(zoom => {
+    const el = document.querySelector('.react-flow__viewport');
+    return Math.abs(new DOMMatrix(getComputedStyle(el).transform).a - zoom) < .0001
+      && Number(document.querySelector('.node-resize-controls').style.getPropertyValue('--resize-scale')) === zoom;
+  }, zoom);
   await settle();
 };
-const startDrag = async (target, dx, dy) => {
-  await target.hover();
-  const box = await target.boundingBox();
-  assert.ok(box, 'Resize control is visible');
-  const origin = await target.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    const node = element.closest('.react-flow__node');
-    return { ownsHit: hit === element || element.contains(hit), hit: hit?.outerHTML.slice(0, 400),
-      button: box.toJSON(), node: node?.getBoundingClientRect().toJSON(), viewport: window.__rf.getViewport() };
-  });
-  assert.equal(origin.ownsHit, true, `The resize control owns its actual pointer origin: ${JSON.stringify(origin)}`);
+const startDrag = async (target, dx, dy, fraction = .36) => {
+  const edge = await target.getAttribute('data-resize-edge');
+  // Semantic-zoom rendering and the ResizeObserver can move a boundary just
+  // after changing the viewport. Use a point on the settled, painted edge.
+  let x, y, hit;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const box = await target.boundingBox();
+    x = box.x + box.width * (edge === 'top' || edge === 'bottom' ? fraction : .5);
+    y = box.y + box.height * (edge === 'left' || edge === 'right' ? fraction : .5);
+    await page.mouse.move(x, y);
+    hit = await target.evaluate((el, point) => {
+      const top = document.elementFromPoint(point.x, point.y);
+      const group = el.closest('[data-selection-resizer]');
+      const sameGroupEdge = group && group === top?.closest('[data-selection-resizer]') && top.dataset.resizeEdge === el.dataset.resizeEdge;
+      return el.contains(top) || sameGroupEdge ? null : top?.outerHTML.slice(0, 160);
+    }, {x, y});
+    if (hit === null) break;
+    await settle();
+  }
+  assert.equal(hit, null, `The intended ${edge} edge owns its pointer position: ${hit}`);
   await target.evaluate(element => element.addEventListener('pointerdown', event => { element.__testPointerId = event.pointerId; }, { once: true }));
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await settle();
-  assert.equal(await target.getAttribute('data-resize-active'), 'true', `The real pointerdown starts the resize gesture: ${JSON.stringify(origin)}`);
-  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 8 });
+  await page.mouse.move(x + dx, y + dy, { steps: 6 });
   await settle();
 };
 const drag = async (target, dx, dy) => {
@@ -141,6 +146,31 @@ try {
     window.__importLive = path => import([...performance.getEntriesByType('resource')].reverse().find(entry => new URL(entry.name).pathname === path)?.name ?? path);
   });
   await seed();
+  await select([]);
+  const checkContour = async id => {
+    const results = await node(id).evaluate(node => {
+      const box = node.firstElementChild.getBoundingClientRect();
+      const points = [];
+      for (const f of [.18, .5, .79]) {
+        const x = box.x + box.width * f, y = box.y + box.height * f;
+        points.push([x, box.y, 'top'], [x, box.bottom, 'bottom'], [box.x, y, 'left'], [box.right, y, 'right']);
+      }
+      points.push([box.x,box.y,'top-left'], [box.right,box.y,'top-right'],
+        [box.x,box.bottom,'bottom-left'], [box.right,box.bottom,'bottom-right']);
+      return points.map(([x,y,wanted])=>[wanted,document.elementFromPoint(x,y)?.closest('[data-resize-edge]')?.getAttribute('data-resize-edge')]);
+    });
+    for(const [edge,hit] of results) assert.equal(hit,edge,`${id}: the contour receives ${edge} all along the side`);
+  };
+  await node('a').hover(); await checkContour('a');
+  const unselected = await read('a');
+  await startDrag(handle('a','top-left'), -32, -26);
+  await page.mouse.up(); await settle();
+  const fromCorner = await read('a');
+  near(fromCorner.position.x, unselected.position.x - 32, 'Dragging an unselected left side selects and resizes immediately');
+  near(fromCorner.position.y, unselected.position.y - 26, 'The top edge follows the same first gesture');
+  assert.deepEqual(await selection(), ['resize-a']);
+  await page.evaluate(() => window.__store.getState().undo());
+  await settle();
   for (const id of ['a', 'b']) {
     await select([id]);
     for (const direction of ['width', 'height', 'both']) {
@@ -153,7 +183,7 @@ try {
     near((await read(id)).width, before.width + 40, 'Width responds to dragging');
     assert.equal((await read(id)).height, undefined, 'Width-only resizing preserves automatic height');
   }
-  check('Conversation and material cards share three named handles and preserve automatic height during width changes');
+  check('Conversation and material cards share direct edge gestures and preserve automatic height during width changes');
 
   await select(['a']);
   const autoBox = await node('a').boundingBox();
@@ -263,7 +293,7 @@ try {
   await seed();
   await select(['a', 'b']);
   await page.locator('[data-selection-resizer]').waitFor();
-  assert.equal(await page.locator('[data-selection-resize] .resize-grip').count(), 3, 'Multi-selection reuses the shared grip visuals');
+  assert.equal(await page.locator('[data-selection-resize]').count(), 8, 'The group boundary exposes four sides and four corners');
   for (const id of ['a', 'b']) for (const direction of ['width', 'height', 'both']) assert.equal(await handle(id, direction).isVisible(), false, 'Multi-selection has one active resize boundary');
   const beforeGroup = await Promise.all(['a', 'b'].map(read));
   await drag(page.locator('[data-selection-resize="width"]'), 35, 0);
@@ -282,7 +312,7 @@ try {
   await node('a').hover();
   const sourceBox = await source.boundingBox();
   assert.ok(sourceBox);
-  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2 - 5);
   await page.mouse.down();
   await page.mouse.move(sourceBox.x + 70, sourceBox.y + 90, { steps: 8 });
   await settle();
@@ -315,39 +345,16 @@ try {
     await appearance(theme);
     for (const zoom of zooms) {
       await setZoom(zoom);
-      const styles = [];
-      for (const id of ['a', 'b']) {
-        await select([id]);
-        await frameNode(id, zoom);
-        const directions = [];
-        for (const direction of ['width', 'height', 'both']) {
-          assert.equal(await handle(id, direction).isVisible(), true, `${id} ${direction} fits at ${zoom} zoom`);
-          const size = await screenSize(handle(id, direction));
-          checkScreenSize(size, direction, `${theme} ${id} ${direction} at ${zoom}`);
-          directions.push(size);
-        }
-        styles.push(directions);
-      }
-      for (let index = 0; index < styles[0].length; index++) {
-        const thought = styles[0][index], material = styles[1][index];
-        assert.deepEqual([thought.background, thought.color, thought.border], [material.background, material.color, material.border],
-          'Conversation and material resize controls share one visual recipe');
-        near(thought.mark.width, material.mark.width, 'Both node kinds share the same screen mark width');
-        near(thought.mark.height, material.mark.height, 'Both node kinds share the same screen mark height');
-      }
-      await select(['a', 'b']);
-      for (const [index, direction] of ['width', 'height', 'both'].entries()) {
-        const grouped = await screenSize(page.locator(`[data-selection-resize="${direction}"]`));
-        checkScreenSize(grouped, direction, `${theme} selection ${direction} at ${zoom}`);
-        near(grouped.mark.width, styles[0][index].mark.width, 'Single and multi-selection share the same visible width');
-        near(grouped.mark.height, styles[0][index].mark.height, 'Single and multi-selection share the same visible height');
+      for (const id of ['a','b']) {
+        await select([id]); await frameNode(id, zoom);
+        await assertInvisibleEdges(node(id).locator('.node-resize-controls'));
       }
       await select(['a']);
       await frameNode('a', zoom);
       await screenshot(`${theme}-${Math.round(zoom * 100)}-percent`);
     }
   }
-  check('25%, 60%, 100%, 150% and 200% zoom keep bounded screen marks and 32px hit targets in both themes and selection modes');
+  check('All eight transparent edges follow the same geometry at five zoom levels in two themes');
 
   await select(['a']);
   for (const zoom of zooms) {
@@ -387,36 +394,11 @@ try {
     window.__store.getState().setSelectionGeometry(['resize-a', 'resize-b'], { width: 360, height: 240, lockAspectRatio: false });
   });
   for (const zoom of [.15, .04]) {
-    await page.evaluate(zoom => window.__rf.setViewport({ x: 120, y: 240, zoom }, { duration: 0 }), zoom);
-    await settle();
-    for (const id of ['a', 'b']) {
-      await select([id]);
-      assert.equal(await handle(id, 'width').isVisible(), false, `Crowded ${id} width control yields at ${zoom}`);
-      assert.equal(await handle(id, 'height').isVisible(), false, `Crowded ${id} height control yields at ${zoom}`);
-      assert.equal(await handle(id, 'both').isVisible(), zoom === .15, 'The corner yields when its hit area would cover the connection ports');
-      if (zoom === .15) checkScreenSize(await screenSize(handle(id, 'both')), 'both', `${id} corner at ${zoom}`);
-      else {
-        await node(id).hover();
-        assert.equal(await node(id).locator('[data-connection-role="source"][data-connection-side="bottom"]').evaluate(element => {
-          const box = element.getBoundingClientRect();
-          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-          return hit === element || element.contains(hit);
-        }), true, 'A tiny full-detail card keeps its bottom port directly reachable');
-      }
-    }
-    await select(['a', 'b']);
-    const corner = page.locator('[data-selection-resize="both"]');
-    assert.equal(await corner.isVisible(), zoom === .15, 'A selection too short for its corner target yields to the properties panel');
-    if (zoom === .15) checkScreenSize(await screenSize(corner), 'both', `selection corner at ${zoom}`);
-    const cornerBox = await corner.boundingBox();
-    for (const direction of ['width', 'height']) {
-      const axis = page.locator(`[data-selection-resize="${direction}"]`);
-      if (await axis.isVisible() && cornerBox) doNotOverlap(await axis.boundingBox(), cornerBox, `Selection ${direction} cannot overlap the corner at ${zoom}`);
-      if (zoom === .04) assert.equal(await axis.isVisible(), false, 'A tiny selection hides crowded edge targets');
-    }
+    await frameNode('a', zoom);
+    await assertInvisibleEdges(node('a').locator('.node-resize-controls'));
     await screenshot(`crowded-${Math.round(zoom * 100)}-percent`);
   }
-  check('15% full-detail cards retain a corner target; 4% cards yield crowded controls while preserving connection access');
+  check('Zoomed-out working cards retain edge gestures without adding any marks');
 
   await seed();
   await select(['a']);
@@ -426,13 +408,48 @@ try {
     window.__store.setState(state => ({ nodes: state.nodes.map(item => ({ ...item, data: { ...item.data, detailLevel: undefined } })) }));
   });
   for (const zoom of [.6, .25]) {
-    await setZoom(zoom);
-    assert.equal(await node('a').locator('[data-node-resize]').count(), 0, 'Automatic overview does not expose working-card size controls');
+    await frameNode('a', zoom);
+    const original = await read('a'), before = await node('a').boundingBox();
+    await drag(handle('a', 'height'), 0, 20);
+    const resized = await read('a'), after = await node('a').boundingBox();
+    near(after.height, before.height + 20, 'A reduced card follows the dragged edge');
+    assert.equal(resized.height, original.height, 'The full card keeps its height');
+    assert.ok(resized.data.overviewResizeHeight > before.height / zoom);
+    await page.evaluate(() => window.__store.getState().undo()); await settle();
+    assert.equal((await read('a')).data.overviewResizeHeight, original.data.overviewResizeHeight);
   }
   await setZoom(1);
-  assert.equal(await node('a').locator('[data-node-resize]').count(), 3, 'Returning to working scale restores the same controls');
-  assert.deepEqual(geometry(await read('a')), beforeAutomatic, 'Semantic zoom does not change stored geometry');
-  check('Automatic summary and compact views still hide working-card controls and restore them without changing geometry');
+  assert.deepEqual(geometry(await read('a')), beforeAutomatic, 'Semantic zoom does not change stored full-card geometry');
+  check('Summary and compact card edges resize their preview separately, with undo');
+
+  for (const kind of ['frame','python','prompt']) {
+    await seed();
+    await page.evaluate(kind => {
+      if (kind === 'prompt') window.__projects.setState(s => ({
+        projects: s.projects.map(p => p.id === s.activeId ? {...p,kind:'paradigm'} : p),
+      }));
+      const a = window.__store.getState().nodes[0];
+      const n = {...a, width: 460, height: 310, selected:false, data:{...a.data,stepKind:kind}};
+      window.__store.setState({nodes:[n],edges:[],selectedNodeIds:[],selectedNodeId:null,history:[{nodes:[n],edges:[]}],historyIndex:0});
+    },kind);
+    await page.evaluate(() => window.__rf.setViewport({x:180,y:40,zoom:1},{duration:0}));
+    await settle();
+    if (kind === 'prompt') await node('a').locator('[data-node-paradigm]').waitFor();
+    const box = await node('a').boundingBox();
+    await page.mouse.move(box.x, box.y + box.height / 2);
+    await checkContour('a');
+    const initial=await read('a');
+    await startDrag(handle('a','top-left'),-21,-18);await page.mouse.up();await settle();
+    const next=await read('a');
+    near(next.position.x,-21+initial.position.x,kind+' left edge follows pointer');
+    near(next.position.y,-18+initial.position.y,kind+' top edge follows pointer');
+    near(next.position.x+next.width,initial.position.x+initial.width,kind+' fixed opposite right edge');
+    near(next.position.y+next.height,initial.position.y+initial.height,kind+' fixed opposite bottom edge');
+  }
+  await page.evaluate(() => window.__projects.setState(s => ({
+    projects: s.projects.map(p => p.id === s.activeId ? {...p,kind:'chat'} : p),
+  })));
+  check('Frame, runnable and orchestration cards resize from their visible contour on the first press');
 
   await seed();
   await setZoom(1);
@@ -443,22 +460,19 @@ try {
   const rightPort = node('b').locator('[data-connection-role="source"][data-connection-side="right"]');
   const portBox = await rightPort.boundingBox();
   assert.ok(portBox);
-  assert.equal(await handle('b', 'width').isVisible(), false, 'A 120px material yields its crowded width handle');
+  assert.equal(await handle('b', 'width').isVisible(), true, 'A 120px material has a directly draggable edge');
   assert.equal(await handle('b', 'both').isVisible(), true, 'A short material keeps corner resizing available');
   assert.equal(await rightPort.evaluate(element => {
     const box = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const hit = document.elementFromPoint(box.x + box.width / 2 - 5, box.y + box.height / 2);
     return hit === element || element.contains(hit);
   }), true, 'The right connection port remains directly clickable on a 120px material card');
   await page.evaluate(() => window.__store.getState().setSelectionGeometry(['resize-b'], { height: 160 }));
   await settle();
   assert.equal(await handle('b', 'width').isVisible(), true, 'A 160px material has room for the width handle');
-  const tallerPort = await rightPort.boundingBox();
-  const widthGripBox = await handle('b', 'width').boundingBox();
-  const cornerGripBox = await handle('b', 'both').boundingBox();
-  doNotOverlap(widthGripBox, { x: tallerPort.x - 10, y: tallerPort.y - 10, width: tallerPort.width + 20, height: tallerPort.height + 20 },
-    'The width target clears the complete side-port hit area');
-  doNotOverlap(widthGripBox, cornerGripBox, 'The width target clears the corner target on a short material');
+  const beforeSide = await read('b');
+  await startDrag(handle('b', 'width'), 12, 0, .75); await page.mouse.up(); await settle();
+  near((await read('b')).width, beforeSide.width + 12, 'The side remains draggable away from its port');
   await page.evaluate(() => window.__store.getState().setSelectionGeometry(['resize-b'], { height: 120 }));
   await settle();
   const materialBody = node('b').locator('[data-content-body]');

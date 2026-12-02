@@ -44,6 +44,20 @@ try {
     assert.deepEqual(enclosed(resized, { ...range, width: 500, height: 400 }), ['a', 'b']);
     assert.equal(selectionDisplacement(original, [original[0], { ...original[1], width: 300 }], members), null);
   });
+  test('leading edges keep the marquee fixed when selected nodes reach different limits', () => {
+    const before = [node('a', 50, 50), node('b', 300, 100)];
+    const after = before.map((n, i) => ({
+      ...n, position: { x: n.position.x + i * 20, y: n.position.y + 15 },
+      width: n.width - i * 20, height: n.height - 15,
+    }));
+    const members = ['a', 'b'];
+    assert.deepEqual(selectionDisplacement(before, after, members), { x: 0, y: 0 });
+    assert.deepEqual(selectionDisplacement(after, before, members), { x: 0, y: 0 });
+    const overview = { ...before[0], position: { x: before[0].position.x, y: before[0].position.y + 10 },
+      data: { ...before[0].data, overviewResizeHeight: 90 } };
+    assert.deepEqual(selectionDisplacement(before, [overview, before[1]], members), { x: 0, y: 0 });
+    assert.deepEqual(selectionDisplacement([overview, before[1]], before, members), { x: 0, y: 0 });
+  });
   test('touching or intersecting a card never selects it', () => {
     const nodes = [node('a', 100, 100)];
     assert.deepEqual(enclosed(nodes, rect(0, 0, 150, 150)), []);

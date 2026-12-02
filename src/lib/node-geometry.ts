@@ -2,6 +2,7 @@ import type { ThoughtNode } from '../types';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
 import { contentHeightKey, getNodeContentHeightLimit, intendedContentHeight, pixelDimension } from './node-content-height';
+import { resizeEdgeAxes, type ResizeEdge } from './resize-controls';
 
 export interface NodeGeometryPatch {
   width?: number;
@@ -15,6 +16,7 @@ export interface NodeGeometryPatch {
 
 const isMaterial = (node: ThoughtNode) => ['note', 'file', 'link'].includes(node.data.stepKind ?? '');
 const positive = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
+const maximumNodeWidth = (node: ThoughtNode) => isMaterial(node) ? 860 : Infinity;
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */
 export function effectiveNodeGeometry(node: ThoughtNode): { width: number; height: number } {
@@ -34,44 +36,88 @@ export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height:
 export function nodeGeometryMaximum(node: ThoughtNode, width?: number): { width: number; height: number } {
   const limit = isFrameNode(node) || isMaterial(node) ? undefined : getNodeContentHeightLimit(node.id, width);
   const intended = intendedContentHeight(node.data);
-  return { width: isMaterial(node) ? 860 : Infinity,
+  return { width: maximumNodeWidth(node),
     height: Math.max(nodeGeometryMinimum(node).height, positive(limit) ? Math.max(limit, intended ?? 0) : Infinity) };
 }
 
 /** Apply deltas from a frozen drag snapshot without moving nodes or replacing live content. */
 export function resizeSelectionBy(nodes: ThoughtNode[], originals: ThoughtNode[], dx: number | undefined, dy: number | undefined): ThoughtNode[] {
-  if ((dx !== undefined && !Number.isFinite(dx)) || (dy !== undefined && !Number.isFinite(dy))) return nodes;
-  const sizes = new Map(originals.map(node => {
+  return resizeFromEdge(nodes, originals, 'bottom-right', dx ?? 0, dy ?? 0);
+}
+
+/** Canvas pointer travel is measured from the drag start. Apply constraints
+ * before positioning the moving edge so each object's opposite edge stays put. */
+export function resizeFromEdge(nodes: ThoughtNode[], originals: ThoughtNode[], edge: ResizeEdge, dx: number, dy: number,
+  overviewIds?: ReadonlySet<string>): ThoughtNode[] {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return nodes;
+  const axes = resizeEdgeAxes(edge);
+  const widthDelta = axes.x * dx, heightDelta = axes.y * dy;
+  const bases = new Map(originals.map(node => [node.id, node]));
+  let changed = false;
+  const result = nodes.map(live => {
+    const node = bases.get(live.id);
+    if (!node) return live;
+    const overview = overviewIds?.has(node.id);
     const size = effectiveNodeGeometry(node);
+    if (overview) {
+      size.width = pixelDimension(node.measured?.width) ?? size.width;
+      size.height = pixelDimension(node.measured?.height) ?? pixelDimension(node.data.overviewResizeHeight) ?? size.height;
+    }
     const patch: NodeGeometryPatch = {
-      ...(dx !== undefined && dx !== 0 ? { width: Math.max(1, size.width + dx) } : {}),
-      ...(dy !== undefined && dy !== 0 ? { height: Math.max(1, size.height + dy) } : {}),
+      ...(widthDelta ? { width: Math.max(1, size.width + widthDelta) } : {}),
+      ...(heightDelta ? { height: Math.max(1, size.height + heightDelta) } : {}),
     };
     // Corner drags must respond to the dominant axis, including mostly
     // vertical gestures. Each locked card keeps its own original ratio.
-    if (node.data.lockAspectRatio && dx !== undefined && dy !== undefined) {
-      if (Math.abs(dx / size.width) >= Math.abs(dy / size.height)) delete patch.height;
+    if (node.data.lockAspectRatio && widthDelta && heightDelta) {
+      if (Math.abs(widthDelta / size.width) >= Math.abs(heightDelta / size.height)) delete patch.height;
       else delete patch.width;
     }
-    // Returning to the drag origin restores even a legacy size above today's cap.
-    const resized = patch.width === undefined && patch.height === undefined
-      ? node : applySelectionGeometry([node], [node.id], patch)[0];
-    return [node.id, { width: resized.width, height: resized.height, fitContentHeight: resized.data.fitContentHeight,
-      contentHeightIntent: resized.data.contentHeightIntent,
-      keepOverviewHeight: node.data.keepOverviewHeight || resized.height !== node.height }];
-  }));
-  let changed = false;
-  const result = nodes.map(node => {
-    const size = sizes.get(node.id);
-    if (!size || (size.width === node.width && size.height === node.height
-      && !!size.keepOverviewHeight === !!node.data.keepOverviewHeight
-      && size.contentHeightIntent === node.data.contentHeightIntent && size.fitContentHeight === node.data.fitContentHeight)) return node;
+    let width = node.width, height = live.height, displayedHeight = size.height, data = live.data;
+    if (overview) {
+      const reduced = resizeOverview(node, size, patch);
+      width = reduced.width;
+      if (reduced.height !== data.overviewResizeHeight) data = { ...data, overviewResizeHeight: reduced.height };
+      if (reduced.height !== node.data.overviewResizeHeight) displayedHeight = reduced.height ?? size.height;
+    } else {
+      // Returning to the drag origin restores even a legacy size above today's cap.
+      const resized = patch.width === undefined && patch.height === undefined
+        ? node : applySelectionGeometry([node], [node.id], patch)[0];
+      width = resized.width;
+      height = resized.height;
+      displayedHeight = height ?? size.height;
+      const keepOverviewHeight = node.data.keepOverviewHeight || height !== node.height;
+      const { contentHeightIntent, fitContentHeight } = resized.data;
+      if (!!keepOverviewHeight !== !!data.keepOverviewHeight || fitContentHeight !== data.fitContentHeight
+        || contentHeightIntent?.height !== data.contentHeightIntent?.height || contentHeightIntent?.content !== data.contentHeightIntent?.content) {
+        data = { ...data, keepOverviewHeight: keepOverviewHeight || undefined, contentHeightIntent, fitContentHeight };
+      }
+    }
+    const displayedWidth = width === node.width ? size.width : width ?? size.width;
+    const x = axes.x < 0 ? node.position.x + (size.width - displayedWidth) : live.position.x;
+    const y = axes.y < 0 ? node.position.y + (size.height - displayedHeight) : live.position.y;
+    const moved = x !== live.position.x || y !== live.position.y;
+    if (!moved && width === live.width && height === live.height && data === live.data) return live;
     changed = true;
-    return { ...node, width: size.width, height: size.height,
-      data: { ...node.data, keepOverviewHeight: size.keepOverviewHeight || undefined, contentHeightIntent: size.contentHeightIntent,
-        fitContentHeight: size.fitContentHeight } };
+    return { ...live, width, height, position: moved ? { x, y } : live.position, data };
   });
   return changed ? result : nodes;
+}
+
+/** Reduced cards share the normal width but own a separate optional visible height. */
+function resizeOverview(node: ThoughtNode, size: { width: number; height: number }, patch: NodeGeometryPatch) {
+  const minWidth = nodeGeometryMinimum(node).width, maxWidth = maximumNodeWidth(node);
+  const minHeight = Math.min(32, size.height);
+  let width = patch.width === undefined ? size.width : Math.max(minWidth, Math.min(maxWidth, patch.width));
+  let height = patch.height === undefined ? size.height : Math.max(minHeight, patch.height);
+  if (node.data.lockAspectRatio && (patch.width !== undefined || patch.height !== undefined)) {
+    const scale = patch.width !== undefined ? patch.width / size.width : height / size.height;
+    const bounded = Math.min(maxWidth / size.width, Math.max(minWidth / size.width, minHeight / size.height, scale));
+    width = size.width * bounded;
+    height = size.height * bounded;
+  }
+  return { width: width === size.width ? node.width : width,
+    height: height === size.height ? node.data.overviewResizeHeight : height };
 }
 
 /** One local formatting operation uses the exact selection; only a single

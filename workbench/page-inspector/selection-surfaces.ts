@@ -1,5 +1,5 @@
 const regionSelector = '[data-selection-region-surface]';
-const sizeGrip = '[data-selection-resize]';
+const sizeGrip = '[data-selection-shape-edges] [data-resize-edge]';
 const rangeGrip = '[data-selection-region-resize],[data-selection-region-axis]';
 const handleSelector = [sizeGrip,rangeGrip].join(',');
 const fillSelector = '[data-selection-region-hit],[data-selection-move]';
@@ -32,8 +32,7 @@ export function inspectionBounds(element:Element) {
     const track = element.querySelector(':scope > [data-overview-ruler-track]');
     if (track) return track.getBoundingClientRect();
   }
-  const grip = element.matches(handleSelector) && element.querySelector('.resize-grip');
-  return (grip || element).getBoundingClientRect();
+  return element.getBoundingClientRect();
 }
 
 // Area inspection also includes graph objects visible through the tint.

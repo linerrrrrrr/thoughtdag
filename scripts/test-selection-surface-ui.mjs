@@ -84,7 +84,7 @@ async function panPoint(point, button) {
 async function fixture({ zoom = 1, preselect = false, locked = false, frames = false } = {}) {
   await page.keyboard.press('Escape');
   await page.evaluate(({ preselect, locked, frames }) => {
-    const data = (id, extra = {}) => ({ question: `研究节点 ${id}`, displayName: `研究节点 ${id}`,
+    const data = (id, extra = {}) => ({ question: `研究节点 ${id}`, displayName: `研究节点 ${id}`, detailLevel: 'full',
       response: 'A stable answer for pointer gesture tests.', responses: ['A stable answer for pointer gesture tests.'], responseIndex: 0,
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, highlights: [], attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], tokenCount: 10, roleMode: 'inherit', ...extra });
     let nodes = [
@@ -134,6 +134,10 @@ async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids) {
 
 async function assertMarqueeMoved(before, dx, dy, target = 'nodes') {
   assert.equal(await marquee.getAttribute('data-selection-region-mode'), 'editing');
+  await page.waitForFunction(({ x, y }) => {
+    const box = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
+    return box && Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1;
+  }, { x: before.x + dx, y: before.y + dy });
   const box = await marquee.boundingBox();
   near(box.x, before.x + dx, 'visible marquee x'); near(box.y, before.y + dy, 'visible marquee y');
   near(box.width, before.width, 'visible marquee width'); near(box.height, before.height, 'visible marquee height');
@@ -260,7 +264,6 @@ try {
 
     await fixture({ zoom, preselect: true });
     const cornerBefore = await geometry();
-    await page.locator('[data-selection-resize="both"]').hover();
     const corner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(corner);
     await dragPoint({ x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, 40 * zoom, 60 * zoom);
     const cornerAfter = await geometry();
@@ -276,7 +279,6 @@ try {
 
     await fixture({ zoom, preselect: true, locked: true });
     const mixedBefore = await geometry();
-    await page.locator('[data-selection-resize="both"]').hover();
     const mixedCorner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(mixedCorner);
     await dragPoint({ x: mixedCorner.x + mixedCorner.width / 2, y: mixedCorner.y + mixedCorner.height / 2 }, 2 * zoom, 60 * zoom);
     const mixedAfter = await geometry();
@@ -496,7 +498,7 @@ try {
 
   await marqueeNodes(['frame'], 80, ['inside', 'inside-two', 'partial-in']);
   await page.locator('[data-selection-target="frames"]').click(); await selected(['frame']);
-  for (const target of ['fill', 'header', 'border']) {
+  for (const target of ['fill', 'header']) {
     const before = await geometry(), box = await marquee.boundingBox();
     const handle = target === 'fill' ? box : await node('frame').locator(`[data-frame-${target}]`).first().boundingBox();
     const origin = { x: target === 'fill' ? box.x + box.width - 40 : handle.x + handle.width * .45,
@@ -511,7 +513,19 @@ try {
     assertMoved(before, after, ['frame', 'inside', 'inside-two', 'partial-in'], dx, dy);
     await assertMarqueeMoved(box, dx * 0.5, dy * 0.5, 'frames');
   }
-  check('a frame marquee moves with its linked members from the fill, frame header and frame border');
+  check('a frame marquee moves with its linked members from the fill and frame header');
+  const beforeFrameResize = await geometry(), capturedFrame = await marquee.boundingBox();
+  const frameBox = await node('frame').boundingBox();
+  const edge = { x: frameBox.x + frameBox.width * .45, y: frameBox.y + frameBox.height };
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-resize-edge]')?.dataset.resizeEdge,
+    edge), 'bottom', 'The geometric frame border receives the resize gesture');
+  await dragPoint(edge, 12, 20);
+  const resizedFrame = await geometry();
+  near(resizedFrame[0].height, beforeFrameResize[0].height + 40, 'Frame height follows its bottom edge at 0.5 zoom');
+  assert.deepEqual(resizedFrame.slice(1), beforeFrameResize.slice(1));
+  assert.deepEqual(resizedFrame[0].position, beforeFrameResize[0].position);
+  assert.deepEqual(await marquee.boundingBox(), capturedFrame);
+  check('resizing the border of a linked frame leaves its captured range and enclosed nodes in place');
 
   assert.deepEqual(errors, [], 'No runtime errors'); assert.deepEqual(writes, [], 'No model or external write requests');
   assert.deepEqual(failures, [], 'All compatibility probes pass');
