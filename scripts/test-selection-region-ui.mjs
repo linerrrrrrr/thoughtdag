@@ -886,6 +886,8 @@ try {
     assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
     await page.setViewportSize({ width: 1600, height: 1000 });
     await resumeRegion('edges'); await page.locator('[data-selection-properties]').waitFor();
+    const beforeReader = await assertDock();
+    const restoredRight = beforeReader.x + beforeReader.width;
     await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'a'));
     await page.locator('[data-focus-panel]').waitFor();
     await page.waitForFunction(inset => {
@@ -897,6 +899,11 @@ try {
     assert.ok(besideReader.x + besideReader.width <= reader.x - inset + 1, 'context controls follow the card into the available canvas beside the reader');
     await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
     await page.locator('[data-focus-panel]').waitFor({ state: 'hidden' });
+    await page.waitForFunction(right => {
+      const control = document.querySelector('[data-selection-target-control]')?.getBoundingClientRect();
+      const card = document.querySelector('[data-selection-properties]')?.getBoundingClientRect();
+      return control && card && Math.abs(control.right - right) < 1 && Math.abs(card.right - right) < 1;
+    }, restoredRight);
     await assertDock();
   });
   await probe('clearing a line selection releases its rectangle and a fresh marquee starts with nodes', async () => {
