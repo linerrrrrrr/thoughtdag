@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { degrees, PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
@@ -309,7 +309,8 @@ try {
   await page.setViewportSize({ width: 1500, height: 1050 });
   const longPdf = await PDFDocument.create();
   for (let i = 1; i <= 530; i++) {
-    const sheet = longPdf.addPage(i === 530 ? [450, 1100] : [450, 600]);
+    const sheet = longPdf.addPage(i === 530 ? [450, 1100] : i === 1 ? [540, 960] : [960, 540]);
+    if (i === 1) sheet.setRotation(degrees(90));
     sheet.drawText(`Page ${i}`, { x: 40, y: 80 });
   }
   const longBytes = Buffer.from(await longPdf.save());
@@ -323,8 +324,16 @@ try {
   await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   assert.equal(await book.locator('[data-pdf-page]').count(), 530);
   assert.ok(await book.locator('[data-pdf-sized]').count() < 12, 'Opening the file must not request 530 page geometries');
+  const lastPage = book.locator('[data-pdf-page][data-page="530"]');
+  const pageRatio = element => parseFloat(element.style.height) / parseFloat(element.style.width);
+  assert.equal(await lastPage.getAttribute('data-pdf-sized'), null, 'An estimated page remains unmeasured');
+  assert.ok(Math.abs(await lastPage.evaluate(pageRatio) - 540 / 960) < 0.001,
+    'Unvisited pages use the displayed orientation of the first page');
   await book.locator('[data-overview-ruler-mark]').click();
   await book.locator('[data-page="530"] .tdag-textlayer span').first().waitFor();
+  assert.ok(await lastPage.evaluate(element => element.hasAttribute('data-pdf-sized')));
+  assert.ok(Math.abs(await lastPage.evaluate(pageRatio) - 1100 / 450) < 0.001,
+    'Visiting a different page size replaces its estimate with its own ratio');
   await page.waitForFunction(() => {
     const node = document.querySelector('.react-flow__node[data-id="long-pdf"]');
     const viewport = node.querySelector('.pdf-page-viewport').getBoundingClientRect();
@@ -338,6 +347,34 @@ try {
   await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   assert.equal(await book.locator('[data-page="530"] canvas').count(), 0);
   check(`530-page PDF jumps to a highlighted area and back with ${loadedPages} measured pages and ${canvases} mounted canvas(es) at the destination`);
+  const fallback = await page.evaluate(async attachment => {
+    const { acquirePdfDocument, releasePdfDocument, peekPdfDocument, pdfDocumentKey } = await import('/src/lib/pdf-document-cache.ts');
+    const { useProjects } = await import('/src/store/projects.ts');
+    const projectId = useProjects.getState().activeId;
+    const node = window.__store.getState().nodes.find(item => item.id === 'long-pdf');
+    const open = peekPdfDocument(pdfDocumentKey(projectId, node.id, node.data.attachments[0].id), node.data.attachments[0]);
+    const proto = Object.getPrototypeOf(open.document);
+    const getPage = proto.getPage;
+    let failedFirstPage = false;
+    proto.getPage = function (number) {
+      if (number === 1 && this !== open.document) {
+        failedFirstPage = true;
+        return Promise.reject(new Error('Unreadable first page'));
+      }
+      return getPage.call(this, number);
+    };
+    const resource = acquirePdfDocument(pdfDocumentKey(projectId, 'unreadable-first-page', attachment.id), attachment);
+    try {
+      const { doc } = await resource.promise;
+      const pageTwo = await doc.getPage(2);
+      return { failedFirstPage, estimated: resource.pageRatios.has(1), readablePage: pageTwo.pageNumber };
+    } finally {
+      proto.getPage = getPage;
+      releasePdfDocument(resource);
+    }
+  }, fixture.data.attachments[0]);
+  assert.deepEqual(fallback, { failedFirstPage: true, estimated: false, readablePage: 2 });
+  check('Missing geometry on the first page preserves access to later PDF pages');
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   await writeFile(`${output}/results.json`, JSON.stringify({ checks, errors, writes }, null, 2));
 } catch (error) {

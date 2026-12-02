@@ -92,13 +92,73 @@ function checkSelection(mark, pageNo, firstLine, start, lastLine, end) {
 try {
   await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated());
+  // Hold just this fixture page's text request. The bitmap must already be
+  // readable while selection is still waiting for the worker.
+  const textGate = await page.evaluateHandle(async ({ id, attachment }) => {
+    const { acquirePdfDocument, pdfDocumentKey, releasePdfDocument } = await import('/src/lib/pdf-document-cache.ts');
+    const key = pdfDocumentKey(window.__projects.getState().activeId, id, attachment.id);
+    const resource = acquirePdfDocument(key, attachment);
+    const { doc } = await resource.promise;
+    const firstPage = await doc.getPage(1);
+    const original = firstPage.getTextContent;
+    let unblock;
+    const gate = new Promise(resolve => { unblock = resolve; });
+    let waiting = false;
+    firstPage.getTextContent = async function (...args) {
+      waiting = true;
+      await gate;
+      return original.apply(this, args);
+    };
+    return {
+      isWaiting: () => waiting,
+      release() { firstPage.getTextContent = original; unblock(); releasePdfDocument(resource); },
+    };
+  }, { id: node.id, attachment });
+  // A cold page must not insert its glyphs one by one into the live document.
+  const liveTextWrites = await page.evaluateHandle(() => {
+    const incrementalLayers = new WeakSet();
+    const observer = new MutationObserver(records => {
+      for (const { target, addedNodes } of records) {
+        if (target instanceof Element && target.matches('.tdag-textlayer') && addedNodes.length === 1
+          && addedNodes[0] instanceof Element && addedNodes[0].matches('span, br')) {
+          incrementalLayers.add(target);
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return { incrementalLayers, observer };
+  });
   await page.evaluate(node => {
     window.__store.setState({ nodes: [node], edges: [], selectedNodeId: null, selectedNodeIds: [] });
     const ui = window.__ui.getState(); ui.setPanelOpen(false); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setReaderMode('full');
   }, node);
+  try {
+    await page.waitForFunction(gate => gate.isWaiting(), textGate);
+    const sheet = compact.locator('[data-page="1"]');
+    assert.equal(await sheet.locator('.tdag-textlayer span').count(), 0);
+    const hasPrintedInk = await sheet.locator('canvas').evaluate(canvas => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 200 && data[i] < 100 && data[i + 1] < 100 && data[i + 2] < 100) return true;
+      }
+      return false;
+    });
+    assert.ok(hasPrintedInk, 'The page bitmap must display printed ink before text extraction completes');
+    console.log('PASS cold PDF bitmap is readable while text extraction is pending');
+  } finally {
+    await textGate.evaluate(gate => gate.release());
+    await textGate.dispose();
+  }
   await compact.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   const firstLayer = compact.locator('[data-page="1"] .tdag-textlayer');
   assert.ok(await firstLayer.locator('span').count() > 200, 'Fixture exercises many separately positioned runs');
+  const wroteSingleRuns = await firstLayer.evaluate((layer, tracker) => {
+    tracker.observer.disconnect();
+    return tracker.incrementalLayers.has(layer);
+  }, liveTextWrites);
+  await liveTextWrites.dispose();
+  assert.equal(wroteSingleRuns, false, 'Cold page inserted individual text runs into the live document');
+  console.log('PASS cold PDF text is published without per-run DOM inserts');
   assert.equal(await firstLayer.getAttribute('lang'), 'zh-CN');
   // Adding the fixture node schedules a 400ms camera animation after 100ms.
   await page.waitForTimeout(550);

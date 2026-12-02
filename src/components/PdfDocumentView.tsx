@@ -407,7 +407,7 @@ const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pa
   const t = useT();
   const holder = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => resource.pageRatios.get(pageNo));
-  const height = width * (ratio ?? 1.4142);
+  const height = width * (ratio ?? resource.pageRatios.get(1) ?? 1.4142);
   const allAnnotations = [...annotations, ...pending];
   return <div className="pdf-document-page-wrap">
     <div className="pdf-document-page-label text-meta text-ink-faint">{fmt(t('pdfDocument.page'), { page: pageNo })}</div>
@@ -432,6 +432,17 @@ const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pa
   </div>;
 });
 
+function displayPdfTextLayer(target: HTMLDivElement, source: HTMLElement) {
+  const contents = source.ownerDocument.createRange();
+  contents.selectNodeContents(source);
+  target.replaceChildren(contents.cloneContents());
+  target.style.cssText = source.style.cssText;
+  target.lang = source.lang;
+  const rotation = source.getAttribute('data-main-rotation');
+  if (rotation === null) target.removeAttribute('data-main-rotation');
+  else target.setAttribute('data-main-rotation', rotation);
+}
+
 function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, clipMode, onClipped }: {
   holder: RefObject<HTMLDivElement | null>; doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource;
   pageNo: number; width: number; mode: Mode; onRatio: (ratio: number) => void;
@@ -454,11 +465,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
       canvas.current.width = cachedPage.canvas.width;
       canvas.current.height = cachedPage.canvas.height;
       canvas.current.getContext('2d')?.drawImage(cachedPage.canvas, 0, 0);
-      const copy = cachedPage.textLayer.cloneNode(true) as HTMLElement;
-      textLayer.current.replaceChildren(...Array.from(copy.childNodes));
-      textLayer.current.style.cssText = copy.style.cssText;
-      textLayer.current.dataset.mainRotation = copy.dataset.mainRotation;
-      textLayer.current.lang = copy.lang;
+      displayPdfTextLayer(textLayer.current, cachedPage.textLayer);
       queueMicrotask(() => {
         if (!dead) { onRatio(cachedPage.ratio); setHasText(cachedPage.hasText); setRenderError(false); }
       });
@@ -481,15 +488,20 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         if (!context) return;
         render = page.render({ canvasContext: context, viewport, transform: [renderedCanvas.width / viewport.width, 0, 0, renderedCanvas.height / viewport.height, 0, 0] });
         await render.promise;
-        if (dead) return;
-        const text = await page.getTextContent();
         if (dead || !canvas.current || !textLayer.current) return;
         canvas.current.width = renderedCanvas.width; canvas.current.height = renderedCanvas.height;
         canvas.current.getContext('2d')?.drawImage(renderedCanvas, 0, 0);
+        // A resized bitmap must not expose selection targets from the previous scale.
         textLayer.current.replaceChildren();
-        textLayer.current.style.setProperty('--scale-factor', String(scale));
+        const text = await page.getTextContent();
+        if (dead || !textLayer.current) return;
+        // PDF.js alternates font measurements with DOM inserts. Build outside
+        // the displayed document so a measurement cannot flush each insert.
+        const stagedText = document.createElement('div');
+        stagedText.className = textLayer.current.className;
+        stagedText.style.setProperty('--scale-factor', String(scale));
         // Match the language PDF.js uses to measure fallback fonts, including CJK punctuation.
-        textLayer.current.lang = text.lang ?? '';
+        stagedText.lang = text.lang ?? '';
         // TextLayer positions its runs in the viewport's unrotated, physical
         // page dimensions. TextContent itself uses the file's default units.
         const unit = page.userUnit;
@@ -501,7 +513,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
             item.height *= unit;
           }
         }
-        layer = new pdfjs.TextLayer({ textContentSource: text, container: textLayer.current, viewport });
+        layer = new pdfjs.TextLayer({ textContentSource: text, container: stagedText, viewport });
         await layer.render();
         if (dead) return;
         const items = text.items.filter(item => 'str' in item);
@@ -517,12 +529,13 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
           span.style.removeProperty('font-size');
         }
         const unrotated = page.getViewport({ scale, rotation: 0 });
-        textLayer.current.style.width = `${unrotated.width}px`;
-        textLayer.current.style.height = `${unrotated.height}px`;
+        stagedText.style.width = `${unrotated.width}px`;
+        stagedText.style.height = `${unrotated.height}px`;
+        displayPdfTextLayer(textLayer.current, stagedText);
         const hasPageText = items.some(item => item.str.trim());
         setHasText(hasPageText); setRenderError(false);
         cachePdfPage(resource, pageNo, { width, pixelRatio: factor, ratio: viewport.height / viewport.width,
-          hasText: hasPageText, canvas: renderedCanvas, textLayer: textLayer.current.cloneNode(true) as HTMLElement });
+          hasText: hasPageText, canvas: renderedCanvas, textLayer: stagedText });
       } catch {
         if (!dead) setRenderError(true);
       } finally { page?.cleanup(); }

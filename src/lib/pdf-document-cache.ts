@@ -109,6 +109,15 @@ export function acquirePdfDocument(key: string, attachment: Attachment, retry = 
       if (entry.disposed) throw new Error('PDF resource released');
       entry.task = pdfjs.getDocument({ data: bytes });
       const doc = await entry.task.promise;
+      try {
+        // Size unvisited placeholders from one page without rendering it.
+        const firstPage = await doc.getPage(1);
+        const viewport = firstPage.getViewport({ scale: 1 });
+        const ratio = viewport.height / viewport.width;
+        if (Number.isFinite(ratio) && ratio > 0) entry.pageRatios.set(1, ratio);
+      } catch {
+        // A damaged first page can still leave later pages readable.
+      }
       if (entry.disposed) { void doc.destroy(); throw new Error('PDF resource released'); }
       entry.document = doc;
       entry.pdfjs = pdfjs;
