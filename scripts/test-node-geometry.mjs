@@ -54,27 +54,6 @@ try {
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
 
-  test('locked cards follow the continuous dominant axis across opposing quantized pad steps', () => {
-    let cards = [node('narrow', 450, 280, { lockAspectRatio: true }), node('wide', 660, 310, { lockAspectRatio: true }),
-      node('free', 500, 300)];
-    const direction = { x: 175, y: -100 };
-    const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-8, `${value} differs from ${expected}`);
-    for (const [dx, dy] of [[3, -2], [3, -1], [undefined, -1], [1, undefined], [0, -1], [3, 0]]) {
-      const next = resizeSelectionBy(cards, cards, dx, dy, direction);
-      near(next[0].width, cards[0].width + (dx ?? 0));
-      near(next[0].width / next[0].height, 450 / 280);
-      near(next[1].height, cards[1].height + (dy ?? 0));
-      near(next[1].width / next[1].height, 660 / 310);
-      assert.equal(next[2].width, cards[2].width + (dx ?? 0));
-      assert.equal(next[2].height, cards[2].height + (dy ?? 0));
-      if (!dx) assert.equal(next[0], cards[0]);
-      if (!dy) assert.equal(next[1], cards[1]);
-      cards = next;
-    }
-    const redirected = resizeSelectionBy(cards, cards, 2, -1, { x: 50, y: -150 });
-    near(redirected[0].height, cards[0].height - 1);
-    near(redirected[1].height, cards[1].height - 1);
-  });
   test('full-content height sums actual question and answer content without ratio blank space', () => {
     const style = { width: '600px' };
     const content = height => ({ get offsetHeight() { return height * Math.ceil(600 / parseFloat(style.width)); }, get scrollHeight() { return this.offsetHeight; } });
@@ -274,6 +253,22 @@ try {
     assert.equal(resizeSelectionBy(nodes, nodes, undefined, -10)[0].height, 500);
     assert.equal(resizeSelectionBy(nodes, nodes, undefined, 10)[0].height, 500);
     assert.equal(apply(nodes, ['a'], { width: 700 })[0].height, 500);
+  }));
+  test('single-axis drags restore their original geometry and flags after reaching a limit', () => withHeightLimits({ a: 500 }, () => {
+    const original = [node('a', 600, 800), node('b', 600, 300, { stepKind: 'note', lockAspectRatio: true })];
+    for (const [dx, dy, expected] of [[500, undefined, [[1100, 500], [860, 430]]],
+      [undefined, -700, [[600, 240], [340, 170]]]]) {
+      const changed = resizeSelectionBy(original, original, dx, dy);
+      assert.deepEqual(sizes(changed), expected);
+      const returned = resizeSelectionBy(changed, original, dx === undefined ? undefined : 0, dy === undefined ? undefined : 0);
+      assert.deepEqual(sizes(returned), sizes(original));
+      for (const [index, card] of returned.entries()) {
+        assert.equal(card.position, original[index].position);
+        assert.equal(card.data.lockAspectRatio, original[index].data.lockAspectRatio);
+        assert.equal(card.data.keepOverviewHeight, original[index].data.keepOverviewHeight);
+        assert.equal(card.data.contentHeightIntent, original[index].data.contentHeightIntent);
+      }
+    }
   }));
   test('a chosen height survives view collapse and is released when the actual answer changes', () => {
     let measured = 700;

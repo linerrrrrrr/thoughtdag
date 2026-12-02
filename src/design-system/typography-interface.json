@@ -80,7 +80,7 @@
     },
     "src/components/SelectionResizeControls.tsx": {
       "[data-selection-resizer]": "canvas-geometry",
-      "[data-selection-size-status]": "canvas-screen-tools"
+      "[data-selection-size-strip]": "canvas-screen-tools"
     },
     "src/components/SuperDocEditor.tsx": {
       "[data-superdoc-toolbar]": "portal",

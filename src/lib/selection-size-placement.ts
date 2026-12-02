@@ -9,7 +9,7 @@ const chromeSelector = [
 ].join(',');
 
 /** Cache screen-space chrome bounds. Panning and node measurements only move the anchor. */
-export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
+export function useSelectionSizeObstacles(pane: HTMLElement | null | undefined) {
   const [obstacles, setObstacles] = useState<Obstacle[]>([]);
   useLayoutEffect(() => {
     const workspace = pane?.closest('[data-canvas-workspace]');
@@ -50,23 +50,27 @@ export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
 }
 
 /** The nearest clear point lies on the anchor's axis or an obstacle's padded edge. */
-export function placeSelectionPad(anchor: Point, width: number, height: number, size: number, gap: number, obstacles: Obstacle[]): Point {
+export function placeSelectionSizeControl(anchor: Point, viewportWidth: number, viewportHeight: number,
+  control: { width: number; height: number }, gap: number, obstacles: Obstacle[]): Point {
+  const right = Math.max(gap, viewportWidth - control.width - gap);
+  const bottom = Math.max(gap, viewportHeight - control.height - gap);
+  const origin = { x: Math.max(gap, Math.min(right, anchor.x)), y: Math.max(gap, Math.min(bottom, anchor.y)) };
   const overlap = (x: number, y: number) => obstacles.reduce((area, rect) => area
-    + Math.max(0, Math.min(x + size, rect.right + gap) - Math.max(x, rect.left - gap))
-    * Math.max(0, Math.min(y + size, rect.bottom + gap) - Math.max(y, rect.top - gap)), 0);
-  let best = anchor;
-  let leastOverlap = overlap(anchor.x, anchor.y);
-  let bestDistance = 0;
+    + Math.max(0, Math.min(x + control.width, rect.right + gap) - Math.max(x, rect.left - gap))
+    * Math.max(0, Math.min(y + control.height, rect.bottom + gap) - Math.max(y, rect.top - gap)), 0);
+  let best = origin;
+  let leastOverlap = overlap(origin.x, origin.y);
+  let bestDistance = (origin.x - anchor.x) ** 2 + (origin.y - anchor.y) ** 2;
   if (!leastOverlap) return best;
-  const xs = new Set([anchor.x, gap, width - size - gap]), ys = new Set([anchor.y, gap, height - size - gap]);
+  const xs = new Set([origin.x, gap, right]), ys = new Set([origin.y, gap, bottom]);
   for (const rect of obstacles) {
-    xs.add(rect.left - size - gap).add(rect.right + gap);
-    ys.add(rect.top - size - gap).add(rect.bottom + gap);
+    xs.add(rect.left - control.width - gap).add(rect.right + gap);
+    ys.add(rect.top - control.height - gap).add(rect.bottom + gap);
   }
   for (const x of xs) {
-    if (x < gap || x + size + gap > width) continue;
+    if (x < gap || x > right) continue;
     for (const y of ys) {
-      if (y < gap || y + size + gap > height) continue;
+      if (y < gap || y > bottom) continue;
       const covered = overlap(x, y);
       const distance = (x - anchor.x) ** 2 + (y - anchor.y) ** 2;
       if (covered < leastOverlap || (covered === leastOverlap && distance < bestDistance)) {

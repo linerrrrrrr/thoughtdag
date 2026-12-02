@@ -22,6 +22,7 @@ pre[tabindex], [data-cursor="text"] { cursor: text; }
 [data-cursor="resize-column"] { cursor: col-resize; }
 [data-cursor="resize-width"] { cursor: ew-resize; }
 [data-cursor="resize-height"] { cursor: ns-resize; }
+[data-cursor="resize-diagonal"] { cursor: nwse-resize; }
 [data-cursor="zoom-in"] { cursor: zoom-in; }
 [data-cursor="unavailable"], .when-unavailable:disabled { cursor: not-allowed; }
 

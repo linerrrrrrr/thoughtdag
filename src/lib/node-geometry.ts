@@ -38,30 +38,23 @@ export function nodeGeometryMaximum(node: ThoughtNode, width?: number): { width:
     height: Math.max(nodeGeometryMinimum(node).height, positive(limit) ? Math.max(limit, intended ?? 0) : Infinity) };
 }
 
-/** Apply deltas from the supplied sizes without moving nodes or replacing live content. */
-export function resizeSelectionBy(nodes: ThoughtNode[], originals: ThoughtNode[], dx: number | undefined, dy: number | undefined,
-  continuousDirection?: { x: number; y: number }): ThoughtNode[] {
+/** Apply deltas from a frozen drag snapshot without moving nodes or replacing live content. */
+export function resizeSelectionBy(nodes: ThoughtNode[], originals: ThoughtNode[], dx: number | undefined, dy: number | undefined): ThoughtNode[] {
   if ((dx !== undefined && !Number.isFinite(dx)) || (dy !== undefined && !Number.isFinite(dy))) return nodes;
-  if (continuousDirection && (!Number.isFinite(continuousDirection.x) || !Number.isFinite(continuousDirection.y)
-    || (!continuousDirection.x && !continuousDirection.y))) return nodes;
-  const direction = continuousDirection ?? (dx !== undefined && dy !== undefined ? { x: dx, y: dy } : undefined);
   const sizes = new Map(originals.map(node => {
     const size = effectiveNodeGeometry(node);
     const patch: NodeGeometryPatch = {
       ...(dx !== undefined && dx !== 0 ? { width: Math.max(1, size.width + dx) } : {}),
       ...(dy !== undefined && dy !== 0 ? { height: Math.max(1, size.height + dy) } : {}),
     };
-    // Per-frame whole pixels can alternate axes even when a held pad is
-    // motionless. Choose from the unrounded direction for each card's ratio.
-    if (node.data.lockAspectRatio && direction) {
-      const horizontal = Math.abs(direction.x / size.width);
-      const vertical = Math.abs(direction.y / size.height);
-      // Keep a tied direction stable across floating-point ratio updates.
-      const tolerance = continuousDirection ? 8 * Number.EPSILON * Math.max(horizontal, vertical) : 0;
-      if (horizontal + tolerance >= vertical) delete patch.height;
+    // Corner drags must respond to the dominant axis, including mostly
+    // vertical gestures. Each locked card keeps its own original ratio.
+    if (node.data.lockAspectRatio && dx !== undefined && dy !== undefined) {
+      if (Math.abs(dx / size.width) >= Math.abs(dy / size.height)) delete patch.height;
       else delete patch.width;
     }
-    const resized = continuousDirection && patch.width === undefined && patch.height === undefined
+    // Returning to the drag origin restores even a legacy size above today's cap.
+    const resized = patch.width === undefined && patch.height === undefined
       ? node : applySelectionGeometry([node], [node.id], patch)[0];
     return [node.id, { width: resized.width, height: resized.height, fitContentHeight: resized.data.fitContentHeight,
       contentHeightIntent: resized.data.contentHeightIntent,
