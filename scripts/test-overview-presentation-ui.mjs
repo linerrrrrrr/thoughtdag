@@ -353,7 +353,11 @@ try {
 
   // Template cards use the same shell, including saved dimensions and focus protection.
   await page.evaluate(() => window.__projects.setState(s => ({ projects: s.projects.map(p => p.id === s.activeId ? { ...p, kind: 'paradigm' } : p) })));
-  await seed([{ id: 'template', data: { stepKind: 'prompt', instruction: '模板说明 '.repeat(20) } }], 'summary');
+  await seed([
+    { id: 'template', data: { stepKind: 'prompt', instruction: '模板说明 '.repeat(20) } },
+    { id: 'human-step', position: { x: 600, y: 0 }, data: { stepKind: 'human' } },
+    { id: 'outside-step', position: { x: 1200, y: 0 }, data: { stepKind: 'prompt' } },
+  ], 'summary');
   await zoom(.7);
   await expectDetail('template', 'summary');
   assert.ok((await root('template').boundingBox()).height < 300, 'Template summary does not inherit 600px height');
@@ -366,8 +370,32 @@ try {
   await preference('compact');
   await expectDetail('template', 'compact');
   assert.equal(await root('template').evaluate(el => getComputedStyle(el).borderStyle), 'dashed');
+
+  await preference('full');
+  await zoom(.7);
+  const promptStep = await root('template').boundingBox();
+  const humanStep = await root('human-step').boundingBox();
+  assert.ok(promptStep && humanStep);
+  await page.mouse.move(promptStep.x - 12, promptStep.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(humanStep.x + humanStep.width + 12, humanStep.y + humanStep.height + 12, { steps: 12 });
+  await page.mouse.up();
+  await page.locator('[data-selection-region]').waitFor();
+  const stepOutlines = () => page.locator('[data-node-paradigm]').evaluateAll(cards => Object.fromEntries(cards.map(card => {
+    const style = getComputedStyle(card);
+    return [card.closest('.react-flow__node').dataset.id, style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) > 0];
+  })));
+  for (const detail of ['full', 'summary', 'compact']) {
+    if (detail !== 'full') await preference(detail);
+    await expectDetail('template', detail);
+    assert.deepEqual(await page.evaluate(() => [...window.__store.getState().selectedNodeIds].sort()), ['human-step', 'template']);
+    assert.deepEqual(await stepOutlines(), { template: true, 'human-step': true, 'outside-step': false }, detail + ' step outlines');
+  }
+  await page.mouse.click(1100, 700);
+  await page.locator('[data-selection-region]').waitFor({ state: 'detached' });
+  assert.deepEqual(await stepOutlines(), { template: false, 'human-step': false, 'outside-step': false });
   await page.evaluate(() => window.__projects.setState(s => ({ projects: s.projects.map(p => p.id === s.activeId ? { ...p, kind: undefined } : p) })));
-  console.log('PASS template overview, single outline and editing protection');
+  console.log('PASS template overview, per-step marquee selection outlines and editing protection');
 
   // Native document idle/active/dirty branches, using a real local DOCX fixture.
   const source = await createSuperdocFixture('OVERVIEW');

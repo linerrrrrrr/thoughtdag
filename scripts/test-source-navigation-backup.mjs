@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'td-source-backup-'));
 try {
   const fixture = {
+    'canvas-file-layout': 'export const portableCanvasFiles=async (id,nodes)=>({nodes});',
     'ui-store': `export const toast=(...args)=>globalThis.toasts.push(args);
       export const useUiStore={getState:()=>({
         setArrivalFocusNodeId:id=>globalThis.focus=id,
@@ -54,6 +55,7 @@ try {
   const opens = [];
   const writes = [];
   globalThis.window = {
+    addEventListener() {},
     desktopSessions: { openInCli: async (...args) => {
       opens.push(args);
       return { opened: args[3] === 'terminal' };

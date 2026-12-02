@@ -139,9 +139,10 @@ export function componentInventory(root = repository, cache = new Map()) {
     if (fs.existsSync(file)) manual.push(...JSON.parse(fs.readFileSync(file, 'utf8')));
   }
   const explicit = new Set(manual.map(row => row.key));
-  // App lives outside src/components and already has a curated root entry.
-  const entries = result.filter(row => row.file !== 'src/App.tsx'
-    || !manual.some(surface => surface.file === row.file && surface.key === row.key && surface.symbol === row.symbol));
+  // An explicit entry can describe the same export, for example to identify
+  // the panel to inspect inside a full product canvas. Conflicting keys still fail below.
+  const entries = result.filter(row =>
+    !manual.some(surface => surface.file === row.file && surface.key === row.key && surface.symbol === row.symbol));
   entries.push(...manual);
   const seen = new Set();
   return entries.sort((a,b) => a.key.localeCompare(b.key, 'en')).map(entry => {

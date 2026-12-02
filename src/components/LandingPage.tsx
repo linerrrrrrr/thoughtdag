@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, CircleHelp, KeyRound, Loader2, Send } from 'lucide-react';
 import type { AgentTurnOptions, Attachment } from '../types';
 import { useI18n, useT } from '../i18n';
-import { FILE_INPUT_ACCEPT } from '../lib/attachments';
+import { attachmentFileAccept } from '../lib/attachments';
 import { clipboardFilePaste } from '../lib/clipboard-files';
 import type { PendingAttachmentFile } from '../lib/node-file-import';
 import { draftExecutionModels, ensureAgentsFresh, useModels } from '../lib/use-models';
@@ -122,7 +122,7 @@ export default function LandingPage({
             </span>
             <ArrowRight className="landing-document-arrow" size={18} aria-hidden />
           </button>
-          <input ref={documentInput} hidden type="file" multiple accept={FILE_INPUT_ACCEPT}
+          <input ref={documentInput} hidden type="file" multiple accept={attachmentFileAccept()}
             onChange={event => { onOpenDocuments(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
         </div>
 

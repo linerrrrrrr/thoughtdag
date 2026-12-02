@@ -35,7 +35,7 @@ const withFile = <T,>(key: ManagedFileKey, work: () => Promise<T>): Promise<T> =
 
 function keyFor(canvasId: string, nodeId: string, att: Attachment): ManagedFileKey {
   const legacy = isDocxDocument(att) && !hasNativeDocxSource(att);
-  return { canvasId, nodeId, attachmentId: att.id, name: legacy ? att.name + '.txt' : att.name };
+  return { canvasId, nodeId, attachmentId: att.id, name: legacy ? att.name + '.txt' : att.name, treePath: att.treePath };
 }
 
 function current(key: ManagedFileKey): Attachment | undefined {
@@ -44,7 +44,7 @@ function current(key: ManagedFileKey): Attachment | undefined {
   return useStore.getState().nodes.find(n => n.id === key.nodeId)?.data.attachments?.find(a => a.id === key.attachmentId);
 }
 
-const binary = (a: Attachment) => hasNativeDocxSource(a) || a.type === 'application/pdf' || a.type.startsWith('image/');
+const binary = (a: Attachment) => a.opaqueFile || hasNativeDocxSource(a) || a.type === 'application/pdf' || a.type.startsWith('image/');
 function encodeText(text: string) {
   const bytes = new TextEncoder().encode(text);
   let chars = '';
@@ -95,9 +95,9 @@ async function accept(key: ManagedFileKey, att: Attachment, value: string, revis
 }
 
 function remember(key: ManagedFileKey, file: ManagedFileState, att: Attachment) {
-  const { path, previewPath, revision } = file;
+  const { path, relativePath, previewPath, revision } = file;
   // Never keep binary response bodies in the polling index.
-  tracked.set(identity(key), { key, file: { path, previewPath, revision }, attachment: att });
+  tracked.set(identity(key), { key, file: { path, relativePath, previewPath, revision }, attachment: att });
 }
 
 async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<ManagedFileState | null> {
@@ -107,12 +107,12 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
   let file: ManagedFileState | null;
   const ensure = async () => {
     const bytes = await bytesOf(att);
-    if (!bytes && (binary(att) || att.contentInVault)) throw new Error(t('document.openFailed'));
+    if (!bytes && (att.contentInVault || (binary(att) && att.size > 0))) throw new Error(t('document.openFailed'));
     return managedDocumentFile(key, { op: 'ensure', base64: bytes });
   };
   if (!prior || prior.key.name !== key.name) {
-    // A renamed attachment has a different managed path. Initialize it the
-    // same way as an imported attachment; other paths may still be in use.
+    // Reopen by attachment identity after a label change or a reload.
+    // An imported graph can carry a revision before it has a local file.
     file = att.nodeFileRevision ? await managedDocumentFile(key, { op: 'read', knownRevision: att.nodeFileRevision }) : null;
     if (file && file.base64 === undefined && att.extractedBy === 'manual' && !binary(att) && !att.contentInVault) {
       // A text edit may have been persisted just before reload, while the
@@ -203,7 +203,7 @@ export function watchNodeFiles() {
       }
       const items = materials.flatMap(({ key }) => {
         const entry = tracked.get(identity(key));
-        return entry ? [{ ...key, knownRevision: entry.file.revision }] : [];
+        return entry ? [{ ...key, knownRevision: entry.file.revision, knownPath: entry.file.relativePath }] : [];
       });
       const changes = await probeManagedDocuments(items);
       const byNode = new Map(changes.map(x => [JSON.stringify([x.nodeId, x.attachmentId]), x]));
@@ -213,7 +213,9 @@ export function watchNodeFiles() {
         const change = byNode.get(JSON.stringify([key.nodeId, key.attachmentId]));
         try {
           const prior = tracked.get(id);
-          if (!prior || !sameBytes(prior.attachment, att) || change?.changed) await withFile(key, () => reconcile(key, !!change?.changed));
+          if (!prior || !sameBytes(prior.attachment, att) || change?.changed || change?.relocated) {
+            await withFile(key, () => reconcile(key, !!(change?.changed || change?.relocated)));
+          }
           const preview = change?.preview;
           if (preview && current(key)?.nodeFileRevision === preview.baseRevision) {
             const signature = JSON.stringify(preview);
@@ -224,6 +226,7 @@ export function watchNodeFiles() {
         } catch (error) { if (current(key)) report(id, key.name, error); }
       }
       failed.delete('probe');
+      if (changes.some(change => change.relocated)) window.dispatchEvent(new Event('thoughtdag:canvas-files-changed'));
     } catch (error) { report('probe', t('document.openFailed'), error); }
     finally { if (!stopped) timer = setTimeout(() => { void poll(); }, document.hidden ? 3500 : 650); }
   }

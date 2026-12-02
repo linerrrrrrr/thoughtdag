@@ -65,14 +65,15 @@ type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] 
 export type SelectionRegion = RegionMembers & { rect: Rect; base?: RegionMembers };
 
 /** A rigid move carries the marquee, including during native node drags and undo/redo. */
-export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[]): Point | null {
+export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[], sizingSelection = false): Point | null {
   if (before.length !== after.length) return null;
   const moved = new Set<string>();
   let displacement: Point | undefined;
   for (let i = 0; i < after.length; i++) {
     const previous = before[i], next = after[i];
     if (previous === next) continue;
-    if (previous.id !== next.id || previous.width !== next.width || previous.height !== next.height) return null;
+    if (previous.id !== next.id) return null;
+    if ((previous.width !== next.width || previous.height !== next.height) && !(sizingSelection && selectedIds.includes(next.id))) return null;
     const x = next.position.x - previous.position.x, y = next.position.y - previous.position.y;
     if (!x && !y) continue;
     if (!displacement) displacement = { x, y };
@@ -117,12 +118,13 @@ export function layoutSelectionIds(nodes: ThoughtNode[], selectedIds: string[], 
 }
 
 /** Sample the rendered route once per marquee, including curves and detours. */
-export function snapshotEdgeSelectionPaths(root: Element): EdgeSelectionPath[] {
+export function snapshotEdgeSelectionPaths(root: Element, edges?: ThoughtEdge[]): EdgeSelectionPath[] {
+  const selectable = edges && new Set(edges.filter(edge => !edge.hidden && edge.selectable !== false).map(edge => edge.id));
   return [...root.querySelectorAll<SVGGElement>('.react-flow__edge')].flatMap(group => {
     const path = group.querySelector<SVGPathElement>('.react-flow__edge-path');
     const id = group.getAttribute('data-id');
     const matrix = path?.getScreenCTM();
-    if (!path || !id || !matrix) return [];
+    if (!path || !id || !matrix || (selectable && !selectable.has(id))) return [];
     const length = path.getTotalLength();
     const count = Math.max(1, Math.ceil(length * Math.hypot(matrix.a, matrix.b) / 6));
     const points = Array.from({ length: count + 1 }, (_, index) => {

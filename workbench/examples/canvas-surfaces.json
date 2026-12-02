@@ -1,5 +1,6 @@
 [
   {"key":"AppearanceChoices","file":"src/components/CanvasPreferences.tsx","symbol":"AppearanceChoices","group":"canvas"},
+  {"key":"CanvasFilesPanel","file":"src/components/CanvasFilesPanel.tsx","symbol":"CanvasFilesPanel","group":"canvas","selector":"[data-canvas-files-panel], [data-file-host-unavailable]"},
   {"key":"CanvasLibraryNavigation","file":"src/components/CanvasLibrary.tsx","symbol":"CanvasLibrary","marker":"ref={navRef}","group":"canvas"},
   {"key":"CanvasMiniMap","file":"src/App.tsx","symbol":"Canvas","marker":"canvas-pannable-minimap","group":"canvas"},
   {"key":"ConnectionForm","file":"src/components/ConnectionProperties.tsx","symbol":"ConnectionForm","group":"canvas"},

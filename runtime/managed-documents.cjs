@@ -3,6 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
+const { withCanvasFiles, identity } = require('./canvas-file-tree.cjs');
+const { withStorageLock } = require('./storage-lock.cjs');
+const { createLocalFiles } = require('./local-files.cjs');
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const MAX_FILE = 192 * 1024 * 1024;
@@ -69,14 +72,23 @@ function location(root, scope, key) {
   return { dir, file: path.join(dir, filename), preview: path.join(dir, '.preview.json') };
 }
 
-/** Additional writable locations come only from existing per-attachment
- * directories below this host's managed workspace. Keep the native cwd. */
+/** Additional writable locations are the addressed canvas workspace and its
+ * per-attachment preview directories. Preserve the configured native cwd. */
 async function prepareManagedRun(root, request) {
   if (!request.managedFileDirs?.length) return { ...request, managedFileDirs: [] };
   if (!Array.isArray(request.managedFileDirs)) throw new Error('Invalid canvas file directories');
   const dirs = [...new Set(request.managedFileDirs)];
   for (const dir of dirs) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error('Invalid canvas file directory');
+    if (request.canvasFileScope) {
+      const { namespace, canvasId } = request.canvasFileScope;
+      const visible = await ensureCanvasWorkspace(root, namespace, canvasId);
+      const rel = path.relative(visible, dir);
+      if (!rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep))) {
+        await checkParents(root, dir, false);
+        continue;
+      }
+    }
     const parts = path.relative(root, dir).split(path.sep);
     if (parts.length !== 6 || !/^[\w-][\w.-]{0,79}$/.test(parts[0]) || parts[1] !== '.thoughtdag' || parts[2] !== 'documents'
       || !/^[a-f0-9]{24}$/.test(parts[3]) || !parts.slice(4).every(id => /^[a-f0-9]{32}$/.test(id))) throw new Error('Invalid canvas file directory');
@@ -156,10 +168,9 @@ async function lockDocument(dir) {
   throw new Error('Document is busy');
 }
 
-function createManagedDocuments(workspaceRoot) {
+function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles().open } = {}) {
   if (!path.isAbsolute(workspaceRoot)) throw new Error('An absolute workspace root is required');
   const cache = new Map();
-  const pending = new Map();
   async function inspect(file, includeBytes = false) {
     const stat = await fileStat(file);
     const fingerprint = stamp(stat);
@@ -181,7 +192,7 @@ function createManagedDocuments(workspaceRoot) {
   async function operate(loc, request) {
     const { dir, file, preview } = loc;
     const { op, base64, expectedRevision, knownRevision } = request;
-    const meta = { path: file, previewPath: preview };
+    const meta = { path: file, previewPath: preview, ...(loc.relativePath && { relativePath: loc.relativePath }) };
     let current;
     try { current = await inspect(file); }
     catch (err) {
@@ -225,44 +236,78 @@ function createManagedDocuments(workspaceRoot) {
   return async (request) => {
     const scope = request?.namespace;
     if (!NAMESPACE.test(scope || '')) throw new Error('Invalid document namespace');
+    if (request.op === 'treeOpenRoot') {
+      // Resolve the same physical folder as the tree on its owning host.
+      const dir = await ensureCanvasWorkspace(workspaceRoot, scope, request.canvasId);
+      return (await openFolder(dir)).ok ? { ok: true } : { treeError: 'openFailed' };
+    }
     const origins = await readCanvasFileOrigins(workspaceRoot, scope);
     const locate = key => {
       const origin = origins.get(key.canvasId)?.documents;
       return origin ? location(workspaceRoot, origin.namespace, { ...key, canvasId: origin.canvasId }) : location(workspaceRoot, scope, key);
     };
+    const pathsFor = canvasId => {
+      const origin = origins.get(canvasId);
+      return {
+        external: canvasFilePaths(workspaceRoot, origin?.external?.namespace ?? scope, origin?.external?.canvasId ?? canvasId).external,
+        documents: canvasFilePaths(workspaceRoot, origin?.documents?.namespace ?? scope, origin?.documents?.canvasId ?? canvasId).documents,
+      };
+    };
+    const useFiles = (canvasId, action, version) => withCanvasFiles(workspaceRoot, pathsFor(canvasId), checkParents, action, version);
+    if (typeof request.op === 'string' && request.op.startsWith('tree')) {
+      try { return await useFiles(request.canvasId, files => files.command(request, { inspect, decode }), request.op === 'treeList' ? request.version : undefined); }
+      catch (error) {
+        const codes = { EEXIST: 'exists', ENOTEMPTY: 'exists', EACCES: 'busy', EBUSY: 'busy', EPERM: 'busy', ENOENT: 'missing' };
+        return { treeError: error.treeCode ?? codes[error.code] ?? 'failed' };
+      }
+    }
     if (request.op === 'deleteCanvas') {
       const loc = locate({ canvasId: request.canvasId, nodeId: '_', attachmentId: '_', name: '_' });
       const canvasDir = path.dirname(path.dirname(loc.dir));
-      await Promise.allSettled([...pending].filter(([file]) => file.startsWith(canvasDir + path.sep)).map(([, task]) => task));
       try { await checkParents(workspaceRoot, canvasDir, false); }
       catch (error) { if (error.code === 'ENOENT') return { removed: true }; throw error; }
-      await fs.rm(canvasDir, { recursive: true, force: true });
+      const lock = canvasDir + '.index-lock';
+      await checkParents(workspaceRoot, lock, true);
+      await withStorageLock(lock, () => fs.rm(canvasDir, { recursive: true, force: true }));
       return { removed: true };
     }
     if (request.op === 'probe') {
       if (!Array.isArray(request.items) || request.items.length > 256) throw new Error('Invalid document probe');
       const changes = [];
-      for (const key of request.items) {
-        const loc = locate(key);
-        try {
-          await checkParents(workspaceRoot, loc.dir, false);
-          const { revision } = await inspect(loc.file);
-          const changed = revision !== key.knownRevision;
-          const preview = await readPreview(loc.preview, revision);
-          if (changed || preview) changes.push({ nodeId: key.nodeId, attachmentId: key.attachmentId, revision, changed, preview });
-        } catch { /* Editors may temporarily lock or rename a file. Poll it again on the next pass. */ }
+      for (const canvasId of new Set(request.items.map(item => item.canvasId))) {
+        await useFiles(canvasId, async files => {
+          for (const key of request.items.filter(item => item.canvasId === canvasId)) {
+            try {
+              const legacy = locate(key);
+              await checkParents(workspaceRoot, legacy.dir, false);
+              const loc = await files.locate(key, legacy);
+              if (!loc || loc.missing) continue;
+              const { revision } = await inspect(loc.file);
+              const changed = revision !== key.knownRevision;
+              const preview = await readPreview(loc.preview, revision);
+              const relocated = key.knownPath !== undefined && key.knownPath !== loc.relativePath;
+              if (changed || preview || relocated) changes.push({ nodeId: key.nodeId, attachmentId: key.attachmentId, revision, changed, preview, relocated });
+            } catch { /* Editors may temporarily lock or rename a file. Retry on the next pass. */ }
+          }
+        });
       }
       return changes;
     }
     if (!['ensure', 'read', 'write', 'clearPreview'].includes(request.op)) throw new Error('Unknown document operation');
-    const loc = locate(request);
-    try { await checkParents(workspaceRoot, loc.dir, request.op === 'ensure'); }
-    catch (error) { if (error.code === 'ENOENT' && request.op === 'read') return { missing: true }; throw error; }
-    const prior = pending.get(loc.file);
-    const result = (prior || Promise.resolve()).catch(() => undefined).then(() => operate(loc, request));
-    pending.set(loc.file, result);
-    try { return await result; }
-    finally { if (pending.get(loc.file) === result) pending.delete(loc.file); }
+    return useFiles(request.canvasId, async files => {
+      const legacy = locate(request);
+      await checkParents(workspaceRoot, legacy.dir, true);
+      const initialize = request.op === 'ensure' ? () => operate(legacy, request) : undefined;
+      const loc = await files.locate(request, legacy, initialize);
+      if (!loc || loc.missing) return loc ?? { missing: true };
+      const response = await operate(loc, request);
+      if (response.revision && !response.conflict && loc.row.revision !== response.revision) {
+        loc.row.revision = response.revision;
+        loc.row.identity = identity(await fileStat(loc.file));
+        files.dirty = true;
+      }
+      return response;
+    });
   };
 }
 

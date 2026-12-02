@@ -34,6 +34,10 @@ import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
 import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
 import CanvasLayoutPanel, { type CanvasLayoutPanelHandle } from './components/CanvasLayoutPanel';
+import CanvasFilesPanel from './components/CanvasFilesPanel';
+import { FolderTree } from 'lucide-react';
+import { closeFilePanel, placeTreeFile, readTreeDrag, showFilePanel, treeMime, useFilePanel } from './lib/canvas-files';
+import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
 import { CanvasToolbarOverflowContext, restoreCanvasToolbarFocus, useResponsiveCanvasHeader } from './lib/use-responsive-canvas-header';
 import CanvasToolbarOverflowAction from './components/CanvasToolbarOverflowAction';
@@ -238,9 +242,12 @@ function Canvas() {
   }>());
   const settingsOpen = useUiStore(s => s.apiKeyModalOpen);
   const activeProjectId = useProjects((s) => s.activeId);
+  const treeCanvasId = useFilePanel(s => s.canvasId);
+  const treeVisible = useCanvasToolCard('canvas-files', !!activeProjectId && treeCanvasId === activeProjectId, closeFilePanel, { placement: 'left' });
   const previousSettingsProject = useRef(activeProjectId);
   useEffect(() => {
     if (previousSettingsProject.current && previousSettingsProject.current !== activeProjectId) {
+      closeFilePanel();
       useUiStore.getState().setApiKeyModalOpen(false);
     }
     previousSettingsProject.current = activeProjectId;
@@ -432,6 +439,7 @@ function Canvas() {
 
   // Dropped-file gate: accept supported documents, images, notebooks and text.
   const filterDroppedFiles = useCallback((list: FileList | File[]): File[] => {
+    if (hasCanvasFileHost()) return Array.from(list);
     const ok: File[] = [];
     for (const f of Array.from(list)) {
       const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
@@ -1281,7 +1289,7 @@ function Canvas() {
           }
         }}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes('application/thoughtdag-content') || e.dataTransfer.types.includes('Files')) {
+          if (e.dataTransfer.types.includes(treeMime) || e.dataTransfer.types.includes('application/thoughtdag-content') || e.dataTransfer.types.includes('Files')) {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'copy';
             if (!hasNodes && !isParadigm && e.dataTransfer.types.includes('Files')) setIsDraggingLanding(true);
@@ -1294,6 +1302,13 @@ function Canvas() {
         }}
         onDrop={(e) => {
           if (isViewerMode) return;
+          if (activeProjectId && e.dataTransfer.types.includes(treeMime)) {
+            e.preventDefault();
+            const item = readTreeDrag(e.dataTransfer, activeProjectId);
+            if (item && !item.folder) void placeTreeFile(activeProjectId, item.path, flowPosAt({ x: e.clientX, y: e.clientY }))
+              .catch(error => toast('error', String(error.message)));
+            return;
+          }
           const el = e.target as HTMLElement;
           // Landing (empty canvas): dropping a document means "start from
           // this material" — file nodes + the reader, not attachments
@@ -1373,7 +1388,7 @@ function Canvas() {
             ids: [],
             active: false,
             target: marqueeTarget,
-            paths: snapshotEdgeSelectionPaths(event.currentTarget).filter(path => state.edges.some(edge => edge.id === path.id && !edge.hidden && edge.selectable !== false)),
+            paths: snapshotEdgeSelectionPaths(event.currentTarget, state.edges),
             region: null,
           };
         }}
@@ -1703,7 +1718,16 @@ function Canvas() {
         style={{ right: occupiedPanelWidth ? `calc(min(${occupiedPanelWidth}px, 70 * var(--ui-vw)) + ${PANEL_INSET * 2}px)` : undefined }}>
       <CanvasToolbarOverflowContext.Provider value={overflowContext}>
       {/* Session controls and transient status stay with the project on the left. */}
-      {!isViewerMode && <ProjectSwitcher onSwitched={afterProjectSwitch}>
+      {!isViewerMode && <ProjectSwitcher onSwitched={afterProjectSwitch} filesAction={activeProjectId && hasCanvasFileHost() && (
+        <CanvasToolbarOverflowAction label={t('canvasFiles.title')} icon={<FolderTree size={14} />}>
+          <button type="button" data-canvas-files-entry aria-label={t('canvasFiles.title')} data-tooltip={t('canvasFiles.title')}
+            data-tooltip-icon-only aria-controls={treeVisible ? 'canvas-files-panel' : undefined} aria-expanded={treeVisible}
+            className="canvas-toolbar-button canvas-toolbar-icon" onClick={() => treeVisible ? closeFilePanel() : showFilePanel()}>
+            <FolderTree size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="canvas-toolbar-label">{t('canvasFiles.title')}</span>
+          </button>
+        </CanvasToolbarOverflowAction>
+      )}>
         {!isParadigm && <ModelPicker />}
         <div className="canvas-toolbar-group canvas-toolbar-context">
         {isParadigm && (
@@ -2167,6 +2191,7 @@ function Canvas() {
         }
       }} />}
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
+      {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={() => flowPosAt(null)} />}
       {showProperties && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
         <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen} visible={formatPanelReady}
         onClose={closeProperties}

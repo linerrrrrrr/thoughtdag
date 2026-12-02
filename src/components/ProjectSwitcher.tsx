@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Dna, FolderOpen, Loader2, Minimize2, PanelsTopLeft, Pencil, Plus, RefreshCw, Trash2, FileUp } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Dna, Loader2, Minimize2, PanelsTopLeft, Pencil, Plus, RefreshCw, Trash2, FileUp } from 'lucide-react';
 import HarnessViewSwitch from './ui/HarnessViewSwitch';
 import { useProjects, switchProject, createProject, renameProject, setProjectArchived, refreshProjectIndex } from '../store/projects';
 import { useI18n } from '../i18n';
@@ -30,7 +30,9 @@ function relativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString(useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en-US');
 }
 
-export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: () => void; children?: ReactNode }) {
+export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
+  onSwitched: () => void; filesAction?: ReactNode; children?: ReactNode;
+}) {
   const t = useT();
   const projects = useProjects((s) => s.projects);
   const activeId = useProjects((s) => s.activeId);
@@ -94,24 +96,27 @@ export default function ProjectSwitcher({ onSwitched, children }: { onSwitched: 
     // live on the left edge; the palette is z-10)
     <div ref={rootRef} className="relative z-20 min-w-0 max-w-full" data-project-switcher data-selection-menu>
       <div className="canvas-toolbar canvas-toolbar-main">
-        <button
-          ref={triggerRef}
-          onClick={event => { if (event.detail <= 1) setOpen(!open); }}
-          onDoubleClick={openLibrary}
-          data-tooltip={active?.name} data-tooltip-overflow data-tooltip-icon-only
-          aria-label={fmt(t('switcher.chooseCanvas'), { name: active?.name ?? t('library.emptyCanvas') })} aria-expanded={open}
-          aria-controls={open ? 'canvas-project-menu' : undefined}
-          disabled={switching}
-          className="canvas-toolbar-button canvas-project-button touch-manipulation disabled:opacity-60"
-        >
-          {switching
-            ? <Loader2 size={16} strokeWidth={1.75} className="animate-spin shrink-0 text-accent" />
-            : activeIsParadigm
-              ? <Dna size={16} strokeWidth={1.75} className="shrink-0 text-accent" />
-              : <FolderOpen size={16} strokeWidth={1.75} className="shrink-0 text-ink-muted" />}
-          <span className="truncate font-medium">{active?.name ?? '…'}</span>
-          <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
-        </button>
+        <div className="canvas-toolbar-group" data-canvas-toolbar-group="project" role="group" aria-label={t('settings.canvas')}>
+          <button
+            ref={triggerRef}
+            onClick={event => { if (event.detail <= 1) setOpen(!open); }}
+            onDoubleClick={openLibrary}
+            data-tooltip={active?.name} data-tooltip-overflow data-tooltip-icon-only
+            aria-label={fmt(t('switcher.chooseCanvas'), { name: active?.name ?? t('library.emptyCanvas') })} aria-expanded={open}
+            aria-controls={open ? 'canvas-project-menu' : undefined}
+            disabled={switching}
+            className="canvas-toolbar-button canvas-project-button touch-manipulation disabled:opacity-60"
+          >
+            {switching
+              ? <Loader2 size={16} strokeWidth={1.75} className="animate-spin shrink-0 text-accent" />
+              : activeIsParadigm
+                ? <Dna size={16} strokeWidth={1.75} className="shrink-0 text-accent" />
+                : <PanelsTopLeft size={16} strokeWidth={1.75} className="shrink-0 text-ink-muted" />}
+            <span className="truncate font-medium">{active?.name ?? '…'}</span>
+            <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
+          </button>
+          {filesAction}
+        </div>
         {/* inside the harness: the view switch shares this row (see HarnessViewSwitch) */}
         <HarnessViewSwitch />
         {children}

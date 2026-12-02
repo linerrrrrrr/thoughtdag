@@ -259,7 +259,7 @@
 .effect-gap[data-horizontal] { display: flex; align-items: center; gap: var(--sample-value); }
 .effect-ruler-card { position: relative; width: 7rem; height: 5rem; background: var(--color-card); outline: 1px solid var(--color-line-strong); border-radius: var(--radius-content); }
 .effect-ruler-offset { position: absolute; left: 100%; top: 10%; height: 80%; width: var(--sample-ruler-offset); }
-.effect-ruler-axis { position: absolute; left: 100%; translate: -50% 0; height: 100%; width: var(--sample-ruler-track); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; background: var(--color-line); }
+.effect-ruler-axis { position: absolute; left: 100%; translate: -50% 0; height: 100%; width: var(--sample-ruler-track); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; background: var(--ruler-track-color); }
 .effect-ruler-axis i { width: var(--sample-ruler-length); height: var(--sample-ruler-thickness); background: var(--ruler-chapter-color); }
 .effect-ruler-axis i:nth-child(2) { background: var(--ruler-section-color); }
 .effect-ruler-axis i:nth-child(3) { background: var(--ruler-highlight-color); }

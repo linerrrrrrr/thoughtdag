@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { nodesRect, resolveCarriedNodeIds } from '../lib/frames';
-import { effectiveNodeGeometry, resizeSelectionBy } from '../lib/node-geometry';
+import { resizeSelectionBy } from '../lib/node-geometry';
 import { projectedBounds } from '../lib/canvas-dimensions';
 import { RESIZE_HIT_SIZE, RESIZE_TARGET_GAP, resizeControlStyle } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
@@ -18,22 +18,10 @@ import './SelectionResizeControls.css';
 type Direction = 'move' | 'width' | 'height' | 'both';
 type Gesture = { x: number; y: number; zoom: number; pointerId: number; direction: Direction; originals: ThoughtNode[]; changed: boolean; clickedId?: string; region: SelectionRegion | null; target: SelectionTarget; regionMode: SelectionRegionMode };
 
-function resizeObjects(originals: ThoughtNode[], region: SelectionRegion | null, dx?: number, dy?: number) {
+function resizeObjects(originals: ThoughtNode[], dx?: number, dy?: number) {
   const graph = useStore.getState();
   const next = resizeSelectionBy(graph.nodes, originals, dx, dy);
-  if (next === graph.nodes) return;
-  if (region) {
-    // Retain the space between the original marquee and its objects. Derive
-    // the delta from the actual geometry after aspect locks and size limits.
-    const ids = new Set(originals.map(node => node.id));
-    const extent = (objects: ThoughtNode[]) => nodesRect(objects.map(node => ({ ...node, measured: effectiveNodeGeometry(node) })))!;
-    const before = extent(originals);
-    const after = extent(next.filter(node => ids.has(node.id)));
-    const rect = { ...region.rect, width: Math.max(1, region.rect.width + after.width - before.width),
-      height: Math.max(1, region.rect.height + after.height - before.height) };
-    useCanvasEditing.getState().setSelectionRegion({ ...region, rect });
-  }
-  graph.setNodes(next);
+  if (next !== graph.nodes) graph.setNodes(next);
 }
 
 export default function SelectionResizeControls({ leftDragPans, onNodeContextMenu }: {
@@ -46,13 +34,15 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const retained = useCanvasEditing(state => state.selectionRegion);
   const mode = useCanvasEditing(state => state.selectionRegionMode);
   const target = useCanvasEditing(state => state.selectionTarget);
+  const handleTarget = useCanvasEditing(state => state.selectionHandleTarget);
   // An independently picked node or multi-selection owns its own geometry,
-  // while the parked marquee still offers its full hit area and range grip.
+  // while clicking the parked marquee can resume the earlier range.
   const region = mode === 'inactive' && (ids.length || hasSelectedEdges) ? null : retained;
   const { x, y, zoom } = useViewport();
   const snapToGrid = useFlowStore(state => state.snapToGrid);
   const snapGrid = useFlowStore(state => state.snapGrid);
   const connecting = useFlowStore(state => state.connection.inProgress);
+  const drawing = useFlowStore(state => state.userSelectionActive);
   const pane = useFlowStore(state => state.domNode?.querySelector<HTMLElement>('.react-flow__pane'));
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -61,7 +51,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const t = useT();
   const geometryIds = region ? target === 'nodes' ? region.nodeIds : target === 'frames' ? region.frameIds : [] : ids;
   const selected = nodes.filter(node => geometryIds.includes(node.id) && !node.hidden && node.selectable !== false);
-  const bounds = region?.rect ?? nodesRect(selected);
+  const sizeObjects = !region || handleTarget === 'objects';
+  const bounds = region && !sizeObjects ? region.rect : nodesRect(selected);
   const movable = region ? mode === 'editing' && selected.length > 0 : selected.length > 1;
   const finish = (cancel = false) => {
     const drag = gesture.current;
@@ -83,7 +74,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     } else useStore.getState().pushHistory();
   };
   useDismissableLayer({
-    open: selected.length > 1 && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
+    open: !drawing && selected.length > 1 && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
     onDismiss: () => {
       useStore.getState().setSelectedNodeIds([]);
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
@@ -94,7 +85,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       || event.target instanceof Element && !!event.target.closest('[data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
   });
   useDismissableLayer({ open: active !== null, refs: [ref], priority: 10, dismissOnOutside: false, restoreFocus: false, onDismiss: () => finish(true) });
-  if (selected.length < (region ? 1 : 2) || !bounds || !pane) return null;
+  if (drawing || selected.length < (region ? 1 : 2) || !bounds || !pane) return null;
   const start = (event: PointerEvent<HTMLButtonElement>, direction: Direction) => {
     if (direction === 'move' && event.button === 2) contextOrigin.current = { x, y };
     if (event.button !== 0 || gesture.current || (direction === 'move' && leftDragPans) || condenseGuard()) return;
@@ -141,7 +132,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         const position = positions.get(node.id);
         return position ? { ...node, position } : node;
       }) }));
-    } else resizeObjects(drag.originals, drag.regionMode === 'editing' ? drag.region : null, dx, dy);
+    } else resizeObjects(drag.originals, dx, dy);
   };
   const release = (event: PointerEvent<HTMLButtonElement>, cancel = false) => {
     if (event.pointerId !== gesture.current?.pointerId) return;
@@ -192,7 +183,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         state.setNodes(state.nodes.map(node => moving.has(node.id) ? { ...node, position: { x: node.position.x + horizontal * step, y: node.position.y + vertical * step } } : node));
         state.pushHistory();
       }} />}
-    {(['width', 'height', 'both'] as const).map(direction => <button key={direction} type="button"
+    {sizeObjects && (['width', 'height', 'both'] as const).map(direction => <button key={direction} type="button"
       hidden={connecting || (active !== direction && (
         direction === 'width' && bounds.height * zoom / 2 < RESIZE_HIT_SIZE + RESIZE_TARGET_GAP
         || direction === 'height' && bounds.width * zoom / 4 < RESIZE_HIT_SIZE + RESIZE_TARGET_GAP
@@ -215,7 +206,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         const step = event.shiftKey ? 10 : 1;
         const state = useStore.getState();
         state.pushHistory();
-        resizeObjects(selected, region, horizontal && direction !== 'height' ? horizontal * step : undefined,
+        resizeObjects(selected, horizontal && direction !== 'height' ? horizontal * step : undefined,
           vertical && direction !== 'width' ? vertical * step : undefined);
         state.pushHistory();
       }}><ResizeGrip direction={direction} /></button>)}

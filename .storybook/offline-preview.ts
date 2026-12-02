@@ -1,5 +1,5 @@
 // Install before product modules read preferences or start background requests.
-import { inScenario, sessionNamespace } from './scenario-session';
+import { inScenario, scenarioPrefix, sessionNamespace } from './scenario-session';
 
 const params = new URLSearchParams(location.search);
 const nativeFetch = window.fetch.bind(window);
@@ -48,7 +48,7 @@ if (params.has('wb-example')) {
     clear: () => values.clear(),
   };
   Object.defineProperty(window, 'localStorage', {
-    configurable: true, value: inScenario ? sessionNamespace('wb:scenario:preferences:') : storage,
+    configurable: true, value: inScenario ? sessionNamespace(scenarioPrefix + 'preferences:') : storage,
   });
   const fetchAsset = window.fetch.bind(window);
   window.fetch = (input, init) => {

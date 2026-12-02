@@ -9,6 +9,7 @@ export const CanvasChat = { ...componentStory('CanvasChat'), name: "画布问答
 export const CanvasControls = { ...componentStory('CanvasControls'), name: "画布导航控件" };
 export const CanvasDetailChoices = { ...componentStory('CanvasDetailChoices'), name: "详略单选组" };
 export const CanvasDetailControl = { ...componentStory('CanvasDetailControl'), name: "画布详略菜单" };
+export const CanvasFilesPanel = { ...componentStory('CanvasFilesPanel'), name: "画布文件" };
 export const CanvasLayoutChoices = { ...componentStory('CanvasLayoutChoices'), name: "布局分段选项" };
 export const CanvasLayoutPanel = { ...componentStory('CanvasLayoutPanel'), name: "画布布局面板" };
 export const CanvasLibrary = { ...componentStory('CanvasLibrary'), name: "画布库" };

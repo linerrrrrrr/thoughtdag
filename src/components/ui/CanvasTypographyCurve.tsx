@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { fmt, useT } from '../../i18n';
-import { designRuleKnots, designRuleValue, designRules, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { designRuleById, designRuleKnots, designRuleValue, edgePlateau, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
 import { CANVAS_TYPE_LIMITS, type CanvasTypography } from '../../lib/canvas-typography';
 import './CanvasTypographyCurve.css';
 
@@ -32,7 +32,7 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
   const { settings, tokens, width: exampleWidth, height: exampleHeight, pair } = context;
   const reading = readingIds.some(id => id === rule.id);
   const lines = useMemo(() => {
-    const requested = reading ? readingIds.map(id => designRules.find(item => item.id === id)!) : [rule];
+    const requested = reading ? readingIds.map(designRuleById) : [rule];
     const base: RuleContext = { tokens, width: exampleWidth, height: exampleHeight, settings, pair, zoom: 1 };
     return requested.map(item => {
       const stops = new Set(designRuleKnots(item, base));
@@ -68,6 +68,9 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
   const plot = { left: Math.max(29, labelWidth * 8 + 10), right: width - 23, top: 17, bottom: height - 41 };
   const plotX = (z: number) => plot.left + (z - minZoom) / (maxZoom - minZoom) * (plot.right - plot.left);
   const plotY = (size: number) => plot.bottom - (size - lower) / (upper - lower) * (plot.bottom - plot.top);
+  const threshold = edgePlateau(rule, context);
+  const regularTicks = [minZoom, 50, 100, 150, maxZoom];
+  const zoomTicks = threshold ? [...regularTicks.filter(n => Math.abs(plotX(n) - plotX(threshold.percent)) >= 34), threshold.percent].sort((a, b) => a - b) : regularTicks;
   const drag = useRef<{ pointerId: number; target: Target; offsetY: number } | null>(null);
   const screenSize = (size: number) => rounded(size, 2);
   function sizeAtAnchor(field: Field, value = settings[field]) {
@@ -166,13 +169,15 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
           <line x1={plot.left} x2={plot.right} y1={plotY(n)} y2={plotY(n)} />
           <text x={plot.left - 5} y={plotY(n)} textAnchor="end" dominantBaseline="central">{screenSize(n)}</text>
         </g>)}
-        {[minZoom, 50, 100, 150, maxZoom].map(n => <text key={n} x={plotX(n)} y={height - 23} textAnchor="middle">{n}%</text>)}
+        {zoomTicks.map(n => <text key={n} x={plotX(n)} y={height - 23} textAnchor="middle"
+          data-curve-knot={n === threshold?.percent || undefined}>{n}%</text>)}
         <text x={(plot.left + plot.right) / 2} y={height - 5} textAnchor="middle">{t('canvasType.axisZoom')}</text>
       </g>
       <g className="curve-data" aria-hidden="true">
         {lines.map(({ item, points }) => <polyline key={item.id} data-series={item.id}
           points={points.map(([percent, value]) => `${rounded(plotX(percent), 2)},${rounded(plotY(value), 2)}`).join(' ')} />)}
         <line className="curve-guide" x1={plotX(zoom)} x2={plotX(zoom)} y1={plot.top} y2={plot.bottom} />
+        {threshold && <circle className="curve-knot" cx={plotX(threshold.percent)} cy={plotY(threshold.size)} r="3.5" />}
         {lines.map(({ item }) => <circle key={item.id} data-series={item.id}
           cx={plotX(zoom)} cy={plotY(item.evaluate(context))} r={item.id === rule.id ? 4 : 2.5} />)}
       </g>
@@ -203,8 +208,11 @@ export default function CanvasTypographyCurve({ rule, context, zoom, onChange, o
         <text textAnchor="middle" dominantBaseline="central">{valueLabel}</text>
       </g>}
     </svg>
-    <dl className="canvas-type-curve-legend">
-      {lines.map(({ item }) => <div key={item.id} data-series={item.id} data-current-rule={item.id === rule.id || undefined}>
+    <dl className="canvas-type-curve-legend" data-plateau={threshold?.side}>
+      {threshold ? <div>
+        <dt>{fmt(t(`canvasType.plateau.${threshold.side}`), { zoom: threshold.percent })}</dt>
+        <dd><b>{screenSize(threshold.size)} px</b></dd>
+      </div> : lines.map(({ item }) => <div key={item.id} data-series={item.id} data-current-rule={item.id === rule.id || undefined}>
         <dt><i aria-hidden="true" />{reading ? t(seriesLabels[item.id as keyof typeof seriesLabels])
           : t(item.sample === 'rowGap' || item.sample === 'columnGap' ? 'canvasType.visibleGap' : 'canvasType.currentValue')}</dt>
         <dd><b>{screenSize(item.evaluate(context))} px</b></dd>

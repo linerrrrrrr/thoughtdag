@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import managed from '../runtime/managed-documents.cjs';
+
+const temporary = await mkdtemp(path.join(tmpdir(), 'td-file-tree-'));
+const root = path.join(temporary, 'workspaces'), namespace = randomUUID(), canvasId = 'canvas';
+const host = managed.createManagedDocuments(root);
+const api = request => host({ canvasId, namespace, ...request });
+const encoded = text => Buffer.from(text).toString('base64');
+const hash = text => createHash('sha256').update(text).digest('hex');
+const key = { nodeId: 'node1', attachmentId: 'att1', name: '报告.pdf' };
+const key2 = { ...key, nodeId: 'node2' };
+const paths = managed.canvasFilePaths(root, namespace, canvasId);
+const absolute = rel => path.join(paths.external, rel);
+const requestFromNewProcess = request => JSON.parse(execFileSync(process.execPath, ['-e',
+  "const fs=require('node:fs');const [root,req]=JSON.parse(fs.readFileSync(0,'utf8'));require(process.argv[1]).createManagedDocuments(root)(req).then(r=>console.log(JSON.stringify(r)))",
+  fileURLToPath(new URL('../runtime/managed-documents.cjs', import.meta.url)),
+], { input: JSON.stringify([root, { namespace, canvasId, ...request }]), encoding: 'utf8', timeout: 10000 }));
+
+try {
+  // Upgrade in place, even if the old disk version is newer than the vault.
+  const legacy = path.join(paths.documents, hash(key.nodeId).slice(0, 32), hash(key.attachmentId).slice(0, 32));
+  await mkdir(legacy, { recursive: true });
+  await writeFile(path.join(legacy, key.name), 'saved in an external editor');
+  const first = await api({ op: 'ensure', ...key, base64: encoded('stale vault bytes') });
+  assert.equal(first.base64, encoded('saved in an external editor'));
+  assert.equal(first.relativePath, key.name);
+  await assert.rejects(readFile(path.join(legacy, key.name)), { code: 'ENOENT' });
+  assert.equal(await readFile(first.path, 'utf8'), 'saved in an external editor');
+  const other = await api({ op: 'ensure', ...key2, base64: encoded('independent file') });
+  assert.equal(other.relativePath, '报告 (2).pdf');
+  assert.notEqual(other.previewPath, first.previewPath);
+
+  await api({ op: 'treeRestore', folders: ['Working', 'Papers/Empty'] });
+  let tree = await api({ op: 'treeList', folders: [] });
+  assert.deepEqual(new Set(tree.entries.map(e => e.path)), new Set(['Working', 'Papers', key.name, other.relativePath]));
+  assert.deepEqual(await api({ op: 'treeList', folders: [], version: tree.version }), { unchanged: true });
+  const moved = await api({ op: 'treeMove', source: key.name, destination: 'Working' });
+  assert.equal(moved.path, 'Working/' + key.name);
+  assert.deepEqual((await api({ op: 'probe', items: [{ ...key, canvasId, knownPath: key.name, knownRevision: first.revision }] }))[0].relocated, true);
+  await api({ op: 'treeMove', source: moved.path, destination: '', expectedIdentity: moved.identity });
+  assert.equal((await api({ op: 'read', ...key })).path, first.path);
+  await api({ op: 'treeMove', source: key.name, destination: 'Working' });
+  await api({ op: 'treeMove', source: other.relativePath, destination: 'Working' });
+  assert.deepEqual(await api({ op: 'treeMove', source: 'Papers', destination: 'Papers/Empty' }), { treeError: 'invalid' });
+  const folder = await api({ op: 'treeMove', source: 'Working', destination: 'Papers' });
+  await rename(absolute(folder.path), absolute('Moved offline'));
+  const reopened = requestFromNewProcess({ op: 'read', ...key, knownRevision: first.revision });
+  assert.equal(reopened.relativePath, 'Moved offline/' + key.name);
+  assert.equal(reopened.base64, undefined);
+  assert.equal(reopened.previewPath, first.previewPath);
+
+  // An editor may replace the file atomically at its current path.
+  await writeFile(reopened.path + '.tmp', 'saved again');
+  await rename(reopened.path + '.tmp', reopened.path);
+  const saved = await api({ op: 'read', ...key });
+  assert.equal(saved.base64, encoded('saved again'));
+  await api({ op: 'read', ...key2 });
+  // Copying to another folder and removing originals discards their file IDs.
+  for (const name of [key.name, other.relativePath]) {
+    await copyFile(absolute('Moved offline/' + name), absolute('Papers/' + name));
+    await rm(absolute('Moved offline/' + name));
+  }
+  await copyFile(absolute('Papers/' + key.name), absolute(key.name));
+  assert.deepEqual(await api({ op: 'ensure', ...key, base64: first.base64 }), { missing: true, registered: true });
+  await assert.rejects(readFile(reopened.path), { code: 'ENOENT' });
+  tree = await api({ op: 'treeList', folders: ['Papers'] });
+  assert.ok(tree.bindings.every(b => b.missing));
+  await api({ op: 'treeRelink', ...key, path: 'Papers/' + key.name });
+  assert.equal((await api({ op: 'read', ...key2 })).relativePath, 'Papers/' + other.relativePath);
+  assert.equal((await api({ op: 'read', ...key })).revision, saved.revision);
+  assert.deepEqual(await api({ op: 'treeMove', source: key.name, destination: 'Papers' }), { treeError: 'exists' });
+
+  const binary = Buffer.from([0, 255, 8, 31]);
+  await api({ op: 'treeUpload', path: 'Papers/data.bin', base64: binary.toString('base64') });
+  const data = await api({ op: 'treeRead', path: 'Papers/data.bin' });
+  assert.equal(data.base64, binary.toString('base64'));
+  const binding = { nodeId: 'generic', attachmentId: 'binary', path: 'Papers/data.bin' };
+  assert.deepEqual(await api({ op: 'treeBind', ...binding, revision: data.revision }), { ok: true });
+  const layout = await api({ op: 'treeLayout' });
+  assert.ok(layout.folders.includes('Papers/Empty'));
+  assert.ok(layout.bindings.some(b => b.nodeId === binding.nodeId && b.path === binding.path));
+  const imported = await api({ canvasId: 'imported', op: 'ensure', ...key, treePath: 'Papers/' + key.name, base64: saved.base64 });
+  assert.equal(imported.relativePath, 'Papers/' + key.name);
+  assert.notEqual(imported.path, saved.path);
+  for (const bad of ['../escape', 'C:/escape', 'a\\b', 'NUL', '.thoughtdag', 'a/./b']) {
+    assert.deepEqual(await api({ op: 'treeRead', path: bad }), { treeError: 'invalid' });
+  }
+  await api({ op: 'deleteCanvas' });
+  assert.deepEqual(await readFile(absolute(binding.path)), binary);
+  console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, replace-save, missing/relink, binary binding, layout and isolation');
+} finally {
+  await rm(temporary, { recursive: true, force: true });
+}

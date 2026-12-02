@@ -1,5 +1,7 @@
 // The setting facade is installed by offline-preview before product modules load.
-export const inScenario = new URLSearchParams(location.search).get('wb-example') === 'PageInspector';
+const example = new URLSearchParams(location.search).get('wb-example');
+export const inScenario = example === 'PageInspector' || example === 'CanvasFilesPanel';
+export const scenarioPrefix = example === 'CanvasFilesPanel' ? 'wb:files-example:' : 'wb:scenario:';
 
 export function sessionNamespace(prefix: string): Storage {
   const storage = window.sessionStorage;

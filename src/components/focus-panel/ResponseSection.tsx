@@ -5,6 +5,7 @@ import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { isImeComposing } from '../../utils';
 import { AnswerMarkdown } from '../Markdown';
+import { activeWebReferences } from '../../lib/web-references';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import type { useTextHighlighter } from '../../lib/use-text-highlighter';
@@ -47,6 +48,7 @@ export default function ResponseSection({
   const t = useT();
   const editingHere = data.isEditingResponse && data.responseEditor === 'panel';
   const activity = activeAgentActivity(data);
+  const references = activeWebReferences(data);
   const handleCitationClick = (event: React.MouseEvent) => {
     if (highlighter.active || window.getSelection()?.toString()) return;
     const target = (event.target as HTMLElement).closest?.('[data-node-cite]')?.getAttribute('data-node-cite');
@@ -251,11 +253,11 @@ export default function ResponseSection({
       )}
 
       {/* Web references consulted for this response */}
-      {data.references && data.references.length > 0 && !data.isLoading && (
+      {!!references?.length && (
         <div className="mt-3 pt-2 border-t border-line/60">
           <p className="text-control text-ink-faint font-medium mb-1.5">{t('refs.title')}</p>
           <ol className="space-y-1">
-            {data.references.map((r, i) => (
+            {references.map((r, i) => (
               <li key={i} className="flex items-start gap-2 text-control leading-snug">
                 <span className="shrink-0 text-meta text-ink-faint font-mono mt-0.5">[{i + 1}]</span>
                 {r.url ? (

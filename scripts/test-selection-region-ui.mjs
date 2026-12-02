@@ -39,6 +39,7 @@ const selection = () => page.evaluate(() => ({
 const wiring = () => page.evaluate(() => window.__store.getState().edges.map(({ selected: _selected, ...edge }) => edge));
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
 const choose = target => page.locator(`[data-selection-target="${target}"]`).click();
+const switchResizeTarget = () => page.locator('[data-selection-handle-toggle]').click();
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const contextBox = () => page.locator('[data-selection-target-control]').boundingBox();
 async function assertDock(selector = '[data-selection-properties]') {
@@ -185,6 +186,7 @@ async function clearFromBlank() {
 const nodeGeometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
 async function handlePoint(selector, cursor) {
   const handle = page.locator(selector);
+  await handle.hover();
   const box = await handle.boundingBox();
   assert.ok(box && box.width >= 24 && box.height >= 24, `The resize target is visible and usable: ${selector}`);
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -421,7 +423,9 @@ try {
     const paint = button => button.evaluate(async el => {
       // Wait for the pointer state and React's pressed attribute to reach the next paint.
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await Promise.all(el.getAnimations().map(animation => animation.finished));
+      await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+      // The replacement lock SVG inherits the final button color on the following paint.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const icon = getComputedStyle(el.querySelector('svg'));
       return { ink: icon.stroke === 'none' ? icon.fill : icon.stroke, background: getComputedStyle(el).backgroundColor };
     });
@@ -495,21 +499,115 @@ try {
     assert.ok(await region(), 'Picking a different object retains the previous marquee until it is cleared');
     await clearFromBlank();
   });
-  await probe('another selected object owns its geometry while the previous marquee retains its range handle', async () => {
+  await probe('another selected object owns its geometry while the previous marquee can be resumed', async () => {
     await fixture(); await singleNodeMarquee();
     const saved = await region();
     await node('b').locator('[data-node-details-header]').click();
     await selected(['b'], []);
     await page.locator('[data-selection-section="nodes"]').waitFor();
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
-    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    assert.equal(await page.locator('[data-selection-region-grips]:visible').count(), 0);
     const outside = await linePoint('cd');
     await page.mouse.click(outside.x, outside.y);
     await selected([], ['cd']);
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Picking a line does not expose obsolete node handles');
     assert.deepEqual(await region(), saved);
     await resumeRegion('nodes'); await selected(['a'], []);
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
+    await switchResizeTarget();
     await handlePoint('[data-selection-resize="both"]', 'nwse-resize');
+  });
+  await probe('covering an empty marquee edits one boundary and offers explicit batch resizing', async () => {
+    await fixture();
+    await page.evaluate(() => {
+      const graph = window.__store.getState(), [left, file, outside] = graph.nodes;
+      const nodes = [
+        { ...left, position: { x: 230, y: 390 }, width: 360, height: 280, data: { ...left.data, detailLevel: 'summary' } },
+        { ...file, position: { x: 810, y: 270 }, width: 340, height: 260, data: { ...file.data,
+          detailLevel: 'summary', stepKind: 'file', attachments: [{ id: 'pdf', name: 'sample.pdf', type: 'application/pdf', size: 0, content: '' }] } },
+        { ...outside, position: { x: 1240, y: 490 }, data: { ...outside.data, detailLevel: 'summary' } },
+      ];
+      const edges = [{ ...graph.edges[0], id: 'bc', source: file.id, target: outside.id }];
+      window.__store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+    });
+    await node('b').locator('[data-node-overview-kind="file"]').waitFor();
+    await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+    const large = { x: 125, y: 155, width: 1105, height: 540 };
+    const objects = page.locator('[data-selection-resize]:visible');
+    const rangeGrips = page.locator('[data-selection-region-grips]:visible');
+    const owner = page.locator('[data-selection-object-bounds][data-selection-region-surface]');
+    const verifyPreview = async () => {
+      assert.equal(await objects.count(), 0, 'Live candidate highlights do not start sizing objects');
+      assert.equal(await rangeGrips.count(), 0, 'The previous range has released its controls');
+      assert.equal(await page.locator('[data-selection-region-surface]:visible, .react-flow__selection:visible').count(), 1,
+        'The pointer draws only the new rectangle');
+    };
+    const verifyRange = async () => {
+      await selected(['a', 'b'], []);
+      assert.deepEqual((await region()).edgeIds, ['bc']);
+      assert.equal(await page.locator('[data-selection-region-surface]:visible').count(), 1);
+      assert.equal(await rangeGrips.count(), 1);
+      assert.equal(await objects.count(), 0, 'The node union cannot leave grips in the gap between cards');
+      assert.equal(await owner.count(), 0);
+    };
+
+    await dragFrom({ x: 790, y: 575 }, 102, 46);
+    await page.locator('[data-selection-region]').waitFor();
+    await selected([], []);
+    await marquee(large, verifyPreview); await verifyRange();
+    const replaced = await region();
+    await clearFromBlank();
+    await marquee(large, verifyPreview); await verifyRange();
+    assert.deepEqual(await region(), replaced, 'Direct selection and replacing a covered empty marquee agree');
+
+    await switchResizeTarget();
+    assert.equal(await rangeGrips.count(), 0);
+    assert.equal(await page.locator('[data-selection-region]:visible').count(), 0);
+    assert.equal(await objects.count(), 3);
+    const a = await node('a').boundingBox(), b = await node('b').boundingBox();
+    const expectedBounds = { left: a.x, top: b.y, right: b.x + b.width, bottom: a.y + a.height };
+    await page.waitForFunction(expected => {
+      const bounds = document.querySelector('[data-selection-object-bounds]')?.getBoundingClientRect();
+      return bounds && Object.entries(expected).every(([edge, coordinate]) => Math.abs(bounds[edge] - coordinate) < 1.5);
+    }, expectedBounds);
+    assert.ok(await owner.evaluate(el => {
+      const style = getComputedStyle(el);
+      return parseFloat(style.borderTopWidth) > 0 || style.outlineStyle !== 'none';
+    }), 'Batch resize grips belong to a painted boundary');
+    const geometry = await nodeGeometry();
+    await dragFrom(await handlePoint('[data-selection-resize="both"]', 'nwse-resize'), 25, 35);
+    const resized = await nodeGeometry();
+    for (const original of geometry) {
+      const current = resized.find(item => item.id === original.id);
+      if (original.id === 'c') { assert.deepEqual(current, original); continue; }
+      near(current.width, original.width + 25, 'selected node width');
+      near(current.height, original.height + 35, 'selected node height');
+      assert.deepEqual(current.position, original.position);
+    }
+    await switchResizeTarget(); await verifyRange();
+    assert.deepEqual((await region()).rect, replaced.rect);
+    await switchResizeTarget();
+    await marquee({ x: 105, y: 135, width: 1150, height: 580 }, verifyPreview); await verifyRange();
+    assert.deepEqual(await nodeGeometry(), resized);
+
+    const searchRect = (await region()).rect;
+    await switchResizeTarget();
+    await page.evaluate(() => window.__rf.setViewport({ x: -220, y: 0, zoom: 1 }, { duration: 0 }));
+    await page.waitForFunction(() => Math.abs(document.querySelector('.react-flow__node[data-id="a"]').getBoundingClientRect().left - 10) < 1);
+    const file = await node('b').boundingBox(), outside = await node('c').boundingBox();
+    const extraWidth = outside.x + outside.width + 6 - (file.x + file.width);
+    await dragFrom(await handlePoint('[data-selection-resize="width"]', 'ew-resize'), extraWidth, 0);
+    await page.waitForFunction(right => document.querySelector('.react-flow__node[data-id="b"]').getBoundingClientRect().right > right,
+      outside.x + outside.width);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await selected(['a', 'b'], []);
+    await dragFrom(await handlePoint('[data-selection-resize="height"]', 'ns-resize'), 0, 15);
+    assert.deepEqual((await nodeGeometry()).find(item => item.id === 'c'), resized.find(item => item.id === 'c'),
+      'Growing the edited group past a third card cannot enlist it in the next edit');
+    await switchResizeTarget();
+    await selected(['a'], []);
+    assert.deepEqual((await region()).rect, searchRect, 'Returning to range uses the original spatial query');
+    assert.deepEqual((await region()).nodeIds, ['a'], 'Only the left card still fits inside that query');
   });
   await probe('the retained single-node marquee takes clicks across its fill and above the enclosed node', async () => {
     await fixture();
@@ -536,16 +634,28 @@ try {
     }
   });
   await probe('the single-node marquee keeps reachable object resize handles while Detail is open', async () => {
-    await fixture(); await singleNodeMarquee();
+    await fixture();
+    const targetViewport = { x: -500, y: 80, zoom: 1 };
+    await page.evaluate(view => window.__rf.setViewport(view, { duration: 0 }), targetViewport);
+    await page.waitForFunction(({ x, y, zoom }) => {
+      const viewport = document.querySelector('.react-flow__viewport');
+      const matrix = new DOMMatrix(getComputedStyle(viewport).transform);
+      return matrix.a === zoom && matrix.e === x && matrix.f === y;
+    }, targetViewport);
+    await node('a').locator('[data-node-detail-level="full"]').waitFor();
+    const card = await singleNodeMarquee();
     await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
     const before = await nodeGeometry();
+    await switchResizeTarget();
     await page.locator('[data-canvas-detail-trigger]').click();
     await page.locator('[data-canvas-detail-panel]').waitFor();
     assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
-    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    assert.equal(await page.locator('[data-selection-region-grips]:visible').count(), 0);
     await handlePoint('[data-selection-resize="width"]', 'ew-resize');
     await handlePoint('[data-selection-resize="height"]', 'ns-resize');
     const corner = await handlePoint('[data-selection-resize="both"]', 'nwse-resize');
+    near(corner.x, card.x + card.width, 'object grip is on the visible card’s right edge');
+    near(corner.y, card.y + card.height, 'object grip is on the visible card’s bottom edge');
     await page.screenshot({ path: `${output}/single-node-detail-handles.png` });
     const vp = await viewport();
     await dragFrom(corner, 22, 33);
@@ -590,6 +700,103 @@ try {
     await selected([], ['ab']);
     assert.deepEqual(await nodeGeometry(), geometry);
   });
+  for (const contents of ['a PDF and part of a connection', 'no objects']) {
+    await probe(`marquee extremes with ${contents} keep a reachable corner and restore the range`, async () => {
+      await fixture();
+      if (contents === 'no objects') {
+        await dragFrom({ x: 280, y: 440 }, 180, 125);
+        await page.locator('[data-selection-region]').waitFor();
+      } else {
+        await page.evaluate(() => window.__store.setState(state => ({
+          nodes: state.nodes.map(item => item.id === 'a' ? { ...item, height: 900, data: { ...item.data,
+            stepKind: 'file', detailLevel: 'summary', attachments: [{ id: 'pdf', name: 'sample.pdf', type: 'application/pdf', size: 0, content: '' }] } } : item),
+        })));
+        await node('a').locator('[data-node-overview-kind="file"]').waitFor();
+        await singleNodeMarquee();
+      }
+      const geometry = await nodeGeometry(), before = await region(), { zoom } = await viewport();
+      const grip = axis => handlePoint(`[data-selection-region-axis="${axis}"]`,
+        { width: 'ew-resize', height: 'ns-resize', both: 'nwse-resize' }[axis]);
+      const width = before.rect.width * zoom, height = before.rect.height * zoom;
+      const visibleGrips = page.locator('[data-selection-region-resize]:visible, [data-selection-region-axis]:visible');
+      if (before.nodeIds.length) {
+        // Bring the two corners within the same pointer hit area while keeping the PDF fully enclosed.
+        const card = await node('a').boundingBox(), area = await page.locator('[data-selection-region]').boundingBox();
+        await dragFrom(await grip('both'), card.x + card.width + 2 - area.x - area.width,
+          card.y + card.height + 2 - area.y - area.height);
+        await selected(['a'], []);
+        await page.locator('[data-canvas-detail-trigger]').click();
+        await page.locator('[data-canvas-detail-panel]').waitFor();
+      }
+      const start = await grip('both'), captured = (await region()).rect;
+      await page.mouse.down();
+      try {
+        await page.mouse.move(start.x - captured.width * zoom - 25, start.y - captured.height * zoom - 25, { steps: 15 });
+        const collapsed = await region();
+        assert.equal(collapsed.rect.width, 0);
+        assert.equal(collapsed.rect.height, 0);
+        await selected([], []);
+        // Reverse the same pointer gesture across all handle-visibility thresholds.
+        await page.mouse.move(start.x + width - captured.width * zoom, start.y + height - captured.height * zoom, { steps: 15 });
+        await selected(before.nodeIds, []);
+      } finally { await page.mouse.up(); }
+      near((await region()).rect.width * zoom, width, 'uninterrupted corner drag restores width');
+      near((await region()).rect.height * zoom, height, 'uninterrupted corner drag restores height');
+
+      await dragFrom(await grip('both'), 0, 20 - height);
+      const strip = await region();
+      near(strip.rect.height * zoom, 20, 'the corner can stop at a thin strip');
+      assert.equal(await visibleGrips.count(), 1, 'A narrow strip keeps just its recoverable corner');
+      await page.mouse.move(250, 600);
+      await page.waitForFunction(() => {
+        const corner = document.querySelector('[data-selection-region-axis="both"]');
+        return !corner.hasAttribute('aria-describedby') && getComputedStyle(corner).outlineStyle === 'none';
+      });
+      await dragFrom(await grip('both'), 0, -45);
+      const flattened = await region();
+      assert.ok(flattened.rect.height * zoom <= 2, 'The corner keeps resizing after all candidates leave');
+      assert.deepEqual(flattened.nodeIds, []);
+      assert.deepEqual(flattened.edgeIds, []);
+      await dragFrom(await grip('both'), 0, height - flattened.rect.height * zoom);
+      await selected(before.nodeIds, []);
+      await dragFrom(await grip('width'), -width - 25, 0);
+      const vertical = await region();
+      assert.ok(vertical.rect.width * zoom <= 2, 'The range can contract to a vertical line');
+      near(vertical.rect.height * zoom, height, 'unchanged vertical extent');
+      assert.equal(await visibleGrips.count(), 1, 'A released vertical line exposes just the corner');
+      await dragFrom(await grip('both'), width - vertical.rect.width * zoom, 0);
+      await dragFrom(await grip('height'), 0, -height - 25);
+      const horizontal = await region();
+      assert.ok(horizontal.rect.height * zoom <= 2, 'The range can contract to a horizontal line');
+      near(horizontal.rect.width * zoom, width, 'restored horizontal extent');
+      assert.equal(await visibleGrips.count(), 1, 'A released horizontal line exposes just the corner');
+
+      await dragFrom(await grip('both'), -width - 25, -25);
+      const point = await region();
+      assert.ok(point.rect.width * zoom <= 2 && point.rect.height * zoom <= 2, 'The rectangle contracts to a point');
+      near(point.rect.x, before.rect.x, 'stationary left edge');
+      near(point.rect.y, before.rect.y, 'stationary top edge');
+      await selected([], []);
+      assert.deepEqual(point.edgeIds, []);
+      assert.equal(await visibleGrips.count(), 1, 'The point has one usable resize target');
+      await dragFrom(await grip('both'), width - point.rect.width * zoom, height - point.rect.height * zoom);
+      const restored = await region();
+      near(restored.rect.width * zoom, width, 'restored width');
+      near(restored.rect.height * zoom, height, 'restored height');
+      await selected(before.nodeIds, []);
+      assert.deepEqual(restored.edgeIds, before.edgeIds);
+      assert.deepEqual(await nodeGeometry(), geometry, 'Resizing the search area preserves all objects');
+      if (before.nodeIds.length) {
+        await switchResizeTarget();
+        const card = await node('a').boundingBox();
+        const heightGrip = await handlePoint('[data-selection-resize="height"]', 'ns-resize');
+        near(heightGrip.y, card.y + card.height, 'the object height grip stays on the summary card');
+        await dragFrom(heightGrip, 0, -40);
+        assert.ok((await nodeGeometry()).find(item => item.id === 'a').height < geometry.find(item => item.id === 'a').height);
+        assert.deepEqual((await region()).rect, restored.rect, 'Shrinking the full PDF height preserves the range around its summary');
+      }
+    });
+  }
   await probe('line-region gaps retain the scope and clicking an outside line selects the new target', async () => {
     await fixture(); await lineMarquee();
     const saved = await region(), box = await page.locator('[data-selection-region]').boundingBox(); assert.ok(box);

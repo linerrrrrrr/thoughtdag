@@ -15,6 +15,9 @@ const cornerRatio = 0.06;
 export const EDGE_STROKE_MIN_ZOOM = .32;
 export const EDGE_ORDER_MIN_ZOOM = .6;
 export const SELECTED_EDGE_WIDTH = 2.5;
+const defaultEdgeHitWidth = 20;
+const minimumEdgeHitWidth = 14;
+export const EDGE_HIT_MIN_ZOOM = minimumEdgeHitWidth / defaultEdgeHitWidth;
 function dimensionRules<T>(math: DimensionMath<T>) {
   const { divide, multiply, subtract, min, max, roundUp, scalar, zeroLength } = math;
   return {
@@ -42,10 +45,9 @@ const css = dimensionRules<string>({
 
 export const projectLength = (worldLength: number, zoom: number) => worldLength * zoom;
 
-/** Geometry is in canvas units. The transparent hit minima are in screen pixels. */
-const rulerTickHeight = 1;
+/** Strokes follow the selected edge's zoom floor. Hit minima are in screen pixels. */
 export const rulerGeometry = {
-  inset: 8, axisOffset: 18, trackWidth: 2 * rulerTickHeight, tickWidth: 20, tickHeight: rulerTickHeight,
+  inset: 8, axisOffset: 18, tickWidth: 20, tickHeight: SELECTED_EDGE_WIDTH, trackWidth: 2 * SELECTED_EDGE_WIDTH,
   hitWidth: 16, hitHeight: 14,
 } as const;
 
@@ -66,11 +68,12 @@ export const nodeInnerRadius = numbers.innerRadius;
 export const edgeStrokeScale = numbers.edgeStroke;
 export const edgeLabelScale = numbers.edgeLabel;
 export const edgeOrderScale = numbers.edgeOrder;
-export const edgeHitWidth = (zoom: number, base = 20) => Math.max(base, 14 / zoom);
+export const edgeHitWidth = (zoom: number, base = defaultEdgeHitWidth) => Math.max(base, minimumEdgeHitWidth / zoom);
 export const resizeMarkSize = (zoom: number) => Math.min(16, Math.max(12, 14 * zoom));
 export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';
+const strokeScale = css.edgeStroke(camera);
 const interior = 'var(--node-interior-scale, 1)';
 export const shellDimensionStyles = {
   '--node-inset': css.inset('var(--node-layout-width)', 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)'),
@@ -82,7 +85,13 @@ export const dockDimensionStyles = {
   '--node-inner-radius': css.innerRadius('var(--dock-radius)', 'calc(1px * var(--dock-scale, 1))', interior),
 };
 export const edgeDimensionStyles = {
-  '--edge-stroke-scale': css.edgeStroke(camera),
+  '--edge-stroke-scale': strokeScale,
   '--edge-label-scale': css.edgeLabel(camera),
   '--edge-order-scale': css.edgeOrder(camera),
+};
+export const rulerDimensionStyles = {
+  '--ruler-tick-height': `calc(${rulerGeometry.tickHeight}px * ${strokeScale})`,
+  '--ruler-track-width': `calc(${rulerGeometry.trackWidth}px * ${strokeScale})`,
+  '--ruler-hit-width': `${rulerGeometry.hitWidth}px`,
+  '--ruler-hit-height': `${rulerGeometry.hitHeight}px`,
 };

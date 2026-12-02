@@ -18,11 +18,12 @@ const questionDetails: Record<QuestionKind,Partial<ApprovalRequest>> = {
 };
 
 // The simulated run emits the same incremental output, approval and stop
-// events as the product bridge. Nothing in a sample needs a host directory.
-export function installDemoConnections(catalog:ModelData) {
+// events as the product bridge. A locally served canvas can also attach its
+// own file workspace independently of these simulated model calls.
+export function installDemoConnections(catalog:ModelData, files?: Pick<DesktopAgentsBridge, 'managedDocument' | 'canvasWorkspace'>) {
   const previousAgent = window.desktopAgents;
   const previousFetch = window.fetch;
-  const bridge = createPreviewAgentBridge();
+  const bridge = { ...createPreviewAgentBridge(), ...files };
   let listener: Parameters<DesktopAgentsBridge['onEvent']>[0] | undefined;
   const timers = new Map<string,number>();
   const pending = new Map<string,{action:string;kind:QuestionKind}>();

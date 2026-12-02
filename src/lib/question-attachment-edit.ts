@@ -3,7 +3,7 @@ import { documentCopyText, isEditableDocument } from './document-copy';
 import { isNotebook } from './notebook';
 
 function hasCompanionText(attachment: Attachment): boolean {
-  return attachment.type.startsWith('image/') || attachment.type === 'text/html' || isNotebook(attachment);
+  return !!attachment.opaqueFile || attachment.type.startsWith('image/') || attachment.type === 'text/html' || isNotebook(attachment);
 }
 
 /** The readable channel used by the question compiler, including an empty description. */

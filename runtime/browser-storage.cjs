@@ -195,4 +195,4 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
   };
 }
 
-module.exports = { createBrowserStorage, initializeProjectDatabase, permitted };
+module.exports = { createBrowserStorage, initializeProjectDatabase, permitted, bodyJson, send };

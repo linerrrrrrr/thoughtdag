@@ -25,10 +25,18 @@ function launch(command, args, env = process.env) {
   });
 }
 
-// Explorer can exit with code 1 after handing off to an existing window, and
-// can stay alive for the window's lifetime. Wait only for ShellExecute's result,
-// not the viewer process. Pass paths as data so names cannot become PS commands.
-function launchWindows(p, select = false) {
+function launchWindows(p, action) {
+  if (action === 'folder') {
+    // Launch Explorer visibly even when the local server runs hidden. Explorer
+    // may reuse an existing window or remain alive until the folder closes.
+    const explorer = path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe');
+    return new Promise(resolve => {
+      const child = spawn(explorer, [p], { shell: false, detached: true, windowsHide: false, stdio: 'ignore' });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => { child.unref(); resolve(true); });
+    });
+  }
+  // Pass file paths as data and wait only for the shell handoff.
   const script = `
     $ErrorActionPreference = 'Stop'
     $info = New-Object System.Diagnostics.ProcessStartInfo
@@ -42,7 +50,7 @@ function launchWindows(p, select = false) {
     [System.Diagnostics.Process]::Start($info) | Out-Null
   `;
   return launch('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], {
-    ...process.env, THOUGHTDAG_LOCAL_PATH: p, THOUGHTDAG_LOCAL_SELECT: select ? '1' : '0',
+    ...process.env, THOUGHTDAG_LOCAL_PATH: p, THOUGHTDAG_LOCAL_SELECT: action === 'select' ? '1' : '0',
   });
 }
 
@@ -63,7 +71,7 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
       return { ok: true, kind: 'file', opened: 'finder' };
     }
     const ok = process.platform === 'win32'
-      ? await launchWindows(p, !stat.isDirectory())
+      ? await launchWindows(p, stat.isDirectory() ? 'folder' : 'select')
       : process.platform === 'darwin'
         ? await launch('/usr/bin/open', stat.isDirectory() ? [p] : ['-R', p])
         : await launch('xdg-open', [stat.isDirectory() ? p : path.dirname(p)]);
@@ -77,7 +85,7 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
     if (!stat.isDirectory() && !VIEWABLE.test(p)) return reveal(p);
     if (shell) { const error = await shell.openPath(p); return { ok: !error, kind: stat.isDirectory() ? 'dir' : 'file', opened: 'viewer' }; }
     const ok = process.platform === 'win32'
-      ? await launchWindows(p)
+      ? await launchWindows(p, stat.isDirectory() ? 'folder' : 'open')
       : await launch(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [p]);
     return { ok, kind: stat.isDirectory() ? 'dir' : 'file', opened: 'viewer', ...(!ok ? { reason: 'error' } : {}) };
   }

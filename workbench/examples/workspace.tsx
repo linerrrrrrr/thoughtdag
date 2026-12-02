@@ -1,14 +1,20 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { use, useEffect, useState, type ComponentType } from 'react';
+import { sampleCanvasFileHost } from '../../.storybook/canvas-files.fixture';
 import App from '../../src/App';
 import { useStore } from '../../src/store';
 import { useProjects } from '../../src/store/projects';
 import { makeExampleGraph } from './content/fixtures';
+import { createPreviewAgentBridge } from './controls/fixtures';
 import type { Example } from '../example-types';
 
 function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge' | 'map' }) {
+  const files = use(sampleCanvasFileHost());
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let mounted = true;
+    const previous = window.desktopAgents;
+    const bridge = files && { ...(previous ?? createPreviewAgentBridge()), ...files };
+    if (bridge) window.desktopAgents = bridge;
     void Promise.resolve(useStore.persist.rehydrate()).then(() => {
       if (!mounted) return;
       const graph = makeExampleGraph();
@@ -18,8 +24,11 @@ function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge
       useProjects.setState({ activeId: 'workbench', projects: [{ id:'workbench', name:'街区观察', createdAt: now, updatedAt: now }] });
       setReady(true);
     });
-    return () => { mounted = false; };
-  }, []);
+    return () => {
+      mounted = false;
+      if (bridge && window.desktopAgents === bridge) window.desktopAgents = previous;
+    };
+  }, [files]);
   useEffect(() => {
     if (!ready || initial === 'canvas') return;
     let tries = 0;

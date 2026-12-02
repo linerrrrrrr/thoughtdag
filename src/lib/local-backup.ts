@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
 import { inlineVaultedContent } from './attachment-vault';
+import { portableCanvasFiles } from './canvas-file-layout';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationGraph } from './normalize-graph';
 
@@ -67,7 +68,7 @@ async function backupPayload(): Promise<{ name: string; json: string } | null> {
   if (rawNodes.length === 0) return null;
   const { projects, activeId } = useProjects.getState();
   const activeMeta = projects.find((p) => p.id === activeId);
-  const nodes = await inlineVaultedContent(rawNodes);
+  const { nodes, fileFolders } = await portableCanvasFiles(activeId, await inlineVaultedContent(rawNodes), activeMeta?.fileFolders);
   const base = (activeProjectName().replace(/[\\/:*?"<>|]/g, '_') || 'canvas').slice(0, 48);
   // A stable suffix prevents two canvases with the same name from overwriting
   // one another, including canvases created by older versions.
@@ -78,6 +79,7 @@ async function backupPayload(): Promise<{ name: string; json: string } | null> {
     // the canvas's stable identity — names collide, ids do not; a deep
     // link back to this canvas rides on it
     projectId: activeId,
+    fileFolders,
     exportedAt: new Date().toISOString(),
     instantiatedFrom: activeMeta?.instantiatedFrom,
     nodes: stripTransient(nodes),
@@ -124,6 +126,7 @@ function schedule(): void {
 }
 
 function watch(): void {
+  window.addEventListener('thoughtdag:canvas-files-changed', schedule);
   useStore.subscribe((state, prev) => {
     if (state.nodes !== prev.nodes || state.edges !== prev.edges) schedule();
   });

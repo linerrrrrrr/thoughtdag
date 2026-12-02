@@ -29,7 +29,7 @@ export function StreamingFileText({ parts, canvas = false, fill = false }: {
 export default function FileTextPreview({ nodeId, attachment, fill }: { nodeId: string; attachment: Attachment; fill?: boolean }) {
   const project = useProjects(state => state.activeId) ?? 'default';
   const preview = useFileEditPreview(project, nodeId, attachment.id);
-  const text = attachment.extractedText || attachment.content;
+  const text = attachment.extractedText || (attachment.opaqueFile ? '' : attachment.content);
   const parts = previewTextParts(text, preview);
   if (parts) return <StreamingFileText parts={parts} canvas fill={fill} />;
   return text ? <div className={`${viewportClass} ${fill ? '' : 'max-h-[380px]'}`} data-content-body>

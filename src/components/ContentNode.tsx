@@ -12,7 +12,7 @@ import { revealLocalPath } from '../lib/local-path';
 import { triggerParadigmCascade } from '../store/streaming';
 import { extractImage, fetchLinkIntoNode, ingestFiles } from '../lib/content';
 import { isStructuralEdge } from '../lib/graph';
-import { FILE_INPUT_ACCEPT } from '../lib/attachments';
+import { attachmentFileAccept } from '../lib/attachments';
 import { HighlightedMarkdown } from './Markdown';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
@@ -520,7 +520,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               ref={fileRef}
               type="file"
               multiple
-              accept={FILE_INPUT_ACCEPT}
+              accept={attachmentFileAccept()}
               className="hidden"
               onChange={(e) => { if (e.target.files) void ingestFiles(id, Array.from(e.target.files)); e.target.value = ''; }}
             />

@@ -15,7 +15,7 @@
   inset: 0 auto 0 50%;
   width: var(--ruler-track-width);
   transform: translateX(-50%);
-  background: var(--color-line);
+  background: var(--ruler-track-color);
 }
 .overview-ruler .react-flow__handle.overview-ruler-mark {
   min-width: 0;

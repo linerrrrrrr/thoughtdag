@@ -231,7 +231,7 @@ try {
   const reasoningNode = node('question-reasoning');
   const reasoningToggle = reasoningNode.locator('[data-reasoning-toggle]');
   const highlight = reasoningNode.locator('mark.highlight-mark');
-  const reference = reasoningNode.getByRole('link',{name:/河岸现场记录/});
+  const reference = reasoningNode.getByRole('link',{name:'[1] 河岸现场记录',exact:true});
   await draw(union([await reasoningNode.boundingBox()]));
   await row('node','question-reasoning').waitFor();
   for (const [title,target] of [
@@ -239,7 +239,7 @@ try {
     [/^高亮段落 · 距离和等候时间都要考虑/,reasoningNode.locator('[data-conversation-answer] p')],
     [/^高亮.*思考过程/,reasoningToggle],
     [/^高亮高亮片段 · 等候时间$/,highlight],
-    [/^高亮.*河岸现场记录/,reference],
+    [/^高亮\[1\] 河岸现场记录链接$/,reference],
   ]) {
     await results.getByRole('button',{name:title}).click();
     await target.and(product.locator('[data-workbench-area-focused]')).waitFor();
@@ -311,7 +311,7 @@ try {
   await trackRow.getByRole('button',{name:/^高亮/}).click();
   await ruler.and(product.locator('[data-workbench-area-focused]')).waitFor();
   assert.equal(await tickRow.count(),0,'The painted line fits inside this marquee but the tick does not');
-  // A one-pixel tick needs room above and below for the minimum marquee height.
+  // Leave room above and below the tick for the minimum marquee height.
   await draw(union([await tick.boundingBox()],3));
   await tickRow.getByRole('button',{name:/^高亮/}).click();
   await tick.and(product.locator('[data-workbench-area-focused]')).waitFor();
@@ -421,7 +421,7 @@ try {
   const corner = product.locator('[data-selection-resize="both"]');
   const grip = corner.locator('.resize-grip');
   const rangeGrip = product.locator('[data-selection-region-resize] .resize-grip');
-  await corner.waitFor();
+  await rangeGrip.waitFor();
   assert.equal(await product.locator('.react-flow__node.selected').count(),3);
   await product.locator('[data-selection-properties-close]').click();
   const checkOutline = async target => {
@@ -441,16 +441,12 @@ try {
   await openCard(selectionResult,'画布框选区域');
   assert.match(await selectionResult.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'),/parts-canvas--selection-region/);
   await selectionResult.getByRole('button',{name:'收起卡片',exact:true}).click();
-  assert.equal(await corner.count(),1,'The retained selection keeps its object sizing grips');
+  assert.equal(await corner.count(),0,'The retained range exposes only its own grips');
   assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
   await draw(union([await rangeGrip.boundingBox()],1));
   assert.equal(await regionRow.count(),0);
   await results.getByRole('button',{name:'定位到框选范围手柄 · 调整框选范围',exact:true}).click();
   await checkOutline(rangeGrip);
-  await draw(union([await grip.boundingBox()],1));
-  assert.equal(await regionRow.count(),0);
-  await results.getByRole('button',{name:/^定位到选区尺寸控制柄 · 调整所选对象宽高/}).click();
-  await checkOutline(grip);
   await page.getByRole('button',{name:'点选组件',exact:true}).click();
   const surfaceBox = await region.boundingBox();
   await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
@@ -460,6 +456,23 @@ try {
   await page.mouse.click(covered.x+covered.width/2,covered.y+covered.height/2);
   await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
   await checkOutline(region);
+  await operate.click();
+  await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
+  await product.locator('[data-selection-handle-toggle]').click();
+  await grip.waitFor();
+  assert.equal(await rangeGrip.count(),0);
+  await mode.click();
+  await shield.waitFor();
+  const objectBounds = product.locator('[data-selection-object-bounds]');
+  await draw(union([await objectBounds.boundingBox()],2));
+  const boundsRow = results.getByRole('button',{name:'定位到所选对象包围框',exact:true});
+  await boundsRow.click();
+  await checkOutline(objectBounds);
+  await draw(union([await grip.boundingBox()],1));
+  assert.equal(await boundsRow.count(),0);
+  await results.getByRole('button',{name:/^定位到选区尺寸控制柄 · 调整所选对象宽高/}).click();
+  await checkOutline(grip);
+  await page.getByRole('button',{name:'点选组件',exact:true}).click();
   const cornerBox = await grip.boundingBox();
   await page.mouse.click(cornerBox.x+cornerBox.width/2,cornerBox.y+cornerBox.height/2);
   await pointDetails.getByRole('heading',{name:/^选区尺寸控制柄 · 调整所选对象宽高/}).waitFor();
@@ -468,7 +481,7 @@ try {
   await operate.click();
 
   // Changing the product target keeps the region and its range handle.
-  await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
+  await product.locator('[data-selection-handle-toggle]').click();
   await product.locator('[data-selection-target="edges"]').click();
   await product.locator('[data-node-format-close]').click();
   await region.and(product.locator('[data-selection-region-target="edges"]')).waitFor();

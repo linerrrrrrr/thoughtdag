@@ -67,6 +67,9 @@
       ".rule-pair-world": "rule-pair-camera",
       "[data-rule-pair-card]": "canvas-geometry"
     },
+    "src/components/ui/EdgeRuleDiagram.tsx": {
+      ".edge-rule-map": "rule-effect"
+    },
     "src/components/ui/ModelPicker.tsx": {
       ".draft-source-panel": ["node-model-menu", "portal"]
     },

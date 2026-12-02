@@ -74,14 +74,21 @@ try {
   // Exercise the Windows branch without opening viewers on a test runner.
   const calls = [];
   let launchError = false;
+  const folder = 'C:\\work\\中文 [a], & files';
   const module = { exports: {} };
   runInNewContext(readFileSync(new URL('../runtime/local-files.cjs', import.meta.url), 'utf8'), {
     module, Buffer, TextDecoder, process: { platform: 'win32', env: {} },
-    require: name => name === 'node:path' ? path.win32 : name === 'node:fs/promises' ? { stat: async () => ({ isDirectory: () => false }) } : name !== 'node:child_process' ? require(name) : {
+    require: name => name === 'node:path' ? path.win32 : name === 'node:fs/promises' ? { stat: async p => ({ isDirectory: () => p === folder }) } : name !== 'node:child_process' ? require(name) : {
       spawn(command, args, options) {
-        calls.push({ command, args, options });
+        const call = { command, args, options };
+        calls.push(call);
         const child = new EventEmitter();
-        queueMicrotask(() => launchError ? child.emit('error', new Error('Shell unavailable')) : child.emit('exit', 0));
+        child.unref = () => { call.unreferenced = true; };
+        queueMicrotask(() => {
+          if (launchError) child.emit('error', new Error('Shell unavailable'));
+          else if (command.endsWith('explorer.exe')) child.emit('spawn');
+          else child.emit('exit', 0);
+        });
         return child;
       },
     },
@@ -102,7 +109,19 @@ try {
   }
   launchError = true;
   assert.equal((await windows.open(tricky)).reason, 'error', 'Failed shell launches still report failure');
-  console.log('PASS Windows shell handoff does not wait on Explorer and preserves literal paths; launch failures remain visible');
+  assert.equal((await windows.open(folder)).reason, 'error');
+  launchError = false;
+  for (const action of [windows.open, windows.reveal]) {
+    assert.equal((await action(folder)).ok, true);
+    const call = calls.at(-1);
+    assert.equal(call.command, 'C:\\Windows\\explorer.exe');
+    assert.deepEqual(Array.from(call.args), [folder]);
+    assert.equal(call.options.shell, false);
+    assert.equal(call.options.windowsHide, false);
+    assert.equal(call.options.detached, true);
+    assert.equal(call.unreferenced, true);
+  }
+  console.log('PASS Windows opens directories in visible Explorer, preserves literal paths, and reports launch failures');
 } finally {
   assert.equal(path.dirname(path.resolve(dir)), path.resolve(tmpdir()));
   assert.ok(path.basename(dir).startsWith('td-local-files-'));

@@ -32,11 +32,11 @@ export async function agentFileContext(nodeId: string | undefined, question: str
       if (!file) throw new Error('This local agent host cannot open the canvas file. Update or reconnect the local host.');
       targets.push({ label: '#' + n.data.nodeNumber + (attachments.length > 1 ? '/' + (index + 1) : ''), canvasId,
         nodeId: n.id, attachmentId: att.id, name: att.name, path: file.path, previewPath: file.previewPath, revision: file.revision,
-        supportsPreview: !isNotebook(att) && !att.type.startsWith('image/') && !['application/pdf', 'text/html'].includes(att.type) });
+        supportsPreview: !att.opaqueFile && !isNotebook(att) && !att.type.startsWith('image/') && !['application/pdf', 'text/html'].includes(att.type) });
     }
   }
   if (targets.length) notes.push(
-    'Canvas file addresses for this turn. Use the exact native file path for the requested node. Save edits at that path with your usual file tools. Files in your working directory are independent.',
+    'Canvas file addresses for this turn. Use the exact native file path for the requested node. Save edits at that path with your usual file tools.',
     ...targets.map(f => `${f.label} ${JSON.stringify(f.name)} → ${JSON.stringify(f.path)}${f.supportsPreview ? ` (previewPath ${JSON.stringify(f.previewPath)}, baseRevision ${f.revision})` : ''}`),
   );
   if (targets.some(t => t.supportsPreview)) notes.push(

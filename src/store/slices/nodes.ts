@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand';
 import { visualsAfterResponseEdit } from '../../lib/codex-visuals';
+import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, DEFAULT_NODE_WIDTH, FRAME_COLORS } from '../../lib/constants';
@@ -505,6 +506,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         if (n.id !== nodeId) return n;
         const newResponses = n.data.responses.filter((_, i) => i !== versionIndex);
         if (newResponses.length === 0) return n; // Don't delete last version
+        const remainingReferences = webReferenceVersions(n.data)?.filter((_, i) => i !== versionIndex);
         const newIndex = Math.min(n.data.responseIndex, newResponses.length - 1);
         const questions = n.data.questions?.filter((_, i) => i !== versionIndex);
         const question = questions?.[newIndex] ?? n.data.question;
@@ -513,6 +515,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
           data: {
             ...n.data,
             responses: newResponses,
+            references: remainingReferences?.at(-1),
+            priorReferences: remainingReferences?.slice(0, -1),
             interruptedResponses: n.data.interruptedResponses?.filter((_, i) => i !== versionIndex),
             responseIndex: newIndex,
             response: newResponses[newIndex],

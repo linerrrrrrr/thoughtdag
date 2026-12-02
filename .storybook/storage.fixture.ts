@@ -1,12 +1,12 @@
 import * as idb from 'idb-keyval/dist/index.js';
-import { inScenario, sessionNamespace } from './scenario-session';
+import { inScenario, scenarioPrefix, sessionNamespace } from './scenario-session';
 
 const values = new Map<IDBValidKey, unknown>();
-const graphRecords = inScenario ? sessionNamespace('wb:scenario:graph:') : null;
+const graphRecords = inScenario ? sessionNamespace(scenarioPrefix + 'graph:') : null;
 // Small JSON canvases can finish the application's last debounced save during
 // pagehide synchronously. Vault blobs and larger imports keep structured-clone
 // support in the workbench's own IndexedDB, isolated by tab.
-const sessionKey = 'wb:scenario:session';
+const sessionKey = scenarioPrefix + 'session';
 function tabId() {
   let id = sessionStorage.getItem(sessionKey);
   if (!id) { id = crypto.randomUUID(); sessionStorage.setItem(sessionKey,id); }

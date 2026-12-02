@@ -1,0 +1,17 @@
+.canvas-files-panel { display: flex; flex-direction: column; width: 320px; min-width: 0; overflow: hidden; color: var(--color-ink); }
+.canvas-files-heading, .canvas-files-actions { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--color-line); }
+.canvas-files-heading h2 { flex: 1; font-weight: 600; }
+.canvas-files-heading button, .canvas-files-actions button, .canvas-files-missing button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 3px 7px; border-radius: var(--radius-control); color: var(--color-ink-muted); font-size: var(--text-control); }
+.canvas-files-panel button:hover, .canvas-file-row[aria-selected="true"] { background: var(--color-wash); color: var(--color-ink); }
+.canvas-files-panel button:disabled { opacity: .45; }
+.canvas-files-actions input:not([hidden]) { flex: 1; min-width: 0; border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 4px 7px; background: var(--color-surface); font-size: var(--text-control); }
+.canvas-files-tree { min-height: 64px; max-height: 400px; overflow: auto; overscroll-behavior: contain; margin: 4px; }
+.canvas-file-row { position: absolute; width: 100%; display: flex; align-items: center; gap: 5px; padding-inline-end: 8px; text-align: start; border-radius: var(--radius-control); font-size: var(--text-control); }
+.canvas-file-row svg, .canvas-file-indent { flex: none; }
+.canvas-file-indent { width: 12px; }
+.canvas-file-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-file-row[data-over], .canvas-files-tree:focus-visible .canvas-file-row[aria-selected="true"] { outline: 1px solid var(--color-accent); outline-offset: -1px; }
+.canvas-files-hint, .canvas-files-missing { flex: none; padding: 6px 12px; overflow-wrap: anywhere; }
+.canvas-files-missing { max-height: 126px; overflow: auto; }
+.canvas-files-panel footer { border-top: 1px solid var(--color-line); border-bottom: 0; justify-content: flex-end; }
+.canvas-files-actions [data-file-confirm] { color: var(--color-accent); background: var(--color-wash); }

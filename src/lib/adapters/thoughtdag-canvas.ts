@@ -9,6 +9,7 @@ import { normalizeConversationGraph } from '../normalize-graph';
 import { carriesContext } from '../graph';
 import { documentCopyText, isEditableDocument } from '../document-copy';
 import { formatAnchorPages } from '../pdf-mark';
+import { activeWebReferences } from '../web-references';
 
 // The canvas is ThoughtDAG's own record — a backup (.thoughtdag.json) is
 // its source file. This adapter projects it onto the same contract the
@@ -171,7 +172,7 @@ export function canvasToEvents(backup: CanvasBackup, opts: { file: string; sourc
       out.push(e);
     }
     // web references the answer cited — URLs the search tool returned
-    for (const [k, r] of (d.references ?? []).entries()) {
+    for (const [k, r] of (activeWebReferences(d) ?? []).entries()) {
       const a = r.url ? urlArtifact(r.url) : null;
       if (!a) continue;
       const e: ArtifactAttached = {

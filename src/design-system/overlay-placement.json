@@ -6,6 +6,7 @@
       "anchor": "在画布左上项目工具栏下方，与工具栏左边缘对齐。",
       "panels": {
         "project-menu": "[data-project-menu]",
+        "canvas-files": "[data-canvas-files-panel]",
         "canvas-model": ".canvas-model-menu[data-model-picker-panel]"
       }
     },
@@ -44,6 +45,13 @@
           "evidence": [
             "src/components/ProjectSwitcher.tsx#data-project-menu"
           ]
+        },
+        {
+          "id": "canvas-files",
+          "name": "画布文件",
+          "entry": "左上角文件树按钮或节点菜单中的「移至…」",
+          "natural": "左侧工具卡位，与项目工具栏左边缘对齐。",
+          "evidence": ["src/components/CanvasFilesPanel.tsx#data-canvas-files-panel"]
         },
         {
           "id": "canvas-model",

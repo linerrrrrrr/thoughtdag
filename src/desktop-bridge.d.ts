@@ -82,6 +82,7 @@ interface DesktopAgentRunRequest {
   canvasTools?: boolean;
   /** Per-attachment directories; the host validates them under its own managed storage root. */
   managedFileDirs?: string[];
+  canvasFileScope?: { canvasId: string; namespace: string };
   /** which runtime runs the turn (default: pi) */
   runtime?: 'pi' | 'codex' | 'claude-code';
   /** absolute working directory the agent runs in */

@@ -109,7 +109,34 @@ try {
     const typeGroup = '[data-canvas-typography-settings]';
     await gap('Detail and input layout controls', 'row', '.settings-node-detail', inputLayout);
     await gap('Input layout and typography section', 'section', inputLayout, typeGroup + ' h4', typeGroup);
-    await gap('Typography heading and workspace', 'heading', typeGroup + ' h4', typeGroup + ' .canvas-type-workspace');
+    await gap('Typography heading and overview', 'heading', typeGroup + ' h4', '[data-rule-overview]');
+    const overview = panel.locator('[data-rule-overview]');
+    for (const scene of ['node', 'canvas', 'interface']) {
+      await overview.locator(`[data-rule-scene="${scene}"]`).click();
+      assert.equal(await overview.getAttribute('data-rule-overview'), scene);
+      assert.equal(await overview.locator('[data-rule-family]').count(), 6);
+      assert.equal(await panel.locator('.canvas-type-workspace').count(), 0);
+      assert.ok(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The diagram fits the settings column');
+      await overview.screenshot({ path: shots + '/map-' + scene + '-' + width + '-' + lang + '-' + theme + '.png' });
+    }
+    await overview.locator('[data-rule-scene="node"]').click();
+    await overview.locator('.rule-map-point[for$="reading"]').click();
+    assert.ok(await panel.locator('[data-rule-detail="reading"]').evaluate(el => el === document.activeElement));
+    await panel.locator('[data-rule-back]').click();
+    const callout = overview.locator('[data-rule-family="reading"]');
+    assert.ok(await callout.evaluate(el => el === document.activeElement), 'Back returns focus to the same part of the map');
+    await callout.press('Enter');
+    await gap('Detail heading and fields', 'heading', '.rule-detail-heading', typeGroup + ' .canvas-type-workspace');
+    const restoreProperty = panel.getByRole('button', { name: lang === 'zh' ? '恢复默认值' : 'Restore defaults', exact: true });
+    const resetBounds = await restoreProperty.boundingBox();
+    const headingBounds = await panel.locator('.rule-detail-heading').boundingBox();
+    assert.ok(resetBounds && headingBounds && resetBounds.height >= 24 && resetBounds.x >= headingBounds.x - 1
+      && resetBounds.x + resetBounds.width <= headingBounds.x + headingBounds.width + 1, 'The property reset fits the heading at a usable size');
+    await panel.locator('[data-canvas-typography-preview-zoom]').fill('80');
+    await restoreProperty.focus();
+    assert.ok(await restoreProperty.evaluate(el => document.activeElement === el));
+    await restoreProperty.press('Enter');
+    assert.ok(await restoreProperty.isDisabled(), 'Enter restores the selected property');
     const preview = await panel.locator(typeGroup + ' .type-demo').boundingBox();
     const curve = await panel.locator(typeGroup + ' .canvas-type-curve').boundingBox();
     const frame = await panel.locator(typeGroup + ' .type-demo-frame').boundingBox();
@@ -185,6 +212,28 @@ try {
     assert.ok(await panel.locator('.settings-page-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
       'Node display fits the settings viewport width');
     await page.screenshot({ path: shots + '/nodes-' + width + '-' + lang + '-' + theme + '.png' });
+    await panel.locator('[data-rule-back]').click();
+    await overview.locator('[data-rule-scene="canvas"]').click();
+    await overview.locator('[data-rule-family="edges"]').click();
+    const map = panel.locator('.edge-rule-map');
+    assert.equal(await map.getByRole('button').count(), 4);
+    assert.equal(await panel.locator('[data-rule-property]').count(), 0);
+    const bounds = await map.boundingBox();
+    for (const button of await map.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      assert.ok(box && box.x >= bounds.x && box.y >= bounds.y && box.x + box.width <= bounds.x + bounds.width + 1
+        && box.y + box.height <= bounds.y + bounds.height + 1, 'Edge callouts fit the specimen');
+    }
+    await panel.locator('.settings-page-scroll').evaluate(el => { el.scrollTop = 0; });
+    const pageBounds = await panel.locator('.settings-page-scroll').boundingBox();
+    const valueBounds = await panel.locator('[data-edge-reading]').boundingBox();
+    const zoomBounds = await panel.locator('[data-canvas-typography-preview-zoom]').boundingBox();
+    assert.ok(valueBounds.y >= pageBounds.y && zoomBounds.y + zoomBounds.height <= pageBounds.y + pageBounds.height,
+      'The current edge size and zoom are visible together');
+    await map.getByRole('button').first().focus();
+    await map.getByRole('button').first().press('Tab');
+    assert.ok(await map.getByRole('button').nth(1).evaluate(el => el === document.activeElement));
+    await panel.screenshot({ path: shots + '/edge-parts-' + width + '-' + lang + '-' + theme + '.png' });
     await openSettingsSection(page, 'edges');
     const groups = '[data-routing-settings] > section';
     await gap('Curve and obstacle avoidance sections', 'section', groups + ':first-of-type',

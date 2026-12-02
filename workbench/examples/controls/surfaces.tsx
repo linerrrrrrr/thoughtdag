@@ -4,6 +4,7 @@ import type { AgentActivityEntry } from '../../../src/types';
 import { ApprovalCard } from '../../../src/components/ui/ApprovalCard';
 import { useStore } from '../../../src/store';
 import GlobalTooltip from '../../../src/components/ui/GlobalTooltip';
+import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
 import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
 import { Copy, Memory } from './feedback';
@@ -36,6 +37,9 @@ export function Row() {
     id: 'lookup', kind: 'tool', status: 'completed', startedAt: 1000, endedAt: 2300,
     title: '查找阅读笔记', text: '匹配到两条笔记。',
   }]} />;
+}
+export function ReadingProperties() {
+  return <FocusPart target="[data-rule-projection]" open="[data-rule-family=reading]"><CanvasTypographySettings /></FocusPart>;
 }
 const plan: AgentActivityEntry = { id: 'plan', kind: 'plan', status: 'running', startedAt: 1000, title: '整理记录',
   details: { plan: [{ step: '核对材料来源', status: 'completed' }, { step: '整理摘录', status: 'inProgress' }] } };

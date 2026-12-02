@@ -17,6 +17,7 @@ import { activeSummary, formatStamp } from '../utils';
 import { isDocxDocument, documentCopyText } from './document-copy';
 import { loadAttachmentContent, loadDocumentContent } from './attachment-vault';
 import { rehypeUserHighlights } from './rehype-user-highlights';
+import { activeWebReferences } from './web-references';
 import { sanitizeDocumentHtml } from './html-material';
 import { isNotebook, parseNotebook } from './notebook';
 import { renderPdfReadingPages } from './canvas-html-pdf';
@@ -197,6 +198,7 @@ async function htmlMaterial(source: string, assets: ReturnType<typeof canvasHtml
 }
 
 async function attachmentBody(nodeId: string, att: Attachment, highlights: string[], assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
+  if (att.opaqueFile) return markdown(att.extractedText ?? '', highlights);
   if (isDocxDocument(att)) return docxBody(att);
   if (att.type === 'application/pdf') {
     const pages = await renderPdfReadingPages(att);
@@ -264,7 +266,7 @@ function conversation(data: ThoughtData): string {
       return disclosure(`${index + 1} / ${versions.length}`, pair(data.questions?.[index] ?? data.question, response, false, data.reasonings?.[index]));
     }).join(''));
   }
-  const references = data.references ?? [];
+  const references = activeWebReferences(data) ?? [];
   if (references.length) body += disclosure(t('mp.sources'), `<ol>${references.map(ref =>
     `<li>${link(ref.title || ref.url || '', ref.url)}</li>`).join('')}</ol>`);
   return body;

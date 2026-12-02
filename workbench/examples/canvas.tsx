@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { lazy, type ComponentType } from 'react';
 import type { Example } from '../example-types';
 import { NodePreferences, InterfacePreferences } from '../../src/components/CanvasPreferences';
 import ConnectionLayoutControls from '../../src/components/ConnectionLayoutControls';
@@ -9,8 +9,13 @@ import * as node from './canvas-nodes';
 import * as selection from './canvas-selection';
 import * as part from './canvas-parts';
 
+const FileCanvas = lazy(() => import('../page-inspector/ProductPage').then(module => ({ default: module.ProductPage })));
+function FilesExample() { return <FileCanvas scene="canvas" openFiles />; }
+function entry(group: string, title: string, description: string, render: ComponentType): Example {
+  return { group, title, description, render };
+}
 function example(group: string, title: string, description: string, body: ComponentType, file?: string): Example {
-  return { group, title, description, render: wrapCanvasExample(body), ...(file && { source: 'src/components/' + file + '.tsx' }) };
+  return { ...entry(group, title, description, wrapCanvasExample(body)), ...(file && { source: 'src/components/' + file + '.tsx' }) };
 }
 const controls = '画布工具';
 const nodes = '画布节点';
@@ -19,6 +24,7 @@ const selections = '画布选区与分区';
 const library = '画布库';
 
 export const canvasExamples: Record<string, Example> = {
+  CanvasFilesPanel: entry(controls, '画布文件', '在样例画布中整理 PDF 和文档，或打开它们在磁盘上的文件夹。', FilesExample),
   CanvasChat: example(controls, '画布问答', '阅读已有的画布问答、编辑新问题，或将回答放回样例画布。', tool.ChatExample),
   CanvasControls: example(controls, '画布导航控件', '用加减按钮缩放、适应画布或切换抓手模式，再拖动画布。', tool.ControlsExample),
   CanvasDetailControl: example(controls, '画布详略菜单', '打开详情菜单，切换整张画布及选中节点的显示层级。', tool.DetailExample),
@@ -69,8 +75,8 @@ export const canvasExamples: Record<string, Example> = {
   ArrangeItems: example(selections, '对齐与分布选项', '选择基准，再对齐示例中的两个节点。', selection.ArrangeItemsExample, 'SelectionArrangeMenu'),
   SelectionInspector: example(selections, '选区属性面板', '在属性面板中调整节点几何与外观，或收起面板。', selection.SelectionInspectorExample),
   SelectionRegion: example(selections, '画布框选区域', '拖动选区的蓝色填色区域，移动选框和所选对象。', selection.RegionExample),
-  SelectionRegionResizeHandle: example(selections, '框选范围手柄', '拖动选框左上角，更新框内节点、连线和分区的命中数量。', selection.RegionExample, 'SelectionRegion'),
-  SelectionResizeControls: example(selections, '选区尺寸控制柄', '拖动选区边缘或右下角的手柄，调整所选节点的宽度、高度或两者。', selection.SelectionResizeExample),
+  SelectionRegionResizeHandle: example(selections, '框选范围手柄', '拖动框选范围的角或边缘更新命中对象。缩到一点后，拉动右下角可重新展开。', selection.RegionExample, 'SelectionRegion'),
+  SelectionResizeControls: example(selections, '选区尺寸控制柄', '拖动所选对象边界上的手柄调整尺寸。框选后可在选区属性的「尺寸」中启用这组手柄。', selection.SelectionResizeExample),
   SelectionTargetControl: example(selections, '框选对象切换', '切换框内的节点或连线，观察下方示例图的选中状态。', selection.SelectionTargetExample),
   SelectionToolbar: example(selections, '选区对象操作', '查看多选节点的尺寸、排列与批量操作。', selection.SelectionToolbarExample),
   AppearanceChoices: example(controls, '配色与背景选项', '选择明暗配色或纸张背景，观察组内的选中状态与小样。', part.AppearanceExample, 'CanvasPreferences'),

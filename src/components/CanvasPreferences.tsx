@@ -2,7 +2,8 @@ import { useId, type ReactNode } from 'react';
 import { useT } from '../i18n';
 import { useAppearance } from '../lib/appearance';
 import { useUiStore } from '../lib/ui-store';
-import { CanvasDetailChoices } from './CanvasDetailControl';
+import { DETAIL_LEVELS } from '../lib/node-detail';
+import CanvasLayoutChoices from './CanvasLayoutChoices';
 import CanvasSettingSwitch from './CanvasSettingSwitch';
 import ConnectionLayoutControls from './ConnectionLayoutControls';
 import CanvasTypographySettings from './ui/CanvasTypographySettings';
@@ -16,8 +17,10 @@ export function NodePreferences() {
   const setDetail = useUiStore(state => state.setCanvasDetail);
   return <div className="min-w-0" data-node-preferences>
     <div className="settings-field-section">
-      <div className="settings-node-detail">
-        <CanvasDetailChoices title={t('detail.global')} value={detail} onChange={setDetail} />
+      <div className="settings-node-detail settings-inline-choices">
+        <CanvasLayoutChoices label={t('detail.global')} value={detail} optionMarker="data-canvas-detail"
+          choices={(['auto', ...DETAIL_LEVELS] as const).map(value => ({ value, label: t(`detail.${value}`) }))}
+          onChange={setDetail} />
       </div>
       <ConnectionLayoutControls />
     </div>

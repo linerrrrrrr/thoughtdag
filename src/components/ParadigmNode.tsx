@@ -51,7 +51,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
   const kind: 'human' | 'prompt' = data.stepKind === 'human' ? 'human' : 'prompt';
 
   return (
-    <div ref={root} className={`bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${overview && selected ? 'node-selected' : ''}`} style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 440, height: overview ? undefined : configuredHeight }}
+    <div ref={root} className={`bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${selected ? 'node-selected' : ''}`} style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 440, height: overview ? undefined : configuredHeight }}
       data-type-surface="canvas-geometry" data-node-detail-level={overview ? (tier === 'glyph' ? 'compact' : 'summary') : 'full'} data-node-detail-locked={data.detailLevel || undefined}
       data-node-overview-surface={overview ? (tier === 'glyph' ? 'compact' : 'summary') : undefined}
       data-node-overview-kind={overview ? (kind === 'human' ? 'human' : 'start') : undefined} data-node-paradigm

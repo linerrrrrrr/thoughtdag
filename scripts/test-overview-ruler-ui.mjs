@@ -73,6 +73,34 @@ function assertHitTarget(metrics) {
     'The pointer target includes the complete visible stripe and stays at least 16 × 14 screen pixels: ' + JSON.stringify(metrics));
 }
 
+function measureRulerPalette(marks) {
+  const flow = marks[0].closest('.react-flow');
+  const canvas = getComputedStyle(flow.querySelector('.react-flow__background')).backgroundColor;
+  const track = getComputedStyle(marks[0].parentElement.querySelector('[data-overview-ruler-track]')).backgroundColor;
+  const texture = [...flow.querySelectorAll('.react-flow__background pattern > :is(path, circle)')]
+    .map(el => el.localName === 'circle' ? getComputedStyle(el).fill : getComputedStyle(el).stroke);
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  function luminance(...layers) {
+    ctx.clearRect(0, 0, 1, 1);
+    for (const color of layers) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+    }
+    const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(byte => {
+      const v = byte / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * r + .7152 * g + .0722 * b;
+  }
+  const backdrops = [luminance(canvas), luminance(canvas, ...texture), luminance(canvas, track)];
+  return Object.fromEntries(marks.map(mark => {
+    const color = getComputedStyle(mark).backgroundColor;
+    const ink = luminance(color);
+    const contrast = backdrops.map(bg => (Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05));
+    return [mark.dataset.rulerKind, { color, contrast }];
+  }));
+}
+
 async function drag(source, destination) {
   const box = await source.boundingBox();
   assert.ok(box, 'The rendered highlight handle has a hit area');
@@ -202,23 +230,24 @@ try {
   const initialMetrics = await earlyMark.evaluate(measureRuler);
   assertHitTarget(initialMetrics);
   const baseline = initialMetrics.geometry;
-  assert.ok(Math.abs(baseline.width - 20) < .1 && Math.abs(baseline.height - 1) < .1,
-    'The visible tick is a 20 × 1 canvas-unit stripe at 100%');
+  assert.ok(Math.abs(baseline.width - 20) < .1 && Math.abs(baseline.height - 2.5) < .02,
+    'The visible tick is 20 px long and as thick as a selected continuation edge at 100%');
   assert.ok(Math.abs(baseline.trackWidth - 2 * baseline.height) < .1 && Math.abs(baseline.axisOffset - 18) < .1 &&
     Math.abs(baseline.beforeAxis - 10) < .1 && Math.abs(baseline.afterAxis - 10) < .1,
     'The stripe spans 10 units on each side of the track, centered 18 units outside the card: ' + JSON.stringify(baseline));
-  for (const zoom of [.4, 2]) {
+  for (const zoom of [.16, .4, 2]) {
     await camera(zoom);
     await assertWireAtMark(wires[0].id, 'note', early);
     const metrics = await earlyMark.evaluate(measureRuler);
     assertHitTarget(metrics);
     for (const [key, value] of Object.entries(baseline)) {
-      assert.ok(Math.abs(metrics.geometry[key] - value * zoom) < .25,
-        `Ruler ${key} at ${zoom * 100}%: expected ${value * zoom}, received ${metrics.geometry[key]}`);
+      const scale = key === 'height' || key === 'trackWidth' ? Math.max(.32, zoom) : zoom;
+      assert.ok(Math.abs(metrics.geometry[key] - value * scale) < .1,
+        `Ruler ${key} at ${zoom * 100}%: expected ${value * scale}, received ${metrics.geometry[key]}`);
     }
   }
   await camera(1);
-  console.log('PASS painted ticks, track and gap follow the canvas at 40%, 100% and 200%');
+  console.log('PASS ruler lengths, stroke floor and pointer targets at 16%, 40%, 100% and 200%');
 
   await card('file').locator('[data-pdf-mode="highlight"]').click();
   const textBox = await span.boundingBox();
@@ -241,6 +270,14 @@ try {
   assert.deepEqual((await graph()).ids, beforeDrop.ids);
   await page.evaluate(() => window.__store.getState().redo());
   await assertWireAtMark(pdfWire.id, 'file', pdfHandle);
+  const continuation = page.locator(`[data-graph-edge="${pdfWire.id}"][data-edge-purpose="continue"] .react-flow__edge-path`);
+  for (const zoom of [.16, 1]) {
+    await camera(zoom);
+    const wireWidth = await continuation.evaluate(path =>
+      path.computedStyleMap().get('stroke-width').to('px').value * path.getScreenCTM().a);
+    const tick = await pdfMark.boundingBox();
+    assert.ok(tick.height >= wireWidth - .01, `PDF tick ${tick.height} px vs continuation edge ${wireWidth} px at ${zoom}×`);
+  }
   console.log('PASS native PDF highlight extends to a new question in one undo step');
 
   const markPositionInCard = () => pdfMark.evaluate(mark => {
@@ -275,6 +312,12 @@ try {
   for (const [wire, id, handle] of [[wires[0], 'note', early], [wires[1], 'note', late], [pdfWire, 'file', pdfHandle]]) {
     await assertWireAtMark(wire.id, id, handle);
   }
+  const compactFile = card('file').locator('[data-node-overview-surface="compact"]');
+  await compactFile.locator('[data-node-name]').click();
+  assert.equal(await compactFile.evaluate(el => getComputedStyle(el).outlineStyle), 'solid',
+    'Selecting a compact file outlines the card');
+  assert.equal(await compactFile.locator('[data-overview-ruler-track]').evaluate(el => getComputedStyle(el).outlineStyle), 'none',
+    'The overview ruler track stays unoutlined when its node is selected');
   const compactMark = mark('note', late);
   assert.match(await compactMark.getAttribute('aria-label'), /drag to connect/);
   const compactMetrics = await compactMark.evaluate(measureRuler);
@@ -350,13 +393,20 @@ try {
     assert.ok(metrics.centerReceivesPointer, 'Each co-located range keeps its own pointer target');
   }
   for (const [theme, colors] of [
-    ['dark', ['rgb(117, 165, 255)', 'rgb(170, 170, 170)', 'rgb(241, 217, 73)']],
-    ['light', ['rgb(50, 103, 200)', 'rgb(116, 116, 116)', 'rgb(171, 145, 0)']],
+    ['dark', ['rgb(117, 165, 255)', 'rgb(161, 175, 193)', 'rgb(217, 168, 62)']],
+    ['light', ['rgb(50, 103, 200)', 'rgb(93, 107, 130)', 'rgb(132, 99, 0)']],
   ]) {
     await detailAndLighting('full', theme, 'zh');
-    const rendered = await marks('note').evaluateAll(elements => Object.fromEntries(
-      elements.map(el => [el.dataset.rulerKind, getComputedStyle(el).backgroundColor])));
-    assert.deepEqual([rendered.chapter, rendered.section, rendered.highlight], colors);
+    for (const paper of ['grid', 'plain']) {
+      await page.evaluate(async paper => (await import('/src/lib/appearance.ts')).useAppearance.getState().setPaper(paper), paper);
+      await page.waitForFunction(paper => document.querySelectorAll('.react-flow__background').length === (paper === 'grid' ? 2 : 1), paper);
+      const palette = await marks('note').evaluateAll(measureRulerPalette);
+      assert.deepEqual([palette.chapter.color, palette.section.color, palette.highlight.color], colors);
+      for (const [kind, { contrast }] of Object.entries(palette)) {
+        assert.ok(contrast.every(ratio => ratio >= 3), `${theme} ${paper} ${kind} contrast on paper, texture and track: ${contrast}`);
+      }
+      console.log(`${theme} ${paper} minimum tick contrast`, Math.min(...Object.values(palette).flatMap(mark => mark.contrast)).toFixed(2));
+    }
     const noteBox = await card('note').boundingBox(), rulerBox = await chapter.boundingBox();
     await page.screenshot({ path: `${output}/ruler-kinds-${theme}.png`, clip: {
       x: noteBox.x - 8, y: noteBox.y - 8,

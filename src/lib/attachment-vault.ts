@@ -85,7 +85,7 @@ export async function saveDocumentRevision(att: Attachment, blob: Blob): Promise
 // only the reader's original view reads it (the model reads extractedText,
 // the figures ride their own field).
 const shouldVault = (att: Attachment): boolean =>
-  (att.type === 'application/pdf' || att.type === DOCX_MIME_TYPE || isNotebook(att)) && !!att.content && !att.contentInVault;
+  (att.opaqueFile || att.type === 'application/pdf' || att.type === DOCX_MIME_TYPE || isNotebook(att)) && !!att.content && !att.contentInVault;
 const shouldVaultRevision = (att: Attachment): boolean => isDocxDocument(att) && att.editedDocxContent !== undefined;
 
 /** Move a bulky payload into the vault; returns the lightened attachment.

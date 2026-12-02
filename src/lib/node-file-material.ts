@@ -7,6 +7,10 @@ export async function readMaterialChange(att: Attachment, base64: string): Promi
   const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
   const common = { size: bytes.length, editedText: undefined, editedHtml: undefined, digest: undefined,
     digestBy: undefined, extractedText: undefined, extractedBy: undefined, isExtracting: false };
+  if (att.opaqueFile) {
+    const saved = await internAttachment({ ...att, content: base64, contentInVault: false });
+    return { ...common, content: saved.content, contentInVault: saved.contentInVault, contentVaultId: saved.contentVaultId };
+  }
   if (att.type.startsWith('image/')) return { ...common, content: base64, thumbnailUrl: `data:${att.type};base64,${base64}` };
   const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (isNotebook(att)) {

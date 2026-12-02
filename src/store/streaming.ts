@@ -26,6 +26,7 @@ import { t, fmt } from '../i18n';
 import { notifyWaiting } from '../lib/agents/waiting';
 import { isViewerMode } from '../lib/viewer';
 import type { Reference } from '../types';
+import { webReferenceVersions } from '../lib/web-references';
 import type { StoreState } from './types';
 import { settleAgentActivity, upsertAgentActivity } from '../lib/agent-activity';
 import { isInterruptedResponse, nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../lib/node-execution';
@@ -268,6 +269,8 @@ export async function runNodeGeneration(
           : [];
         const now = new Date().toISOString();
         const responses = [...kept.map(({ r }) => r), response];
+        const oldReferences = webReferenceVersions(n.data);
+        const priorReferences = oldReferences && kept.length ? kept.map(({ i }) => oldReferences[i]) : undefined;
         const interruptedResponses = [...kept.map(({ i }) => isInterruptedResponse(n.data, i)), activityStatus === 'interrupted'];
         // the (question, answer) pair rail: editQuestion pinned old wordings
         // already; anything still absent shared the current wording
@@ -288,7 +291,7 @@ export async function runNodeGeneration(
           ? [...kept.map(v => codexThreadId(v.threadId)), runThreadId] : undefined;
         const codexVisuals = visualSnapshots || kept.some(v => v.visuals?.length)
           ? [...kept.map(v => v.visuals), visualSnapshots] : undefined;
-        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };

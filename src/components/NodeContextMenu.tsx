@@ -18,6 +18,10 @@ import { screenToUi, uiViewport } from '../lib/ui-scale';
 import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import { displayedCodexThreadId } from '../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../lib/source-navigation';
+import { FolderInput } from 'lucide-react';
+import { showFilePanel } from '../lib/canvas-files';
+import { hasCanvasFileHost } from '../lib/canvas-file-layout';
+import { isFileMaterial } from '../lib/node-files';
 
 // Right-click on a node: the app's own context menu (same visual language
 // as the toolbar's ⋯ menu). The browser menu stays available where it is
@@ -74,6 +78,11 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   const top = Math.max(8, Math.min(screenToUi(y), viewport.height - MENU_H - 8));
 
   const run = (fn: () => void) => () => { onClose(); fn(); };
+  const files = hasCanvasFileHost() ? node.data.attachments?.filter(isFileMaterial) ?? [] : [];
+  const fileActions = files.map(file => <button type="button" className={item} key={file.id} data-move-file={file.id}
+    onClick={run(() => showFilePanel({ nodeId, attachmentId: file.id }))}>
+    <FolderInput size={14} className={icon} /><span className="truncate">{files.length > 1 ? file.name + ' · ' : ''}{t('canvasFiles.move')}</span>
+  </button>);
   const copy = (text: string) => run(() => {
     void copyText(text).catch(() => toast('error', ti('local.copyFailed')));
   });
@@ -107,6 +116,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
           {t(header.collapsed ? 'node.expandCard' : 'node.collapseCard')}
         </button>
         <NodeDetailsButton nodeId={nodeId} label className={item + ' justify-start!'} onToggle={onClose} />
+        {fileActions}
         {node.data.isLoading && <button type="button" className={item} onClick={run(() => useStore.getState().stopGeneration(nodeId))}>
           <Square size={14} /> {t('actions.stop')}
         </button>}
@@ -129,6 +139,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
         </form>
       ) : <>
       {kind !== 'frame' && <div className="px-3 py-2 border-b border-line mb-1"><NodeDetailControls nodeId={nodeId} /></div>}
+      {fileActions}
       {kind !== 'frame' && (
         <button className={`${item} disabled:opacity-50 when-unavailable`} disabled={node.data.isLoading}
           data-tooltip={node.data.isLoading ? t('ctx.renameBusy') : undefined}

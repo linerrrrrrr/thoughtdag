@@ -11,6 +11,8 @@ import type { Element, ElementContent } from 'hast';
 import type { PluggableList } from 'unified';
 import { Check, Code2, ClipboardCopy, FileImage, Workflow } from 'lucide-react';
 import { rehypeUserHighlights } from '../lib/rehype-user-highlights';
+import { rehypeWebCitations } from '../lib/rehype-web-citations';
+import { activeWebReferences } from '../lib/web-references';
 import { useT, fmt } from '../i18n';
 import { localPathOf, basenameOf } from '../lib/local-path';
 import { foldToolCalls } from '../lib/tool-markup';
@@ -23,7 +25,7 @@ import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
 import { remarkRulerHeadings, rulerHeadingAttributes } from '../lib/ruler-heading-navigation';
 import { activeCodexVisuals, isCodexVisualAnswer, parseCodexVisuals } from '../lib/codex-visuals';
-import type { ThoughtData } from '../types';
+import type { Reference, ThoughtData } from '../types';
 import { CodexVisual } from './CodexVisual';
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
@@ -50,7 +52,6 @@ const SANITIZE_SCHEMA: Schema = {
     mark: [['className', 'highlight-mark', 'cite-chip'], 'dataNodeCite'],
   },
 };
-const REHYPE_PLUGINS: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], rehypeHighlight, rehypeKatex];
 
 // Code blocks get a hover copy button (no toast: too frequent an action —
 // the icon flashes a check instead).
@@ -236,13 +237,17 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals }: {
-  children: string; base?: string; diagrams?: DiagramMode; highlights?: Set<string>; preserveListNumbers?: boolean; visuals?: Visuals;
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals, references }: {
+  children: string; base?: string; diagrams?: DiagramMode; highlights?: Set<string>; preserveListNumbers?: boolean; visuals?: Visuals; references?: Reference[];
 }) {
   const t = useT();
-  const plugins = useMemo<PluggableList>(() => highlights?.size
-    ? [...REHYPE_PLUGINS, [rehypeUserHighlights, [...highlights]]]
-    : REHYPE_PLUGINS, [highlights]);
+  const plugins = useMemo<PluggableList>(() => {
+    const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA]];
+    if (references?.length) list.push([rehypeWebCitations, references]);
+    list.push(rehypeHighlight, rehypeKatex);
+    if (highlights?.size) list.push([rehypeUserHighlights, [...highlights]]);
+    return list;
+  }, [highlights, references]);
   // a tool call the model wrote as text did not run: say so in one line instead of showing the markup
   const text = foldToolCalls(normalizeMath(children), (names) => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`);
   const prepared = useMemo(() => prepareVisualBlocks(text, visuals), [text, visuals]);
@@ -260,13 +265,13 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
 });
 
 // Callers rebuild the Set props every render, so memo compares by content.
-export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, highlights, diagrams, base, visuals }: HMProps) {
-  return <Markdown diagrams={diagrams} base={base} highlights={highlights} visuals={visuals}>{content}</Markdown>;
+export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, highlights, diagrams, base, visuals, references }: HMProps) {
+  return <Markdown diagrams={diagrams} base={base} highlights={highlights} visuals={visuals} references={references}>{content}</Markdown>;
 }, areMarkPropsEqual);
 
-type HMProps = { content: string; highlights: Set<string>; diagrams?: DiagramMode; base?: string; visuals?: Visuals };
+type HMProps = { content: string; highlights: Set<string>; diagrams?: DiagramMode; base?: string; visuals?: Visuals; references?: Reference[] };
 function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
-  if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals) return false;
+  if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals || prev.references !== next.references) return false;
   if (prev.highlights.size !== next.highlights.size) return false;
   for (const h of prev.highlights) if (!next.highlights.has(h)) return false;
   return true;
@@ -277,7 +282,8 @@ export function AnswerMarkdown({ data, text = data.response, highlights, diagram
 }) {
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
   const visuals = isCodexVisualAnswer(data) ? activeCodexVisuals(data) : undefined;
+  const references = activeWebReferences(data);
   return highlights?.size
-    ? <HighlightedMarkdown content={text} base={base} diagrams={diagrams} highlights={highlights} visuals={visuals} />
-    : <Markdown base={base} diagrams={diagrams} visuals={visuals}>{text}</Markdown>;
+    ? <HighlightedMarkdown content={text} base={base} diagrams={diagrams} highlights={highlights} visuals={visuals} references={references} />
+    : <Markdown base={base} diagrams={diagrams} visuals={visuals} references={references}>{text}</Markdown>;
 }

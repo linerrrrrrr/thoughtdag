@@ -209,7 +209,7 @@ function simplify(points: Pt[]): Pt[] {
   return simple;
 }
 
-function cubicPoint([a, b, c, d]: Cubic, t: number): Pt {
+export function cubicPoint([a, b, c, d]: Cubic, t: number): Pt {
   return lerp(lerp(lerp(a, b, t), lerp(b, c, t), t), lerp(lerp(b, c, t), lerp(c, d, t), t), t);
 }
 

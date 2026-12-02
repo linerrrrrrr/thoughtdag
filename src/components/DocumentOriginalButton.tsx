@@ -17,7 +17,7 @@ export default function DocumentOriginalButton({ attachment, compact = false }: 
       const content = await (hasNativeDocxSource(attachment) ? loadDocumentContent(attachment)
         : attachment.type === 'application/pdf' ? loadNodePdfFile(attachment) : loadAttachmentContent(attachment));
       if (!content && (attachment.size > 0 || attachment.contentInVault)) throw new Error('Missing original');
-      const binary = attachment.type.startsWith('image/') || attachment.type === 'application/pdf'
+      const binary = attachment.opaqueFile || attachment.type.startsWith('image/') || attachment.type === 'application/pdf'
         || attachment.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       const data = binary ? decodeBytes(content) : content;
       const url = URL.createObjectURL(new Blob([data], { type: attachment.type || 'application/octet-stream' }));

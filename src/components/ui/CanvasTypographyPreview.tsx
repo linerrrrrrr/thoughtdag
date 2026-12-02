@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, type CSSProperties } from 'react';
 import { LocateFixed, Pause, Play } from 'lucide-react';
-import { useT } from '../../i18n';
-import { designRuleValue, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { useI18n, useT } from '../../i18n';
+import { defaultRulePreview, designRuleValue, isEdgeRule, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { ruleScene } from '../../lib/design-rule-families';
 import DesignRuleEffect from './DesignRuleEffect';
+import EdgeRuleDiagram from './EdgeRuleDiagram';
 import { screenToUi } from '../../lib/ui-scale';
 import './CanvasTypographyPreview.css';
 
@@ -11,24 +13,27 @@ interface Props {
   context: RuleContext;
   zoom: number;
   onZoom: (percent: number) => void;
+  onSelectRule: (id: string) => void;
+  pan: typeof defaultRulePreview.pan;
+  onPan: (position: typeof defaultRulePreview.pan) => void;
   playing: boolean;
   onPlayingChange: (value: boolean) => void;
 }
 
 const minZoom = 4;
 const maxZoom = 200;
-const center = { x: 0, y: 0 };
 
-export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, playing, onPlayingChange }: Props) {
+export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, onSelectRule, pan, onPan, playing, onPlayingChange }: Props) {
   const t = useT();
+  const lang = useI18n(state => state.lang);
+  const edge = isEdgeRule(rule.id) ? rule.id : null;
   const zoomId = useId();
   const titleId = useId();
   const stage = useRef<HTMLDivElement>(null);
-  const [pan, setPan] = useState(center);
-  const drag = useRef<{ id: number; x: number; y: number; origin: typeof center } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; origin: typeof pan } | null>(null);
   const factor = zoom / 100;
   const nodeType = ['body', 'summary', 'summaryTitle', 'compact'].includes(rule.id);
-  const canvasSpace = rule.group === 'node' || rule.group === 'world' || rule.group === 'interaction';
+  const canvasSpace = ruleScene(rule.family) !== 'interface';
   const gridStep = designRuleValue('grid-dots', context) / context.tokens.density;
   const localSize = (id: string) => designRuleValue(id, context) / (context.tokens.density * factor) + 'px';
   const manualZoom = (percent: number) => {
@@ -72,30 +77,36 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, p
 
   const playbackLabel = t(playing ? 'canvasType.pause' : 'canvasType.play');
   return <section className="type-demo" aria-labelledby={titleId} data-canvas-typography-preview>
-    <h5 id={titleId} className="text-control font-medium">{t(nodeType ? 'canvasType.previewTitle' : 'canvasType.effectTitle')}</h5>
+    {edge ? <header className="edge-rule-heading">
+      <h5 id={titleId} className="text-control font-medium">{rule.label[lang]}</h5>
+      <output className="text-title font-semibold" data-edge-reading aria-labelledby={titleId} htmlFor={zoomId} aria-live="off">
+        {Number(rule.evaluate(context).toFixed(2))} px
+      </output>
+    </header> : <h5 id={titleId} className="text-control font-medium">{t(nodeType ? 'canvasType.previewTitle' : 'canvasType.effectTitle')}</h5>}
     <div className="type-demo-frame">
-      <div ref={stage} className="type-demo-stage" data-canvas-typography-stage data-screen-sample={!canvasSpace || undefined} role="group" tabIndex={0}
+      <div ref={stage} className="type-demo-stage" data-canvas-typography-stage data-edge-stage={edge || undefined} data-screen-sample={!canvasSpace || undefined} role="group" tabIndex={0}
         aria-labelledby={titleId} aria-description={t('canvasType.previewPanHint')}
         style={{ backgroundPosition: `calc(50% + ${pan.x}px) calc(50% + ${pan.y}px)`,
           backgroundSize: `${gridStep}px ${gridStep}px`, '--preview-dot-radius': factor / (2 * context.tokens.density) + 'px' } as CSSProperties}
         onPointerDown={event => {
-          if (event.button !== 0 || !event.isPrimary) return;
+          if (event.button !== 0 || !event.isPrimary || (event.target as Element).closest('button, label')) return;
           drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: pan };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={event => {
           const start = drag.current;
           if (!start || start.id !== event.pointerId) return;
-          setPan({ x: start.origin.x + screenToUi(event.clientX - start.x), y: start.origin.y + screenToUi(event.clientY - start.y) });
+          onPan({ x: start.origin.x + screenToUi(event.clientX - start.x), y: start.origin.y + screenToUi(event.clientY - start.y) });
         }}
         onLostPointerCapture={() => { drag.current = null; }}
         onKeyDown={event => {
+          if (event.target !== event.currentTarget) return;
           const delta = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
           if (!delta) return;
           event.preventDefault();
-          setPan(({ x, y }) => ({ x: x + delta[0], y: y + delta[1] }));
+          onPan({ x: pan.x + delta[0], y: pan.y + delta[1] });
         }}>
-        {nodeType ? <div className="type-demo-world" data-type-surface="type-preview-camera" style={{
+        {edge ? <EdgeRuleDiagram selected={edge} context={context} pan={pan} onSelect={onSelectRule} /> : nodeType ? <div className="type-demo-world" data-type-surface="type-preview-camera" style={{
           '--sample-body': localSize('body'),
           '--sample-summary': localSize('summary'),
           '--sample-summary-title': localSize('summaryTitle'),
@@ -125,7 +136,7 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, p
           onChange={event => manualZoom(event.currentTarget.valueAsNumber)} />
         <output className="text-control font-medium tabular-nums" htmlFor={zoomId} aria-live="off">{zoom}%</output>
         <button type="button" aria-label={t('canvasType.recenter')} data-tooltip={t('canvasType.recenter')}
-          onClick={() => setPan(center)}>
+          onClick={() => onPan(defaultRulePreview.pan)}>
           <LocateFixed size={16} aria-hidden="true" />
         </button>
       </div>

@@ -1,4 +1,7 @@
 [
+  {"key":"RulePropertyFields","file":"src/components/ui/CanvasTypographySettings.tsx","symbol":"RulePropertyFields","group":"controls","selector":"[data-rule-role], [data-rule-property], [data-rule-choices]"},
+  {"key":"RuleProjectionReadout","file":"src/components/ui/CanvasTypographySettings.tsx","symbol":"RuleProjectionReadout","group":"controls","selector":"[data-rule-projection]","marker":"data-rule-projection","ownsWhitespace":true},
+  {"key":"RuleSpecimen","file":"src/components/ui/DesignRuleOverview.tsx","symbol":"RuleSpecimen","group":"controls","selector":".rule-map-art"},
   {"key":"ActivityRow","file":"src/components/ui/AgentActivityView.tsx","symbol":"ActivityRow","group":"controls"},
   {"key":"StructuredDetails","file":"src/components/ui/AgentActivityView.tsx","symbol":"StructuredDetails","group":"controls"},
   {"key":"TerminalOutput","file":"src/components/ui/AgentActivityView.tsx","symbol":"TerminalOutput","group":"controls"},

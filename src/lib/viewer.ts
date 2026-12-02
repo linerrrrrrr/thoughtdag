@@ -64,7 +64,7 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
           pdfFileRevision: undefined,
           pdfFileContent: undefined,
           pdfSavedAnnotations: undefined,
-          content: a.type.startsWith('image/') || a.type === 'application/pdf' || a.type === DOCX_MIME_TYPE || isNotebook(a) ? '' : a.content,
+          content: a.opaqueFile || a.type.startsWith('image/') || a.type === 'application/pdf' || a.type === DOCX_MIME_TYPE || isNotebook(a) ? '' : a.content,
           contentInVault: undefined,
           editedDocxContent: undefined,
           editedDocxRevision: undefined,

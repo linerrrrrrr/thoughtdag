@@ -3,6 +3,7 @@ import { Handle, Position, useStore as useFlowStore, useUpdateNodeInternals } fr
 import type { ThoughtData } from '../types';
 import { fmt, useT } from '../i18n';
 import { overviewRulerMarks, overviewRulerTicks, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
+import { rulerDimensionStyles } from '../lib/canvas-dimensions';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
 import { revealMountedDocxHighlight } from '../lib/docx-ruler-navigation';
@@ -109,12 +110,10 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
   if (ticks.length === 0) return null;
   return <div ref={rulerRef} className="overview-ruler nodrag nopan" data-overview-ruler data-type-surface="canvas-geometry"
     role="group" aria-label={t('overviewRuler.title')}
-    style={{ top: layout ? rulerGeometry.inset - layout.borderTop : `calc(${rulerGeometry.inset}px - ${fallbackBorder})`,
+    style={{ ...rulerDimensionStyles,
+      top: layout ? rulerGeometry.inset - layout.borderTop : `calc(${rulerGeometry.inset}px - ${fallbackBorder})`,
       bottom: layout ? rulerGeometry.inset - layout.borderBottom : `calc(${rulerGeometry.inset}px - ${fallbackBorder})`,
-      width: rulerGeometry.tickWidth, left: `calc(100% + ${rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2}px + ${borderRight})`,
-      '--ruler-track-width': `${rulerGeometry.trackWidth}px`,
-      '--ruler-tick-height': `${rulerGeometry.tickHeight}px`, '--ruler-hit-width': `${rulerGeometry.hitWidth}px`,
-      '--ruler-hit-height': `${rulerGeometry.hitHeight}px` } as CSSProperties}
+      width: rulerGeometry.tickWidth, left: `calc(100% + ${rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2}px + ${borderRight})` } as CSSProperties}
     onDoubleClick={event => event.stopPropagation()}>
     <span data-overview-ruler-track aria-hidden="true" />
     {ticks.map(({ mark, left, top, width }) => {

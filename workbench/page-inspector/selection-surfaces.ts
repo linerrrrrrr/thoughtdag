@@ -1,6 +1,6 @@
 const regionSelector = '[data-selection-region-surface]';
 const sizeGrip = '[data-selection-resize]';
-const rangeGrip = '[data-selection-region-resize]';
+const rangeGrip = '[data-selection-region-resize],[data-selection-region-axis]';
 const handleSelector = [sizeGrip,rangeGrip].join(',');
 const fillSelector = '[data-selection-region-hit],[data-selection-move]';
 export const selectionPartsSelector = [regionSelector,handleSelector].join(',');
@@ -10,7 +10,7 @@ export const selectionPartsSelector = [regionSelector,handleSelector].join(',');
 export function selectionFillRegion(element:Element) {
   const fill = element.closest(fillSelector);
   return fill && (fill.closest(regionSelector)
-    ?? fill.closest('.react-flow')?.querySelector('[data-selection-region-mode="editing"]'));
+    ?? fill.closest('.react-flow')?.querySelector('[data-selection-object-bounds], [data-selection-region-mode="editing"]'));
 }
 
 export function selectionPartKey(element:Element) {
@@ -21,6 +21,7 @@ export function selectionPartKey(element:Element) {
 
 export function selectionRegionTitle(element:Element) {
   if (!element.matches(regionSelector)) return;
+  if (element.hasAttribute('data-selection-object-bounds')) return '所选对象包围框';
   if (element.hasAttribute('data-selection-resizer')) return '多选对象包围框';
   if (element.getAttribute('data-selection-region-mode') === 'inactive') return '保留的画布框选区域';
   return '画布框选区域';

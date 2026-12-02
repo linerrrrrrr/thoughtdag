@@ -11,6 +11,8 @@ import { normalizeConversationEdge } from './normalize-graph';
 import { countTokens } from '../utils';
 import { confirmDialog, toast, useUiStore } from './ui-store';
 import { inlineVaultedContent, internNodes } from './attachment-vault';
+import { hasCanvasFileHost, portableCanvasFiles, validCanvasPath } from './canvas-file-layout';
+import { canvasFiles } from './managed-document-file';
 import { captureImportedCodexVisuals } from './codex-visual-host';
 import { ensureAgentHost } from './agents/host';
 import { t, fmt } from '../i18n';
@@ -74,15 +76,16 @@ export async function exportActiveProjectHtml(): Promise<void> {
 }
 
 // ─── Whole-canvas JSON backup ───────────────────────────────────
-export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'instantiatedFrom'> & { id: string | null }, graph: PersistedState,
+export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'instantiatedFrom' | 'fileFolders'> & { id: string | null }, graph: PersistedState,
   opts?: { sharedReadonly?: boolean; paradigm?: boolean }) {
   const { nodes: rawNodes, edges, events, lastNodeNumber } = graph;
-  const nodes = await inlineVaultedContent(rawNodes);
+  const { nodes, fileFolders } = await portableCanvasFiles(project.id, await inlineVaultedContent(rawNodes), project.fileFolders);
   return {
     version: EXPORT_FORMAT_VERSION,
     ...(opts?.paradigm && { kind: 'thoughtdag-paradigm' }),
     name: project.name,
     projectId: project.id,
+    fileFolders,
     exportedAt: new Date().toISOString(),
     // paradigm provenance lives in project meta, not the graph — without
     // this line a backup round-trip would silently drop it
@@ -224,7 +227,7 @@ async function reconcileImportedModels(nodes: ThoughtNode[], notify = true): Pro
 export type CanvasImportResult = 'imported' | 'cancelled' | { error: string };
 
 export async function importNativeCanvas(file: File, options?: ProjectPlacement & { quiet?: boolean }, pre?: unknown): Promise<CanvasImportResult> {
-  type Backup = PersistedState & { name?: string; kind?: string; format?: string; version?: number; sharedReadonly?: boolean; instantiatedFrom?: ProjectMeta['instantiatedFrom'] };
+  type Backup = PersistedState & { name?: string; kind?: string; format?: string; version?: number; sharedReadonly?: boolean; fileFolders?: string[]; instantiatedFrom?: ProjectMeta['instantiatedFrom'] };
   const invalid = (message: string) => {
     if (!options?.quiet) toast('error', message, 9000);
     return { error: message };
@@ -249,6 +252,9 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   if (!looksLikeCanvasNodes(parsed.nodes)) {
     return invalid(t('toast.importFailedShape'));
   }
+  if ((parsed.fileFolders !== undefined && (!Array.isArray(parsed.fileFolders) || parsed.fileFolders.length > 10000 || !parsed.fileFolders.every(validCanvasPath))) ||
+      parsed.nodes.some(n => n.data.attachments !== undefined && (!Array.isArray(n.data.attachments) ||
+        n.data.attachments.some(a => !a || (a.treePath !== undefined && !validCanvasPath(a.treePath)))))) return invalid(t('library.invalidCanvasFile'));
   if (parsed.sharedReadonly) {
     const ok = await confirmDialog({
       title: t('import.readonlyTitle'),
@@ -266,7 +272,8 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   }));
   const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.(?:thoughtdag|paradigm))?\.json$/i, '') || 'Imported canvas';
   try {
-    await adoptImportedProject(id, name, paradigm ? 'paradigm' : 'chat', { instantiatedFrom: parsed.instantiatedFrom }, { ...options, activate: false });
+    if (parsed.fileFolders?.length && hasCanvasFileHost()) await canvasFiles(id, { op: 'treeRestore', folders: parsed.fileFolders });
+    await adoptImportedProject(id, name, paradigm ? 'paradigm' : 'chat', { instantiatedFrom: parsed.instantiatedFrom, fileFolders: parsed.fileFolders }, { ...options, activate: false });
   } catch (error) {
     await idbDel(projectStorageKey(id));
     throw error;

@@ -309,6 +309,13 @@ function compileContext(
         continue;
       }
       const fp = attachmentContextKey(att);
+      if (att.opaqueFile) {
+        if (att.extractedText) {
+          messages.push({ role: 'user', content: '[File: ' + att.name + ']\n' + att.extractedText });
+          sources.push(attSource(att));
+        }
+        continue;
+      }
       if (seenAttachmentFingerprints.has(fp)) continue;
       seenAttachmentFingerprints.add(fp);
       if (att.type.startsWith('image/')) {

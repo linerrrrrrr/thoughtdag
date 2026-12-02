@@ -45,6 +45,7 @@ export interface ProjectMeta {
       Tidying and destroying are different verbs. */
   archived?: boolean;
   folderId?: string;
+  fileFolders?: string[];
 }
 
 /** Keep an editable canvas open when archiving or deleting the current one. */
@@ -285,7 +286,7 @@ async function registerProject(
   id: string,
   name: string,
   kind: 'chat' | 'paradigm' = 'chat',
-  extras?: Partial<Pick<ProjectMeta, 'instantiatedFrom'>>,
+  extras?: Partial<Pick<ProjectMeta, 'instantiatedFrom' | 'fileFolders'>>,
   options?: ProjectPlacement,
 ): Promise<void> {
   const now = Date.now();

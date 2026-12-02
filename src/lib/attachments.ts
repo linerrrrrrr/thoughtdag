@@ -3,7 +3,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { generateId } from '../utils';
 import { extractPdf } from './api';
 import { PDF_VISION_PAGE_THRESHOLD } from './constants';
-import { decodeBytes, internAttachment } from './attachment-vault';
+import { decodeBytes, encodeBytes, internAttachment } from './attachment-vault';
+import { hasCanvasFileHost } from './canvas-file-layout';
 import { loadPdfjs } from './pdf-document-cache';
 import { NOTEBOOK_EXTENSION, NOTEBOOK_FIGURE_THRESHOLD, NOTEBOOK_TYPE, isNotebook, notebookMaterial, parseNotebook } from './notebook';
 import { toast } from './ui-store';
@@ -34,6 +35,7 @@ const OFFICE_EXPORT_HINT = /\.(pptx?|key|odp|doc|rtf|odt|xlsx?|numbers|ods)$/i;
 // accept attribute for <input type="file"> — keep in sync with TEXT_EXTENSIONS
 export const FILE_INPUT_ACCEPT =
   'image/*,.pdf,.docx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xml,.sql';
+export const attachmentFileAccept = () => hasCanvasFileHost() ? undefined : FILE_INPUT_ACCEPT;
 
 // Identity of an attachment's content — used to dedup the same file uploaded
 // to multiple nodes or reached via multiple DAG paths.
@@ -161,13 +163,17 @@ export interface ProcessFileCallbacks {
  * PDFs run server-side extraction and deliver the result via `update`.
  */
 export async function processFile(file: File, cb: ProcessFileCallbacks, id?: string): Promise<void> {
-  if (OFFICE_EXPORT_HINT.test(file.name)) {
+  if (OFFICE_EXPORT_HINT.test(file.name) && !hasCanvasFileHost()) {
     toast('info', `${file.name}: ${t('content.officeExportHint')}`);
     return;
   }
   let att: Attachment | null;
   try {
     att = await readFileToAttachment(file, id);
+    if (!att && hasCanvasFileHost()) {
+      att = { id: id ?? generateId(), name: file.name, size: file.size, addedAt: new Date().toISOString(),
+        type: 'application/octet-stream', opaqueFile: true, content: encodeBytes(new Uint8Array(await file.arrayBuffer())) };
+    }
   } catch {
     toast('error', `${file.name}: ${t('attach.readFailed')}`);
     return;

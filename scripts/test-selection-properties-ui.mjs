@@ -142,8 +142,18 @@ try {
       assert.equal(await panel().count(), 1);
       assert.match(await panel().innerText(), /选区属性/);
       assert.equal(await page.locator('[data-selection-region-resize]').isVisible(), true);
-      assert.equal(await page.locator('[data-selection-resize]:visible').count(), type === 'edges' ? 0 : 3,
-        'One frame and multiple nodes each expose geometry controls for the active type');
+      const sizing = panel().locator('[data-selection-handle-toggle]');
+      assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
+      if (type === 'edges') {
+        assert.equal(await sizing.count(), 0, 'Connections have no object sizing controls');
+      } else {
+        await sizing.click();
+        assert.equal(await page.locator('[data-selection-region-resize]:visible').count(), 0);
+        assert.equal(await page.locator('[data-selection-resize]:visible').count(), 3,
+          'Explicit sizing uses the visible object bounds for one frame or several nodes');
+        await sizing.click();
+        await page.locator('[data-selection-region-resize]').waitFor();
+      }
       assert.deepEqual(await page.evaluate(() => window.__canvasEditing.getState().selectionRegion), scope);
     }
     await page.locator('[data-layout-entry]').click();

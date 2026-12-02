@@ -20,6 +20,7 @@ import SearchToggles from './ui/SearchToggles';
 import ToolProgressLine from './ui/ToolProgressLine';
 import NodeExecutionPicker, { NodeExecutionBadge } from './ui/NodeExecutionPicker';
 import { AnswerMarkdown, Markdown } from './Markdown';
+import { activeWebReferences } from '../lib/web-references';
 import ReasoningDisclosure from './ui/ReasoningDisclosure';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
@@ -379,6 +380,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const nodeNameSource = getNodeNameSource(namingData, nameFallback);
   // Version navigation changes the displayed author. A pin describes the next generation.
   const generatedModel = !data.isLoading ? data.generatedBy?.[data.responseIndex] : undefined;
+  const references = activeWebReferences(data);
   const headerModel = generatedModel ?? data.model;
   const authorLabel = headerModel && displayModelName(headerModel);
   const modelHint = generatedModel && data.model && generatedModel !== data.model
@@ -852,10 +854,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           )}
 
           {/* Web references consulted for this response (compact) */}
-          {(data.references?.length ?? 0) > 0 && !data.isLoading && !data.isEditingResponse && (
+          {!!references?.length && !data.isEditingResponse && (
             <div className="mt-2 px-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-control text-ink-faint">
               <Globe size={11} strokeWidth={1.75} className="shrink-0" />
-              {data.references!.slice(0, 3).map((r, i) =>
+              {references.slice(0, 3).map((r, i) =>
                 r.url ? (
                   <a key={i} href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent/80 hover:text-accent hover:underline nopan">
                     [{i + 1}] {r.title.length > 44 ? r.title.slice(0, 44) + '…' : r.title}
@@ -864,7 +866,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                   <span key={i}>[{i + 1}] {r.title.slice(0, 44)}</span>
                 )
               )}
-              {data.references!.length > 3 && <span>+{data.references!.length - 3}</span>}
+              {references.length > 3 && <span>+{references.length - 3}</span>}
             </div>
           )}
 

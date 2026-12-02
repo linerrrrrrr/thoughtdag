@@ -97,7 +97,7 @@ if (worker) {
   const initial = { ...key, op: 'ensure', base64: encoded('first') };
   assert.equal((await document(initial, 'http://localhost:5174')).status, 403);
   const { data: file } = await document(initial);
-  assert.deepEqual(await readdir(external), ['outside-editor.txt'], 'canvas attachments stay outside the external folder');
+  assert.deepEqual(new Set(await readdir(external)), new Set(['outside-editor.txt', key.name]));
   assert.equal(path.basename(file.path), key.name);
   assert.equal(await readFile(file.path, 'utf8'), 'first');
   assert.equal((await document(initial)).data.revision, file.revision);
@@ -124,7 +124,7 @@ if (worker) {
   assert.notEqual((await document({ ...initial, nodeId: 'node-2' })).data.path, file.path);
   const { prepareManagedRun } = require('../runtime/managed-documents.cjs');
   const workspace = path.join(temporary, 'workspaces');
-  const run = { cwd: temporary, managedFileDirs: [path.dirname(file.path)] };
+  const run = { cwd: temporary, canvasFileScope: { namespace, canvasId: key.canvasId }, managedFileDirs: [path.dirname(file.path)] };
   assert.deepEqual(await prepareManagedRun(workspace, run), run);
   for (const dir of [temporary, workspace, path.dirname(path.dirname(file.path))]) {
     await assert.rejects(prepareManagedRun(workspace, { ...run, managedFileDirs: [dir] }), /Invalid canvas file directory/);
@@ -133,7 +133,8 @@ if (worker) {
   assert.equal((await call(handler, { data: { op: 'document', protocol: 2, namespace, origin: local,
     request: { op: 'deleteCanvas', canvasId: key.canvasId } } })).status, 409);
   assert.deepEqual((await document({ op: 'deleteCanvas', canvasId: key.canvasId })).data, { removed: true });
-  await assert.rejects(readFile(file.path), { code: 'ENOENT' });
+  assert.ok(['A', 'B'].includes(await readFile(file.path, 'utf8')), 'deleting the graph preserves the real canvas folder');
+  await assert.rejects(readFile(file.previewPath), { code: 'ENOENT' });
   assert.equal(await readFile(externalFile, 'utf8'), 'owned by the external editor');
   assert.equal(await readFile(siblingCanvas, 'utf8'), 'first');
   assert.equal((await call(handler, { data: { op: 'keys', namespace: other, space: 'kv' } })).status, 409);

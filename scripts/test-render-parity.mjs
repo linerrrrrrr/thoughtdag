@@ -255,8 +255,9 @@ try {
       }
       for (const zoom of [1, .215]) {
         const ref = await snapshot(story, lighting, zoom);
-        for (const [name, units] of Object.entries({ rulerGap: 18, rulerCenterError: 0, tickWidth: 20, tickHeight: 1, trackWidth: 2 })) {
-          assert.ok(Math.abs(ref.metrics[name] - units * zoom) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
+        const tickHeight = 2.5 * Math.max(.32, zoom);
+        for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * tickHeight })) {
+          assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }
         assert.ok(Math.abs(ref.metrics.conversationScale - (lighting === 'dark' ? 18 / 16 : 1)) < .001,
           'The workbench must apply the fixture’s canvas typography setting');

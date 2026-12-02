@@ -2,7 +2,8 @@
 // agent process is substituted, so no credentials or model call are needed.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
@@ -11,9 +12,14 @@ import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'td-node-files-'));
-const api = managed.createManagedDocuments(root);
+const folderLaunches = [];
+const api = managed.createManagedDocuments(root, { openFolder: async dir => {
+  folderLaunches.push(dir);
+  return { ok: folderLaunches.length > 1 };
+} });
 const server = process.env.APP_URL ? null : await createTestServer({
   cacheDir: path.join(root, 'vite-cache'), logLevel: 'error',
+  optimizeDeps: { entries: ['index.html'] },
 });
 await server?.listen();
 const url = process.env.APP_URL ?? server.resolvedUrls.local[0];
@@ -113,11 +119,77 @@ try {
   await editor.click({ position: { x: 140, y: 140 } });
   await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
   await page.keyboard.press('Control+End');
-  await page.keyboard.type(' LOCAL SAVE');
+  await page.keyboard.type(' LOCAL SAVE', { delay: 22 });
   await card.locator('[data-superdoc-dirty="true"]').waitFor();
+  const draftContains = async () => editor.evaluate(async el => {
+    const found = await el.__docxSession.instance.activeEditor.doc.query.match({ select: { type: 'text', pattern: 'LOCAL SAVE' } });
+    return found.total > 0;
+  });
+  assert.ok(await draftContains(), 'the editable document contains the draft before the move');
+  const geometry = () => page.evaluate(() => ({
+    nodes: window.__store.getState().nodes.map(n => [n.id, n.position, n.width, n.height]),
+    edges: window.__store.getState().edges.map(e => [e.id, e.source, e.target]),
+  }));
+  const beforeMove = await geometry();
+  await editor.evaluate(el => { window.currentFileSession = el.__docxSession; });
+  const projectBar = page.locator('[data-project-switcher]');
+  const fileEntry = projectBar.locator('[data-canvas-toolbar-group="project"] [data-canvas-files-entry]');
+  assert.ok(await fileEntry.locator('.canvas-toolbar-label').isVisible(), 'the full toolbar names the canvas files action');
+  await projectBar.locator('.canvas-project-button').focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await fileEntry.evaluate(button => button === document.activeElement));
+  await page.keyboard.press('Tab');
+  assert.ok(await projectBar.locator('[data-model-picker-trigger]').evaluate(button => button === document.activeElement));
+  await fileEntry.click();
+  const tree = page.locator('[data-canvas-files-panel]');
+  const showRoot = tree.getByRole('button', { name: /打开画布文件夹|Open canvas folder/ });
+  await showRoot.click();
+  const launchError = tree.getByRole('alert').filter({ hasText: /未能打开画布文件夹|Could not open the canvas folder/ });
+  await launchError.getByText(path.dirname(fixture.path), { exact: true }).waitFor();
+  await launchError.getByRole('button', { name: /复制文件夹路径|Copy folder path/ }).waitFor();
+  await showRoot.click();
+  await showRoot.and(tree.locator('[aria-busy="false"]')).waitFor();
+  assert.equal(await launchError.count(), 0);
+  assert.deepEqual(folderLaunches, [path.dirname(fixture.path), path.dirname(fixture.path)]);
+  console.log('PASS the file panel opens the active canvas directory through its file host and supports retry after a failed launch');
+  await tree.getByRole('button', { name: /新建文件夹|New folder/ }).click();
+  await tree.getByRole('textbox').fill('Working');
+  await tree.getByRole('textbox').press('Enter');
+  await tree.locator('[data-tree-path="Working"]').waitFor();
+  await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
+  await card.locator('.material-header').click({ button: 'right' });
+  await page.locator('[data-move-file]').click();
+  await tree.locator('[data-file-confirm]').waitFor();
+  await tree.locator('[data-tree-path="Working"]').click();
+  await tree.locator('[data-file-confirm]').click();
+  const moved = path.join(path.dirname(fixture.path), 'Working', path.basename(fixture.path));
+  await tree.locator('[data-tree-path="Working/' + path.basename(fixture.path) + '"]').waitFor();
+  assert.deepEqual(await readFile(moved), source);
+  assert.equal(existsSync(fixture.path), false);
+  assert.deepEqual(await geometry(), beforeMove);
+  assert.ok(await editor.evaluate(el => el.__docxSession === window.currentFileSession));
+  await card.locator('[data-superdoc-dirty="true"]').waitFor();
+  await rename(path.dirname(moved), path.join(path.dirname(fixture.path), 'Moved externally'));
+  const relocated = path.join(path.dirname(fixture.path), 'Moved externally', path.basename(fixture.path));
+  await tree.locator('[data-tree-path="Moved externally"]').click();
+  await tree.locator('[data-tree-path="Moved externally/' + path.basename(fixture.path) + '"]').waitFor();
+  await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
+  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
+  assert.ok(await draftContains(), 'the same editor retains the draft after both moves');
+  const saveErrors = [];
+  await page.exposeFunction('recordFileSaveError', message => saveErrors.push(message));
+  await page.evaluate(async () => {
+    const { useUiStore } = await import('/src/lib/ui-store.ts');
+    useUiStore.subscribe(s => { for (const item of s.toasts) if (item.kind === 'error') void window.recordFileSaveError(item.message); });
+  });
   await page.locator('[data-superdoc-toolbar] [data-docx-save]').click();
-  await page.waitForFunction(id => window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText?.includes('LOCAL SAVE'), fixture.node);
-  const zip = await (await import('jszip')).default.loadAsync(await readFile(fixture.path));
+  await page.waitForFunction(id => window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText?.includes('LOCAL SAVE'), fixture.node)
+    .catch(async cause => { throw new Error('Save after moving failed ' + JSON.stringify({
+      errors: [...new Set(saveErrors)], session: await editor.evaluate(el => {
+        const s = el.__docxSession; return { dirty: s.dirty, conflict: s.conflict, status: s.status, text: s.attachment.editedText };
+      }),
+    }), { cause }); });
+  const zip = await (await import('jszip')).default.loadAsync(await readFile(relocated));
   assert.match(await zip.file('word/document.xml').async('string'), /LOCAL SAVE/);
   assert.deepEqual(await readFile(original), source);
   const plain = await page.evaluate(async () => {
@@ -136,7 +208,96 @@ try {
     await writeFile(plain.path, value);
     await page.waitForFunction(({ id, value }) => window.__store.getState().nodes.find(n => n.id === id).data.attachments[0].content === value, { id: plain.nodeId, value });
   }
-  console.log('PASS: numbered same-name DOCX selection, native cwd, streamed paragraphs, two saves with one undo, native editor save into the internal file, untouched import source and unadapted Markdown saves including empty content.');
+  // A large branch stays on disk until expanded and only its viewport is mounted.
+  const directory = path.dirname(fixture.path), bulk = path.join(directory, 'Archive');
+  await mkdir(bulk);
+  for (let group = 0; group < 10; group++) {
+    await Promise.all(Array.from({ length: 120 }, (_, i) => writeFile(path.join(bulk, 'record-' + (group * 120 + i) + '.txt'), '')));
+  }
+  await page.locator('[data-canvas-files-entry]').click();
+  await tree.locator('[data-tree-path="Archive"]').click();
+  await tree.locator('[data-tree-path="Archive/record-0.txt"]').waitFor();
+  assert.ok(await tree.getByRole('treeitem').count() < 40);
+  const scroller = tree.getByRole('tree');
+  await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await tree.locator('[data-tree-path="Archive/record-1199.txt"]').waitFor();
+  await scroller.evaluate(el => { el.scrollTop = 0; });
+  await tree.locator('[data-tree-path="Archive"]').click();
+  const geom = await geometry();
+  const sourceRow = tree.locator('[data-tree-path="notes.md"]');
+  await sourceRow.dragTo(tree.locator('[data-tree-path="Archive"]'));
+  await page.getByRole('button', { name: /^(撤销|Undo)$/ }).last().waitFor();
+  assert.equal(await readFile(path.join(bulk, 'notes.md'), 'utf8'), '');
+  await page.getByRole('button', { name: /^(撤销|Undo)$/ }).last().click();
+  await page.waitForFunction(() => !!document.querySelector('[data-tree-path="notes.md"]'));
+  assert.equal(await readFile(plain.path, 'utf8'), '');
+  assert.deepEqual(await geometry(), geom);
+  // Work with a file placed in the folder by another application.
+  const binaryPath = path.join(directory, 'data.bin'), binary = Buffer.from([0, 255, 111, 128]);
+  await writeFile(binaryPath, binary);
+  const archive = tree.locator('[data-tree-path="Archive"]');
+  if (await archive.getAttribute('aria-expanded') === 'true') await archive.click();
+  await tree.locator('[data-tree-path="data.bin"]').dblclick();
+  await page.waitForFunction(() => window.__store.getState().nodes.some(n => n.data.attachments?.some(a => a.name === 'data.bin' && a.opaqueFile)));
+  assert.deepEqual(await readFile(binaryPath), binary);
+  assert.equal(existsSync(path.join(directory, 'data (2).bin')), false);
+  const backup = await page.evaluate(async () => {
+    const { buildCanvasBackup } = await import('/src/lib/export.ts');
+    const { useProjects } = await import('/src/store/projects.ts');
+    const state = useProjects.getState(), project = state.projects.find(p => p.id === state.activeId);
+    return buildCanvasBackup(project, window.__store.getState());
+  });
+  assert.ok(backup.fileFolders.includes('Archive'));
+  assert.equal(backup.nodes.find(n => n.id === fixture.node).data.attachments[0].treePath, 'Moved externally/' + path.basename(fixture.path));
+  assert.equal(backup.nodes.find(n => n.data.attachments?.some(a => a.opaqueFile)).data.attachments[0].content, binary.toString('base64'));
+  await page.evaluate(async () => { (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh'); });
+  if (process.env.CANVAS_FILES_SCREENSHOTS) {
+    await mkdir(process.env.CANVAS_FILES_SCREENSHOTS, { recursive: true });
+    await tree.screenshot({ path: path.join(process.env.CANVAS_FILES_SCREENSHOTS, 'wide.png') });
+  }
+  await page.setViewportSize({ width: 400, height: 720 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  const bounds = await tree.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 400 && bounds.y + bounds.height <= 720);
+  await tree.getByRole('button', { name: '关闭' }).click();
+  const entry = page.locator('[data-canvas-files-entry]');
+  if (await entry.isVisible()) await entry.click();
+  else {
+    await page.locator('[data-toolbar-more]').click();
+    await page.getByRole('button', { name: '画布文件', exact: true }).filter({ visible: true }).click();
+  }
+  await tree.locator('[data-tree-path="Moved externally"]').click();
+  if (process.env.CANVAS_FILES_SCREENSHOTS) await tree.screenshot({ path: path.join(process.env.CANVAS_FILES_SCREENSHOTS, 'narrow.png') });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Filed on this canvas');
+  const bytes = Buffer.from(await pdf.save());
+  await page.route('**/api/pdf-extract', route => route.fulfill({ status: 503, body: '{}' }));
+  await tree.locator('input[type=file]').setInputFiles({ name: 'paper.pdf', mimeType: 'application/pdf', buffer: bytes });
+  const paper = tree.locator('[data-tree-path="Moved externally/paper.pdf"]');
+  await paper.dblclick();
+  await page.waitForFunction(() => window.__store.getState().nodes.some(n => n.data.attachments?.some(a =>
+    a.name === 'paper.pdf' && a.numPages === 1 && !a.isExtracting)));
+  const pdfGraph = await geometry();
+  await paper.dragTo(tree.locator('[data-tree-path=""]'));
+  await tree.locator('[data-tree-path="paper.pdf"]').waitFor();
+  const filed = path.join(directory, 'paper.pdf');
+  assert.deepEqual(await readFile(filed), bytes);
+  await copyFile(filed, path.join(directory, 'recovered.pdf'));
+  await rm(filed);
+  await tree.getByRole('button', { name: /paper.pdf.*定位文件/ }).click();
+  await tree.locator('[data-tree-path="recovered.pdf"]').click();
+  await tree.locator('[data-file-confirm]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-file-confirm]'));
+  const pdfFile = await page.evaluate(async () => {
+    const { openNodeFile } = await import('/src/lib/node-files.ts');
+    const { useProjects } = await import('/src/store/projects.ts');
+    const n = window.__store.getState().nodes.find(n => n.data.attachments?.some(a => a.name === 'paper.pdf'));
+    return openNodeFile(useProjects.getState().activeId, n.id, n.data.attachments[0]);
+  });
+  assert.equal(pdfFile.relativePath, 'recovered.pdf');
+  assert.deepEqual(await geometry(), pdfGraph);
+  console.log('PASS native edits, dirty DOCX move and save after external rename, stable graph and editor, real drag and undo, 1200-file virtualization, binary backup, PDF import and relink, narrow and wide entry');
 } finally {
   await close();
   await server?.close();

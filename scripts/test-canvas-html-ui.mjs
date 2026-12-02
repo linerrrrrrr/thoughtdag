@@ -316,12 +316,12 @@ try {
   // Check the application's visible ruler and edge, using the exported mark ID.
   const pdfTick = files.locator('[data-overview-ruler-mark="ruler/mark/pdf/passage"]');
   assert.equal(await pdfTick.evaluate(el => getComputedStyle(el).backgroundColor),
-    dark ? 'rgb(241, 217, 73)' : 'rgb(171, 145, 0)', 'A source-colored PDF highlight uses the export theme’s yellow ruler tick');
+    dark ? 'rgb(217, 168, 62)' : 'rgb(132, 99, 0)', 'A source-colored PDF highlight uses the export theme’s gold ruler tick');
   const exportCamera = page.locator('.react-flow[data-export-camera]');
   const exportZoom = () => exportCamera.locator('.react-flow__viewport').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
   const fittedZoom = await exportZoom();
   const fittedTick = await pdfTick.boundingBox();
-  for (const targetZoom of [.4, 1, 2, fittedZoom]) {
+  for (const targetZoom of [.16, .4, 1, 2, fittedZoom]) {
     await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0,
       clientX: fittedTick.x + fittedTick.width / 2, clientY: fittedTick.y + fittedTick.height / 2,
       deltaY: -Math.log2(targetZoom / await exportZoom()) / .002 });
@@ -336,8 +336,10 @@ try {
       return { left: axis - tick.left, right: tick.right - axis, height: tick.height, trackWidth: rail.width, offset: axis - card.right,
         edgeGap: Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y) };
     });
-    for (const [dimension, units] of Object.entries({ left: 10, right: 10, height: 1, trackWidth: 2, offset: 18 })) {
-      assert.ok(Math.abs(ruler[dimension] - units * targetZoom) < .1,
+    const height = 2.5 * Math.max(.32, targetZoom);
+    for (const [dimension, expected] of Object.entries({ left: 10 * targetZoom, right: 10 * targetZoom,
+      height, trackWidth: 2 * height, offset: 18 * targetZoom })) {
+      assert.ok(Math.abs(ruler[dimension] - expected) < .1,
         `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
     }
     assert.ok(ruler.edgeGap < 1, 'The exported reference edge starts at the right tip of its PDF tick: ' + ruler.edgeGap);

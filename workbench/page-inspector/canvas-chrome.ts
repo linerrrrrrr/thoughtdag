@@ -56,6 +56,7 @@ const named: [string,string][] = [
   ['[data-canvas-header]','画布顶部工具栏'],
   ['[data-project-switcher]:has([data-model-picker-trigger])','左上角画布与模型切换栏'],
   ['[data-project-switcher]','当前画布工具栏'],
+  ['[data-canvas-toolbar-group="project"]','当前画布与文件工具组'],
   ['.canvas-project-button','当前画布切换按钮'],
   ['[data-project-menu]','画布切换菜单'],
   ['[data-canvas-detail-trigger]','画布详略菜单按钮'],

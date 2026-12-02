@@ -26,6 +26,8 @@ import { useStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
+import { browserNamespace } from '../managed-document-file';
+import { diskStorageNamespace } from '../disk-storage';
 import { t } from '../../i18n';
 import { agentFileContext, finishAgentFileEdits, showAgentFilePreview, type AgentFileContext } from './node-file-context';
 import { groupNodeFileEdits } from '../node-files';
@@ -478,7 +480,10 @@ export async function agentCallStream(
       ...(canvasTools && { canvasTools: true }),
       nativePermissions: guard.mode === 'native',
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
-      ...(files.targets.length && { managedFileDirs: [...new Set(files.targets.map(f => f.path.replace(/[\\/][^\\/]+$/, '')))] }),
+      ...(files.targets.length && canvasId && {
+        canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
+        managedFileDirs: [...new Set(files.targets.flatMap(f => [f.path, f.previewPath]).map(p => p.replace(/[\\/][^\\/]+$/, '')))],
+      }),
       ...(native ? { codexHistory: native.history, instructions: native.instructions } : {
         ...(route?.sessionPath ? { sessionPath: route.sessionPath } : {}),
         ...(route?.forkEntryId ? { forkEntryId: route.forkEntryId } : {}),

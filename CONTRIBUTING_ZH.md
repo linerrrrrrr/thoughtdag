@@ -42,6 +42,8 @@ npm run smoke
 
 运行 `npm run storybook` 后，直接修改产品组件、样式或桌面状态页，已打开的对应样例会自动更新。工作台在启动、运行和构建时同步目录。新发现的公开组件会列出源码；如果还没有独立样例，卡片会标明并提供产品页面入口。
 
+在本机工作台的「全局画布 → 综合画布」或「组件 → 画布与节点 → 画布文件」中，可以直接整理样例文档并在系统文件管理器中打开目录。这两个入口各有自己的样例数据，文件保存在 `local-data/storybook/workspaces/`。普通静态托管没有本机文件服务，要验收磁盘操作请使用本机工作台。`npm run test:storybook-page` 会检查这两个入口。
+
 同一版本的产品节点在相同数据、主题、视口、字体设置和画布缩放下，应具有一致的排版、颜色和几何尺寸。工作台的检查工具和桌面窗口外框有各自的用途。公共样式从 `src/index.css` 加载，画布缩放和字体补偿使用产品组件的同一套逻辑。
 
 首次运行桌面版前执行 `npm ci --prefix desktop`。在同一份源码下分别启动 `npm run storybook`、`npm run dev` 和 `npm run preview`。然后运行 `npm run test:render-parity`，测试会自动打开隔离的 Electron 实例，使用同一份只读样例比较四个入口。自定义端口可设置 `STORYBOOK_URL`、`APP_URL` 和 `PREVIEW_URL`。Linux 无桌面环境时可使用 `xvfb-run -a npm run test:render-parity`。

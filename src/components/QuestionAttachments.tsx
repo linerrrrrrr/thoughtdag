@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Loader2, Paperclip, X } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import type { Attachment } from '../types';
-import { FILE_INPUT_ACCEPT } from '../lib/attachments';
+import { attachmentFileAccept } from '../lib/attachments';
 import { isFileMaterial } from '../lib/node-files';
 import { useUiStore } from '../lib/ui-store';
 import { fileSizeLabel } from '../lib/file-identity';
@@ -18,7 +18,7 @@ export function QuestionFilePicker({ onAttach }: { onAttach: (files: File[]) => 
   return <>
     <button type="button" className="question-attach-button" onClick={() => input.current?.click()}
       aria-label={t('landing.attach')} data-tooltip={t('landing.attach')}><Paperclip size={17} strokeWidth={1.75} aria-hidden /></button>
-    <input ref={input} hidden type="file" multiple accept={FILE_INPUT_ACCEPT}
+    <input ref={input} hidden type="file" multiple accept={attachmentFileAccept()}
       onChange={event => { onAttach(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
   </>;
 }

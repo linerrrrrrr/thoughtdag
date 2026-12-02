@@ -2,7 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import { AlertTriangle, BookOpen, Check, ChevronRight, Loader2, Minus, Paperclip, X } from 'lucide-react';
 import { fileIconFor } from '../../lib/content-icons';
 import { useUiStore } from '../../lib/ui-store';
-import { FILE_INPUT_ACCEPT } from '../../lib/attachments';
+import { attachmentFileAccept } from '../../lib/attachments';
 import { importNodeFiles } from '../../lib/node-file-import';
 import { isNotebook } from '../../lib/notebook';
 import { useT, fmt } from '../../i18n';
@@ -91,7 +91,7 @@ export default function AttachmentsSection({
               ref={fileInputRef}
               type="file"
               multiple
-              accept={FILE_INPUT_ACCEPT}
+              accept={attachmentFileAccept()}
               className="hidden"
               onChange={(e) => {
                 for (const file of Array.from(e.target.files || [])) {

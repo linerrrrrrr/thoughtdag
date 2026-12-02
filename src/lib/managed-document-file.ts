@@ -1,10 +1,12 @@
 import { diskStorageNamespace } from './disk-storage';
+import { t } from '../i18n';
 
 export interface ManagedFileKey {
   canvasId: string;
   nodeId: string;
   attachmentId: string;
   name: string;
+  treePath?: string;
 }
 
 export interface ManagedDocumentPreview {
@@ -18,11 +20,13 @@ export interface ManagedFileChange {
   attachmentId: string;
   revision: string;
   changed: boolean;
+  relocated?: boolean;
   preview?: ManagedDocumentPreview;
 }
 
 export interface ManagedFileState {
   path: string;
+  relativePath?: string;
   previewPath: string;
   revision: string;
   base64?: string;
@@ -34,10 +38,27 @@ export type ManagedFileOperation =
   | { op: 'ensure'; base64: string }
   | { op: 'read'; knownRevision?: string }
   | { op: 'write'; expectedRevision: string; base64: string };
-type ProbeItem = ManagedFileKey & { knownRevision: string };
-type DocumentRequest = (ManagedFileKey & ManagedFileOperation) | { op: 'probe'; items: ProbeItem[] } | { op: 'deleteCanvas'; canvasId: string };
+type ProbeItem = ManagedFileKey & { knownRevision: string; knownPath?: string };
+export interface FileBinding { nodeId: string; attachmentId: string; path: string; missing?: boolean }
+export interface CanvasFileLayout { folders: string[]; bindings: FileBinding[] }
+export interface CanvasFileSnapshot { root: string; version: string; entries: { path: string; folder: boolean }[]; bindings: FileBinding[] }
+export type TreeOperation =
+  | { op: 'treeList'; folders: string[]; version?: string }
+  | { op: 'treeOpenRoot' }
+  | { op: 'treeMove'; source: string; destination: string; expectedIdentity?: string }
+  | { op: 'treeMkdir'; parent: string; name: string }
+  | { op: 'treeRelink'; nodeId: string; attachmentId: string; path: string }
+  | { op: 'treeBind'; nodeId: string; attachmentId: string; path: string; revision: string }
+  | { op: 'treeRead'; path: string }
+  | { op: 'treeUpload'; path: string; base64: string }
+  | { op: 'treeLayout' }
+  | { op: 'treeRestore'; folders: string[] };
+type TreeResponse = CanvasFileSnapshot | CanvasFileLayout | { unchanged: true } | { path: string; identity?: string }
+  | { base64: string; revision: string } | { ok: true } | { treeError: string };
+type DocumentRequest = (ManagedFileKey & ManagedFileOperation) | { op: 'probe'; items: ProbeItem[] } | { op: 'deleteCanvas'; canvasId: string }
+  | (TreeOperation & { canvasId: string });
 export type HostDocumentRequest = DocumentRequest & { namespace: string };
-export type HostDocumentResponse = ManagedFileState | ManagedFileChange[] | { removed: true } | { missing: true };
+export type HostDocumentResponse = ManagedFileState | ManagedFileChange[] | { removed: true } | { missing: true; registered?: boolean } | TreeResponse;
 
 export function browserNamespace(): string {
   const key = 'thoughtdag:managed-document-namespace';
@@ -65,10 +86,28 @@ async function callHost(request: DocumentRequest): Promise<HostDocumentResponse 
 
 export async function managedDocumentFile(key: ManagedFileKey, operation: ManagedFileOperation): Promise<ManagedFileState | null> {
   const response = await callHost({ ...key, ...operation });
+  if (response && 'missing' in response && response.registered) throw new Error(t('canvasFiles.missing'));
   if (operation.op === 'read' && response && 'missing' in response) return null;
-  if (response && (Array.isArray(response) || !('path' in response) || typeof response.path !== 'string' || typeof response.previewPath !== 'string'
+  if (response && (Array.isArray(response) || !('previewPath' in response) || typeof response.path !== 'string' || typeof response.previewPath !== 'string'
     || !/^[\da-f]{64}$/.test(response.revision))) throw new Error('Invalid managed document response');
   return response;
+}
+
+type TreeResult<O extends TreeOperation> = O['op'] extends 'treeList' ? CanvasFileSnapshot | { unchanged: true } :
+  O['op'] extends 'treeLayout' ? CanvasFileLayout : O['op'] extends 'treeRead' ? { base64: string; revision: string } :
+  O['op'] extends 'treeMove' ? { path: string; identity: string } : O['op'] extends 'treeMkdir' | 'treeUpload' ? { path: string } : { ok: true };
+export async function canvasFiles<O extends TreeOperation>(canvasId: string, operation: O): Promise<TreeResult<O>> {
+  const response = await callHost({ canvasId, ...operation });
+  if (operation.op === 'treeOpenRoot' && !(response && 'ok' in response && response.ok === true)) {
+    throw new Error(t('canvasFiles.openFailed'));
+  }
+  if (!response) throw new Error(t('canvasFiles.failed'));
+  if ('treeError' in response) {
+    const code = response.treeError;
+    throw new Error(t(code === 'exists' ? 'canvasFiles.exists' : code === 'busy' ? 'canvasFiles.busy'
+      : code === 'invalid' ? 'canvasFiles.invalid' : code === 'missing' || code === 'changed' ? 'canvasFiles.missing' : 'canvasFiles.failed'));
+  }
+  return response as TreeResult<O>;
 }
 
 export async function removeCanvasDocuments(canvasId: string) {

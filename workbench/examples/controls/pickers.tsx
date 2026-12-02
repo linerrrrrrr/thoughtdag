@@ -13,7 +13,7 @@ import CanvasTypographyCurve from '../../../src/components/ui/CanvasTypographyCu
 import CanvasTypographyPreview from '../../../src/components/ui/CanvasTypographyPreview';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
 import { DEFAULT_CANVAS_TYPOGRAPHY, type CanvasTypography } from '../../../src/lib/canvas-typography';
-import { designRules, readDesignRuleTokens, type DesignRuleTokens } from '../../../src/lib/design-rule-catalog';
+import { defaultRulePreview, designRuleById, designRules, readDesignRuleTokens, type DesignRuleTokens } from '../../../src/lib/design-rule-catalog';
 import type { SettingsSection } from '../../../src/lib/ui-store';
 import SearchToggles from '../../../src/components/ui/SearchToggles';
 import LangSwitch from '../../../src/components/ui/LangSwitch';
@@ -61,26 +61,29 @@ function useExampleContext(zoom: number, settings: CanvasTypography) {
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
-  return { ref, context: tokens && { width: 520, height: 300, zoom: zoom / 100, tokens, settings } };
+  return { ref, context: tokens && { width: defaultRulePreview.width, height: defaultRulePreview.height, zoom: zoom / 100, tokens, settings } };
 }
 const bodyRule = designRules.find(rule => rule.id === 'body')!;
 export function Curve() {
   const [settings, change] = useState(DEFAULT_CANVAS_TYPOGRAPHY);
   const [ruleId, setRuleId] = useState(bodyRule.id);
-  const [zoom, setZoom] = useState(100);
+  const [zoom, setZoom] = useState(defaultRulePreview.zoomPercent);
   const { ref, context } = useExampleContext(zoom, settings);
   const rule = designRules.find(item => item.id === ruleId)!;
   return <div ref={ref}>{context && <CanvasTypographyCurve rule={rule} context={context} zoom={zoom} onZoom={setZoom} onSelectRule={setRuleId}
     onChange={(field, value) => change(previous => ({ ...previous, [field]: value }))} />}</div>;
 }
 export function Preview({ rule = bodyRule } = {}) {
-  const [zoom, setZoom] = useState(100);
+  const [selectedId, select] = useState(rule.id);
+  const [zoom, setZoom] = useState(defaultRulePreview.zoomPercent);
+  const [pan, setPan] = useState(defaultRulePreview.pan);
   const [playing, setPlaying] = useState(false);
   const { ref, context } = useExampleContext(zoom, DEFAULT_CANVAS_TYPOGRAPHY);
-  return <div ref={ref}>{context && <CanvasTypographyPreview rule={rule} context={context} zoom={zoom} onZoom={setZoom}
-    playing={playing} onPlayingChange={setPlaying} />}</div>;
+  return <div ref={ref}>{context && <CanvasTypographyPreview rule={designRuleById(selectedId)} context={context} zoom={zoom} onZoom={setZoom} onSelectRule={select}
+    pan={pan} onPan={setPan} playing={playing} onPlayingChange={setPlaying} />}</div>;
 }
 export function RuleEffect() { return <Preview rule={designRules.find(rule => rule.id === 'nodeRowGap')!} />; }
+export function EdgeDiagram() { return <Preview rule={designRuleById('edgeStroke')} />; }
 export function Execution() { return <NodeExecutionPicker nodeId={draftId} />; }
 export function Badge() {
   const [model, select] = useState(apiModel);

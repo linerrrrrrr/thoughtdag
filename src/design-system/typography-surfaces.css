@@ -107,6 +107,8 @@
 [data-type-surface='rule-effect'] .effect-text {
   font-size: var(--sample-value);
 }
+[data-type-surface='rule-effect'] [data-caption='edgeLabel'] { font-size: var(--diagram-label-size); }
+[data-type-surface='rule-effect'] [data-caption='edgeOrder'] { font-size: var(--diagram-order-size); }
 [data-type-surface='rule-effect'] .effect-lines {
   font-size: var(--sample-body);
 }

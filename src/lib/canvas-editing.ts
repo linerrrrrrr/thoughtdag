@@ -7,6 +7,11 @@ import { useCanvasToolCards } from './canvas-tool-card-store';
 // A selected region still supplies the graph selection to another tool.
 // An inactive region keeps its rectangle while the user selects something else.
 export type SelectionRegionMode = 'editing' | 'selected' | 'inactive';
+type SelectionHandleTarget = 'range' | 'objects';
+
+function hasSizingTargets(region: SelectionRegion | null, target: SelectionTarget) {
+  return !!region && (target === 'nodes' && region.nodeIds.length > 0 || target === 'frames' && !!region.frameIds?.length);
+}
 
 /** Changing the membership of the marquee releases it. A separate selection can grow beside it. */
 export function leaveRegionForObjectPick(additive: boolean) {
@@ -47,6 +52,8 @@ export const useCanvasEditing = create<{
   selectionTarget: SelectionTarget;
   selectionRegion: SelectionRegion | null;
   selectionRegionMode: SelectionRegionMode;
+  selectionHandleTarget: SelectionHandleTarget;
+  setSelectionHandleTarget: (target: SelectionHandleTarget) => void;
   setSelectionRegion: (region: SelectionRegion | null, mode?: SelectionRegionMode) => void;
   suspendSelectionRegion: () => void;
   detachSelectionRegion: () => void;
@@ -68,14 +75,19 @@ export const useCanvasEditing = create<{
   selectionTarget: 'nodes',
   selectionRegion: null,
   selectionRegionMode: 'inactive',
-  setSelectionRegion: (region, mode = 'editing') => set(region
-    ? { selectionRegion: { ...region, frameIds: region.frameIds ?? [] }, selectionRegionMode: mode }
-    : { selectionRegion: null, selectionRegionMode: 'inactive', selectionTarget: 'nodes' }),
+  selectionHandleTarget: 'range',
+  setSelectionHandleTarget: (target) => set(state => ({
+    selectionHandleTarget: state.selectionRegionMode !== 'inactive' && hasSizingTargets(state.selectionRegion, state.selectionTarget) ? target : 'range',
+  })),
+  setSelectionRegion: (region, mode = 'editing') => set(state => region
+    ? { selectionRegion: { ...region, frameIds: region.frameIds ?? [] }, selectionRegionMode: mode,
+      selectionHandleTarget: mode !== 'inactive' && hasSizingTargets(region, state.selectionTarget) ? state.selectionHandleTarget : 'range' }
+    : { selectionRegion: null, selectionRegionMode: 'inactive', selectionTarget: 'nodes', selectionHandleTarget: 'range' }),
   suspendSelectionRegion: () => {
     if (get().selectionRegionMode === 'editing') set({ selectionRegionMode: 'selected' });
   },
   detachSelectionRegion: () => {
-    if (get().selectionRegionMode !== 'inactive') set({ selectionRegionMode: 'inactive' });
+    if (get().selectionRegionMode !== 'inactive') set({ selectionRegionMode: 'inactive', selectionHandleTarget: 'range' });
   },
   resumeSelectionRegion: () => {
     const { selectionRegion, selectionTarget } = get();
@@ -90,9 +102,12 @@ export const useCanvasEditing = create<{
     const ids = candidates[selectionTarget];
     if (!ids.length) useCanvasToolCards.getState().active?.suspend();
     applyRegionSelection(selectionTarget, ids);
-    set(state => ({ selectionRegionMode: 'editing', propertiesRequest: state.propertiesRequest + 1 }));
+    set(state => ({ selectionRegionMode: 'editing', propertiesRequest: state.propertiesRequest + 1,
+      selectionHandleTarget: ids.length ? state.selectionHandleTarget : 'range' }));
   },
-  setSelectionTarget: (selectionTarget) => set({ selectionTarget }),
+  setSelectionTarget: (selectionTarget) => {
+    if (get().selectionTarget !== selectionTarget) set({ selectionTarget, selectionHandleTarget: 'range' });
+  },
   layoutOpen: false,
   layoutPreview: null,
   layoutBusy: false,
@@ -108,7 +123,7 @@ export const useCanvasEditing = create<{
   cancelLayout: () => set((state) => ({ layoutRequest: state.layoutRequest + 1, layoutBusy: false, layoutPreview: null })),
   setLayoutOpen: (layoutOpen) => set((state) => ({ layoutOpen, layoutPreview: null, layoutBusy: false, layoutRequest: state.layoutRequest + 1 })),
   setLayoutPreview: (layoutPreview) => set({ layoutPreview }),
-  reset: () => set((state) => ({ selectionRegion: null, selectionRegionMode: 'inactive', selectionTarget: 'nodes', layoutOpen: false, layoutPreview: null,
+  reset: () => set((state) => ({ selectionRegion: null, selectionRegionMode: 'inactive', selectionTarget: 'nodes', selectionHandleTarget: 'range', layoutOpen: false, layoutPreview: null,
     layoutBusy: false, layoutRequest: state.layoutRequest + 1 })),
 }));
 

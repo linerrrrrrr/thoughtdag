@@ -16,6 +16,12 @@ Paths below are relative to this skill's installed location at `.agents/skills/t
 - For toolbar entries, cards, or selection controls, read [Toolbar and card visibility](../../../DESIGN.md#toolbar-and-card-visibility) and use its four entry roles before choosing visibility or emphasis. Verify the affected [transition sequences](../../../docs/reference/design-acceptance.md#toolbar-card-visibility), including replacement and responsive overflow.
 - Choose checks from [design-acceptance.md](../../../docs/reference/design-acceptance.md). The development specimen at `/design-system.html` uses application styles; inspect the actual affected application surface as well.
 
+Use these references when the corresponding task comes up:
+
+- For a screen-level visual polish or hierarchy review, use the audit in [unslop](../unslop/SKILL.md). For incremental work, take the direction from the existing screen and apply the passes relevant to the requested change. Compare the same content and viewport before and after. The upstream skill is by [Damir Sokolovsky](https://github.com/heydamir/unslop/tree/620163eedb3529d9cd23a3994ed8d287d06f760d/skills/unslop).
+- For web citations in an answer, reuse [AnswerMarkdown](../../../src/components/Markdown.tsx). It binds numbered citations to that answer's sources and shares the link preview across reading surfaces. Check changes to this behavior with the [citation browser test](../../../scripts/test-web-citations-ui.mjs). [Rare UI's Web Search example](https://www.rareui.com/components/websearch) illustrates reading a source in place.
+- When adding a button or changing its spacing, distinguish the icon-to-label gap from the padding between its content and border. Inspect both on the actual control along with its hit area and focus state. The [VibeHub button diagram](https://www.vibehub.xin/item/button) shows those measurements.
+
 User decisions define the target. Runtime CSS defines implemented values. DESIGN.md records the intended roles and a checked token snapshot. A mismatch is migration work, not permission to silently change the user's direction. Generic design skills may improve the method but do not replace project references.
 
 ## Choose by purpose

@@ -20,6 +20,9 @@ export interface Attachment {
   size: number;
   /** Last synchronized content digest of the application-owned working file. */
   nodeFileRevision?: string;
+  /** Relative working path carried in portable canvas backups. */
+  treePath?: string;
+  opaqueFile?: boolean;
   /** Immutable PDF bytes; embedded copies are only used in portable backups. */
   pdfFileRevision?: string;
   pdfFileContent?: string;
@@ -340,7 +343,9 @@ export interface ThoughtData extends Record<string, unknown> {
   responseEditor?: 'canvas' | 'panel';
   isLoading: boolean;
   generationFailed?: boolean; // set on LLM failure; cleared on retry/success (persisted so Retry survives refresh)
-  references?: Reference[]; // web sources cited by the current response ([n] markers)
+  references?: Reference[]; // web sources for the last generated response ([n] markers)
+  /** Sources for preceding versions, indexed like responses up to the last entry. */
+  priorReferences?: (Reference[] | null | undefined)[];
   model?: string; // per-node LLM override; undefined = follow the global picker
   /** Explicit execution lane. Absent on older canvases; infer from their model/session. */
   executionKind?: 'api' | 'codex';

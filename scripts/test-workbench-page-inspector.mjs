@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { checkWorkbenchModelService } from './check-workbench-model-service.mjs';
+import { checkWorkbenchCanvasFiles } from './check-workbench-canvas-files.mjs';
 
 const base = new URL(process.env.STORYBOOK_URL ?? 'http://127.0.0.1:6007');
 const executablePath = process.env.CHROME_PATH ?? [
@@ -693,6 +694,7 @@ try {
   await operate.click();
   await section.click();
   assert.equal(await section.getAttribute('aria-current'),'page');
+  await product.locator('[data-rule-family="reading"]').click();
   const previewZoom = product.locator('[data-canvas-typography-preview-zoom]');
   const chartZoom = product.locator('[data-canvas-type-scrubber]');
   const sizeHandle = product.locator('[data-canvas-type-handle="bodySize"]');
@@ -762,5 +764,6 @@ try {
   assert.deepEqual(errors,[]);
   assert.deepEqual(liveRequests,[]);
   await checkWorkbenchModelService(browser,base);
+  await checkWorkbenchCanvasFiles(browser,base);
   console.log('PASS · operational scenario canvas, group coverage, drag, add/delete, edit persistence, project modes, safe inspection, offline operation and narrow dark layout');
 } finally { await browser.close(); }

@@ -18,7 +18,10 @@
   column-gap: var(--spacing-surface-inset);
   min-width: 0;
 }
-.rule-settings-fields label { display: grid; gap: var(--settings-space-heading); min-width: 0; }
+.rule-settings-fields > label { display: grid; gap: var(--settings-space-heading); min-width: 0; }
+.rule-settings-fields:empty { display: none; }
+.rule-settings-row { flex: 1 1 100%; }
+.rule-settings-fields [data-rule-choices] { flex: 1 1 22rem; max-width: 35rem; }
 .rule-settings-choice { flex: 1 1 17rem; max-width: 35rem; }
 .rule-root-measure { position: absolute; width: 1rem; height: 0; visibility: hidden; pointer-events: none; }
 .rule-settings-dimension { flex: 0 1 9.5rem; }
@@ -51,7 +54,7 @@
 .rule-formula-values { flex-basis: 100%; font-variant-numeric: tabular-nums; }
 .rule-pair-readout { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: var(--spacing-control-gap) var(--spacing-section-gap); font-variant-numeric: tabular-nums; }
 .rule-pair-notice { flex-basis: 100%; }
-@container settings-fields (min-width: 48rem) {
+@container settings-fields (min-width: 40rem) {
   .rule-settings-fields { margin-block-end: var(--settings-space-row); }
   .rule-function { margin-block-start: var(--settings-space-row); }
 }
@@ -109,6 +112,10 @@
 .canvas-type-curve .curve-data [data-series='compact'] { stroke-width: 1; stroke-dasharray: 3 4; }
 .canvas-type-curve .curve-guide { stroke: var(--color-line-strong); stroke-dasharray: 3 3; }
 .canvas-type-curve .curve-data circle { fill: var(--series-color); }
+.canvas-type-curve .curve-data .curve-knot { fill: var(--color-card); stroke: var(--series-color); stroke-width: 1.5; }
+.canvas-type-curve .curve-grid [data-curve-knot] { fill: var(--color-ink); font-weight: 500; }
+.canvas-type-curve-legend[data-plateau] { display: flex; align-items: center; }
+.canvas-type-curve-legend[data-plateau] > div { display: flex; align-items: baseline; gap: var(--spacing-related); }
 .canvas-type-curve .curve-scrubber { fill: transparent; }
 .canvas-type-curve .curve-scrubber:focus { outline: none; }
 .canvas-type-curve .curve-scrubber:focus-visible { stroke: var(--color-accent); stroke-width: 1.5; }

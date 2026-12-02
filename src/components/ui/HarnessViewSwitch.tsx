@@ -6,7 +6,7 @@ import { MessageSquare } from 'lucide-react';
 
 // The 对话 | 思维图 switch, as the canvas shows it while it runs inside the
 // harness: one control in the canvas's own top bar, right after the canvas
-// chip, so it shares the bar's row and never lands on the toolbar at any
+// controls, so it shares the bar's row and never lands on the toolbar at any
 // width (the floating pill the harness shows over its chat hides while the
 // canvas is up). 思维图 is where we are; 对话 asks the shim to close the
 // overlay. Renders nothing outside the harness build.

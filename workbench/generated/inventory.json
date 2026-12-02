@@ -371,6 +371,17 @@
     "storyId": "parts-content--canvas-export-reader"
   },
   {
+    "key": "CanvasFilesPanel",
+    "file": "src/components/CanvasFilesPanel.tsx",
+    "symbol": "CanvasFilesPanel",
+    "group": "canvas",
+    "selector": "[data-canvas-files-panel], [data-file-host-unavailable]",
+    "title": "画布文件",
+    "category": "画布工具",
+    "description": "在样例画布中整理 PDF 和文档，或打开它们在磁盘上的文件夹。",
+    "storyId": "parts-canvas--canvas-files-panel"
+  },
+  {
     "key": "CanvasLayoutChoices",
     "file": "src/components/CanvasLayoutChoices.tsx",
     "symbol": "CanvasLayoutChoices",
@@ -506,7 +517,7 @@
     "group": "controls",
     "title": "画布字号与尺寸",
     "category": "设置",
-    "description": "选择属性，查看计算方式与预览，并可调整画布字号曲线。",
+    "description": "从示意图进入属性分组，查看投影或调整阅读字号曲线。",
     "storyId": "parts-controls--canvas-typography-settings"
   },
   {
@@ -699,6 +710,16 @@
     "category": "设置",
     "description": "调整预览倍率，比较两张简略笔记之间的可见净空。",
     "storyId": "parts-controls--design-rule-effect"
+  },
+  {
+    "key": "DesignRuleOverview",
+    "file": "src/components/ui/DesignRuleOverview.tsx",
+    "symbol": "DesignRuleOverview",
+    "group": "controls",
+    "title": "属性总览",
+    "category": "设置",
+    "description": "在节点、画布与应用界面的部位图之间切换。",
+    "storyId": "parts-controls--design-rule-overview"
   },
   {
     "key": "DesktopAuthorization",
@@ -897,6 +918,16 @@
     "category": "画布连线",
     "description": "调整路由方式、避障距离和曲率，检查预览与数值。",
     "storyId": "parts-canvas--edge-routing-controls"
+  },
+  {
+    "key": "EdgeRuleDiagram",
+    "file": "src/components/ui/EdgeRuleDiagram.tsx",
+    "symbol": "EdgeRuleDiagram",
+    "group": "controls",
+    "title": "连线部位图",
+    "category": "设置",
+    "description": "点选线宽、命中宽度、批注或合流序号，查看对应的屏幕尺寸。",
+    "storyId": "parts-controls--edge-rule-diagram"
   },
   {
     "key": "ExtractionEditor",
@@ -2073,6 +2104,41 @@
     "storyId": "parts-canvas--routing-value"
   },
   {
+    "key": "RuleProjectionReadout",
+    "file": "src/components/ui/CanvasTypographySettings.tsx",
+    "symbol": "RuleProjectionReadout",
+    "group": "controls",
+    "selector": "[data-rule-projection]",
+    "marker": "data-rule-projection",
+    "ownsWhitespace": true,
+    "title": "尺寸换算",
+    "category": "设置",
+    "description": "调整预览倍率，查看从逻辑尺寸到屏幕尺寸的换算。",
+    "storyId": "parts-controls--rule-projection-readout"
+  },
+  {
+    "key": "RulePropertyFields",
+    "file": "src/components/ui/CanvasTypographySettings.tsx",
+    "symbol": "RulePropertyFields",
+    "group": "controls",
+    "selector": "[data-rule-role], [data-rule-property], [data-rule-choices]",
+    "title": "同组属性选择",
+    "category": "设置",
+    "description": "切换完整节点的文字角色和测量项。",
+    "storyId": "parts-controls--rule-property-fields"
+  },
+  {
+    "key": "RuleSpecimen",
+    "file": "src/components/ui/DesignRuleOverview.tsx",
+    "symbol": "RuleSpecimen",
+    "group": "controls",
+    "selector": ".rule-map-art",
+    "title": "属性部位示意图",
+    "category": "设置",
+    "description": "点选图内标记，查看对应部位的尺寸。",
+    "storyId": "parts-controls--rule-specimen"
+  },
+  {
     "key": "RunnableNode",
     "file": "src/components/RunnableNode.tsx",
     "symbol": "RunnableNode",
@@ -2159,7 +2225,7 @@
     "group": "canvas",
     "title": "框选范围手柄",
     "category": "画布选区与分区",
-    "description": "拖动选框左上角，更新框内节点、连线和分区的命中数量。",
+    "description": "拖动框选范围的角或边缘更新命中对象。缩到一点后，拉动右下角可重新展开。",
     "storyId": "parts-canvas--selection-region-resize-handle"
   },
   {
@@ -2169,7 +2235,7 @@
     "group": "canvas",
     "title": "选区尺寸控制柄",
     "category": "画布选区与分区",
-    "description": "拖动选区边缘或右下角的手柄，调整所选节点的宽度、高度或两者。",
+    "description": "拖动所选对象边界上的手柄调整尺寸。框选后可在选区属性的「尺寸」中启用这组手柄。",
     "storyId": "parts-canvas--selection-resize-controls"
   },
   {

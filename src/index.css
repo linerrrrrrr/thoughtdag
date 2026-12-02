@@ -182,9 +182,10 @@
 
 :root {
   color-scheme: light;
+  --ruler-track-color: color-mix(in srgb, var(--color-line) 80%, var(--color-surface));
   --ruler-chapter-color: #3267C8;
-  --ruler-section-color: #747474;
-  --ruler-highlight-color: #AB9100;
+  --ruler-section-color: var(--color-ink-faint);
+  --ruler-highlight-color: #846300;
   --ui-scale: 0.75;
   --ui-vw: calc(1vw / var(--ui-scale));
   --ui-vh: calc(1vh / var(--ui-scale));
@@ -205,8 +206,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --ruler-chapter-color: #75A5FF;
-  --ruler-section-color: #AAAAAA;
-  --ruler-highlight-color: #F1D949;
+  --ruler-highlight-color: var(--color-trace);
   --color-surface: #171B22;
   --color-card: #222833;
   --color-wash: #2B3240;
@@ -359,7 +359,7 @@ code, pre {
   max-width: 100%;
 }
 .canvas-toolbar > * { flex-shrink: 0; }
-.canvas-toolbar > .canvas-project-button { flex-shrink: 1; min-width: 0; max-width: 240px; }
+.canvas-toolbar-group > .canvas-project-button { flex-shrink: 1; min-width: 0; max-width: 240px; }
 .canvas-header .canvas-toolbar {
   flex-wrap: nowrap;
   max-width: none;
@@ -912,13 +912,6 @@ body.tdag-connecting, body.tdag-connecting * {
   animation: fadeIn 0.12s ease;
   white-space: pre-line;
   overflow-wrap: anywhere;
-}
-
-/* ── Glyph tier (semantic zoom L3) ────────────────────────────── */
-/* Selected glyph node: a soft ring around the seal */
-.glyph-selected > div > span {
-  outline: 3px solid var(--color-accent, #6b5ce7);
-  outline-offset: 3px;
 }
 
 /* Unbroken long tokens (URLs, DOIs, hashes) must wrap instead of escaping
