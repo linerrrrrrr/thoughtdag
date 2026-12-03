@@ -17,6 +17,8 @@ const root = await mkdtemp(path.join(tmpdir(), 'thoughtdag-large-pdf-background-
 const previousMode = process.env.THOUGHTDAG_DISK_STORAGE;
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
 let server, electron, browser, context;
+let releaseUpload;
+const uploadGate = new Promise(resolve => { releaseUpload = resolve; });
 try {
   const book = await PDFDocument.create();
   const font = await book.embedFont(StandardFonts.Helvetica);
@@ -59,6 +61,7 @@ try {
 
   const eventLoopDelays = [];
   let last = Date.now();
+  let memory;
   const timer = setInterval(() => { const now = Date.now(); eventLoopDelays.push(now - last); last = now; }, 25);
   try {
     server = await createTestServer({ logLevel: 'error', server: { hmr: false, watch: null }, plugins: [{
@@ -67,7 +70,16 @@ try {
           if (!req.url?.startsWith('/api/')) return next();
           res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ models: [], providers: [] }));
         });
-        vite.middlewares.use(createBrowserStorage({ dataRoot: path.join(root, 'data'), database: true }));
+        const storage = createBrowserStorage({ dataRoot: path.join(root, 'data'), database: true });
+        vite.middlewares.use((req, res, next) => {
+          if (req.headers['x-thoughtdag-vault-put'] === '1') {
+            // Keep the real upload pending until the interaction checks finish,
+            // even when a fast disk completes a 127 MB write immediately.
+            const end = res.end;
+            res.end = function (...args) { void uploadGate.then(() => end.apply(res, args)); return res; };
+          }
+          return storage(req, res, next);
+        });
       },
     }] });
     await server.listen();
@@ -116,6 +128,7 @@ try {
     assert.equal(info.binary, true);
     const input = page.locator(`.react-flow__node[data-id="${info.id}"] input[type="file"]`);
     await input.waitFor({ state: 'attached', timeout: 30000 });
+    await page.locator(`.react-flow__node[data-id="${info.id}"]`).waitFor({ state: 'visible', timeout: 30000 });
     await page.evaluate(() => {
       window.__pdfTest = { frames: [], states: [], longTasks: [], done: false };
       new PerformanceObserver(list => {
@@ -133,7 +146,7 @@ try {
       }).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
     let peakKiB = 0;
-    const memory = setInterval(() => {
+    memory = setInterval(() => {
       electron?.evaluate(({ app }) => app.getAppMetrics().filter(p => p.type === 'Tab').map(p => p.memory.workingSetSize))
         .then(values => { peakKiB = Math.max(peakKiB, ...values); }).catch(() => {});
     }, 500);
@@ -164,6 +177,7 @@ try {
     const typingMs = Date.now() - typingStart;
     assert.equal(await note.inputValue(), 'canvas remains editable');
     assert.ok(processingWhileTyping, 'typing is exercised while the import is still active');
+    releaseUpload();
     await page.evaluate(() => window.__rf.setCenter(300, 200, { zoom: 1 }));
     await page.waitForFunction(({ id, pageCount }) => {
       const a = window.__store.getState().nodes.find(n => n.id === id)?.data.attachments?.[0];
@@ -210,8 +224,9 @@ try {
       typingMs, serverTimerMaxMs: Math.max(...eventLoopDelays), longTasks: details.longTasks,
       states: details.states, extractedPages: details.attachment.numPages }, null, 2));
     console.log('PASS large PDF import, text extraction, binary reread and canvas pans');
-  } finally { clearInterval(timer); }
+  } finally { clearInterval(memory); clearInterval(timer); }
 } finally {
+  releaseUpload();
   await electron?.close().catch(() => {});
   await context?.close().catch(() => {});
   await browser?.close().catch(() => {});
