@@ -115,13 +115,13 @@ export default function SelectionSpringPad({ pane, screen, members, paneWidth, p
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         const x = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-        const y = event.key === 'ArrowDown' ? -1 : event.key === 'ArrowUp' ? 1 : 0;
+        const y = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
         if (!x && !y) return;
         event.preventDefault(); event.stopPropagation();
         if (gesture.current) return;
         const step = event.shiftKey ? 10 : 1;
         onNudge(x * step, y * step);
-        setPoint({ x: 0.5 + x * 0.25, y: 0.5 - y * 0.25, axis: x ? 'x' : 'y' });
+        setPoint({ x: 0.5 + x * 0.25, y: 0.5 + y * 0.25, axis: x ? 'x' : 'y' });
       }}
       onKeyUp={event => { if (!gesture.current && event.key.startsWith('Arrow')) setPoint(padCenter); }}>
       <span className="selection-size-pad-grid" aria-hidden="true"><span className="selection-size-pad-thumb" /></span>

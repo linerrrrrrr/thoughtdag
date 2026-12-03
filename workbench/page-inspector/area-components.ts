@@ -25,6 +25,10 @@ function visibleIn(doc:Document, el:Element, box:DOMRect, shield:Element | null)
       const hit = hitAtDocumentPoint(doc,x,y,shield ?? undefined);
       if (!hit) continue;
       if (el.contains(hit) || inspectableTarget(hit) === el) return true;
+      // Range handles share a pane with the painted marquee. A visible edge
+      // also makes its marquee visible when graph content covers the center.
+      if (el.hasAttribute('data-selection-region') &&
+        hit.closest('[data-selection-region-grips]')?.parentElement === el.parentElement) return true;
       if (hit.ownerDocument !== el.ownerDocument || hit.getRootNode() !== el.getRootNode()) {
         for (let parent = renderedParent(hit); parent; parent = renderedParent(parent)) if (el === parent) return true;
       }

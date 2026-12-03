@@ -1,6 +1,6 @@
 const regionSelector = '[data-selection-region-surface]';
 const sizeGrip = '[data-selection-shape-edges] [data-resize-edge]';
-const rangeGrip = '[data-selection-region-resize],[data-selection-region-axis]';
+const rangeGrip = '[data-selection-region-edge],[data-selection-region-resize],[data-selection-region-axis]';
 const springPad = '[data-selection-size-pad]';
 const handleSelector = [sizeGrip,rangeGrip,springPad].join(',');
 const fillSelector = '[data-selection-region-hit],[data-selection-move]';

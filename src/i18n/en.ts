@@ -117,7 +117,7 @@ export const en = {
   'selection.edgesSelected': '{n} connections',
   'selection.keepEach': 'Keep each current value',
   'selection.mixedValue': 'Mixed values',
-  'selection.sizePad': 'Resize selected objects. Hold the horizontal rail for width or the vertical rail for height. Drag diagonally from the center for both. Right widens and up adds height. Drag farther for speed. Center or release to stop. Arrow keys adjust by 1 px, or 10 px with Shift.',
+  'selection.sizePad': 'Resize selected objects. Hold the horizontal rail for width or the vertical rail for height. Drag diagonally from the center for both. Move right to widen, left to narrow, down to grow taller, or up to grow shorter. Drag farther for speed. Center or release to stop. Arrow keys adjust by 1 px, or 10 px with Shift.',
   'selection.padDimensions': 'Width {width} px, height {height} px',
   'selection.region': 'Selection area',
   'selection.resumeRegion': 'Resume editing selection area',

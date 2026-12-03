@@ -445,13 +445,13 @@ try {
   assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
   await draw(union([await rangeGrip.boundingBox()],1));
   assert.equal(await regionRow.count(),0);
-  await results.getByRole('button',{name:'定位到框选范围手柄 · 调整框选范围',exact:true}).click();
+  await results.getByRole('button',{name:'定位到框选范围手柄 · 调整框选范围 · 拖动左上角调整宽高',exact:true}).click();
   await checkOutline(rangeGrip);
   await page.getByRole('button',{name:'点选组件',exact:true}).click();
   const surfaceBox = await region.boundingBox();
   await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
-  await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
-  await checkOutline(region);
+  await pointDetails.getByRole('heading',{name:'框选范围手柄 · 调整框选范围 · 拖动上边调整高度',exact:true}).waitFor();
+  await checkOutline(product.locator('[data-selection-region-edge="top"]'));
   const covered = await node('branch-river').boundingBox();
   await page.mouse.click(covered.x+covered.width/2,covered.y+covered.height/2);
   await pointDetails.getByRole('heading',{name:'画布框选区域',exact:true}).waitFor();
@@ -483,7 +483,8 @@ try {
   assert.equal(await product.locator('.react-flow__node.selected').count(),3);
   await operate.click();
 
-  // Changing the product target keeps the region and its range handle.
+  // The selected connection crosses the center of this active range. Its
+  // perimeter handles still identify the whole marquee during area inspection.
   await product.locator('[data-selection-handle-toggle]').click();
   await product.locator('[data-selection-target="edges"]').click();
   await product.locator('[data-node-format-close]').click();
@@ -494,7 +495,7 @@ try {
   await regionRow.click();
   await checkOutline(region);
   assert.equal(await corner.count(),0);
-  assert.equal(await rangeGrip.count(),1);
+  assert.equal(await product.locator('[data-selection-region-edge]:visible').count(),8);
   await operate.click();
 
   const segment = await path.evaluate(el=>{

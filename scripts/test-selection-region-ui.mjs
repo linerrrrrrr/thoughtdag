@@ -1,4 +1,5 @@
 // A confirmed marquee retains its spatial scope when changing the selected object type.
+// Run against Vite in --mode test so the fixture stays in this browser context.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -15,6 +16,7 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
 // Other workspace work must not hot-replace the store during pointer gestures.
 await context.routeWebSocket(/.*/, socket => socket.close());
+await context.route('**/__thoughtdag_storage**', route => route.fulfill({ status: 404 }));
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
 const errors = [], writes = [], checks = [], failures = [];
@@ -170,7 +172,7 @@ async function hitAt(point) {
     const hit = document.elementFromPoint(x, y);
     return {
       cursor: hit && getComputedStyle(hit).cursor,
-      region: !!hit?.closest('[data-selection-region-surface], [data-selection-region], [data-selection-resizer]'),
+      region: !!hit?.closest('[data-selection-region-surface], [data-selection-region-grips], [data-selection-resizer]'),
       pane: !!hit?.classList.contains('react-flow__pane'),
     };
   }, point);
@@ -184,6 +186,24 @@ async function clearFromBlank() {
   assert.equal(await page.locator('[data-selection-region], [data-selection-resizer], [data-selection-target-control], [data-selection-properties], [data-canvas-detail-panel]').count(), 0);
 }
 const nodeGeometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
+const rangeCursors = {
+  left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize',
+  'top-left': 'nwse-resize', 'top-right': 'nesw-resize', 'bottom-left': 'nesw-resize', 'bottom-right': 'nwse-resize',
+};
+async function rangePoint(edge, fraction = .29) {
+  const rect = await page.locator('[data-selection-region]').evaluate(el => el.getBoundingClientRect().toJSON());
+  const point = {
+    x: edge.includes('left') ? rect.left : edge.includes('right') ? rect.right : rect.left + rect.width * fraction,
+    y: edge.includes('top') ? rect.top : edge.includes('bottom') ? rect.bottom : rect.top + rect.height * fraction,
+  };
+  await page.mouse.move(point.x, point.y);
+  const hit = await page.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y);
+    return { edge: el?.closest('[data-selection-region-edge]')?.dataset.selectionRegionEdge, cursor: el && getComputedStyle(el).cursor };
+  }, point);
+  assert.deepEqual(hit, { edge, cursor: rangeCursors[edge] }, `The painted ${edge} boundary owns its resize gesture`);
+  return point;
+}
 async function handlePoint(selector, cursor) {
   const handle = page.locator(selector);
   await handle.waitFor();
@@ -353,7 +373,7 @@ try {
   });
   await probe('switching a confirmed scope selects crossing lines and enclosed nodes rather than line endpoints', async () => {
     await fixture(true); await mixedMarquee();
-    await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    await rangePoint('top-left');
     const saved = await region(); assert.deepEqual([...saved.nodeIds].sort(), ['a', 'b']); assert.deepEqual([...saved.edgeIds].sort(), ['ab', 'cd']);
     await choose('edges'); await selected([], ['ab', 'cd']); assert.deepEqual(await region(), saved);
     await choose('nodes'); await selected(['a', 'b'], []); assert.deepEqual(await region(), saved);
@@ -623,15 +643,15 @@ try {
     const box = await page.locator('[data-selection-region]').boundingBox();
     assert.ok(box);
     const points = [
-      { x: box.x + box.width - 35, y: box.y + box.height / 2 },
-      { x: a.x + a.width / 2, y: a.y + a.height / 2 },
-      { x: box.x + box.width / 2, y: box.y + 0.5 },
+      { x: box.x + box.width - 35, y: box.y + box.height / 2, cursor: 'pointer' },
+      { x: a.x + a.width / 2, y: a.y + a.height / 2, cursor: 'pointer' },
+      { x: box.x + box.width / 2, y: box.y + 0.5, cursor: 'ns-resize' },
     ];
     for (const point of points) {
       await page.locator('[data-canvas-detail-trigger]').click();
       await page.locator('[data-canvas-detail-panel]').waitFor();
-      assert.deepEqual(await hitAt(point), { cursor: 'pointer', region: true, pane: false },
-        'The actual hit target across the parked rectangle advertises re-entry');
+      assert.deepEqual(await hitAt(point), { cursor: point.cursor, region: true, pane: false },
+        'The fill can resume the parked rectangle and its top border remains resizable');
       await page.mouse.click(point.x, point.y);
       await page.locator('[data-selection-properties]').waitFor();
       assert.equal(await page.locator('[data-selection-target="nodes"]').getAttribute('aria-pressed'), 'true');
@@ -682,13 +702,31 @@ try {
     await page.evaluate(() => window.__store.getState().undo());
     assert.deepEqual(await nodeGeometry(), before, 'The complete drag is undone in one step');
   });
+  await probe('all four marquee sides and corners resize the drawn boundary at canvas zoom', async () => {
+    await fixture(); await singleNodeMarquee();
+    const geometry = await nodeGeometry(), { zoom } = await viewport();
+    for (const edge of Object.keys(rangeCursors)) {
+      const fractions = edge.includes('-') ? [.5] : [.17, .83];
+      for (const fraction of fractions) {
+        const before = (await region()).rect;
+        const dx = fraction < .5 ? -8 : 8, dy = fraction < .5 ? -6 : 6;
+        await dragFrom(await rangePoint(edge, fraction), dx, dy);
+        const after = (await region()).rect;
+        near(after.x, before.x + (edge.includes('left') ? dx / zoom : 0), `${edge} drag, left edge`);
+        near(after.y, before.y + (edge.includes('top') ? dy / zoom : 0), `${edge} drag, top edge`);
+        near(after.x + after.width, before.x + before.width + (edge.includes('right') ? dx / zoom : 0), `${edge} drag, right edge`);
+        near(after.y + after.height, before.y + before.height + (edge.includes('bottom') ? dy / zoom : 0), `${edge} drag, bottom edge`);
+        assert.deepEqual(await nodeGeometry(), geometry, 'Resizing any part of the marquee preserves every node');
+      }
+    }
+    await selected(['a'], []);
+  });
   await probe('the marquee range handle rechecks its candidates without resizing any object', async () => {
     await fixture(); await singleNodeMarquee();
     const saved = await region(), geometry = await nodeGeometry();
     await page.locator('[data-canvas-detail-trigger]').click();
     await page.locator('[data-canvas-detail-panel]').waitFor();
-    const handle = '[data-selection-region-resize]';
-    const origin = await handlePoint(handle, 'nwse-resize');
+    const origin = await rangePoint('top-left');
     // Move the left boundary inside node a; its crossing line remains inside.
     const vp = await viewport();
     await dragFrom(origin, 50, 8);
@@ -702,10 +740,35 @@ try {
     assert.equal(await page.locator('[data-canvas-detail-panel]').count(), 0);
     await choose('edges'); await selected([], ['ab']);
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Connections expose only the range handle');
-    await dragFrom(await handlePoint(handle, 'nwse-resize'), -50, -8, true);
+    await dragFrom(await rangePoint('left', .73), -50, -8, true);
     assert.deepEqual(await region(), after, 'Escape restores the captured bounds and candidates');
     await selected([], ['ab']);
     assert.deepEqual(await nodeGeometry(), geometry);
+  });
+  await probe('a captured marquee side can collapse against its opposite side and reverse before release', async () => {
+    await fixture(); await singleNodeMarquee();
+    const saved = await region(), geometry = await nodeGeometry(), { zoom } = await viewport();
+    for (const edge of ['left', 'top']) {
+      const start = await rangePoint(edge, .79);
+      const { x, y, width, height } = saved.rect;
+      await page.mouse.down();
+      try {
+        const horizontal = edge === 'left';
+        await page.mouse.move(start.x + (horizontal ? width * zoom + 20 : 0), start.y + (horizontal ? 0 : height * zoom + 20), { steps: 10 });
+        const collapsed = (await region()).rect;
+        assert.equal(horizontal ? collapsed.width : collapsed.height, 0, `${edge} drag stops at the opposite side`);
+        near(collapsed.x + collapsed.width, x + width, 'right edge stays fixed');
+        near(collapsed.y + collapsed.height, y + height, 'bottom edge stays fixed');
+        await selected([], []);
+        await page.mouse.move(start.x, start.y, { steps: 10 });
+        await selected(['a'], []);
+      } finally { await page.mouse.up(); }
+      const restored = await region();
+      for (const key of ['x', 'y', 'width', 'height']) near(restored.rect[key], saved.rect[key], `restored range ${key}`);
+      assert.deepEqual(restored.nodeIds, saved.nodeIds);
+      assert.deepEqual(restored.edgeIds, saved.edgeIds);
+      assert.deepEqual(await nodeGeometry(), geometry);
+    }
   });
   for (const contents of ['a PDF and part of a connection', 'no objects']) {
     await probe(`marquee extremes with ${contents} keep a reachable corner and restore the range`, async () => {
@@ -722,20 +785,17 @@ try {
         await singleNodeMarquee();
       }
       const geometry = await nodeGeometry(), before = await region(), { zoom } = await viewport();
-      const grip = axis => handlePoint(`[data-selection-region-axis="${axis}"]`,
-        { width: 'ew-resize', height: 'ns-resize', both: 'nwse-resize' }[axis]);
       const width = before.rect.width * zoom, height = before.rect.height * zoom;
-      const visibleGrips = page.locator('[data-selection-region-resize]:visible, [data-selection-region-axis]:visible');
       if (before.nodeIds.length) {
         // Keep this range gesture clear of the newly resizable PDF corner.
         const card = await node('a').boundingBox(), area = await page.locator('[data-selection-region]').boundingBox();
-        await dragFrom(await grip('both'), card.x + card.width + 12 - area.x - area.width,
+        await dragFrom(await rangePoint('bottom-right'), card.x + card.width + 12 - area.x - area.width,
           card.y + card.height + 12 - area.y - area.height);
         await selected(['a'], []);
         await page.locator('[data-canvas-detail-trigger]').click();
         await page.locator('[data-canvas-detail-panel]').waitFor();
       }
-      const start = await grip('both'), captured = (await region()).rect;
+      const start = await rangePoint('bottom-right'), captured = (await region()).rect;
       await page.mouse.down();
       try {
         await page.mouse.move(start.x - captured.width * zoom - 25, start.y - captured.height * zoom - 25, { steps: 15 });
@@ -750,43 +810,40 @@ try {
       near((await region()).rect.width * zoom, width, 'uninterrupted corner drag restores width');
       near((await region()).rect.height * zoom, height, 'uninterrupted corner drag restores height');
 
-      await dragFrom(await grip('both'), 0, 20 - height);
+      await dragFrom(await rangePoint('bottom-right'), 0, 20 - height);
       const strip = await region();
       near(strip.rect.height * zoom, 20, 'the corner can stop at a thin strip');
-      assert.equal(await visibleGrips.count(), 1, 'A narrow strip keeps just its recoverable corner');
+      for (const edge of ['left', 'right', 'top', 'bottom']) await rangePoint(edge, .5);
       await page.mouse.move(250, 600);
       await page.waitForFunction(() => {
-        const corner = document.querySelector('[data-selection-region-axis="both"]');
+        const corner = document.querySelector('[data-selection-region-edge="bottom-right"]');
         return !corner.hasAttribute('aria-describedby') && getComputedStyle(corner).outlineStyle === 'none';
       });
-      await dragFrom(await grip('both'), 0, -45);
+      await dragFrom(await rangePoint('bottom-right'), 0, -45);
       const flattened = await region();
       assert.ok(flattened.rect.height * zoom <= 2, 'The corner keeps resizing after all candidates leave');
       assert.deepEqual(flattened.nodeIds, []);
       assert.deepEqual(flattened.edgeIds, []);
-      await dragFrom(await grip('both'), 0, height - flattened.rect.height * zoom);
+      await dragFrom(await rangePoint('bottom-right'), 0, height - flattened.rect.height * zoom);
       await selected(before.nodeIds, []);
-      await dragFrom(await grip('width'), -width - 25, 0);
+      await dragFrom(await rangePoint('right'), -width - 25, 0);
       const vertical = await region();
       assert.ok(vertical.rect.width * zoom <= 2, 'The range can contract to a vertical line');
       near(vertical.rect.height * zoom, height, 'unchanged vertical extent');
-      assert.equal(await visibleGrips.count(), 1, 'A released vertical line exposes just the corner');
-      await dragFrom(await grip('both'), width - vertical.rect.width * zoom, 0);
-      await dragFrom(await grip('height'), 0, -height - 25);
+      await dragFrom(await rangePoint('bottom-right'), width - vertical.rect.width * zoom, 0);
+      await dragFrom(await rangePoint('bottom'), 0, -height - 25);
       const horizontal = await region();
       assert.ok(horizontal.rect.height * zoom <= 2, 'The range can contract to a horizontal line');
       near(horizontal.rect.width * zoom, width, 'restored horizontal extent');
-      assert.equal(await visibleGrips.count(), 1, 'A released horizontal line exposes just the corner');
-
-      await dragFrom(await grip('both'), -width - 25, -25);
+      await dragFrom(await rangePoint('bottom-right'), -width - 25, -25);
       const point = await region();
       assert.ok(point.rect.width * zoom <= 2 && point.rect.height * zoom <= 2, 'The rectangle contracts to a point');
       near(point.rect.x, before.rect.x, 'stationary left edge');
       near(point.rect.y, before.rect.y, 'stationary top edge');
       await selected([], []);
       assert.deepEqual(point.edgeIds, []);
-      assert.equal(await visibleGrips.count(), 1, 'The point has one usable resize target');
-      await dragFrom(await grip('both'), width - point.rect.width * zoom, height - point.rect.height * zoom);
+      assert.equal(await page.locator('[data-selection-region-edge]:visible').count(), 1, 'A point has a single unambiguous recovery handle');
+      await dragFrom(await rangePoint('bottom-right'), width - point.rect.width * zoom, height - point.rect.height * zoom);
       const restored = await region();
       near(restored.rect.width * zoom, width, 'restored width');
       near(restored.rect.height * zoom, height, 'restored height');
@@ -948,7 +1005,7 @@ try {
     assert.deepEqual(await hitAt(center), { cursor: 'pointer', region: true, pane: false });
     await page.mouse.click(center.x, center.y);
     assert.deepEqual(await region(), saved, 'Clicking the empty marquee keeps it available for adjustment');
-    const handle = await handlePoint('[data-selection-region-resize]', 'nwse-resize');
+    const handle = await rangePoint('top-left');
     await dragFrom(handle, a.x - empty.x - 12, a.y - empty.y - 12);
     await selected(['a'], []);
     assert.deepEqual((await region()).nodeIds, ['a']);

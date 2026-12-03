@@ -22,12 +22,6 @@
 .react-flow:has([data-selection-resizer], .react-flow__selection) .react-flow__node.selected .react-flow__resize-control { display: none; }
 .selection-move-surface { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; pointer-events: auto; touch-action: none; background: transparent; }
 .selection-move-surface:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.selection-resize-handle { position: absolute; z-index: 1; width: var(--resize-hit-size); height: var(--resize-hit-size); padding: 0; border: 0; background: transparent; pointer-events: auto; touch-action: none; transform: translate(-50%, -50%); }
-.selection-resize-handle:focus-visible { outline: 1px solid var(--color-accent); }
-.selection-resize-handle[hidden] { display: none; }
-.selection-resize-width { left: 100%; top: 50%; }
-.selection-resize-height { left: 75%; top: 100%; }
-.selection-resize-both { left: 100%; top: 100%; }
 .selection-region[data-zero-width] { border-inline-width: 0; }
 .selection-region[data-zero-height] { border-block-width: 0; }
 .selection-region:is([data-zero-width], [data-zero-height])::before {
@@ -36,6 +30,8 @@
 }
 /* Keep range grips above the selection's move surface. */
 .selection-region-grips { position: absolute; z-index: 6; pointer-events: none; }
-.selection-region-grips > .selection-resize-height { left: 50%; }
-.selection-region-resize { left: 0; top: 0; }
+.selection-region-grips[data-point] > [data-selection-region-edge='bottom-right'] {
+  width: var(--resize-hit-size); height: var(--resize-hit-size);
+  left: 0; top: 0; right: auto; bottom: auto; transform: translate(-50%, -50%);
+}
 [data-selection-shape-edges] { position: absolute; z-index: 7; pointer-events: none; }

@@ -287,10 +287,10 @@ try {
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
   const box = await region.boundingBox();
-  await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 0.5});
-  assert.match(await details.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'), /parts-canvas--selection-region/);
+  await pickSurface(product.locator('[data-selection-region-edge="top"]'), 0.3, '框选范围手柄 · 调整框选范围 · 拖动上边调整高度');
   await pickSurface(region, 0.5, '画布框选区域', {x: box.x + box.width / 2, y: box.y + 8});
-  await pickSurface(product.locator('[data-selection-region-resize]'),0.5,'框选范围手柄 · 调整框选范围');
+  assert.match(await details.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'), /parts-canvas--selection-region/);
+  await pickSurface(product.locator('[data-selection-region-edge="top-left"]'),0.5,'框选范围手柄 · 调整框选范围 · 拖动左上角调整宽高');
   await page.mouse.move(box.x + box.width / 2, box.y - 8);
   const groupFrame = node('scenario-frame-conversation').locator('[data-frame-node]');
   const frameBounds = await groupFrame.boundingBox();

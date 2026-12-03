@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
+import { useNodesInitialized, useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { FrameNavigationMenu } from '../../src/components/FrameNode';
 import FrameSettings, { FrameObjectActions } from '../../src/components/FrameSettings';
 import SelectionArrangeMenu, { ArrangeItems } from '../../src/components/SelectionArrangeMenu';
@@ -50,7 +51,16 @@ export function SelectionToolbarExample() {
   return <SelectionToolbar selection={selection} getViewportRect={viewportRect} />;
 }
 function SetRegion() {
+  const { fitBounds } = useReactFlow();
+  const measured = useNodesInitialized();
+  const width = useFlowStore(state => state.width);
+  const height = useFlowStore(state => state.height);
   useLayoutEffect(() => { useCanvasEditing.getState().setSelectionRegion(region); }, []);
+  useLayoutEffect(() => {
+    if (!measured || !width || !height) return;
+    const frame = requestAnimationFrame(() => { void fitBounds(region.rect, { padding: 0.24 }); });
+    return () => cancelAnimationFrame(frame);
+  }, [fitBounds, measured, width, height]);
   return null;
 }
 export function RegionExample() {

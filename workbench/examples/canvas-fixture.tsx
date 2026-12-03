@@ -34,7 +34,7 @@ export function useFixtureSelection() {
   const { selectionRegion, selectionTarget } = useCanvasEditing();
   return resolveCanvasSelection(nodes, edges, selectedNodeIds, selectionRegion ? selectionTarget : null);
 }
-export const region = { rect: { x: -12, y: -14, width: 528, height: 160 }, nodeIds: selectionIds, edgeIds: ['observation-question'], frameIds: [] };
+export const region = { rect: { x: -28, y: -28, width: 546, height: 198 }, nodeIds: selectionIds, edgeIds: ['observation-question'], frameIds: [] };
 export const viewportRect = () => ({ x: 0, y: 0, width: 720, height: 420 });
 
 function node(id: string, title: string, response: string, x: number, y: number, width: number, height: number): ThoughtNode {

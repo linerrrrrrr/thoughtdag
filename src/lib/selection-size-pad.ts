@@ -52,7 +52,7 @@ export function createSizePadMotion(rect: DOMRect, pressX: number, pressY: numbe
     // neutral stops at the attained dimensions, even without releasing.
     if (frame) advance();
     const centered = Math.hypot(clientX - centerX, clientY - centerY) <= deadZone;
-    const x = centered ? 0 : clientX - originX, y = centered ? 0 : originY - clientY;
+    const x = centered ? 0 : clientX - originX, y = centered ? 0 : clientY - originY;
     // A narrow corridor near either axis filters hand jitter on free drags.
     const alongX = lockX || (!lockY && Math.abs(y) <= Math.max(deadZone, Math.abs(x) * 0.18));
     const alongY = lockY || (!lockX && Math.abs(x) <= Math.max(deadZone, Math.abs(y) * 0.18));
@@ -70,7 +70,7 @@ export function createSizePadMotion(rect: DOMRect, pressX: number, pressY: numbe
       previousTime = performance.now();
       frame = requestAnimationFrame(tick);
     }
-    return { x: (1 + horizontal) / 2, y: (1 - vertical) / 2, axis: !vertical ? 'x' : !horizontal ? 'y' : 'xy' };
+    return { x: (1 + horizontal) / 2, y: (1 + vertical) / 2, axis: !vertical ? 'x' : !horizontal ? 'y' : 'xy' };
   }
   return { point, stop, flush: () => { if (frame) advance(); } };
 }

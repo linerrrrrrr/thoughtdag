@@ -104,15 +104,24 @@ function edgeSize(node: ThoughtNode, overview?: boolean): Size {
   return size;
 }
 
-/** Each object consumes only the part of a step that it can actually move.
- * All projections still use the original geometry, aspect and opposite edge.
+/** The displayed width stops at the card's limit. Within one gesture, reverse
+ * travel first consumes the excess, including when height drives a locked ratio. */
+function stepAtWidthLimit(item: { width: number; maxWidth: number; excessWidth: number }, step: number, widthPerUnit: number) {
+  if (item.width !== item.maxWidth || !step || (step < 0 && !item.excessWidth)) return step;
+  const remaining = item.excessWidth + step * widthPerUnit;
+  item.excessWidth = Math.max(0, remaining);
+  return Math.min(0, remaining) / widthPerUnit;
+}
+
+/** All projections use the original geometry, aspect and opposite edge.
  * The optional direction is unquantized pointer travel in canvas coordinates. */
 export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, overviewIds?: ReadonlySet<string>) {
   const axes = resizeEdgeAxes(edge);
   const objects = new Map(originals.map(node => {
     const overview = overviewIds?.has(node.id);
     const size = edgeSize(node, overview);
-    return [node.id, { node, size, overview, width: size.width, height: size.height, editedHeight: false, ratioLimit: undefined as RatioLimit | undefined }];
+    return [node.id, { node, size, overview, width: size.width, height: size.height, maxWidth: maximumNodeWidth(node),
+      excessWidth: 0, editedHeight: false, ratioLimit: undefined as RatioLimit | undefined }];
   }));
   return {
     advance(nodes: ThoughtNode[], dx: number, dy: number, direction: Direction = { x: dx, y: dy }): ThoughtNode[] {
@@ -129,13 +138,16 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
         const { question, response, responseIndex } = live.data;
         const node = question === original.data.question && response === original.data.response && responseIndex === original.data.responseIndex
           ? original : { ...original, data: { ...original.data, question, response, responseIndex } };
-        let widthDelta: number | undefined = item.width !== size.width || dw ? item.width - size.width + dw : undefined;
+        const byWidth = !node.data.lockAspectRatio || !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
+        const widthStep = byWidth ? stepAtWidthLimit(item, dw, 1) : dw;
+        const heightStep = byWidth ? dh : stepAtWidthLimit(item, dh, size.width / size.height);
+        if (!widthStep && !heightStep) return live;
+        let widthDelta: number | undefined = item.width !== size.width || widthStep ? item.width - size.width + widthStep : undefined;
         // A width-only reflow can cap a saved height without becoming an explicit height edit.
-        let heightDelta: number | undefined = dh || item.editedHeight ? item.height - size.height + dh : undefined;
+        let heightDelta: number | undefined = heightStep || item.editedHeight ? item.height - size.height + heightStep : undefined;
         let ratioStep = 0;
         if (node.data.lockAspectRatio) {
-          const byWidth = !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
-          ratioStep = byWidth ? dw : dh;
+          ratioStep = byWidth ? widthStep : heightStep;
           if (!ratioStep) return live;
           const limit = item.ratioLimit;
           if (limit?.sign === Math.sign(ratioStep) && limit.data === live.data &&
@@ -146,9 +158,15 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
         // A round trip of fractional pixel steps can differ by machine epsilon.
         if (widthDelta !== undefined && Math.abs(widthDelta) < 1e-9) widthDelta = 0;
         if (heightDelta !== undefined && Math.abs(heightDelta) < 1e-9) heightDelta = 0;
-        const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, item.width);
+        const previousWidth = item.width;
+        const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, previousWidth);
         const previous = widthDelta === undefined ? item.height : item.width;
         item.width = resized.width === node.width ? size.width : resized.width ?? size.width;
+        // Let the normal constraint solver establish which limit we actually hit.
+        if (previousWidth < item.maxWidth && item.width === item.maxWidth) {
+          const requestedGrowth = byWidth ? dw : dh * (size.width / size.height);
+          item.excessWidth = Math.max(0, requestedGrowth - (item.width - previousWidth));
+        }
         const reducedHeight = resized.data.overviewResizeHeight;
         item.height = overview && reducedHeight === node.data.overviewResizeHeight ? size.height :
           (overview ? reducedHeight : resized.height) ?? size.height;
