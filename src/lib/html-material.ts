@@ -43,29 +43,30 @@ async function sanitize(source: string, opts?: HtmlSourceOptions): Promise<Docum
  *  reader will actually dereference, keep only stylesheet links, drop
  *  srcset (relative candidates would override the fixed src). */
 function rebaseUrls(doc: Document, baseUrl: string): void {
-  const abs = (v: string): string | null => {
-    try {
-      const u = new URL(v, baseUrl);
-      return /^https?:$/.test(u.protocol) ? u.href : null;
-    } catch {
-      return null;
-    }
-  };
   doc.querySelectorAll('link').forEach((l) => {
     const href = l.getAttribute('href');
-    const a = href ? abs(href) : null;
+    const a = href ? webSourceUrl(href, baseUrl) : null;
     if ((l.getAttribute('rel') ?? '').toLowerCase() !== 'stylesheet' || !a) l.remove();
     else l.setAttribute('href', a);
   });
   for (const [sel, attr] of [['img', 'src'], ['source', 'src'], ['video', 'poster'], ['a', 'href']] as const) {
     doc.querySelectorAll(`${sel}[${attr}]`).forEach((el) => {
       const v = el.getAttribute(attr);
-      const a = v ? abs(v) : null;
+      const a = v ? webSourceUrl(v, baseUrl) : null;
       if (a) el.setAttribute(attr, a);
       else el.removeAttribute(attr);
     });
   }
   doc.querySelectorAll('img[srcset], source[srcset]').forEach((el) => el.removeAttribute('srcset'));
+}
+
+export function webSourceUrl(value: string, baseUrl?: string): string | null {
+  try {
+    const url = new URL(value, baseUrl);
+    return /^https?:$/.test(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 async function makeTurndown() {
@@ -209,7 +210,7 @@ export async function extractHtmlMaterial(source: string, opts?: HtmlSourceOptio
 
 const BASE_CSS = [
   ':root{color-scheme:light}',
-  'html,body{margin:0;padding:0;overflow-x:hidden}',
+  'html{margin:0;padding:0}html,body{overflow-x:hidden}',
   // ancestor shells exist so the deck's descendant selectors still match a
   // detached slide; their own sizing/positioning must not (they were built
   // for a stage, we render a scroll)
@@ -232,10 +233,13 @@ function shellWrap(el: Element, inner: string): string {
   return `<${tag}${attrs} data-tdag-shell>${inner}</${tag}>`;
 }
 
-function pageDoc(styles: string, bodyHtml: string, bodyClass?: string | null, bodyStyle?: string | null): string {
+function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bodyStyle: string | null, slide = false): string {
   const cls = bodyClass ? ` class="${escapeAttr(bodyClass)}"` : '';
   const bst = bodyStyle ? ` style="${escapeAttr(bodyStyle)}"` : '';
-  return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8">${styles}<style>${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
+  // A standalone article keeps its authored margins. A detached slide still
+  // normalizes the surrounding stage to the reader's page coordinates.
+  const reset = 'body{margin:0;padding:0}';
+  return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8"><style>${reset}</style>${styles}<style>${slide ? reset : ''}\n${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
 }
 
 export async function buildReaderPages(source: string, opts?: HtmlSourceOptions): Promise<ReaderPage[]> {
@@ -254,6 +258,6 @@ export async function buildReaderPages(source: string, opts?: HtmlSourceOptions)
     for (let anc = slide.parentElement; anc && anc !== doc.body && anc.tagName !== 'HTML'; anc = anc.parentElement) {
       html = shellWrap(anc, html);
     }
-    return { page: i + 1, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle) };
+    return { page: i + 1, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle, true) };
   });
 }

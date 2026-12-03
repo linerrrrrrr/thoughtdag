@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import type { Attachment } from '../types';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
 import { toast } from '../lib/ui-store';
-import { useT } from '../i18n';
+import { fmt, useT } from '../i18n';
 
 // The original view for HTML materials: sanitized pages rendered in
 // same-origin, script-less iframes — the file's own styles apply, nothing
@@ -46,7 +46,7 @@ export function HtmlMaterialView({ att, onSelect, clipMode, onClipped, baseUrl }
   }, []);
 
   if (failed) {
-    return <p className="text-control text-ink-faint italic py-10 text-center">{t('reader.htmlNoText')}</p>;
+    return <p className="reader-prose text-body text-ink-muted">{t('reader.htmlNoText')}</p>;
   }
   if (!pages) {
     return (
@@ -56,11 +56,11 @@ export function HtmlMaterialView({ att, onSelect, clipMode, onClipped, baseUrl }
     );
   }
   return (
-    <div className="flex flex-col items-center py-6 px-4">
+    <div className="reader-original-pages">
       {pages.map((p) => (
-        <div key={p.page ?? 0} data-page={p.page ?? undefined} className="w-full max-w-[860px]">
+        <div key={p.page ?? 0} data-page={p.page ?? undefined} className="w-full">
           {p.page != null && (
-            <div className="text-control text-ink-faint font-mono text-center select-none pt-4 pb-2">— p.{p.page} —</div>
+            <div className="reader-page-caption text-meta">{fmt(t('pdfDocument.page'), { page: p.page })}</div>
           )}
           <PageFrame srcdoc={p.srcdoc} page={p.page} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
         </div>
@@ -86,10 +86,13 @@ function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText
 
   const fitToColumn = useCallback((frame: HTMLIFrameElement) => {
     const idoc = frame.contentDocument;
-    if (!idoc?.body || !frame.clientWidth) return;
+    if (!idoc?.body || !idoc.defaultView || !frame.clientWidth) return;
     // Measure the authored width without the fit from the previous column.
     delete idoc.body.dataset.fitToColumn;
-    const documentWidth = idoc.body.scrollWidth || idoc.documentElement.scrollWidth;
+    const body = idoc.body;
+    const style = idoc.defaultView.getComputedStyle(body);
+    const documentWidth = body.getBoundingClientRect().left + Math.max(body.scrollWidth, body.offsetWidth)
+      + (parseFloat(style.marginRight) || 0);
     const columnWidth = frame.clientWidth;
     if (documentWidth > columnWidth + 2) {
       idoc.body.style.setProperty('--document-fit-zoom', String(columnWidth / documentWidth));
@@ -97,8 +100,11 @@ function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText
     }
     // Body scroll height is in unscaled document pixels. Reading the document
     // root here would include the old iframe height and prevent shrink-to-fit.
-    const zoom = parseFloat(idoc.defaultView!.getComputedStyle(idoc.body).zoom) || 1;
-    setHeight(Math.max(40, Math.ceil(idoc.body.scrollHeight * zoom) + 2));
+    const zoom = parseFloat(style.zoom) || 1;
+    const bounds = body.getBoundingClientRect();
+    const bottom = Math.max(bounds.bottom, bounds.top + body.scrollHeight * zoom)
+      + (parseFloat(style.marginBottom) || 0) * zoom;
+    setHeight(Math.max(40, Math.ceil(bottom) + 2));
   }, []);
 
   useEffect(() => {

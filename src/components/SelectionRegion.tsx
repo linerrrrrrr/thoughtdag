@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow, useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
@@ -12,11 +12,13 @@ import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
 import { isCanvasPanTarget, measureSelectionRegion, regionCandidates, selectionDisplacement, snapshotEdgeSelectionPaths } from '../lib/canvas-selection';
 import type { ThoughtNode } from '../types';
+import type { Rect } from '../lib/frames';
 import './SelectionResizeControls.css';
 
 /** A confirmed marquee is a canvas selection, not a temporary popup. */
 export default function SelectionRegion({ leftDragPans = false, canResize = true }: { leftDragPans?: boolean; canResize?: boolean }) {
   const region = useCanvasEditing(state => state.selectionRegion);
+  const [previewRect, setPreviewRect] = useState<Rect | null>(null);
   const mode = useCanvasEditing(state => state.selectionRegionMode);
   const target = useCanvasEditing(state => state.selectionTarget);
   const handleTarget = useCanvasEditing(state => state.selectionHandleTarget);
@@ -102,7 +104,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   const sizingObjects = handleTarget === 'objects' && mode !== 'inactive' && target !== 'edges';
   const objectIds = sizingObjects ? new Set(candidates[target]) : null;
   const objectBounds = objectIds ? nodesRect(nodes.filter(node => objectIds.has(node.id))) : undefined;
-  const rect = objectBounds ?? region.rect;
+  const rect = objectBounds ?? previewRect ?? region.rect;
   const bounds = projectedBounds(rect, x, y, zoom);
   const independentPick = mode === 'inactive' && (selectedNodeIds.length > 0 || edges.some(edge => edge.selected));
   return <>{createPortal(<><div ref={ref} data-type-surface="canvas-geometry"
@@ -124,7 +126,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
         if (isImeComposing(event) || event.repeat) event.preventDefault();
       }} />
     </div>
-    {canResize && !objectBounds && !independentPick && <SelectionRegionResizeHandle region={region} style={bounds} />}
+    {canResize && !objectBounds && !independentPick && <SelectionRegionResizeHandle region={region} style={bounds} onPreviewRect={setPreviewRect} />}
     </>, pane)}
     {editing && createPortal(<SelectionTargetControl candidates={candidates} />, renderer)}
   </>;

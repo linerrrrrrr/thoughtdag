@@ -27,6 +27,14 @@ await context.addInitScript(() => {
   localStorage.setItem('thoughtdag.lang', 'zh');
 });
 
+async function focusNode(id) {
+  await page.waitForFunction(id => window.__rf?.getNodes().some(node => node.id === id), id);
+  await page.evaluate(id => {
+    const node = window.__store.getState().nodes.find(item => item.id === id);
+    return window.__rf.setCenter(node.position.x + node.width / 2, node.position.y + 150, { zoom: 1 });
+  }, id);
+}
+
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5188', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__ui);
@@ -121,6 +129,7 @@ try {
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
   });
   const anchor = page.locator('.react-flow__node[data-id="question"] button').filter({ hasText: /^p\.2$/ });
+  await focusNode('question');
   await anchor.waitFor({ state: 'attached' });
   await anchor.evaluate(button => button.click());
   await page.waitForFunction(expected => window.__ui.getState().readerNodeId === expected && window.__ui.getState().readerAttachmentId === 'b', files[1].id);
@@ -128,9 +137,9 @@ try {
 
   await page.evaluate(async () => {
     const { buildContentNode } = await import('/src/lib/content.ts');
-    const empty = { ...buildContentNode('file', { x: 80, y: 80 }), id: 'empty' };
+    const empty = { ...buildContentNode('file', { x: 80, y: 80 }), id: 'empty', width: 400 };
     empty.data.detailLevel = 'full';
-    const question = { ...buildContentNode('note', { x: 50, y: 850 }, { question: 'A question' }), id: 'question' };
+    const question = { ...buildContentNode('note', { x: 50, y: 850 }, { question: 'A question' }), id: 'question', width: 1400 };
     delete question.data.stepKind;
     const edges = [{ id: 'existing', source: 'empty', target: 'question', data: { isCrossLink: false, label: 'existing connection' } }];
     window.__store.setState({ nodes: [empty, question], edges, selectedNodeId: null, selectedNodeIds: [],
@@ -139,6 +148,7 @@ try {
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false);
     ui.setReaderNodeId(null);
   });
+  await focusNode('empty');
   await page.waitForSelector('.react-flow__node[data-id="empty"] .material-upload');
   const initial = page.locator('.react-flow__node[data-id="empty"]');
   assert.match(await initial.locator('.material-upload').textContent(), /每个节点/);
@@ -151,9 +161,10 @@ try {
   await page.waitForFunction(() => window.__store.getState().nodes.filter(node => node.data.stepKind === 'file' && node.data.attachments.length).length === 3);
   assert.equal(await initial.locator('.material-upload').count(), 0, 'filled node has no add-another-file button');
   let state = await page.evaluate(() => window.__store.getState().nodes.filter(node => node.data.stepKind === 'file')
-    .map(node => ({ id: node.id, names: node.data.attachments.map(att => att.name), position: node.position })));
+    .map(node => ({ id: node.id, names: node.data.attachments.map(att => att.name), position: node.position, width: node.width })));
   assert.deepEqual(state.flatMap(node => node.names).sort(), ['one.txt', 'three.txt', 'two.txt']);
   assert.ok(state.every(node => node.names.length === 1));
+  assert.deepEqual(state.map(node => node.width), [400, 860, 860], 'Filling a file node keeps its width and additional cards use the capped median');
   assert.equal(new Set(state.map(node => `${node.position.x},${node.position.y}`)).size, 3);
   assert.equal(await page.evaluate(() => window.__store.getState().edges.filter(edge => edge.target === 'question').length), 3);
   console.log('PASS multiple file selections create separately positioned file nodes');

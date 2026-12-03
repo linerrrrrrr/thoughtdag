@@ -116,13 +116,58 @@ try {
   await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').first().waitFor();
   const pdfIdentity = await page.evaluate(() => {
     const resource = window.__pdfCache.peekPdfDocument(window.__pdfKey, window.__pdfAttachment);
-    return { document: resource?.document === window.__pdfDocument, page: resource?.pages.get(1) === window.__pdfPageSnapshot };
+    return { document: resource?.document === window.__pdfDocument, page: resource?.pages.get(1) === window.__pdfPageSnapshot,
+      originalWidth: window.__pdfPageSnapshot?.width, restoredWidth: resource?.pages.get(1)?.width };
   });
   console.log('PDF identities after edge crossings:', pdfIdentity);
   assert.ok(pdfIdentity.document && pdfIdentity.page, 'Returning to the edge must reuse the parsed PDF and rendered page.');
   await page.waitForFunction(expected => Math.abs(document.querySelector('.react-flow__node[data-id="viewport-pdf"] [data-content-body]')?.scrollTop - expected) < 2, pdfScroll);
   assert.ok(reads <= 2, `A translation should not repeatedly remeasure the DOCX host (${reads} reads).`);
   assert.equal(await page.evaluate(() => window.__docxSession.instance === window.__docxInstance), true);
+
+  for (const cached of [true, false]) {
+    await page.evaluate(() => window.__rf.setViewport({ x: -900, y: 0, zoom: 1 }, { duration: 0 }));
+    await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
+    if (!cached) await page.evaluate(() => window.__pdfResource.pages.clear());
+    await page.mouse.move(600, 870); await page.mouse.down({ button: 'middle' });
+    try {
+      await page.mouse.move(1080, 870, { steps: 12 });
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas');
+        return sheet && sheet.width > 300;
+      });
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').count(), 0,
+        'The bitmap is ready while a held pan defers selectable runs.');
+      if (!cached) {
+        await page.evaluate(() => { window.__partial = window.__pdfResource.pages.get(1); });
+        await page.mouse.move(600, 870, { steps: 8 });
+        await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
+        await page.mouse.move(1080, 870, { steps: 8 });
+        await page.waitForFunction(() => document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas')?.width > 300);
+        assert.equal(await page.evaluate(() => !!window.__partial && window.__partial === window.__pdfResource.pages.get(1)
+          && !window.__partial.text), true, 'An unfinished page reuses its bitmap on the next crossing.');
+      }
+      await page.evaluate(() => {
+        const layer = document.querySelector('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer');
+        document.addEventListener('pointerup', () => {
+          const released = performance.now();
+          window.__textReadyAfterPan = null;
+          const observer = new MutationObserver(() => {
+            if (!layer.querySelector('span')) return;
+            observer.disconnect();
+            window.__textReadyAfterPan = performance.now() - released;
+          });
+          observer.observe(layer, { childList: true });
+        }, { once: true, capture: true });
+      });
+    } finally { await page.mouse.up({ button: 'middle' }); }
+    await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').first().waitFor();
+    await page.waitForFunction(() => Number.isFinite(window.__textReadyAfterPan));
+    console.log(cached ? 'Warm page' : 'Cold page', 'release to text (ms):', await page.evaluate(() => window.__textReadyAfterPan));
+    if (cached) assert.equal(await page.evaluate(() => window.__pdfResource.pages.get(1) === window.__pdfPageSnapshot), true);
+  }
+  console.log('PASS warm and cold pages paint during a held pan and restore selection on release');
 
   const beforeDrag = await page.evaluate(() => window.__rf.getViewport());
   await page.mouse.move(1350, 400); await page.mouse.down({ button: 'middle' });
@@ -179,7 +224,7 @@ try {
     for (let index = 1; index <= 4; index++) {
       const canvas = document.createElement('canvas'); canvas.width = 1200; canvas.height = 1200;
       window.__pdfCache.cachePdfPage(last, index, { width: 600, pixelRatio: 2, scale: 1, ratio: 1,
-        hasText: true, canvas, textLayer: document.createElement('div') });
+        canvas, text: { hasText: true, layer: document.createElement('div') } });
     }
     return {
       oldestEvicted: !window.__pdfCache.peekPdfDocument(entries[0].key, window.__pdfAttachment),

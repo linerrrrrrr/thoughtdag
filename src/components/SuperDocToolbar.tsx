@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { SuperDoc } from 'superdoc';
 import type { CommandId, SelectionCapture } from 'superdoc/ui';
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Columns3,
   FileDown, Eraser, ImagePlus, IndentDecrease, IndentIncrease, Italic,
   Link2, List, ListOrdered, Loader2, Merge, Minus, MoveHorizontal, Plus, Redo2, Rows3, Save, Split,
-  Strikethrough, Table2, Trash2, Type, Underline, Undo2, type LucideIcon,
+  Strikethrough, Table2, Trash2, Type, Underline, Undo2, X, type LucideIcon,
 } from 'lucide-react';
 import { useT, type MessageKey } from '../i18n';
 import { toast } from '../lib/ui-store';
@@ -22,6 +22,7 @@ type Props = {
   dirty: boolean;
   saving: boolean;
   canSave?: boolean;
+  readerStatus?: ReactNode;
   onSave: () => void;
   onExport: () => void;
   onHide: () => void;
@@ -80,7 +81,7 @@ function scalar(value: unknown): string {
 }
 
 /** One application-owned toolbar follows the active document without recreating its editor. */
-export default function SuperDocToolbar({ instance, viewport, name, dirty, saving, canSave = true, onSave, onExport, onHide }: Props) {
+export default function SuperDocToolbar({ instance, viewport, name, dirty, saving, canSave = true, readerStatus, onSave, onExport, onHide }: Props) {
   const t = useT();
   const ui = instance.ui;
   const snapshot = useSnapshot(ui.toolbar);
@@ -237,6 +238,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
           }}>{t(`nativeDocument.${item}Tab`)}</button>)}
       </div>
       <div className="native-document-toolbar-actions">
+        {readerStatus && <span className="text-meta text-ink-muted">{readerStatus}</span>}
         <DocxHighlighterButton active={penActive} disabled={!penEnabled} color={penColor}
           onColorChange={setPenColor} onToggle={() => setPenActive(enabled => !enabled)} />
         <button type="button" className="native-document-tool" disabled={!dirty || !canSave || saving || uploading}
@@ -257,6 +259,8 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
               .map(n => <option key={n} value={n}>{n}%</option>)}
           </select>
         </label>
+        {readerStatus && <button type="button" className="native-document-tool" data-docx-hide-tools
+          aria-label={t('nativeDocument.hideTools')} data-tooltip={t('nativeDocument.hideTools')} onClick={onHide}><X size={15} /></button>}
       </div>
     </div>
     <div className="native-document-format-row" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>

@@ -192,9 +192,18 @@ try {
   await reader.locator('[data-pdf-mode="read"]').click();
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await marks()).length, 1, 'One undo removes the entire cross-page drag');
+  // The clip's 860px capped width reaches an obstacle beyond the old 700px footprint.
+  await page.evaluate(() => {
+    const { nodes } = window.__store.getState();
+    const obstacle = { ...nodes[0], id: 'clip-obstacle', position: { x: 1760, y: 100 }, width: 1000, height: 400,
+      data: { ...nodes[0].data, stepKind: undefined, question: 'Obstacle', attachments: [] } };
+    window.__store.setState({ nodes: [...nodes, obstacle] });
+  });
   await drag(reader, [1, 0, 7], [2, 2, 25]);
   await page.locator('[data-reader-clip-note]').click();
-  const note = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'note').data);
+  const { data: note, width, position } = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'note'));
+  assert.equal(width, 860);
+  assert.deepEqual(position, { x: 960, y: 524 }, 'Clipped note clears the obstacle with its actual capped width');
   assert.equal(normalize(note.question), normalize(prefix + suffix));
   checkSelection(note.anchor, 1, 0, 7, 11, full);
   assert.equal(note.anchor.additionalPages.length, 1);

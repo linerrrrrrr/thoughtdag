@@ -46,13 +46,46 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { applySelectionGeometry: apply, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
+  const { applySelectionGeometry: apply, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy,
+    newNodeWidth, registerNodeContentHeightMeasure, measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
     attachments: [], highlights: [], tokenCount: 0, ...data,
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
+
+  test('new cards use the median across the canvas, excluding frames and preserving fractional widths', () => {
+    const frame = node('frame', 3000, 1000, { stepKind: 'frame' });
+    const cards = [node('far', 1300, 300, {}, 20000), frame, node('material', 401, 300, { stepKind: 'file' }), node('middle', 608)];
+    assert.equal(newNodeWidth([]), 700);
+    assert.equal(newNodeWidth([frame]), 700);
+    assert.equal(newNodeWidth(cards), 608);
+    assert.equal(newNodeWidth(cards.slice(1)), 504.5);
+    assert.deepEqual(cards.map(card => card.id), ['far', 'frame', 'material', 'middle']);
+  });
+  test('legacy cards contribute saved, style, or measured widths in working canvas units', () => {
+    const saved = { ...node('saved', 810), style: { width: '710px' }, measured: { width: 470 } };
+    const style = { ...saved, width: undefined };
+    const measured = { ...style, style: undefined };
+    assert.equal(newNodeWidth([saved]), 810);
+    assert.equal(newNodeWidth([style]), 710);
+    assert.equal(newNodeWidth([measured]), 470);
+    assert.equal(newNodeWidth([{ ...measured, width: NaN, style: { width: 'auto' }, measured: { width: 0 } }]), 520);
+    assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'note' }), node('turn', 600)]), 470);
+  });
+  test('each new card applies its own width limits to the same sampled median', () => {
+    const wide = [node('wide', 1400), node('legacy-file', 1000, 300, { stepKind: 'file' })];
+    for (const kind of ['note', 'link', 'file']) {
+      assert.equal(newNodeWidth(wide, kind), 860);
+      assert.equal(newNodeWidth([node('narrow', 320)], kind), 340);
+    }
+    for (const kind of [undefined, 'human', 'prompt', 'python', 'cli', 'notebook-cell']) {
+      assert.equal(newNodeWidth(wide, kind), 1200);
+      assert.equal(newNodeWidth([node('small-note', 340, 300, { stepKind: 'note' })], kind), 360);
+    }
+    assert.equal(wide[1].width, 1000);
+  });
 
   test('full-content height sums actual question and answer content without ratio blank space', () => {
     const style = { width: '600px' };

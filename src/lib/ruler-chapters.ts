@@ -24,6 +24,10 @@ export interface RulerChapter {
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 const possibleHeading = /^ {0,3}(?:#{1,6}(?:[\t ]|$)|(?:=+|-+)[\t ]*$)/m;
 
+export function markdownLabel(source: string): string {
+  return source && toString(parser.parse(source), { includeHtml: false }).replace(/\s+/g, ' ').trim();
+}
+
 export function rulerHeadingTitle(heading: Heading): string {
   return toString(heading, { includeHtml: false }).replace(/\s+/g, ' ').trim();
 }

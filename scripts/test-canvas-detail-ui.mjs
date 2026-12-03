@@ -239,6 +239,27 @@ try {
   await globalDetail('full');
   const rowCount = () => levels.getByRole('radio').evaluateAll(items => new Set(items.map(el => Math.round(el.getBoundingClientRect().y))).size);
   assert.equal(await rowCount(), 1, 'Short labels fit on one row');
+  const geometry = await levels.evaluate(group => {
+    const style = getComputedStyle(group);
+    const options = Array.from(group.querySelectorAll('label'), label => {
+      const box = label.getBoundingClientRect();
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent.trim()) text = walker.nextNode();
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const words = range.getBoundingClientRect();
+      return { width: box.width, offset: (words.left + words.right - box.left - box.right) / 2 };
+    });
+    return { options, padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft] };
+  });
+  assert.deepEqual(geometry.padding, Array(4).fill('3px'), 'The track has 3 logical pixels of padding on every side');
+  assert.equal(geometry.options.length, 4);
+  for (const option of geometry.options) {
+    assert.ok(Math.abs(option.width - geometry.options[0].width) < 1, 'All four detail options have equal widths');
+    assert.ok(Math.abs(option.offset) < 1, 'Each text label is centered within its own option');
+  }
+  check('Global detail uses four equal, centered options with an even track inset');
   for (const id of ['detail-thought', 'detail-note', 'detail-file', 'detail-link']) assert.equal(await detail(id), 'full');
   assert.ok((await node().textContent()).includes('第 20 条分析'), 'Full mode renders full answer, not its summary');
   check('Global detail overrides zoom for thought, note, file and link nodes');

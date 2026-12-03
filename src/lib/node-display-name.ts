@@ -11,25 +11,25 @@ const clean = (text: string): string => text
 const firstLine = (text: string | undefined): string => text?.split(/\r?\n/).find((line) => line.trim() && !/^[#*_=`>\s-]+$/.test(line))?.trim() ?? '';
 
 /** Full, unabridged label source for tooltips and renaming; never an answer summary. */
-export function getNodeNameSource(data: Partial<ThoughtData>, fallback: string): string {
-  const explicit = clean(data.displayName ?? '');
+export function getNodeNameSource(data: Partial<ThoughtData>, fallback: string, plainText = clean): string {
+  const explicit = plainText(data.displayName ?? '');
   if (explicit) return explicit;
 
   const version = data.responseIndex ?? 0;
-  const topic = clean(data.summaryTopics?.[version] ?? '');
+  const topic = plainText(data.summaryTopics?.[version] ?? '');
   if (topic) return topic;
   const ladder = data.summaryLadders?.[version];
   // Local ladders may call an answer's opening fragment its topic; only a selected topic names a node.
   if (ladder?.model && ladder.model !== 'local' && ladder.topic?.length && Array.isArray(ladder.tokens)) {
-    const topic = clean(levelText(ladder, 0));
+    const topic = plainText(levelText(ladder, 0));
     if (topic) return topic;
   }
 
   let source = '';
   if (data.stepKind === 'file') source = data.attachments?.[0]?.name?.split(/[\\/]/).pop() ?? '';
   else if (data.stepKind === 'link') source = data.linkTitle?.startsWith('⚠') ? data.linkUrl ?? '' : data.linkTitle || data.linkUrl || '';
-  else if (data.stepKind === 'note') source = data.question?.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1] ?? firstLine(data.question);
-  return [source, firstLine(data.question), fallback].map(clean).find(Boolean) ?? '';
+  else if (data.stepKind === 'note') source = data.question?.match(/^[ \t]{0,3}#{1,6}[ \t]+.+$/m)?.[0] ?? firstLine(data.question);
+  return plainText(source) || plainText(firstLine(data.question)) || plainText(fallback);
 }
 
 /** A conservative local excerpt: keep source wording, remove polite lead-ins, never invent a title. */

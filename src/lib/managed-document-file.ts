@@ -1,4 +1,4 @@
-import { diskStorageNamespace } from './disk-storage';
+import { diskStorageNamespace, supportsVaultBinaryIO } from './disk-storage';
 import { t } from '../i18n';
 
 export interface ManagedFileKey {
@@ -36,6 +36,7 @@ export interface ManagedFileState {
 export type ManagedFileOperation =
   | { op: 'clearPreview'; expectedRevision: string }
   | { op: 'ensure'; base64: string }
+  | { op: 'ensureVault'; vaultKey: string; background?: boolean }
   | { op: 'read'; knownRevision?: string }
   | { op: 'write'; expectedRevision: string; base64: string };
 type ProbeItem = ManagedFileKey & { knownRevision: string; knownPath?: string };
@@ -75,7 +76,9 @@ async function callHost(request: DocumentRequest): Promise<HostDocumentResponse 
   if (namespace !== 'browser') {
     const response = await fetch('/__thoughtdag_storage', {
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
-      headers: { 'content-type': 'application/json', 'x-thoughtdag-storage': '1' },
+      headers: { 'content-type': 'application/json', 'x-thoughtdag-storage': '1',
+        ...(request.op === 'ensureVault' && request.background && supportsVaultBinaryIO()
+          ? { 'x-thoughtdag-vault-ensure': '1' } : {}) },
       body: JSON.stringify({ protocol: 3, op: 'document', namespace, origin: window.location.origin, request }),
     });
     if (!response.ok) throw new Error(`Managed document is unavailable (${response.status})`);

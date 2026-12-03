@@ -137,11 +137,13 @@ export function claimDocxHost(session: DocxSession, host: HTMLElement) {
   emit();
 }
 
-export function attachDocxHost(session: DocxSession, host: HTMLElement) {
+export function attachDocxHost(session: DocxSession, host: HTMLElement, takeOwnership: boolean) {
   cancelRelease(session);
   session.hosts.add(host);
   if (!session.hostReadOnly.has(host)) session.hostReadOnly.set(host, false);
-  claimDocxHost(session, host);
+  // Panning or resizing can remount the canvas card while the live document
+  // is in the reader. Only an explicitly opened view takes it from its owner.
+  if (takeOwnership || !session.owner) claimDocxHost(session, host);
   void startDocxSession(session);
   return () => {
     session.hosts.delete(host);

@@ -1,0 +1,150 @@
+[data-material-reader] {
+  --reader-page-width: 820px;
+  --reader-column-width: calc(var(--reader-page-width) + 2 * var(--spacing-surface-inset));
+}
+
+.reader-dock-sheet {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  margin-inline-start: clamp(0px, calc(100% - var(--reader-min-width)), var(--spacing-canvas-inset));
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  overflow: clip;
+  background: var(--color-card);
+}
+
+.reader-column, .reader-prose, .reader-original-pages, [data-image-zoom] {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--reader-column-width);
+  margin-inline: auto;
+  padding-inline: var(--spacing-surface-inset);
+}
+
+[data-reader-body] {
+  background: var(--color-surface);
+  container: reader-content / inline-size;
+}
+
+.reader-prose {
+  min-width: 0;
+  padding-block: calc(2 * var(--spacing-surface-inset));
+  overflow-wrap: anywhere;
+}
+.reader-prose > * { max-width: 76ch; }
+
+[data-reader-kind='question'] .reader-prose {
+  width: calc(100% - 2 * var(--spacing-surface-inset));
+  max-width: var(--reader-page-width);
+  margin-block: var(--spacing-surface-inset);
+  padding: clamp(var(--spacing-surface-inset), 4cqi, calc(2 * var(--spacing-surface-inset)));
+  border-radius: var(--radius-content);
+  background: var(--conversation-user-bg);
+  color: var(--conversation-user-ink);
+}
+[data-reader-kind='note']:has([data-reader-note-editor]),
+[data-reader-kind='note'] .reader-prose:has([data-reader-note-editor]) {
+  display: flex;
+  flex-direction: column;
+}
+[data-reader-kind='note'] .reader-prose:has([data-reader-note-editor]),
+[data-reader-note-editor], [data-reader-note-editor] textarea {
+  flex: 1;
+  min-height: 0;
+}
+[data-reader-note-editor] textarea {
+  padding: 0;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-reader-note-editor] textarea:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: var(--spacing-control-gap);
+}
+
+.reader-prose > [data-page] + [data-page] { margin-block-start: calc(2 * var(--spacing-section-gap)); }
+.reader-prose pre { max-width: 100%; overflow-x: auto; }
+
+.reader-page-caption {
+  margin-block-end: var(--spacing-related);
+  color: var(--color-ink-faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.reader-digest-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-control-gap) var(--spacing-related);
+  margin-block-start: calc(2 * var(--spacing-section-gap));
+  padding-block-start: var(--spacing-related);
+  border-block-start: 1px solid var(--color-line);
+}
+
+.reader-digest-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  min-height: var(--spacing-control-size);
+  padding-inline: var(--spacing-related);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+}
+
+.reader-digest-footer button:hover { color: var(--color-ink); background: var(--color-wash); }
+[data-digest-page] {
+  display: inline;
+  margin-inline: 0.1em;
+  padding: 0 var(--spacing-control-gap);
+  border-radius: var(--radius-tag);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-accent);
+  font-size: var(--text-control);
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+[data-digest-page]:hover { background: color-mix(in srgb, var(--color-accent) 18%, transparent); }
+[data-digest-page]:focus-visible,
+.reader-digest-footer button:focus-visible,
+[data-image-zoom] button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+
+[data-image-zoom] {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  padding-block: var(--spacing-control-gap);
+  background: var(--color-surface);
+}
+
+[data-image-pan] { container-type: inline-size; }
+[data-reader-image] {
+  width: calc(min(var(--reader-page-width), 100cqi - 2 * var(--spacing-surface-inset)) * var(--reader-image-zoom, 1));
+}
+
+.reader-original-pages {
+  display: grid;
+  justify-items: center;
+  gap: calc(2 * var(--spacing-section-gap));
+  padding-block: var(--spacing-surface-inset);
+}
+
+@container reader-content (max-width: 38rem) {
+  .reader-prose { padding-block: calc(1.5 * var(--spacing-surface-inset)); }
+}
+
+/* Keep centered sheets on the same axis as the fixed header and composer
+   when a wide reading column acquires a vertical scrollbar. */
+@container reader-space (min-width: 54rem) {
+  [data-reader-body] { scrollbar-gutter: stable both-edges; }
+}

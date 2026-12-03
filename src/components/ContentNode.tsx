@@ -9,9 +9,8 @@ import { toast, useUiStore } from '../lib/ui-store';
 import { useProjects } from '../store/projects';
 import { hasNodeFileHost, openNodeFile } from '../lib/node-files';
 import { revealLocalPath } from '../lib/local-path';
-import { triggerParadigmCascade } from '../store/streaming';
 import { extractImage, fetchLinkIntoNode, ingestFiles } from '../lib/content';
-import { isStructuralEdge } from '../lib/graph';
+import { useNoteDraft } from '../lib/use-note-draft';
 import { attachmentFileAccept } from '../lib/attachments';
 import { HighlightedMarkdown } from './Markdown';
 import NodeOverview from './NodeOverview';
@@ -23,7 +22,6 @@ import FileTextPreview from './FileTextPreview';
 import DocumentOriginalButton from './DocumentOriginalButton';
 import { fileIdentity } from '../lib/file-identity';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
-import { countTokens } from '../utils';
 import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
 import { recallSourceLine } from '../lib/recall';
@@ -33,6 +31,7 @@ import DocumentAttachmentCard from './DocumentAttachmentCard';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { pixelDimension } from '../lib/node-content-height';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { usePdfImportProgress } from '../lib/pdf-import-progress';
 
 // Content nodes: canvas material, not turns. A note (markdown), a file
 // (attachments) or a link (stamped web snapshot) that never generates — it
@@ -92,6 +91,7 @@ function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; att
 
 export default function ContentNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   const t = useT();
+  const pdfImport = usePdfImportProgress(id);
   const deleteNode = useStore((s) => s.deleteNode);
   const removeAttachment = useStore((s) => s.removeAttachment);
   const selectedNodeId = useStore((s) => s.selectedNodeId);
@@ -113,9 +113,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
   const nodeRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(!isViewerMode && kind === 'note' && !data.question);
-  const draftKey = `note:${id}`;
-  const [draft, setDraft] = useState(() => useUiStore.getState().drafts[draftKey] ?? data.question);
-  const retainedDraft = useUiStore(s => s.drafts[draftKey]);
+  const noteDraft = useNoteDraft(id, data.question);
   const editRef = useRef<HTMLDivElement>(null);
   const [openExtract, setOpenExtract] = useState<string | null>(null); // attId whose extraction panel is open
   const [commentingDocumentId, setCommentingDocumentId] = useState<string | null>(null);
@@ -128,32 +126,17 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     setActiveNativeDocumentId(current => active ? attachmentId : current === attachmentId ? null : current);
   }, []);
   const fileRef = useRef<HTMLInputElement>(null);
-  const canContinueWorkflow = useStore(s => s.edges.some(edge => edge.source === id && isStructuralEdge(edge) && s.nodes.some(node => node.id === edge.target && node.data.stepKind === 'prompt' && !node.data.response && !node.data.isLoading && !node.data.generationFailed)));
-
-  // Material may advance a workflow, so only the explicit save can commit.
   const commit = () => {
-    setEditing(false);
-    useUiStore.getState().setDraft(draftKey, '');
-    const text = draft.trim() === '' ? '' : draft;
-    if (text === data.question) return;
-    useStore.getState().pushHistory();
-    useStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, question: text, tokenCount: countTokens(text) } } : n)),
-    }));
-    useStore.getState().pushHistory();
-    // Filling a material slot advances a waiting paradigm run (idempotent)
-    triggerParadigmCascade(useStore.getState, id);
+    if (noteDraft.save()) setEditing(false);
   };
   const cancel = () => {
-    useUiStore.getState().setDraft(draftKey, '');
-    setDraft(data.question);
+    noteDraft.clear();
     setEditing(false);
   };
   const edit = useInlineEditDismiss({ active: editing, ref: editRef, onOutside: () => setEditing(false), onCancel: cancel,
     ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl });
   const startEditing = () => {
     if (isViewerMode) return;
-    setDraft(useUiStore.getState().drafts[draftKey] ?? data.question);
     setEditing(true);
   };
 
@@ -392,8 +375,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           editing ? (
             <div ref={editRef} onBlur={edit.onBlur} className="material-editor" data-note-editor>
               <textarea
-                value={draft}
-                onChange={(e) => { setDraft(e.target.value); useUiStore.getState().setDraft(draftKey, e.target.value, true); }}
+                value={noteDraft.value}
+                onChange={(event) => noteDraft.change(event.target.value)}
                 placeholder={t('content.notePlaceholder')}
                 aria-describedby={`note-edit-hint-${id}`}
                 rows={5}
@@ -402,7 +385,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 className="w-full min-h-0 bg-surface border border-line rounded-control px-3 py-2 text-body text-ink resize-y focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint nopan nowheel"
               />
               <div data-export-omit="edit" className="flex shrink-0 items-center justify-end gap-2">
-                <p id={`note-edit-hint-${id}`} className="material-edit-hint mr-auto text-control text-ink-faint">{t(canContinueWorkflow ? 'content.materialSaveHint' : 'content.draftExitHint')}</p>
+                <p id={`note-edit-hint-${id}`} className="material-edit-hint mr-auto text-control text-ink-faint">{t(noteDraft.canContinueWorkflow ? 'content.materialSaveHint' : 'content.draftExitHint')}</p>
                 <button onClick={cancel} className="text-control text-ink-muted hover:bg-wash px-3 py-1.5 rounded-control">{t('common.cancel')}</button>
                 <button onClick={commit} className="text-control bg-accent text-white hover:bg-accent/90 px-3 py-1.5 rounded-control">{t('common.save')}</button>
               </div>
@@ -416,7 +399,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                     : <span className="text-ink-faint italic text-body">{t('content.notePlaceholder')}</span>}
                 </div>
               </div>
-              {retainedDraft !== undefined && <button onClick={startEditing} className="mt-2 self-start shrink-0 text-control text-accent hover:underline" data-resume-note-draft>{t('content.resumeDraft')}</button>}
+              {noteDraft.hasDraft && <button onClick={startEditing} className="mt-2 self-start shrink-0 text-control text-accent hover:underline" data-resume-note-draft>{t('content.resumeDraft')}</button>}
             </>
           )
         )}
@@ -455,6 +438,18 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
 
         {kind === 'file' && (
           <div className="material-files min-h-0 flex-auto">
+            {pdfImport && <div className="flex flex-col gap-1 py-2 text-control text-ink-muted" data-pdf-import-progress data-export-omit="run" role="status">
+              <span className="truncate" data-tooltip={pdfImport.name} data-tooltip-overflow>{pdfImport.name}</span>
+              <span>{pdfImport.progress.phase === 'queued' ? t('content.pdfQueued')
+                : pdfImport.progress.phase === 'saving' ? t('content.pdfSaving')
+                : pdfImport.progress.phase === 'transfer' ? fmt(t('content.pdfTransfer'), { percent: Math.round(pdfImport.progress.done / pdfImport.progress.total * 100) })
+                : pdfImport.progress.total ? fmt(t('content.pdfExtractProgress'), { done: pdfImport.progress.done, total: pdfImport.progress.total }) : t('content.pdfExtracting')}</span>
+              {'done' in pdfImport.progress && pdfImport.progress.total > 0 && <div role="progressbar"
+                aria-label={t('content.pdfProgress')} aria-valuemin={0} aria-valuemax={pdfImport.progress.total}
+                aria-valuenow={pdfImport.progress.done} className="h-1 rounded-content bg-wash overflow-hidden">
+                <div className="h-full bg-accent" style={{ width: `${Math.min(100, pdfImport.progress.done / pdfImport.progress.total * 100)}%` }} />
+              </div>}
+            </div>}
             {attachments.map((att) => (
               isEditableDocument(att) ? (
                 <DocumentAttachmentCard key={att.id} nodeId={id} attachment={att}

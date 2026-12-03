@@ -256,6 +256,13 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
     detailTrigger?.focus({ preventScroll: true });
   }
   const frameTrigger = document.querySelector('[data-frame-nav-trigger]');
+  function closeRelatedQuestions(restoreFocus) {
+    const list = document.querySelector('[data-material-reader] .reader-related-questions[open]');
+    if (!list) return false;
+    list.open = false;
+    if (restoreFocus) list.querySelector('summary')?.focus({ preventScroll: true });
+    return true;
+  }
   function closeFrames(restoreFocus) {
     const menu = document.querySelector('[data-frame-nav-panel]');
     if (!menu) return false;
@@ -279,6 +286,7 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
   document.addEventListener('click', e => {
     const el = e.target;
     if (!(el instanceof Element)) return;
+    if (!el.closest('.reader-related-questions')) closeRelatedQuestions(false);
     if (el.closest('[data-frame-nav-trigger]')) return openFrames();
     const frame = el.closest('[data-frame-nav-id]');
     if (frame) {
@@ -304,16 +312,17 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
       }
       return;
     }
-    const imageToolbar = el.closest('[data-image-zoom]');
+    const imageToolbar = el.closest('[data-image-zoom] button')?.closest('[data-image-zoom]');
     if (imageToolbar) {
       const value = imageToolbar.querySelector('[data-zoom-fit]');
       const previous = parseFloat(value.textContent) / 100 || 1;
       const next = el.closest('[data-zoom-in]') ? Math.min(3, previous + .25) : el.closest('[data-zoom-out]') ? Math.max(.5, previous - .25) : 1;
       for (const figure of imageToolbar.closest('[data-reader-body]').querySelectorAll('[data-reader-image]')) {
-        figure.style.width = Math.round(parseFloat(figure.style.width) / previous * next) + 'px';
-        figure.style.maxWidth = next <= 1 ? '100%' : '';
+        figure.style.setProperty('--reader-image-zoom', String(next));
       }
-      value.textContent = Math.round(next * 100) + '%'; return;
+      value.textContent = Math.round(next * 100) + '%';
+      if (value.dataset.tooltip) value.setAttribute('aria-label', value.textContent + ' · ' + value.dataset.tooltip);
+      return;
     }
     const annotation = el.closest('[data-pdf-comment-pin],[data-pdf-annotation]');
     if (annotation) {
@@ -370,7 +379,7 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
   });
   document.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape') { if (!closeFrames(true) && !closeReader()) closeDetails(); return; }
+    if (e.key === 'Escape') { if (!closeFrames(true) && !closeRelatedQuestions(true) && !closeReader()) closeDetails(); return; }
     const el = e.target;
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (el.matches('.react-flow__node[data-id],[data-overview-ruler-mark]')) { e.preventDefault(); el.click(); }

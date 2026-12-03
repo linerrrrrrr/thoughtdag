@@ -162,6 +162,7 @@
     "src/lib/export.ts": ["downloadFile"],
     "src/lib/html-material.ts": ["pageDoc"],
     "src/lib/poster.ts": ["drawGedankengangPoster", "exportGedankengangPoster"],
+    "src/lib/use-canvas-marquee.ts": ["beginMarquee"],
     "src/main.tsx": ["(module)", "card", "heading", "message", "screen", "start"]
   },
   "boundaries": {

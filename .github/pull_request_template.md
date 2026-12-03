@@ -9,6 +9,7 @@
 ## Evidence
 
 <!-- Add screenshots, a recording, tests, or reproduction steps when applicable. -->
+<!-- For an optimization, describe the user action, give before/after results for the target and the step most likely to slow down, and link the check for the interaction you preserved. Explain any repeatable tradeoff. -->
 
 ## Validation
 

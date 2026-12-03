@@ -44,3 +44,55 @@
 .pdf-document-thread-mark { position: absolute; z-index: 2; pointer-events: none; background: var(--color-accent); }
 .pdf-document-region-layer { position: absolute; inset: 0; z-index: 7; touch-action: none; }
 .pdf-document-region-band { position: absolute; border: 1px solid #b58d15; background: rgb(244 204 72 / .25); pointer-events: none; }
+
+/* Reader tools belong to the document column. Canvas tools occupy their
+   own file header and keep its geometry. */
+[data-reader-body] .pdf-document-controls { background: var(--color-surface); }
+
+[data-reader-body] :is(.pdf-document-toolbar, .pdf-document-mode-hint, .pdf-page-viewport) {
+  width: 100%;
+  max-width: var(--reader-column-width);
+  margin-inline: auto;
+}
+
+[data-reader-body] .pdf-document-toolbar {
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  padding: var(--spacing-related) var(--spacing-surface-inset) var(--spacing-control-gap);
+  border: 0;
+}
+
+[data-reader-body] .pdf-document-tool {
+  min-height: var(--spacing-control-size);
+  gap: var(--spacing-control-gap);
+  padding-inline: var(--spacing-related);
+}
+
+[data-reader-body] .pdf-document-tool:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+[data-reader-body] .pdf-document-mode-hint {
+  padding: var(--spacing-related) var(--spacing-surface-inset);
+}
+
+[data-reader-body] .pdf-document-controls:has(.pdf-document-comment) {
+  padding-block-end: var(--spacing-related);
+}
+
+[data-reader-body] .pdf-document-comment {
+  width: calc(100% - 2 * var(--spacing-surface-inset));
+  max-width: var(--reader-page-width);
+  margin-inline: auto;
+}
+
+[data-reader-body] .pdf-document-pages {
+  gap: calc(2 * var(--spacing-section-gap));
+  padding: var(--spacing-related) var(--spacing-surface-inset) calc(2 * var(--spacing-surface-inset));
+}
+
+[data-reader-body] .pdf-document-page-label {
+  padding-block-end: var(--spacing-related);
+  font-variant-numeric: tabular-nums;
+}

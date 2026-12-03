@@ -87,7 +87,6 @@ export default function FrameSettings({ frames, children }: { frames: ThoughtNod
     </section>
     <section className="px-4 py-3 border-t border-line space-y-2" aria-label={t('frame.settingsRange')}>
       <h3 className="text-title font-semibold text-ink">{t('frame.settingsRange')}</h3>
-      <p className="text-control text-ink-muted" data-frame-range-hint>{t('frame.rangeHint')}</p>
       <p className="text-control text-ink-muted" data-frame-content-count>
         {fmt(t('frame.contentCount'), { nodes: content.length })}
         {nestedFrames > 0 && <span className="block">{fmt(t('frame.nestedCount'), { n: nestedFrames })}</span>}

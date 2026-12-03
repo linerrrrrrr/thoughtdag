@@ -127,7 +127,7 @@ async function marquee(rect, beforeRelease) {
   const toolbarBefore = await page.locator('[data-top-toolbar]').boundingBox();
   await page.mouse.move(rect.x, rect.y); await page.mouse.down();
   await page.mouse.move(rect.x + rect.width, rect.y + rect.height, { steps: 12 });
-  assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'type choices appear only after release');
+  assert.equal(await page.locator('[data-selection-target-control]:visible').count(), 0, 'type choices appear only after release');
   if (beforeRelease) await beforeRelease();
   await page.mouse.up();
   await page.locator('[data-selection-region]').waitFor();
@@ -233,6 +233,8 @@ try {
     await page.locator('[data-layout-direction] label:has(input[value="horizontal"])').click();
     const geometry = await page.evaluate(() => window.__store.getState().nodes.map(({ id, position }) => ({ id, position })));
     await mixedMarquee(async () => {
+      await page.waitForFunction(() => document.querySelectorAll('.react-flow__node[data-selection-preview]').length === 2);
+      await selected([], []);
       assert.equal(await page.locator('[data-canvas-layout-panel]').isVisible(), true, 'layout remains open until the marquee is released');
     });
     await page.locator('[data-selection-properties]').waitFor();
@@ -280,6 +282,29 @@ try {
     await selected([], []);
     assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
     assert.equal(await page.locator('[data-canvas-layout-panel]').isVisible(), true, 'an empty marquee does not replace the active card');
+  });
+  await probe('canceling a replacement marquee preserves the previous range and graph selection', async () => {
+    await fixture(true);
+    await mixedMarquee();
+    const saved = await region();
+    for (const cancel of ['escape', 'pointercancel']) {
+      const a = await node('a').boundingBox();
+      const box = await page.locator('[data-selection-region]').boundingBox();
+      const start = { x: box.x - 60, y: box.y - 40 };
+      assert.equal((await hitAt(start)).pane, true);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(a.x + a.width + 5, a.y + a.height + 5, { steps: 12 });
+        await page.locator('.react-flow__node[data-id="a"][data-selection-preview]').waitFor();
+        assert.equal(await page.locator('.react-flow__node[data-id="b"][data-selection-preview]').count(), 0);
+        await selected(['a', 'b'], []);
+        if (cancel === 'escape') await page.keyboard.press('Escape');
+        else await page.locator('.react-flow__pane').dispatchEvent('pointercancel', { pointerId: 1 });
+      } finally { await page.mouse.up(); }
+      assert.deepEqual(await region(), saved);
+      await selected(['a', 'b'], []);
+      assert.equal(await page.locator('[data-selection-preview], [data-drawing-marquee]').count(), 0);
+    }
   });
   await probe('Settings intercept drag gestures above the canvas', async () => {
     await fixture(true);
@@ -732,10 +757,10 @@ try {
       await page.mouse.down();
       try {
         await page.mouse.move(start.x - captured.width * zoom - 25, start.y - captured.height * zoom - 25, { steps: 15 });
-        const collapsed = await region();
-        assert.equal(collapsed.rect.width, 0);
-        assert.equal(collapsed.rect.height, 0);
-        await selected([], []);
+        await page.locator('[data-selection-region][data-zero-width][data-zero-height]').waitFor({ state: 'attached' });
+        assert.deepEqual((await region()).rect, captured, 'range edits remain provisional until release');
+        await selected(before.nodeIds, []);
+        assert.equal(await page.locator('[data-selection-preview]').count(), 0);
         // Reverse the same pointer gesture across all handle-visibility thresholds.
         await page.mouse.move(start.x + width - captured.width * zoom, start.y + height - captured.height * zoom, { steps: 15 });
         await selected(before.nodeIds, []);

@@ -40,6 +40,7 @@
     "test:design": "node scripts/test-design-system.mjs",
     "test:design-ui": "node scripts/test-design-system-ui.mjs",
     "test:render-parity": "node scripts/test-render-parity.mjs",
+    "perf:canvas": "node scripts/benchmark-canvas-pan-edit.mjs",
     "test:source-build": "node scripts/test-source-build.mjs",
     "test:layout": "node scripts/test-layout.mjs",
     "test:backup": "node scripts/test-backup-write.mjs",

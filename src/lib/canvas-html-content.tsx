@@ -194,7 +194,7 @@ async function htmlMaterial(source: string, assets: ReturnType<typeof canvasHtml
   source = doc.documentElement.outerHTML;
   const text = await richBody(source, base);
   const pages = await htmlPagePictures(source).catch(() => '');
-  return pages ? `<div class="flex flex-col items-center py-6 px-4"><div class="w-full max-w-[860px]">${pages}</div></div>` + disclosure(t('reader.viewText'), text) : text;
+  return pages ? `<div class="reader-original-pages"><div class="w-full">${pages}</div></div>` + disclosure(t('reader.viewText'), text) : text;
 }
 
 async function attachmentBody(nodeId: string, att: Attachment, highlights: string[], assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {

@@ -4,7 +4,7 @@ import { generateId } from '../utils';
 import { autoLayout } from './layout';
 import { normalizeConversationGraph } from './normalize-graph';
 import { DEFAULT_NODE_WIDTH } from './constants';
-import { pixelDimension } from './node-content-height';
+import { recordedNodeWidth } from './node-content-height';
 
 // Paradigm = the score; a chat canvas = the performance. This module turns
 // an orchestration graph (steps, instructions, flow kinds) into a
@@ -117,7 +117,7 @@ export function instantiateParadigm(pNodes: ThoughtNode[], pEdges: ThoughtEdge[]
       data.linkFetchedAt = pn.data.linkFetchedAt;
       data.frameColor = pn.data.frameColor;
     }
-    const width = pn.width ?? pixelDimension(pn.style?.width) ?? (kind === 'frame' ? undefined : DEFAULT_NODE_WIDTH);
+    const width = recordedNodeWidth(pn) ?? (kind === 'frame' ? undefined : DEFAULT_NODE_WIDTH);
     return { id, type: 'thought', position: { ...pn.position }, width, height: pn.height, zIndex: pn.zIndex, dragHandle: '.drag-handle', data };
   });
 

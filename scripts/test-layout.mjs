@@ -299,6 +299,12 @@ test('new wide branches fit beside resized cards without moving existing nodes',
   assert(unmoved([parent], laid).length === 0, 'resized parent moved');
 });
 
+test('a horizontal follow-up clears the saved width of a legacy parent', () => {
+  const parent = { ...th('p', { layoutDirection: 'horizontal' }), style: { width: '1200px' }, measured: { width: 520, height: 300 } };
+  const laid = placeNewNodes([parent, fresh('c')], [ed('p', 'c')], ['c']);
+  assert(xOf(laid, 'c') >= parent.position.x + 1200, 'follow-up overlaps the saved parent footprint');
+});
+
 test('a second child stands one column right of the first, never on it', () => {
   const nodes = [placed(th('p'), 100, 100), placed(th('first'), 100, 400)];
   const laid = placeNewNodes([...nodes, fresh('second')], [ed('p', 'first'), ed('p', 'second')], ['second']);

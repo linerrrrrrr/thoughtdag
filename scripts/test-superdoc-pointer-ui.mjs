@@ -149,6 +149,7 @@ try {
           ancestors.push({ tag: ancestor.tagName, className: ancestor.className, style: ancestor.getAttribute('style'), width: getComputedStyle(ancestor).width, rect: rect(ancestor.getBoundingClientRect()) });
         }
         return { phrase, uiScale: getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'), canvasTransform: document.querySelector('.react-flow__viewport').style.transform, engine: rect(root.getBoundingClientRect()), engineStyle: root.getAttribute('style'), ancestors, trace: window.__pointerRefreshLog, debug: root.__docxViewportDebug,
+          paper: rect(first.node.parentElement.closest('.superdoc-page').getBoundingClientRect()),
           nativeZoom: root.__docxSession.instance.ui.zoom.getSnapshot(), range: rect(rangeRect), rangeRects: [...range.getClientRects()].map(rect),
           start: { x: startRect.x + 0.2, y: startRect.y + startRect.height / 2 }, end: { x: endRect.x - 0.2, y: endRect.y + endRect.height / 2 },
           sourceText: allText.slice(Math.max(0, start - 30), end + 30) };
@@ -163,9 +164,16 @@ try {
       };
       const textCursor = await cursorAt(target.start);
       assert.equal(textCursor.cursor, 'text', 'Document text retains its selection cursor');
-      const gutterCursor = await cursorAt({ x: target.engine.x + 2, y: target.start.y });
-      assert.ok(gutterCursor.inDocument && !gutterCursor.onPaper, 'The gutter probe must hit outside the paper');
-      assert.equal(gutterCursor.cursor, 'default', 'Document gutters must not inherit the text cursor');
+      // An enlarged page can cover the entire viewport. Probe a gutter only
+      // where the measured paper leaves one visible beside the selected text.
+      const leftGutter = target.paper.left - target.engine.left;
+      const rightGutter = target.engine.right - target.paper.right;
+      if (Math.max(leftGutter, rightGutter) > 4) {
+        const x = leftGutter > 4 ? target.engine.left + 2 : target.engine.right - 2;
+        const gutterCursor = await cursorAt({ x, y: target.start.y });
+        assert.ok(gutterCursor.inDocument && !gutterCursor.onPaper, 'The gutter probe must hit outside the paper');
+        assert.equal(gutterCursor.cursor, 'default', 'Document gutters must not inherit the text cursor');
+      }
       const beforeSelection = await page.screenshot();
       await page.mouse.move(target.start.x, target.start.y);
       await page.mouse.down();

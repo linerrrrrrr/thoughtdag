@@ -3,7 +3,7 @@ import { visualsAfterResponseEdit } from '../../lib/codex-visuals';
 import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
-import { COLORS, DEFAULT_NODE_WIDTH, FRAME_COLORS } from '../../lib/constants';
+import { COLORS, FRAME_COLORS } from '../../lib/constants';
 import { healLegacyNoteEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
 import { carriesContext, chapterReferenceHandle, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
@@ -18,7 +18,7 @@ import { arrangeNodes } from '../../lib/arrange-selection';
 import { reorderNodeLayers } from '../../lib/node-layer';
 import { fitFrameNodes, frameContentIds, isFrameNode, nodesRect } from '../../lib/frames';
 import { applySelectionGeometry } from '../../lib/node-geometry';
-import { pixelDimension } from '../../lib/node-content-height';
+import { recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
 import { liveDocxRulerData, savedDocxRulerEdges } from '../../lib/docx-ruler-data';
@@ -233,7 +233,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
-      width: node.width ?? pixelDimension(node.style?.width) ?? (isFrameNode(node) ? undefined : DEFAULT_NODE_WIDTH),
+      width: recordedNodeWidth(node),
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {

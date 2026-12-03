@@ -1,5 +1,8 @@
 .selection-region, .selection-resizer { position: absolute; z-index: 4; pointer-events: none; }
 .selection-resizer { z-index: 5; }
+.react-flow[data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
+.react-flow__node[data-selection-preview] { outline: var(--canvas-selection-preview-stroke, 2px) solid var(--color-accent); }
+.react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
 [data-selection-region-surface] { border: 1px solid var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
 /* Within the pane, the viewport (z-index 2) owns object hits while editing.
    A retained marquee sits above it and accepts clicks across its entire fill. */

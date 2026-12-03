@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/favicon.svg">
+    <title>左侧边页体验 · ThoughtDAG</title>
+  </head>
+  <body data-type-surface="screen">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script type="module">
+      const projectId = '0dd12055-132d-465d-9860-44fbce5519ae';
+      const root = document.getElementById('root');
+      const observer = new MutationObserver(selectCanvas);
+      observer.observe(root, { childList: true, subtree: true });
+      selectCanvas();
+
+      async function selectCanvas() {
+        if (!root.querySelector('[data-canvas-workspace]')) return;
+        observer.disconnect();
+        const { bootProjects, useProjects, switchProject } = await import('/src/store/projects.ts');
+        await bootProjects();
+        const { projects, activeId } = useProjects.getState();
+        if (activeId === projectId) return;
+        if (projects.some(project => project.id === projectId)) {
+          await switchProject(projectId);
+          window.dispatchEvent(new Event('td:project-switched'));
+        } else {
+          const { toast } = await import('/src/lib/ui-store.ts');
+          toast('info', '请在画布库导入「左侧边页体验.thoughtdag.json」以恢复这张画布。');
+        }
+      }
+    </script>
+  </body>
+</html>

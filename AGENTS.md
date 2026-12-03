@@ -29,6 +29,11 @@ npm run lint
 - 与用户交流用中文；代码标识符和注释保持英文。
 - UI 文案（i18n、tooltip、toast、placeholder）不出现第三方品牌名。功能性标识除外：环境变量名、导入格式的身份（如 ChatGPT 导出文件）、实际数据源（arXiv、Semantic Scholar）。举例、推荐、宣传式的品牌提及一律用通称（"外部 OCR 工具""其他助手"）或扩展名（.docx）替代。
 
+## 优化验收
+
+- 做性能或交互优化前，写明用户的完整操作、预期改善，以及成本最可能转移到哪一步。复用这条路径的测试，核对主指标、受影响步骤的指标和已有的交互约定。
+- 修改画布平移、可见节点渲染或返回编辑时，按[优化验收](docs/reference/optimization-checks.md)运行 `npm run perf:canvas`。用相同环境和样本对照改动前后的结果，保留已认可版本的基准以识别多次小幅退化。出现可重复的退化时，记录受影响的操作、幅度与取舍理由。
+
 ## 设计语言
 
 - 集合浏览页按[页面层级规范](DESIGN.md#collection-pages)使用共享角色组织页面标题、结果分区、条目和辅助操作。新增产品主内容区时声明页面类型。运行 `npm run hierarchy:check`，按[集合浏览页验收](docs/reference/design-acceptance.md#集合浏览页的层级验收)复核实际渲染。
