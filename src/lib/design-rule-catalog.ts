@@ -3,7 +3,7 @@ import { layoutAxisGap } from './layout-spacing';
 import type { CanvasLayoutOptions } from './canvas-layout';
 import {
   edgeHitWidth, edgeLabelScale, edgeOrderScale, edgeStrokeScale, nodeHorizontalInset, nodeInnerRadius,
-  nodeOuterRadius, projectLength, resizeMarkSize, rulerGeometry, RESIZE_HIT_SIZE, SELECTED_EDGE_WIDTH,
+  nodeOuterRadius, projectLength, SHAPE_EDGE_HIT, SHAPE_CORNER_HIT, rulerGeometry, SELECTED_EDGE_WIDTH,
   EDGE_HIT_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM, EDGE_STROKE_MIN_ZOOM,
 } from './canvas-dimensions';
 import { canvasGrid } from './canvas-grid';
@@ -290,18 +290,18 @@ export const designRules: readonly DesignRule[] = [
   gridGap('dots', '点阵间距', 'Dot grid spacing'),
   gridGap('fine', '细网格间距', 'Minor grid spacing'),
   gridGap('major', '粗网格间距', 'Major grid spacing'),
-  rule('handleMark', 'handles', 'handle', wording('尺寸手柄可见长度', 'Visible resize grip'),
+  rule('cornerHit', 'handles', 'hit', wording('节点角落命中范围', 'Node corner hit area'),
     wording(
-      '14 × 画布倍率，屏幕长度限制在 12 至 16 px。',
-      '14 × canvas zoom, bounded to 12–16 screen px.',
+      '角落区域在屏幕上最多占 16 px；极小节点为相邻侧边留出空间。',
+      'Each corner spans up to 16 screen pixels and shrinks on very small nodes.',
     ),
-    c => resizeMarkSize(c.zoom)),
-  rule('handleHit', 'handles', 'hit', wording('尺寸手柄命中宽度', 'Resize grip hit width'),
+    c => Math.min(SHAPE_CORNER_HIT, 7 + Math.min(c.width, c.height) * c.zoom * 0.24)),
+  rule('handleHit', 'handles', 'hit', wording('节点侧边命中宽度', 'Node side hit width'),
     wording(
       '保持固定的屏幕命中宽度。',
       'Constant target width in screen pixels.',
     ),
-    () => RESIZE_HIT_SIZE),
+    () => SHAPE_EDGE_HIT),
   rule('edgeStroke', 'edges', 'stroke', wording('选中连线的线宽', 'Selected edge stroke'),
     wording(
       '选中线宽 × 倍率，缩小到 32% 后保持线宽。',

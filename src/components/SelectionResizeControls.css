@@ -12,6 +12,8 @@
 .react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
 [data-selection-region-surface] { box-shadow: inset 0 0 0 var(--selection-pixel) var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
 .selection-region[data-selection-region-mode="editing"] { z-index: var(--selection-below-graph); }
+.selection-resizer:not([data-selection-region-surface]) { z-index: auto; }
+.selection-resizer:not([data-selection-region-surface], [data-single-selection-move]) > .selection-move-surface { z-index: var(--selection-above-graph); }
 .selection-region[data-selection-region-mode="editing"] > .selection-region-hit { z-index: 0; }
 /* A single object's editor, ports and header keep their native hit targets.
    Its exposed marquee fill sits below the objects and above the editing range. */
@@ -27,16 +29,12 @@
 .react-flow:has([data-selection-resizer], .react-flow__selection) .react-flow__node.selected .react-flow__resize-control { display: none; }
 .selection-move-surface { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; pointer-events: auto; touch-action: none; background: transparent; }
 .selection-move-surface:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); outline-offset: calc(2 * var(--selection-pixel)); }
-.selection-resize-handle { position: absolute; z-index: 1; width: calc(var(--resize-hit-size) / var(--resize-scale)); height: calc(var(--resize-hit-size) / var(--resize-scale)); pointer-events: auto; transform: translate(-50%, -50%); }
-.selection-resize-width { left: 100%; top: 50%; }
-.selection-resize-height { left: 75%; top: 100%; }
-.selection-resize-both { left: 100%; top: 100%; }
 .selection-region:is([data-zero-width], [data-zero-height])::before {
   content: ''; position: absolute; left: 0; top: 0;
   width: max(var(--selection-pixel), 100%); height: max(var(--selection-pixel), 100%); background: var(--color-accent);
 }
 /* Keep range grips above the selection's move surface. */
-.selection-region-grips { position: absolute; z-index: calc(var(--selection-above-graph) + 2); pointer-events: none; }
+.selection-region-grips { position: absolute; z-index: calc(var(--selection-above-graph) + 1); pointer-events: none; }
 .selection-region-grips > .selection-resize-height { left: 50%; }
 .selection-region-grips[data-narrow] .resize-grip { transform: none; }
 .selection-region-resize { left: 0; top: 0; }
@@ -51,3 +49,10 @@
     transition-duration: 0s !important;
   }
 }
+.selection-region-grips[data-point] > [data-selection-region-edge='bottom-right'] {
+  width: calc(var(--resize-hit-size) / var(--resize-scale)); height: calc(var(--resize-hit-size) / var(--resize-scale));
+  left: 0; top: 0; right: auto; bottom: auto; transform: translate(-50%, -50%);
+}
+[data-selection-shape-edges] { position: absolute; z-index: calc(var(--selection-above-graph) + 2); pointer-events: none; }
+
+.selection-resizer .selection-size-pad { z-index: calc(var(--selection-above-graph) + 2); }

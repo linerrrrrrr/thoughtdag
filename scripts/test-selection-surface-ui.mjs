@@ -81,11 +81,12 @@ async function panPoint(point, button) {
   assert.equal(after.zoom, before.zoom);
 }
 
-async function fixture({ zoom = 1, preselect = false, locked = false, frames = false } = {}) {
+async function fixture({ zoom = 1, preselect = false, locked = false, frames = false, longAnswer = false } = {}) {
   await page.keyboard.press('Escape');
-  await page.evaluate(({ preselect, locked, frames }) => {
-    const data = (id, extra = {}) => ({ question: `研究节点 ${id}`, displayName: `研究节点 ${id}`,
-      response: 'A stable answer for pointer gesture tests.', responses: ['A stable answer for pointer gesture tests.'], responseIndex: 0,
+  await page.evaluate(({ preselect, locked, frames, longAnswer }) => {
+    const answer = 'A stable answer for pointer gesture tests. '.repeat(longAnswer ? 40 : 1).trim();
+    const data = (id, extra = {}) => ({ question: `研究节点 ${id}`, displayName: `研究节点 ${id}`, detailLevel: 'full',
+      response: answer, responses: [answer], responseIndex: 0,
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, highlights: [], attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], tokenCount: 10, roleMode: 'inherit', ...extra });
     let nodes = [
       { id: 'a', position: { x: 140, y: 140 }, width: 400, height: 240, data: data('a', { canvasGroupId: 'group-ab', lockAspectRatio: locked }) },
@@ -111,7 +112,7 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
     window.__canvasEditing.getState().reset();
     window.__store.setState({ nodes, edges, selectedNodeIds: ids, selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
     window.__ui.setState({ panelOpen: false, panelNodeId: null, tutorialOpen: false, releaseNotesOpen: false, drafts: {} });
-  }, { preselect, locked, frames });
+  }, { preselect, locked, frames, longAnswer });
   await page.waitForTimeout(650);
   await page.evaluate(zoom => window.__rf.setViewport({ x: 80, y: zoom === 1 ? 20 : 110, zoom }, { duration: 0 }), zoom);
   await page.waitForFunction(() => window.__store.getState().nodes.every(item => item.measured?.width && item.measured?.height));
@@ -263,9 +264,10 @@ try {
     assertMoved(programmedBefore, await geometry(), ['a', 'b'], 20 / zoom, 15 / zoom);
     check(`a programmatic selection can move from over a card, not only the gaps, at ${zoom} zoom`);
 
-    await fixture({ zoom, preselect: true });
+    // These drags test two unconstrained axes. A short answer can hit its live
+    // height limit at an intermediate width before the pointer reaches its target.
+    await fixture({ zoom, preselect: true, longAnswer: true });
     const cornerBefore = await geometry();
-    await page.locator('[data-selection-resize="both"]').hover();
     const corner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(corner);
     await dragPoint({ x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, 40 * zoom, 60 * zoom);
     const cornerAfter = await geometry();
@@ -279,9 +281,8 @@ try {
     await redo(); assert.deepEqual(await geometry(), cornerAfter);
     check(`releasing the corner commits both dimensions with one undo step at ${zoom} zoom`);
 
-    await fixture({ zoom, preselect: true, locked: true });
+    await fixture({ zoom, preselect: true, locked: true, longAnswer: true });
     const mixedBefore = await geometry();
-    await page.locator('[data-selection-resize="both"]').hover();
     const mixedCorner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(mixedCorner);
     await dragPoint({ x: mixedCorner.x + mixedCorner.width / 2, y: mixedCorner.y + mixedCorner.height / 2 }, 2 * zoom, 60 * zoom);
     const mixedAfter = await geometry();
@@ -501,7 +502,7 @@ try {
 
   await marqueeNodes(['frame'], 80, ['inside', 'inside-two', 'partial-in']);
   await page.locator('[data-selection-target="frames"]').click(); await selected(['frame']);
-  for (const target of ['fill', 'header', 'border']) {
+  for (const target of ['fill', 'header']) {
     const before = await geometry(), box = await marquee.boundingBox();
     const handle = target === 'fill' ? box : await node('frame').locator(`[data-frame-${target}]`).first().boundingBox();
     const origin = { x: target === 'fill' ? box.x + box.width - 40 : handle.x + handle.width * .45,
@@ -516,7 +517,19 @@ try {
     assertMoved(before, after, ['frame', 'inside', 'inside-two', 'partial-in'], dx, dy);
     await assertMarqueeMoved(box, dx * 0.5, dy * 0.5, 'frames');
   }
-  check('a frame marquee moves with its linked members from the fill, frame header and frame border');
+  check('a frame marquee moves with its linked members from the fill and frame header');
+  const beforeFrameResize = await geometry(), capturedFrame = await marquee.boundingBox();
+  const frameBox = await node('frame').boundingBox();
+  const edge = { x: frameBox.x + frameBox.width * .45, y: frameBox.y + frameBox.height };
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-resize-edge]')?.dataset.resizeEdge,
+    edge), 'bottom', 'The geometric frame border receives the resize gesture');
+  await dragPoint(edge, 12, 20);
+  const resizedFrame = await geometry();
+  near(resizedFrame[0].height, beforeFrameResize[0].height + 40, 'Frame height follows its bottom edge at 0.5 zoom');
+  assert.deepEqual(resizedFrame.slice(1), beforeFrameResize.slice(1));
+  assert.deepEqual(resizedFrame[0].position, beforeFrameResize[0].position);
+  assert.deepEqual(await marquee.boundingBox(), capturedFrame);
+  check('resizing the border of a linked frame leaves its captured range and enclosed nodes in place');
 
   assert.deepEqual(errors, [], 'No runtime errors'); assert.deepEqual(writes, [], 'No model or external write requests');
   assert.deepEqual(failures, [], 'All compatibility probes pass');

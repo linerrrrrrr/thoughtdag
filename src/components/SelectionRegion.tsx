@@ -56,8 +56,12 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
       return;
     }
     if (previous?.region === region && previous.nodes !== nodes) {
-      const tracked = (editing || handleTarget === 'objects') && target !== 'edges' ? candidates[target] : [];
-      const shift = selectionDisplacement(previous.nodes, nodes, tracked, handleTarget === 'objects');
+      const sizingSelection = handleTarget === 'objects';
+      const tracked = (editing || sizingSelection) && target !== 'edges' ? candidates[target] : [];
+      // Undoing a size change also keeps the drawn range after switching
+      // object types. Only an active group can translate the range.
+      const resizeIds = mode !== 'inactive' && !sizingSelection ? [...candidates.nodes, ...candidates.frames] : tracked;
+      const shift = selectionDisplacement(previous.nodes, nodes, tracked, { resizeIds, sizingSelection });
       if (!shift) {
         state.setSelectionRegion(null);
         return;

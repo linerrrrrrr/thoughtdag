@@ -1655,9 +1655,9 @@
     "file": "src/components/NodeResizeControls.tsx",
     "symbol": "NodeResizeControls",
     "group": "canvas",
-    "title": "节点尺寸控制柄",
+    "title": "拖动节点边缘",
     "category": "画布节点",
-    "description": "拖动选中节点边缘的控制柄，调整宽度、高度或两者。",
+    "description": "将指针移到选中节点的四边或四角，沿边缘拖动改变尺寸。",
     "storyId": "parts-canvas--node-resize-controls"
   },
   {
@@ -2053,16 +2053,6 @@
     "storyId": "parts-content--resizable-conversation"
   },
   {
-    "key": "ResizeGrip",
-    "file": "src/components/ResizeGrip.tsx",
-    "symbol": "ResizeGrip",
-    "group": "canvas",
-    "title": "尺寸调节标记",
-    "category": "画布节点",
-    "description": "在节点边缘找到横向、纵向和对角线标记，拖动改变尺寸。",
-    "storyId": "parts-canvas--resize-grip"
-  },
-  {
     "key": "ResponseSection",
     "file": "src/components/focus-panel/ResponseSection.tsx",
     "symbol": "ResponseSection",
@@ -2234,7 +2224,7 @@
     "group": "canvas",
     "title": "框选范围手柄",
     "category": "画布选区与分区",
-    "description": "拖动框选范围的角或边缘更新命中对象。缩到一点后，拉动右下角可重新展开。",
+    "description": "沿蓝框的左边或右边拖动可改宽，沿上边或下边拖动可改高，四个角都可同时改宽高。越过节点时，选中状态随之更新。缩到一点后，拖动右下角可重新展开。",
     "storyId": "parts-canvas--selection-region-resize-handle"
   },
   {
@@ -2242,10 +2232,20 @@
     "file": "src/components/SelectionResizeControls.tsx",
     "symbol": "SelectionResizeControls",
     "group": "canvas",
-    "title": "选区尺寸控制柄",
+    "title": "批量调整节点边缘",
     "category": "画布选区与分区",
-    "description": "拖动所选对象边界上的手柄调整尺寸。框选后可在选区属性的「尺寸」中启用这组手柄。",
+    "description": "框选后，拖动任一选中对象的边或角可批量调节尺寸。在选区属性中启用画布尺寸调整，也可直接拖动整组的包围框。",
     "storyId": "parts-canvas--selection-resize-controls"
+  },
+  {
+    "key": "SelectionSpringPad",
+    "file": "src/components/SelectionSpringPad.tsx",
+    "symbol": "SelectionSpringPad",
+    "group": "canvas",
+    "title": "选区尺寸摇杆",
+    "category": "画布选区与分区",
+    "description": "按住圆点向右推，笔记到 860 像素宽时停住，对话继续变宽。按住往左推，对话先收窄，抵消超出上限的距离后笔记也开始收窄。松手再拖，从各自当前的宽度开始。",
+    "storyId": "parts-canvas--selection-spring-pad"
   },
   {
     "key": "SelectionTargetControl",

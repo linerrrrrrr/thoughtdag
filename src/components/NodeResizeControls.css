@@ -1,78 +1,45 @@
-/* Geometry grips share one visual vocabulary; hit targets are independent of it. */
-.node-resize-controls { position: absolute; inset: 0; pointer-events: none; z-index: 12; }
-.node-resize-handle { pointer-events: auto; }
-.node-resize-handle,
-.selection-resize-handle {
-  display: grid;
-  place-items: center;
+/* The side bands straddle the contour. Their corners take precedence over the
+   adjoining sides, without adding another visible object to the canvas. */
+.node-resize-controls { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.shape-resize-handle[data-resize-edge] {
+  --edge-band: calc(var(--shape-edge-hit, 10px) / var(--resize-scale, 1));
+  --edge-outset: calc(-7px / var(--resize-scale, 1));
+  --corner-size: calc(var(--shape-corner-hit, 16px) / var(--resize-scale, 1));
+  position: absolute;
+  z-index: 2;
+  display: block;
+  inset: auto;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--radius-control) / var(--resize-scale, 1));
+  border-radius: 0;
   background: transparent;
-  color: var(--color-ink-faint);
+  color: transparent;
+  transform: none;
+  pointer-events: auto;
   touch-action: none;
   user-select: none;
-  transition: color 120ms ease;
 }
-.node-resize-handle > *,
-.selection-resize-handle > * { pointer-events: none; }
-.node-resize-handle:hover,
-.node-resize-handle:focus-visible,
-.node-resize-handle[data-resize-active='true'],
-.selection-resize-handle:hover,
-.selection-resize-handle:focus-visible,
-.selection-resize-handle[data-resize-active='true'] { color: var(--color-accent); }
-.node-resize-handle:focus-visible,
-.selection-resize-handle:focus-visible {
-  outline: calc(2px / var(--resize-scale, 1)) solid var(--color-accent);
-  outline-offset: calc(2px / var(--resize-scale, 1));
+.shape-resize-handle[data-resize-edge]:focus-visible {
+  outline: calc(1px / var(--resize-scale, 1)) solid var(--color-accent);
+  outline-offset: calc(-1px / var(--resize-scale, 1));
 }
-
-.node-resize-handle {
-  position: absolute;
-  z-index: 12;
-  width: calc(var(--resize-hit-size) / var(--resize-scale));
-  height: calc(var(--resize-hit-size) / var(--resize-scale));
-  transform: translate(-50%, -50%);
+.shape-resize-handle:is([data-resize-edge='left'], [data-resize-edge='right']) {
+  top: 0; width: var(--edge-band); height: 100%;
 }
-.node-resize-width { left: 100%; top: 50%; }
-.node-resize-height { left: 75%; top: 100%; }
-.node-resize-both { left: 100%; top: 100%; }
-.node-resize-controls[hidden],
-.node-resize-handle[hidden],
-.selection-resize-handle[hidden] { display: none; }
-
-.resize-grip {
-  --grip-length: calc(var(--resize-mark-size, 14px) / var(--resize-scale, 1));
-  --grip-stroke: calc(2px / var(--resize-scale, 1));
-  display: block;
-  flex: none;
+.shape-resize-handle:is([data-resize-edge='top'], [data-resize-edge='bottom']) {
+  left: 0; width: 100%; height: var(--edge-band);
 }
-.resize-grip-width,
-.resize-grip-height { background: currentColor; border-radius: calc(var(--radius-port) / var(--resize-scale, 1)); }
-/* Keep axis marks clear of the selection outline, like the corner mark.
-   Only the mark moves; the screen-sized pointer target stays on the edge. */
-.resize-grip-width {
-  width: var(--grip-stroke);
-  height: var(--grip-length);
-  transform: translateX(calc(-6px / var(--resize-scale, 1)));
+.shape-resize-handle[data-resize-edge='left'] { left: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge='right'] { right: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge='top'] { top: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge='bottom'] { bottom: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge*='-'] {
+  z-index: 3;
+  width: min(var(--corner-size), calc(24% - var(--edge-outset)));
+  height: min(var(--corner-size), calc(24% - var(--edge-outset)));
 }
-.resize-grip-height {
-  width: var(--grip-length);
-  height: var(--grip-stroke);
-  transform: translateY(calc(-6px / var(--resize-scale, 1)));
-}
-.resize-grip-both {
-  width: var(--grip-length);
-  height: var(--grip-length);
-  transform: translate(calc(-6px / var(--resize-scale, 1)), calc(-6px / var(--resize-scale, 1)));
-}
-
-.selection-resizer[data-selection-gesture='width'] .selection-resize-width,
-.selection-resizer[data-selection-gesture='height'] .selection-resize-height,
-.selection-resizer[data-selection-gesture='both'] .selection-resize-both { color: var(--color-accent); }
-
-@media (prefers-reduced-motion: reduce) {
-  .node-resize-handle,
-  .selection-resize-handle { transition: none; }
-}
+.shape-resize-handle[data-resize-edge^='top-'] { top: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge^='bottom-'] { bottom: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge$='-left'] { left: var(--edge-outset); }
+.shape-resize-handle[data-resize-edge$='-right'] { right: var(--edge-outset); }
+.node-resize-controls[hidden], .shape-resize-handle[hidden] { display: none; }

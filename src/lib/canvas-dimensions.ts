@@ -54,6 +54,13 @@ export const rulerGeometry = {
 /** Side ports share a header-height baseline, even when card bodies differ. */
 export const sideAnchorOffset = (height: number) => Math.min(56, Math.max(0, height - 12));
 
+export function projectedBounds(bounds: { x: number; y: number; width: number; height: number }, cameraX: number, cameraY: number, zoom: number) {
+  return {
+    left: cameraX + projectLength(bounds.x, zoom), top: cameraY + projectLength(bounds.y, zoom),
+    width: projectLength(bounds.width, zoom), height: projectLength(bounds.height, zoom),
+  };
+}
+
 export function canvasBoundsStyle(rect: { x: number; y: number; width: number; height: number }) {
   return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
 }
@@ -66,7 +73,8 @@ export const edgeStrokeScale = numbers.edgeStroke;
 export const edgeLabelScale = numbers.edgeLabel;
 export const edgeOrderScale = numbers.edgeOrder;
 export const edgeHitWidth = (zoom: number, base = defaultEdgeHitWidth) => Math.max(base, minimumEdgeHitWidth / zoom);
-export const resizeMarkSize = (zoom: number) => Math.min(16, Math.max(12, 14 * zoom));
+export const SHAPE_EDGE_HIT = 10;
+export const SHAPE_CORNER_HIT = 16;
 export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';

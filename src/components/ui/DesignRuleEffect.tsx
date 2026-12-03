@@ -55,7 +55,6 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
   const style = {
     '--sample-value': value / density + 'px',
     '--sample-body': designRuleValue(sample === 'lineHeight' && id.endsWith('Line') ? id.slice(0, -4) : 'body', context) / density + 'px',
-    '--sample-mark': designRuleValue('handleMark', context) / density + 'px',
     '--sample-port': port ? designRuleValue(id === 'overviewPortHit' || id === 'overviewPort' ? 'overviewPort' : 'port', context) / density + 'px' : undefined,
     '--sample-port-radius': port ? designRuleValue('portRadius', context) / density + 'px' : undefined,
     '--sample-width': boxWidth * fit + 'px',
@@ -137,7 +136,8 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
         <span>{t('canvasType.sampleFirst')}</span><span>{t('canvasType.sampleNext')}</span>
       </div>}
       {sample === 'stroke' && !isRuler && <div className="effect-stroke" data-rule-sample={id} />}
-      {hit && <div className="effect-handle-box" data-port-hit={port || undefined} data-edge-hit={id === 'edgeHit' || undefined}>
+      {hit && <div className="effect-handle-box" data-port-hit={port || undefined} data-edge-hit={id === 'edgeHit' || undefined}
+        data-shape-side-hit={id === 'handleHit' || undefined}>
         <span className="effect-target" data-rule-sample={id}><i /></span>
       </div>}
       {sample === 'size' && <div className="effect-square" data-port={port || undefined} data-rule-sample={id} />}

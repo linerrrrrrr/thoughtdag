@@ -25,7 +25,8 @@ await page.addInitScript(() => {
   localStorage.setItem('thoughtdag.tutorialDone', '1');
 });
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
-const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, width, height, position, data }) => ({ id, width, height, position, keep: data.keepOverviewHeight })));
+const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, width, height, position, data }) =>
+  ({ id, width, height, position, keep: data.keepOverviewHeight, overviewHeight: data.overviewResizeHeight })));
 const edges = () => page.evaluate(() => window.__store.getState().edges.map(({ selected: _selected, ...edge }) => edge));
 const selectedEdges = () => page.evaluate(() => window.__store.getState().edges.filter(edge => edge.selected).map(edge => edge.id).sort());
 const fixture = async (zoom = 0.6) => {
@@ -46,12 +47,12 @@ const fixture = async (zoom = 0.6) => {
   await page.waitForTimeout(250);
 };
 const drag = async (axis, dx, dy, cancel = false) => {
-  await page.locator(`[data-selection-resize="${axis}"]`).hover();
   const box = await page.locator(`[data-selection-resize="${axis}"]`).boundingBox();
   assert.ok(box);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const x = box.x + box.width * (axis === 'height' ? .25 : .5), y = box.y + box.height * (axis === 'width' ? .35 : .5);
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 12 });
+  await page.mouse.move(x + dx, y + dy, { steps: 12 });
   if (cancel) await page.keyboard.press('Escape');
   await page.mouse.up();
   await page.waitForTimeout(150);
@@ -83,12 +84,16 @@ try {
   const overviewHeights = await page.locator('.react-flow__node').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
   await drag('height', 0, 60);
   const tall = await geometry();
-  for (let i = 0; i < 3; i++) { near(tall[i].height, sized[i].height + 100); assert.equal(tall[i].width, sized[i].width); assert.deepEqual(tall[i].position, sized[i].position); }
+  for (let i = 0; i < 3; i++) {
+    near(tall[i].overviewHeight, overviewHeights[i] / .6 + 100);
+    assert.equal(tall[i].height, sized[i].height); assert.equal(tall[i].width, sized[i].width);
+    assert.deepEqual(tall[i].position, sized[i].position);
+  }
   await page.screenshot({ path: `${output}/nodes-light.png` });
   await drag('both', 30, 30, true); assert.deepEqual(await geometry(), tall);
   const afterOverviewHeights = await page.locator('.react-flow__node').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
-  afterOverviewHeights.forEach((height, index) => near(height, overviewHeights[index]));
-  check('vertical resize saves full-card dimensions while overviews fit content; Escape cancels the complete drag');
+  afterOverviewHeights.forEach((height, index) => near(height, overviewHeights[index] + (index < 3 ? 60 : 0)));
+  check('vertical overview resizing changes the visible height and keeps full-card heights; Escape cancels the drag');
   await page.locator('[data-selection-resize="width"]').focus();
   await page.keyboard.press('Shift+ArrowRight');
   sized = await geometry(); for (let i = 0; i < 3; i++) near(sized[i].width, tall[i].width + 10);

@@ -6,6 +6,8 @@ import type { ThoughtNode as ThoughtNodeType, ThoughtData } from '../types';
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import NodeConnectionHandles from './NodeConnectionHandles';
+import NodeResizeControls from './NodeResizeControls';
+import { isViewerMode } from '../lib/viewer';
 import NodeOverview from './NodeOverview';
 import { useNodeDetail } from '../lib/node-detail';
 import { getNodeDisplayName } from '../lib/node-display-name';
@@ -51,13 +53,15 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
   const kind: 'human' | 'prompt' = data.stepKind === 'human' ? 'human' : 'prompt';
 
   return (
-    <div ref={root} className={`bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${selected ? 'node-selected' : ''}`} style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 440, height: overview ? undefined : configuredHeight }}
+    <div ref={root} className={`relative bg-card border border-dashed rounded-node flex flex-col ${KIND_STYLES[kind]} ${selected ? 'node-selected' : ''}`} style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 440, height: overview ? data.overviewResizeHeight : configuredHeight }}
       data-type-surface="canvas-geometry" data-node-detail-level={overview ? (tier === 'glyph' ? 'compact' : 'summary') : 'full'} data-node-detail-locked={data.detailLevel || undefined}
       data-node-overview-surface={overview ? (tier === 'glyph' ? 'compact' : 'summary') : undefined}
+      data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
       data-node-overview-kind={overview ? (kind === 'human' ? 'human' : 'start') : undefined} data-node-paradigm
-      onFocusCapture={() => setEditing(true)}
+      onFocusCapture={event => { if (!(event.target instanceof Element && event.target.closest('[data-node-resize]'))) setEditing(true); }}
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setEditing(false); }}>
       <NodeConnectionHandles id={id} muted large={overview} />
+      {!isViewerMode && <NodeResizeControls id={id} selected={selected} overview={overview} />}
       {overview ? <div data-cursor="inherit" className="drag-handle" onDoubleClick={(event) => {
         event.stopPropagation();
         setEditing(true);

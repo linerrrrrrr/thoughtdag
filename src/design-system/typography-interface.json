@@ -84,6 +84,10 @@
     "src/components/SelectionResizeControls.tsx": {
       "[data-selection-resizer]": "canvas-geometry"
     },
+    "src/components/SelectionSpringPad.tsx": {
+      "[data-selection-size-status]": "canvas-screen-tools",
+      "[data-selection-size-pad]": "canvas-screen-tools"
+    },
     "src/components/SuperDocEditor.tsx": {
       "[data-superdoc-toolbar]": "portal",
       "[data-docx-hide-tools]": "portal",

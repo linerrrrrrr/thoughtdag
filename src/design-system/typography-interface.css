@@ -64,3 +64,10 @@ body[data-type-surface="screen"] { zoom: var(--ui-scale); font-size: var(--text-
 [data-type-surface="share-artwork"] .tmap-statline b { font-size: calc(16px * var(--tmx)); }
 [data-type-surface="share-artwork"] .tmap-brand .tmap-bt { font-size: 10px; }
 [data-type-surface="share-artwork"] .tmap-brand .tmap-bt b { font-size: 12px; }
+
+/* The size pad stays screen-sized inside the scaled canvas viewport. */
+[data-type-surface='canvas-viewport'] [data-selection-size-pad][data-type-surface='canvas-screen-tools'] {
+  zoom: 1;
+  transform: scale(var(--pad-scale, 1));
+  transform-origin: top left;
+}

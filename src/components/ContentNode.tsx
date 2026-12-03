@@ -201,8 +201,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     // Stored dimensions belong to the complete material, not its overview.
     return (
       <div data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="compact" data-node-detail-locked={data.detailLevel || undefined} className={`material-${kind} drag-handle w-full ${selected || selectedNodeId === id ? 'glyph-selected' : ''}`}
-        style={nodeShellMetrics(width, height)}
+        style={{ ...nodeShellMetrics(width, height), height: data.overviewResizeHeight }}
         data-node-overview-surface="compact" data-node-overview-kind={kind}
+        data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }} data-glyph-node
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -213,6 +214,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined} />
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
+        {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview />}
       </div>
     );
   }
@@ -222,7 +224,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       <div
         className={`content-card material-${kind} w-full flex flex-col animate-fade-in ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
         data-cursor="inherit" data-type-surface="canvas-geometry" data-node-overview-surface="summary" data-node-overview-kind={kind}
-        style={nodeShellMetrics(width, height)}
+        data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
+        style={{ ...nodeShellMetrics(width, height), height: data.overviewResizeHeight }}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -254,6 +257,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         </div>
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
+        {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview />}
       </div>
     );
   }
@@ -524,7 +528,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </div>
 
       </div>
-      {!isViewerMode && (selected || selectedNodeId === id) && !zoomedOut && <NodeResizeControls id={id} />}
+      {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} />}
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'note' ? 'note' : undefined} />
       <NodeConnectionHandles id={id} isTargetAllowed={false} muted />

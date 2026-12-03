@@ -64,23 +64,41 @@ export type EdgeSelectionPath = { id: string; points: Point[] };
 type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
 export type SelectionRegion = RegionMembers & { rect: Rect; base?: RegionMembers };
 
-/** A rigid move carries the marquee, including during native node drags and undo/redo. */
-export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[], sizingSelection = false): Point | null {
+/** Size edits keep the captured range and members. A rigid move carries the marquee. */
+export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[],
+  { resizeIds = selectedIds, sizingSelection = false }: { resizeIds?: string[]; sizingSelection?: boolean } = {}): Point | null {
   if (before.length !== after.length) return null;
+  const resizable = new Set(resizeIds);
   const moved = new Set<string>();
+  let resized = false;
   let displacement: Point | undefined;
   for (let i = 0; i < after.length; i++) {
     const previous = before[i], next = after[i];
     if (previous === next) continue;
     if (previous.id !== next.id) return null;
-    if ((previous.width !== next.width || previous.height !== next.height) && !(sizingSelection && selectedIds.includes(next.id))) return null;
+    const overviewChanged = previous.data.overviewResizeHeight !== next.data.overviewResizeHeight;
+    const widthChanged = previous.width !== next.width;
+    const heightBefore = overviewChanged ? previous.data.overviewResizeHeight : previous.height;
+    const heightAfter = overviewChanged ? next.data.overviewResizeHeight : next.height;
+    const sizeChanged = widthChanged || heightBefore !== heightAfter || previous.height !== next.height;
+    if (sizeChanged) {
+      if (!resizable.has(next.id)) return null;
+      resized = true;
+    }
     const x = next.position.x - previous.position.x, y = next.position.y - previous.position.y;
     if (!x && !y) continue;
+    // Moving a leading edge changes position as well as size. Only a drag of
+    // the whole object should translate the saved marquee. An auto dimension
+    // can be absent again after undo, before the DOM remeasures the node.
+    if (sizeChanged
+      && (!x || widthChanged && (previous.width == null || next.width == null || Math.abs(x + next.width - previous.width) < 1e-6))
+      && (!y || heightBefore !== heightAfter && (heightBefore == null || heightAfter == null || Math.abs(y + heightAfter - heightBefore) < 1e-6))) continue;
     if (!displacement) displacement = { x, y };
     else if (Math.abs(displacement.x - x) > 1e-6 || Math.abs(displacement.y - y) > 1e-6) return null;
     moved.add(next.id);
   }
   if (!displacement) return { x: 0, y: 0 };
+  if (resized && !sizingSelection) return null;
   return selectedIds.length && selectedIds.every(id => moved.has(id)) ? displacement : null;
 }
 

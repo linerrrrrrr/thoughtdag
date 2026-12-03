@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
-import { NodeResizer, useStore as useRfStore, type NodeProps } from '@xyflow/react';
+import { useStore as useRfStore, type NodeProps } from '@xyflow/react';
+import NodeResizeControls from './NodeResizeControls';
 import { Link2, Link2Off } from 'lucide-react';
 import type { ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
@@ -16,9 +17,6 @@ import { frameHeaderScale, FRAME_HEADER_INSET, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT
 // (the same semantic-zoom trick as cards).
 // Color is a FIXED palette (no picker): frames are pure navigation objects,
 // so color is function, not decoration (palette lives in lib/constants).
-
-/** Resizing is a step of its own: settle before, record after. */
-const recordStep = () => useStore.getState().pushHistory();
 
 export function FrameNavigationMenu({ frames, onLocate, style, panelRef }: {
   frames: ThoughtNodeType[]; onLocate?: (frame: ThoughtNodeType) => void; style?: CSSProperties; panelRef?: Ref<HTMLDivElement>;
@@ -156,16 +154,11 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
       </div>
       {/* Empty space passes through to the canvas so it can start a marquee. */}
       <div className="flex-1" data-frame-background />
-      {/* Edge strips: the border is a drag handle too, so a large frame can be
-          moved without reaching its title bar. Rendered BEFORE the resizer so
-          the resizer's handles win when the frame is selected. */}
+      {/* The inner margin moves a frame; the outer contour resizes it. */}
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-x-0 bottom-0 h-2.5" />
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-y-0 left-0 w-2.5" />
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-y-0 right-0 w-2.5" />
-      {/* resize handles: NO manual scaling — React Flow's autoScale already
-          counter-scales them (Math.max(1/zoom, 1)), so they keep a constant
-          screen size; scaling here again would compound to huge squares */}
-      <NodeResizer isVisible={selected && !isViewerMode} minWidth={FRAME_MIN_WIDTH} minHeight={FRAME_MIN_HEIGHT} keepAspectRatio={!!data.lockAspectRatio} onResizeStart={recordStep} onResizeEnd={recordStep} lineClassName="!border-accent/40 !pointer-events-auto" handleClassName="!bg-accent !w-2.5 !h-2.5 !rounded-[2px] !pointer-events-auto" />
+      {!isViewerMode && <NodeResizeControls id={id} selected={selected} />}
     </div>
   );
 }

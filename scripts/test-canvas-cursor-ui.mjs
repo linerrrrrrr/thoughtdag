@@ -149,8 +149,9 @@ function moved(before, after, ids, dx, dy, zoom) {
   }
 }
 
-async function dragNode(id, selector, ids, zoom, fx = .6, fy = .5) {
-  const at = await point(node(id).locator(selector).first(), fx, fy);
+async function dragNode(id, selector, ids, zoom) {
+  const target = node(id).locator(selector).first();
+  const at = await dragSurfacePoint(target);
   assert.equal(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)
     ?.closest('.react-flow__handle, .react-flow__resize-control, button, input, textarea, a[href]'), at), false,
     `${id} drag gesture starts on the drag surface, outside ports and controls`);
@@ -161,12 +162,7 @@ async function dragNode(id, selector, ids, zoom, fx = .6, fy = .5) {
     assert.equal(await node(id).evaluate(element => element.classList.contains('dragging')), true);
   });
   moved(before, await positions(), ids, 72, 30, zoom);
-  const released = await point(node(id).locator(selector).first(), fx, fy);
-  // Selecting a frame exposes its border resizer. That new hit target may
-  // own the pointer after release, but must not change the active move cursor.
-  const resizeLine = selector === '[data-frame-border]' && await page.evaluate(({ x, y }) =>
-    !!document.elementFromPoint(x, y)?.closest('.react-flow__resize-control.bottom'), released);
-  await cursorAt(released, resizeLine ? 'ns-resize' : 'grab', `${id} released drag`);
+  await cursorAt(await dragSurfacePoint(target), 'grab', `${id} released drag`);
 }
 
 async function selectText(id, selector, clear = true) {
@@ -200,15 +196,23 @@ try {
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
   for (const theme of ['light', 'dark']) for (const zoom of [1, .65]) {
     const label = `${theme} at ${zoom} zoom`;
-    await probe(`${label}: headers and frame border promise and perform dragging`, async () => {
+    await probe(`${label}: headers move cards and the frame border resizes with its directional cursor`, async () => {
       await fixture({ theme, zoom });
       await dragNode('thought', '[data-node-details-header]', ['thought'], zoom);
       await fixture({ theme, zoom });
       await dragNode('note', '.material-header', ['note'], zoom);
       await fixture({ theme, zoom });
-      await dragNode('frame', '[data-frame-header]', ['frame', 'note', 'thought'], zoom, .45);
+      await dragNode('frame', '[data-frame-header]', ['frame', 'note', 'thought'], zoom);
       await fixture({ theme, zoom });
-      await dragNode('frame', '[data-frame-border]', ['frame', 'note', 'thought'], zoom, .5);
+      const frame = await node('frame').boundingBox();
+      const at = { x: frame.x + frame.width * .38, y: frame.y + frame.height };
+      await cursorAt(at, 'ns-resize', 'Frame bottom border', '[data-resize-edge="bottom"]');
+      const before = await positions();
+      await drag(at, 24, 26);
+      const after = await node('frame').boundingBox();
+      near(after.height - frame.height, 26, 1, 'Frame bottom follows vertical pointer displacement');
+      near(after.width, frame.width, 1, 'Frame bottom ignores horizontal pointer displacement');
+      assert.deepEqual(await positions(), before, 'Sizing a linked frame keeps content in place');
     });
 
     await probe(`${label}: body text, padding, links, buttons and canvas have distinct cursors`, async () => {
@@ -217,8 +221,8 @@ try {
       await fixture({ theme, zoom });
       await selectText('note', '[data-content-body] .markdown-body p');
       await fixture({ theme, zoom });
-      await cursorAt(await point(node('thought').locator('[data-thought-body]'), .01, .1), 'default', 'Conversation body padding');
-      await cursorAt(await point(node('note').locator('[data-content-body]').locator('..'), .01, .5), 'default', 'Material body padding');
+      await cursorAt(await point(node('thought').locator('[data-thought-body]'), .025, .1), 'default', 'Conversation body padding');
+      await cursorAt(await point(node('note').locator('[data-content-body]').locator('..'), .025, .5), 'default', 'Material body padding');
       await cursorAt(await point(node('thought').locator('.conversation-answer a').first()), 'pointer', 'Reference link', 'a');
       await cursorAt(await point(node('thought').locator('[data-node-metadata-toggle]')), 'pointer', 'Metadata edit action', 'button');
       const frame = await node('frame').boundingBox();
@@ -297,26 +301,26 @@ try {
     await fixture({ detail, zoom: .65 });
     // The compact shell includes large connection targets near its edges.
     // Start on the rendered name so this exercises moving, not wiring.
-    await dragNode('note', '.node-overview-name', ['note'], .65, .3, .5);
+    await dragNode('note', '.node-overview-name', ['note'], .65);
     await fixture({ detail, zoom: .65 });
-    await dragNode('thought', '[data-node-details-header]', ['thought'], .65, .6, .5);
+    await dragNode('thought', '[data-node-details-header]', ['thought'], .65);
   });
 
   await probe('Compact material connection ports keep their crosshair inside the drag surface', async () => {
     await fixture({ detail: 'compact', zoom: .65 });
     await node('note').locator('.drag-handle').hover();
     const port = node('note').locator('[data-connection-role="source"][data-connection-side="bottom"]');
-    await cursorAt(await point(port), 'crosshair', 'Compact material source port', '.react-flow__handle');
+    const dot = await point(port); dot.y -= 5;
+    await cursorAt(dot, 'crosshair', 'Compact material source port', '.react-flow__handle');
     await page.evaluate(() => window.__store.setState(state => ({
       nodes: state.nodes.map(node => node.id === 'note' ? { ...node, connectable: false } : node),
     })));
     await page.waitForFunction(() => document.querySelector('[data-id="note"] [data-connection-role="source"]')
       ?.classList.contains('tdag-port-disabled'));
-    const disabled = await port.evaluate(el => {
-      const rect = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const disabled = await port.evaluate((el, dot) => {
+      const hit = document.elementFromPoint(dot.x, dot.y);
       return { pointerEvents: getComputedStyle(el).pointerEvents, hitsPort: !!hit?.closest('.react-flow__handle') };
-    });
+    }, dot);
     assert.deepEqual(disabled, { pointerEvents: 'none', hitsPort: false }, 'The unavailable port yields to the underlying canvas or card');
   });
 
@@ -349,12 +353,15 @@ try {
     assert.equal((await viewport()).zoom, .04);
   });
 
-  await probe('Single-node width, height and corner resize handles keep their directional cursors', async () => {
+  await probe('A selected node exposes directional cursors around its perimeter', async () => {
     await fixture();
     await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['thought']));
-    for (const [name, cursor] of [['width', 'ew-resize'], ['height', 'ns-resize'], ['both', 'nwse-resize']]) {
-      const grip = node('thought').locator('[data-node-resize="' + name + '"]');
-      await cursorAt(await point(grip), cursor, name + ' handle', '[data-node-resize]');
+    for (const [edge, fx, fy, cursor] of [
+      ['left', 0, .32, 'ew-resize'], ['right', 1, .72, 'ew-resize'], ['top', .25, 0, 'ns-resize'], ['bottom', .72, 1, 'ns-resize'],
+      ['top-left', 0, 0, 'nwse-resize'], ['top-right', 1, 0, 'nesw-resize'],
+      ['bottom-left', 0, 1, 'nesw-resize'], ['bottom-right', 1, 1, 'nwse-resize'],
+    ]) {
+      await cursorAt(await point(node('thought'), fx, fy), cursor, edge + ' edge', '[data-resize-edge="' + edge + '"]');
     }
   });
 
@@ -434,8 +441,11 @@ try {
     const before = await positions();
     await drag(at, 48, 24, at => cursorAt(at, 'grabbing', 'Moving multi-selection'));
     moved(before, await positions(), ['note', 'thought'], 48, 24, .65);
-    for (const [name, cursor] of [['width', 'ew-resize'], ['height', 'ns-resize'], ['both', 'nwse-resize']]) {
-      await cursorAt(await point(page.locator('[data-selection-resize="' + name + '"]')), cursor, 'Multi-selection ' + name);
+    for (const [edge, fx, fy, cursor] of [
+      ['right', 1, .71, 'ew-resize'], ['left', 0, .3, 'ew-resize'],
+      ['bottom', .72, 1, 'ns-resize'], ['top-right', 1, 0, 'nesw-resize'],
+    ]) {
+      await cursorAt(await point(page.locator('[data-selection-resizer]'), fx, fy), cursor, 'Multi-selection ' + edge, '[data-resize-edge="' + edge + '"]');
     }
 
     const pan = page.locator('.react-flow__controls-pan');
@@ -471,7 +481,7 @@ try {
     await fixture();
     await page.evaluate(() => window.__canvasEditing.getState().setLayoutPreview(window.__store.getState().nodes));
     await settle();
-    const at = await point(node('thought').locator('[data-node-details-header]'), .6, .5);
+    const at = await dragSurfacePoint(node('thought').locator('[data-node-details-header]'));
     await cursorAt(at, 'default', 'Layout preview header');
     const before = await positions();
     await drag(at, 40, 20);
@@ -485,7 +495,7 @@ try {
     await page.evaluate(() => window.__ui.getState().setCondenseRun({ status: 'building', total: 1 }));
     await page.locator('[data-selection-move]').waitFor({ state: 'detached' });
     const before = await positions();
-    const at = await point(node('thought').locator('[data-node-details-header]'), .6, .5);
+    const at = await dragSurfacePoint(node('thought').locator('[data-node-details-header]'));
     await cursorAt(at, 'default', 'Locked header during condense');
     await drag(at, 60, 24);
     assert.deepEqual(await positions(), before);
@@ -516,7 +526,7 @@ try {
     });
     await settle();
     for (const id of ['thought', 'note', 'frame']) {
-      const at = await point(node(id).locator('.drag-handle').first(), .6, .5);
+      const at = await dragSurfacePoint(node(id).locator('.drag-handle').first());
       await cursorAt(at, 'default', `${id} viewer header`);
     }
     const before = await positions(), camera = await viewport();

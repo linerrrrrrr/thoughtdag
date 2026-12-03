@@ -22,6 +22,8 @@ pre[tabindex], [data-cursor="text"] { cursor: text; }
 [data-cursor="resize-column"] { cursor: col-resize; }
 [data-cursor="resize-width"] { cursor: ew-resize; }
 [data-cursor="resize-height"] { cursor: ns-resize; }
+[data-cursor="resize-diagonal"] { cursor: nwse-resize; }
+[data-cursor="resize-antidiagonal"] { cursor: nesw-resize; }
 [data-cursor="zoom-in"] { cursor: zoom-in; }
 [data-cursor="unavailable"], .when-unavailable:disabled { cursor: not-allowed; }
 
@@ -35,7 +37,7 @@ pre[tabindex], [data-cursor="text"] { cursor: text; }
 .react-flow .react-flow__pane.draggable,
 .react-flow .react-flow__nodesselection-rect { cursor: grab; }
 .react-flow__node .drag-handle :where(.nodrag:not(.react-flow__handle, .react-flow__resize-control)) { cursor: default; }
-.react-flow__node .drag-handle :is(button, a[href], select) { cursor: pointer; }
+.react-flow__node .drag-handle :is(button:not([data-cursor]), a[href], select) { cursor: pointer; }
 .react-flow__node .drag-handle :is(input, textarea, [contenteditable="true"]) { cursor: text; }
 .react-flow__node .drag-handle :is(button:disabled, [aria-disabled="true"]) { cursor: default; }
 .react-flow .react-flow__pane.selection,

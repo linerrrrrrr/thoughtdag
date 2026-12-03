@@ -14,6 +14,7 @@ const output = 'local-tests/compact-overview';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1800, height: 1100 }, reducedMotion: 'reduce' });
+await context.routeWebSocket(/.*/, socket => socket.close());
 const page = await context.newPage();
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -36,11 +37,15 @@ const zoom = async value => {
     const matrix = new DOMMatrix(getComputedStyle(viewport).transform);
     return Math.abs(matrix.a - value) < .0001 && Math.abs(matrix.e - 100) < .1 && Math.abs(matrix.f - 120) < .1
       && Math.abs(parseFloat(getComputedStyle(canvas).getPropertyValue('--tdag-zoom')) - value) < .0001;
-  }, value);
+  }, value).catch(async error => {
+    const state = await page.evaluate(() => ({ location: window.__rf.getViewport(), cssZoom: document.querySelector('.react-flow')?.style.getPropertyValue('--tdag-zoom') }));
+    throw new Error('Expected zoom ' + value + ' at (100, 120), observed ' + JSON.stringify(state), { cause: error });
+  });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height, data }) => ({
-  id, position, width, height, keepOverviewHeight: data.keepOverviewHeight, question: data.question, response: data.response,
+  id, position, width, height, overviewResizeHeight: data.overviewResizeHeight,
+  keepOverviewHeight: data.keepOverviewHeight, question: data.question, response: data.response,
 })));
 const near = (a, b, message, tolerance = 1) => assert.ok(Math.abs(a - b) <= tolerance, `${message}: ${a} versus ${b}`);
 const box = id => node(id).locator('[data-node-overview-surface]').boundingBox();
@@ -178,26 +183,31 @@ try {
   await page.evaluate(() => window.__ui.getState().setCanvasDetail('compact'));
   await zoom(.7);
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['thought-380', 'thought-500']));
-  const grip = page.locator('[data-selection-resize="height"]');
-  await grip.waitFor({ state: 'visible' });
-  const gripBox = await grip.boundingBox();
-  await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+  const ids = ['thought-380', 'thought-500'];
+  const cards = await Promise.all(ids.map(box));
+  const start = { x: cards[0].x + cards[0].width * .31, y: cards[0].y };
+  await page.mouse.move(start.x, start.y);
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-resize-edge]')?.getAttribute('data-resize-edge'), start), 'top');
   await page.mouse.down();
-  await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2 + 70, { steps: 10 });
+  await page.mouse.move(start.x, start.y - 70, { steps: 10 });
   await page.mouse.up();
   await settle();
   let resized = await geometry();
-  near(resized.find(item => item.id === 'thought-380').height, 480, 'Compact selection resize saves the first height', 2);
-  near(resized.find(item => item.id === 'thought-500').height, 600, 'Compact selection resize saves the second height', 2);
-  assert.deepEqual(resized.find(item => item.id === 'thought-380').position, before.find(item => item.id === 'thought-380').position);
-  near((await box('thought-380')).height, (await box('thought-500')).height, 'Compact cards remain content-sized after selection resizing', .5);
+  for (const [i, id] of ids.entries()) {
+    const card = await box(id), stored = resized.find(item => item.id === id), original = before.find(item => item.id === id);
+    near(card.y + card.height, cards[i].y + cards[i].height, 'The opposite visible bottom edge stays fixed', 1);
+    near(card.height, cards[i].height + 70, 'The compact card gains the screen drag distance', 1);
+    near(stored.overviewResizeHeight, cards[i].height / .7 + 100, 'Overview height is saved in canvas units', 1);
+    near(stored.position.y, original.position.y - 100, 'The leading edge moves in canvas coordinates', 1);
+    assert.equal(stored.height, original.height, 'The full-detail height remains independent');
+  }
   await page.evaluate(() => window.__store.getState().undo());
   await settle();
   resized = await geometry();
   assert.deepEqual(resized, before, 'One undo restores a compact selection resize');
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds([]));
   await zoom(.25);
-  console.log('PASS compact selection resizing saves dimensions without moving nodes and is undoable');
+  console.log('PASS compact top-edge drags preserve both visible bottom edges and full-card heights, and undo once');
 
   await page.evaluate(() => window.__ui.getState().setCanvasDetail('summary'));
   await settle();

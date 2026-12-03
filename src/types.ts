@@ -464,7 +464,8 @@ export interface ThoughtData extends Record<string, unknown> {
   frameCarry?: boolean; // frame node: dragging carries contained nodes (absent = true; new frames start false so they can be adjusted into place first)
   lockAspectRatio?: boolean; // preserve each card's ratio during numeric and handle resizing
   fitContentHeight?: boolean; // expand the full card to its rendered content
-  keepOverviewHeight?: boolean; // legacy resize flag; overview height now always follows its content
+  keepOverviewHeight?: boolean; // legacy full-card resize flag
+  overviewResizeHeight?: number; // explicit canvas height for a reduced card; otherwise fit its content
   /** A height explicitly chosen for this question/answer, including any open disclosures. */
   contentHeightIntent?: { content: string; height: number };
   instruction?: string; // paradigm body: the prompt (prompt node) or operator guidance (human node)

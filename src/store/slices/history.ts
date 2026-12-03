@@ -91,16 +91,17 @@ function sameContent(a: ThoughtData, b: ThoughtData): boolean {
 const sameVersion = (a: ThoughtData, b: ThoughtData) => VERSION.every((k) => same(a[k], b[k]));
 
 function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
-  return a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight;
+  return a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
+    && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
+    && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent);
 }
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
   if (sameReadingSettings(live, target)) return live;
   return { ...live, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
-    ...(live.fitContentHeight !== target.fitContentHeight ? {
-      fitContentHeight: target.fitContentHeight, lockAspectRatio: target.lockAspectRatio,
-      keepOverviewHeight: target.keepOverviewHeight, contentHeightIntent: target.contentHeightIntent,
-    } : {}) };
+    fitContentHeight: target.fitContentHeight, lockAspectRatio: target.lockAspectRatio,
+    overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
+    contentHeightIntent: target.contentHeightIntent };
 }
 
 function sameNode(a: ThoughtNode, b: ThoughtNode): boolean {
@@ -164,12 +165,12 @@ function restore(target: Snapshot, live: Snapshot): Snapshot {
     if (cur === n) return n;
     if (cur?.data.isLoading) {
       const data = restoreReadingSettings(cur.data, n.data);
-      // The height mode is reversible even while an answer is being appended.
-      if (cur.data.fitContentHeight !== data.fitContentHeight) {
-        const style = cur.style?.height === n.style?.height ? cur.style : { ...cur.style, height: n.style?.height };
-        return { ...cur, width: n.width, height: n.height, style, data };
-      }
-      return data === cur.data ? cur : { ...cur, data };
+      // Resizing a top or left edge changes both position and size. Restore
+      // the whole gesture while the latest response keeps streaming.
+      const style = cur.style?.height === n.style?.height ? cur.style : { ...cur.style, height: n.style?.height };
+      if (data === cur.data && cur.width === n.width && cur.height === n.height && style === cur.style
+        && cur.position.x === n.position.x && cur.position.y === n.position.y) return cur;
+      return { ...cur, width: n.width, height: n.height, position: n.position, style, data };
     }
     const data = restoreData(n.data, cur?.data);
     return { ...n, selected: cur?.selected ?? false, measured: cur?.measured ?? n.measured, data };
