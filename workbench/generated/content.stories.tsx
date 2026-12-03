@@ -24,6 +24,7 @@ export const DocumentAttachmentCard = { ...componentStory('DocumentAttachmentCar
 export const DocumentEditPreview = { ...componentStory('DocumentEditPreview'), name: "文档替换预览" };
 export const DocumentOriginalButton = { ...componentStory('DocumentOriginalButton'), name: "下载原件按钮" };
 export const DocumentRichBody = { ...componentStory('DocumentRichBody'), name: "文档富文本正文" };
+export const DocxCardPreview = { ...componentStory('DocxCardPreview'), name: "DocxCardPreview" };
 export const DocxHighlighterButton = { ...componentStory('DocxHighlighterButton'), name: "文档荧光笔" };
 export const FileAttachmentHeader = { ...componentStory('FileAttachmentHeader'), name: "附件标题栏" };
 export const FileIdentity = { ...componentStory('FileIdentity'), name: "文件类型标识" };

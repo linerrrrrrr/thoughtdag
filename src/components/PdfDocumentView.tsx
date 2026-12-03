@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Highlighter, Loader2, MessageSquare, MousePointer2, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
@@ -7,6 +7,8 @@ import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
 import { acquirePdfDocument, cachePdfPage, getCachedPdfPage, pdfDocumentKey, peekPdfDocument, releasePdfDocument, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
+import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-scheduler';
+import { PdfPageRenderQueue } from '../lib/pdf-page-render-queue';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useSessionDraft } from '../lib/use-session-draft';
@@ -28,6 +30,8 @@ type Anchor = { id: string; question: string; rects: Rect[] };
 type ScreenRect = { left: number; top: number; width: number; height: number };
 type ClipHandler = (pageNo: number, rect: Rect, dataUrl: string, screenRect?: ScreenRect) => void;
 type PageInteraction = {
+  pageQueue: PdfPageRenderQueue;
+  scheduler: CanvasPdfScheduler | null;
   onAnnotate: (page: number, rects: Rect[], text?: string, pointNote?: boolean) => void;
   clipMode: boolean; onClipped?: ClipHandler;
 };
@@ -76,6 +80,8 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const initialResource = cached?.document && cached.pdfjs ? { doc: cached.document, pdfjs: cached.pdfjs, resource: cached } : null;
   const root = useRef<HTMLDivElement>(null);
   const pageViewport = useRef<HTMLDivElement>(null);
+  const pageQueue = useMemo(() => new PdfPageRenderQueue(() =>
+    compact ? pageViewport.current : pageViewport.current?.closest('[data-reader-body]') ?? null), [compact]);
   const resourceRef = useRef<PdfDocumentResource | null>(null);
   const previousRetry = useRef(0);
   const [mode, setMode] = useState<Mode>('read');
@@ -83,6 +89,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const [loaded, setLoaded] = useState<{ doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource } | null>(initialResource);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [retry, setRetry] = useState(0);
+  const canvasScheduler = useContext(CanvasPdfScheduling);
   const [width, setWidth] = useState(() => cached?.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
   const [nearbyPages, setNearbyPages] = useState<Set<number>>(() => new Set());
   useEffect(() => {
@@ -103,6 +110,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
       }
       if (size !== selected.size) publish();
     };
+    const scrollRoot = compact ? viewport : viewport.closest('[data-reader-body]');
+    const scrollTarget = scrollRoot ?? window;
+    scrollTarget.addEventListener('scroll', pageQueue.scrolled, { passive: true });
     const observer = new IntersectionObserver(entries => {
       let changed = false;
       for (const entry of entries) {
@@ -119,15 +129,16 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
         changed = true;
       }
       if (changed) publish();
-    }, { root: compact ? viewport : viewport.closest('[data-reader-body]'), rootMargin: '700px 0px' });
+    }, { root: scrollRoot, rootMargin: '700px 0px' });
     viewport.querySelectorAll('[data-pdf-page]').forEach(page => observer.observe(page));
     document.addEventListener('selectionchange', releaseSelection);
     return () => {
       document.removeEventListener('selectionchange', releaseSelection);
       observer.disconnect();
+      scrollTarget.removeEventListener('scroll', pageQueue.scrolled);
       setNearbyPages(new Set());
     };
-  }, [loaded, compact, savedPages]);
+  }, [loaded, compact, savedPages, pageQueue]);
   const selectedComment = useRef(false);
   const anchorDraftKey = pendingKey(projectId, nodeId, attachment.id);
   const pendingRaw = useUiStore(state => state.drafts[anchorDraftKey]);
@@ -360,7 +371,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
           return <PdfOriginalPage key={`${attachment.id}:${page}`} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
             annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} pending={draftsByPage.get(page) ?? NO_ANNOTATIONS}
             activeId={active?.commentGroupId ?? activeId} onAnnotationClick={setActiveId} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId}
-            onAnchorClick={onAnchorClick} interaction={nearby ? { onAnnotate: annotate, clipMode, onClipped } : undefined} />;
+            onAnchorClick={onAnchorClick} interaction={nearby ? { onAnnotate: annotate, clipMode, onClipped, pageQueue, scheduler: compact ? canvasScheduler : null } : undefined} />;
         })}</div>}
     </div>
   </div>;
@@ -443,7 +454,7 @@ function displayPdfTextLayer(target: HTMLDivElement, source: HTMLElement) {
   else target.setAttribute('data-main-rotation', rotation);
 }
 
-function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, clipMode, onClipped }: {
+function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, clipMode, onClipped, scheduler, pageQueue }: {
   holder: RefObject<HTMLDivElement | null>; doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource;
   pageNo: number; width: number; mode: Mode; onRatio: (ratio: number) => void;
 } & PageInteraction) {
@@ -456,49 +467,76 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
   const drag = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   useDismissableLayer({ open: !!band, refs: [holder], dismissOnOutside: false, onDismiss: () => { drag.current = null; setBand(null); } });
   useEffect(() => {
-    let dead = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let render: RenderTask | undefined;
     let layer: InstanceType<Pdfjs['TextLayer']> | undefined;
     const factor = Math.min(window.devicePixelRatio || 1, 1.75);
-    const cachedPage = getCachedPdfPage(resource, pageNo, width, factor);
-    if (cachedPage && canvas.current && textLayer.current) {
-      canvas.current.width = cachedPage.canvas.width;
-      canvas.current.height = cachedPage.canvas.height;
-      canvas.current.getContext('2d')?.drawImage(cachedPage.canvas, 0, 0);
-      displayPdfTextLayer(textLayer.current, cachedPage.textLayer);
-      queueMicrotask(() => {
-        if (!dead) { onRatio(cachedPage.ratio); setHasText(cachedPage.hasText); setRenderError(false); }
-      });
-      return () => { dead = true; };
-    }
-    const renderedCanvas = document.createElement('canvas');
+    const output = canvas.current, target = textLayer.current, sheet = holder.current;
+    if (!output || !target || !sheet) return;
+    const displayBitmap = (bitmap: HTMLCanvasElement) => {
+      output.width = bitmap.width; output.height = bitmap.height;
+      output.getContext('2d')?.drawImage(bitmap, 0, 0);
+    };
     void (async () => {
       let page: PDFPageProxy | undefined;
+      let release: (() => void) | undefined;
       try {
+        let snapshot = getCachedPdfPage(resource, pageNo, width, factor);
+        if (snapshot) {
+          displayBitmap(snapshot.canvas);
+          onRatio(snapshot.ratio);
+          if (scheduler?.busy || !snapshot.text) target.replaceChildren();
+          if (scheduler?.busy) await scheduler.wait(signal);
+          if (signal.aborted) return;
+          release = await pageQueue.acquire(sheet, 'text', signal);
+          if (signal.aborted) return;
+          if (snapshot.text) {
+            displayPdfTextLayer(target, snapshot.text.layer);
+            setHasText(snapshot.text.hasText); setRenderError(false);
+            return;
+          }
+        } else {
+          release = await pageQueue.acquire(sheet, 'bitmap', signal);
+          if (signal.aborted) return;
+        }
         page = await doc.getPage(pageNo);
-        if (dead) return;
+        if (signal.aborted) return;
         const natural = page.getViewport({ scale: 1 });
         const ratio = natural.height / natural.width;
         resource.pageRatios.set(pageNo, ratio);
         onRatio(ratio);
         const scale = width / natural.width;
         const viewport = page.getViewport({ scale });
-        renderedCanvas.width = Math.ceil(viewport.width * factor); renderedCanvas.height = Math.ceil(viewport.height * factor);
-        const context = renderedCanvas.getContext('2d');
-        if (!context) return;
-        render = page.render({ canvasContext: context, viewport, transform: [renderedCanvas.width / viewport.width, 0, 0, renderedCanvas.height / viewport.height, 0, 0] });
-        await render.promise;
-        if (dead || !canvas.current || !textLayer.current) return;
-        canvas.current.width = renderedCanvas.width; canvas.current.height = renderedCanvas.height;
-        canvas.current.getContext('2d')?.drawImage(renderedCanvas, 0, 0);
-        // A resized bitmap must not expose selection targets from the previous scale.
-        textLayer.current.replaceChildren();
+        if (!snapshot) {
+          const bitmap = document.createElement('canvas');
+          bitmap.width = Math.ceil(viewport.width * factor); bitmap.height = Math.ceil(viewport.height * factor);
+          const context = bitmap.getContext('2d');
+          if (!context) return;
+          render = page.render({ canvasContext: context, viewport, transform: [bitmap.width / viewport.width, 0, 0, bitmap.height / viewport.height, 0, 0] });
+          await render.promise;
+          if (signal.aborted) return;
+          displayBitmap(bitmap);
+          target.replaceChildren();
+          // A page may leave the viewport again before its text gets a turn.
+          snapshot = { width, pixelRatio: factor, ratio, canvas: bitmap };
+          cachePdfPage(resource, pageNo, snapshot);
+          release();
+          release = undefined;
+          if (scheduler?.busy) await scheduler.wait(signal);
+          release = await pageQueue.acquire(sheet, 'text', signal);
+          if (signal.aborted) return;
+        }
+        setHasText(null);
+        if (scheduler?.busy) await scheduler.wait(signal);
+        if (signal.aborted) return;
         const text = await page.getTextContent();
-        if (dead || !textLayer.current) return;
+        if (scheduler?.busy) await scheduler.wait(signal);
+        if (signal.aborted) return;
         // PDF.js alternates font measurements with DOM inserts. Build outside
         // the displayed document so a measurement cannot flush each insert.
         const stagedText = document.createElement('div');
-        stagedText.className = textLayer.current.className;
+        stagedText.className = target.className;
         stagedText.style.setProperty('--scale-factor', String(scale));
         // Match the language PDF.js uses to measure fallback fonts, including CJK punctuation.
         stagedText.lang = text.lang ?? '';
@@ -515,7 +553,8 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         }
         layer = new pdfjs.TextLayer({ textContentSource: text, container: stagedText, viewport });
         await layer.render();
-        if (dead) return;
+        if (scheduler?.busy) await scheduler.wait(signal);
+        if (signal.aborted) return;
         const items = text.items.filter(item => 'str' in item);
         // PDF.js measures its minimum font using a 1px probe on document.body.
         // Under the app's CSS zoom it can report less than one logical pixel.
@@ -531,17 +570,16 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         const unrotated = page.getViewport({ scale, rotation: 0 });
         stagedText.style.width = `${unrotated.width}px`;
         stagedText.style.height = `${unrotated.height}px`;
-        displayPdfTextLayer(textLayer.current, stagedText);
+        displayPdfTextLayer(target, stagedText);
         const hasPageText = items.some(item => item.str.trim());
         setHasText(hasPageText); setRenderError(false);
-        cachePdfPage(resource, pageNo, { width, pixelRatio: factor, ratio: viewport.height / viewport.width,
-          hasText: hasPageText, canvas: renderedCanvas, textLayer: stagedText });
+        snapshot.text = { layer: stagedText, hasText: hasPageText };
       } catch {
-        if (!dead) setRenderError(true);
-      } finally { page?.cleanup(); }
+        if (!signal.aborted) setRenderError(true);
+      } finally { release?.(); page?.cleanup(); }
     })();
-    return () => { dead = true; render?.cancel(); layer?.cancel(); };
-  }, [width, doc, pdfjs, resource, pageNo, onRatio]);
+    return () => { controller.abort(); render?.cancel(); layer?.cancel(); };
+  }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, holder]);
   const fraction = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = holder.current!.getBoundingClientRect();
     return { x: clamp((event.clientX - bounds.left) / bounds.width), y: clamp((event.clientY - bounds.top) / bounds.height) };

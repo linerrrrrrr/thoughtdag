@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { useStore as useFlowStore, useUpdateNodeInternals, useViewport } from '@xyflow/react';
+import { useStore as useFlowStore, useUpdateNodeInternals } from '@xyflow/react';
 import { useStore } from '../store';
 import { useCanvasEditing, type SelectionRegionMode } from '../lib/canvas-editing';
 import { condenseGuard } from '../lib/condense-guard';
@@ -37,7 +37,7 @@ function resizeNode(nodes: ThoughtNode[], original: ThoughtNode, dx: number | un
 /** Reversible geometry gestures leave content, selection and edit sessions intact. */
 export default function NodeResizeControls({ id, widthOnly = false }: { id: string; widthOnly?: boolean }) {
   const t = useT();
-  const { zoom } = useViewport();
+  const zoom = useFlowStore(state => state.transform[2]);
   const connecting = useFlowStore(state => state.connection.inProgress);
   const snapToGrid = useFlowStore(state => state.snapToGrid);
   const snapGrid = useFlowStore(state => state.snapGrid);

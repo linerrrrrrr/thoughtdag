@@ -1,9 +1,9 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useReactFlow, useViewport, useStore as useFlowStore } from '@xyflow/react';
+import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { applyRegionSelection, useCanvasEditing } from '../lib/canvas-editing';
-import { projectedBounds } from '../lib/canvas-dimensions';
+import { canvasBoundsStyle } from '../lib/canvas-dimensions';
 import { nodesRect } from '../lib/frames';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useT } from '../i18n';
@@ -12,11 +12,13 @@ import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
 import { isCanvasPanTarget, measureSelectionRegion, regionCandidates, selectionDisplacement, snapshotEdgeSelectionPaths } from '../lib/canvas-selection';
 import type { ThoughtNode } from '../types';
+import type { Rect } from '../lib/frames';
 import './SelectionResizeControls.css';
 
 /** A confirmed marquee is a canvas selection, not a temporary popup. */
 export default function SelectionRegion({ leftDragPans = false, canResize = true }: { leftDragPans?: boolean; canResize?: boolean }) {
   const region = useCanvasEditing(state => state.selectionRegion);
+  const [previewRect, setPreviewRect] = useState<Rect | null>(null);
   const mode = useCanvasEditing(state => state.selectionRegionMode);
   const target = useCanvasEditing(state => state.selectionTarget);
   const handleTarget = useCanvasEditing(state => state.selectionHandleTarget);
@@ -27,9 +29,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   const editing = mode === 'editing';
   const selectedNodeIds = useStore(state => state.selectedNodeIds);
   const flow = useReactFlow<ThoughtNode>();
-  const { x, y, zoom } = useViewport();
-  const renderer = useFlowStore(state => state.domNode?.querySelector<HTMLElement>('.react-flow__renderer'));
-  const pane = useFlowStore(state => state.domNode?.querySelector<HTMLElement>('.react-flow__pane'));
+  const root = useFlowStore(state => state.domNode);
   const additive = useFlowStore(state => state.multiSelectionActive);
   const ref = useRef<HTMLDivElement>(null);
   const geometry = useRef<{ region: typeof region; nodes: typeof nodes; handleTarget: typeof handleTarget } | null>(null);
@@ -40,11 +40,12 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
     if (state.selectionRegion !== region || state.selectionRegionMode !== mode) return;
     const previous = geometry.current;
     geometry.current = { region, nodes, handleTarget };
-    if (previous?.region === region && previous.handleTarget === 'objects' && handleTarget === 'range' && pane) {
+    if (previous?.region === region && previous.handleTarget === 'objects' && handleTarget === 'range' && root) {
       // Object sizing freezes membership. Re-run the original spatial query when returning to its editor.
       const rect = region.rect;
+      const zoom = flow.getZoom();
       const screen = { ...flow.flowToScreenPosition(rect), width: rect.width * zoom, height: rect.height * zoom };
-      const next = measureSelectionRegion(flow.getNodes(), rect, snapshotEdgeSelectionPaths(pane, edges), screen, region.base);
+      const next = measureSelectionRegion(flow.getNodes(), rect, snapshotEdgeSelectionPaths(root, edges), screen, region.base);
       state.setSelectionRegion(next, mode);
       if (mode !== 'inactive') applyRegionSelection(target, regionCandidates(next, nodes, edges)[target]);
       return;
@@ -75,7 +76,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
     if (oppositeSelected || captured.length > 0 && expected.size === 0 || actual.length !== expected.size || actual.some(id => !expected.has(id))) {
       state.detachSelectionRegion();
     }
-  }, [region, mode, editing, handleTarget, candidates, hasCandidates, target, nodes, edges, selectedNodeIds, flow, pane, zoom]);
+  }, [region, mode, editing, handleTarget, candidates, hasCandidates, target, nodes, edges, selectedNodeIds, flow, root]);
   useDismissableLayer({
     open: !!region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
     onDismiss: reason => {
@@ -98,12 +99,15 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
         || !!event.target.closest('.react-flow__node,.react-flow__edge');
     },
   });
-  if (!region || !candidates || !renderer || !pane) return null;
+  if (!region || !candidates || !root) return null;
+  const renderer = root.querySelector('.react-flow__renderer');
+  const viewportPortal = root.querySelector('.react-flow__viewport-portal');
+  if (!renderer || !viewportPortal) return null;
   const sizingObjects = handleTarget === 'objects' && mode !== 'inactive' && target !== 'edges';
   const objectIds = sizingObjects ? new Set(candidates[target]) : null;
   const objectBounds = objectIds ? nodesRect(nodes.filter(node => objectIds.has(node.id))) : undefined;
-  const rect = objectBounds ?? region.rect;
-  const bounds = projectedBounds(rect, x, y, zoom);
+  const rect = objectBounds ?? previewRect ?? region.rect;
+  const bounds = canvasBoundsStyle(rect);
   const independentPick = mode === 'inactive' && (selectedNodeIds.length > 0 || edges.some(edge => edge.selected));
   return <>{createPortal(<><div ref={ref} data-type-surface="canvas-geometry"
     data-selection-region={!objectBounds || undefined} data-selection-object-bounds={!!objectBounds || undefined} data-selection-region-target={target}
@@ -124,8 +128,8 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
         if (isImeComposing(event) || event.repeat) event.preventDefault();
       }} />
     </div>
-    {canResize && !objectBounds && !independentPick && <SelectionRegionResizeHandle region={region} style={bounds} />}
-    </>, pane)}
+    {canResize && !objectBounds && !independentPick && <SelectionRegionResizeHandle region={region} style={bounds} onPreviewRect={setPreviewRect} />}
+    </>, viewportPortal)}
     {editing && createPortal(<SelectionTargetControl candidates={candidates} />, renderer)}
   </>;
 }

@@ -99,6 +99,7 @@ try {
     ui.setCanvasDetail('full');
   });
   await dropFixtureFiles(page, [file], 690, 320);
+  await page.locator('[data-docx-preview]').click();
   await engine.waitFor();
   const id = await engine.evaluate(host => host.closest('.react-flow__node').dataset.id);
   await page.evaluate(id => {
@@ -213,6 +214,7 @@ try {
   await ticks.nth(1).waitFor();
   assert.deepEqual(await handles(), [firstId, secondId]);
   assert.equal(await page.evaluate(id => window.__rf.getEdges().find(edge => edge.id === id)?.sourceHandle, edgeId), secondId);
+  await page.locator('[data-docx-preview]').click();
   await engine.waitFor();
   for (const index of [0, 1]) {
     await ticks.nth(index).click();
@@ -242,6 +244,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS adjacent same-color strokes remain distinct through a native save and reload');
 
+  await page.locator('[data-docx-preview]').click();
   await engine.waitFor();
   await engine.evaluate(async host => {
     const session = host.__docxSession;

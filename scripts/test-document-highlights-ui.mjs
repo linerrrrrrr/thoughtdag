@@ -65,6 +65,7 @@ try {
     ['rgb(255, 255, 0)', 'rgb(255, 255, 0)', 'rgb(0, 255, 255)']);
   console.log('PASS file drop imports real DOCX highlight colors, repeated passages and adjacent formatted runs');
 
+  await ticks.nth(2).click();
   const editor = node.locator('[data-superdoc-ready="true"]');
   const scroll = editor.locator('[data-superdoc-scroll]');
   const hitAddresses = await scroll.evaluate(async (element, text) => {

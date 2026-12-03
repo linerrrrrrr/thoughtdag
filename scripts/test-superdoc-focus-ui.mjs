@@ -83,6 +83,9 @@ try {
     const ui = window.__ui.getState();
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
   }, sources.map(source => source.buffer.toString('base64')));
+  for (const id of ['focus-att-1', 'focus-att-2']) {
+    await page.locator(`[data-superdoc-editor="${id}"] [data-docx-preview]`).click();
+  }
   await page.locator('[data-superdoc-editor][data-superdoc-ready="true"]').nth(1).waitFor({ timeout: 45000 });
   await page.waitForTimeout(700);
   await page.evaluate(() => {

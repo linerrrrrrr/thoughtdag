@@ -36,6 +36,7 @@ export interface ManagedFileState {
 export type ManagedFileOperation =
   | { op: 'clearPreview'; expectedRevision: string }
   | { op: 'ensure'; base64: string }
+  | { op: 'ensureVault'; vaultKey: string }
   | { op: 'read'; knownRevision?: string }
   | { op: 'write'; expectedRevision: string; base64: string };
 type ProbeItem = ManagedFileKey & { knownRevision: string; knownPath?: string };

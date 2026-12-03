@@ -1,4 +1,5 @@
 import type { SuperDoc } from 'superdoc';
+import { DOCX_FIT_GUTTER } from './docx-paper';
 
 export interface DocxZoomSnapshot {
   mode: 'fit-width' | 'manual';
@@ -9,6 +10,7 @@ export interface DocxViewport {
   attach(host: HTMLElement | null): void;
   refresh(): void;
   beginNavigation(): void;
+  initialZoom(): number;
   engineReady(): void;
   engineZoomChanged(change: { zoom: number; mode: 'manual' | 'fit-width' }): void;
   getSnapshot(): DocxZoomSnapshot;
@@ -25,7 +27,6 @@ interface ScrollBookmark {
 
 const MIN_FIT_ZOOM = 15;
 const MAX_FIT_ZOOM = 100;
-const FIT_PADDING = 16;
 const nearlyEqual = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
 /** Keep native hit testing in screen pixels; the document's own zoom supplies
@@ -139,7 +140,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     let logicalZoom = snapshot.value;
     const documentWidth = instance.getViewportMetrics()?.documentWidth;
     if (snapshot.mode === 'fit-width' && documentWidth && documentWidth > 0) {
-      logicalZoom = Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, (layoutWidth - FIT_PADDING) / documentWidth * 100));
+      logicalZoom = Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, (layoutWidth - DOCX_FIT_GUTTER) / documentWidth * 100));
     }
     const actualZoom = logicalZoom * outerScale;
     const nativeState = instance.getZoomState();
@@ -233,6 +234,10 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       // not overwrite an explicit navigation to another page.
       measureViewport();
       stopPendingRestore();
+    },
+    initialZoom() {
+      measureViewport();
+      return snapshot.value * outerScale;
     },
     engineReady() {
       stopGeometry?.();

@@ -87,6 +87,7 @@ try {
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     const ui = window.__ui.getState(); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
   }, source.buffer.toString('base64'));
+  await page.locator('[data-docx-preview]').click();
   await page.locator('[data-superdoc-ready="true"] .docx-engine').waitFor();
   await page.waitForFunction(() => {
     const element = document.querySelector('[data-superdoc-scroll="pan-att"] .superdoc__sub-document');

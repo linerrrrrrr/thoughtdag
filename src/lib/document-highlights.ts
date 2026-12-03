@@ -1,4 +1,5 @@
 import type { Attachment, DocumentHighlight } from '../types';
+import { readDocxPaper } from './docx-paper';
 import { generateId } from '../utils';
 import { hasNativeDocxSource } from './document-copy';
 import { findHighlightedPassage } from './highlight-navigation';
@@ -108,11 +109,11 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
 
 /** Read direct text highlighting from the saved main story. Table and paragraph
  * fills and point comments are separate Word features and have no ruler socket. */
-export async function docxHighlights(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
+export async function docxReadingMetadata(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
   const { default: JSZip } = await import('jszip');
   const archive = await JSZip.loadAsync(source, { base64: typeof source === 'string' });
   const xml = await archive.file('word/document.xml')?.async('string');
-  if (!xml) return [];
+  if (!xml) return { documentHighlights: [] as DocumentHighlight[], docxPaper: undefined };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const ns = doc.documentElement.namespaceURI;
   const collected = collectHighlights(previous);
@@ -134,7 +135,11 @@ export async function docxHighlights(source: ArrayBuffer | string, previous: rea
     if (el.namespaceURI === ns && el.localName === 'p') collected.append('\n');
   };
   visit(doc.documentElement);
-  return preserveDocxAnchors(collected.finish(), previous, collected.length);
+  return { documentHighlights: preserveDocxAnchors(collected.finish(), previous, collected.length), docxPaper: readDocxPaper(doc) };
+}
+
+export async function docxHighlights(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
+  return (await docxReadingMetadata(source, previous)).documentHighlights;
 }
 
 /** Use one reading order for indexing rich text and locating it again in the DOM. */

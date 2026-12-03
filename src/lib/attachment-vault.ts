@@ -1,7 +1,7 @@
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from './disk-storage';
 import type { Attachment, ThoughtNode } from '../types';
 import { isNotebook } from './notebook';
-import { DOCX_MIME_TYPE, isDocxDocument } from './document-copy';
+import { DOCX_MIME_TYPE, hasNativeDocxSource, isDocxDocument } from './document-copy';
 
 // The attachment vault: bulky base64 payloads live in their own storage
 // keys instead of inside node.data. PDF and DOCX originals live here — they
@@ -21,6 +21,19 @@ const vaultKey = (attId: string) => `${KEY_PREFIX}${attId}`;
 const REVISION_PREFIX = 'att-docx-revision:';
 const revisionKey = (revision: string) => `${REVISION_PREFIX}${revision}`;
 const pdfRevisionKey = (revision: string) => `att-pdf-revision:${revision}`;
+
+/** The local host can materialize a stored document without sending its
+ * potentially large base64 payload through the renderer. */
+export function nodeFileVaultKey(att: Attachment): string | undefined {
+  if (att.type === 'application/pdf') {
+    if (att.pdfFileContent !== undefined) return undefined;
+    if (att.pdfFileRevision) return pdfRevisionKey(att.pdfFileRevision);
+  } else if (hasNativeDocxSource(att)) {
+    if (att.editedDocxContent !== undefined) return undefined;
+    if (att.editedDocxRevision) return revisionKey(att.editedDocxRevision);
+  } else return undefined;
+  return att.contentInVault ? vaultKey(att.contentVaultId ?? att.id) : undefined;
+}
 
 // The reader and managed-file sync can request the same immutable document
 // together. Share the download and decoding only while the read is in flight.

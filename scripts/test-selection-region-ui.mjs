@@ -127,7 +127,7 @@ async function marquee(rect, beforeRelease) {
   const toolbarBefore = await page.locator('[data-top-toolbar]').boundingBox();
   await page.mouse.move(rect.x, rect.y); await page.mouse.down();
   await page.mouse.move(rect.x + rect.width, rect.y + rect.height, { steps: 12 });
-  assert.equal(await page.locator('[data-selection-target-control]').count(), 0, 'type choices appear only after release');
+  assert.equal(await page.locator('[data-selection-target-control]:visible').count(), 0, 'type choices appear only after release');
   if (beforeRelease) await beforeRelease();
   await page.mouse.up();
   await page.locator('[data-selection-region]').waitFor();
@@ -233,6 +233,8 @@ try {
     await page.locator('[data-layout-direction] label:has(input[value="horizontal"])').click();
     const geometry = await page.evaluate(() => window.__store.getState().nodes.map(({ id, position }) => ({ id, position })));
     await mixedMarquee(async () => {
+      await page.waitForFunction(() => document.querySelectorAll('.react-flow__node[data-selection-preview]').length === 2);
+      await selected([], []);
       assert.equal(await page.locator('[data-canvas-layout-panel]').isVisible(), true, 'layout remains open until the marquee is released');
     });
     await page.locator('[data-selection-properties]').waitFor();
@@ -280,6 +282,29 @@ try {
     await selected([], []);
     assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
     assert.equal(await page.locator('[data-canvas-layout-panel]').isVisible(), true, 'an empty marquee does not replace the active card');
+  });
+  await probe('canceling a replacement marquee preserves the previous range and graph selection', async () => {
+    await fixture(true);
+    await mixedMarquee();
+    const saved = await region();
+    for (const cancel of ['escape', 'pointercancel']) {
+      const a = await node('a').boundingBox();
+      const box = await page.locator('[data-selection-region]').boundingBox();
+      const start = { x: box.x - 60, y: box.y - 40 };
+      assert.equal((await hitAt(start)).pane, true);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(a.x + a.width + 5, a.y + a.height + 5, { steps: 12 });
+        await page.locator('.react-flow__node[data-id="a"][data-selection-preview]').waitFor();
+        assert.equal(await page.locator('.react-flow__node[data-id="b"][data-selection-preview]').count(), 0);
+        await selected(['a', 'b'], []);
+        if (cancel === 'escape') await page.keyboard.press('Escape');
+        else await page.locator('.react-flow__pane').dispatchEvent('pointercancel', { pointerId: 1 });
+      } finally { await page.mouse.up(); }
+      assert.deepEqual(await region(), saved);
+      await selected(['a', 'b'], []);
+      assert.equal(await page.locator('[data-selection-preview], [data-drawing-marquee]').count(), 0);
+    }
   });
   await probe('Settings intercept drag gestures above the canvas', async () => {
     await fixture(true);
@@ -364,6 +389,160 @@ try {
     await assertContextPosition(dock);
     await choose('edges'); await selected([], ['ab']); await assertProjection(saved);
     await assertContextPosition(dock); await assertDock();
+  });
+  await probe('group drag keeps the pointer, selection and incident edges registered through reversal', async () => {
+    await fixture(true);
+    await page.evaluate(() => {
+      const { edges } = window.__store.getState();
+      window.__store.setState({ edges: [...edges, { ...edges[0], id: 'ac', target: 'c' }] });
+    });
+    await mixedMarquee();
+    const box = await page.locator('[data-selection-resizer]').boundingBox();
+    const start = { x: Math.round(box.x + 10), y: Math.round(box.y + 18) };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.evaluate(start => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const tip = (id, end) => {
+        const path = document.querySelector(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`);
+        return path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
+      };
+      const points = () => [box('.react-flow__node[data-id="a"]'), box('[data-selection-region]'),
+        box('[data-selection-region-grips]'), box('[data-selection-resizer]'), tip('ab', false), tip('ab', true),
+        tip('ac', false), tip('ac', true)];
+      const initial = points(), intervals = [], errors = initial.map(() => 0);
+      let pointer = start, frames = 0, writes = 0, previous = performance.now(), maxError = 0, request;
+      const track = e => { pointer = { x: e.clientX, y: e.clientY }; };
+      window.addEventListener('pointermove', track, true);
+      const unsubscribe = window.__store.subscribe((s, prev) => { if (s.nodes !== prev.nodes) writes++; });
+      const sample = now => {
+        intervals.push(now - previous); previous = now;
+        points().forEach((p, i) => {
+          const fixed = i === initial.length - 1;
+          errors[i] = Math.max(errors[i], ...['x', 'y'].map(k =>
+            Math.abs(p[k] - initial[i][k] - (fixed ? 0 : pointer[k] - start[k]))));
+        });
+        maxError = Math.max(...errors);
+        frames++;
+        request = requestAnimationFrame(sample);
+      };
+      request = requestAnimationFrame(sample);
+      window.finishGroupSample = () => {
+        unsubscribe(); cancelAnimationFrame(request); window.removeEventListener('pointermove', track, true);
+        intervals.sort((a, b) => a - b);
+        return { frames, writes, maxError, errors, p95: intervals[Math.floor(intervals.length * 0.95)] };
+      };
+      window.addEventListener('pointerup', () => {
+        const released = performance.now();
+        window.groupRelease = new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - released))));
+      }, { once: true, capture: true });
+    }, start);
+    await page.mouse.move(start.x + 96, start.y + 48, { steps: 18 });
+    await page.mouse.move(start.x - 60, start.y + 12, { steps: 18 });
+    const stats = await page.evaluate(() => window.finishGroupSample());
+    await page.mouse.up();
+    stats.releaseMs = await page.evaluate(() => window.groupRelease);
+    console.log('Group drag sample', JSON.stringify(stats));
+    assert.ok(stats.frames > 5 && stats.maxError < 1.5, JSON.stringify(stats));
+    assert.equal(stats.writes, 0, 'transient movement does not persist intermediate geometry');
+    const end = await page.locator('[data-selection-resizer]').boundingBox();
+    near(end.x - box.x, -60, 'released horizontal position');
+    near(end.y - box.y, 12, 'released vertical position');
+    const first = await nodeGeometry();
+    await dragFrom({ x: start.x - 60, y: start.y + 12 }, 32, -24);
+    await page.evaluate(() => window.__store.getState().undo());
+    assert.deepEqual(await nodeGeometry(), first, 'the immediate second drag undoes in one step');
+  });
+
+  await probe('group drag brings a culled selected node into view and Escape restores its position', async () => {
+    await fixture(true);
+    await page.evaluate(() => {
+      const graph = window.__store.getState();
+      graph.setNodes(graph.nodes.map(node => node.id === 'c' ? { ...node, position: { x: -630, y: 290 } } : node));
+      graph.setSelectedNodeIds(['a', 'c']);
+    });
+    const culled = node('c');
+    await culled.waitFor({ state: 'detached' });
+    const origin = await nodeGeometry();
+    const start = { x: 400, y: 245 };
+    await page.mouse.move(start.x, start.y); await page.mouse.down();
+    try {
+      await page.mouse.move(start.x + 140, start.y, { steps: 16 });
+      await culled.waitFor({ state: 'attached' });
+      assert.ok((await culled.boundingBox()).x < 0);
+      assert.deepEqual(await nodeGeometry(), origin, 'visible preview leaves stored positions alone');
+      await page.keyboard.press('Escape');
+      await culled.waitFor({ state: 'detached' });
+    } finally { await page.mouse.up(); }
+    assert.deepEqual(await nodeGeometry(), origin);
+  });
+
+  await probe('group drag defers background saves, preserves explicit flushes and resumes after Escape', async () => {
+    await fixture(true);
+    await mixedMarquee();
+    const box = await page.locator('[data-selection-resizer]').boundingBox();
+    await page.mouse.move(box.x + 10, box.y + 18); await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + 40, box.y + 30, { steps: 6 });
+      assert.equal(await page.locator('[data-selection-gesture="move"]').count(), 1);
+      const saved = await page.evaluate(async () => {
+        const storage = window.__store.persist.getOptions().storage;
+        const key = 'selection-save-test';
+        storage.setItem(key, { state: 1, version: 1 });
+        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+        storage.setItem(key, { state: 2, version: 1 });
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        return (await storage.getItem(key)).state;
+      });
+      assert.equal(saved, 1, 'an explicit save completed and the background write is pending');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(async () => {
+        return (await window.__store.persist.getOptions().storage.getItem('selection-save-test'))?.state === 2;
+      });
+    } finally { await page.mouse.up(); }
+  });
+
+  await probe('panning a retained marquee keeps its outline, grips and move surface registered on every frame', async () => {
+    await fixture();
+    await singleNodeMarquee();
+    const saved = await region();
+    await page.evaluate(() => {
+      const reference = document.querySelector('.react-flow__node[data-id="a"]');
+      const surfaces = ['[data-selection-region]', '[data-selection-region-grips]', '[data-selection-resizer]']
+        .map(selector => document.querySelector(selector));
+      const offset = element => {
+        const a = reference.getBoundingClientRect(), b = element.getBoundingClientRect();
+        return [b.x - a.x, b.y - a.y];
+      };
+      const initial = surfaces.map(offset);
+      let frame, sampled = 0, maxError = 0, writes = 0;
+      const observer = new MutationObserver(records => { writes += records.length; });
+      for (const surface of surfaces) observer.observe(surface, { attributes: true, attributeFilter: ['style'] });
+      const sample = () => {
+        for (const [i, el] of surfaces.entries()) {
+          const [x, y] = offset(el);
+          maxError = Math.max(maxError, Math.abs(x - initial[i][0]), Math.abs(y - initial[i][1]));
+        }
+        sampled++;
+        frame = requestAnimationFrame(sample);
+      };
+      frame = requestAnimationFrame(sample);
+      window.finishPanSample = () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+        return { sampled, maxError, writes };
+      };
+    });
+    const before = await viewport();
+    await page.mouse.move(260, 460); await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(380, 520, { steps: 20 }); await page.mouse.up({ button: 'middle' });
+    const stats = await page.evaluate(() => window.finishPanSample());
+    near((await viewport()).x - before.x, 120, 'the sampled gesture moved the canvas');
+    console.log('Retained marquee pan:', stats);
+    assert.ok(stats.sampled >= 2 && stats.maxError < 0.25, JSON.stringify(stats));
+    assert.equal(stats.writes, 0, 'Pure panning should move all surfaces with their common viewport: ' + JSON.stringify(stats));
+    await assertProjection(saved);
+    await selected(['a'], []);
   });
   await probe('middle and right dragging within the retained region pan the canvas while preserving the selection', async () => {
     await fixture(); await lineMarquee(); const saved = await region();
@@ -572,7 +751,7 @@ try {
     }, expectedBounds);
     assert.ok(await owner.evaluate(el => {
       const style = getComputedStyle(el);
-      return parseFloat(style.borderTopWidth) > 0 || style.outlineStyle !== 'none';
+      return parseFloat(style.borderTopWidth) > 0 || style.outlineStyle !== 'none' || style.boxShadow.includes('inset');
     }), 'Batch resize grips belong to a painted boundary');
     const geometry = await nodeGeometry();
     await dragFrom(await handlePoint('[data-selection-resize="both"]', 'nwse-resize'), 25, 35);
@@ -732,10 +911,10 @@ try {
       await page.mouse.down();
       try {
         await page.mouse.move(start.x - captured.width * zoom - 25, start.y - captured.height * zoom - 25, { steps: 15 });
-        const collapsed = await region();
-        assert.equal(collapsed.rect.width, 0);
-        assert.equal(collapsed.rect.height, 0);
-        await selected([], []);
+        await page.locator('[data-selection-region][data-zero-width][data-zero-height]').waitFor({ state: 'attached' });
+        assert.deepEqual((await region()).rect, captured, 'range edits remain provisional until release');
+        await selected(before.nodeIds, []);
+        assert.equal(await page.locator('[data-selection-preview]').count(), 0);
         // Reverse the same pointer gesture across all handle-visibility thresholds.
         await page.mouse.move(start.x + width - captured.width * zoom, start.y + height - captured.height * zoom, { steps: 15 });
         await selected(before.nodeIds, []);

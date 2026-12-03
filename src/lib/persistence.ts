@@ -10,6 +10,21 @@ const WRITE_DELAY_MS = 1000;
 let pending: { name: string; value: unknown } | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastSave: Promise<void> = Promise.resolve();
+const autosaveHolds = new Set<symbol>();
+
+function scheduleAutosave() {
+  if (timer) clearTimeout(timer);
+  timer = pending && !autosaveHolds.size ? setTimeout(flush, WRITE_DELAY_MS) : null;
+}
+
+/** Delay timer-driven serialization during a pointer gesture. Project switches,
+ * explicit saves and pagehide still call flushPendingWrites directly. */
+export function deferCanvasAutosave() {
+  const hold = Symbol();
+  autosaveHolds.add(hold);
+  scheduleAutosave();
+  return () => { if (autosaveHolds.delete(hold)) scheduleAutosave(); };
+}
 
 export function flushPendingWrites(): Promise<void> {
   if (timer) {
@@ -54,8 +69,7 @@ export function createIdbObjectStorage<S>(): PersistStorage<S> {
     },
     setItem: (name, value) => {
       pending = { name, value };
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(flush, WRITE_DELAY_MS);
+      scheduleAutosave();
     },
     removeItem: async (name) => {
       pending = null;

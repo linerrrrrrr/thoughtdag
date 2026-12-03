@@ -37,7 +37,7 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     <FileAttachmentHeader attachment={attachment} onRemove={() => onRemove(nodeId, attachment.id)} statusRef={setStatusHost}>
       {short && !isViewerMode && attachment.type === 'application/pdf' && <div className="shrink-0 empty:hidden" ref={setToolsHost} />}
     </FileAttachmentHeader>
-    <Suspense fallback={<p className="text-control text-ink-faint">{t('reader.loading')}</p>}>
+    <Suspense fallback={<p className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>
       {attachment.type === 'application/pdf'
         ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} toolsHost={toolsHost} />
         : nativeDocx

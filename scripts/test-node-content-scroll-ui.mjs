@@ -165,6 +165,7 @@ try {
 
   await seed('file', { attachments: [attachment('Fixture.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docx.buffer.toString('base64'))] },
     { height: 420 });
+  await card.locator('[data-docx-preview]').click();
   await card.locator('[data-superdoc-ready="true"]').waitFor();
   await checkScroll('Native DOCX', card.locator('[data-superdoc-scroll] .superdoc__sub-document'), [...file(), card.locator('[data-superdoc-export]')]);
 

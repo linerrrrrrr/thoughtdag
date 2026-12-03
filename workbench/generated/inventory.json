@@ -832,6 +832,15 @@
     "storyId": "parts-content--document-rich-body"
   },
   {
+    "key": "DocxCardPreview",
+    "file": "src/components/DocxCardPreview.tsx",
+    "symbol": "DocxCardPreview",
+    "group": "content",
+    "title": "DocxCardPreview",
+    "preview": "product-page",
+    "storyId": "parts-content--docx-card-preview"
+  },
+  {
     "key": "DocxHighlighterButton",
     "file": "src/components/DocxHighlighterButton.tsx",
     "symbol": "DocxHighlighterButton",

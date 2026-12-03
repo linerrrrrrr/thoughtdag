@@ -114,6 +114,7 @@ try {
   }, { id: fixture.node, target: (await import('node:crypto')).createHash('sha256').update(source).digest('hex') });
   assert.deepEqual(await readFile(fixture.path), source);
   const card = page.locator(`.react-flow__node[data-id="${fixture.node}"]`);
+  await card.locator('[data-docx-preview]').click();
   await card.locator('[data-superdoc-ready="true"]').waitFor();
   const editor = card.locator('[data-superdoc-scroll]');
   await editor.click({ position: { x: 140, y: 140 } });

@@ -38,6 +38,7 @@ export interface Attachment {
   extractedText?: string; // companion text (PDF extraction / image auto-understanding)
   editedText?: string; // saved Markdown working copy; never overwrites the original or extraction
   documentHtml?: string; // sanitized DOCX body, including embedded images; original bytes remain separate
+  docxPaper?: import('./lib/docx-paper').DocxPaper;
   editedHtml?: string; // saved rich-text working copy; editedText is its model-readable projection
   /** Immutable native DOCX revision in the vault; the original content is unchanged. */
   editedDocxRevision?: string;

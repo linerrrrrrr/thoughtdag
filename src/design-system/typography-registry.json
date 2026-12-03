@@ -72,6 +72,7 @@
     "src/components/SelectionTargetControl.tsx": ["SelectionTargetControl"],
     "src/components/SelectionToolbar.tsx": ["GeometryEditor", "SelectionToolbar"],
     "src/components/SuperDocEditor.tsx": ["LiveDocxEditor", "SuperDocEditor"],
+    "src/components/DocxCardPreview.tsx": ["DocxCardPreview"],
     "src/components/SuperDocToolbar.tsx": ["SuperDocToolbar"],
     "src/components/ThoughtEdgeView.tsx": ["LabelLayer", "ThoughtEdgeView"],
     "src/components/ThoughtNode.tsx": ["ThoughtNode"],
@@ -162,6 +163,7 @@
     "src/lib/export.ts": ["downloadFile"],
     "src/lib/html-material.ts": ["pageDoc"],
     "src/lib/poster.ts": ["drawGedankengangPoster", "exportGedankengangPoster"],
+    "src/lib/use-canvas-marquee.ts": ["beginMarquee"],
     "src/main.tsx": ["(module)", "card", "heading", "message", "screen", "start"]
   },
   "boundaries": {

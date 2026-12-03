@@ -46,7 +46,11 @@ try {
     const ui = window.__ui.getState();
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('dock');
   }, nodes);
-  for (let index = 1; index <= 2; index++) await page.locator(`[data-superdoc-editor="dock-att-${index}"][data-superdoc-ready="true"]`).waitFor();
+  for (let index = 1; index <= 2; index++) {
+    const card = page.locator(`[data-superdoc-editor="dock-att-${index}"]`);
+    await card.locator('[data-docx-preview]').click();
+    await card.locator('.superdoc-text-run').first().waitFor();
+  }
   await page.waitForTimeout(500);
   await page.evaluate(() => {
     window.__dockSessions = [1, 2].map(index => document.querySelector(`[data-superdoc-scroll="dock-att-${index}"]`).__docxSession);

@@ -407,6 +407,7 @@ try {
   assert.equal(await page.locator('[data-superdoc-editor]').count(), 0, 'Idle overview does not mount the native editor');
   await preference('full');
   const editor = page.locator('[data-superdoc-editor="native-real"]');
+  await editor.locator('[data-docx-preview]').click();
   await page.waitForFunction(() => document.querySelector('[data-superdoc-editor="native-real"]')?.getAttribute('data-superdoc-ready') === 'true', null, { timeout: 60000 });
   await editor.locator('[data-superdoc-scroll]').click({ position: { x: 180, y: 160 } });
   await editor.locator('[data-superdoc-scroll]').evaluate(element => element.__docxSession.instance.focus({ preventScroll: true }));

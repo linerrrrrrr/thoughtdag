@@ -44,6 +44,8 @@ export const zh: Record<keyof typeof en, string> = {
   'docx.conflict': '已保存版本发生变化，当前草稿已保留。',
   'docx.reloadSaved': '放弃草稿并重新载入已保存文件',
   'docx.editHere': '在此继续编辑',
+  'docx.editPreview': '打开正文编辑',
+  'docx.openPreview': '打开文档阅读',
   'docx.retry': '重试',
   'nativeDocument.toolbar': '文档工具栏',
   'nativeDocument.unsaved': '未保存',

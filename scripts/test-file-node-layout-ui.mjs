@@ -43,7 +43,7 @@ try {
     const ui = window.__ui.getState(); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderNodeId(null);
     window.__rf.setViewport({ x: 60, y: 0, zoom: 1 }, { duration: 0 });
   }, makeNode('document', attachment, 80));
-  await node().locator('[data-superdoc-editor="doc"][data-superdoc-ready="true"]').waitFor();
+  await node().locator('[data-docx-preview]').waitFor();
   assert.equal(await path().count(), 0);
   assert.equal(await node().locator('[data-file-header="doc"] input, [data-file-header="doc"] textarea').count(), 0);
   assert.equal(await node().locator('.material-header [data-superdoc-save]').count(), 1);
@@ -71,6 +71,7 @@ try {
   assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].sourcePath), undefined);
   console.log('PASS old source links are detached on reload and omitted from shares');
 
+  await node().locator('[data-docx-preview]').click();
   await node().locator('[data-superdoc-editor="doc"][data-superdoc-ready="true"]').waitFor();
   await node().locator('[data-superdoc-scroll="doc"]').click({ position: { x: 150, y: 150 } });
   await node().locator('[data-superdoc-scroll="doc"]').evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));

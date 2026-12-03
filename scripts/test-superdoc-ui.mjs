@@ -43,7 +43,9 @@ const fixtures = sources.map((source, index) => ({
     highlights: [], highlightMode: 'off', detailLevel: 'full', isLoading: false, isCollapsed: false,
     attachments: [{ id: `superdoc-att-${index + 1}`, name: `版式验证-${index + 1}.docx`,
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: source.buffer.length,
-      content: source.buffer.toString('base64'), extractedText: `${['ALPHA', 'BRAVO', 'CHARLIE'][index]} original document` }],
+      content: source.buffer.toString('base64'), ...(index < 2 && { extractedText: index === 0
+        ? '# ALPHA original document\n\n1. First item\n2. Second item'
+        : '# BRAVO original document\n\n' + 'Light reading. '.repeat(180) + 'End of excerpt.' }) }],
   },
 }));
 const root = (index = 1) => page.locator(`[data-superdoc-editor="superdoc-att-${index}"]`).first();
@@ -83,8 +85,40 @@ try {
   // Off-screen nodes are virtualized. Frame all three after the initial camera animation.
   await page.waitForTimeout(700);
   await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: 0.95 }, { duration: 0 }));
-  for (let index = 1; index <= 3; index++) await page.locator(`[data-superdoc-editor="superdoc-att-${index}"][data-superdoc-ready="true"]`).waitFor();
+  await root(3).locator('[data-docx-preview]').filter({ hasText: 'CHARLIE original document' }).waitFor();
+  assert.equal(await page.locator('.docx-engine').count(), 0, 'A bytes-only document can show its first text without starting a native editor');
+  const preview = root(1).locator('[data-docx-preview]');
+  await preview.getByRole('heading', { name: 'ALPHA original document' }).waitFor();
+  assert.equal(await preview.locator('ol > li').count(), 2);
+  const measurePaper = () => preview.evaluate(view => {
+    const sheet = view.querySelector('.docx-preview-sheet').getBoundingClientRect();
+    const heading = view.querySelector('h1').getBoundingClientRect();
+    return { width: sheet.width, left: sheet.left, margin: heading.left - sheet.left, overflow: view.scrollWidth - view.clientWidth };
+  });
+  const normal = await measurePaper();
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: .25 }, { duration: 0 }));
+  const overview = await measurePaper();
+  assert.ok(Math.abs(overview.margin / overview.width - normal.margin / normal.width) < .001);
+  assert.ok(Math.abs(overview.width - normal.width * .25 / .95) < 1);
+  assert.equal(overview.overflow, 0);
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: .95 }, { duration: 0 }));
+  const sizeBravo = width => page.evaluate(width => {
+    const store = window.__store.getState();
+    store.setNodes(store.nodes.map(node => node.id === 'superdoc-node-2' ? { ...node, width } : node));
+  }, width);
+  await sizeBravo(320);
+  await root(2).locator('[data-docx-preview]').getByText(/End of excerpt\./).waitFor();
+  assert.equal(await page.locator('.docx-engine').count(), 0);
+  await sizeBravo(fixtures[1].width);
+  for (let index = 1; index <= 3; index++) {
+    const card = page.locator(`[data-superdoc-editor="superdoc-att-${index}"]`);
+    await card.locator('[data-docx-preview]').click();
+    await card.locator('.superdoc-text-run').first().waitFor();
+  }
   timings.threeEditorsReadyMs = Math.round(performance.now() - started);
+  const nativePaper = await root(1).locator('.superdoc-page').first().boundingBox();
+  assert.ok(Math.abs(nativePaper.width - normal.width) < 1 && Math.abs(nativePaper.x - normal.left) < 1);
+  check('Preview headings and lists retain their structure; paper and margins follow the camera and align with the native sheet on open');
   assert.equal(await page.locator('[data-superdoc-editor]').count(), 3);
   await screenshot('three-documents-light');
   check('Three native DOCX nodes stay mounted as editable documents');

@@ -1,5 +1,8 @@
 {
   "boundaries": {
+    "src/components/DocxCardPreview.tsx": {
+      ".docx-preview-body": "native-document"
+    },
     "design-system.html": {
       "body": "screen"
     },

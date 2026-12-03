@@ -1,5 +1,6 @@
-import { useContext, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useStore as useFlowStore, type EdgeProps } from '@xyflow/react';
+import { bindMoveEdge, type BoundaryTranslation } from '../lib/selection-move';
 import { routeEdge } from '../lib/edge-path';
 import { CanvasConnectionLayout, CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
 import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
@@ -47,11 +48,31 @@ export default function ThoughtEdgeView({
   const routeMode = data?.route;
   const label = data?.label?.trim();
   const annotationClass = 'max-w-[240px] rounded-tag border border-line bg-card px-2 py-1 text-control text-ink break-words';
-  const { path, labelX, labelY } = useMemo(
+  const [translation, setTranslation] = useState<BoundaryTranslation | null>(null);
+  const bindEdge = useCallback((element: SVGGElement | null) =>
+    element ? bindMoveEdge(element, setTranslation) : undefined, []);
+  const settledRoute = useMemo(
     () => routeEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode,
       { edgeId: id, context: routingContext, fixedPorts, ...(!routingContext ? { edges } : {}) }),
     [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode, id, routingContext, fixedPorts, edges],
   );
+
+  // During group motion only a crossing wire changes shape. Use its endpoint
+  // cards to keep both mounted ports and their normals; settle obstacle routing on drop.
+  const crossing = translation !== null;
+  const endpointCards = useMemo(() => crossing ? routingContext?.cards.filter(card => card.id === source || card.id === target) : undefined,
+    [crossing, routingContext, source, target]);
+  let route = settledRoute;
+  if (translation) {
+    const { x, y, sourceMoves } = translation;
+    const movingId = sourceMoves ? source : target;
+    const context = routingContext && endpointCards ? { ...routingContext, cards: endpointCards.map(card =>
+      card.id === movingId ? { ...card, x1: card.x1 + x, x2: card.x2 + x, y1: card.y1 + y, y2: card.y2 + y } : card) } : undefined;
+    route = routeEdge(sourceX + (sourceMoves ? x : 0), sourceY + (sourceMoves ? y : 0), sourcePosition,
+      targetX + (sourceMoves ? 0 : x), targetY + (sourceMoves ? 0 : y), targetPosition,
+      source, target, visibleNodes, routeMode, { edgeId: id, context, fixedPorts: true });
+  }
+  const { path, labelX, labelY } = route;
 
   // When selected, force full visibility (overrides the ancestor-dim pass)
   // and thicken the stroke as selection feedback.
@@ -86,7 +107,7 @@ export default function ThoughtEdgeView({
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}
+    <g ref={bindEdge} data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}
       style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'] } as CSSProperties}>
       <BaseEdge
         path={path}

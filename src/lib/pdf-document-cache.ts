@@ -9,9 +9,8 @@ export interface CachedPdfPage {
   width: number;
   pixelRatio: number;
   ratio: number;
-  hasText: boolean;
   canvas: HTMLCanvasElement;
-  textLayer: HTMLElement;
+  text?: { layer: HTMLElement; hasText: boolean };
 }
 
 export interface PdfDocumentResource {

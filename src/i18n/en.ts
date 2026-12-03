@@ -44,6 +44,8 @@ export const en = {
   'docx.conflict': 'The saved version changed. Your current draft is retained.',
   'docx.reloadSaved': 'Discard draft and reload saved file',
   'docx.editHere': 'Continue editing here',
+  'docx.editPreview': 'Open document to edit',
+  'docx.openPreview': 'Open document to read',
   'docx.retry': 'Retry',
   'nativeDocument.toolbar': 'Document toolbar',
   'nativeDocument.unsaved': 'Unsaved',

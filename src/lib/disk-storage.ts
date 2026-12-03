@@ -21,8 +21,12 @@ export class BrowserImportChoiceRequired extends Error {}
 class CanvasWriteConflict extends Error {}
 
 let locator: Locator | null = null;
+let vaultFileEnsureSupported = false;
 export function diskStorageNamespace(): string {
   return locator?.namespace ?? 'browser';
+}
+export function supportsVaultFileEnsure(): boolean {
+  return locator !== null && vaultFileEnsureSupported;
 }
 let storedSettings: Map<string, string> | null = null;
 const pending = new Map<string, Promise<unknown>>();
@@ -128,10 +132,12 @@ export async function diskCanvasWorkspace(canvasId: string): Promise<string | nu
 }
 
 async function hostVersion(): Promise<number | null> {
+  vaultFileEnsureSupported = false;
   try {
     const response = await fetch(ENDPOINT, { headers: { 'x-thoughtdag-storage': '1' }, cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
-    const value = await response.json() as { service?: string; version?: number };
+    const value = await response.json() as { service?: string; version?: number; capabilities?: { vaultFileEnsure?: boolean } };
+    vaultFileEnsureSupported = value.service === 'thoughtdag-local-storage' && value.capabilities?.vaultFileEnsure === true;
     return value.service === 'thoughtdag-local-storage' && typeof value.version === 'number' ? value.version : null;
   } catch { return null; }
 }

@@ -82,7 +82,7 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
           const mammoth = await import('mammoth');
           const { documentHtmlToMarkdown, sanitizeDocumentHtml } = await import('./html-material');
           const { restoreDocxImageSizes } = await import('./docx-image-sizes');
-          const { docxHighlights } = await import('./document-highlights');
+          const { docxReadingMetadata } = await import('./document-highlights');
           const r = await mammoth.convertToHtml({ arrayBuffer: buf });
           const documentHtml = await sanitizeDocumentHtml(await restoreDocxImageSizes(buf, r.value));
           const extractedText = await documentHtmlToMarkdown(documentHtml);
@@ -92,7 +92,7 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
             binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
           }
           resolve({ id, name: file.name, type: DOCX_MIME_TYPE, size: file.size, addedAt,
-            content: btoa(binary), extractedText, documentHtml, documentHighlights: await docxHighlights(buf) });
+            content: btoa(binary), extractedText, documentHtml, ...await docxReadingMetadata(buf) });
         } catch {
           resolve(null);
         }

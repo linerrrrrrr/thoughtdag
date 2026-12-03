@@ -3,9 +3,9 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { sameGraph } from '../store/slices/history';
 import { t } from '../i18n';
-import { loadAttachmentContent, loadDocumentContent, loadNodePdfFile } from './attachment-vault';
+import { loadAttachmentContent, loadDocumentContent, loadNodePdfFile, nodeFileVaultKey } from './attachment-vault';
 import { hasNativeDocxSource, isDocxDocument } from './document-copy';
-import { diskStorageNamespace } from './disk-storage';
+import { diskStorageNamespace, supportsVaultFileEnsure } from './disk-storage';
 import { fileEditPreview } from './document-edit-preview';
 import { managedDocumentFile, probeManagedDocuments, type ManagedFileKey, type ManagedFileState } from './managed-document-file';
 import { toast } from './ui-store';
@@ -106,6 +106,8 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
   const prior = tracked.get(identity(key));
   let file: ManagedFileState | null;
   const ensure = async () => {
+    const vaultKey = nodeFileVaultKey(att);
+    if (vaultKey && supportsVaultFileEnsure()) return managedDocumentFile(key, { op: 'ensureVault', vaultKey });
     const bytes = await bytesOf(att);
     if (!bytes && (att.contentInVault || (binary(att) && att.size > 0))) throw new Error(t('document.openFailed'));
     return managedDocumentFile(key, { op: 'ensure', base64: bytes });

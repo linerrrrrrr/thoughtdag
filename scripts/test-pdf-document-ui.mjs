@@ -324,6 +324,37 @@ try {
   await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   assert.equal(await book.locator('[data-pdf-page]').count(), 530);
   assert.ok(await book.locator('[data-pdf-sized]').count() < 12, 'Opening the file must not request 530 page geometries');
+  const firstRequest = await book.evaluate(async element => {
+    const { peekPdfDocument, pdfDocumentKey } = await import('/src/lib/pdf-document-cache.ts');
+    const node = window.__store.getState().nodes.find(item => item.id === 'long-pdf');
+    const attachment = node.data.attachments[0];
+    const key = pdfDocumentKey(window.__projects.getState().activeId, node.id, attachment.id);
+    const doc = peekPdfDocument(key, attachment).document;
+    const getPage = doc.getPage;
+    const requests = [];
+    doc.getPage = function (number) {
+      if (number > 10) requests.push(number);
+      return getPage.call(this, number);
+    };
+    try {
+      const viewport = element.querySelector('.pdf-page-viewport');
+      const target = element.querySelector('[data-page="20"]');
+      const rect = target.getBoundingClientRect(), view = viewport.getBoundingClientRect();
+      viewport.scrollTop += (rect.top + rect.bottom - view.top - view.bottom) / 2 * viewport.offsetHeight / view.height;
+      const deadline = performance.now() + 5000;
+      while (!target.querySelector('.tdag-textlayer span')) {
+        if (performance.now() > deadline) throw new Error('Target page did not become selectable');
+        await new Promise(requestAnimationFrame);
+      }
+      viewport.scrollTop = 0;
+      return requests[0];
+    } finally {
+      doc.getPage = getPage;
+    }
+  });
+  assert.equal(firstRequest, 20, 'A cold jump must request the centred page before the overscan pages');
+  await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
+  check('A cold page jump prioritises the visible bitmap and restores selectable text');
   const lastPage = book.locator('[data-pdf-page][data-page="530"]');
   const pageRatio = element => parseFloat(element.style.height) / parseFloat(element.style.width);
   assert.equal(await lastPage.getAttribute('data-pdf-sized'), null, 'An estimated page remains unmeasured');
@@ -349,8 +380,7 @@ try {
   check(`530-page PDF jumps to a highlighted area and back with ${loadedPages} measured pages and ${canvases} mounted canvas(es) at the destination`);
   const fallback = await page.evaluate(async attachment => {
     const { acquirePdfDocument, releasePdfDocument, peekPdfDocument, pdfDocumentKey } = await import('/src/lib/pdf-document-cache.ts');
-    const { useProjects } = await import('/src/store/projects.ts');
-    const projectId = useProjects.getState().activeId;
+    const projectId = window.__projects.getState().activeId;
     const node = window.__store.getState().nodes.find(item => item.id === 'long-pdf');
     const open = peekPdfDocument(pdfDocumentKey(projectId, node.id, node.data.attachments[0].id), node.data.attachments[0]);
     const proto = Object.getPrototypeOf(open.document);

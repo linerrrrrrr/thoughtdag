@@ -49,6 +49,7 @@ await context.addInitScript(() => {
   localStorage.setItem('thoughtdag.tutorialDone', '1');
   localStorage.setItem('thoughtdag.lang', 'zh');
   localStorage.setItem('thoughtdag.lighting', 'light');
+  localStorage.setItem('thoughtdag.canvasDetail', 'full');
 });
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
@@ -58,10 +59,21 @@ try {
   const roots = page.locator('.react-flow__node [data-superdoc-editor]');
   const root = roots.first();
   const canvasNode = root.locator('xpath=ancestor::*[contains(@class,"react-flow__node")][1]');
-  await page.waitForFunction(() => document.querySelectorAll('.react-flow__node [data-superdoc-ready="true"]').length === 3);
+  await roots.nth(2).locator('[data-docx-preview]').waitFor();
+  assert.equal(await roots.locator('.docx-engine').count(), 0);
+  const coldExport = page.waitForEvent('download');
+  await canvasNode.locator('[data-superdoc-export]').click();
+  assert.deepEqual(await readFile(await (await coldExport).path()), fixtures[0].buffer);
+  await root.locator('[data-docx-preview]').click();
+  await root.locator('.superdoc-text-run').first().waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('.docx-engine'));
+  await page.keyboard.insertText('首字');
+  await root.locator('.superdoc-text-run').filter({ hasText: '首字' }).first().waitFor();
+  await page.keyboard.press('Control+z');
+  assert.equal(await roots.locator('[data-docx-preview]').count(), 2);
   await geometry('ready');
   assert.equal(await page.locator('[data-material-reader]').count(), 0, 'DOCX import must stay on the canvas without opening a reader');
-  checks.push('Production DOCX upload opens three native editors directly in their canvas nodes without a reader');
+  checks.push('Three cold previews open without editors; exporting preserves the source bytes and one explicit click supports Chinese input');
   // Wait for the import's own fit animation; no test-side viewport correction.
   await page.waitForTimeout(600);
   await geometry('settled');
@@ -98,14 +110,16 @@ try {
   await page.locator('[data-superdoc-toolbar]').waitFor({ state: 'detached' });
   assert.ok(await canvasNode.locator('[data-superdoc-save]').isEnabled());
   checks.push('Hover chooses ink independently of pen mode; closing the toolbar returns Save to the edited document');
+  await roots.nth(1).locator('[data-docx-preview]').click();
   await roots.nth(1).getByText('BRAVO original document', { exact: true }).first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('SECOND-EDIT ', { delay: 50 });
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node [data-superdoc-editor]')[1]?.textContent?.includes('SECOND-EDIT'));
   assert.ok((await root.textContent()).includes('CANVAS-EDIT'));
-  assert.equal(await roots.locator('.superdoc').count(), 3);
+  assert.equal(await roots.locator('.superdoc').count(), 2);
+  assert.equal(await roots.nth(2).locator('[data-docx-preview]').count(), 1);
   assert.equal(await page.locator('[data-material-reader]').count(), 0);
-  checks.push('Switching between canvas nodes preserves all three editors and each document edit');
+  checks.push('Switching between canvas nodes preserves both edits and leaves the third card cold');
   await page.screenshot({ path: `${output}/canvas-editing-production.png` });
   const [download] = await Promise.all([page.waitForEvent('download'), canvasNode.locator('[data-superdoc-export]').click()]);
   await download.saveAs(`${output}/production-edited.docx`);
@@ -121,6 +135,20 @@ try {
   assert.deepEqual(await readFile(filePaths[0]), fixtures[0].buffer);
   assert.deepEqual(await readFile(filePaths[1]), fixtures[1].buffer);
   checks.push('Saving in production retains the node revision and leaves both imported OS files untouched');
+  // The graph write is debounced. A fresh tab must load the saved projection
+  // from storage while the original window keeps the other unsaved draft.
+  const reopened = await context.newPage();
+  try {
+    const savedPreview = reopened.locator('[data-docx-preview]').filter({ hasText: 'CANVAS-EDIT' });
+    const deadline = Date.now() + 20000;
+    do {
+      await reopened.goto(appUrl, { waitUntil: 'domcontentloaded' });
+      if (await savedPreview.waitFor({ timeout: 3000 }).then(() => true, () => false)) break;
+    } while (Date.now() < deadline);
+    assert.equal(await savedPreview.count(), 1);
+    assert.equal(await reopened.locator('.docx-engine').count(), 0);
+    checks.push('A fresh window previews the saved revision before starting any editor');
+  } finally { await reopened.close(); }
   assert.deepEqual(errors, []);
   assert.deepEqual(failures, []);
   assert.deepEqual(badResponses, []);

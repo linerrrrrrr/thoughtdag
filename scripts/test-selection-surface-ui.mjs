@@ -134,6 +134,11 @@ async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids) {
 
 async function assertMarqueeMoved(before, dx, dy, target = 'nodes') {
   assert.equal(await marquee.getAttribute('data-selection-region-mode'), 'editing');
+  // Undo/redo updates the graph first; the region follows from a layout effect.
+  await page.waitForFunction(({ x, y }) => {
+    const box = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
+    return box && Math.abs(box.x - x) < 1.5 && Math.abs(box.y - y) < 1.5;
+  }, { x: before.x + dx, y: before.y + dy }, { timeout: 1000 });
   const box = await marquee.boundingBox();
   near(box.x, before.x + dx, 'visible marquee x'); near(box.y, before.y + dy, 'visible marquee y');
   near(box.width, before.width, 'visible marquee width'); near(box.height, before.height, 'visible marquee height');

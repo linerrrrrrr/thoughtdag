@@ -139,6 +139,19 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
     if (op === 'canvasWorkspace') return { dir: await ensureCanvasWorkspace(workspaceRoot, namespace, body.canvasId) };
     if (op === 'document') {
       if (!['read', 'probe'].includes(body.request?.op) && body.protocol !== 3) throw failure(409, 'Refresh before modifying canvas documents');
+      if (body.request?.op === 'ensureVault') {
+        const { vaultKey, ...request } = body.request;
+        validateKey(vaultKey);
+        if (!/^(?:att-content:|att-docx-revision:|att-pdf-revision:).+/.test(vaultKey)) throw failure(400, 'Invalid document storage key');
+        const records = database?.records ?? fileRecords(io, namespace);
+        const raw = await records.get('kv', vaultKey);
+        if (raw === null) throw failure(404, 'Stored document is missing');
+        let stored;
+        try { stored = JSON.parse(raw); } catch { throw failure(400, 'Invalid stored document'); }
+        if (stored?.format !== 1 || typeof stored.value !== 'string' || !stored.value ||
+            !Array.isArray(stored.special) || stored.special.length) throw failure(400, 'Invalid stored document');
+        return documentFile({ ...request, op: 'ensure', base64: stored.value, namespace });
+      }
       return documentFile({ ...body.request, namespace });
     }
     if (!['kv', 'settings'].includes(space)) throw failure(400, 'Invalid space');
@@ -177,6 +190,7 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
     if (url.pathname !== PREFIX) return next();
     if (!permitted(req)) return send(res, 403, { error: 'Access denied' });
     if (req.method === 'GET') return send(res, 200, { service: 'thoughtdag-local-storage', version: 3,
+      capabilities: { vaultFileEnsure: true },
       ...(useDatabase && { engine: 'sqlite' }) });
     if (req.method !== 'POST' || !String(req.headers['content-type'] || '').startsWith('application/json')) {
       return send(res, 405, { error: 'Unsupported request' });

@@ -1,37 +1,53 @@
-.selection-region, .selection-resizer { position: absolute; z-index: 4; pointer-events: none; }
-.selection-resizer { z-index: 5; }
-[data-selection-region-surface] { border: 1px solid var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
-/* Within the pane, the viewport (z-index 2) owns object hits while editing.
-   A retained marquee sits above it and accepts clicks across its entire fill. */
-.selection-region[data-selection-region-mode="editing"] { z-index: auto; }
+/* Graph objects have user-defined stacking orders inside this same viewport.
+   Reserve the outer slots for selection fills, move targets and grips. */
+.react-flow__viewport-portal {
+  --selection-below-graph: -2147483648;
+  --selection-above-graph: 2147483645;
+  --selection-pixel: calc(1px / var(--tdag-zoom, 1));
+}
+.selection-region, .selection-resizer { position: absolute; z-index: var(--selection-above-graph); pointer-events: none; }
+.selection-resizer { z-index: calc(var(--selection-above-graph) + 1); }
+.react-flow[data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
+.react-flow__node[data-selection-preview] { outline: var(--canvas-selection-preview-stroke, 2px) solid var(--color-accent); }
+.react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
+[data-selection-region-surface] { box-shadow: inset 0 0 0 var(--selection-pixel) var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
+.selection-region[data-selection-region-mode="editing"] { z-index: var(--selection-below-graph); }
 .selection-region[data-selection-region-mode="editing"] > .selection-region-hit { z-index: 0; }
 /* A single object's editor, ports and header keep their native hit targets.
-   Its exposed marquee fill sits above the pane and below the object viewport. */
+   Its exposed marquee fill sits below the objects and above the editing range. */
 .selection-resizer[data-single-selection-move] { z-index: auto; }
-.selection-resizer[data-single-selection-move] > .selection-move-surface { z-index: 1; }
+.selection-resizer[data-single-selection-move] > .selection-move-surface { z-index: calc(var(--selection-below-graph) + 1); }
 .react-flow__pane:has(.selection-region[data-selection-additive]) .selection-resizer[data-single-selection-move] > .selection-move-surface { pointer-events: none; }
-.selection-resizer[data-single-selection-move] > .selection-resize-handle { z-index: 5; }
-.selection-region-hit { position: absolute; z-index: 1; inset: -1px; pointer-events: auto; padding: 0; border: 0; background: transparent; }
+.selection-resizer[data-single-selection-move] > .selection-resize-handle { z-index: calc(var(--selection-above-graph) + 1); }
+.selection-region-hit { position: absolute; z-index: 1; inset: 0; pointer-events: auto; padding: 0; border: 0; background: transparent; }
 .selection-region[data-selection-additive] > .selection-region-hit { pointer-events: none; }
-.selection-region-hit:focus-visible { outline: 2px solid var(--color-accent); }
+.selection-region-hit:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); }
 .react-flow:has([data-selection-region-surface], .react-flow__selection) .react-flow__nodesselection-rect { visibility: hidden; }
 /* Live hits during a marquee are a preview. Only the committed editing target owns grips. */
 .react-flow:has([data-selection-resizer], .react-flow__selection) .react-flow__node.selected .react-flow__resize-control { display: none; }
 .selection-move-surface { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; pointer-events: auto; touch-action: none; background: transparent; }
-.selection-move-surface:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.selection-resize-handle { position: absolute; z-index: 1; width: var(--resize-hit-size); height: var(--resize-hit-size); pointer-events: auto; transform: translate(-50%, -50%); }
+.selection-move-surface:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); outline-offset: calc(2 * var(--selection-pixel)); }
+.selection-resize-handle { position: absolute; z-index: 1; width: calc(var(--resize-hit-size) / var(--resize-scale)); height: calc(var(--resize-hit-size) / var(--resize-scale)); pointer-events: auto; transform: translate(-50%, -50%); }
 .selection-resize-width { left: 100%; top: 50%; }
 .selection-resize-height { left: 75%; top: 100%; }
 .selection-resize-both { left: 100%; top: 100%; }
-.selection-region[data-zero-width] { border-inline-width: 0; }
-.selection-region[data-zero-height] { border-block-width: 0; }
 .selection-region:is([data-zero-width], [data-zero-height])::before {
   content: ''; position: absolute; left: 0; top: 0;
-  width: max(1px, 100%); height: max(1px, 100%); background: var(--color-accent);
+  width: max(var(--selection-pixel), 100%); height: max(var(--selection-pixel), 100%); background: var(--color-accent);
 }
 /* Keep range grips above the selection's move surface. */
-.selection-region-grips { position: absolute; z-index: 6; pointer-events: none; }
+.selection-region-grips { position: absolute; z-index: calc(var(--selection-above-graph) + 2); pointer-events: none; }
 .selection-region-grips > .selection-resize-height { left: 50%; }
 .selection-region-grips[data-narrow] .resize-grip { transform: none; }
 .selection-region-resize { left: 0; top: 0; }
-.selection-region-resize .resize-grip-both { transform: rotate(180deg) translate(-6px, -6px); }
+.selection-region-resize .resize-grip-both { transform: rotate(180deg) translate(calc(-6px / var(--resize-scale)), calc(-6px / var(--resize-scale))); }
+
+
+/* A nonzero reduced-motion duration would interpolate SVG d and CSS translate
+   one frame behind the pointer, even on elements with no authored transition. */
+@media (prefers-reduced-motion: reduce) {
+  [data-group-move-controls] :is(.selection-region, .selection-region-grips, .selection-resizer,
+    .react-flow__node, [data-graph-edge], [data-graph-edge] path, .react-flow__edgelabel-renderer > div) {
+    transition-duration: 0s !important;
+  }
+}

@@ -1,0 +1,45 @@
+import type { SelectionRegion, SelectionTarget } from './canvas-selection';
+
+export function selectionHits(region: SelectionRegion, target: SelectionTarget) {
+  return target === 'edges' ? region.edgeIds : target === 'frames' ? region.frameIds : region.nodeIds;
+}
+
+/** Paint only membership changes. The graph, inspector and history do not subscribe. */
+export function selectionPreview(root: Element, target: SelectionTarget, zoom: number) {
+  const selector = target === 'edges' ? '.react-flow__edge' : '.react-flow__node';
+  const marked = new Map<string, HTMLElement | SVGElement>();
+  const unmark = (element: HTMLElement | SVGElement) => {
+    element.removeAttribute('data-selection-preview');
+    element.style.removeProperty('--canvas-selection-preview-stroke');
+  };
+  let frame = 0;
+  const clear = () => {
+    cancelAnimationFrame(frame);
+    for (const element of marked.values()) unmark(element);
+    marked.clear();
+  };
+  return {
+    update(region: SelectionRegion) {
+      const hits = new Set(selectionHits(region, target));
+      for (const [id, element] of marked) {
+        if (hits.has(id) && element.isConnected) continue;
+        unmark(element);
+        marked.delete(id);
+      }
+      for (const id of hits) {
+        if (marked.has(id)) continue;
+        const element = root.querySelector<HTMLElement | SVGElement>(selector + '[data-id="' + CSS.escape(id) + '"]');
+        if (element) {
+          element.style.setProperty('--canvas-selection-preview-stroke', 2 / zoom + 'px');
+          element.setAttribute('data-selection-preview', '');
+          marked.set(id, element);
+        }
+      }
+    },
+    schedule(paint: () => void) {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(paint);
+    },
+    clear,
+  };
+}

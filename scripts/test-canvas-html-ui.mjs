@@ -165,6 +165,7 @@ try {
     });
     await exporter.goto(appUrl);
     await exporter.locator('.react-flow__node[data-id="qa"]').waitFor();
+    await exporter.locator('[data-superdoc-editor="document"] [data-docx-preview]').click();
     await exporter.locator('[data-superdoc-editor="document"][data-superdoc-ready="true"] .superdoc-page').first().waitFor();
     await exporter.evaluate(() => document.fonts.ready);
     await exporter.mouse.move(8, 380);

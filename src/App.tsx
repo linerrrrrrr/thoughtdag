@@ -26,6 +26,7 @@ import CanvasDetailControl from './components/CanvasDetailControl';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
+import { CanvasPdfScheduler, CanvasPdfScheduling, useCanvasPdfMotion } from './lib/canvas-pdf-scheduler';
 import { canvasGrid } from './lib/canvas-grid';
 import { minimapNodeClass } from './lib/canvas-minimap';
 import ContentNode from './components/ContentNode';
@@ -41,7 +42,7 @@ import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
 import { CanvasToolbarOverflowContext, restoreCanvasToolbarFocus, useResponsiveCanvasHeader } from './lib/use-responsive-canvas-header';
 import CanvasToolbarOverflowAction from './components/CanvasToolbarOverflowAction';
-import { useCanvasSelectionCard, useCanvasToolCard, useCanvasToolCards } from './lib/use-canvas-tool-card';
+import { useCanvasSelectionCard, useCanvasToolCard } from './lib/use-canvas-tool-card';
 import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from './lib/canvas-editing';
 import { useContextInspection } from './lib/context-inspection';
 import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
@@ -53,6 +54,7 @@ import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-co
 import { useConnectionLayoutPreferences } from './lib/connection-layout-preferences';
 import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
 import FocusPanel from './components/focus-panel';
+import { translatedNodes, type GroupOffset } from './lib/selection-move';
 import SelectionResizeControls from './components/SelectionResizeControls';
 import SelectionRegion from './components/SelectionRegion';
 import NodeContextMenu from './components/NodeContextMenu';
@@ -70,7 +72,9 @@ import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { canvasHistoryCommand, isTextEditingTarget } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
-import { measureSelectionRegion, partitionSpatialSelection, resolveCanvasSelection, snapshotEdgeSelectionPaths, type SelectionTarget, type EdgeSelectionPath, type SelectionRegion as SelectionRegionState } from './lib/canvas-selection';
+import { resolveCanvasSelection, type SelectionTarget } from './lib/canvas-selection';
+import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
+import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
 import type { ArrangeRect } from './lib/arrange-selection';
 import { nodeLayerIndices } from './lib/node-layer';
@@ -228,6 +232,7 @@ export default function App() {
 }
 
 function Canvas() {
+  const [pdfScheduler] = useState(() => new CanvasPdfScheduler());
   const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, history, historyIndex } = useStore();
   const { propertiesRequest, layoutOpen, layoutPreview, selectionRegion, selectionTarget, selectionRegionMode } = useCanvasEditing();
   const activeTarget = selectionRegionMode === 'inactive' ? null : selectionTarget;
@@ -263,7 +268,7 @@ function Canvas() {
     useStore.setState((state) => ({ edges: state.edges.map((edge) => ({ ...edge, selected: edge.id === id })) }));
     useCanvasEditing.getState().requestProperties();
   }, []);
-  const undoable = undoState({ nodes, edges, history, historyIndex });
+  const undoable = useMemo(() => undoState({ nodes, edges, history, historyIndex }), [nodes, edges, history, historyIndex]);
   const t = useT();
   const setTutorialOpen = useUiStore((s) => s.setTutorialOpen);
   const annotationsHidden = useUiStore((s) => s.annotationsHidden);
@@ -600,12 +605,6 @@ function Canvas() {
   // closure: a click that both mutates a node (e.g. submitting a human turn)
   // and emits a selection change in the same tick would otherwise clobber
   // the mutation with the stale pre-render snapshot.
-  // Keep the additive baseline before React Flow clears its internal selection.
-  // The rectangle selects measured node footprints independently of groups.
-  const marquee = useRef<{ start: { x: number; y: number }; baseNodes: string[]; baseFrames: string[]; baseEdges: string[]; ids: string[]; active: boolean; target: SelectionTarget; paths: EdgeSelectionPath[]; region: SelectionRegionState | null } | null>(null);
-  const syncMarqueeSelection = useCallback((ids: string[]) => {
-    applyRegionSelection(marquee.current?.target ?? 'nodes', ids);
-  }, []);
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
       const current = useStore.getState().nodes;
@@ -613,8 +612,7 @@ function Canvas() {
       // graph. Keep the rendered flag through dismissal until React Flow has
       // received the original geometry again; its observer may still be queued.
       const previewing = layoutPreview || useCanvasEditing.getState().layoutPreview;
-      const accepted = changes.filter(change => !(marquee.current && change.type === 'select')
-        && !(previewing && (change.type === 'dimensions' || change.type === 'position')));
+      const accepted = changes.filter(change => !(previewing && (change.type === 'dimensions' || change.type === 'position')));
       if (!accepted.length) return;
       let next = applyNodeChanges(accepted, current) as typeof current;
       const settled = new Map<ThoughtNodeType, ThoughtNodeType['position']>();
@@ -645,9 +643,7 @@ function Canvas() {
 
   const onEdgesChange: OnEdgesChange = useCallback(
     (changes) => {
-      // The custom marquee owns selection for the explicitly chosen type.
-      const accepted = marquee.current ? changes.filter(change => change.type !== 'select') : changes;
-      if (accepted.length) setEdges(applyEdgeChanges(accepted, useStore.getState().edges));
+      if (changes.length) setEdges(applyEdgeChanges(changes, useStore.getState().edges));
     },
     [setEdges]
   );
@@ -705,6 +701,15 @@ function Canvas() {
   // Edge right-click context menu
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
   const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
+  const clearFromPane = () => {
+    const editing = useCanvasEditing.getState();
+    if (editing.selectionRegion || !layoutOpen) {
+      editing.setSelectionRegion(null);
+      applyRegionSelection('nodes', []);
+    }
+    setNodeMenu(null);
+  };
+  const marqueeHandlers = useCanvasMarquee(rfInstance, marqueeOnDrag, activeProjectId, clearFromPane);
   const onNodeContextMenu = useCallback((e: React.MouseEvent, node: { id: string }) => {
     if (isViewerMode) return; // read-only: keep the browser menu
     // Right-click on selected TEXT keeps the native menu (copy must work)
@@ -1041,8 +1046,11 @@ function Canvas() {
   });
 
   const onSelectionChange = useCallback(({ nodes: selectedNodes }: { nodes: { id: string }[] }) => {
-    if (marquee.current) return;
     const ids = selectedNodes.map((n) => n.id);
+    const state = useStore.getState();
+    // React Flow echoes a committed selection after its controlled nodes update.
+    if (state.selectedNodeId === (ids.length === 1 ? ids[0] : null)
+      && ids.length === state.selectedNodeIds.length && ids.every((id, i) => id === state.selectedNodeIds[i])) return;
     if (ids.length > 1) {
       setSelectedNodeIds(ids);
     } else if (ids.length === 1) {
@@ -1098,8 +1106,10 @@ function Canvas() {
     return focus.targets.size ? focus : null;
   }, [selectedNodeId, selectedNodeIds, nodes, edges, layoutOpen, inspectedTarget]);
 
+  const [groupOffset, setGroupOffset] = useState<GroupOffset | null>(null);
   // Preview overlays only geometry and visual defaults: streamed content stays live.
   const renderNodes = useMemo(() => {
+    if (groupOffset) return translatedNodes(nodes, groupOffset);
     if (!layoutPreview) return nodes;
     const planned = new Map(layoutPreview.map((node) => [node.id, node]));
     return nodes.map((node) => {
@@ -1108,7 +1118,7 @@ function Canvas() {
         measured: draft.measured, style: { ...node.style, width: draft.style?.width, height: draft.style?.height }, data: { ...node.data,
         layoutDirection: draft.data.layoutDirection, edgeRouteDefault: draft.data.edgeRouteDefault } } : node;
     });
-  }, [nodes, layoutPreview]);
+  }, [nodes, layoutPreview, groupOffset]);
 
   const canvasNodesDraggable = !isViewerMode && !layoutPreview && !condenseBuilding;
   const displayNodes = useMemo((): typeof nodes => {
@@ -1154,6 +1164,9 @@ function Canvas() {
     // must honor temporary locks even for an imported explicit draggable=true.
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
   }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource]);
+
+  const scene = useMemo(() => documentScene(displayNodes, edges.length, activeProjectId), [displayNodes, edges.length, activeProjectId]);
+  const [retainedScene, setRetainedScene] = useState<string | null>(null);
 
   const highlightedEdges = useMemo((): ThoughtEdge[] => {
     // Theme mapping: storage keeps the canonical light hex
@@ -1350,6 +1363,7 @@ function Canvas() {
         }}
       >
       <CanvasEdgeRouting.Provider value={routingContext}>
+      <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <CanvasConnectionLayout.Provider value={fixedLayout}>
       <ReactFlow
         data-type-surface="canvas-viewport"
@@ -1371,72 +1385,7 @@ function Canvas() {
           event.preventDefault();
           window.getSelection()?.removeAllRanges();
         }}
-        onPointerDownCapture={(event) => {
-          const target = event.target as HTMLElement;
-          if (!marqueeOnDrag || event.button !== 0 || !target.classList.contains('react-flow__pane') || !target.classList.contains('selection')) return;
-          const state = useStore.getState();
-          const editing = useCanvasEditing.getState();
-          const previous = editing.selectionRegionMode !== 'inactive' ? editing.selectionRegion : null;
-          const additive = event.ctrlKey || event.metaKey || event.shiftKey;
-          const marqueeTarget = additive && previous ? selectionTarget : 'nodes';
-          const spatial = partitionSpatialSelection(state.nodes, state.selectedNodeIds);
-          marquee.current = {
-            start: { x: event.clientX, y: event.clientY },
-            baseNodes: additive ? previous?.nodeIds ?? spatial.nodeIds : [],
-            baseFrames: additive ? previous?.frameIds ?? spatial.frameIds : [],
-            baseEdges: additive ? previous?.edgeIds ?? state.edges.filter(edge => edge.selected).map(edge => edge.id) : [],
-            ids: [],
-            active: false,
-            target: marqueeTarget,
-            paths: snapshotEdgeSelectionPaths(event.currentTarget, state.edges),
-            region: null,
-          };
-        }}
-        onPointerMoveCapture={(event) => {
-          const gesture = marquee.current;
-          const flow = rfInstance.current;
-          if (!gesture || !flow || !(event.buttons & 1)) return;
-          if (!gesture.active) {
-            if (Math.hypot(event.clientX - gesture.start.x, event.clientY - gesture.start.y) <= 1) return;
-            gesture.active = true;
-            // A drag replaces the previous region. A stationary press settles in onPaneClick.
-            const editing = useCanvasEditing.getState();
-            editing.setSelectionRegion(null);
-            editing.setSelectionTarget(gesture.target);
-          }
-          const start = flow.screenToFlowPosition(gesture.start, { snapToGrid: false });
-          const end = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false });
-          const screenRect = {
-            x: Math.min(gesture.start.x, event.clientX), y: Math.min(gesture.start.y, event.clientY),
-            width: Math.abs(event.clientX - gesture.start.x), height: Math.abs(event.clientY - gesture.start.y),
-          };
-          const rect = {
-            x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
-            width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
-          };
-          const base = gesture.baseNodes.length || gesture.baseFrames.length || gesture.baseEdges.length
-            ? { nodeIds: gesture.baseNodes, frameIds: gesture.baseFrames, edgeIds: gesture.baseEdges } : undefined;
-          gesture.region = measureSelectionRegion(flow.getNodes(), rect, gesture.paths, screenRect, base);
-          gesture.ids = gesture.target === 'edges' ? gesture.region.edgeIds : gesture.target === 'frames' ? gesture.region.frameIds : gesture.region.nodeIds;
-          syncMarqueeSelection(gesture.ids);
-        }}
-        onPointerCancel={() => { marquee.current = null; }}
-        onPointerUpCapture={() => {
-          const gesture = marquee.current;
-          queueMicrotask(() => {
-            if (gesture?.active) {
-              syncMarqueeSelection(gesture.ids);
-              useCanvasEditing.getState().setSelectionRegion(gesture.region);
-              if (gesture.ids.length) useCanvasEditing.getState().requestProperties();
-              else if (gesture.region && (gesture.region.nodeIds.length || gesture.region.edgeIds.length || gesture.region.frameIds.length)) {
-                // The marquee has candidates of another type. Make its type
-                // choices available immediately, with no empty property card.
-                useCanvasToolCards.getState().active?.suspend();
-              }
-            }
-            marquee.current = null;
-          });
-        }}
+        {...marqueeHandlers}
         onInit={(instance) => {
           rfInstance.current = instance;
           recapCamera.current = instance;
@@ -1498,10 +1447,7 @@ function Canvas() {
         edgeTypes={edgeTypes}
         deleteKeyCode={null}
         fitView
-        // Cull off-viewport nodes: a content-heavy canvas keeps dozens of
-        // full markdown/KaTeX card DOMs mounted otherwise, and zoom/pan
-        // transforms all of them every frame.
-        onlyRenderVisibleElements
+        onlyRenderVisibleElements={!scene || retainedScene !== scene.key}
         // 0.04, not 0.1: a canvas with a condensed copy beside the original
         // doubles in width — the overview must still fit in one screen for
         // whole-branch selection and cleanup.
@@ -1539,15 +1485,7 @@ function Canvas() {
         zoomOnDoubleClick={false}
         connectionLineStyle={{ stroke: themePalette.accent, strokeDasharray: '8 4', strokeWidth: 2 }}
         onSelectionChange={onSelectionChange}
-        onPaneClick={() => {
-          marquee.current = null;
-          const editing = useCanvasEditing.getState();
-          if (editing.selectionRegion || !layoutOpen) {
-            editing.setSelectionRegion(null);
-            applyRegionSelection('nodes', []);
-          }
-          setNodeMenu(null);
-        }}
+        onPaneClick={clearFromPane}
       >
         {paperTexture === 'grid' ? (
           <>
@@ -1558,11 +1496,11 @@ function Canvas() {
         ) : (
           <Background variant={BackgroundVariant.Dots} gap={canvasGrid.dots} size={1} color="var(--canvas-dot)" />
         )}
-        <ZoomTierTag />
+        <ZoomTierTag scene={scene} retained={retainedScene} onRetentionChange={setRetainedScene} />
         <NativeGraphSource />
         <CanvasWheelZoom />
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
-        {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
+        {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
         <ThoughtMapPill panelShiftWidth={occupiedPanelWidth} />
         <TimelineBar />
         {!showLanding && !isViewerUnavailable && <CanvasControls leftDragPans={leftDragPans} onTogglePan={() => setLeftDragPans(active => !active)}>
@@ -1592,6 +1530,7 @@ function Canvas() {
         </CanvasControls>}
       </ReactFlow>
       </CanvasConnectionLayout.Provider>
+      </CanvasPdfScheduling.Provider>
       </CanvasEdgeRouting.Provider>
 
       {/* Initial input */}
@@ -2307,7 +2246,11 @@ function ThoughtMapPill({ panelShiftWidth }: { panelShiftWidth: number }) {
 }
 
 // Must live inside <ReactFlow> to reach the flow store.
-function ZoomTierTag() {
+function ZoomTierTag({ scene, retained, onRetentionChange }: {
+  scene: ReturnType<typeof documentScene>; retained: string | null; onRetentionChange: (key: string | null) => void;
+}) {
+  useDocumentSceneRetention(scene, retained, onRetentionChange);
   useCanvasViewportStyles();
+  useCanvasPdfMotion();
   return null;
 }

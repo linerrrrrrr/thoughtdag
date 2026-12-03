@@ -4,7 +4,7 @@ import { createDocxHighlightIndex } from './docx-live-highlights';
 import type { Attachment } from '../types';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { encodeBytes, loadDocumentContent } from './attachment-vault';
+import { decodeBytes, encodeBytes, loadDocumentContent } from './attachment-vault';
 import { DOCX_MIME_TYPE } from './document-copy';
 import { DocumentSourceError } from './document-errors';
 import { docxRevisionPatch } from './node-file-edits';
@@ -137,12 +137,16 @@ export function claimDocxHost(session: DocxSession, host: HTMLElement) {
   emit();
 }
 
-export function attachDocxHost(session: DocxSession, host: HTMLElement) {
+export function attachDocxHost(session: DocxSession, host: HTMLElement, compact: boolean, readOnly: boolean) {
   cancelRelease(session);
   session.hosts.add(host);
-  if (!session.hostReadOnly.has(host)) session.hostReadOnly.set(host, false);
-  claimDocxHost(session, host);
-  void startDocxSession(session);
+  session.hostReadOnly.set(host, readOnly);
+  // A cold canvas host shows its own preview. The reader opens the native
+  // session directly. A returning card can reclaim a detached draft.
+  if (!compact || (session.started && !session.owner)) {
+    claimDocxHost(session, host);
+    void startDocxSession(session);
+  }
   return () => {
     session.hosts.delete(host);
     session.hostReadOnly.delete(host);
@@ -186,11 +190,11 @@ export async function startDocxSession(session: DocxSession, reload = false) {
   emit();
   try {
     const [content, { SuperDoc }] = await Promise.all([
-      loadDocumentContent(session.attachment), import('superdoc'),
+      loadDocumentContent(session.attachment), import('superdoc'), import('superdoc/style.layered.css'),
     ]);
     if (generation !== session.generation) return;
     if (!content) throw new Error('Document bytes are unavailable');
-    const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+    const bytes = decodeBytes(content);
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Invalid DOCX');
     session.instance = new SuperDoc({
       selector: session.element,
@@ -199,7 +203,7 @@ export async function startDocxSession(session: DocxSession, reload = false) {
       contained: true,
       viewOptions: { layout: 'print' },
       // The viewport adapter separates document zoom from ancestor canvas/UI scale.
-      zoom: { mode: 'manual', initial: 100 },
+      zoom: { mode: 'manual', initial: session.viewport.initialZoom() },
       ui: { toolbar: false, comments: false },
       telemetry: { enabled: false },
       onReady: ({ superdoc }) => {
@@ -321,8 +325,15 @@ export async function saveDocxSession(session: DocxSession) {
 }
 
 export async function exportDocxSession(session: DocxSession) {
-  if (!session.instance || session.status !== 'ready') return;
-  const blob = await session.instance.export({ exportType: ['docx'], triggerDownload: false });
+  let blob: Blob;
+  if (!session.started) {
+    const content = await loadDocumentContent(session.attachment);
+    if (!content) throw new Error('Document bytes are unavailable');
+    blob = new Blob([decodeBytes(content)], { type: DOCX_MIME_TYPE });
+  } else {
+    if (!session.instance || session.status !== 'ready') return;
+    blob = await session.instance.export({ exportType: ['docx'], triggerDownload: false });
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

@@ -62,6 +62,7 @@ try {
         const ui = window.__ui.getState();
         ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
       }, (scenario.content === 'chinese' ? chineseSource : source).buffer.toString('base64'));
+      await page.locator('[data-docx-preview]').click();
       await page.locator('[data-superdoc-ready="true"]').waitFor();
       await page.waitForTimeout(700);
       if (process.argv.includes('--trace')) await page.evaluate(() => {

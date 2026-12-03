@@ -94,6 +94,36 @@ if (worker) {
   const externalFile = path.join(external, 'outside-editor.txt');
   await writeFile(externalFile, 'owned by the external editor', { flag: 'wx' });
   const encoded = (s) => Buffer.from(s).toString('base64');
+  for (const database of [false, true]) {
+    const dataRoot = path.join(temporary, database ? 'vault-sqlite' : 'vault-files');
+    const vaultHandler = createBrowserStorage({ dataRoot, database });
+    const invoke = data => call(vaultHandler, { data });
+    const opened = await invoke({ op: 'connect', origin: local });
+    const scope = opened.data.namespace;
+    assert.equal((await call(vaultHandler, { method: 'GET' })).data.capabilities.vaultFileEnsure, true);
+    const vaultDocument = request => invoke({ op: 'document', namespace: scope, origin: local, request });
+    for (const [index, prefix] of ['att-content:', 'att-pdf-revision:', 'att-docx-revision:'].entries()) {
+      const vaultKey = prefix + 'source';
+      const bytes = `stored document ${index}`;
+      await invoke({ op: 'set', namespace: scope, space: 'kv', key: vaultKey, value: encode(encoded(bytes)) });
+      const request = { canvasId: 'vault-canvas', nodeId: `node-${index}`, attachmentId: 'file', name: `sample-${index}.bin`, op: 'ensureVault', vaultKey };
+      const saved = await vaultDocument(request);
+      assert.equal(saved.status, 200);
+      assert.equal(saved.data.base64, undefined, 'new managed files do not return the stored bytes to the renderer');
+      assert.equal(await readFile(saved.data.path, 'utf8'), bytes);
+      await writeFile(saved.data.path, 'external edit');
+      const conflict = await vaultDocument(request);
+      assert.equal(conflict.data.base64, encoded('external edit'), 'an external edit is returned instead of overwritten');
+      assert.equal(await readFile(saved.data.path, 'utf8'), 'external edit');
+    }
+    const invalid = { canvasId: 'vault-canvas', nodeId: 'bad', attachmentId: 'file', name: 'bad.bin', op: 'ensureVault' };
+    assert.equal((await vaultDocument({ ...invalid, vaultKey: 'thoughtdag:projects' })).status, 400);
+    assert.equal((await vaultDocument({ ...invalid, vaultKey: 'att-content:missing' })).status, 404);
+    await invoke({ op: 'set', namespace: scope, space: 'kv', key: 'att-content:bad', value: encode({ unexpected: true }) });
+    assert.equal((await vaultDocument({ ...invalid, vaultKey: 'att-content:bad' })).status, 400);
+    assert.equal((await invoke({ op: 'document', protocol: 2, namespace: scope, origin: local,
+      request: { ...invalid, vaultKey: 'att-content:source' } })).status, 409);
+  }
   const initial = { ...key, op: 'ensure', base64: encoded('first') };
   assert.equal((await document(initial, 'http://localhost:5174')).status, 403);
   const { data: file } = await document(initial);
