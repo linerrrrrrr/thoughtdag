@@ -85,7 +85,7 @@ npm run test:storybook-ownership
 
 ### 集合浏览页的层级验收
 
-画布库从画布上方打开，用户进入后需要定位当前文件夹、浏览画布并打开其中一项。此类页面使用[集合浏览页规范](../../DESIGN.md#collection-pages)。检查范围包括侧栏、标题区、结果列表和辅助操作。默认根字号下，逐项核对以下关系。
+画布库从画布上方打开，用户进入后需要定位当前文件夹、浏览画布并打开其中一项。此类页面使用[集合浏览页规范](https://github.com/chenxiachan/thoughtdag/blob/main/DESIGN.md#collection-pages)。检查范围包括侧栏、标题区、结果列表和辅助操作。默认根字号下，逐项核对以下关系。
 
 | 检查对象 | 如何判断 |
 | --- | --- |

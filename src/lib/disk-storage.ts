@@ -22,11 +22,47 @@ class CanvasWriteConflict extends Error {}
 
 let locator: Locator | null = null;
 let vaultFileEnsureSupported = false;
+let vaultBinaryIoSupported = false;
 export function diskStorageNamespace(): string {
   return locator?.namespace ?? 'browser';
 }
 export function supportsVaultFileEnsure(): boolean {
   return locator !== null && vaultFileEnsureSupported;
+}
+export function supportsVaultBinaryIO(): boolean {
+  return locator !== null && vaultBinaryIoSupported;
+}
+
+/** Capture only the address needed by a PDF worker; attachment bytes stay out
+ * of the canvas state and are sent as a binary response. */
+export function vaultBinaryAddress(key: string): { namespace: string; key: string } | null {
+  return locator && vaultBinaryIoSupported ? { namespace: locator.namespace, key } : null;
+}
+
+export function storeVaultFile(key: string, file: File, progress?: (done: number, total: number) => void,
+  onTransferred?: () => void, signal?: AbortSignal): Promise<void> {
+  if (!locator || !vaultBinaryIoSupported) return Promise.reject(new Error('Binary vault storage is unavailable'));
+  if (signal?.aborted) return Promise.reject(new DOMException('Attachment upload was interrupted', 'AbortError'));
+  const namespace = locator.namespace;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', ENDPOINT);
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.setRequestHeader('x-thoughtdag-storage', '1');
+    xhr.setRequestHeader('x-thoughtdag-vault-put', '1');
+    xhr.setRequestHeader('x-thoughtdag-namespace', namespace);
+    xhr.setRequestHeader('x-thoughtdag-vault-key', key);
+    const abort = () => xhr.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    xhr.upload.onprogress = event => { if (event.lengthComputable) progress?.(event.loaded, event.total); };
+    xhr.upload.onload = () => onTransferred?.();
+    xhr.onerror = () => reject(new Error('Local storage is unavailable'));
+    xhr.onabort = () => reject(new DOMException('Attachment upload was interrupted', 'AbortError'));
+    xhr.onload = () => xhr.status >= 200 && xhr.status < 300
+      ? resolve() : reject(new Error(`Local storage is unavailable (${xhr.status})`));
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+    xhr.send(file);
+  });
 }
 let storedSettings: Map<string, string> | null = null;
 const pending = new Map<string, Promise<unknown>>();
@@ -133,11 +169,13 @@ export async function diskCanvasWorkspace(canvasId: string): Promise<string | nu
 
 async function hostVersion(): Promise<number | null> {
   vaultFileEnsureSupported = false;
+  vaultBinaryIoSupported = false;
   try {
     const response = await fetch(ENDPOINT, { headers: { 'x-thoughtdag-storage': '1' }, cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
-    const value = await response.json() as { service?: string; version?: number; capabilities?: { vaultFileEnsure?: boolean } };
+    const value = await response.json() as { service?: string; version?: number; capabilities?: { vaultFileEnsure?: boolean; vaultBinaryIO?: boolean } };
     vaultFileEnsureSupported = value.service === 'thoughtdag-local-storage' && value.capabilities?.vaultFileEnsure === true;
+    vaultBinaryIoSupported = value.service === 'thoughtdag-local-storage' && value.capabilities?.vaultBinaryIO === true;
     return value.service === 'thoughtdag-local-storage' && typeof value.version === 'number' ? value.version : null;
   } catch { return null; }
 }

@@ -89,6 +89,28 @@ try {
   assert.ok(await page.evaluate(() => window.__dockSessions[1].instance === window.__dockInstances[1]
     && window.__dockSessions[1].element.innerText.includes('CANVAS-EDIT')));
   check('B enters the reader only after its explicit open action, preserving the same edited instance');
+
+  const dockedB = page.locator('[data-reader-docked] [data-superdoc-scroll="dock-att-2"]');
+  await page.evaluate(() => window.__dockSessions[1].instance.focus({ preventScroll: true }));
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('DRAFT[]');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => window.__dockSessions[1].element.innerText.includes('DRAFT[]'));
+  await page.evaluate(() => {
+    window.__ui.getState().setReaderWidth(1108);
+    return window.__rf.setViewport({ x: -5000, y: 0, zoom: 0.85 }, { duration: 0 });
+  });
+  await nodeB.waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    window.__ui.getState().setReaderWidth(550);
+    return window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 });
+  });
+  await nodeB.locator('[data-superdoc-ready="true"]').waitFor();
+  assert.equal(await dockedB.count(), 1, 'Remounting a canvas card must leave the live document in its reader');
+  await page.keyboard.type('HERE');
+  await page.waitForFunction(() => window.__dockSessions[1].element.innerText.includes('DRAFT[HERE]'));
+  assert.ok(await page.evaluate(() => window.__dockSessions[1].dirty && window.__dockSessions[1].instance === window.__dockInstances[1]));
+  check('Resizing the reader and bringing its card back into view preserve the unsaved document and the insertion point');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   await writeFile(`${output}/result.json`, JSON.stringify({ checks, errors, writes }, null, 2));

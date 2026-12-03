@@ -50,6 +50,10 @@ Install the desktop dependencies with `npm ci --prefix desktop`. Start `npm run 
 
 The default web preview and source Electron app check their build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs in pull requests and before a desktop release.
 
+### Validate an optimization
+
+Describe the user action you expect to improve and the next step that might absorb the cost. For canvas panning, `npm run perf:canvas` measures both frame intervals and how long it takes to resume typing after returning to a node. It also checks the draft and keyboard focus. Compare revisions on the same machine with the same fixture, and keep an accepted baseline across changes so that gradual slowdowns are visible. [Optimization checks](./docs/reference/optimization-checks.md)
+
 ## Pull request guidelines
 
 - Keep each pull request focused on one problem.

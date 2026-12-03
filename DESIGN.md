@@ -238,6 +238,14 @@ Choose the role before choosing a size. A component recipe includes type, icon, 
 
 Theme changes preserve geometry. Width pressure is handled through wrapping and the existing disclosure/overflow rules. Necessary exceptions state their purpose and scope in the relevant section; they do not introduce an independent visual system. This application contract does not restyle the marketing website, exported artwork, or coordinate-based diagrams without a task that includes those surfaces.
 
+### Canvas reading workspace
+
+The docked reader and its expanded view use a tool-card header above a neutral work surface. Note prose and its editor share the continuous background and text column of the reader. The note icon in the header carries the material identity. Questions use the conversation's user-message fill and original documents retain their own page colors. Check the surfaces together on the full canvas in both themes.
+
+Place the material name at the leading edge and the window controls at the trailing edge. Keep the current activity visible by name. Notes offer Edit, PDF pages offer their annotation tools, images offer clipping and zoom, links open their source, and conversations switch between the question and answer. Native document formatting stays next to the editable page. At narrow widths, the activity controls can occupy a second row.
+
+In reading mode the document uses the full height below its header. Ask and the list of related questions sit in the header, alongside access to the source node on the canvas. A thread offers Follow up beside its title. Choosing Ask or Follow up opens one composer at the bottom. Editing a note opens a compact bottom row with save status, Cancel and Save, reachable while the text scrolls. Dismissing the editor preserves its session draft. Follow the [editing and dismissal contract](docs/reference/interaction-contract.md) for explicit commits and focus.
+
 ### Collection pages
 
 Classify a surface by what the user came to do. A screen for finding and opening objects uses the collection profile, including when it opens over the canvas as a modal. The dialog owns focus and dismissal. The collection owns the visual hierarchy inside it. A short confirmation inside that page uses the dialog recipe. In product JSX, identify the collection's main landmark with `data-page-profile="collection"`. The first-question entrance uses `entry` and its registered display title.
@@ -340,6 +348,8 @@ The estimate covers the current turn’s saved question, answer, tool records, a
 Material cards and overviews use the shared canvas inset. Compact names and their (32px) actions share a vertical center, including wrapped names. Action icons use (16px). Conversation summaries keep a two-line title and a three-line preview. All reduced cards, including manually collapsed conversations and template cards, fit their visible content independently of saved full-card height. Full detail restores saved dimensions. Editing, pending approvals, active workflows and unsaved native document sessions retain the working surface; idle native documents follow the ordinary detail preference. Positions, saved sizes and context-arrow ordering do not change merely by switching presentation.
 
 ### Component layout and canvas zoom
+
+New cards take the median width of the existing cards across the canvas, including those outside the viewport. Frames are excluded. An even sample uses the mean of its two middle widths. An empty canvas starts at 700 canvas units. Each new card uses its own width limits before placement. Duplicating cards, applying a paradigm and importing a saved canvas preserve their recorded widths.
 
 Semantic zoom selects the full, summary or compact representation. Within the chosen representation, compare available width and control sizes in the same coordinate space. A camera zoom and a node resize that yield the same available width, content and control scale must yield the same arrangement. Editing and active approval sessions keep their working representation. Screen-space toolbars and readers follow their own container width.
 

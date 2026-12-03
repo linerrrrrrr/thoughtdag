@@ -1,7 +1,9 @@
-import type { ThoughtNode } from '../types';
+import type { ThoughtData, ThoughtNode } from '../types';
+import { DEFAULT_NODE_WIDTH, NODE_CSS_WIDTH } from './constants';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
-import { contentHeightKey, getNodeContentHeightLimit, intendedContentHeight, pixelDimension } from './node-content-height';
+import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
+import { contentHeightKey, getNodeContentHeightLimit, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
 
 export interface NodeGeometryPatch {
   width?: number;
@@ -13,29 +15,59 @@ export interface NodeGeometryPatch {
   fitContentHeight?: true;
 }
 
-const isMaterial = (node: ThoughtNode) => ['note', 'file', 'link'].includes(node.data.stepKind ?? '');
+const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'note' || kind === 'file' || kind === 'link';
 const positive = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
+
+const materialLimits = { minWidth: 340, minHeight: 120, maxWidth: 860 };
+const conversationLimits = { minWidth: 360, minHeight: 240, maxWidth: Infinity };
+const frameLimits = { minWidth: FRAME_MIN_WIDTH, minHeight: FRAME_MIN_HEIGHT, maxWidth: Infinity };
+
+function geometryLimits(kind: ThoughtData['stepKind']) {
+  if (kind === 'frame') return frameLimits;
+  return isMaterial(kind) ? materialLimits : conversationLimits;
+}
+
+function effectiveNodeWidth(node: ThoughtNode): number {
+  return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
+}
+
+/** Sample working card widths in canvas units, including cards outside the viewport. */
+function medianNodeWidth(nodes: readonly ThoughtNode[]): number {
+  const widths = nodes.filter(node => !isFrameNode(node)).map(node => {
+    const width = effectiveNodeWidth(node);
+    // A legacy material wrapper can be narrower than the working card inside it.
+    return isMaterial(node.data.stepKind) ? Math.max(materialLimits.minWidth, width) : width;
+  }).sort((a, b) => a - b);
+  if (!widths.length) return DEFAULT_NODE_WIDTH;
+  const middle = Math.floor(widths.length / 2);
+  return widths.length % 2 ? widths[middle] : widths[middle - 1] + (widths[middle] - widths[middle - 1]) / 2;
+}
+
+/** Apply the new card's own limits to the canvas median before placement. */
+export function newNodeWidth(nodes: readonly ThoughtNode[], kind?: ThoughtData['stepKind']): number {
+  const { minWidth, maxWidth } = geometryLimits(kind);
+  return Math.min(maxWidth, Math.max(minWidth, medianNodeWidth(nodes)));
+}
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */
 export function effectiveNodeGeometry(node: ThoughtNode): { width: number; height: number } {
-  const styleWidth = pixelDimension(node.style?.width), styleHeight = pixelDimension(node.style?.height);
+  const styleHeight = pixelDimension(node.style?.height);
   return {
-    width: positive(node.width) ? node.width : styleWidth ?? (positive(node.measured?.width) ? node.measured.width : isFrameNode(node) ? 640 : 520),
-    height: positive(node.height) ? node.height : styleHeight ?? (positive(node.measured?.height) ? node.measured.height : isFrameNode(node) ? 420 : isMaterial(node) ? 240 : estimateNodeHeight(node)),
+    width: effectiveNodeWidth(node),
+    height: positive(node.height) ? node.height : styleHeight ?? (positive(node.measured?.height) ? node.measured.height : isFrameNode(node) ? 420 : isMaterial(node.data.stepKind) ? 240 : estimateNodeHeight(node)),
   };
 }
 
 export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height: number } {
-  if (isFrameNode(node)) return { width: 280, height: 180 };
-  // Material cards have a 340px CSS floor in every zoom tier.
-  return isMaterial(node) ? { width: 340, height: 120 } : { width: 360, height: 240 };
+  const { minWidth, minHeight } = geometryLimits(node.data.stepKind);
+  return { width: minWidth, height: minHeight };
 }
 
 export function nodeGeometryMaximum(node: ThoughtNode, width?: number): { width: number; height: number } {
-  const limit = isFrameNode(node) || isMaterial(node) ? undefined : getNodeContentHeightLimit(node.id, width);
+  const { minHeight, maxWidth } = geometryLimits(node.data.stepKind);
+  const limit = isFrameNode(node) || isMaterial(node.data.stepKind) ? undefined : getNodeContentHeightLimit(node.id, width);
   const intended = intendedContentHeight(node.data);
-  return { width: isMaterial(node) ? 860 : Infinity,
-    height: Math.max(nodeGeometryMinimum(node).height, positive(limit) ? Math.max(limit, intended ?? 0) : Infinity) };
+  return { width: maxWidth, height: Math.max(minHeight, positive(limit) ? Math.max(limit, intended ?? 0) : Infinity) };
 }
 
 /** Apply deltas from a frozen drag snapshot without moving nodes or replacing live content. */
@@ -155,7 +187,7 @@ export function applySelectionGeometry(nodes: ThoughtNode[], nodeIds: string[], 
       }
       if (!autoHeight && height !== undefined && height !== node.height
         && (patch.height !== undefined || (locked && patch.width !== undefined))
-        && !isFrameNode(node) && !isMaterial(node)) {
+        && !isFrameNode(node) && !isMaterial(node.data.stepKind)) {
         next = { ...next, data: { ...next.data, contentHeightIntent: { content: contentHeightKey(node.data), height } } };
       }
       if (autoHeight && (node.height !== undefined || node.style?.height != null || node.data.keepOverviewHeight || node.data.lockAspectRatio

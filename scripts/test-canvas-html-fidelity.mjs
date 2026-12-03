@@ -40,7 +40,7 @@ const authoring = {
   search: '[data-search-entry]', chat: '[data-chat-entry]', model: '[data-model-picker-trigger]',
   switchProject: 'button.canvas-project-button',
   questionSend: '[data-question-send]', editResponse: '[data-edit-response]',
-  askMaterial: '[data-reader-wholeask], [data-reader-askbar]', send: 'button:has(svg.lucide-send)',
+  askMaterial: '[data-reader-compose-toggle], [data-reader-wholeask], [data-reader-askbar]', send: 'button:has(svg.lucide-send)',
   upload: 'input[type="file"]', graphEdit: '.react-flow__resize-control',
 };
 const snap = { animations: 'disabled', caret: 'hide' };
@@ -284,7 +284,13 @@ async function check(browser, url, options) {
       await editor.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
       await editor.mouse.move(15, viewport.height - 10);
       await settle(editor);
+      await editor.locator('[data-reader-compose-toggle]').click();
       await assertPresent(editor, ['askMaterial', 'send']);
+      await editor.keyboard.press('Escape');
+      await editor.locator('[data-reader-wholeask]').waitFor({ state: 'detached' });
+      // Escape restores focus to Ask. Capture the resting reader after leaving that tooltip.
+      await editor.locator(readerSelectors.body).click({ position: { x: 4, y: 4 } });
+      await editor.getByRole('tooltip').waitFor({ state: 'hidden' });
       readerReference = await captureReference(editor, readerSelectors, 'reader');
     }
     const page = await offline.newPage(), requests = [], errors = [];

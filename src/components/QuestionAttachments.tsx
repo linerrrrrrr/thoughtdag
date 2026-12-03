@@ -41,7 +41,12 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
   const busy = !attachment || !!attachment.isExtracting;
   const image = attachment?.type.startsWith('image/') &&
     (attachment.thumbnailUrl || (attachment.content && `data:${attachment.type};base64,${attachment.content}`));
-  const detail = !attachment ? t('attach.readingFile') : attachment.isExtracting ? t('attach.extracting')
+  const progress = !attachment && 'progress' in file ? file.progress : undefined;
+  const progressDetail = !progress ? t('attach.readingFile') : progress.phase === 'queued' ? t('content.pdfQueued')
+    : progress.phase === 'saving' ? t('content.pdfSaving')
+    : progress.phase === 'transfer' ? fmt(t('content.pdfTransfer'), { percent: Math.round(progress.done / progress.total * 100) })
+    : progress.total ? fmt(t('content.pdfExtractProgress'), { done: progress.done, total: progress.total }) : t('content.pdfExtracting');
+  const detail = !attachment ? progressDetail : attachment.isExtracting ? t('attach.extracting')
     : attachment.numPages != null ? fmt(t('attach.pages'), { n: attachment.numPages }) : fileSizeLabel(attachment.size);
   const contents = <>
     <span className="question-attachment-art" aria-hidden="true">

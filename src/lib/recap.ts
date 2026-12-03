@@ -3,7 +3,6 @@ import { toast } from './ui-store';
 import { t as ti } from '../i18n';
 import { backgroundCall } from './background-model';
 import { spawnContentNode } from './content';
-import { DEFAULT_NODE_WIDTH } from './constants';
 import { nodeRect } from './frames';
 import { formatStamp } from '../utils';
 import { isStructuralEdge } from './graph';
@@ -54,7 +53,7 @@ export async function recapToNote(nodeId: string): Promise<void> {
     });
     const note = useStore.getState().nodes.find(item => item.id === noteId)!;
     recapCamera.current?.setCenter(
-      (origin.x + note.position.x + DEFAULT_NODE_WIDTH) / 2, (origin.y + note.position.y) / 2 + 140,
+      (origin.x + note.position.x + nodeRect(note).width) / 2, (origin.y + note.position.y) / 2 + 140,
       { zoom: 0.75, duration: 600 },
     );
     toast('success', ti('continue.noteDropped'));

@@ -116,6 +116,27 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 200, y: 280, zoom: 0.15 }, { duration: 0 }));
   const strip = dock.locator('.native-document-format-scroll');
   await dock.locator('.native-document-format-scroll[data-can-right]').waitFor();
+  await page.waitForFunction(() => {
+    const node = document.querySelector('.react-flow__node[data-id="focus-node-1"]').getBoundingClientRect();
+    const toolbar = document.querySelector('[data-superdoc-toolbar]').getBoundingClientRect();
+    return Math.abs(toolbar.left - node.left) < 2 && toolbar.bottom < node.top && node.top - toolbar.bottom < 12;
+  });
+  const [tab, font, bold] = await Promise.all([
+    dock.locator('[data-docx-tab="insert"]').boundingBox(),
+    dock.locator('[data-docx-font]').boundingBox(),
+    dock.locator('[data-docx-command="bold"]').boundingBox(),
+  ]);
+  const centerY = box => box.y + box.height / 2;
+  const headerActions = await dock.locator('[data-docx-highlighter], [data-docx-save], [data-docx-export], .native-document-fit').all();
+  assert.equal(headerActions.length, 4);
+  for (const action of headerActions) {
+    const box = await action.boundingBox();
+    assert.ok(Math.abs(centerY(box) - centerY(tab)) < 1 && box.x >= tab.x + tab.width - 1,
+      'The tabs and four document actions fit beside each other even when the node is small');
+    assert.equal(box.width, penWidth, 'Every header action keeps its full interface hit target');
+  }
+  assert.ok(centerY(font) > centerY(tab) && Math.abs(centerY(font) - centerY(bold)) < 1,
+    'The font fields and format controls share the second row at overview zoom');
   const fieldPositions = () => dock.evaluate(el => {
     const toolbar = el.getBoundingClientRect();
     return [...el.querySelectorAll('[data-docx-font], [data-docx-size]')].map(field => {
@@ -137,6 +158,18 @@ try {
   assert.equal(await dock.locator('[data-docx-tab="paragraph"]').getAttribute('aria-selected'), 'true');
   await dock.locator('[data-docx-command="text-align"]').first().waitFor();
   await dock.locator('[data-docx-tab="paragraph"]').press('Home');
+  await page.setViewportSize({ width: 260, height: 780 });
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 250, zoom: 0.15 }, { duration: 0 }));
+  await page.waitForFunction(() => {
+    const dock = document.querySelector('[data-superdoc-toolbar]');
+    const box = dock.getBoundingClientRect();
+    return getComputedStyle(dock).visibility === 'visible' && box.left >= 0 && box.right <= innerWidth
+      && [...dock.querySelectorAll('[role="tab"], .native-document-toolbar-actions button, .native-document-zoom')].every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= box.left && rect.right <= box.right;
+      });
+  });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.evaluate(async () => {
     const { useAppearance } = await import('/src/lib/appearance.ts');
     useAppearance.getState().setLighting('dark');

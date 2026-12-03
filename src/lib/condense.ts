@@ -2,7 +2,7 @@ import { llmCallStream } from './api';
 import { backgroundModels } from './background-model';
 import { useStore } from '../store';
 import { autoLayout } from './layout';
-import { DEFAULT_NODE_WIDTH } from './constants';
+import { newNodeWidth } from './node-geometry';
 import { activeSummary, countTokens, generateId } from '../utils';
 import type { ThoughtNode, ThoughtEdge, ThoughtData, Highlight } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
@@ -216,6 +216,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
   const idMap = new Map<string, string>();
   const copies: ThoughtNode[] = [];
   const distillIds: string[] = [];
+  const distillWidth = newNodeWidth(nodes);
 
   // 1. distill nodes: one per segment, anchored at the segment head's spot
   segments.forEach((seg, i) => {
@@ -232,7 +233,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
     copies.push({
       id,
       type: 'thought',
-      width: DEFAULT_NODE_WIDTH,
+      width: distillWidth,
       position: { x: head.position.x + offsetX, y: head.position.y },
       dragHandle: '.drag-handle',
       data: {

@@ -3,9 +3,11 @@ import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
 import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
-import { COLORS, DEFAULT_NODE_WIDTH } from './constants';
+import { COLORS } from './constants';
+import { newNodeWidth } from './node-geometry';
 import { openPdf, processFile, renderPdfRecognitionPage } from './attachments';
 import { loadNodePdfFile } from './attachment-vault';
+import { finishPdfImport, reportPdfImport } from './pdf-import-progress';
 import { fetchUrlSnapshot, llmCall } from './api';
 import { backgroundCall, apiVisionModels, BACKGROUND_TIMEOUT_MS } from './background-model';
 import { getModelsOnce } from './use-models';
@@ -34,14 +36,15 @@ export function buildContentNode(
   kind: 'note' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string; displayName?: string },
-): ThoughtNode {
+  existingNodes: readonly ThoughtNode[] = [],
+): ThoughtNode & { width: number } {
   const id = generateId();
   const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
-  const node: ThoughtNode = {
+  return {
     id,
     type: 'thought',
     position,
-    width: DEFAULT_NODE_WIDTH,
+    width: newNodeWidth(existingNodes, kind),
     // big pastes start capped (body scrolls); small notes grow naturally
     ...(init?.question && init.question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
@@ -58,7 +61,6 @@ export function buildContentNode(
       attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
     },
   };
-  return node;
 }
 
 export function spawnContentNode(
@@ -67,7 +69,7 @@ export function spawnContentNode(
   init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean },
 ): string {
   const st = useStore.getState();
-  const node = buildContentNode(kind, position, init);
+  const node = buildContentNode(kind, position, init, st.nodes);
   st.pushHistory();
   const nodes = [...useStore.getState().nodes, node];
   st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
@@ -147,12 +149,13 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
   let notified = false;
   for (const file of Array.from(files)) {
     let destinationId: string | undefined;
-    await processFile(file, {
+    const progressToken = crypto.randomUUID();
+    try { await processFile(file, {
       add: (att) => {
-        if (useStore.persist.getOptions().name !== projectKey) return;
+        if (useStore.persist.getOptions().name !== projectKey) return false;
         const state = useStore.getState();
         const target = state.nodes.find(node => node.id === nodeId);
-        if (!target || target.data.stepKind !== 'file') return;
+        if (!target || target.data.stepKind !== 'file') return false;
         if ((target.data.attachments?.length ?? 0) === 0) {
           destinationId = nodeId;
           state.addAttachment(destinationId, att);
@@ -161,7 +164,8 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
           // removes the imported document instead of leaving an empty card.
           // A file added to a connected material inherits its outgoing
           // connections, just as it did inside the original multi-file node.
-          const next = buildContentNode('file', adjacentFilePosition(state.nodes, target));
+          const next = buildContentNode('file', target.position, undefined, state.nodes);
+          next.position = adjacentFilePosition(state.nodes, target, next.width);
           destinationId = next.id;
           const outgoing = state.edges.filter(edge => edge.source === nodeId).map(edge => ({
             ...edge, id: `edge-${next.id}-${generateId()}`, source: next.id, selected: false,
@@ -177,7 +181,7 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
         }
         if (!useStore.getState().nodes.find(node => node.id === destinationId)?.data.attachments?.some(item => item.id === att.id)) {
           destinationId = undefined;
-          return;
+          return false;
         }
         if (destinationId !== nodeId && !notified) {
           toast('info', t('content.filesInSeparateNodes'));
@@ -200,7 +204,8 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
           generateMaterialSummary(destinationId, att?.name ?? '', patch.extractedText);
         }
       },
-    });
+      progress: progress => reportPdfImport(nodeId, progressToken, file.name, progress),
+    }); } finally { finishPdfImport(nodeId, progressToken); }
   }
 }
 
@@ -425,7 +430,7 @@ export async function generateDigest(nodeId: string, attId: string): Promise<boo
     const node: ThoughtNode = {
       id,
       type: 'thought',
-      width: DEFAULT_NODE_WIDTH,
+      width: newNodeWidth(st.nodes),
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {

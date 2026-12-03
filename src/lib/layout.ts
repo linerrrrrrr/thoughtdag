@@ -1,6 +1,7 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
 import { carriesContext, getDescendantIds, isStructuralEdge, orderConversationEdges } from './graph';
 import { COLLAPSED_LAYOUT_HEIGHT, LAYOUT_COL_WIDTH, LAYOUT_H_GAP, LAYOUT_V_GAP } from './constants';
+import { recordedNodeWidth } from './node-content-height';
 
 // Estimated rendered height of a node — fallback when React Flow hasn't
 // measured the DOM yet (fresh nodes) and for collapse shifting. Every
@@ -39,7 +40,7 @@ export function nodeHeight(node: ThoughtNode): number {
 }
 
 function nodeWidth(node: ThoughtNode): number {
-  return node.width ?? node.measured?.width ?? LAYOUT_COL_WIDTH;
+  return recordedNodeWidth(node) ?? LAYOUT_COL_WIDTH;
 }
 
 const compareLayoutNodes = (a: ThoughtNode, b: ThoughtNode) =>

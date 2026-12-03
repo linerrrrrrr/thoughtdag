@@ -2,12 +2,13 @@ import type { RefObject } from 'react';
 import { Highlighter } from 'lucide-react';
 import { useT } from '../../i18n';
 
-export default function HighlighterButton({ active, onClick, buttonRef, className = '', disabled = false }: {
+export default function HighlighterButton({ active, onClick, buttonRef, className = '', disabled = false, showLabel = false }: {
   active: boolean;
   onClick: () => void;
   buttonRef?: RefObject<HTMLButtonElement | null>;
   className?: string;
   disabled?: boolean;
+  showLabel?: boolean;
 }) {
   const t = useT();
   return (
@@ -17,12 +18,14 @@ export default function HighlighterButton({ active, onClick, buttonRef, classNam
       disabled={disabled}
       data-highlighter-toggle
       aria-label={t('highlight.pen')}
+      data-tooltip={showLabel ? undefined : t('highlight.pen')}
       aria-pressed={active}
 
       onClick={event => { event.stopPropagation(); onClick(); }}
       className={`highlighter-toggle nodrag nopan rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${className}`}
     >
       <Highlighter size={15} strokeWidth={1.75} />
+      {showLabel && t('highlight.pen')}
     </button>
   );
 }

@@ -93,7 +93,8 @@ import { carriesContext, isConversationStart, isStructuralEdge } from './lib/gra
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
-import { DEFAULT_NODE_WIDTH, PANEL_INSET, EDGE_ARROW_GEOMETRY } from './lib/constants';
+import { PANEL_INSET, EDGE_ARROW_GEOMETRY } from './lib/constants';
+import { newNodeWidth } from './lib/node-geometry';
 import { panelShift } from './lib/panel-shift';
 import { useReaderDock } from './lib/reader-dock';
 import { screenToUi, uiToScreen } from './lib/ui-scale';
@@ -391,7 +392,7 @@ function Canvas() {
     const id = generateId();
     st.pushHistory();
     st.setNodes([...st.nodes, {
-      id, type: 'thought', position: pos, width: DEFAULT_NODE_WIDTH, dragHandle: '.drag-handle',
+      id, type: 'thought', position: pos, width: newNodeWidth(st.nodes, kind), dragHandle: '.drag-handle',
       data: {
         question: '', instruction: '', stepKind: kind,
         response: '', responses: [], responseIndex: -1,
@@ -468,8 +469,9 @@ function Canvas() {
     const files = filterDroppedFiles(list);
     if (files.length === 0) return;
     let readerTarget: string | null = null;
+    const width = newNodeWidth(useStore.getState().nodes, 'file');
     const imports = files.map((f, i) => {
-      const id = spawnContentNode('file', { x: 120 + (i % 3) * (DEFAULT_NODE_WIDTH + 80), y: 120 + Math.floor(i / 3) * 620 });
+      const id = spawnContentNode('file', { x: 120 + (i % 3) * (width + 80), y: 120 + Math.floor(i / 3) * 620 });
       if (!readerTarget && !f.type.startsWith('image/') && !isDocxDocument(f)) readerTarget = id;
       return ingestFiles(id, [f]);
     });

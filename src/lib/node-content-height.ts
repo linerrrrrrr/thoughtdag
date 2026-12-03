@@ -1,4 +1,4 @@
-import type { ThoughtData } from '../types';
+import type { ThoughtData, ThoughtNode } from '../types';
 
 type ContentHeightMeasure = (width?: number) => number | undefined;
 
@@ -9,6 +9,11 @@ export function pixelDimension(value: unknown): number | undefined {
   const match = value.trim().match(/^(\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:px)?$/i);
   const size = match ? Number(match[1]) : NaN;
   return Number.isFinite(size) && size > 0 ? size : undefined;
+}
+
+/** Prefer saved canvas geometry even if the last rendered measurement is stale. */
+export function recordedNodeWidth(node: ThoughtNode): number | undefined {
+  return pixelDimension(node.width) ?? pixelDimension(node.style?.width) ?? pixelDimension(node.measured?.width);
 }
 
 /** Size the writing area in its own CSS pixels, including soft wraps and a trailing newline. */

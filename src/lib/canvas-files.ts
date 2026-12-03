@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { canvasFiles, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { useUiStore } from './ui-store';
+import { newNodeWidth } from './node-geometry';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
 export const useFilePanel = create<{ canvasId?: string; target?: FileTarget }>(() => ({}));
@@ -54,7 +55,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
       if (!active()) return;
       const graph = useStore.getState();
       graph.pushHistory();
-      graph.setNodes([...graph.nodes, node]);
+      graph.setNodes([...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }]);
       graph.pushHistory();
       attached = true;
       fileTreeChanged();

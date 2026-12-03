@@ -10,6 +10,9 @@ import { NOTEBOOK_EXTENSION, NOTEBOOK_FIGURE_THRESHOLD, NOTEBOOK_TYPE, isNoteboo
 import { toast } from './ui-store';
 import { fmt, t } from '../i18n';
 import { DOCX_MIME_TYPE } from './document-copy';
+import { storeVaultFile, supportsVaultBinaryIO } from './disk-storage';
+import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
+import { extractPdfInBackground } from './pdf-file-background';
 
 // last-resort readable copy when the HTML extraction pipeline itself fails
 function stripHtmlTags(html: string): string {
@@ -155,6 +158,54 @@ export interface ProcessFileCallbacks {
   add: (att: Attachment) => void | false;
   /** Called after async PDF extraction with the fields to merge in. */
   update: (attachmentId: string, patch: Partial<Attachment>) => void;
+  progress?: (state: PdfImportProgress) => void;
+  signal?: AbortSignal;
+}
+
+export type PdfImportProgress =
+  | { phase: 'queued' }
+  | { phase: 'saving' }
+  | { phase: 'transfer'; done: number; total: number }
+  | { phase: 'extracting'; done: number; total: number };
+
+async function processLargePdf(file: File, cb: ProcessFileCallbacks, id?: string): Promise<void> {
+  if (file.size > 192 * 1024 * 1024) {
+    toast('error', `${file.name}: ${t('content.pdfTooLarge')}`);
+    return;
+  }
+  cb.progress?.({ phase: 'queued' });
+  await queueLargePdf(async () => {
+    if (cb.signal?.aborted) return;
+    const attachmentId = id ?? generateId();
+    const vaultId = crypto.randomUUID();
+    const light: Attachment = { id: attachmentId, name: file.name, type: 'application/pdf', size: file.size,
+      addedAt: new Date().toISOString(), content: '', contentInVault: true, contentVaultId: vaultId };
+    try {
+      let lastReport = 0;
+      await storeVaultFile(`att-content:${vaultId}`, file, (done, total) => {
+        if (done === total || performance.now() - lastReport >= 150) {
+          cb.progress?.({ phase: 'transfer', done, total });
+          lastReport = performance.now();
+        }
+      }, () => cb.progress?.({ phase: 'saving' }), cb.signal);
+    } catch {
+      if (!cb.signal?.aborted) toast('error', `${file.name}: ${t('attach.readFailed')}`);
+      return;
+    }
+    let result: { text: string; numPages: number } | undefined;
+    try {
+      cb.progress?.({ phase: 'extracting', done: 0, total: 0 });
+      result = await extractPdfInBackground(file, (done, total) => cb.progress?.({ phase: 'extracting', done, total }), cb.signal);
+    } catch {
+      if (cb.signal?.aborted) return;
+      toast('info', `${file.name}: ${t('content.pdfExtractFailed')}`);
+    }
+    if (cb.add({ ...light, isExtracting: !!result }) === false) return;
+    cb.update(attachmentId, result ? {
+      extractedText: result.text, numPages: result.numPages,
+      renderMode: result.numPages > PDF_VISION_PAGE_THRESHOLD ? 'text-only' : 'full', isExtracting: false,
+    } : { isExtracting: false });
+  });
 }
 
 /**
@@ -166,6 +217,9 @@ export async function processFile(file: File, cb: ProcessFileCallbacks, id?: str
   if (OFFICE_EXPORT_HINT.test(file.name) && !hasCanvasFileHost()) {
     toast('info', `${file.name}: ${t('content.officeExportHint')}`);
     return;
+  }
+  if ((file.type === 'application/pdf' || file.name.endsWith('.pdf')) && file.size >= LARGE_PDF_BYTES && supportsVaultBinaryIO()) {
+    return processLargePdf(file, cb, id);
   }
   let att: Attachment | null;
   try {

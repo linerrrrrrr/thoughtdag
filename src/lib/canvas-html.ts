@@ -17,6 +17,7 @@ import { uiViewport } from './ui-scale';
 import { useUiStore } from './ui-store';
 import { isContentKind } from './content';
 import { isFrameNode } from './frames';
+import { isStructuralEdge } from './graph';
 import { overviewRulerMarks } from './overview-ruler';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
@@ -43,15 +44,35 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   if (readerNodeId) flow.dataset.openReader = readerNodeId;
   flow.dataset.dockMinWidth = String(DOCK_MIN_WINDOW);
   const readers: string[] = [];
+  const editingNote = surface.root.querySelector<HTMLElement>('[data-reader-note-editor]');
+  const capturedReader = editingNote?.closest<HTMLElement>('[data-material-reader]');
   const readings = new Map<string, string>();
-  for (const node of nodes) {
-    if (node.hidden || isFrameNode(node)) continue;
+  const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node)).map(node => [node.id, node]));
+  const relatedByParent = new Map<string, Set<ThoughtNode>>();
+  for (const edge of edges) {
+    const child = readableNodes.get(edge.target);
+    if (!child || child.data.digestOf || !isStructuralEdge(edge)) continue;
+    const related = relatedByParent.get(edge.source) ?? new Set<ThoughtNode>();
+    related.add(child);
+    relatedByParent.set(edge.source, related);
+  }
+  for (const node of readableNodes.values()) {
     const text = await renderNodeReadingHtml(node, kind === 'paradigm' && !isContentKind(node.data.stepKind), assets);
     readings.set(node.id, text);
-    const markup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, dock: overlay }));
+    const relatedQuestions = [...(relatedByParent.get(node.id) ?? [])];
+    const markup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, dock: overlay, relatedQuestions }));
+    if (capturedReader && editingNote?.dataset.readerNoteEditor === node.id) {
+      // The initially visible panel comes from the live DOM. Freeze the saved reading view even when its draft is open.
+      const savedReader = document.createElement('template');
+      savedReader.innerHTML = capturedReader.hasAttribute('data-reader-docked')
+        ? renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, relatedQuestions,
+          dock: { ...dock, collapsed: false, width: parseFloat(capturedReader.style.width) || dock.width } }))
+        : markup;
+      capturedReader.replaceWith(savedReader.content);
+    }
     const markIds = overviewRulerMarks(node.data).map(mark => mark.id);
     readers.push(`<template data-reading-node="${escapeHtml(node.id)}" data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
-    const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: false, width: Math.max(READER_MIN_WIDTH, dock.width) } }));
+    const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: false, width: Math.max(READER_MIN_WIDTH, dock.width) }, relatedQuestions }));
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);
     if (kind === 'chat' && !isContentKind(node.data.stepKind) && !isRunnableKind(node.data.stepKind)) {
       const holder = document.createElement('template');

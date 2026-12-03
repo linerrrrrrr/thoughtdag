@@ -1,6 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Attachment } from '../types';
-import { decodeBytes, loadNodePdfFile } from './attachment-vault';
+import { decodeBytes, loadNodePdfFile, nodeFileVaultKey } from './attachment-vault';
+import { vaultBinaryAddress } from './disk-storage';
+import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
+import { readPdfVaultBytes } from './pdf-file-background';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type PdfTask = ReturnType<Pdfjs['getDocument']>;
@@ -53,9 +56,15 @@ export const pdfDocumentKey = (projectId: string | null, nodeId: string, attachm
 
 /** Both readers paint the current canvas marks separately from the PDF pages. */
 export async function readPdfPageBytes(attachment: Attachment): Promise<Uint8Array> {
-  const content = await loadNodePdfFile(attachment);
-  if (!content) throw new Error('PDF source missing');
-  const bytes = decodeBytes(content);
+  const key = nodeFileVaultKey(attachment);
+  const address = key && attachment.size >= LARGE_PDF_BYTES ? vaultBinaryAddress(key) : null;
+  let bytes: Uint8Array;
+  if (address) bytes = await readPdfVaultBytes(address);
+  else {
+    const content = await loadNodePdfFile(attachment);
+    if (!content) throw new Error('PDF source missing');
+    bytes = decodeBytes(content);
+  }
   if (!attachment.pdfSavedAnnotations?.length) return bytes;
   const { canvasPdfPages } = await import('./pdf-annotations');
   return canvasPdfPages(bytes, attachment.pdfSavedAnnotations);
@@ -103,7 +112,8 @@ export function acquirePdfDocument(key: string, attachment: Attachment, retry = 
       promise: undefined as unknown as PdfDocumentResource['promise'],
     };
     const entry = resource;
-    entry.promise = (async () => {
+    const load = async () => {
+      if (entry.disposed) throw new Error('PDF resource released');
       const [pdfjs, bytes] = await Promise.all([loadPdfjs(), readPdfPageBytes(attachment)]);
       if (entry.disposed) throw new Error('PDF resource released');
       entry.task = pdfjs.getDocument({ data: bytes });
@@ -121,7 +131,9 @@ export function acquirePdfDocument(key: string, attachment: Attachment, retry = 
       entry.document = doc;
       entry.pdfjs = pdfjs;
       return { doc, pdfjs };
-    })().catch(error => { entry.failed = true; throw error; });
+    };
+    entry.promise = (attachment.size >= LARGE_PDF_BYTES ? queueLargePdf(load) : load())
+      .catch(error => { entry.failed = true; throw error; });
     resources.set(key, entry);
   }
   if (resource.timer) clearTimeout(resource.timer);

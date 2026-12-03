@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全局详细程度 · 两套选项布局</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --surface: #f4f5f7;
+      --card: #fff;
+      --wash: #ebeef3;
+      --line: #cdd3dd;
+      --ink: #202632;
+      --muted: #515e70;
+      --accent: #6b5ce7;
+      font-family: "Inter Variable", "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #171b22;
+        --card: #222833;
+        --wash: #2b3240;
+        --line: #465164;
+        --ink: #e9edf4;
+        --muted: #bac3d2;
+        --accent: #a79ff4;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--surface); color: var(--ink); }
+    main {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 320px));
+      justify-content: center;
+      gap: 32px;
+      padding: 28px 24px 36px;
+    }
+    @media (max-width: 699px) {
+      main { grid-template-columns: minmax(0, 320px); gap: 28px; padding: 24px 16px; }
+    }
+    figure { min-width: 0; margin: 0; }
+    figcaption { margin-bottom: 12px; color: var(--muted); font-size: 14px; line-height: 21px; }
+    .panel {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+      box-shadow: 0 8px 24px rgb(24 35 52 / 12%);
+    }
+    fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 8px; padding: 0; font-size: 14px; line-height: 21px; font-weight: 500; }
+    .options { display: grid; }
+    label { position: relative; display: grid; min-width: 0; cursor: pointer; }
+    input { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%); }
+    label > span {
+      display: grid;
+      place-items: center;
+      min-height: 32px;
+      padding: 6px 4px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 21px;
+      text-align: center;
+    }
+    label:hover input:not(:checked) + span { background: var(--wash); }
+    input:checked + span {
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+      font-weight: 500;
+    }
+    input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .strip { grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+    .strip label + label::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .tiles label > span { position: relative; padding-inline: 20px; border: 1px solid var(--line); border-radius: 6px; }
+    .tiles input:checked + span { border-color: color-mix(in srgb, var(--accent) 40%, var(--card)); }
+    .tiles input:checked + span::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      width: 12px;
+      height: 12px;
+      transform: translateY(-50%);
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m20 6-11 11-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <figure>
+      <figcaption>方案 A · 横向四等分</figcaption>
+      <div class="panel">
+        <fieldset>
+          <legend>全局详细程度</legend>
+          <div class="options strip">
+            <label><input type="radio" name="strip" value="auto"><span>随缩放</span></label>
+            <label><input type="radio" name="strip" value="brief"><span>简略</span></label>
+            <label><input type="radio" name="strip" value="summary"><span>摘要</span></label>
+            <label><input type="radio" name="strip" value="full" checked><span>完整</span></label>
+          </div>
+        </fieldset>
+      </div>
+    </figure>
+    <figure>
+      <figcaption>方案 B · 两行两列</figcaption>
+      <div class="panel">
+        <fieldset>
+          <legend>全局详细程度</legend>
+          <div class="options tiles">
+            <label><input type="radio" name="tiles" value="auto"><span>随缩放</span></label>
+            <label><input type="radio" name="tiles" value="brief"><span>简略</span></label>
+            <label><input type="radio" name="tiles" value="summary"><span>摘要</span></label>
+            <label><input type="radio" name="tiles" value="full" checked><span>完整</span></label>
+          </div>
+        </fieldset>
+      </div>
+    </figure>
+  </main>
+</body>
+</html>

@@ -138,13 +138,10 @@ export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
             </tr>;
           })}
         </tbody></table>
-        <div className="node-token-notes">
-          {usage.toolSteps > 0 && <p>{toolCountLabel} · {toolFingerprint({ attachments }).map(mark => `${mark.name}×${mark.count}`).join(' · ')}<br />
-            {fmt(t('insight.usageForwarded'), { k: usage.forwardedSteps, n: usage.toolSteps })}
-          </p>}
-          <p>{t('insight.usageEstimate')}</p>
-          <p>{t('insight.usageThinkingNote')}</p>
-        </div>
+        {usage.toolSteps > 0 && <p className="node-token-notes">
+          {toolCountLabel} · {toolFingerprint({ attachments }).map(mark => `${mark.name}×${mark.count}`).join(' · ')}<br />
+          {fmt(t('insight.usageForwarded'), { k: usage.forwardedSteps, n: usage.toolSteps })}
+        </p>}
       </div>, document.body)}
     </>
   );

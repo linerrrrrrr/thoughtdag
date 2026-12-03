@@ -3,11 +3,11 @@ import type { Attachment } from '../types';
 import { generateId } from '../utils';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { processFile, type ProcessFileCallbacks } from './attachments';
+import { processFile, type PdfImportProgress, type ProcessFileCallbacks } from './attachments';
 import { toast } from './ui-store';
 import { t } from '../i18n';
 
-export type PendingAttachmentFile = Pick<Attachment, 'id' | 'name' | 'type'>;
+export type PendingAttachmentFile = Pick<Attachment, 'id' | 'name' | 'type'> & { progress?: PdfImportProgress };
 const empty: PendingAttachmentFile[] = [];
 const useImports = create<{ pending: Record<string, PendingAttachmentFile[]> }>(() => ({ pending: {} }));
 const queues = new Map<string, Promise<void>>();
@@ -50,9 +50,10 @@ export async function importQuestionFiles(scope: string, files: File[], callback
     return previous.then(async () => {
       const { id } = placeholders[index];
       const stillPending = () => useImports.getState().pending[scope]?.some(item => item.id === id);
+      const controller = new AbortController();
       try {
         if (!stillPending()) return;
-        activeReads.set(id, release);
+        activeReads.set(id, () => { controller.abort(); release(); });
         await processFile(file, {
           add: attachment => {
             if (!stillPending()) return false;
@@ -62,6 +63,13 @@ export async function importQuestionFiles(scope: string, files: File[], callback
             return accepted;
           },
           update: callbacks.update,
+          signal: controller.signal,
+          progress: progress => {
+            if (!stillPending()) return;
+            useImports.setState(({ pending }) => ({ pending: { ...pending,
+              [scope]: (pending[scope] ?? empty).map(item => item.id === id ? { ...item, progress } : item) } }));
+            callbacks.progress?.(progress);
+          },
         }, id);
       } catch {
         toast('error', `${file.name}: ${t('attach.readFailed')}`);

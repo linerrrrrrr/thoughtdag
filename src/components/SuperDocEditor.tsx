@@ -193,7 +193,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     {compact ? <>
       {statusHost && createPortal(status, statusHost)}
       {actionsHost && createPortal(actions, actionsHost)}
-    </> : <div className="docx-document-actions">
+    </> : !showToolbar && <div className="docx-document-actions">
       <span className="text-meta text-ink-muted">{status}</span><div className="flex-1" />{actions}
     </div>}
     {hasPreviousCopy && <p className="docx-notice">{t('docx.previousCopy')} <button type="button"
@@ -214,8 +214,9 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
       <div className="docx-load-state text-control"><Loader2 size={18} className="animate-spin" />{t('richDocument.loading')}</div>}
     {session.status === 'error' && <div className="docx-load-state text-control" role="alert">{t('document.originalUnavailable')}
       <button type="button" onClick={() => void startDocxSession(session, true)}>{t('docx.retry')}</button></div>}
-    {toolbarInstance && showToolbar && createPortal(<div ref={toolbarRef} className={`${compact ? 'docx-toolbar-dock' : 'docx-toolbar-inline'} nodrag nopan nowheel`} data-type-surface="portal" data-superdoc-toolbar>
+    {toolbarInstance && showToolbar && createPortal(<div ref={toolbarRef} className={`${compact ? 'docx-toolbar-dock' : 'docx-toolbar-inline'}${readerToolbar ? ' reader-column' : ''} nodrag nopan nowheel`} data-type-surface="portal" data-superdoc-toolbar>
       <SuperDocToolbar key={toolbarInstance.superdocId} instance={toolbarInstance} viewport={session.viewport} name={attachment.name} dirty={needsSave} saving={session.saving} canSave={!session.conflict}
+        readerStatus={readerToolbar ? status : undefined}
         onSave={save} onExport={exportFile} onHide={hideToolbar} />
     </div>, readerToolbar ?? document.body)}
   </div>;

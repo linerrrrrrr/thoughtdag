@@ -6,7 +6,6 @@
 import { whyBridge } from './why-bridge';
 import { useStore } from '../store';
 import { buildContentNode } from './content';
-import { DEFAULT_NODE_WIDTH } from './constants';
 import { placeNewNodes } from './layout';
 import { effectiveNodeGeometry } from './node-geometry';
 import { openWhyLink } from './source-navigation';
@@ -49,15 +48,18 @@ export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>
   const r = await bridge.recall(hit.session, hit.turn);
   const st = useStore.getState();
   const target = targetNodeId ? st.nodes.find((n) => n.id === targetNodeId) : undefined;
-  const position = target ? { x: target.position.x - DEFAULT_NODE_WIDTH - 60, y: target.position.y }
-    : st.nodes.length ? {
+  const node = buildContentNode('note', { x: 0, y: 0 }, { question: recalledMarkdown(r) }, st.nodes);
+  if (target) {
+    node.position = { x: target.position.x - node.width - 60, y: target.position.y };
+  } else if (st.nodes.length) {
+    node.position = {
       x: Math.max(...st.nodes.map(n => n.position.x + effectiveNodeGeometry(n).width)) + 60,
       y: Math.min(...st.nodes.map(n => n.position.y)),
-    } : { x: 0, y: 0 };
-  const node = buildContentNode('note', position, { question: recalledMarkdown(r) });
+    };
+  }
   node.data.recallSource = { kind: r.kind, runner: r.runner, session: r.session, turn: r.turn, title: r.title, file: r.file, ...(r.at ? { at: r.at } : {}), open: hit.open, cwd: r.cwd };
   st.pushHistory();
-  st.setNodes(placeNewNodes([...st.nodes, node], st.edges, [node.id], position));
+  st.setNodes(placeNewNodes([...st.nodes, node], st.edges, [node.id], node.position));
   if (target) useStore.getState().addCrossLink(node.id, target.id);
   useStore.getState().pushHistory();
   toast('success', t(target ? 'recall.cited' : 'recall.citedLoose'), 6000);

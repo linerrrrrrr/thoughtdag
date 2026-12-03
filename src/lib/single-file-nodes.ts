@@ -3,17 +3,17 @@ import { documentCopyText, isEditableDocument } from './document-copy';
 import { highlightFoundIn } from './highlight-match';
 import { isOverviewRulerHandle, overviewRulerMarks, remapOverviewRulerHandle } from './overview-ruler';
 import { buildIncomingContext, upstreamFingerprint } from '../store/context-builder';
-import { DEFAULT_NODE_WIDTH } from './constants';
+import { recordedNodeWidth } from './node-content-height';
 import { carriesContext, chapterReferenceHandle, edgeRelation, isStructuralEdge } from './graph';
 
 /** Find room for another file without moving any existing canvas object. */
-export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width = DEFAULT_NODE_WIDTH): { x: number; y: number } {
-  const anchorWidth = Math.max(anchor.width ?? anchor.measured?.width ?? 400, 340);
+export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width: number): { x: number; y: number } {
+  const anchorWidth = Math.max(recordedNodeWidth(anchor) ?? 400, 340);
   const height = Math.max(anchor.height ?? anchor.measured?.height ?? 0, 620);
   const gap = 60;
   const occupied = nodes.filter(node => node.data.stepKind !== 'frame').map(node => ({
     x: node.position.x, y: node.position.y,
-    width: Math.max(node.width ?? node.measured?.width ?? 400, 1),
+    width: recordedNodeWidth(node) ?? 400,
     height: Math.max(node.height ?? node.measured?.height ?? 0, node.data.stepKind === 'file' ? 620 : 260),
   }));
   for (let index = 0; ; index++) {
@@ -76,7 +76,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
       const next: ThoughtNode = {
         ...node,
         id,
-        position: adjacentFilePosition(placed, node, Math.max(node.width ?? node.measured?.width ?? 400, 340)),
+        position: adjacentFilePosition(placed, node, Math.max(recordedNodeWidth(node) ?? 400, 340)),
         selected: false, dragging: false, measured: undefined,
         data: {
           ...node.data,

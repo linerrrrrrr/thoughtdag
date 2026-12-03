@@ -101,6 +101,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       },
     }] : [])],
     optimizeDeps: renderingOptimizeDeps,
+    worker: { format: 'es' },
     server: {
       fs: {
         deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'],

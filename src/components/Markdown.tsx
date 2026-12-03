@@ -12,6 +12,7 @@ import type { PluggableList } from 'unified';
 import { Check, Code2, ClipboardCopy, FileImage, Workflow } from 'lucide-react';
 import { rehypeUserHighlights } from '../lib/rehype-user-highlights';
 import { rehypeWebCitations } from '../lib/rehype-web-citations';
+import { rehypeDigestPages } from '../lib/rehype-digest-pages';
 import { activeWebReferences } from '../lib/web-references';
 import { useT, fmt } from '../i18n';
 import { localPathOf, basenameOf } from '../lib/local-path';
@@ -237,17 +238,19 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals, references }: {
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals, references, digestPages }: {
   children: string; base?: string; diagrams?: DiagramMode; highlights?: Set<string>; preserveListNumbers?: boolean; visuals?: Visuals; references?: Reference[];
+  digestPages?: boolean;
 }) {
   const t = useT();
   const plugins = useMemo<PluggableList>(() => {
     const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA]];
     if (references?.length) list.push([rehypeWebCitations, references]);
+    if (digestPages) list.push(rehypeDigestPages);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.size) list.push([rehypeUserHighlights, [...highlights]]);
     return list;
-  }, [highlights, references]);
+  }, [highlights, references, digestPages]);
   // a tool call the model wrote as text did not run: say so in one line instead of showing the markup
   const text = foldToolCalls(normalizeMath(children), (names) => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`);
   const prepared = useMemo(() => prepareVisualBlocks(text, visuals), [text, visuals]);

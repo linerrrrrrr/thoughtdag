@@ -5,12 +5,16 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createReadStream } = require('node:fs');
+const { pipeline } = require('node:stream/promises');
+const { Worker } = require('node:worker_threads');
 const { storageLibrary, validId, failure } = require('./storage-library.cjs');
 const { fileRecords } = require('./merge-legacy-storage.cjs');
 const { withStorageLock } = require('./storage-lock.cjs');
 
 const PREFIX = '/__thoughtdag_storage';
 const MAX_REQUEST_BYTES = 256 * 1024 * 1024;
+const MAX_VAULT_FILE_BYTES = 192 * 1024 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 function permitted(req, header = 'x-thoughtdag-storage') {
@@ -110,7 +114,33 @@ async function initializeProjectDatabase(dataRoot) {
 }
 
 /** Return a Connect-compatible handler; requests outside PREFIX are untouched. */
-function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
+// Large records are processed one at a time in disposable worker isolates.
+// Ordinary requests and canvas interaction do not wait on JSON/base64 work
+// on the host's event loop; the existing storage lock still protects writes.
+let vaultIoQueue = Promise.resolve();
+function queueVaultIo(options) {
+  const next = vaultIoQueue.catch(() => undefined).then(() => new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'vault-io-worker.cjs'), {
+      workerData: options, resourceLimits: { maxOldGenerationSizeMb: 768 },
+    });
+    let settled = false;
+    worker.once('message', message => {
+      settled = true;
+      // Do not start the next large job while the previous isolate still
+      // retains its temporary base64 strings.
+      void worker.terminate().then(() => {
+        if (message.error) reject(failure(message.error.status, message.error.message));
+        else resolve(message.result);
+      }, reject);
+    });
+    worker.once('error', error => { if (!settled) { settled = true; reject(error); } });
+    worker.once('exit', code => { if (!settled) { settled = true; reject(new Error(`Vault worker exited (${code})`)); } });
+  }));
+  vaultIoQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+function createBrowserStorage({ dataRoot, database: useDatabase = false, inlineVaultEnsure = false }) {
   const io = localStorageContext(dataRoot);
   const { workspaceRoot } = io;
   const { createManagedDocuments, ensureCanvasWorkspace } = require('./managed-documents.cjs');
@@ -190,8 +220,37 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
     if (url.pathname !== PREFIX) return next();
     if (!permitted(req)) return send(res, 403, { error: 'Access denied' });
     if (req.method === 'GET') return send(res, 200, { service: 'thoughtdag-local-storage', version: 3,
-      capabilities: { vaultFileEnsure: true },
+      capabilities: { vaultFileEnsure: true, vaultBinaryIO: true },
       ...(useDatabase && { engine: 'sqlite' }) });
+    if (req.method === 'POST' && req.headers['x-thoughtdag-vault-put'] === '1' &&
+        String(req.headers['content-type'] || '').startsWith('application/octet-stream')) {
+      const namespace = req.headers['x-thoughtdag-namespace'];
+      const key = req.headers['x-thoughtdag-vault-key'];
+      let file;
+      try {
+        if (!validId(namespace) || typeof key !== 'string' || !/^att-content:[a-f\d-]{36}$/i.test(key)) {
+          throw failure(400, 'Invalid attachment address');
+        }
+        const dir = path.join(io.root, '.vault-io');
+        await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+        file = path.join(dir, crypto.randomUUID());
+        const output = await fs.open(file, 'wx', 0o600);
+        let size = 0;
+        try {
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > MAX_VAULT_FILE_BYTES) throw failure(413, 'Document is too large');
+            await output.writeFile(chunk);
+          }
+        } finally { await output.close(); }
+        if (!size) throw failure(400, 'Invalid document size');
+        await queueVaultIo({ dataRoot, useDatabase, operation: 'put', namespace, key, file });
+        return send(res, 200, { ok: true });
+      } catch (error) {
+        if (!error.status) console.error('[thoughtdag] vault upload failed:', error.message);
+        return send(res, error.status ?? 500, { error: error.status ? error.message : 'Local storage operation failed' });
+      } finally { if (file) await fs.rm(file, { force: true }).catch(() => undefined); }
+    }
     if (req.method !== 'POST' || !String(req.headers['content-type'] || '').startsWith('application/json')) {
       return send(res, 405, { error: 'Unsupported request' });
     }
@@ -199,14 +258,36 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false }) {
       const body = await bodyJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw failure(400, 'Invalid request');
       if (req.headers.origin && body.origin !== undefined && body.origin !== req.headers.origin) throw failure(403, 'Access denied');
+      if (req.headers['x-thoughtdag-vault-get'] === '1') {
+        if (body.protocol !== 3 || body.op !== 'get' || body.space !== 'kv' || !validId(body.namespace) ||
+            typeof body.key !== 'string' || !/^(?:att-content:|att-pdf-revision:).+/.test(body.key)) throw failure(400, 'Invalid attachment address');
+        validateKey(body.key);
+        const dir = path.join(io.root, '.vault-io');
+        await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+        const file = path.join(dir, crypto.randomUUID());
+        try {
+          const result = await queueVaultIo({ dataRoot, useDatabase, operation: 'get', namespace: body.namespace, key: body.key, file });
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(result.size),
+            'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+          await pipeline(createReadStream(file), res);
+        } finally { await fs.rm(file, { force: true }).catch(() => undefined); }
+        return;
+      }
+      if (!inlineVaultEnsure && req.headers['x-thoughtdag-vault-ensure'] === '1' &&
+          body.op === 'document' && body.request?.op === 'ensureVault') {
+        const result = await queueVaultIo({ dataRoot, useDatabase, operation: 'ensure', body, host: req.headers.host });
+        res.writeHead(result.status, result.headers);
+        return res.end(result.payload);
+      }
       const result = await withLibrary(dataRoot, io, useDatabase, (library, database) =>
         operate(body, req.headers.host, library, database));
       return send(res, 200, result);
     } catch (error) {
+      if (res.headersSent) { res.destroy(error); return; }
       if (!error.status) console.error('[thoughtdag] local storage operation failed:', error.message);
       return send(res, error.status ?? 500, { error: error.status ? error.message : 'Local storage operation failed' });
     }
   };
 }
 
-module.exports = { createBrowserStorage, initializeProjectDatabase, permitted, bodyJson, send };
+module.exports = { createBrowserStorage, initializeProjectDatabase, localStorageContext, withLibrary, permitted, bodyJson, send };
