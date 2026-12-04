@@ -499,6 +499,8 @@ export const zh: Record<keyof typeof en, string> = {
   'harness.viewChat': '对话',
   'harness.viewMap': '思维图',
   'agent.continued': '续接',
+  'agent.forked': '分支',
+  'agent.forkedTitle': '新会话沿用原会话截至所选轮次的历史。',
   'agent.openDir': '打开目录',
   'agent.useAsCwd': '设为这张画布的工作目录',
   'agent.useAsCwdDone': '已设为画布的工作目录，下一轮起生效',

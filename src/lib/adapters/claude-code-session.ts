@@ -87,7 +87,7 @@ interface Turn {
       TREE (Esc-rewind forks them); this anchor lets the graph builder
       hang the turn off its REAL parent turn instead of whatever came
       before it in the file. */
-  parentItemId?: string;
+  parentItemId?: string | null;
   tools: RunnerTool[];
   at?: string;
   compactionBefore?: string; // note text for a compaction boundary preceding this turn
@@ -201,9 +201,13 @@ export class ClaudeSessionCollector {
         }
       }
       const text = textParts(content);
-      if (!text.trim()) return;
+      if (!text.trim()) {
+        if (line.uuid && Array.isArray(content) && content.some(p => p.type === 'tool_result')) this.current?.itemIds.push(line.uuid);
+        return;
+      }
       if (/^\s*<task-notification>/.test(text)) {
         if (this.current) {
+          if (line.uuid) this.current.itemIds.push(line.uuid);
           const res = clip(text, NOTIFICATION_LIMIT);
           this.current.tools.push({ name: 'Agent', call: '(task notification)', result: res.text, truncated: res.truncated, op: 'agent' });
         }
@@ -214,7 +218,7 @@ export class ClaudeSessionCollector {
         if (!this.firstQuestion) this.firstQuestion = text.trim();
         this.current = {
           question: text, response: '', itemIds: line.uuid ? [line.uuid] : [], tools: [],
-          parentItemId: line.parentUuid ?? undefined,
+          parentItemId: line.parentUuid,
           ...(line.timestamp ? { at: line.timestamp } : {}),
         };
         if (this.pendingCompaction) {
@@ -297,6 +301,13 @@ function collectFromText(text: string): ClaudeSessionCollector {
   return c;
 }
 
+/** Read just the imported turn projection for validating older canvas provenance. */
+export function indexClaudeSessionTurns(text: string, sessionId: string) {
+  const session = collectFromText(text).finish();
+  if (session?.sessionId !== sessionId) return undefined;
+  return { cwd: session.cwd, turns: new Map(session.turns.map(turn => [turn.itemIds[0], turn])) };
+}
+
 function noteNode(text: string): ThoughtNode {
   // every canvas node is React Flow type 'thought'; stepKind dispatches
   const n = makeNode(text, '');
@@ -335,7 +346,7 @@ function buildGraphFromTurns(turns: Turn[], sessionId: string, cwd?: string): { 
       noteToWire = note;
     }
     const node = makeNode(turn.question, turn.response);
-    node.data.importSource = { runner: 'claude-code', sessionId, itemIds: turn.itemIds, ...origin };
+    node.data.importSource = { runner: 'claude-code', sessionId, itemIds: turn.itemIds, parentItemId: turn.parentItemId, ...origin };
     node.data.source = { question: node.data.question, response: node.data.response };
     seedPlaque(node);
     seatTurnWork(node, turn);

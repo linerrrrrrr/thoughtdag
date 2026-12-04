@@ -49,7 +49,7 @@ import { ApprovalCard } from './ui/ApprovalCard';
 import { AgentTrace } from './ui/AgentTrace';
 import { AgentActivityView } from './ui/AgentActivityView';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../lib/agent-activity';
-import { isStoppedPlaceholder } from '../lib/node-execution';
+import { displayedAgentContinuation, isStoppedPlaceholder } from '../lib/node-execution';
 import { AgentRerunButton } from './ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
 import { SquareTerminal } from 'lucide-react';
@@ -84,6 +84,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const filesPending = useNodeFilesPending(id);
   const rerunNode = useStore((s) => s.rerunNode);
   const t = useT();
+  const continuation = displayedAgentContinuation(data);
   const activity = activeAgentActivity(data);
   const displayedQuestion = originalQuestionBeforeInstructions(data.question, activity);
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -911,8 +912,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               {data.focusRole === 'ctx' && (
                 <span className="w-[7px] h-[7px] rounded-full bg-accent inline-block ml-1 shrink-0" data-tooltip={t('focus.inContext')} data-focus-dot />
               )}
-              {data.agentSession?.continued && (
-                <span className="text-meta text-ink-faint ml-1 shrink-0"  data-agent-continued>↩ {t('agent.continued')}</span>
+              {continuation && (
+                <span className="text-meta text-ink-faint ml-1 shrink-0" data-agent-continued={continuation}
+                  data-tooltip={t(continuation === 'forked' ? 'agent.forkedTitle' : 'agent.continuedTitle')}>
+                  {continuation === 'forked' ? `↳ ${t('agent.forked')}` : `↩ ${t('agent.continued')}`}
+                </span>
               )}
               {data.importSource?.runner === 'pi' && window.desktopSessions && (
                 <button

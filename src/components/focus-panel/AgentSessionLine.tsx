@@ -3,6 +3,7 @@ import { useT } from '../../i18n';
 import { useProjects, setProjectAgentCwd } from '../../store/projects';
 import { toast } from '../../lib/ui-store';
 import { openCanvasSession } from '../../lib/source-navigation';
+import { displayedAgentContinuation } from '../../lib/node-execution';
 import type { ThoughtData } from '../../types';
 
 // Where an agent turn ran, kept in view: the runtime, the working directory,
@@ -19,6 +20,7 @@ export default function AgentSessionLine({ data }: { data: ThoughtData }) {
   const cwd = data.agentSession?.cwd ?? data.importSource?.cwd ?? null;
   if (!runner || !cwd) return null;
   const sessionId = data.agentSession?.sessionId ?? data.importSource?.sessionId ?? null;
+  const continuation = displayedAgentContinuation(data);
   const history = Array.isArray(data.codexHistories) ? data.codexHistories[data.responseIndex] : data.agentSession?.nativeHistory;
   // the pin is offered only when this directory is not already the canvas's:
   // neither the chosen one nor the canvas's own workspace by default
@@ -33,7 +35,10 @@ export default function AgentSessionLine({ data }: { data: ThoughtData }) {
       {data.agentSession?.effort && <span className="text-meta font-mono text-ink-faint shrink-0"  data-agent-session-effort>{data.agentSession.effort}</span>}
       <FolderOpen size={13} strokeWidth={1.75} className="text-ink-faint shrink-0" />
       <span className="font-mono text-ink-muted truncate flex-1 min-w-0" data-tooltip={cwd} data-agent-session-cwd={cwd}>{short}</span>
-      {data.agentSession?.continued && <span className="text-control text-ink-faint shrink-0" >↩ {t('agent.continued')}</span>}
+      {continuation && <span className="text-control text-ink-faint shrink-0" data-agent-continued={continuation}
+        data-tooltip={t(continuation === 'forked' ? 'agent.forkedTitle' : 'agent.continuedTitle')}>
+        {continuation === 'forked' ? `↳ ${t('agent.forked')}` : `↩ ${t('agent.continued')}`}
+      </span>}
       {history && <span className="text-meta text-ink-faint shrink-0" data-native-history-mapping
         data-tooltip={history.capture === 'complete' ? t('agent.historyMappingHint') : t('agent.historyUnavailable')}>
         {t('agent.structuredHistory')} · {new Set(history.mappings.map((mapping) => mapping.nodeId).filter(Boolean)).size}

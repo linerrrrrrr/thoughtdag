@@ -98,6 +98,8 @@ interface DesktopAgentRunRequest {
   sessionPath?: string;
   /** branch the current session at this entry (with sessionPath) */
   forkEntryId?: string;
+  /** Resume in place only while the transcript still ends at this entry. */
+  expectedTailEntryId?: string;
   model?: { provider: string; id: string };
   /** an effort level in the runtime's own words (one it listed for the model); absent or unknown = the runtime's default */
   effort?: string;

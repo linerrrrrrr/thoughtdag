@@ -3,12 +3,14 @@
 // content-block deltas, tool calls as tool_use blocks with their
 // tool_result, permission prompts as control requests answered on stdin
 // (`--permission-prompt-tool stdio`), the end as a result message. A session
-// continues with `--resume`, branches with `--fork-session`. Claude Code
+// continues with `--resume`; a fork also names its last included entry
+// (`--resume-session-at`) and gets a new id (`--fork-session`). Claude Code
 // keeps its session files under ~/.claude/projects, its login and its model
 // aliases; the shell only asks. Same event kinds as the other runtimes.
 'use strict';
 
 const { spawn, execFile } = require('node:child_process');
+const { createInterface } = require('node:readline');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -78,7 +80,8 @@ async function configuredEffort() {
  *  project directories when the computed name is not there. */
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 async function sessionFileFor(cwd, sessionId) {
-  const guess = path.join(PROJECTS_DIR, cwd.replace(/[/.]/g, '-'), `${sessionId}.jsonl`);
+  if (!sessionId || sessionIdOf(sessionId) !== sessionId) return null;
+  const guess = path.join(PROJECTS_DIR, cwd.replace(/[\\/:.]/g, '-'), `${sessionId}.jsonl`);
   if (await fsp.access(guess).then(() => true, () => false)) return guess;
   try {
     const dirs = await fsp.readdir(PROJECTS_DIR, { withFileTypes: true });
@@ -90,9 +93,38 @@ async function sessionFileFor(cwd, sessionId) {
   } catch { /* no projects yet */ }
   return null;
 }
-// the session id is the file's name; a directory on the way may carry a
-// UUID of its own (a project path that names a session), so take the LAST
-const sessionIdOf = (sessionPath) => { const all = String(sessionPath ?? '').match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi); return all && all.length ? all[all.length - 1] : null; };
+// Only the transcript filename identifies the session. Its directories can
+// include a different session's UUID, especially in subagent log paths.
+const sessionIdOf = (sessionPath) => path.win32.basename(String(sessionPath))
+  .match(/^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.jsonl)?$/i)?.[1] ?? null;
+
+/** Compare only a bounded suffix. If the last turn cannot be verified, the
+ *  CLI can still fork at the explicit checkpoint without advancing the source. */
+async function latestEntryId(cwd, sessionId) {
+  const file = await sessionFileFor(cwd, sessionId);
+  if (!file) return null;
+  let handle;
+  try {
+    handle = await fsp.open(file, 'r');
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - 256 * 1024);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    if (bytesRead !== buffer.length) return null;
+    const lines = buffer.toString('utf8').split('\n');
+    // The first line may start before this suffix. Partial or malformed
+    // trailing writes also make the current tip uncertain.
+    for (let i = lines.length - 1; i >= (start ? 1 : 0); i--) {
+      if (!lines[i].trim()) continue;
+      const entry = JSON.parse(lines[i]);
+      if (!entry.isSidechain && (entry.type === 'assistant' || entry.type === 'user')) {
+        return entry.uuid ?? null;
+      }
+    }
+  } catch { /* inaccessible, incomplete, or replaced transcript */ }
+  finally { await handle?.close(); }
+  return null;
+}
 
 /** The guard file the canvas writes per working directory, as a permission
  *  mode: ask → the CLI's default (it asks before edits and commands), auto →
@@ -146,6 +178,8 @@ function createClaudeRuntime({ log } = {}) {
           const mode = req.nativePermissions === true ? null : await permissionModeFor(cwd);
           const model = req.model && typeof req.model === 'object' && req.model.id && req.model.id !== 'default' ? req.model.id : null;
           const resumeId = req.sessionPath ? sessionIdOf(req.sessionPath) : null;
+          let forkEntryId = req.forkEntryId;
+          if ((forkEntryId || req.expectedTailEntryId) && !resumeId) throw new Error('A Claude Code fork or continuation requires the source session transcript.');
           // the prompt channel stays open in every mode: with nothing to
           // approve, AskUserQuestion still comes through it
           const args = ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio'];
@@ -154,25 +188,52 @@ function createClaudeRuntime({ log } = {}) {
           if (model) args.push('--model', model);
           // only a level the CLI itself lists; anything else means its default
           if (req.effort && (await effortsOf(b)).includes(req.effort)) args.push('--effort', req.effort);
-          if (resumeId) { args.push('--resume', resumeId); if (req.forkEntryId) args.push('--fork-session'); }
+          if (resumeId) args.push('--resume', resumeId);
+          if (!forkEntryId && req.expectedTailEntryId) {
+            const tip = await latestEntryId(cwd, resumeId);
+            const inUse = [...runs.values()].some(run => run.writingSessionId === resumeId || run.sessionId === resumeId);
+            if (tip !== req.expectedTailEntryId || inUse) forkEntryId = req.expectedTailEntryId;
+          }
+          if (state.aborted) {
+            mark({ type: 'run_end', text: '', how: 'aborted' });
+            return;
+          }
+          // Reserve the source before spawning. Concurrent requests from this
+          // host must not both resume it while waiting for the first init event.
+          if (forkEntryId) {
+            args.push('--resume-session-at', forkEntryId, '--fork-session');
+            state.allowRules.clear();
+          } else {
+            state.writingSessionId = resumeId;
+          }
           const proc = spawn(b, args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
           state.proc = proc;
-          let buf = '';
           const finished = new Promise((resolve) => {
             const done = (how) => { if (state.ended) return; state.ended = true; resolve(how); };
-            proc.stdout.on('data', (d) => {
-              buf += d.toString();
-              let i;
-              while ((i = buf.indexOf('\n')) >= 0) {
-                const line = buf.slice(0, i); buf = buf.slice(i + 1);
-                if (!line.trim()) continue;
-                let m; try { m = JSON.parse(line); } catch { continue; }
-                handle(m, done);
-              }
+            createInterface({ input: proc.stdout, crlfDelay: Infinity }).on('line', (line) => {
+              let m; try { m = JSON.parse(line); } catch { return; }
+              handle(m, done);
             });
-            proc.stderr.on('data', (d) => say('[claude stderr] ' + d.toString().trim().slice(0, 400)));
+            let stderrTail = '';
+            proc.stderr.setEncoding('utf8');
+            proc.stderr.on('data', (text) => {
+              stderrTail = (stderrTail + text).slice(-1600);
+              say('[claude stderr] ' + text.trim().slice(0, 400));
+            });
+            // An older CLI can reject a flag and exit before it reads the prompt.
+            proc.stdin.on('error', (e) => say('[claude stdin] ' + e.message));
             proc.on('error', (e) => { mark({ type: 'run_error', message: 'spawn error: ' + e.message }); done('error'); });
-            proc.on('exit', (code, signal) => { if (!state.ended) { if (!state.aborted && code) mark({ type: 'run_error', message: `claude exited (${signal || code})` }); done(state.aborted ? 'aborted' : (code ? 'error' : 'end')); } });
+            // Close follows the final stdout/stderr data, including CLI diagnostics.
+            proc.on('close', (code, signal) => {
+              if (state.ended) return;
+              if (state.aborted) return done('aborted');
+              if (code !== 0 || signal || forkEntryId) {
+                const reason = stderrTail.trim().split(/\r?\n/).at(-1)?.trim().slice(0, 400);
+                mark({ type: 'run_error', message: `claude exited (${signal || code})${reason ? ': ' + reason : ' without a result'}` });
+                return done('error');
+              }
+              done('end');
+            });
           });
           watchdog = setInterval(() => {
             if (state.waiting || Date.now() - lastEvent < IDLE) return;
@@ -185,9 +246,10 @@ function createClaudeRuntime({ log } = {}) {
               case 'system':
                 if (m.subtype === 'init') {
                   state.sessionId = m.session_id;
+                  state.forked = Boolean(forkEntryId && m.session_id && m.session_id !== resumeId);
                   // the file appears once the first lines are written; the
                   // completion re-emits the session with its real path
-                  mark({ type: 'session', sessionId: m.session_id, sessionFile: null, model: model ? { provider: 'claude-code', id: model, name: model } : null, cwd });
+                  mark({ type: 'session', sessionId: m.session_id, sessionFile: null, forked: state.forked, model: model ? { provider: 'claude-code', id: model, name: model } : null, cwd });
                 } else if (m.subtype === 'permission_denied') {
                   mark({ type: 'tool_execution_end', toolCallId: m.tool_use_id ?? '', toolName: m.tool_name ?? 'tool', result: 'permission denied', isError: true });
                 }
@@ -272,11 +334,16 @@ function createClaudeRuntime({ log } = {}) {
                 mark({ type: 'question', kind: 'confirm', id, rule, title, message: [line, r.description].filter(Boolean).join('\n'), options: [], placeholder: null, prefill: null, paths: [], suggest: null });
                 break;
               }
-              case 'result':
+              case 'result': {
                 state.final = typeof m.result === 'string' ? m.result : null;
-                if (m.subtype && m.subtype !== 'success') mark({ type: 'run_error', message: String(m.result ?? m.subtype) });
-                done(m.subtype === 'success' ? 'end' : 'error');
+                const failed = m.is_error === true || m.subtype !== 'success';
+                if (failed) {
+                  const errors = Array.isArray(m.errors) ? m.errors.filter(e => typeof e === 'string' && e.trim()) : [];
+                  mark({ type: 'run_error', message: state.final?.trim() || errors.join('; ') || String(m.subtype || 'Claude Code run failed') });
+                }
+                done(failed ? 'error' : 'end');
                 break;
+              }
               default: break;
             }
           };
@@ -293,7 +360,7 @@ function createClaudeRuntime({ log } = {}) {
           if (state.sessionId) {
             const file = await sessionFileFor(cwd, state.sessionId);
             const ran = await turnEffortOf(file);
-            mark({ type: 'session', effort: ran, sessionId: state.sessionId, sessionFile: file, model: { provider: 'claude-code', id: model ?? 'default', name: model ?? 'default', ...(state.resolvedModel ? { resolved: state.resolvedModel } : {}) }, cwd });
+            mark({ type: 'session', effort: ran, sessionId: state.sessionId, sessionFile: file, forked: state.forked, model: { provider: 'claude-code', id: model ?? 'default', name: model ?? 'default', ...(state.resolvedModel ? { resolved: state.resolvedModel } : {}) }, cwd });
           }
           if (before) {
             const after = await snapshotDir(cwd).catch(() => null);

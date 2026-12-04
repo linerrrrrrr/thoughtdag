@@ -499,6 +499,8 @@ export const en = {
   'harness.viewChat': 'Chat',
   'harness.viewMap': 'Thought graph',
   'agent.continued': 'continued',
+  'agent.forked': 'forked',
+  'agent.forkedTitle': 'A new session started with the history up to and including the selected turn.',
   'agent.openDir': 'Open the directory',
   'agent.useAsCwd': 'Use as this canvas\'s working directory',
   'agent.useAsCwdDone': 'Set as the canvas\'s working directory from the next turn on',
