@@ -263,6 +263,11 @@ try {
       await page.mouse.move(x - 40, y + 20, { steps: 4 });
       await page.mouse.move(x, y, { steps: 4 }); await page.mouse.up();
       assert.deepEqual(await graph(), original, 'dragging across the delete action never activates it');
+      await page.mouse.click(x, y);
+      await settle();
+      assert.deepEqual(await graph(), original, 'A covered delete action cannot delete a multi-selected node');
+      await page.evaluate(() => window.__store.getState().setSelectedNodeId('b'));
+      await settle();
     }
     await page.mouse.click(x, y);
     await node('a').waitFor({ state: 'detached' });
@@ -274,7 +279,7 @@ try {
     assert.deepEqual(await graph(), original);
     if (pan) await page.locator('.react-flow__controls-pan').click();
   }
-  check('one header click deletes the branch at low zoom or inside a multi-selection; dragging cancels and undo restores the nodes and edge');
+  check('multi-selection protects covered delete actions; a normal header click deletes the branch and undo restores it');
   await open('b');
   await page.locator('[data-project-switcher] .canvas-project-button').click();
   await page.getByRole('button', { name: 'New canvas', exact: true }).click();

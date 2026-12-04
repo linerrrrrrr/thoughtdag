@@ -65,6 +65,12 @@ body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(
   z-index: 13;
 }
 
+/* Multi-selection gestures belong to the selection, even where a port
+   protrudes beyond its resize band. Single selections keep their ports. */
+.react-flow:has([data-selection-multiple]) .react-flow__node.selected .react-flow__handle.tdag-output-port {
+  pointer-events: none !important;
+}
+
 /* Resizing and wiring never compete for the same pointer gesture. */
 .react-flow .react-flow__node:has([data-node-resizing]) .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port),
 .react-flow:has([data-selection-gesture]:not([data-selection-gesture='move'])) .react-flow__node .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port) {

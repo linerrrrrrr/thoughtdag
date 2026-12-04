@@ -127,7 +127,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const sizeObjects = !region || handleTarget === 'objects';
   const bounds = region && !sizeObjects ? region.rect : nodesRect(selected);
   const movable = region ? mode === 'editing' && selected.length > 0 : selected.length > 1;
-  const clips = useSelectionPortClips(ids, movable && !drawing && !active && !connecting, bounds, zoom, true);
+  const multiple = selected.length > 1;
+  const clips = useSelectionPortClips(ids, movable && !multiple && !drawing && !active && !connecting, bounds, zoom, true);
   useLayoutEffect(() => {
     // Removing a captured handle need not deliver lostpointercapture to it.
     if (!ref.current && gesture.current) {
@@ -216,9 +217,9 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     headerPress.current = null;
     if (direction === 'move' && event.button === 2) contextOrigin.current = flow.getViewport();
     if (event.button !== 0 || gesture.current) return;
-    // The group move surface and member grips cover the card. A press on
-    // its visible header action belongs to that button for the entire click.
-    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    // A single selected card keeps its visible header actions available.
+    // Multi-selection controls own those points instead.
+    if (!multiple && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       const button = headerActionAt(event.clientX, event.clientY);
       if (button) {
         event.preventDefault();
@@ -354,6 +355,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   return createPortal(<div ref={ref} data-type-surface="canvas-geometry" data-selection-resizer data-selection-region-surface={!region || undefined}
     onPointerCancelCapture={() => { headerPress.current = null; }}
     role="group" aria-label={t('selection.region')} data-selection-gesture={active || undefined}
+    data-selection-multiple={multiple || undefined}
     data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
     style={canvasBoundsStyle(bounds)}>
     {movable && !connecting && <button type="button" data-selection-move style={{ clipPath: clips.surface }}

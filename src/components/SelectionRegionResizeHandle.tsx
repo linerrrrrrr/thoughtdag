@@ -46,7 +46,7 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
   const [active, setActive] = useState<ResizeEdge | null>(null);
   const editing = useCanvasEditing(state => state.selectionRegionMode === 'editing');
   const ids = useStore(state => state.selectedNodeIds);
-  const clips = useSelectionPortClips(ids, editing && !active && !connecting, region.rect, zoom);
+  const clips = useSelectionPortClips(ids, editing && ids.length === 1 && !active && !connecting, region.rect, zoom);
   const paths = () => root ? snapshotEdgeSelectionPaths(root, useStore.getState().edges) : [];
   const apply = (next: SelectionRegion) => {
     const graph = useStore.getState();

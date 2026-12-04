@@ -264,6 +264,69 @@ async function assertProjection(saved) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5198', { waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
+  for (const target of ['port', 'delete', 'menu']) {
+    await probe(`multi-selection protects the covered node ${target}`, async () => {
+      await fixture(true);
+      if (target === 'menu') {
+        await page.evaluate(() => {
+          window.__ui.getState().setCanvasDetail('full');
+          window.__store.setState(state => ({ nodes: state.nodes.map(item => item.id === 'a'
+            ? { ...item, width: 220, data: { ...item.data, detailLevel: 'full' } } : item) }));
+        });
+        await node('a').locator('[data-node-header-menu]').waitFor({ state: 'visible' });
+      }
+      await mixedMarquee();
+      const control = target === 'port'
+        ? node('a').locator('[data-connection-role="source"][data-connection-side="bottom"]')
+        : node('a').locator(target === 'delete' ? '[data-node-header-delete]' : '[data-node-header-menu]');
+      const box = await control.boundingBox();
+      assert.ok(box, `The ${target} has a visible position`);
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const beforeNodes = await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort());
+      const beforeEdges = await wiring();
+      if (target === 'port') {
+        assert.equal((await hitAt(point)).region, true, 'The selection controls own the covered port');
+        await dragFrom(point, 40, 35);
+      } else await page.mouse.click(point.x, point.y);
+      await page.waitForTimeout(120);
+      assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), beforeNodes,
+        `The covered ${target} does not create or delete nodes`);
+      assert.deepEqual(await wiring(), beforeEdges, `The covered ${target} does not create or delete connections`);
+      assert.equal(await page.locator('[data-node-header-overflow]').count(), 0, 'The covered header menu stays closed');
+    });
+  }
+  await probe('a single-node marquee retains the node delete action', async () => {
+    await fixture();
+    await singleNodeMarquee();
+    const before = await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort());
+    const trash = node('a').locator('[data-node-header-delete]');
+    const box = await trash.boundingBox();
+    assert.ok(box, 'The selected node has a delete button');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await node('a').waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+z');
+    await node('a').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), before,
+      'A single-node deletion remains undoable');
+  });
+  await probe('a single-node marquee retains its header menu', async () => {
+    await fixture();
+    await page.evaluate(() => {
+      window.__ui.getState().setCanvasDetail('full');
+      window.__store.setState(state => ({ nodes: state.nodes.map(item => item.id === 'a'
+        ? { ...item, width: 220, data: { ...item.data, detailLevel: 'full' } } : item) }));
+    });
+    const menu = node('a').locator('[data-node-header-menu]');
+    await menu.waitFor({ state: 'visible' });
+    await singleNodeMarquee();
+    const box = await menu.boundingBox();
+    assert.ok(box, 'The selected narrow node has a header menu');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator('[data-node-header-overflow]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-node-header-overflow]').waitFor({ state: 'detached' });
+    await selected(['a'], []);
+  });
   await probe('a completed marquee replaces layout, keeps its draft and can reopen the same selection', async () => {
     await fixture(true);
     await page.locator('[data-layout-entry]').click();
