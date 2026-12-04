@@ -4,7 +4,7 @@
 // server-sent-events feed. Installed only when the host answers; the
 // hosted deployment has no machine to run an agent on and never does.
 
-import { IN_HARNESS_FRAME } from '../embedded';
+import { IN_HARNESS, IN_HARNESS_FRAME } from '../embedded';
 import { installLocalFilesBridge } from '../local-files-bridge';
 
 export async function installAgentsHttpBridge(apiBase: string): Promise<boolean> {
@@ -124,12 +124,10 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
     writeMaterials: async (cwd, files) => post('/agents/materials', { cwd, files }),
     ...(managedFiles && { managedDocument: (request: import('../managed-document-file').HostDocumentRequest) =>
       post<import('../managed-document-file').HostDocumentResponse>('/agents/document', request) }),
-    // the host writes the backup file (#66). Inside the harness frame the
-    // canvas has no directory handle — Chromium's picker never returns there
-    // on Windows — so the backup keeps a plain path string and the host does
-    // the writing. A host that does not serve /backup fails the probe-free
-    // first call, and the backup falls back to the browser handle path.
-    backupJson: async (dir, name, json) => post<{ file: string }>('/backup', { dir, name, json }),
+    // Only the Harness plugin serves /backup. The ordinary browser host
+    // uses the directory handle returned by its own picker.
+    ...(IN_HARNESS && { backupJson: (dir: string, name: string, json: string) =>
+      post<{ file: string }>('/backup', { dir, name, json }) }),
     onEvent: (cb) => { listeners.push(cb); void ensureFeed().catch(() => undefined); },
   };
   return true;

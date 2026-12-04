@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ImageInputIcon } from '../../lib/ui-icons';
 import { useT } from '../../i18n';
@@ -49,15 +49,20 @@ export default function CanvasModelList({ models, activeId, pending, onPick }: C
             className={`shrink-0 text-ink-faint transition-transform ${expanded ? '' : '-rotate-90'}`} />
         </button>
         {expanded && <div id={groupId}>
-          {source.models.map(model => {
+          {source.models.map((model, index) => {
             const selected = model.id === activeId;
-            return <button key={model.id} type="button" aria-pressed={selected} data-model-option={model.id}
-              onClick={() => onPick(model.id)}
-              className={`${rowClass} pl-8 pr-2 ${selected ? 'bg-accent/10 text-accent font-medium' : 'text-ink hover:bg-wash'}`}>
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{modelName(model, source)}</span>
-              {!allVision && model.vision && <VisionIcon kind="model" label={t('model.catalogVision')} />}
-              {selected && <Check size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />}
-            </button>;
+            return <Fragment key={model.id}>
+              {model.vendor && model.vendor !== source.models[index - 1]?.vendor &&
+                <p className="pl-8 pr-2 pt-1.5 text-meta text-ink-muted [overflow-wrap:anywhere]" data-runtime-vendor={model.vendor}>{model.vendor}</p>}
+              <button type="button" aria-pressed={selected} data-model-option={model.id}
+                onClick={() => onPick(model.id)}
+                className={`${rowClass} pl-8 pr-2 ${selected ? 'bg-accent/10 text-accent font-medium' : 'text-ink hover:bg-wash'}`}>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{modelName(model, source, true)}</span>
+                {model.vendor && <span className="sr-only">{` (${model.vendor})`}</span>}
+                {!allVision && model.vision && <VisionIcon kind="model" label={t('model.catalogVision')} />}
+                {selected && <Check size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />}
+              </button>
+            </Fragment>;
           })}
         </div>}
       </div>;

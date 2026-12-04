@@ -94,12 +94,26 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
     const note = r as { searched?: string[]; error?: string } | null;
     runtimes[runtime] = { installed: !!r?.installed, ...(note?.searched ? { searched: note.searched } : {}), ...(note?.error ? { error: note.error } : {}) };
     if (!r?.installed) return; // not installed, or it did not answer: it stays out of the list
-    for (const m of r.models ?? []) {
-      const localId = `${m.provider}/${m.id}`;
-      const id = def.prefix + localId;
-      models.push({ id, name: `${def.label} · ${m.name}`, provider: AGENT_PROVIDER, vision: m.vision,
-        sourceDefault: r.default === id || r.default === localId || r.default === m.id,
-        efforts: m.efforts ?? [], defaultEffort: m.defaultEffort ?? null, supportsFast: m.supportsFast, defaultFast: m.defaultFast });
+    const entries = r.models ?? [];
+    const byVendor = new Map<string, (typeof entries)[number][]>();
+    for (const entry of entries) {
+      const group = byVendor.get(entry.provider);
+      if (group) group.push(entry);
+      else byVendor.set(entry.provider, [entry]);
+    }
+    const bareDefaults = entries.filter(model => model.id === r.default);
+    const defaultModel = entries.find(model => {
+      const route = `${model.provider}/${model.id}`;
+      return r.default === route || r.default === def.prefix + route;
+    }) ?? (bareDefaults.length === 1 ? bareDefaults[0] : undefined);
+    for (const [provider, group] of byVendor) {
+      const vendor = byVendor.size > 1 ? provider : undefined;
+      for (const m of group) {
+        const id = `${def.prefix}${provider}/${m.id}`;
+        models.push({ id, name: `${def.label} · ${m.name}${vendor ? ` (${vendor})` : ''}`, vendor, provider: AGENT_PROVIDER, vision: m.vision,
+          sourceDefault: m === defaultModel,
+          efforts: m.efforts ?? [], defaultEffort: m.defaultEffort ?? null, supportsFast: m.supportsFast, defaultFast: m.defaultFast });
+      }
     }
   });
   return { models, runtimes };

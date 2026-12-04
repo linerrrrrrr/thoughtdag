@@ -6,6 +6,8 @@
   "scripts": {
     "study:object-name": "node scripts/object-name-study.mjs",
     "dev": "vite",
+    "dev:vite-server": "node scripts/dev-vite-server.mjs",
+    "test:dev-vite-server": "node scripts/test-dev-vite-server.mjs",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --no-open",
     "storybook:sync": "node scripts/workbench-inventory.mjs",
     "storybook:check": "node scripts/workbench-inventory.mjs --check",

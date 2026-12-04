@@ -1,5 +1,5 @@
 import { appSettings } from '../../lib/disk-storage';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ModelIcon, SettingsIcon } from '../../lib/ui-icons';
@@ -450,14 +450,18 @@ export function DraftExecutionPicker({
               {split && <h3 className="agent-options-heading text-control">{t('model.shortTitle')}</h3>}
               <div className={split ? 'agent-options-list nowheel' : 'draft-source-list'}
                 data-draft-model-list data-agent-model-list={split || undefined}>
-                {viewSource.models.map(model => {
+                {viewSource.models.map((model, index) => {
                   const selected = model.id === activeModel?.id;
                   const label = modelName(model, viewSource);
-                  return <button key={model.id} type="button" className="agent-options-model text-control"
-                    data-draft-model-option={model.id} aria-pressed={selected} data-tooltip={label} data-tooltip-overflow
-                    onClick={() => selectModel(viewSource, model)}>
-                    <span>{label}</span>{selected && <Check size={14} strokeWidth={1.75} aria-hidden />}
-                  </button>;
+                  return <Fragment key={model.id}>
+                    {model.vendor && model.vendor !== viewSource.models[index - 1]?.vendor &&
+                      <p className="px-2 pt-1.5 text-meta text-ink-muted [overflow-wrap:anywhere]" data-runtime-vendor={model.vendor}>{model.vendor}</p>}
+                    <button type="button" className="agent-options-model text-control"
+                      data-draft-model-option={model.id} aria-pressed={selected} aria-label={model.vendor ? label : undefined}
+                      data-tooltip={label} data-tooltip-overflow onClick={() => selectModel(viewSource, model)}>
+                      <span>{modelName(model, viewSource, true)}</span>{selected && <Check size={14} strokeWidth={1.75} aria-hidden />}
+                    </button>
+                  </Fragment>;
                 })}
               </div>
             </section>

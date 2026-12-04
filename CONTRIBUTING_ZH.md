@@ -22,9 +22,10 @@
 
 ```bash
 npm install
-npm run server   # LLM 代理运行在 :3001
-npm run dev      # Vite 应用运行在 :5173
+npm run dev:vite-server   # Vite 默认使用 5173 端口，LLM 代理默认使用 3001 端口
 ```
+
+用 `PORT` 修改代理端口时，前端会自动连接新端口。也可以用 `VITE_API_BASE` 指定接口地址。要指定前端端口，运行 `npm run dev:vite-server -- --port 5180 --strictPort`。前后端仍可分别用 `npm run dev` 和 `npm run server` 启动。
 
 为避免提交时漏掉新文件，每次克隆后运行一次 `npm run hooks:install`。提交检查会列出未被忽略、尚未加入暂存区的文件，提醒先处理；它不会自动暂存文件。先用 `git status --short --untracked-files=all` 查看，再用 `git add` 加入需要提交的文件。本地数据和密钥应继续保持忽略。如果有意分批提交，可仅在该次提交时设置 `THOUGHTDAG_ALLOW_UNTRACKED=1`。安装脚本不会覆盖已有的自定义钩子。
 

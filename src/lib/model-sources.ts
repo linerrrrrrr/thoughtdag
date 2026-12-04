@@ -41,8 +41,8 @@ export function displayModelName(id: string, name?: string): string {
   return label.replace(/^Codex\s*·\s*/i, '').replace(/^codex-(?=.)/i, '') || target.id;
 }
 
-export function modelName(model: ModelInfo, source: Pick<ModelSource, 'label' | 'agent'>) {
-  const suffix = ` (${model.provider})`;
+export function modelName(model: ModelInfo, source: Pick<ModelSource, 'label' | 'agent'>, underVendorHeading = false) {
+  const suffix = ` (${(underVendorHeading && model.vendor) || model.provider})`;
   const name = model.name.endsWith(suffix) ? model.name.slice(0, -suffix.length) : model.name;
   const prefix = `${source.label} · `;
   const label = source.agent && name.startsWith(prefix) ? name.slice(prefix.length) : name;

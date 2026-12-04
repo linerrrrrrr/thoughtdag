@@ -351,6 +351,45 @@ try {
   await page.keyboard.press('Escape');
   check('The reader menu selects a model and outside dismissal preserves the shared draft.');
 
+  const piModels = [
+    { id: 'pi/second/shared', name: 'Shared' },
+    { id: 'pi/first/shared', name: 'Shared', sourceDefault: true },
+    { id: 'pi/second/later', name: 'Model (second) Edition' },
+  ];
+  const refreshPi = async models => {
+    await page.evaluate(installNodeAgentCatalog, models);
+    await page.evaluate(async () => (await window.__importLive('/src/lib/use-models.ts')).recheckAgents());
+  };
+  await refreshPi(piModels);
+  assert.deepEqual(await page.evaluate(async () => (await window.__importLive('/src/lib/use-models.ts'))
+    .getCachedModels().models.filter(model => model.sourceDefault && model.id.startsWith('pi/')).map(model => model.id)),
+    ['pi/first/shared']);
+  await defaultPicker.click();
+  await panel().locator('[data-model-source="Pi"]').click();
+  assert.deepEqual(await panel().locator('[data-runtime-vendor]').allTextContents(), ['second', 'first']);
+  assert.deepEqual(await panel().locator('[data-model-option]').evaluateAll(rows => rows.map(row => row.dataset.modelOption)),
+    ['pi/second/shared', 'pi/second/later', 'pi/first/shared']);
+  assert.equal(await panel().locator('[data-model-option="pi/second/later"] span').first().innerText(), 'Model (second) Edition');
+  await panel().getByRole('button', { name: 'Shared (first)', exact: true }).click();
+  assert.match(await defaultPicker.innerText(), /Shared \(first\)/);
+
+  await reader.locator('[data-node-execution-option="codex"]').click();
+  await panel().locator('[data-draft-model-source="agent/Pi"]').click();
+  assert.deepEqual(await panel().locator('[data-runtime-vendor]').allTextContents(), ['second', 'first']);
+  await panel().getByRole('button', { name: 'Shared (second)', exact: true }).click();
+  assert.equal((await nodeData()).model, 'pi/second/shared');
+  assert.match(await readerTrigger.innerText(), /Shared \(second\)/);
+  assert.equal(await page.evaluate(async () => (await window.__importLive('/src/lib/use-models.ts')).describeModel('pi/second/shared')),
+    'Pi · Shared (second)');
+
+  await refreshPi(piModels.filter(model => model.id.startsWith('pi/second/')));
+  await readerTrigger.click();
+  assert.equal(await panel().locator('[data-runtime-vendor]').count(), 0);
+  await panel().getByRole('button', { name: 'Shared', exact: true }).click();
+  assert.equal((await nodeData()).model, 'pi/second/shared');
+  assert.match(await readerTrigger.innerText(), /^Shared$/);
+  check('Pi groups providers in discovery order, preserves selected model routes and keeps single-provider labels compact.');
+
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

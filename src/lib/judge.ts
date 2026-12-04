@@ -42,6 +42,7 @@ export interface JudgeSettings {
   cloudflareToken: string;
   customUrl: string;
   customKey: string;
+  customModel: string;
 }
 
 export interface JudgeResult {
@@ -54,7 +55,7 @@ export interface JudgeResult {
   calibrated: boolean;
 }
 
-export const DEFAULT_JUDGE: JudgeSettings = { enabled: true, provider: 'none', openrouterKey: '', typesafeKey: '', cloudflareAccount: '', cloudflareToken: '', customUrl: '', customKey: '' };
+export const DEFAULT_JUDGE: JudgeSettings = { enabled: true, provider: 'none', openrouterKey: '', typesafeKey: '', cloudflareAccount: '', cloudflareToken: '', customUrl: '', customKey: '', customModel: '' };
 
 export const JUDGE_LABELS: Record<JudgeProviderId, string> = {
   none: '—', openrouter: 'OpenRouter · Jev', typesafe: 'TypeSafe · Jev', cloudflare: 'Cloudflare · Jev', custom: 'System One endpoint', llm: 'chat model', off: '—',
@@ -231,7 +232,7 @@ function wireFor(s: JudgeSettings, state: unknown, questions: Record<string, Jud
         unwrap: (j) => (j && typeof j === 'object' && 'result' in j ? (j as { result: unknown }).result : j),
       };
     case 'custom':
-      return { url: s.customUrl, headers: s.customKey ? { Authorization: `Bearer ${s.customKey}` } : {}, body: { model: 'jev-latest', state, questions }, direct: true };
+      return { url: s.customUrl, headers: s.customKey ? { Authorization: `Bearer ${s.customKey}` } : {}, body: { model: s.customModel?.trim() || 'jev-latest', state, questions }, direct: true };
     default:
       throw new Error('no judge configured');
   }
