@@ -1,8 +1,8 @@
 .overview-ruler {
   position: absolute;
   pointer-events: none;
-  /* Visible ticks take precedence where the resize target extends beyond the shell. */
-  z-index: 13;
+  /* Let ticks receive clicks where a node port or resize target extends past the shell. */
+  z-index: 14;
 }
 .content-card[data-node-detail-level='full'] > .overview-ruler { --ruler-parent-border: 0px; }
 /* React Flow measures the painted strokes as connection ports. */
@@ -31,6 +31,7 @@
 }
 .overview-ruler .overview-ruler-mark[data-ruler-kind='chapter'] { background: var(--ruler-chapter-color); }
 .overview-ruler .overview-ruler-mark[data-ruler-kind='section'] { background: var(--ruler-section-color); }
+.overview-ruler .overview-ruler-mark[data-ruler-kind='highlight'] { --ruler-tick-height: var(--ruler-highlight-height); }
 /* Keep the painted port above every transparent target, even when nearby
    targets overlap at overview zoom. Only the target uses screen dimensions. */
 .overview-ruler .overview-ruler-mark::after {

@@ -9,6 +9,8 @@ interface DesktopUpdateEvent {
 }
 
 interface DesktopBridge {
+  startupLighting?: 'light' | 'dark' | 'system';
+  setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
   getPathForFile?: (file: File) => string;
   checkForUpdates: () => Promise<void>;
   downloadUpdate?: () => Promise<void>;

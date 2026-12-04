@@ -226,9 +226,55 @@ try {
   await page.evaluate(() => window.__store.getState().setSelectedNodeId('b'));
   check('double-clicking the compact node heading also toggles its reader');
 
-  await open('a');
-  await page.evaluate(() => window.__store.getState().setNodes(window.__store.getState().nodes.filter(n => n.id !== 'a')));
-  await reader.waitFor({ state: 'detached' }); assert.deepEqual(await selected(), ['b']);
+  await page.evaluate(() => {
+    window.__ui.getState().setCanvasDetail('full');
+    window.__store.setState(s => ({
+      nodes: s.nodes.map(n => ({ ...n, data: { ...n.data, detailLevel: 'full' } })),
+      edges: [{ id: 'ac', source: 'a', target: 'c', type: 'smoothstep' }],
+    }));
+  });
+  const graph = () => page.evaluate(() => ({
+    nodes: window.__store.getState().nodes.map(n => n.id), edges: window.__store.getState().edges.map(e => e.id),
+  }));
+  const original = await graph();
+  const trash = node('a').locator('[data-node-header-delete]');
+  for (const [zoom, ids, pan] of [[.3, ['b'], false], [1, ['a', 'b'], false], [1, ['a', 'b'], true]]) {
+    if (pan) await page.locator('.react-flow__controls-pan').click();
+    await page.evaluate(ids => {
+      window.__store.getState().setSelectedNodeIds(ids);
+      window.__ui.getState().setPanelOpen(true, 'a');
+    }, ids);
+    await reader.waitFor();
+    // Undo restores nodes and starts the canvas's new-node recenter animation.
+    await page.waitForTimeout(650);
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 300, y: 130, zoom }, { duration: 0 }), zoom);
+    await settle();
+    await trash.waitFor({ state: 'visible' });
+    await page.waitForFunction(zoom => {
+      const viewport = document.querySelector('.react-flow__viewport');
+      const transform = new DOMMatrix(getComputedStyle(viewport).transform);
+      return Math.abs(transform.a - zoom) < .001 && Math.abs(transform.e - 300) < 1 && Math.abs(transform.f - 130) < 1;
+    }, zoom);
+    const box = await trash.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    if (ids.length > 1) {
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(x - 40, y + 20, { steps: 4 });
+      await page.mouse.move(x, y, { steps: 4 }); await page.mouse.up();
+      assert.deepEqual(await graph(), original, 'dragging across the delete action never activates it');
+    }
+    await page.mouse.click(x, y);
+    await node('a').waitFor({ state: 'detached' });
+    await reader.waitFor({ state: 'detached' });
+    assert.deepEqual(await graph(), { nodes: ['b'], edges: [] });
+    assert.deepEqual(await selected(), ['b']);
+    await page.keyboard.press('Control+z');
+    await node('a').waitFor();
+    assert.deepEqual(await graph(), original);
+    if (pan) await page.locator('.react-flow__controls-pan').click();
+  }
+  check('one header click deletes the branch at low zoom or inside a multi-selection; dragging cancels and undo restores the nodes and edge');
   await open('b');
   await page.locator('[data-project-switcher] .canvas-project-button').click();
   await page.getByRole('button', { name: 'New canvas', exact: true }).click();

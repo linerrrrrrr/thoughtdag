@@ -45,9 +45,9 @@ const css = dimensionRules<string>({
 
 export const projectLength = (worldLength: number, zoom: number) => worldLength * zoom;
 
-/** Strokes follow the selected edge's zoom floor. Hit minima are in screen pixels. */
+/** Only highlight ticks follow the selected edge's zoom floor. Hit minima are in screen pixels. */
 export const rulerGeometry = {
-  inset: 8, axisOffset: 18, tickWidth: 20, tickHeight: SELECTED_EDGE_WIDTH, trackWidth: 2 * SELECTED_EDGE_WIDTH,
+  inset: 8, axisOffset: 18, tickWidth: 20, tickHeight: 1, highlightHeight: SELECTED_EDGE_WIDTH, trackWidth: 2,
   hitWidth: 16, hitHeight: 14,
 } as const;
 
@@ -95,8 +95,9 @@ export const edgeDimensionStyles = {
   '--edge-order-scale': css.edgeOrder(camera),
 };
 export const rulerDimensionStyles = {
-  '--ruler-tick-height': `calc(${rulerGeometry.tickHeight}px * ${strokeScale})`,
-  '--ruler-track-width': `calc(${rulerGeometry.trackWidth}px * ${strokeScale})`,
+  '--ruler-tick-height': `${rulerGeometry.tickHeight}px`,
+  '--ruler-highlight-height': `calc(${rulerGeometry.highlightHeight}px * ${strokeScale})`,
+  '--ruler-track-width': `${rulerGeometry.trackWidth}px`,
   '--ruler-hit-width': `${rulerGeometry.hitWidth}px`,
   '--ruler-hit-height': `${rulerGeometry.hitHeight}px`,
 };

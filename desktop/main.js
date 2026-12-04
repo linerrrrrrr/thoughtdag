@@ -2,7 +2,7 @@
 // the bundled server.mjs runs as a child, serves the built dist on a
 // local port, and this window points at it. No second stack: everything
 // the web app is, the desktop app is.
-const { app, BrowserWindow, shell, utilityProcess, ipcMain, dialog, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, utilityProcess, ipcMain, dialog, Tray, Menu, nativeImage, nativeTheme } = require('electron');
 const path = require('path');
 const net = require('net');
 const os = require('os');
@@ -78,12 +78,30 @@ let openingWindow = null;
 let quitting = false;
 let tray = null;
 let shellPrefs = null;
+let shellPrefsWrite = Promise.resolve();
+let startupLighting = 'light';
 const shellPrefsFile = () => path.join(app.getPath('userData'), 'shell-prefs.json');
 function prefs() {
   if (!shellPrefs) {
     try { shellPrefs = JSON.parse(require('fs').readFileSync(shellPrefsFile(), 'utf8')); } catch { shellPrefs = {}; }
   }
   return shellPrefs;
+}
+function updateShellPrefs(changes) {
+  shellPrefs = { ...prefs(), ...changes };
+  const contents = JSON.stringify(shellPrefs);
+  const file = shellPrefsFile();
+  const save = async () => {
+    await fsp.writeFile(file + '.tmp', contents);
+    await fsp.rename(file + '.tmp', file);
+  };
+  shellPrefsWrite = shellPrefsWrite.then(save, save);
+  return shellPrefsWrite;
+}
+const validLighting = value => value === 'light' || value === 'dark' || value === 'system';
+function windowBackground() {
+  const dark = startupLighting === 'dark' || (startupLighting === 'system' && nativeTheme.shouldUseDarkColors);
+  return dark ? '#171B22' : '#F4F5F7';
 }
 const hidesOnClose = () => process.platform === 'darwin' || !!prefs().closeToTray;
 
@@ -122,6 +140,19 @@ function syncTray() {
 }
 
 function setupShell() {
+  // The preload reads this in-memory snapshot before the first HTML script,
+  // including on reload after a change or when the local host changes ports.
+  ipcMain.on('shell:get-startup-lighting', event => { event.returnValue = startupLighting; });
+  ipcMain.handle('shell:set-startup-lighting', (_event, lighting) => {
+    if (!validLighting(lighting)) return;
+    startupLighting = lighting;
+    win?.setBackgroundColor(windowBackground());
+    if (prefs().startupLighting !== lighting) return updateShellPrefs({ startupLighting: lighting });
+    return shellPrefsWrite.catch(() => updateShellPrefs({}));
+  });
+  nativeTheme.on('updated', () => {
+    if (startupLighting === 'system') win?.setBackgroundColor(windowBackground());
+  });
   ipcMain.handle('shell:tray', async (_e, req) => {
     if (process.platform === 'darwin') return { closeToTray: false };
     const next = {};
@@ -129,10 +160,7 @@ function setupShell() {
     if (typeof req?.labels?.open === 'string' && typeof req?.labels?.quit === 'string') {
       next.trayLabels = { open: req.labels.open.slice(0, 60), quit: req.labels.quit.slice(0, 60) };
     }
-    if (Object.keys(next).length) {
-      shellPrefs = { ...prefs(), ...next };
-      await fsp.writeFile(shellPrefsFile(), JSON.stringify(shellPrefs));
-    }
+    if (Object.keys(next).length) await updateShellPrefs(next);
     syncTray();
     return { closeToTray: !!prefs().closeToTray };
   });
@@ -197,11 +225,15 @@ async function boot() {
   serverProc.stdout?.on('data', (d) => console.log('[server]', String(d).trimEnd()));
   serverProc.stderr?.on('data', (d) => console.error('[server]', String(d).trimEnd()));
 
+  const projectLighting = storage?.database
+    ? require(path.join(ROOT, 'runtime', 'project-database.cjs')).readProjectStringSetting(storage.dataRoot, 'thoughtdag.lighting')
+    : null;
+  startupLighting = [projectLighting, prefs().startupLighting].find(validLighting) ?? 'light';
   win = new BrowserWindow({
     width: 1500,
     height: 950,
     title: 'ThoughtDAG',
-    backgroundColor: '#FAF9F7',
+    backgroundColor: windowBackground(),
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   // splash first: the window exists from the first moment, breathing,

@@ -256,7 +256,7 @@ try {
       for (const zoom of [1, .215]) {
         const ref = await snapshot(story, lighting, zoom);
         const tickHeight = 2.5 * Math.max(.32, zoom);
-        for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * tickHeight })) {
+        for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * zoom })) {
           assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }
         assert.ok(Math.abs(ref.metrics.conversationScale - (lighting === 'dark' ? 18 / 16 : 1)) < .001,

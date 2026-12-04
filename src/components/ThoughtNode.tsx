@@ -581,7 +581,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               </button>
             )}
             {canDelete && (
-              <button data-node-header-delete onClick={() => deleteNode(id)} className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
+              <button type="button" data-node-header-delete onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
+                onClick={event => { event.stopPropagation(); deleteNode(id); }}
+                className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
                 <Trash2 size={16} strokeWidth={1.75} />
               </button>
             )}

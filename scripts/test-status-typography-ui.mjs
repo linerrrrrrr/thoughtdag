@@ -15,9 +15,19 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser');
 const browser = await chromium.launch({ executablePath, headless: true });
 let proxy;
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ colorScheme: 'light' });
+  await page.addInitScript(() => {
+    if (location.protocol === 'file:') window.desktop = { startupLighting: 'dark' };
+  });
   const statusPage = name => new URL('../runtime/status-pages/' + name, import.meta.url).href;
   const font = selector => page.locator(selector).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  async function checkStartupSurface() {
+    const background = await page.evaluate(() => {
+      const body = getComputedStyle(document.body).backgroundColor;
+      return body === 'rgba(0, 0, 0, 0)' ? getComputedStyle(document.documentElement).backgroundColor : body;
+    });
+    assert.equal(background, 'rgb(23, 27, 34)', 'The desktop dark preference wins on a light OS');
+  }
   async function checkNativeCursor() {
     const cursors = await page.evaluate(() => {
       const control = document.createElement('button');
@@ -31,10 +41,12 @@ try {
     assert.deepEqual(cursors, ['pointer', 'default']);
   }
   await page.goto(statusPage('splash.html'));
+  await checkStartupSurface();
   await checkNativeCursor();
   assert.equal(await font('h1'), 22);
   assert.equal(await font('p'), 12.5);
   await page.goto(statusPage('startup-error.html?port=3100'));
+  await checkStartupSurface();
   await checkNativeCursor();
   assert.match(await page.locator('pre').innerText(), /port 3100/);
 

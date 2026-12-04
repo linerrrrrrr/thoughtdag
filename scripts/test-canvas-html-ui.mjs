@@ -337,11 +337,15 @@ try {
       return { left: axis - tick.left, right: tick.right - axis, height: tick.height, trackWidth: rail.width, offset: axis - card.right,
         edgeGap: Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y) };
     });
-    const height = 2.5 * Math.max(.32, targetZoom);
     for (const [dimension, expected] of Object.entries({ left: 10 * targetZoom, right: 10 * targetZoom,
-      height, trackWidth: 2 * height, offset: 18 * targetZoom })) {
+      height: 2.5 * Math.max(.32, targetZoom), trackWidth: 2 * targetZoom, offset: 18 * targetZoom })) {
       assert.ok(Math.abs(ruler[dimension] - expected) < .1,
         `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
+    }
+    for (const kind of ['chapter', 'section']) {
+      const tick = discussion.locator(`[data-ruler-kind="${kind}"]`);
+      const height = await tick.evaluate(el => el.getBoundingClientRect().height);
+      assert.ok(Math.abs(height - targetZoom) < .02, `Exported ${kind} at ${targetZoom}×: expected ${targetZoom}px, received ${height}px`);
     }
     assert.ok(ruler.edgeGap < 1, 'The exported reference edge starts at the right tip of its PDF tick: ' + ruler.edgeGap);
   }

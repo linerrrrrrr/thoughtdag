@@ -191,7 +191,7 @@ const rangeCursors = {
   'top-left': 'nwse-resize', 'top-right': 'nesw-resize', 'bottom-left': 'nesw-resize', 'bottom-right': 'nwse-resize',
 };
 async function rangePoint(edge, fraction = .29) {
-  const rect = await page.locator('[data-selection-region]').evaluate(el => el.getBoundingClientRect().toJSON());
+  const rect = await projectedRangeBox();
   const point = {
     x: edge.includes('left') ? rect.left : edge.includes('right') ? rect.right : rect.left + rect.width * fraction,
     y: edge.includes('top') ? rect.top : edge.includes('bottom') ? rect.bottom : rect.top + rect.height * fraction,
@@ -231,17 +231,29 @@ async function dragFrom(point, dx, dy, cancel = false) {
     if (cancel) await page.keyboard.press('Escape');
   } finally { await page.mouse.up(); }
 }
-async function assertProjection(saved) {
-  await page.waitForFunction(() => {
+async function projectedRangeBox() {
+  // A released grip can commit the new range one frame before it is painted.
+  // Sample the same rectangle that passed the projection check.
+  const result = await page.waitForFunction(() => {
     const { selectionRegion } = window.__canvasEditing.getState();
     const box = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
     const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
     const vp = window.__rf.getViewport();
-    return box && canvas && selectionRegion && Math.abs(box.x - (canvas.x + vp.x + selectionRegion.rect.x * vp.zoom)) < 1.5
-      && Math.abs(box.y - (canvas.y + vp.y + selectionRegion.rect.y * vp.zoom)) < 1.5;
+    if (box && canvas && selectionRegion
+      && Math.abs(box.x - (canvas.x + vp.x + selectionRegion.rect.x * vp.zoom)) < 1.5
+      && Math.abs(box.y - (canvas.y + vp.y + selectionRegion.rect.y * vp.zoom)) < 1.5
+      && Math.abs(box.width - selectionRegion.rect.width * vp.zoom) < 1.5
+      && Math.abs(box.height - selectionRegion.rect.height * vp.zoom) < 1.5) return box.toJSON();
+    return null;
   });
+  const box = await result.jsonValue();
+  await result.dispose();
+  return box;
+}
+async function assertProjection(saved) {
+  const box = await projectedRangeBox();
   assert.deepEqual(await region(), saved, 'Viewport changes must keep the canvas-space region intact');
-  const vp = await viewport(), box = await page.locator('[data-selection-region]').boundingBox();
+  const vp = await viewport();
   const canvas = await page.locator('.react-flow').boundingBox(); assert.ok(box && canvas);
   near(box.x, canvas.x + vp.x + saved.rect.x * vp.zoom, 'projected x');
   near(box.y, canvas.y + vp.y + saved.rect.y * vp.zoom, 'projected y');

@@ -62,7 +62,8 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
     ...(isRuler && {
       '--sample-ruler-offset': designRuleValue('rulerGap', context) / density + 'px',
       '--sample-ruler-length': designRuleValue('rulerTick', context) / density + 'px',
-      '--sample-ruler-thickness': designRuleValue('rulerThickness', context) / density + 'px',
+      '--sample-ruler-heading-thickness': designRuleValue('rulerThickness', context) / density + 'px',
+      '--sample-ruler-highlight-thickness': designRuleValue('rulerHighlightThickness', context) / density + 'px',
       '--sample-ruler-track': designRuleValue('rulerTrack', context) / density + 'px',
     }),
     '--pair-width': pairWidth * fit / density + 'px',
@@ -127,7 +128,9 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
       {isRuler && <div className="effect-ruler-card">
         <div className="effect-ruler-offset" data-rule-sample={id === 'rulerGap' ? id : undefined}>
           <div className="effect-ruler-axis" data-rule-sample={id === 'rulerTrack' ? id : undefined}>
-            <i data-rule-sample={id === 'rulerTick' || id === 'rulerThickness' ? id : undefined} /><i /><i />
+            <i data-ruler-kind="chapter" data-rule-sample={id === 'rulerTick' || id === 'rulerThickness' ? id : undefined} />
+            <i data-ruler-kind="section" />
+            <i data-ruler-kind="highlight" data-rule-sample={id === 'rulerHighlightThickness' ? id : undefined} />
           </div>
         </div>
       </div>}

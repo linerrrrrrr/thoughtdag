@@ -90,7 +90,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
             {t(`paradigm.kind.${kind}` as Parameters<typeof t>[0])}
           </span>
         </div>
-        <button
+        <button type="button" data-node-header-delete
           onClick={(e) => { e.stopPropagation(); deleteNode(id); }}
           aria-label={t('actions.deleteNode')}
           className="nodrag nopan rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only

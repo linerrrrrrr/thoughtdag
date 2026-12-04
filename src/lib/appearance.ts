@@ -13,6 +13,20 @@ export type Paper = 'plain' | 'grid';
 const LS_LIGHTING = 'thoughtdag.lighting';
 const LS_PAPER = 'thoughtdag.paper';
 
+function rememberStartupLighting(lighting: Lighting): void {
+  // A shared viewer skips the project's storage. Its settings belong to the guest session.
+  if (window.location.hash.startsWith('#view=')) return;
+  // index.html reads this hint before storage is ready. Keep it outside the
+  // thoughtdag.* / thoughtdag:* settings namespaces imported into the database.
+  try { localStorage.setItem('thoughtdag-startup-lighting', lighting); } catch { /* Optional first-paint hint. */ }
+  void window.desktop?.setStartupLighting?.(lighting).catch(() => {});
+}
+
+function savedLighting(): Lighting {
+  const value = appSettings.getItem(LS_LIGHTING);
+  return value === 'dark' || value === 'system' ? value : 'light';
+}
+
 const media = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 function resolve(lighting: Lighting): 'light' | 'dark' {
@@ -38,11 +52,14 @@ interface AppearanceState {
 }
 
 export const useAppearance = create<AppearanceState>((set, get) => ({
-  lighting: (appSettings.getItem(LS_LIGHTING) as Lighting) || 'light',
+  lighting: savedLighting(),
   paper: (appSettings.getItem(LS_PAPER) as Paper) || 'plain',
   resolved: 'light',
   setLighting: (lighting, { persist = true } = {}) => {
-    if (persist) appSettings.setItem(LS_LIGHTING, lighting);
+    if (persist) {
+      appSettings.setItem(LS_LIGHTING, lighting);
+      rememberStartupLighting(lighting);
+    }
     set({ lighting, resolved: apply(lighting, get().paper) });
   },
   setPaper: (paper) => {
@@ -52,10 +69,12 @@ export const useAppearance = create<AppearanceState>((set, get) => ({
   },
 }));
 
-/** Called once before first render — no flash of the wrong theme. */
+/** Hand theme ownership from the startup page to the restored settings. */
 export function initAppearance(): void {
   const s = useAppearance.getState();
+  window.dispatchEvent(new Event('thoughtdag:appearance-ready'));
   useAppearance.setState({ resolved: apply(s.lighting, s.paper) });
+  rememberStartupLighting(s.lighting);
   media?.addEventListener('change', () => {
     const st = useAppearance.getState();
     if (st.lighting === 'system') {
