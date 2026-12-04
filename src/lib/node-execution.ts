@@ -31,6 +31,17 @@ const sourcePrefix = (data: NodeData): string | undefined => {
     : runtime === 'claude-code' ? 'claude/' : runtime === 'dsh' ? 'dsh/' : undefined;
 };
 
+/** Session metadata is captured for the latest agent answer. Older Claude
+ * answers and replacements from another model have no matching fork marker. */
+export function displayedAgentContinuation(data: ThoughtData): 'forked' | 'same' | undefined {
+  if (!data.agentSession?.continued) return undefined;
+  if (data.agentSession.runtime === 'claude-code') {
+    const model = data.generatedBy?.[data.responseIndex];
+    if (data.responseIndex !== data.responses.length - 1 || (model && !model.startsWith('claude/'))) return undefined;
+  }
+  return data.agentSession.forked ? 'forked' : 'same';
+}
+
 export function modelExecutionKind(model?: string | null): NodeExecutionKind {
   const prefix = runtimePrefix(model);
   return prefix === 'codex/' ? 'codex' : prefix ? 'legacy-agent' : 'api';

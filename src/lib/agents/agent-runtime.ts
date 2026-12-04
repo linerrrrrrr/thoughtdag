@@ -24,6 +24,7 @@ import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, 
 import { toast, useUiStore } from '../ui-store';
 import { useStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
+import { isInterruptedResponse } from '../node-execution';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
 import { browserNamespace } from '../managed-document-file';
@@ -94,12 +95,26 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
     const note = r as { searched?: string[]; error?: string } | null;
     runtimes[runtime] = { installed: !!r?.installed, ...(note?.searched ? { searched: note.searched } : {}), ...(note?.error ? { error: note.error } : {}) };
     if (!r?.installed) return; // not installed, or it did not answer: it stays out of the list
-    for (const m of r.models ?? []) {
-      const localId = `${m.provider}/${m.id}`;
-      const id = def.prefix + localId;
-      models.push({ id, name: `${def.label} · ${m.name}`, provider: AGENT_PROVIDER, vision: m.vision,
-        sourceDefault: r.default === id || r.default === localId || r.default === m.id,
-        efforts: m.efforts ?? [], defaultEffort: m.defaultEffort ?? null, supportsFast: m.supportsFast, defaultFast: m.defaultFast });
+    const entries = r.models ?? [];
+    const byVendor = new Map<string, (typeof entries)[number][]>();
+    for (const entry of entries) {
+      const group = byVendor.get(entry.provider);
+      if (group) group.push(entry);
+      else byVendor.set(entry.provider, [entry]);
+    }
+    const bareDefaults = entries.filter(model => model.id === r.default);
+    const defaultModel = entries.find(model => {
+      const route = `${model.provider}/${model.id}`;
+      return r.default === route || r.default === def.prefix + route;
+    }) ?? (bareDefaults.length === 1 ? bareDefaults[0] : undefined);
+    for (const [provider, group] of byVendor) {
+      const vendor = byVendor.size > 1 ? provider : undefined;
+      for (const m of group) {
+        const id = `${def.prefix}${provider}/${m.id}`;
+        models.push({ id, name: `${def.label} · ${m.name}${vendor ? ` (${vendor})` : ''}`, vendor, provider: AGENT_PROVIDER, vision: m.vision,
+          sourceDefault: m === defaultModel,
+          efforts: m.efforts ?? [], defaultEffort: m.defaultEffort ?? null, supportsFast: m.supportsFast, defaultFast: m.defaultFast });
+      }
     }
   });
   return { models, runtimes };
@@ -111,14 +126,15 @@ export async function agentModels(): Promise<ModelInfo[]> {
   return (await agentCatalog()).models;
 }
 
-export type AgentRoute = { cwd: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; continue?: boolean };
+export type AgentRoute = { cwd: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; continue?: boolean };
 
 /** An imported agent conversation keeps its runtime unless the person pins
  * another model. The default marker is resolved from that runtime's catalog
  * immediately before sending, never from an unrelated API model. */
 export function deriveFollowupModel(data: Partial<ThoughtData> | undefined, globalModel?: string | null): string | undefined {
   if (data?.model) return data.model;
-  const runtime = data?.agentSession?.runtime ?? (data?.importSource?.runner === 'codex' ? 'codex' : undefined);
+  const source = data?.importSource?.runner;
+  const runtime = data?.agentSession?.runtime ?? (source === 'codex' || source === 'claude-code' ? source : undefined);
   if (!runtime) return undefined;
   const previous = data?.generatedBy?.[data.responseIndex ?? 0];
   if (runtimeOf(previous) === runtime) return previous ?? undefined;
@@ -131,6 +147,7 @@ const normalizedHostPath = (value: string): string => {
   return /^[a-z]:\//i.test(normalized) || normalized.startsWith('//') ? normalized.toLowerCase() : normalized;
 };
 const sameHostPath = (left: string, right: string): boolean => normalizedHostPath(left) === normalizedHostPath(right);
+const entryUuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 function commonSourceDirectory(nodes: ThoughtNode[]): string | undefined {
   const counts = new Map<string, number>();
@@ -150,11 +167,14 @@ function commonSourceDirectory(nodes: ThoughtNode[]): string | undefined {
  *  file under the runtime's root whose name carries the id. */
 async function agentSessionFile(runtime: AgentRuntime, sessionId: string, tail: { data: { agentSession?: { sessionId: string | null; sessionFile: string | null } } } | undefined): Promise<string | null> {
   const own = tail?.data.agentSession;
-  if (own?.sessionId === sessionId && own.sessionFile) return own.sessionFile;
+  // Delegated Claude logs live inside directories named after the parent
+  // session. Only its exact transcript filename identifies the main session.
+  const claudeFile = (file: string) => file.split(/[\\/]/).at(-1) === sessionId + '.jsonl';
+  if (own?.sessionId === sessionId && own.sessionFile && (runtime !== 'claude-code' || claudeFile(own.sessionFile))) return own.sessionFile;
   const bridge = window.desktopSessions;
   // The app-server can resume a thread by its public id even when a remote
   // or newly created thread has no locally readable rollout yet.
-  const nativeId = runtime === 'codex' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId) ? sessionId : null;
+  const nativeId = runtime === 'codex' && entryUuid.test(sessionId) ? sessionId : null;
   if (!bridge) return nativeId;
   try {
     const rootKey = AGENT_RUNTIMES[runtime].rootKey;
@@ -162,18 +182,60 @@ async function agentSessionFile(runtime: AgentRuntime, sessionId: string, tail: 
     const root = roots.find((x) => x.key === rootKey);
     if (!root) return nativeId;
     const files = await bridge.list(rootKey);
-    const hit = files.find((f) => f.rel.includes(sessionId));
+    const hit = files.find((f) => runtime === 'claude-code' ? claudeFile(f.rel) : f.rel.includes(sessionId));
     return hit ? `${root.path.replace(/[\\/]$/, '')}/${hit.rel}` : nativeId;
   } catch { return nativeId; }
+}
+
+async function readAgentSessionFile(runtime: AgentRuntime, file: string) {
+  const bridge = window.desktopSessions;
+  if (!bridge) return '';
+  const key = AGENT_RUNTIMES[runtime].rootKey;
+  const root = (await bridge.roots()).find(x => x.key === key);
+  if (!root) return '';
+  const base = root.path.replace(/\\/g, '/').replace(/\/$/, '') + '/';
+  const absolute = file.replace(/\\/g, '/');
+  const rel = absolute.slice(base.length);
+  if (!normalizedHostPath(absolute).startsWith(normalizedHostPath(base) + '/') || rel.split('/').includes('..')) return '';
+  return bridge.read(key, rel);
+}
+
+/** Predecessors and trailing tool results were absent from older canvas
+ * exports. Recover them on demand from the original transcript, once per
+ * session in this route lookup. No data in the canvas or on disk is changed. */
+function claudeOriginReader() {
+  type Index = ReturnType<typeof import('../adapters/claude-code-session').indexClaudeSessionTurns>;
+  const transcripts = new Map<string, Index>();
+  return async (node: ThoughtNode) => {
+    const origin = node.data.importSource;
+    if (origin?.runner !== 'claude-code' || origin.subagent) return undefined;
+    if (origin.parentItemId !== undefined) return origin;
+    const { sessionId } = origin;
+    if (!node.data.source || !origin.itemIds?.length || !entryUuid.test(sessionId)) return undefined;
+    if (!transcripts.has(sessionId)) {
+      const file = await agentSessionFile('claude-code', sessionId, node);
+      const text = file && await readAgentSessionFile('claude-code', file).catch(() => '');
+      const index = text ? (await import('../adapters/claude-code-session')).indexClaudeSessionTurns(text, sessionId) : undefined;
+      transcripts.set(sessionId, index);
+    }
+    const index = transcripts.get(sessionId);
+    const turn = index?.turns.get(origin.itemIds[0]);
+    if (!turn || !index?.cwd || !origin.cwd || !sameHostPath(index.cwd, origin.cwd)
+      || turn.question !== node.data.source.question || turn.response !== node.data.source.response) return undefined;
+    let matched = 0;
+    for (const entry of turn.itemIds) if (entry === origin.itemIds[matched]) matched++;
+    if (matched !== origin.itemIds.length || turn.parentItemId === undefined) return undefined;
+    return { ...origin, itemIds: turn.itemIds, parentItemId: turn.parentItemId };
+  };
 }
 
 /**
  * The route for the node about to generate. A question asked DIRECTLY off
  * the tail of a native session this canvas subscribes to, with nothing else
  * wired in, continues that session in its own directory: the session
- * already holds the conversation, so only the question travels. Any other
- * wiring, or a different working directory, opens a fresh session carrying
- * the compiled context.
+ * already holds the conversation, so only the question travels. A Claude
+ * transcript also identifies the last entry of each imported turn: branch
+ * there when following up on history. Other wiring uses compiled context.
  */
 export async function agentOutbound(model: string | undefined, nodeId?: string): Promise<AgentRoute | undefined> {
   const { nodes, edges } = useStore.getState();
@@ -208,17 +270,28 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   if (!cwd) return undefined;
   const fresh = { cwd };
   if (!tail) return fresh;
+  if ((runtime === 'codex' && !sessionCwd) || (sessionCwd && !sameHostPath(sessionCwd, cwd))) return fresh;
+  const d = child?.data;
+  if (d?.instruction || (runtime === 'claude-code' && d?.includedAttachmentIds?.length)
+    || d?.attachments?.some((a) => !a.op) || d?.recall || d?.recallItems?.length
+    || (d?.excludedAttachmentIds?.length && nodes.some((n) => n.data.attachments?.some((a) => !a.op && d.excludedAttachmentIds.includes(a.id))))) return fresh;
   const own = tail.data.agentSession;
+  const readClaudeOrigin = runtime === 'claude-code' ? claudeOriginReader() : undefined;
+  const source = readClaudeOrigin ? await readClaudeOrigin(tail) : tail.data.importSource;
+  let anchor: string | undefined;
+  if (runtime === 'claude-code') {
+    anchor = source?.itemIds?.at(-1);
+    if (source?.runner !== runtime || source.subagent || !source.cwd || !tail.data.source
+      || !entryUuid.test(source.sessionId) || !anchor || !entryUuid.test(anchor)
+      || (own && (own.runtime !== runtime || own.sessionId !== source.sessionId || !sameHostPath(own.cwd, source.cwd)))) return fresh;
+  }
   // A successful run can have no readable rollout yet. Its acknowledged
   // native session remains usable without pretending that it was imported.
   const ownTail = own?.runtime === runtime && own.sessionId
     && !nodes.some((n) => n.id !== tail.id && (n.data.agentSession?.sessionId ?? n.data.importSource?.sessionId) === own.sessionId
       && edges.some((e) => e.source === tail.id && e.target === n.id));
-  if (!ownTail || !own?.sessionId || (runtime === 'codex' && !sessionCwd) || (sessionCwd && !sameHostPath(sessionCwd, cwd))) return fresh;
-  const d = child?.data;
-  if (d?.instruction
-    || d?.attachments?.some((a) => !a.op) || d?.recall || d?.recallItems?.length
-    || (d?.excludedAttachmentIds?.length && nodes.some((n) => n.data.attachments?.some((a) => !a.op && d.excludedAttachmentIds.includes(a.id))))) return fresh;
+  const sessionId = ownTail ? own.sessionId : anchor && source?.sessionId;
+  if (!sessionId) return fresh;
   // Native resume owns its old context. If that context was edited on the
   // canvas, use the compiled branch instead of silently ignoring the edit.
   const seen = new Set<string>();
@@ -230,17 +303,47 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
     const node = nodes.find((n) => n.id === id);
     if (!node) continue;
     const data = node.data;
+    const recordedModel = data.generatedBy?.[data.responseIndex];
+    if (anchor && (data.generationFailed || isInterruptedResponse(data) || data.includedAttachmentIds?.length
+      || (recordedModel && runtimeOf(recordedModel) !== runtime)
+      || data.attachments?.some(a => !a.op) || data.recall || data.recallItems?.length)) return fresh;
     if (data.isLoading || data.archived || data.highlightMode === 'filter' || data.instruction
       || (data.responses?.length && data.responseIndex !== data.responses.length - 1)) return fresh;
-    if (data.source && (data.response !== data.source.response
-      || (data.question !== data.source.question && !(data.agentSession && data.source.question.trim().endsWith(data.question.trim()))))) return fresh;
+    if (data.source) {
+      if (data.response !== data.source.response) return fresh;
+      if (data.question !== data.source.question) {
+        const suffix = (anchor ? '\n\n---\n\n' : '') + data.question.trim();
+        if (!data.agentSession || !data.source.question.trim().endsWith(suffix)) return fresh;
+      }
+    }
     const incoming = edges.filter((e) => e.target === id);
     // A saved native session can still contain turns from a converted wire.
-    if (incoming.some((edge) => !isStructuralEdge(edge))) return fresh;
+    if (incoming.some((edge) => !isStructuralEdge(edge)) || (anchor && incoming.length > 1)) return fresh;
+    if (anchor && readClaudeOrigin) {
+      const origin = node === tail ? source : await readClaudeOrigin(node);
+      if (!data.source || origin?.runner !== 'claude-code' || origin.subagent) return fresh;
+      // A canvas run can start a transcript by sending its compiled ancestors
+      // in the first prompt. That turn records the context fingerprint itself.
+      if (origin.parentItemId == null && data.agentSession?.sessionId === origin.sessionId && data.lastContextHash) {
+        const { upstreamFingerprint } = await import('../../store/context-builder');
+        if (upstreamFingerprint(node.id, nodes, edges) !== data.lastContextHash) return fresh;
+        continue;
+      }
+      if (origin.parentItemId === null && !incoming.length) continue;
+      const parentNode = nodes.find(n => n.id === incoming[0]?.source);
+      const parent = parentNode && await readClaudeOrigin(parentNode);
+      if (!origin.parentItemId || !parent || parent.itemIds?.at(-1) !== origin.parentItemId) return fresh;
+      if (parent.sessionId !== origin.sessionId && !data.agentSession?.forked) return fresh;
+    }
     queue.push(...incoming.map((e) => e.source));
   }
-  const sessionPath = await agentSessionFile(runtime, own.sessionId, tail);
-  return sessionPath ? { cwd, sessionId: own.sessionId, sessionPath, continue: true } : fresh;
+  const sessionPath = await agentSessionFile(runtime, sessionId, tail);
+  if (!sessionPath) return fresh;
+  const route = { cwd, sessionId, sessionPath, continue: true };
+  if (!anchor) return route;
+  // A canvas-owned tail may have advanced outside this window. The host
+  // checks its transcript at dispatch before choosing resume or fork.
+  return ownTail ? { ...route, expectedTailEntryId: anchor } : { ...route, forkEntryId: anchor };
 }
 
 
@@ -314,7 +417,7 @@ export async function steerAgentNode(nodeId: string, text: string): Promise<void
 /** A permission granted for a conversation belongs only to that native
  * session, never to an unrelated branch placed on the same canvas. */
 export function sessionAllowRules(runtime: AgentRuntime, route: AgentRoute | undefined, nodes: ThoughtNode[]): string[] {
-  if (!route?.continue || !route.sessionId) return [];
+  if (!route?.continue || !route.sessionId || route.forkEntryId) return [];
   const prefix = runtime === 'claude-code' ? 'claude:' : `${runtime}:`;
   return [...new Set(nodes.filter((n) => (n.data.agentSession?.sessionId ?? n.data.importSource?.sessionId) === route.sessionId)
     .flatMap((n) => (n.data.approvals ?? []).filter((a) => a.outcome === 'allowed-session'
@@ -487,6 +590,7 @@ export async function agentCallStream(
       ...(native ? { codexHistory: native.history, instructions: native.instructions } : {
         ...(route?.sessionPath ? { sessionPath: route.sessionPath } : {}),
         ...(route?.forkEntryId ? { forkEntryId: route.forkEntryId } : {}),
+        ...(route?.expectedTailEntryId ? { expectedTailEntryId: route.expectedTailEntryId } : {}),
       }),
       images: (native?.images ?? images ?? []).map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType })),
       model: { provider: target.provider, id: target.id },
@@ -546,6 +650,10 @@ export async function agentCallStream(
               ...(typeof event.effort === 'string' && event.effort ? { effort: event.effort } : {}),
               ...(typeof event.turnId === 'string' ? { turnId: event.turnId } : {}),
               ...(typeof event.continued === 'boolean' ? { continued: event.continued } : {}),
+              ...(target.runtime === 'claude-code' && continuing && typeof event.sessionId === 'string' && {
+                forked: event.forked === true || event.sessionId !== route?.sessionId,
+                continued: true,
+              }),
               ...(event.nativeHistory ? { nativeHistory: event.nativeHistory as CodexNativeHistory } : {}),
             };
             callbacks?.onAgentSession?.(lastSession);
@@ -658,21 +766,13 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
   const why = (reason: string): false => { console.warn('[agent] turn not adopted:', reason, session.runtime, session.sessionFile); return false; };
   const bridge = window.desktopSessions;
   if (!bridge) return why('no sessions bridge');
-  const rootKey = AGENT_RUNTIMES[session.runtime].rootKey;
   try {
     let conv: import('../import-chat').ImportableConversation | null = null;
     if (session.sessionFile) {
-      const roots = await bridge.roots();
-      const root = roots.find((x) => x.key === rootKey);
-      if (root) {
-        const base = root.path.replace(/\\/g, '/').replace(/\/$/, '') + '/';
-        const file = session.sessionFile.replace(/\\/g, '/');
-        const rel = file.slice(base.length);
-        if (normalizedHostPath(file).startsWith(normalizedHostPath(base) + '/') && !rel.split('/').some((part) => part === '..')) {
-          const { anyRunnerSessionConversation } = await import('../adapters');
-          const text = await bridge.read(rootKey, rel).catch(() => '');
-          if (text) conv = await anyRunnerSessionConversation(text);
-        }
+      const text = await readAgentSessionFile(session.runtime, session.sessionFile).catch(() => '');
+      if (text) {
+        const { anyRunnerSessionConversation } = await import('../adapters');
+        conv = await anyRunnerSessionConversation(text);
       }
     }
     if (!conv && session.runtime === 'codex' && session.sessionId && bridge.codexThreadRead) {
@@ -682,15 +782,20 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
     }
     const { useStore } = await import('../../store');
     if (!conv?.sessionId) return why('no conversation recognized');
+    if (session.runtime === 'claude-code' && conv.sessionId !== session.sessionId) return why('transcript session differs from the run');
     const built = conv.build();
     const qa = built.nodes.filter((n) => n.data.importSource);
     const q = question.trim();
     let idx = -1;
     for (let i = qa.length - 1; i >= 0; i--) {
-      const qq = qa[i].data.question.trim();
-      if (qq === q || qq.endsWith(q) || q.endsWith(qq)) { idx = i; break; }
+      const data = qa[i].data;
+      const qq = data.question.trim();
+      if (session.runtime === 'claude-code') {
+        if (data.importSource?.runner !== session.runtime || data.importSource.subagent || !data.importSource.itemIds?.length) continue;
+        if (qq === q || qq.endsWith('\n\n---\n\n' + q)) { idx = i; break; }
+      } else if (qq === q || qq.endsWith(q) || q.endsWith(qq)) { idx = i; break; }
     }
-    if (idx < 0) idx = qa.length - 1;
+    if (idx < 0 && session.runtime !== 'claude-code') idx = qa.length - 1;
     if (idx < 0) return why('no turn in file yet');
     const turn = qa[idx];
     const toolAtts = turn.data.attachments ?? [];

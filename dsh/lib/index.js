@@ -114,6 +114,8 @@ function agentsHttp() {
 const MAX_BODY_BYTES = 32 * 1024
 // a compiled canvas context can be long; the write endpoints take up to this
 const MAX_WRITE_BODY_BYTES = 4 * 1024 * 1024
+// Backups include the entire canvas, including inline attachment data.
+const MAX_BACKUP_BODY_BYTES = 128 * 1024 * 1024
 // a model call carries the whole context the canvas compiled
 const MAX_CALL_BODY_BYTES = 24 * 1024 * 1024
 const MIME = {
@@ -147,10 +149,16 @@ class HttpError extends Error {
 async function readJson(req, limit = MAX_BODY_BYTES) {
   const chunks = []
   let length = 0
-  for await (const chunk of req) {
+  // Leave the socket open when the limit is exceeded so the client can read
+  // the response. Resume draining only after the iterator has released it.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     length += chunk.length
-    if (length > limit) throw new HttpError(413, 'request body too large')
+    if (length > limit) break
     chunks.push(chunk)
+  }
+  if (length > limit) {
+    req.resume()
+    throw new HttpError(413, 'request body too large')
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new HttpError(400, 'request body is not valid JSON') }
 }
@@ -1397,7 +1405,15 @@ export async function apply(ctx, config) {
       // The path rules live in runtime/backup-write.cjs so they can be tested
       // without a harness: scripts/test-backup-write.mjs.
       if (path === '/backup' && req.method === 'POST') {
-        const body = await readJson(req, MAX_WRITE_BODY_BYTES).catch(() => null)
+        let body
+        try {
+          body = await readJson(req, MAX_BACKUP_BODY_BYTES)
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 413) {
+            return sendJson(res, 413, { error: 'Canvas backup exceeds the 128 MiB request limit.', limitBytes: MAX_BACKUP_BODY_BYTES })
+          }
+          throw error
+        }
         try {
           return sendJson(res, 200, { file: await writeBackup(body) })
         } catch (error) {

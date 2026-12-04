@@ -46,7 +46,9 @@ try {
     const {app, BrowserWindow, ipcMain, session} = require('electron');
     const path = require('node:path');
     app.setPath('userData', path.join(process.env.TEST_ROOT, 'profile'));
+    ipcMain.on('shell:get-startup-lighting', event => { event.returnValue = 'light'; });
     for (const [channel, value] of Object.entries({'shell:tray':{closeToTray:false}, 'navigation:pending':null,
+      'shell:set-startup-lighting':null,
       'agents:available':[], 'agents:models':[], 'sessions:roots':[], 'sessions:list':[], 'why:status':{},
       'canvas:record-write':null, 'canvas:record-remove':null})) ipcMain.handle(channel, () => value);
     let win;

@@ -35,7 +35,7 @@ try {
           if (args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
           if (args.path === './harness-bridge') contents = `export const currentDshSession=()=>null;`;
         }
-        if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS_FRAME=false;';
+        if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS=false, IN_HARNESS_FRAME=false;';
         if (args.importer.endsWith('question-draft.ts')) {
           if (args.path === '../store') contents = storeStub;
           if (args.path === './ui-store') contents = `export const useUiStore={getState:()=>globalThis.ui};`;

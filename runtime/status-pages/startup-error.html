@@ -3,6 +3,11 @@
 <head>
   <meta charset="utf-8">
   <title>ThoughtDAG</title>
+  <script>
+    const lighting = window.desktop?.startupLighting;
+    if (lighting === 'light' || lighting === 'dark') document.documentElement.style.colorScheme = lighting;
+  </script>
+  <link rel="stylesheet" href="startup.css">
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="../design-system/cursors.css">
 </head>

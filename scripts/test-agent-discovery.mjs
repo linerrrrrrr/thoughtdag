@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(import.meta.url);
 const baseline = process.argv.includes('--baseline');
 const win = path.win32;
 const source = (relative) => baseline
@@ -97,9 +96,8 @@ function fixture() {
         };
         if (name === './where.cjs') return load('runtime/agents/where.cjs');
         if (name === './codex-launch.cjs') return load('runtime/agents/codex-launch.cjs');
-        if (name === './codex-history.cjs') return require('../runtime/agents/codex-history.cjs');
         if (name === './fs-diff.cjs') return {};
-        return require(name);
+        return createRequire(filename)(name);
       },
     }, { filename });
     return module.exports;

@@ -384,6 +384,8 @@ export interface ThoughtData extends Record<string, unknown> {
     effort?: string;
     /** the turn continued an existing session instead of opening a fresh one */
     continued?: boolean;
+    /** The native runtime started a separate session at the selected history entry. */
+    forked?: boolean;
     turnId?: string | null;
     nativeHistory?: import('./lib/agents/codex-history').CodexNativeHistory;
     /** what changed on disk during the turn, by the file system's account */
@@ -442,6 +444,8 @@ export interface ThoughtData extends Record<string, unknown> {
       against it. */
   importSource?: {
     runner: string; sessionId: string; itemIds: string[]; cwd?: string;
+    /** Transcript predecessor of this Claude turn. Null is a recorded root, absent is unknown. */
+    parentItemId?: string | null;
     /** a run the parent turn delegated (Pi's subagent tool, Claude Code's Agent, a Codex child
         thread): the agent's name in the runner's words, and the first item id of the turn that
         delegated — the node hangs off that turn as a branch */

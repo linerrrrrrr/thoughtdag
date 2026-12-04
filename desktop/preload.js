@@ -4,6 +4,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
+  startupLighting: ipcRenderer.sendSync('shell:get-startup-lighting'),
+  setStartupLighting: (lighting) => ipcRenderer.invoke('shell:set-startup-lighting', lighting),
   // Only File objects selected or dropped by the user can provide a path.
   getPathForFile: (file) => {
     try { return webUtils.getPathForFile(file); } catch { return ''; }

@@ -6,6 +6,8 @@ import { toast, useUiStore } from './ui-store';
 import { t } from '../i18n';
 import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
+import { IN_HARNESS, IN_HARNESS_FRAME } from './embedded';
+import { ensureAgentHost } from './agents/host';
 import { inlineVaultedContent } from './attachment-vault';
 import { portableCanvasFiles } from './canvas-file-layout';
 import { savedDocxRulerEdges } from './docx-ruler-data';
@@ -53,7 +55,7 @@ function hostWrite(): ((dir: string, name: string, json: string) => Promise<{ fi
  *  evaluating late is safe and always sees the truth. */
 export function backupCapable(): boolean {
   return typeof window !== 'undefined'
-    && ('showDirectoryPicker' in window || hostWrite() !== null);
+    && (IN_HARNESS_FRAME || 'showDirectoryPicker' in window || hostWrite() !== null);
 }
 
 let handle: DirHandle | null = null;
@@ -101,7 +103,9 @@ export async function backupActiveProject(): Promise<string | null> {
   if (!out) return null;
   const rel = `${out.name}.thoughtdag.json`;
   if (hostDir) {
-    await hostWrite()?.(hostDir, rel, out.json);
+    const write = hostWrite();
+    if (!write) throw new Error(t('backup.hostUnavailable'));
+    await write(hostDir, rel, out.json);
   } else {
     const file = await handle!.getFileHandle(`${out.name}.thoughtdag.json`, { create: true });
     const w = await file.createWritable();
@@ -120,7 +124,7 @@ function schedule(): void {
     if (!dirty) return;
     dirty = false;
     void backupActiveProject().catch((err) => {
-      console.warn('[thoughtdag] auto-backup write failed:', err);
+      console.error('[thoughtdag] auto-backup write failed:', err);
     });
   }, DEBOUNCE_MS);
 }
@@ -151,6 +155,13 @@ function dirLabel(dir: string): string {
  *  host has no picker (reached remotely) the call reports unsupported and
  *  we fall back to Chromium's own picker, which is what a browser tab uses. */
 export async function enableAutoBackup(): Promise<boolean> {
+  if (IN_HARNESS_FRAME && !hostWrite()) {
+    await ensureAgentHost(true);
+    if (!hostWrite()) {
+      toast('error', t('backup.hostUnavailable'));
+      return false;
+    }
+  }
   const write = hostWrite();
   if (write) {
     const pick = window.desktopAgents?.pickCwd;
@@ -168,7 +179,7 @@ export async function enableAutoBackup(): Promise<boolean> {
       hostDir = null;
       appSettings.removeItem(DIR_PATH_KEY);
       useUiStore.getState().setAutoBackupDir(null);
-      console.warn('[thoughtdag] backup folder rejected:', err);
+      toast('error', err instanceof Error ? err.message : String(err));
       return false;
     }
     toast('success', t('backup.enabled'));
@@ -179,6 +190,7 @@ export async function enableAutoBackup(): Promise<boolean> {
       .showDirectoryPicker({ mode: 'readwrite' }));
     handle = dir;
     await idbSet(HANDLE_KEY, dir);
+    appSettings.removeItem(DIR_PATH_KEY);
     useUiStore.getState().setAutoBackupDir(dir.name);
     ensureWatch();
     await backupActiveProject();
@@ -192,9 +204,9 @@ export async function enableAutoBackup(): Promise<boolean> {
 export async function disableAutoBackup(): Promise<void> {
   handle = null;
   hostDir = null;
-  await idbDel(HANDLE_KEY);
   appSettings.removeItem(DIR_PATH_KEY);
   useUiStore.getState().setAutoBackupDir(null);
+  await idbDel(HANDLE_KEY);
 }
 
 /** Boot: restore the stored folder. In the host-written mode that is a path
@@ -202,15 +214,20 @@ export async function disableAutoBackup(): Promise<void> {
     the handle mode permission may need a gesture, so surface one sticky
     toast whose button re-activates it. */
 export async function bootAutoBackup(): Promise<void> {
-  if (isViewerMode || !backupCapable()) return;
-  if (hostWrite()) {
-    const dir = appSettings.getItem(DIR_PATH_KEY);
-    if (!dir) return;
+  if (isViewerMode) return;
+  const dir = appSettings.getItem(DIR_PATH_KEY);
+  if (dir && (hostWrite() || IN_HARNESS)) {
+    if (!hostWrite()) {
+      // A later successful probe, including a retry, can restore this path.
+      window.addEventListener('thoughtdag:agent-host-ready', bootAutoBackup, { once: true });
+      return;
+    }
     hostDir = dir;
     useUiStore.getState().setAutoBackupDir(dirLabel(dir));
     ensureWatch();
     return;
   }
+  if (hostWrite() || IN_HARNESS_FRAME || !backupCapable()) return;
   const stored = await idbGet<DirHandle>(HANDLE_KEY).catch(() => null);
   if (!stored) return;
   useUiStore.getState().setAutoBackupDir(stored.name);

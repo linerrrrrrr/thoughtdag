@@ -198,6 +198,13 @@ export interface CondenseCopyResult {
   distillIds: string[];
 }
 
+function segmentEndpointTitle(node: ThoughtNode): string {
+  const title = node.data.question.replace(/\s+/g, ' ');
+  // An ordinary question may start with the same word as a generated title.
+  const text = node.data.condensedFrom?.length ? title.replace(/^(?:(?:凝练|Condensed): )+/, '') : title;
+  return text.slice(0, 60);
+}
+
 /** Build the condensed copy-tree: duplicate every node, collapse the chosen
     segments into distill nodes, rewire, lay out beside the original. One
     history step. `distillates` aligns with `segments`. */
@@ -228,7 +235,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
       : '';
     const id = generateId();
     distillIds.push(id);
-    const question = `${lang === 'zh' ? '凝练' : 'Condensed'}: ${(head.data as ThoughtData).question.replace(/\s+/g, ' ').slice(0, 60)} → ${(tail.data as ThoughtData).question.replace(/\s+/g, ' ').slice(0, 60)}`;
+    const question = `${lang === 'zh' ? '凝练' : 'Condensed'}: ${segmentEndpointTitle(head)} → ${segmentEndpointTitle(tail)}`;
     const response = `${distillates[i] || ''}${fidelity}`;
     copies.push({
       id,

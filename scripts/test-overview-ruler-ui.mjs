@@ -55,9 +55,12 @@ function measureRuler(element) {
   const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
   const axis = track.left + track.width / 2;
   const x = tick.left + tick.width / 2, y = tick.top + tick.height / 2;
+  const portY = track.top + track.height * parseFloat(element.style.top) / 100;
   const hits = (x, y) => element.contains(document.elementFromPoint(x, y));
   const offsets = Array.from({ length: 51 }, (_, i) => i - 25);
   return {
+    kind: element.dataset.rulerKind,
+    verticalOffset: y - portY,
     geometry: { width: tick.width, height: tick.height, trackWidth: track.width,
       axisOffset: axis - node.right, beforeAxis: axis - tick.left, afterAxis: tick.right - axis },
     centerReceivesPointer: hits(x, y),
@@ -232,7 +235,7 @@ try {
   const baseline = initialMetrics.geometry;
   assert.ok(Math.abs(baseline.width - 20) < .1 && Math.abs(baseline.height - 2.5) < .02,
     'The visible tick is 20 px long and as thick as a selected continuation edge at 100%');
-  assert.ok(Math.abs(baseline.trackWidth - 2 * baseline.height) < .1 && Math.abs(baseline.axisOffset - 18) < .1 &&
+  assert.ok(Math.abs(baseline.trackWidth - 2) < .1 && Math.abs(baseline.axisOffset - 18) < .1 &&
     Math.abs(baseline.beforeAxis - 10) < .1 && Math.abs(baseline.afterAxis - 10) < .1,
     'The stripe spans 10 units on each side of the track, centered 18 units outside the card: ' + JSON.stringify(baseline));
   for (const zoom of [.16, .4, 2]) {
@@ -241,7 +244,7 @@ try {
     const metrics = await earlyMark.evaluate(measureRuler);
     assertHitTarget(metrics);
     for (const [key, value] of Object.entries(baseline)) {
-      const scale = key === 'height' || key === 'trackWidth' ? Math.max(.32, zoom) : zoom;
+      const scale = key === 'height' ? Math.max(.32, zoom) : zoom;
       assert.ok(Math.abs(metrics.geometry[key] - value * scale) < .1,
         `Ruler ${key} at ${zoom * 100}%: expected ${value * scale}, received ${metrics.geometry[key]}`);
     }
@@ -384,13 +387,19 @@ try {
   await section.waitFor();
   assert.equal(await marks('note').count(), 5);
   assert.equal(await card('note').locator('[data-overview-ruler-track]').count(), 1);
-  for (const tick of await marks('note').all()) {
-    const metrics = await tick.evaluate(measureRuler);
-    for (const dimension of ['width', 'height', 'axisOffset', 'beforeAxis', 'afterAxis']) {
-      assert.ok(Math.abs(metrics.geometry[dimension] - baseline[dimension]) < .1,
-        `Chapters, sections and highlights share the same ${dimension} on the right-hand track`);
+  for (const zoom of [.16, 1]) {
+    await camera(zoom);
+    for (const tick of await marks('note').all()) {
+      const { geometry, kind, verticalOffset, centerReceivesPointer } = await tick.evaluate(measureRuler);
+      const height = kind === 'highlight' ? 2.5 * Math.max(.32, zoom) : zoom;
+      assert.ok(Math.abs(geometry.height - height) < .02, `${kind} at ${zoom}×: expected ${height} px, received ${geometry.height}`);
+      assert.ok(Math.abs(verticalOffset) < .1, `${kind} stays centered on its port at ${zoom}×`);
+      for (const dimension of ['width', 'trackWidth', 'axisOffset', 'beforeAxis', 'afterAxis']) {
+        assert.ok(Math.abs(geometry[dimension] - baseline[dimension] * zoom) < .1,
+          `${kind} shares the right-hand track's ${dimension} at ${zoom}×`);
+      }
+      if (zoom === 1) assert.ok(centerReceivesPointer, 'Each co-located range keeps its own pointer target');
     }
-    assert.ok(metrics.centerReceivesPointer, 'Each co-located range keeps its own pointer target');
   }
   for (const [theme, colors] of [
     ['dark', ['rgb(117, 165, 255)', 'rgb(161, 175, 193)', 'rgb(217, 168, 62)']],

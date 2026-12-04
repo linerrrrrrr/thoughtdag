@@ -54,13 +54,14 @@ try {
         if (args.importer.endsWith('agent-runtime.ts') && args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
         if (args.importer.endsWith('codex-history.ts') && args.path === '../context-bundle') contents = stubs['../lib/context-bundle'];
         if (args.importer.endsWith('agent-runtime.ts') && args.kind === 'dynamic-import' && !contents) contents = 'export const unused=true;';
-        if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS_FRAME=false;';
+        if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS=false, IN_HARNESS_FRAME=false;';
         if (contents) return { path: args.importer + ':' + args.path, namespace: 'host-stub', pluginData: contents };
       });
       b.onLoad({ filter: /.*/, namespace: 'host-stub' }, (args) => ({ contents: args.pluginData, loader: 'js' }));
     } }],
   });
   globalThis.window = { location: { origin: 'http://localhost' }, setTimeout, addEventListener() {}, dispatchEvent() {} };
+  globalThis.localStorage = { getItem: () => null };
   const { activeAgentActivity, originalQuestionBeforeInstructions, upsertAgentActivity, settleAgentActivity, recoverInterruptedAgentRun, agentCallStream, installAgentsHttpBridge, runNodeGeneration, captureImportedCodexVisuals, activeCodexVisuals } = await import(pathToFileURL(bundle));
   const item = (id, extra = {}) => ({ id, kind: 'command', status: 'running', command: 'npm run build', startedAt: 100, ...extra });
   const ordered = upsertAgentActivity(upsertAgentActivity([], item('a')), item('b'));

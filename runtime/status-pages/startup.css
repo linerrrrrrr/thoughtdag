@@ -1,0 +1,12 @@
+/* These file pages paint before the main application's styles are available. */
+:root {
+  color-scheme: light dark;
+  --color-surface: light-dark(#F4F5F7, #171B22);
+  --color-ink: light-dark(#202632, #E9EDF4);
+  --color-ink-muted: light-dark(#515E70, #BAC3D2);
+  --color-line: light-dark(#CDD3DD, #465164);
+  --color-accent: light-dark(#6B5CE7, #A79FF4);
+  --color-warm: light-dark(#E08A3C, #E3A45E);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}

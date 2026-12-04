@@ -9,6 +9,7 @@ import { deferCanvasAutosave } from '../lib/persistence';
 import { createResizeGesture, restoreResizeGeometry } from '../lib/node-geometry';
 import { canvasBoundsStyle, projectedBounds } from '../lib/canvas-dimensions';
 import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
+import { useSelectionPortClips } from '../lib/selection-port-hits';
 import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -36,6 +37,11 @@ type Gesture =
   | (Snapshot & PointerOrigin & { direction: 'move' })
   | (ResizeAction & PointerOrigin & { direction: ResizeEdge })
   | (ResizeAction & { direction: 'pad' });
+
+function headerActionAt(x: number, y: number) {
+  const front = document.elementsFromPoint(x, y).find(element => element.closest('.react-flow__node'));
+  return front?.closest<HTMLButtonElement>('button[data-node-header-delete], button[data-node-header-menu]');
+}
 
 function resizeBasis(pane: HTMLElement, selected: ThoughtNode[], zoom: number, detail: ReturnType<typeof useNodeDetail>) {
   const overviewIds = new Set<string>();
@@ -107,6 +113,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const paneWidth = useFlowStore(state => state.width);
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const headerPress = useRef<{ button: HTMLButtonElement; x: number; y: number; pointerId: number } | null>(null);
   useLayoutEffect(() => () => {
     gesture.current?.resumeAutosave?.();
     gesture.current?.preview?.clear();
@@ -120,6 +127,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const sizeObjects = !region || handleTarget === 'objects';
   const bounds = region && !sizeObjects ? region.rect : nodesRect(selected);
   const movable = region ? mode === 'editing' && selected.length > 0 : selected.length > 1;
+  const multiple = selected.length > 1;
+  const clips = useSelectionPortClips(ids, movable && !multiple && !drawing && !active && !connecting, bounds, zoom, true);
   useLayoutEffect(() => {
     // Removing a captured handle need not deliver lostpointercapture to it.
     if (!ref.current && gesture.current) {
@@ -205,8 +214,22 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     return { ...snapshot(originals), resize: createResizeGesture(originals, edge, overviewIds) };
   };
   const start = (event: PointerEvent<HTMLButtonElement>, direction: Direction) => {
+    headerPress.current = null;
     if (direction === 'move' && event.button === 2) contextOrigin.current = flow.getViewport();
-    if (event.button !== 0 || gesture.current || (direction === 'move' && leftDragPans) || condenseGuard()) return;
+    if (event.button !== 0 || gesture.current) return;
+    // A single selected card keeps its visible header actions available.
+    // Multi-selection controls own those points instead.
+    if (!multiple && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const button = headerActionAt(event.clientX, event.clientY);
+      if (button) {
+        event.preventDefault();
+        event.stopPropagation();
+        headerPress.current = { button, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+    if ((direction === 'move' && leftDragPans) || condenseGuard()) return;
     event.preventDefault();
     event.stopPropagation();
     if (region && mode !== 'editing') useCanvasEditing.getState().resumeSelectionRegion();
@@ -233,6 +256,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     setActive(direction);
   };
   const move = (event: PointerEvent<HTMLButtonElement>) => {
+    const press = headerPress.current;
+    if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 3) headerPress.current = null;
     const drag = gesture.current;
     if (!drag || drag.direction === 'pad' || event.pointerId !== drag.pointerId) return;
     const axes = drag.direction === 'move' ? { x: 1, y: 1 } : resizeEdgeAxes(drag.direction);
@@ -255,6 +280,13 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       drag.lastX = dx;
       drag.lastY = dy;
     }
+  };
+  const clickSurface = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const press = headerPress.current;
+    headerPress.current = null;
+    if (press && event.detail > 0 && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 3
+      && headerActionAt(event.clientX, event.clientY) === press.button) press.button.click();
   };
   const nudge = (edge: ResizeEdge, dx: number, dy: number) => {
     if (gesture.current || condenseGuard()) return;
@@ -321,13 +353,16 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     padStatus = fmt(t('selection.padDimensions'), { width: dimensionRange(minWidth, maxWidth), height: dimensionRange(minHeight, maxHeight) });
   }
   return createPortal(<div ref={ref} data-type-surface="canvas-geometry" data-selection-resizer data-selection-region-surface={!region || undefined}
+    onPointerCancelCapture={() => { headerPress.current = null; }}
     role="group" aria-label={t('selection.region')} data-selection-gesture={active || undefined}
+    data-selection-multiple={multiple || undefined}
     data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
     style={canvasBoundsStyle(bounds)}>
-    {movable && <button type="button" data-selection-move className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
+    {movable && !connecting && <button type="button" data-selection-move style={{ clipPath: clips.surface }}
+      className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
       aria-label={t('selection.move')} onPointerDown={event => start(event, 'move')} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
-      onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      onClick={clickSurface} onDoubleClick={event => event.stopPropagation()}
       onContextMenu={event => {
         const origin = contextOrigin.current;
         contextOrigin.current = null;
@@ -356,7 +391,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         state.pushHistory();
       }} />}
     {!connecting && (!region || mode === 'editing' || sizeObjects && mode !== 'inactive') && boundaries.map(({ id, style }, index) =>
-      <div key={id} data-selection-shape-edges data-shape-node-id={id || undefined} style={{ ...resizeControlStyle(zoom, true), ...style }}>
+      <div key={id} data-selection-shape-edges data-shape-node-id={id || undefined}
+        style={{ ...resizeControlStyle(zoom, true), ...style, clipPath: id ? clips.byMember.get(id) : clips.surface }}>
         {resizeEdges.map(edge => {
           const axis = edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : edge;
           return <button key={edge} type="button" tabIndex={index ? -1 : 0}
@@ -366,7 +402,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
             aria-label={t(`resizeEdge.${edge}`)} data-resize-active={active === edge || undefined}
             onPointerDown={event => start(event, edge)} onPointerMove={move}
             onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
-            onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+            onClick={clickSurface} onDoubleClick={event => event.stopPropagation()}
             onKeyDown={event => resizeWithKeys(event, edge)} />;
         })}
       </div>)}

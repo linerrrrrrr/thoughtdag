@@ -510,11 +510,11 @@ export async function runNodeGeneration(
         // a later session event (the file found, the effort read) adds to the record, never wipes it
         set((state) => ({ nodes: state.nodes.map((n) => n.id === nodeId ? { ...n, data: { ...n.data,
           // Retain the audit but never relabel an old session grant as a new one.
-          approvals: session.runtime === 'codex' && n.data.agentSession?.sessionId !== session.sessionId
-            ? n.data.approvals?.map((approval) => approval.outcome === 'allowed-session' && approval.rule?.startsWith('codex:') ? { ...approval, rule: null } : approval)
+          approvals: (session.runtime === 'codex' || session.runtime === 'claude-code') && n.data.agentSession?.sessionId !== session.sessionId
+            ? n.data.approvals?.map((approval) => approval.outcome === 'allowed-session' && approval.rule?.startsWith(session.runtime === 'codex' ? 'codex:' : 'claude:') ? { ...approval, rule: null } : approval)
             : n.data.approvals,
           liveCodexThreadId: runThreadId ?? undefined,
-          agentSession: { ...n.data.agentSession, ...session, nativeHistory: session.nativeHistory, continued } } } : n) }));
+          agentSession: { ...n.data.agentSession, ...session, nativeHistory: session.nativeHistory, continued, forked: session.forked } } } : n) }));
       },
       onAgentChanges: (changes) => {
         if (!isCurrent()) return;

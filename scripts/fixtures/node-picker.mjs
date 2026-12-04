@@ -17,7 +17,9 @@ export function installNodeAgentCatalog(models) {
         const [, provider, id] = model.id.split('/');
         return { ...model, provider, id, name: model.name.split(' · ').at(-1) };
       });
-      return { installed: entries.length > 0, models: entries, default: entries[0]?.id ?? null };
+      const preferred = entries.find(entry => entry.sourceDefault) ?? entries[0];
+      return { installed: entries.length > 0, models: entries,
+        default: preferred && runtime === 'pi' ? `${preferred.provider}/${preferred.id}` : preferred?.id ?? null };
     },
   };
 }

@@ -59,29 +59,17 @@ body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(
   pointer-events: none;
 }
 
-/* Keep wire endpoints on the contour. Their hit targets extend inward;
-   directly outside the same point the user can resize the edge. */
-.react-flow__node:has(.node-resize-controls:not([hidden])):is(:hover, :focus-within)
-  .tdag-output-port:not(.tdag-port-connecting, .tdag-port-disabled) {
-  --wire-hit-width: var(--port-hit-width);
+/* The visible port and its centered hit area own the wire gesture.
+   The rest of the contour belongs to the resize controls (z-index 12). */
+.react-flow__node .react-flow__handle.tdag-output-port:not(.tdag-port-connecting, .tdag-port-disabled) {
   z-index: 13;
-  pointer-events: none;
 }
-.react-flow__node:has(.node-resize-controls:not([hidden])):is(:hover, :focus-within) .tdag-output-port.tdag-handle-lg:not(.tdag-port-connecting, .tdag-port-disabled) {
-  --wire-hit-width: var(--overview-port-hit-width);
+
+/* Multi-selection gestures belong to the selection, even where a port
+   protrudes beyond its resize band. Single selections keep their ports. */
+.react-flow:has([data-selection-multiple]) .react-flow__node.selected .react-flow__handle.tdag-output-port {
+  pointer-events: none !important;
 }
-.react-flow__node:has(.node-resize-controls:not([hidden], [data-node-resizing])):is(:hover, :focus-within)
-  .tdag-output-port:not(.tdag-port-connecting, .tdag-port-disabled)::after { pointer-events: auto; }
-.react-flow__node:has(.node-resize-controls) .tdag-output-port:is([data-connection-side="left"], [data-connection-side="right"])::after {
-  width: max(3px, calc(var(--wire-hit-width) / 2 - 2px));
-}
-.react-flow__node:has(.node-resize-controls) .tdag-output-port:is([data-connection-side="top"], [data-connection-side="bottom"])::after {
-  height: max(3px, calc(var(--wire-hit-width) / 2 - 2px));
-}
-.react-flow__node:has(.node-resize-controls) .tdag-output-port[data-connection-side="left"]::after { left: calc(50% + 2px); transform: translateY(-50%); }
-.react-flow__node:has(.node-resize-controls) .tdag-output-port[data-connection-side="right"]::after { left: auto; right: calc(50% + 2px); transform: translateY(-50%); }
-.react-flow__node:has(.node-resize-controls) .tdag-output-port[data-connection-side="top"]::after { top: calc(50% + 2px); transform: translateX(-50%); }
-.react-flow__node:has(.node-resize-controls) .tdag-output-port[data-connection-side="bottom"]::after { top: auto; bottom: calc(50% + 2px); transform: translateX(-50%); }
 
 /* Resizing and wiring never compete for the same pointer gesture. */
 .react-flow .react-flow__node:has([data-node-resizing]) .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port),
@@ -89,4 +77,3 @@ body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(
   opacity: .25;
   pointer-events: none;
 }
-.react-flow:has([data-selection-gesture]:not([data-selection-gesture='move'])) .react-flow__node .tdag-output-port::after { pointer-events: none !important; }

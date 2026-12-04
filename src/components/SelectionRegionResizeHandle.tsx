@@ -6,6 +6,7 @@ import { measureSelectionRegion, regionCandidates, snapshotEdgeSelectionPaths, t
 import { resizeControlStyle, resizeEdgeAxes, resizeEdges, type ResizeEdge } from '../lib/resize-controls';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { selectionPreview } from '../lib/selection-preview';
+import { useSelectionPortClips } from '../lib/selection-port-hits';
 import type { canvasBoundsStyle } from '../lib/canvas-dimensions';
 import { useStore } from '../store';
 import type { ThoughtNode } from '../types';
@@ -43,6 +44,9 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
     onPreviewRect(null);
   }, [onPreviewRect]);
   const [active, setActive] = useState<ResizeEdge | null>(null);
+  const editing = useCanvasEditing(state => state.selectionRegionMode === 'editing');
+  const ids = useStore(state => state.selectedNodeIds);
+  const clips = useSelectionPortClips(ids, editing && ids.length === 1 && !active && !connecting, region.rect, zoom);
   const paths = () => root ? snapshotEdgeSelectionPaths(root, useStore.getState().edges) : [];
   const apply = (next: SelectionRegion) => {
     const graph = useStore.getState();
@@ -100,7 +104,8 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
 
   const point = region.rect.width === 0 && region.rect.height === 0;
   return <div ref={ref} className="selection-region-grips nodrag" data-selection-region-grips data-type-surface="canvas-geometry"
-    style={{ ...resizeControlStyle(zoom, true), ...style }} data-point={point || undefined} onDoubleClick={event => event.stopPropagation()}>
+    style={{ ...resizeControlStyle(zoom, true), ...style, clipPath: clips.surface }}
+    data-point={point || undefined} onDoubleClick={event => event.stopPropagation()}>
     {resizeEdges.map(edge => {
       const axis = edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : undefined;
       return <button key={edge} ref={edge === 'bottom-right' ? corner : undefined} type="button"

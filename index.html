@@ -2,6 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Paint the application surface even while the stylesheet and local data are loading. -->
+    <style>
+      :where(html) { background-color: #F4F5F7; color-scheme: light; }
+      :where(html[data-theme="dark"]) { background-color: #171B22; color-scheme: dark; }
+    </style>
+    <script>
+      (() => {
+        const viewer = location.hash.startsWith('#view=');
+        let lighting = viewer ? null : window.desktop?.startupLighting;
+        try {
+          if (!lighting && !viewer) lighting = localStorage.getItem('thoughtdag-startup-lighting');
+          if (!lighting) lighting = localStorage.getItem('thoughtdag.lighting');
+        } catch { /* Storage may be unavailable during startup. */ }
+        const root = document.documentElement;
+        if (lighting === 'system') {
+          const media = matchMedia('(prefers-color-scheme: dark)');
+          const apply = () => { root.dataset.theme = media.matches ? 'dark' : 'light'; };
+          apply();
+          media.addEventListener('change', apply);
+          window.addEventListener('thoughtdag:appearance-ready', () => media.removeEventListener('change', apply), { once: true });
+        } else {
+          root.dataset.theme = lighting === 'dark' ? 'dark' : 'light';
+        }
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ThoughtDAG</title>

@@ -1,6 +1,9 @@
 /* The side bands straddle the contour. Their corners take precedence over the
    adjoining sides, without adding another visible object to the canvas. */
 .node-resize-controls { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+/* At low zoom a screen-sized edge band reaches into the header. Its commands
+   keep their own hit areas, with the rest of the contour available to resize. */
+.react-flow__node :is(button[data-node-header-delete], button[data-node-header-menu]) { position: relative; z-index: 13; }
 .shape-resize-handle[data-resize-edge] {
   --edge-band: calc(var(--shape-edge-hit, 10px) / var(--resize-scale, 1));
   --edge-outset: calc(-7px / var(--resize-scale, 1));

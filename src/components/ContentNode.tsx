@@ -352,7 +352,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               <ExternalLink size={13} strokeWidth={1.75} />
             </a>
           )}
-          {!isViewerMode && <button
+          {!isViewerMode && <button type="button" data-node-header-delete
             onClick={(e) => { e.stopPropagation(); deleteNode(id); }}
             aria-label={t('actions.deleteNode')}
             className="rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only

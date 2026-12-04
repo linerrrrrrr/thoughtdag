@@ -84,10 +84,29 @@ try {
       const side = layout ? (layout === 'top' ? 'bottom' : 'right')
         : { down: 'bottom', right: 'right', up: 'top', left: 'left', diagonal: 'bottom' }[direction];
       if (layout) await page.locator(`[data-fixed-connection-layout="${layout}"]`).waitFor();
-      const port = page.locator(`.react-flow__node[data-id="source"] [data-connection-role="source"][data-connection-side="${side}"]`);
-      await page.locator('.react-flow__node[data-id="source"]').hover();
+      const source = page.locator('.react-flow__node[data-id="source"]');
+      if (direction === 'down' && zoom === 1.3) {
+        // Finish the marquee at the bottom contour so both resize bands
+        // coincide with the output port.
+        const card = await source.boundingBox();
+        await page.mouse.move(card.x - 30, card.y - 30);
+        await page.mouse.down();
+        await page.mouse.move(card.x + card.width + 30, card.y + card.height + 2, { steps: 12 });
+        await page.mouse.up();
+        await page.locator('[data-single-selection-move]').waitFor();
+      } else if (direction === 'down' && zoom === 0.65) {
+        await page.evaluate(() => window.__store.getState().setSelectedNodeId('source'));
+      }
+      const port = source.locator(`[data-connection-role="source"][data-connection-side="${side}"]`);
+      await source.hover();
       const box = await port.boundingBox();
       const sideY = box.y + box.height / 2;
+      const hit = await port.evaluate(port => {
+        const box = port.getBoundingClientRect();
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return target === port ? 'port' : target?.getAttribute('data-resize-edge') ?? target?.tagName;
+      });
+      assert.equal(hit, 'port', `${layout ?? 'auto'} ${side} at ${zoom}: visible output port center must start a wire`);
       const end = { down: { x: 1200, y: 1033 }, right: { x: 1843, y: sideY + 13 },
         up: { x: 1200, y: 353 }, left: { x: 703, y: sideY - 11 }, diagonal: { x: 1823, y: 1033 } }[direction];
       const viewport = await page.evaluate(() => window.__rf.getViewport());

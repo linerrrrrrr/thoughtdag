@@ -2,6 +2,24 @@
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+// The desktop window needs one setting before the storage host is ready.
+// A missing, locked or older database must still open normally.
+function readProjectStringSetting(dataRoot, key) {
+  let db;
+  try {
+    db = new DatabaseSync(path.join(dataRoot, 'thoughtdag.sqlite'), { readOnly: true });
+    const record = db.prepare("SELECT value FROM records WHERE space = 'settings' AND key = ?").get(key);
+    if (!record) return null;
+    const setting = JSON.parse(record.value);
+    return setting.format === 1 && Array.isArray(setting.special) && !setting.special.length && typeof setting.value === 'string'
+      ? setting.value : null;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
 /** The storage lock serializes this connection with file migrations, document
  * updates and other local hosts. Close it after each operation so an inactive
  * library can be backed up or moved without an outstanding file handle. */
@@ -71,4 +89,4 @@ function openProjectDatabase(dataRoot) {
   }
 }
 
-module.exports = { openProjectDatabase };
+module.exports = { openProjectDatabase, readProjectStringSetting };

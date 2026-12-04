@@ -191,7 +191,7 @@ const rangeCursors = {
   'top-left': 'nwse-resize', 'top-right': 'nesw-resize', 'bottom-left': 'nesw-resize', 'bottom-right': 'nwse-resize',
 };
 async function rangePoint(edge, fraction = .29) {
-  const rect = await page.locator('[data-selection-region]').evaluate(el => el.getBoundingClientRect().toJSON());
+  const rect = await projectedRangeBox();
   const point = {
     x: edge.includes('left') ? rect.left : edge.includes('right') ? rect.right : rect.left + rect.width * fraction,
     y: edge.includes('top') ? rect.top : edge.includes('bottom') ? rect.bottom : rect.top + rect.height * fraction,
@@ -231,17 +231,29 @@ async function dragFrom(point, dx, dy, cancel = false) {
     if (cancel) await page.keyboard.press('Escape');
   } finally { await page.mouse.up(); }
 }
-async function assertProjection(saved) {
-  await page.waitForFunction(() => {
+async function projectedRangeBox() {
+  // A released grip can commit the new range one frame before it is painted.
+  // Sample the same rectangle that passed the projection check.
+  const result = await page.waitForFunction(() => {
     const { selectionRegion } = window.__canvasEditing.getState();
     const box = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
     const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
     const vp = window.__rf.getViewport();
-    return box && canvas && selectionRegion && Math.abs(box.x - (canvas.x + vp.x + selectionRegion.rect.x * vp.zoom)) < 1.5
-      && Math.abs(box.y - (canvas.y + vp.y + selectionRegion.rect.y * vp.zoom)) < 1.5;
+    if (box && canvas && selectionRegion
+      && Math.abs(box.x - (canvas.x + vp.x + selectionRegion.rect.x * vp.zoom)) < 1.5
+      && Math.abs(box.y - (canvas.y + vp.y + selectionRegion.rect.y * vp.zoom)) < 1.5
+      && Math.abs(box.width - selectionRegion.rect.width * vp.zoom) < 1.5
+      && Math.abs(box.height - selectionRegion.rect.height * vp.zoom) < 1.5) return box.toJSON();
+    return null;
   });
+  const box = await result.jsonValue();
+  await result.dispose();
+  return box;
+}
+async function assertProjection(saved) {
+  const box = await projectedRangeBox();
   assert.deepEqual(await region(), saved, 'Viewport changes must keep the canvas-space region intact');
-  const vp = await viewport(), box = await page.locator('[data-selection-region]').boundingBox();
+  const vp = await viewport();
   const canvas = await page.locator('.react-flow').boundingBox(); assert.ok(box && canvas);
   near(box.x, canvas.x + vp.x + saved.rect.x * vp.zoom, 'projected x');
   near(box.y, canvas.y + vp.y + saved.rect.y * vp.zoom, 'projected y');
@@ -252,6 +264,69 @@ async function assertProjection(saved) {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5198', { waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
+  for (const target of ['port', 'delete', 'menu']) {
+    await probe(`multi-selection protects the covered node ${target}`, async () => {
+      await fixture(true);
+      if (target === 'menu') {
+        await page.evaluate(() => {
+          window.__ui.getState().setCanvasDetail('full');
+          window.__store.setState(state => ({ nodes: state.nodes.map(item => item.id === 'a'
+            ? { ...item, width: 220, data: { ...item.data, detailLevel: 'full' } } : item) }));
+        });
+        await node('a').locator('[data-node-header-menu]').waitFor({ state: 'visible' });
+      }
+      await mixedMarquee();
+      const control = target === 'port'
+        ? node('a').locator('[data-connection-role="source"][data-connection-side="bottom"]')
+        : node('a').locator(target === 'delete' ? '[data-node-header-delete]' : '[data-node-header-menu]');
+      const box = await control.boundingBox();
+      assert.ok(box, `The ${target} has a visible position`);
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const beforeNodes = await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort());
+      const beforeEdges = await wiring();
+      if (target === 'port') {
+        assert.equal((await hitAt(point)).region, true, 'The selection controls own the covered port');
+        await dragFrom(point, 40, 35);
+      } else await page.mouse.click(point.x, point.y);
+      await page.waitForTimeout(120);
+      assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), beforeNodes,
+        `The covered ${target} does not create or delete nodes`);
+      assert.deepEqual(await wiring(), beforeEdges, `The covered ${target} does not create or delete connections`);
+      assert.equal(await page.locator('[data-node-header-overflow]').count(), 0, 'The covered header menu stays closed');
+    });
+  }
+  await probe('a single-node marquee retains the node delete action', async () => {
+    await fixture();
+    await singleNodeMarquee();
+    const before = await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort());
+    const trash = node('a').locator('[data-node-header-delete]');
+    const box = await trash.boundingBox();
+    assert.ok(box, 'The selected node has a delete button');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await node('a').waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+z');
+    await node('a').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), before,
+      'A single-node deletion remains undoable');
+  });
+  await probe('a single-node marquee retains its header menu', async () => {
+    await fixture();
+    await page.evaluate(() => {
+      window.__ui.getState().setCanvasDetail('full');
+      window.__store.setState(state => ({ nodes: state.nodes.map(item => item.id === 'a'
+        ? { ...item, width: 220, data: { ...item.data, detailLevel: 'full' } } : item) }));
+    });
+    const menu = node('a').locator('[data-node-header-menu]');
+    await menu.waitFor({ state: 'visible' });
+    await singleNodeMarquee();
+    const box = await menu.boundingBox();
+    assert.ok(box, 'The selected narrow node has a header menu');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator('[data-node-header-overflow]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-node-header-overflow]').waitFor({ state: 'detached' });
+    await selected(['a'], []);
+  });
   await probe('a completed marquee replaces layout, keeps its draft and can reopen the same selection', async () => {
     await fixture(true);
     await page.locator('[data-layout-entry]').click();

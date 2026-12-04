@@ -19,6 +19,7 @@ export function ensureAgentHost(retry = false): Promise<boolean> {
   const api = harnessApi ?? `${API_BASE}/api`;
   probe = import('./http-bridge').then(async ({ installAgentsHttpBridge }) => {
     const ready = await installAgentsHttpBridge(api);
+    if (ready) window.dispatchEvent(new Event('thoughtdag:agent-host-ready'));
     if (ready && !harnessApi && !window.desktopSessions) installDshSessionsBridge(api);
     if (ready && diskStorageNamespace() === 'browser' && !window.location.hash.startsWith('#view=')) {
       // The host can come online after the project index is already hydrated.

@@ -151,7 +151,8 @@ try {
     const results = await node(id).evaluate(node => {
       const box = node.firstElementChild.getBoundingClientRect();
       const points = [];
-      for (const f of [.18, .5, .79]) {
+      // Keep these resize samples on the contour beside the centered ports.
+      for (const f of [.28, .37, .79]) {
         const x = box.x + box.width * f, y = box.y + box.height * f;
         points.push([x, box.y, 'top'], [x, box.bottom, 'bottom'], [box.x, y, 'left'], [box.right, y, 'right']);
       }
@@ -159,7 +160,7 @@ try {
         [box.x,box.bottom,'bottom-left'], [box.right,box.bottom,'bottom-right']);
       return points.map(([x,y,wanted])=>[wanted,document.elementFromPoint(x,y)?.closest('[data-resize-edge]')?.getAttribute('data-resize-edge')]);
     });
-    for(const [edge,hit] of results) assert.equal(hit,edge,`${id}: the contour receives ${edge} all along the side`);
+    for(const [edge,hit] of results) assert.equal(hit,edge,`${id}: the contour receives ${edge} outside the ports`);
   };
   await node('a').hover(); await checkContour('a');
   const unselected = await read('a');
@@ -295,6 +296,25 @@ try {
   await page.locator('[data-selection-resizer]').waitFor();
   assert.equal(await page.locator('[data-selection-resize]').count(), 8, 'The group boundary exposes four sides and four corners');
   for (const id of ['a', 'b']) for (const direction of ['width', 'height', 'both']) assert.equal(await handle(id, direction).isVisible(), false, 'Multi-selection has one active resize boundary');
+  const groupPort = node('a').locator('[data-connection-role="source"][data-connection-side="bottom"]');
+  const multiHit = await groupPort.evaluate(port => {
+    const box = port.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return hit === port ? 'port' : hit?.getAttribute('data-resize-edge') ?? hit?.className;
+  });
+  assert.notEqual(multiHit, 'port', 'A group member port does not receive the selection gesture');
+  assert.equal(await groupPort.evaluate(port => getComputedStyle(port).pointerEvents), 'none',
+    'The entire port, including parts outside the selection contour, is inactive during multi-selection');
+  const portBoxInGroup = await groupPort.boundingBox();
+  const destination = await node('c').boundingBox();
+  await page.mouse.move(portBoxInGroup.x + portBoxInGroup.width / 2, portBoxInGroup.y + portBoxInGroup.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 15 });
+  await page.mouse.up();
+  await settle();
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().edges), [], 'Dragging a covered port does not create a wire');
+  await seed();
+  await select(['a', 'b']);
   const beforeGroup = await Promise.all(['a', 'b'].map(read));
   await drag(page.locator('[data-selection-resize="width"]'), 35, 0);
   for (let index = 0; index < beforeGroup.length; index++) {
@@ -312,7 +332,7 @@ try {
   await node('a').hover();
   const sourceBox = await source.boundingBox();
   assert.ok(sourceBox);
-  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2 - 5);
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(sourceBox.x + 70, sourceBox.y + 90, { steps: 8 });
   await settle();

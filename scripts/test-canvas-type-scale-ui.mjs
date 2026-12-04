@@ -384,8 +384,9 @@ async function checkRuleBindings() {
           close(value('contentX') - value('insetX'), zoom, 'Left border separates horizontal measurements');
           close(value('width') / value('height'), c.width / c.height, 'Fixed shell aspect ratio');
           close(value('portHit') / value('port'), tokens.length.portHit / tokens.length.port, 'Port hit ratio');
-          close(value('rulerThickness'), value('edgeStroke'), 'Ruler ticks match selected edges at every zoom');
-          close(value('rulerTrack'), 2 * value('rulerThickness'), 'Ruler track to tick ratio');
+          close(value('rulerThickness'), zoom, 'Chapter and section strokes scale with the canvas');
+          close(value('rulerTrack'), 2 * zoom, 'Ruler track scales with the canvas');
+          close(value('rulerHighlightThickness'), value('edgeStroke'), 'Highlight strokes match selected edges at every zoom');
           close(value('innerRadius'), Math.max(0, Math.min(120 * .06, tokens.length.nodeRadius) - 1) * zoom, 'Concentric radius');
         }
       }
@@ -421,13 +422,24 @@ async function checkRuleBindings() {
   await checkCompactInteriors();
   await previewZoom.fill('100');
   for (const [id, dimension, value] of [
-    ['rulerGap', 'width', 18], ['rulerTick', 'width', 20], ['rulerThickness', 'height', 2.5], ['rulerTrack', 'width', 5],
+    ['rulerGap', 'width', 18], ['rulerTick', 'width', 20], ['rulerThickness', 'height', 1],
+    ['rulerHighlightThickness', 'height', 2.5], ['rulerTrack', 'width', 2],
   ]) {
     await selectRule(id);
     await settle();
     near(await ruleValue(), value, id + ' at 100%');
     near((await ruleSample(id).boundingBox())[dimension], value, id + ' sample matches its curve');
   }
+  await previewZoom.fill('16');
+  await settle();
+  const axis = ruleSample('rulerTrack');
+  near((await axis.boundingBox()).width, .32, 'The preview track shrinks below the highlight floor');
+  for (const [kind, height] of [['chapter', .16], ['section', .16], ['highlight', .8]]) {
+    const tick = await axis.locator(`[data-ruler-kind="${kind}"]`).boundingBox();
+    near(tick.height, height, kind + ' preview thickness at 16%');
+    near(tick.width, 3.2, kind + ' preview length at 16%');
+  }
+  await previewZoom.fill('100');
   await selectRule('summaryTitle');
   near(await ruleValue(), await screenFont(card('overview').locator('.node-overview-name, .node-summary-name').first()), 'Title uses its real overview role');
   near(await screenFont(ruleSample('summaryTitle')), await ruleValue(), 'Preview title uses the same role');

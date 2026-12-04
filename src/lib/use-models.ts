@@ -14,6 +14,8 @@ export interface ModelInfo {
   id: string;
   name: string;
   provider: string;
+  /** Provider within a runtime that exposes more than one provider. */
+  vendor?: string;
   sourceId?: string;
   sourceLabel?: string;
   connectionName?: string;

@@ -10,6 +10,8 @@ One file per runtime (CommonJS, `.cjs`, so it loads the same under any package t
 
 Codex-origin nodes keep their native runtime when followed up. The runtime resolves its configured default at dispatch when there is no explicit model choice. An unedited session tail with a matching history checkpoint can continue its native thread in the canvas's external folder. A session from another directory starts a fresh thread there with the compiled canvas history. Context edits and additional references or materials can also require a fresh thread. Session-wide approval rules travel only with the continued native session.
 
+For Claude Code, `forkEntryId` identifies the last included transcript entry. The runtime passes its UUID to `--resume-session-at` with `--resume` and `--fork-session`. A continuation can send `expectedTailEntryId` to verify the last main-thread message before resuming. If the transcript has advanced, its tail cannot be verified, or another run in this runtime is writing the session, the runtime forks at that checkpoint. ThoughtDAG collects separate session approvals for the fork. The session event carries `forked` and the session ID the CLI actually reported.
+
 A run emits exactly these event kinds (the renderer reads nothing else):
 
 | kind | meaning |

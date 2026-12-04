@@ -6,6 +6,8 @@
   "scripts": {
     "study:object-name": "node scripts/object-name-study.mjs",
     "dev": "vite",
+    "dev:vite-server": "node scripts/dev-vite-server.mjs",
+    "test:dev-vite-server": "node scripts/test-dev-vite-server.mjs",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --no-open",
     "storybook:sync": "node scripts/workbench-inventory.mjs",
     "storybook:check": "node scripts/workbench-inventory.mjs --check",
@@ -39,6 +41,7 @@
     "design:sync": "node scripts/check-design-system.mjs --write",
     "test:design": "node scripts/test-design-system.mjs",
     "test:design-ui": "node scripts/test-design-system-ui.mjs",
+    "test:startup-theme": "node scripts/test-startup-theme.mjs",
     "test:render-parity": "node scripts/test-render-parity.mjs",
     "perf:canvas": "node scripts/benchmark-canvas-pan-edit.mjs",
     "test:source-build": "node scripts/test-source-build.mjs",
@@ -63,6 +66,7 @@
     "test:subagents": "node scripts/test-subagents.mjs",
     "test:turn-context": "node scripts/test-turn-context.mjs",
     "test:codex-stream": "node scripts/test-codex-stream.mjs",
+    "test:claude-fork": "node scripts/test-claude-fork.mjs",
     "test:agent-discovery": "node scripts/test-agent-discovery.mjs",
     "test:codex-import": "node scripts/test-codex-session-kind.mjs && node scripts/test-codex-approval.mjs && node scripts/test-codex-index-migration.mjs",
     "test:agent-activity": "node scripts/test-agent-activity.mjs",
@@ -129,6 +133,7 @@
     "unified": "^11.0.5",
     "webcola": "^3.4.0",
     "zhipu-ai-provider": "^0.3.1",
+    "zod": "^4.6.7",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
