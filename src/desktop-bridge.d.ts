@@ -11,6 +11,7 @@ interface DesktopUpdateEvent {
 interface DesktopBridge {
   startupLighting?: 'light' | 'dark' | 'system';
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
+  closeWindow?: () => Promise<void>;
   getPathForFile?: (file: File) => string;
   checkForUpdates: () => Promise<void>;
   downloadUpdate?: () => Promise<void>;
@@ -122,7 +123,7 @@ interface DesktopAgentsBridge {
   steer?(runId: string, prompt: string): Promise<boolean>;
   /** the shell-managed working directory of a canvas, created on demand */
   workspace(canvasId: string): Promise<string>;
-  canvasWorkspace?(canvasId: string, namespace: string): Promise<string>;
+  canvasWorkspace?(canvasId: string, namespace: string, canvasName?: string, purpose?: 'agent' | 'rename'): Promise<string>;
   /** A person's answer or the owning canvas's native tool result. */
   answer(runId: string, requestId: string, response: { confirmed: boolean; scope?: 'session' } | { value: string } | { answers: { id: string; selected: string[]; custom?: string }[] } | { cancelled: true } | { success: boolean; text: string }): Promise<boolean>;
   /** a folder picked in the system dialog, or null */

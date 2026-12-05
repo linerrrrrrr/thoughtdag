@@ -6,17 +6,29 @@ When running from a source checkout, the canvas catalog, nodes, edges, attachmen
 
 Local installations can select a data root explicitly with an absolute `THOUGHTDAG_HOME` and `THOUGHTDAG_DISK_STORAGE=1`. Existing custom directories retain file storage compatibility. Local addresses and ports that use the same data directory share canvases, attachments, and settings.
 
-To migrate an existing installation into its checkout, close the instances using the old directory and run `node scripts/migrate-project-data.mjs "<old data root>" "<checkout>/local-data/data"`. Migrate each library into its own checkout. External files and editable documents live in `workspaces/` beside the database. Include the entire `local-data/data/` directory in a complete backup.
+To migrate an existing installation into its checkout, close the instances using the old directory and run `node scripts/migrate-project-data.mjs "<old data root>" "<checkout>/local-data/data"`. Migrate each library into its own checkout. For a complete backup, close the app and copy the entire `local-data/data/` directory, including the database, files and bindings.
 
 The first upgrade merges the catalogs from earlier local addresses. Canvases with distinct IDs keep their own entries even when their names match. Verified empty default canvases can be skipped. Retired storage directories are preserved under `browser-storage/legacy-backup/`. The first connection also copies and verifies any eligible browser-only records and retains their originals. Reopening the app after clearing browser data reconnects to the same library. The page offers a retry if the local service is unavailable.
 
-Open **Canvas files** in the canvas toolbar to see its folder on disk. The default location is `workspaces/<project storage ID>/<canvas ID>/external/` under the data directory. Existing canvases keep their workspace and native agents start there. Drag a file or a whole folder onto a folder in the tree, or right-click its node and choose **Move to…**. Moving an item preserves its nodes, edges and document drafts. The move notification offers Undo. In the desktop app or a locally hosted browser, **Open canvas folder** opens this directory in the system file manager. If the launch fails, the panel shows the folder path and offers to copy it.
+## Find a canvas on disk
 
-Files moved within the folder in the system file manager can be found by their filesystem identity. If a file leaves the folder or its identity cannot be matched, bring the file back into the canvas folder and use **Locate file**. The node stays on the canvas while its file is missing. Renaming, archiving or deleting the canvas preserves its visible folder. Canvas JSON backups include node attachments, their relative paths and the folder structure. For other files in the folder, back up the directory itself.
+Open `Canvas Files/` in a source checkout to browse by canvas name. Canvases with identical names have separate folders. The **Canvas files** panel shows the current folder path. **Open canvas folder** opens it in the system file manager. Select an entry to copy a relative path such as `Research/interview.md`.
+
+New canvas files live in the data root's `Canvas Files/` directory. Earlier canvases keep their files in `workspaces/`, with named links on filesystems that support them. After a rename in the app, the old and new paths open the same files.
+
+Packaged desktop installs default to IndexedDB in the Electron user profile. Enabling `THOUGHTDAG_DISK_STORAGE=1` with the default data location puts SQLite in the user data directory. The installer includes application files and runtime dependencies.
+
+Organize files directly in your file manager, drag a file or folder onto a folder in the tree, or choose **Move to…**. The app uses filesystem identity to follow moves and preserves the associated nodes, edges and drafts. If a file leaves the folder or its identity cannot be matched, bring it back and use **Locate file**. Archiving or deleting a canvas preserves its visible folder.
+
+## Share or edit the graph
+
+Use the JSON copy action in **Canvas files** to write `canvas.thoughtdag.json` into the current folder. Paradigm canvases use `canvas.paradigm.json`. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.
+
+Codex starts in the canvas's `.thoughtdag/work/` directory for drafts and intermediate files. Requested deliverables can be saved in the visible canvas folder. **Settings → Agent execution → Working directory** shows the actual working path.
 
 ## Editing a canvas file by number
 
-Importing from another location makes a working copy. Earlier private working files move into the visible tree when accessed. Two imported attachments with the same name receive distinct disk filenames. Drag a file already in the tree onto the canvas to use that file directly. Ask a native agent to “edit the conclusion in #12” to select that node in the current canvas. Saving the file updates the node and its reader. Tools that stream paragraph replacements can also show DOCX edits before saving.
+Importing from another location makes a working copy. Drag the same entry from the file tree more than once or use **Add file node** to place it at multiple positions on the canvas. The file tree lists its nodes by number. Ask a native agent to “edit the conclusion in #12” to address the file. Saving updates its other references. When two in-app editors start from the same version, the first save succeeds and a stale save reports a conflict. External editors control how they write to disk.
 
 You retain control of the original import source. Native agents use their own working directory and permission settings for other files unless you choose a canvas approval mode. Browser-only deployments keep documents in browser storage.
 

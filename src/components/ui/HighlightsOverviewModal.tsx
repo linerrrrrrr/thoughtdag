@@ -118,7 +118,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
             return (
               <div key={e.hlId}>
                 {e.showGroup && (
-                  <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate">{e.nodeTitle}</div>
+                  <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate" data-tooltip={e.nodeTitle} data-tooltip-overflow>{e.nodeTitle}</div>
                 )}
                 <div role="listitem" aria-label={entry} className="group flex items-start gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <input
@@ -132,12 +132,12 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                     <mark className="bg-amber-100 text-amber-800 px-0.5 rounded-tag">{e.text}</mark>
                   </span>
                   {sort === 'time' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
-                      {e.nodeTitle.slice(0, 14)}{e.nodeTitle.length > 14 ? '…' : ''}
+                    <button className={`${chip} max-w-[min(14em,35%)] truncate`} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={e.nodeTitle} data-tooltip-overflow aria-label={locate}>
+                      {e.nodeTitle}
                     </button>
                   )}
                   {sort === 'node' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} data-tooltip-icon-only aria-label={locate}>
                       <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   )}
@@ -145,7 +145,8 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                   <button
                     onClick={() => removeHighlight(e.nodeId, e.hlId)}
                     aria-label={fmt(t('hlov.deleteRecord'),{entry})}
-                    className="w-5 h-5 rounded-control flex items-center justify-center transition-colors shrink-0 opacity-0 group-hover:opacity-100 object-action-danger" data-icon-only
+                    data-tooltip={t('actions.deleteHighlight')} data-tooltip-icon-only
+                    className="w-5 h-5 rounded-control flex items-center justify-center transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 object-action-danger" data-icon-only
                   >
                     <Trash2 size={12} strokeWidth={1.75} />
                   </button>
@@ -175,8 +176,8 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
             <span className="text-control text-ink-faint">{picked.size > 0 ? fmt(t('hlov.picked'), { n: picked.size }) : t('hlov.pickHint')}</span>
             <div className="flex-1" />
             {entries.length > 0 && (
-              <button onClick={exportMd} className="flex items-center gap-1.5 text-control text-ink-faint hover:text-ink-muted transition-colors" data-tooltip={t('hlov.exportTitle')}>
-                <FileDown size={12} strokeWidth={1.75} /> {t('common.export')}
+              <button onClick={exportMd} className="flex items-center gap-1.5 text-control text-ink-faint hover:text-ink-muted transition-colors">
+                <FileDown size={12} strokeWidth={1.75} /> {t('hlov.export')}
               </button>
             )}
           </div>

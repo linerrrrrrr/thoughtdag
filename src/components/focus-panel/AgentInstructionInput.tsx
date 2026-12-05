@@ -2,6 +2,8 @@ import { useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Send } from 'lucide-react';
 import { useUiStore } from '../../lib/ui-store';
+import { useProjects } from '../../store/projects';
+import { nodeDraftKey } from '../../lib/node-draft-key';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { canSteerAgentNode, steerAgentNode } from '../../lib/agents/agent-runtime';
 import { isImeComposing } from '../../utils';
@@ -16,7 +18,8 @@ export default function AgentInstructionInput({ nodeId, open, position, triggerR
   onClose: () => void;
 }) {
   const t = useT();
-  const draftKey = `agent-instruction:${nodeId}`;
+  const projectId = useProjects(state => state.activeId);
+  const draftKey = nodeDraftKey('agent-instruction', projectId, nodeId);
   const draft = useUiStore(s => s.drafts[draftKey] ?? '');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');

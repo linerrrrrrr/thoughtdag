@@ -26,7 +26,7 @@ export function workbenchCanvasFiles(): Plugin {
       if (typeof request?.op !== 'string') return send(res, 400, { error: 'Invalid file operation' });
       try {
         const result = request.op === 'canvasWorkspace'
-          ? await ensureCanvasWorkspace(root, request.namespace, request.canvasId)
+          ? await ensureCanvasWorkspace(root, request.namespace, request.canvasId, request.canvasName, request.purpose)
           : await documentFile(request);
         return send(res, 200, result);
       } catch {

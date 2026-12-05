@@ -1,6 +1,7 @@
 // A real browser, ordinary files and the native run entry point. Only the
 // agent process is substituted, so no credentials or model call are needed.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
@@ -12,8 +13,9 @@ import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'td-node-files-'));
+const workspaceRoot = path.join(root, 'workspaces');
 const folderLaunches = [];
-const api = managed.createManagedDocuments(root, { openFolder: async dir => {
+const api = managed.createManagedDocuments(workspaceRoot, { openFolder: async dir => {
   folderLaunches.push(dir);
   return { ok: folderLaunches.length > 1 };
 } });
@@ -34,18 +36,19 @@ try {
   await writeFile(original, source);
   await context.route('**/__thoughtdag_storage', route => route.fulfill({ status: 404, body: '' }));
   await context.exposeFunction('managedTestFile', api);
-  const workspace = path.join(root, 'external');
-  await context.addInitScript(workspace => {
+  await context.exposeFunction('testCanvasWorkspace', (canvasId, namespace, name, purpose) =>
+    managed.ensureCanvasWorkspace(workspaceRoot, namespace, canvasId, name, purpose));
+  await context.addInitScript(() => {
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
     window.desktopAgents = {
-      canvasWorkspace: async () => workspace,
+      canvasWorkspace: (...args) => window.testCanvasWorkspace(...args),
       managedDocument: request => window.managedTestFile(request),
       models: async () => ({ installed: false, models: [] }),
       onEvent: fn => { window.agentEvent = fn; },
       run: async request => { window.agentRequest = request; return 'test-turn'; },
     };
-  }, workspace);
+  });
   const page = await context.newPage();
   page.on('pageerror', e => console.error(e.message));
   await page.goto(url);
@@ -56,6 +59,7 @@ try {
     const { useProjects } = await import('/src/store/projects.ts');
     const { useUiStore } = await import('/src/lib/ui-store.ts');
     const { openNodeFile } = await import('/src/lib/node-files.ts');
+    (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en');
     useUiStore.getState().setTutorialOpen(false);
     useUiStore.getState().setReleaseNotesOpen(false);
     const canvasId = useProjects.getState().activeId;
@@ -80,10 +84,15 @@ try {
   assert.notEqual(fixture.path, fixture.other);
   await page.waitForFunction(() => window.agentRequest);
   const request = await page.evaluate(() => window.agentRequest);
-  assert.equal(request.cwd, workspace);
+  const expectedFolder = path.join(root, 'Canvas Files', 'My Canvas');
+  assert.equal(path.dirname(fixture.path), expectedFolder);
+  assert.equal(request.cwd, path.join(expectedFolder, '.thoughtdag', 'work'));
+  await writeFile(path.join(request.cwd, 'draft.md'), 'temporary working notes');
   assert.equal(request.nativePermissions, true);
   const note = request.codexHistory.items.at(-1).content[0].text;
-  assert.ok(note.includes(JSON.stringify(fixture.path)) && !note.includes(JSON.stringify(fixture.other)));
+  const relativeFile = '../../' + path.basename(fixture.path);
+  assert.equal(path.resolve(request.cwd, relativeFile), fixture.path);
+  assert.ok(note.includes(JSON.stringify(relativeFile)) && !note.includes(JSON.stringify('../../' + path.basename(fixture.other))));
   for (const replacement of ['逐步', '逐步修改完成']) {
     await page.evaluate(({ label, replacement }) => window.agentEvent({ runId: 'test-turn', event: { type: 'activity', item: {
       id: 'preview', kind: 'commentary', status: 'running', startedAt: 1, text: 'TD-PREVIEW ' + label + ' "FIRST original document"\n' + replacement,
@@ -111,7 +120,7 @@ try {
     const { useProjects } = await import('/src/store/projects.ts');
     const a = window.__store.getState().nodes.find(n => n.id === id).data.attachments[0];
     return (await openNodeFile(useProjects.getState().activeId, id, a)).revision === target;
-  }, { id: fixture.node, target: (await import('node:crypto')).createHash('sha256').update(source).digest('hex') });
+  }, { id: fixture.node, target: createHash('sha256').update(source).digest('hex') });
   assert.deepEqual(await readFile(fixture.path), source);
   const card = page.locator(`.react-flow__node[data-id="${fixture.node}"]`);
   await card.locator('[data-docx-preview]').click();
@@ -144,6 +153,11 @@ try {
   await fileEntry.click();
   const tree = page.locator('[data-canvas-files-panel]');
   const showRoot = tree.getByRole('button', { name: /打开画布文件夹|Open canvas folder/ });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+  await tree.getByText(path.dirname(fixture.path), { exact: true }).waitFor();
+  assert.equal(await tree.locator('[data-tree-path=".thoughtdag"], [data-tree-path="draft.md"]').count(), 0);
+  await tree.getByRole('button', { name: /复制文件夹路径|Copy folder path/ }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.dirname(fixture.path));
   await showRoot.click();
   const launchError = tree.getByRole('alert').filter({ hasText: /未能打开画布文件夹|Could not open the canvas folder/ });
   await launchError.getByText(path.dirname(fixture.path), { exact: true }).waitFor();
@@ -165,6 +179,8 @@ try {
   await tree.locator('[data-file-confirm]').click();
   const moved = path.join(path.dirname(fixture.path), 'Working', path.basename(fixture.path));
   await tree.locator('[data-tree-path="Working/' + path.basename(fixture.path) + '"]').waitFor();
+  await tree.getByRole('button', { name: /复制相对路径|Copy relative path/ }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Working/' + path.basename(fixture.path));
   assert.deepEqual(await readFile(moved), source);
   assert.equal(existsSync(fixture.path), false);
   assert.deepEqual(await geometry(), beforeMove);
@@ -193,6 +209,43 @@ try {
   const zip = await (await import('jszip')).default.loadAsync(await readFile(relocated));
   assert.match(await zip.file('word/document.xml').async('string'), /LOCAL SAVE/);
   assert.deepEqual(await readFile(original), source);
+  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' PRIVATE DRAFT');
+  await card.locator('[data-superdoc-dirty="true"]').waitFor();
+  const siblingId = await page.evaluate(async filePath => {
+    const { placeTreeFile } = await import('/src/lib/canvas-files.ts');
+    const { useProjects } = await import('/src/store/projects.ts');
+    const ids = new Set(window.__store.getState().nodes.map(n => n.id));
+    await placeTreeFile(useProjects.getState().activeId, filePath, { x: 850, y: 20 });
+    return window.__store.getState().nodes.find(n => !ids.has(n.id)).id;
+  }, 'Moved externally/' + path.basename(fixture.path));
+  const sibling = page.locator(`.react-flow__node[data-id="${siblingId}"]`);
+  await sibling.locator('[data-docx-preview]').click();
+  await sibling.locator('[data-superdoc-ready="true"]').waitFor();
+  await sibling.locator('[data-superdoc-scroll]').evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' SECOND NODE SAVE');
+  await sibling.locator('[data-superdoc-dirty="true"]').waitFor();
+  await page.locator('[data-superdoc-toolbar] [data-docx-save]').click();
+  const reload = card.getByRole('button', { name: /放弃草稿并重新载入|Discard draft and reload/ });
+  await reload.waitFor();
+  assert.ok(await card.locator('[data-superdoc-save]').isDisabled());
+  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
+  await card.locator('[data-superdoc-active="true"]').waitFor();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.locator('[data-superdoc-toolbar] [data-docx-export]').click(),
+  ]);
+  const draftBytes = await (await import('jszip')).default.loadAsync(await readFile(await download.path()));
+  assert.match(await draftBytes.file('word/document.xml').async('string'), /PRIVATE DRAFT/);
+  const winnerBytes = await (await import('jszip')).default.loadAsync(await readFile(relocated));
+  const winningText = await winnerBytes.file('word/document.xml').async('string');
+  assert.match(winningText, /SECOND NODE SAVE/);
+  assert.doesNotMatch(winningText, /PRIVATE DRAFT/);
+  await reload.press('Enter');
+  await card.locator('[data-superdoc-ready="true"][data-superdoc-dirty="false"]').waitFor();
+  await page.evaluate(id => window.__store.getState().deleteNode(id), siblingId);
+  console.log('PASS two DOCX editors keep the committed file and the other node’s exportable draft during a conflict');
   const plain = await page.evaluate(async () => {
     const { buildContentNode } = await import('/src/lib/content.ts');
     const { openNodeFile } = await import('/src/lib/node-files.ts');
@@ -222,7 +275,10 @@ try {
   const scroller = tree.getByRole('tree');
   await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await tree.locator('[data-tree-path="Archive/record-1199.txt"]').waitFor();
-  await scroller.evaluate(el => { el.scrollTop = 0; });
+  await scroller.press('End');
+  assert.equal(await tree.getByRole('treeitem', { selected: true }).getAttribute('aria-level'), '2');
+  await scroller.press('Home');
+  assert.equal(await tree.getByRole('treeitem', { selected: true }).getAttribute('data-tree-path'), '');
   await tree.locator('[data-tree-path="Archive"]').click();
   const geom = await geometry();
   const sourceRow = tree.locator('[data-tree-path="notes.md"]');
@@ -242,6 +298,27 @@ try {
   await page.waitForFunction(() => window.__store.getState().nodes.some(n => n.data.attachments?.some(a => a.name === 'data.bin' && a.opaqueFile)));
   assert.deepEqual(await readFile(binaryPath), binary);
   assert.equal(existsSync(path.join(directory, 'data (2).bin')), false);
+  await tree.locator('[data-tree-path="data.bin"]').click();
+  await tree.getByRole('button', { name: /添加文件节点|Add file node/ }).click();
+  await tree.locator('.canvas-files-links button').nth(1).waitFor();
+  const binaryNodes = await page.evaluate(() => window.__store.getState().nodes
+    .filter(n => n.data.attachments?.some(a => a.name === 'data.bin')).map(n => n.id));
+  assert.equal(binaryNodes.length, 2);
+  await page.evaluate(async () => {
+    const { useUiStore } = await import('/src/lib/ui-store.ts');
+    const stop = useUiStore.subscribe(state => {
+      if (state.arrivalFocusNodeId) { window.locatedFileNode = state.arrivalFocusNodeId; stop(); }
+    });
+  });
+  await tree.locator('.canvas-files-links button').nth(1).click();
+  assert.equal(await page.evaluate(() => window.locatedFileNode), binaryNodes[1]);
+  assert.equal(existsSync(path.join(directory, 'data (2).bin')), false);
+  const updatedBytes = Buffer.from([22, 255, 0, 11]);
+  await writeFile(binaryPath, updatedBytes);
+  await page.waitForFunction(({ ids, revision }) => {
+    const nodes = window.__store.getState().nodes;
+    return ids.every(id => nodes.find(n => n.id === id)?.data.attachments[0].nodeFileRevision === revision);
+  }, { ids: binaryNodes, revision: createHash('sha256').update(updatedBytes).digest('hex') });
   const backup = await page.evaluate(async () => {
     const { buildCanvasBackup } = await import('/src/lib/export.ts');
     const { useProjects } = await import('/src/store/projects.ts');
@@ -250,7 +327,15 @@ try {
   });
   assert.ok(backup.fileFolders.includes('Archive'));
   assert.equal(backup.nodes.find(n => n.id === fixture.node).data.attachments[0].treePath, 'Moved externally/' + path.basename(fixture.path));
-  assert.equal(backup.nodes.find(n => n.data.attachments?.some(a => a.opaqueFile)).data.attachments[0].content, binary.toString('base64'));
+  for (const id of binaryNodes) {
+    const attachment = backup.nodes.find(n => n.id === id).data.attachments[0];
+    assert.equal(attachment.treePath, 'data.bin');
+    assert.equal(attachment.content, updatedBytes.toString('base64'));
+  }
+  await page.evaluate(id => window.__store.getState().deleteNode(id), binaryNodes[1]);
+  await tree.locator('.canvas-files-links button').nth(1).waitFor({ state: 'detached' });
+  assert.deepEqual(await readFile(binaryPath), updatedBytes);
+  console.log('PASS two nodes share one ordinary file, follow its external edit, export matching bytes and delete a single view');
   await page.evaluate(async () => { (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh'); });
   if (process.env.CANVAS_FILES_SCREENSHOTS) {
     await mkdir(process.env.CANVAS_FILES_SCREENSHOTS, { recursive: true });
@@ -298,6 +383,29 @@ try {
   });
   assert.equal(pdfFile.relativePath, 'recovered.pdf');
   assert.deepEqual(await geometry(), pdfGraph);
+  const originalId = await page.evaluate(() => window.__projects.getState().activeId);
+  await tree.getByRole('button', { name: '生成画布 JSON 副本' }).click();
+  const copyPath = path.join(directory, 'canvas.thoughtdag.json');
+  const copyRow = tree.locator('[data-tree-path="canvas.thoughtdag.json"]');
+  await copyRow.waitFor();
+  const copy = JSON.parse(await readFile(copyPath, 'utf8'));
+  const editedNote = copy.nodes.find(n => n.data.stepKind === 'note');
+  const originalQuestion = editedNote.data.question;
+  copy.name = '修订稿';
+  editedNote.data.question = '外部修改的便签';
+  await writeFile(copyPath, JSON.stringify(copy));
+  await copyRow.click();
+  await tree.getByRole('button', { name: '作为新画布导入' }).click();
+  await page.waitForFunction(({ id, nodeId }) => window.__projects.getState().activeId !== id
+    && window.__store.getState().nodes.find(n => n.id === nodeId)?.data.question === '外部修改的便签', { id: originalId, nodeId: editedNote.id });
+  const imported = await page.evaluate(() => {
+    const state = window.__projects.getState();
+    return state.projects.find(p => p.id === state.activeId)?.name;
+  });
+  assert.equal(imported, '修订稿');
+  await page.evaluate(async id => { await (await import('/src/store/projects.ts')).switchProject(id); }, originalId);
+  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.question, editedNote.id), originalQuestion);
+  console.log('PASS visible and copied workspace paths, edited JSON imported into a new canvas with original preserved');
   console.log('PASS native edits, dirty DOCX move and save after external rename, stable graph and editor, real drag and undo, 1200-file virtualization, binary backup, PDF import and relink, narrow and wide entry');
 } finally {
   await close();

@@ -11,7 +11,6 @@ function setLength(menu: HTMLElement, name: string, value: number) {
 export function followAnchoredMenu(anchor: HTMLElement, menu: HTMLElement, align: Alignment, gap = 6,
   canvas?: { host: HTMLElement; onAnchorHidden: () => void }) {
   let frame = 0;
-  const workspace = canvas?.host.closest('[data-canvas-workspace]');
   const place = () => {
     const host = canvas?.host.getBoundingClientRect();
     const originX = host?.left ?? 0;
@@ -19,8 +18,7 @@ export function followAnchoredMenu(anchor: HTMLElement, menu: HTMLElement, align
     const hostBottom = host?.bottom ?? window.innerHeight;
     const leftEdge = Math.max(0, originX), topEdge = Math.max(0, originY);
     const bottomEdge = Math.min(window.innerHeight, hostBottom);
-    const reader = workspace?.querySelector(':scope > [data-focus-panel]')?.getBoundingClientRect();
-    const rightEdge = Math.min(window.innerWidth, host?.right ?? Infinity, reader?.width ? reader.left : Infinity);
+    const rightEdge = Math.min(window.innerWidth, host?.right ?? Infinity);
     const scale = canvas && host
       ? (Number.parseFloat(getComputedStyle(menu).zoom) || 1) * (host.width / canvas.host.offsetWidth || 1)
       : uiScale();

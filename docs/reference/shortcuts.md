@@ -1,5 +1,7 @@
 # Keyboard shortcuts
 
+In the Windows and Linux desktop app, tap `Alt` to show the menu bar and `Esc` to return to the canvas. On macOS, the application menu is at the top of the screen.
+
 | Action | macOS | Windows / Linux |
 |---|---|---|
 | Undo | `Cmd+Z` | `Ctrl+Z` |

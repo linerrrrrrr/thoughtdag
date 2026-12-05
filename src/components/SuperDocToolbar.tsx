@@ -167,7 +167,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const value = (id: CommandId) => snapshot.commands[id]?.value;
   const tool = (id: CommandId, label: MessageKey, Icon: LucideIcon, payload?: unknown, pressed?: boolean) =>
     <button key={`${id}:${String(payload ?? '')}`} type="button" className="native-document-tool"
-      aria-label={t(label)} data-tooltip={t(label)} data-docx-command={id}
+      aria-label={t(label)} data-docx-command={id}
       aria-pressed={pressed ?? (TOGGLE_COMMANDS.has(id) ? active(id) : undefined)} disabled={!available(id)}
       onPointerDown={event => event.preventDefault()} onClick={() => { void run(id, payload); }}>
       <Icon size={16} strokeWidth={1.75} />
@@ -242,11 +242,11 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
         <DocxHighlighterButton active={penActive} disabled={!penEnabled} color={penColor}
           onColorChange={setPenColor} onToggle={() => setPenActive(enabled => !enabled)} />
         <button type="button" className="native-document-tool" disabled={!dirty || !canSave || saving || uploading}
-          aria-label={t('common.save')} data-tooltip={t('document.saveNode')} onClick={onSave} data-docx-save>
+          aria-label={t('document.saveNode')} onClick={onSave} data-docx-save>
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
         </button>
         <button type="button" className="native-document-tool" disabled={saving || uploading}
-          aria-label={t('richDocument.exportDocx')} data-tooltip={t('richDocument.exportDocx')} onClick={onExport} data-docx-export>
+          aria-label={t('richDocument.exportDocx')} onClick={onExport} data-docx-export>
           <FileDown size={16} />
         </button>
         <label className="native-document-tool native-document-fit" data-tooltip={t('nativeDocument.fitWidth')}>
@@ -260,7 +260,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
           </select>
         </label>
         {readerStatus && <button type="button" className="native-document-tool" data-docx-hide-tools
-          aria-label={t('nativeDocument.hideTools')} data-tooltip={t('nativeDocument.hideTools')} onClick={onHide}><X size={15} /></button>}
+          aria-label={t('nativeDocument.hideTools')} onClick={onHide}><X size={15} /></button>}
       </div>
     </div>
     <div className="native-document-format-row" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
@@ -304,16 +304,16 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
           </>}
           {tab === 'insert' && <>
             <button type="button" className="native-document-tool" disabled={!available('link')}
-              aria-label={t('richDocument.link')} data-tooltip={t('richDocument.link')} aria-expanded={panel === 'link'}
+              aria-label={t('richDocument.link')} aria-expanded={panel === 'link'}
               data-docx-panel-trigger="link" onPointerDown={event => event.preventDefault()}
               onClick={() => setPanel(panel === 'link' ? null : 'link')}><Link2 size={16} /></button>
             <button type="button" className="native-document-tool" disabled={uploading || !available('image')}
-              aria-label={t('richDocument.insertImage')} data-tooltip={t('richDocument.insertImage')} data-docx-insert-image
+              aria-label={t('richDocument.insertImage')} data-docx-insert-image
               onPointerDown={event => event.preventDefault()} onClick={() => fileRef.current?.click()}>
               {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
             </button>
             <button type="button" className="native-document-tool" disabled={!available('table-insert')}
-              aria-label={t('richDocument.insertTable')} data-tooltip={t('richDocument.insertTable')} data-docx-insert-table
+              aria-label={t('richDocument.insertTable')} data-docx-insert-table
               data-docx-panel-trigger="table" aria-expanded={panel === 'table'} onPointerDown={event => event.preventDefault()}
               onClick={() => setPanel(panel === 'table' ? null : 'table')}><Table2 size={16} /></button>
             {inTable && <>

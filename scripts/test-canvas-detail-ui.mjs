@@ -365,6 +365,7 @@ try {
   const selectedIds = () => page.evaluate(() => window.__store.getState().selectedNodeIds);
   assert.deepEqual(await selectedIds(), ['detail-thought', 'detail-note']);
   assert.equal(await levels.locator('input:checked').count(), 0, 'Different node locks have no shared radio value');
+  assert.equal(await detailTrigger.getAttribute('data-tooltip'), '所选节点的详细程度 · 多个值');
   const originalRegion = await confirmedRegion();
   const originalNoteHeight = await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height);
   await radio('compact').click();

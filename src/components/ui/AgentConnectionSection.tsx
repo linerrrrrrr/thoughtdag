@@ -67,8 +67,7 @@ export default function AgentConnectionSection() {
             {connected && !pending && <span className="agent-connection-model-count">{fmt(t('connection.modelCount'), { n: models.length })}</span>}
           </div>
         </div>
-        <button type="button" disabled={!canRetryAgentHost() || pending} onClick={reconnect} data-agent-connect
-          data-tooltip={t(connected ? 'model.recheck' : 'connection.connect')} className="agent-connection-action">
+        <button type="button" disabled={!canRetryAgentHost() || pending} onClick={reconnect} data-agent-connect className="agent-connection-action">
           <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{t(connected ? 'model.recheck' : 'connection.connect')}</span>
         </button>

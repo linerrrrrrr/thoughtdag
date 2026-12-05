@@ -82,6 +82,20 @@ async function checkLibraryEntryPoints(page) {
   const trigger = switcher(page);
   const menu = page.locator('[data-project-menu]');
   const menuEntry = menu.locator('[data-open-canvas-library]');
+  const tip = page.locator('.tdag-tooltip');
+  await trigger.click();
+  const recent = menu.locator('[data-project-option="legacy-active"]');
+  const name = recent.locator('button:has([data-project-option-name])');
+  await page.keyboard.press('Tab');
+  await name.focus();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), await name.getAttribute('aria-label'), 'focus reveals the clipped canvas name');
+  await name.press('Tab');
+  const rename = recent.getByRole('button', { name: '重命名', exact: true });
+  await rename.and(page.locator(':focus-visible')).waitFor();
+  await page.waitForFunction(el => getComputedStyle(el).opacity === '1', await rename.elementHandle());
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
   for (const startWithMenuOpen of [false, true]) {
     if (startWithMenuOpen) {
       await trigger.click();
@@ -100,6 +114,9 @@ async function checkLibraryEntryPoints(page) {
   await menuEntry.waitFor();
   await menuEntry.press('Enter');
   await library(page).waitFor();
+  await page.locator('.canvas-library-side-dismiss').hover();
+  await page.waitForTimeout(450);
+  assert.equal(await tip.count(), 0, 'hovering the dismiss area leaves the library unobscured');
   console.log('PASS double-click from either menu state, Escape focus restoration and keyboard menu entry');
 }
 

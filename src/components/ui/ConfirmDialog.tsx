@@ -14,6 +14,7 @@ export default function ConfirmDialog() {
   useDismissableLayer({ open: !!request, refs: [ref], onDismiss: () => resolveConfirm(false), modal: true });
 
   if (!request) return null;
+  const focusCancel = request.danger || request.initialFocus === 'cancel';
 
   return (
     <div
@@ -31,14 +32,14 @@ export default function ConfirmDialog() {
         <div className="flex justify-end gap-2 mt-5">
           <button
             onClick={() => resolveConfirm(false)}
-            autoFocus={request.danger}
+            autoFocus={focusCancel}
             className="text-control text-ink-muted hover:text-ink px-4 py-2 rounded-control hover:bg-wash transition-colors"
           >
-            {t('common.cancel')}
+            {request.cancelLabel ?? t('common.cancel')}
           </button>
           <button
             onClick={() => resolveConfirm(true)}
-            autoFocus={!request.danger}
+            autoFocus={!focusCancel}
             className={`text-control text-white px-4 py-2 rounded-control transition-colors ${
               request.danger ? 'bg-red-500 hover:bg-red-600' : 'bg-action hover:bg-action-strong'
             }`}

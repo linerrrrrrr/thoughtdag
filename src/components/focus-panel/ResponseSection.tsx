@@ -1,4 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useRef, useEffect } from 'react';
+import { useProjects } from '../../store/projects';
+import { nodeDraftKey } from '../../lib/node-draft-key';
+import { useSessionDraft } from '../../lib/use-session-draft';
 import { describeModel } from '../../lib/use-models';
 import { AlertTriangle, Brain, Loader2, RefreshCw, Pencil } from 'lucide-react';
 import { useStore } from '../../store';
@@ -46,6 +49,7 @@ export default function ResponseSection({
   const setEditingResponse = useStore((s) => s.setEditingResponse);
   const rerunNode = useStore((s) => s.rerunNode);
   const t = useT();
+  const sourceModel = describeModel(data.generatedBy?.[data.responseIndex], data.generatedEfforts?.[data.responseIndex]);
   const editingHere = data.isEditingResponse && data.responseEditor === 'panel';
   const activity = activeAgentActivity(data);
   const references = activeWebReferences(data);
@@ -57,8 +61,9 @@ export default function ResponseSection({
     useStore.getState().setSelectedNodeId(target);
     onFocusNode?.(target);
   };
-  const draftKey = `response-edit:${nodeId}`;
-  const [editResponseValue, setEditResponseValue] = useState(() => useUiStore.getState().drafts[draftKey] ?? data.response);
+  const projectId = useProjects(state => state.activeId);
+  const draftKey = nodeDraftKey('response-edit', projectId, nodeId);
+  const [editResponseValue, setEditResponseValue] = useSessionDraft(draftKey, data.response);
   const editorRef = useRef<HTMLDivElement>(null);
   const cancelEdit = () => { useUiStore.getState().setDraft(draftKey, ''); setEditingResponse(nodeId, false); };
   const dismiss = useInlineEditDismiss({
@@ -125,10 +130,8 @@ export default function ResponseSection({
   // Button-triggered (see ThoughtNode): double-click stays a text gesture.
   const startEditResponse = () => {
     if (isViewerMode) return;
-    const draftKey = `response-edit:${nodeId}`;
     const draft = useUiStore.getState().drafts[draftKey] ?? data.response;
     setEditResponseValue(draft);
-    useUiStore.getState().setDraft(draftKey, draft, true);
     setEditingResponse(nodeId, true, 'panel');
   };
 
@@ -187,7 +190,7 @@ export default function ResponseSection({
         <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor">
           <textarea
             value={editResponseValue}
-            onChange={(e) => { setEditResponseValue(e.target.value); useUiStore.getState().setDraft(`response-edit:${nodeId}`, e.target.value, true); }}
+            onChange={e => setEditResponseValue(e.target.value)}
             onKeyDown={handleResponseEditKeyDown}
             className="w-full bg-wash border border-accent rounded-control p-3 text-body text-ink resize-y focus:outline-none focus:ring-2 focus:ring-accent/20 min-h-[150px]"
             rows={10}
@@ -222,7 +225,6 @@ export default function ResponseSection({
           {!isViewerMode && <button
             data-export-omit="run" onClick={() => void rerunNode(nodeId)}
             className="rounded-control w-7 h-7 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"
-            data-tooltip={t('common.regenerate')}
             aria-label={t('common.regenerate')}
           >
             <RefreshCw size={15} strokeWidth={1.75} />
@@ -233,19 +235,18 @@ export default function ResponseSection({
               onClick={startEditResponse}
               className="rounded-control w-7 h-7 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"
               aria-label={t('actions.editResponse')}
-              data-tooltip={t('actions.editResponse')}
               data-edit-response
             >
               <Pencil size={14} strokeWidth={1.75} />
             </button>
           )}
           <AgentRerunButton nodeId={nodeId} data={data} size="md" />
-          {(data.generatedBy?.[data.responseIndex]) && (
+          {sourceModel && (
             <span
               className="focus-model-source text-meta text-ink-faint ml-1 truncate flex-1 min-w-0"
-
+              data-tooltip={sourceModel} data-tooltip-overflow
             >
-              {describeModel(data.generatedBy[data.responseIndex], data.generatedEfforts?.[data.responseIndex])}
+              {sourceModel}
             </span>
           )}
           {hasMultipleVersions && <ResponseVersions nodeId={nodeId} index={data.responseIndex} count={data.responses.length} />}

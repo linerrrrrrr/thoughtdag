@@ -14,6 +14,7 @@ Paths below are relative to this skill's installed location at `.agents/skills/t
 - Read the relevant sections of [DESIGN.md](../../../DESIGN.md) and inspect the affected component. The **Overview** defines authority and surface profiles; **Typography**, **Layout**, **Shapes**, and **Components** define the visual rules.
 - For inputs, menus, dialogs, or panels, classify the interaction using [interaction-contract.md](../../../docs/reference/interaction-contract.md). Keep its shared dismissal hooks and draft behavior.
 - For toolbar entries, cards, or selection controls, read [Toolbar and card visibility](../../../DESIGN.md#toolbar-and-card-visibility) and use its four entry roles before choosing visibility or emphasis. Verify the affected [transition sequences](../../../docs/reference/design-acceptance.md#toolbar-card-visibility), including replacement and responsive overflow.
+- For icon commands, clipped labels, or hover previews, apply [Hover and focus hints](../../../DESIGN.md#hover-and-focus-hints). Check the same action with a visible label, an icon alone, and keyboard focus using the [acceptance cases](../../../docs/reference/design-acceptance.md#hover-and-focus-hints).
 - Choose checks from [design-acceptance.md](../../../docs/reference/design-acceptance.md). The development specimen at `/design-system.html` uses application styles; inspect the actual affected application surface as well.
 
 Use these references when the corresponding task comes up:

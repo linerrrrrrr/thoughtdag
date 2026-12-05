@@ -110,11 +110,11 @@ const assertTooltip = async (target, label) => {
   await page.waitForTimeout(50);
   await assertClickable(target, label);
   assert.equal(await target.getAttribute('aria-label'), label);
-  assert.equal(await target.getAttribute('data-tooltip'), label);
   await target.hover();
   const tip = page.locator('.tdag-tooltip');
   await tip.waitFor({ state: 'visible' });
   assert.equal(await tip.innerText(), label, `${label} has a rendered hover explanation`);
+  assert.equal(await target.getAttribute('aria-describedby'), null, `${label} is announced once`);
   await page.mouse.move(1740, 1080);
   await tip.waitFor({ state: 'detached' });
 };

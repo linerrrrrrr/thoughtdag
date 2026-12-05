@@ -4,7 +4,7 @@ import { ListFilter, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { useStore } from '../store';
 import { useUiStore } from '../lib/ui-store';
 import { DETAIL_LEVELS, setNodeDetail, type NodeDetailScope } from '../lib/node-detail';
-import { getNodeDisplayName } from '../lib/node-display-name';
+import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
@@ -21,9 +21,11 @@ export function NodeDetailControls({ nodeId }: { nodeId: string }) {
   const node = useStore((state) => state.nodes.find((item) => item.id === nodeId));
   if (!node || node.data.stepKind === 'frame') return null;
   const locked = node.data.detailLevel;
+  const name = getNodeDisplayName(node.data, t('ctx.unnamedNode'));
+  const fullName = getNodeNameSource(node.data, name);
   return <fieldset className="min-w-0 space-y-2" data-node-detail-controls={nodeId}>
     <legend className="text-control font-medium text-ink">{t('detail.node')}</legend>
-    <p className="truncate text-control text-ink-muted" data-tooltip={getNodeDisplayName(node.data, t('ctx.unnamedNode'))} data-tooltip-overflow>{getNodeDisplayName(node.data, t('ctx.unnamedNode'))}</p>
+    <p className="truncate text-control text-ink-muted" data-tooltip={fullName} data-tooltip-overflow={fullName === name || undefined}>{name}</p>
     <button type="button" className={`${optionClass} w-full ${optionState(!locked)}`} aria-pressed={!locked}
       onClick={() => setNodeDetail(nodeId)} data-node-detail="auto">
       <LockKeyholeOpen size={13} />{t('detail.follow')}
@@ -88,7 +90,7 @@ export default function CanvasDetailControl({ openPing = 0, scope }: { openPing?
   }
   const title = t(scope.kind === 'canvas' ? 'detail.global' : 'settingsCanvas.selectedDetail');
   const activeLabel = detail === 'auto' && scope.kind === 'nodes' ? t('settingsCanvas.followDefault') : detail && t(`detail.${detail}`);
-  const description = scope.kind === 'unavailable' ? t('detail.noSelectedNodes') : activeLabel ? `${title} · ${activeLabel}` : title;
+  const description = scope.kind === 'unavailable' ? t('detail.noSelectedNodes') : `${title} · ${activeLabel ?? t('selection.mixedValue')}`;
   const setDetail = (level: typeof globalDetail) => {
     if (scope.kind === 'nodes') setNodeDetail(scope.nodes.map(node => node.id), level === 'auto' ? undefined : level);
     if (scope.kind === 'canvas') setGlobalDetail(level);

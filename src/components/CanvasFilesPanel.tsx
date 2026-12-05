@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronRight, File, Folder, FolderOpen, FolderPlus, FolderTree, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { ChevronDown, ChevronRight, ClipboardCopy, FileJson, Folder, FolderOpen, FolderPlus, FolderTree, Link2, Plus, Upload, X } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import { useStore } from '../store';
+import { useProjects } from '../store/projects';
 import { isImeComposing } from '../utils';
 import { encodeBytes } from '../lib/attachment-vault';
-import { copyText } from '../lib/export';
+import { copyText, importCanvasWorkspaceCopy, writeCanvasWorkspaceCopy } from '../lib/export';
+import { fileIconFor } from '../lib/content-icons';
 import { closeFilePanel, fileTreeChanged, placeTreeFile, readTreeDrag, treeMime, useFilePanel, type FileTarget } from '../lib/canvas-files';
 import { canvasFiles, type CanvasFileSnapshot } from '../lib/managed-document-file';
 import { openNodeFile } from '../lib/node-files';
-import { toast } from '../lib/ui-store';
+import { getNodeDisplayName } from '../lib/node-display-name';
+import { toast, useUiStore } from '../lib/ui-store';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import './CanvasFilesPanel.css';
@@ -22,8 +25,15 @@ const names = new Intl.Collator(undefined, { numeric: true });
 type Entry = CanvasFileSnapshot['entries'][number];
 type Picker = { source: string; repair?: FileTarget };
 
+function scrollToRow(tree: HTMLDivElement, index: number) {
+  const top = index * rowHeight;
+  if (top < tree.scrollTop) tree.scrollTop = top;
+  else if (top + rowHeight > tree.scrollTop + tree.clientHeight) tree.scrollTop = top + rowHeight - tree.clientHeight;
+}
+
 export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasId: string; canvasPosition: () => { x: number; y: number } }) {
   const t = useT();
+  const canvasName = useProjects(s => s.projects.find(p => p.id === canvasId)?.name);
   const panel = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null);
   const upload = useRef<HTMLInputElement>(null), viewport = useRef<HTMLDivElement>(null);
   const position = useCanvasPanelPosition(true, 'left');
@@ -32,6 +42,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   const [snapshot, setSnapshot] = useState<CanvasFileSnapshot>();
   const [epoch, setEpoch] = useState(0);
   const [selected, select] = useState('');
+  const selectionToReveal = useRef<string | null>(null);
   const [picker, setPicker] = useState<Picker>();
   const [newFolder, setNewFolder] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -87,8 +98,20 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   }, [canvasId, target, refresh, reveal]);
 
   const nodes = useStore(s => s.nodes);
-  const missing = useMemo(() => snapshot?.bindings.filter(b => b.missing && nodes.some(n => n.id === b.nodeId &&
-    n.data.attachments?.some(a => a.id === b.attachmentId))) ?? [], [snapshot, nodes]);
+  const { linkedNodes, missing } = useMemo(() => {
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const linkedNodes = new Map<string, typeof nodes>();
+    const missing: CanvasFileSnapshot['bindings'] = [];
+    for (const binding of snapshot?.bindings ?? []) {
+      const node = byId.get(binding.nodeId);
+      if (!node?.data.attachments?.some(a => a.id === binding.attachmentId)) continue;
+      if (binding.missing) { missing.push(binding); continue; }
+      const list = linkedNodes.get(binding.path) ?? [];
+      if (!list.includes(node)) list.push(node);
+      linkedNodes.set(binding.path, list);
+    }
+    return { linkedNodes, missing };
+  }, [nodes, snapshot]);
   const rows = useMemo(() => {
     const dirs = new Map<string, Entry[]>();
     for (const entry of snapshot?.entries ?? []) {
@@ -105,8 +128,23 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     visit({ folder: true, path: '' });
     return out;
   }, [snapshot, expanded, picker]);
-  const current = rows.find(row => row.path === selected);
+  const selectedIndex = rows.findIndex(row => row.path === selected);
+  const current = rows[selectedIndex];
+  useLayoutEffect(() => {
+    if (selectionToReveal.current === selected && selectedIndex >= 0 && viewport.current) {
+      scrollToRow(viewport.current, selectedIndex);
+      selectionToReveal.current = null;
+    }
+  }, [selected, selectedIndex]);
+  function revealSelection(path: string) {
+    reveal(parent(path));
+    selectionToReveal.current = path;
+    select(path);
+  }
   const directory = current?.folder ? selected : current ? parent(selected) : '';
+  const links = linkedNodes.get(selected) ?? [];
+  const copyPath = (path: string) => void copyText(path).catch(() => toast('error', t('local.copyFailed')));
+  const locateNode = (id: string) => useUiStore.getState().setArrivalFocusNodeId(id);
   async function openCanvasFolder() {
     setFolderLaunch('opening');
     try {
@@ -123,7 +161,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   async function move(source: string, destination: string) {
     if (parent(source) === destination) return;
     const result = await canvasFiles(canvasId, { op: 'treeMove', source, destination });
-    cancelPicker(); reveal(destination); select(result.path); fileTreeChanged();
+    cancelPicker(); revealSelection(result.path); fileTreeChanged();
     toast('success', fmt(t('canvasFiles.moved'), { name: leaf(result.path), folder: destination || t('canvasFiles.root') }), 8000, {
       label: t('richDocument.undo'), run: () => {
         void canvasFiles(canvasId, { op: 'treeMove', source: result.path, destination: parent(source), expectedIdentity: result.identity })
@@ -133,10 +171,10 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   }
   async function importFiles(files: globalThis.File[], dir: string) {
     for (const file of files) {
-      await canvasFiles(canvasId, { op: 'treeUpload', path: join(dir, file.name), base64: encodeBytes(new Uint8Array(await file.arrayBuffer())) });
+      const { path } = await canvasFiles(canvasId, { op: 'treeUpload', path: join(dir, file.name), base64: encodeBytes(new Uint8Array(await file.arrayBuffer())) });
+      if (file === files[0]) revealSelection(path);
       fileTreeChanged();
     }
-    reveal(dir);
   }
   function drop(event: DragEvent, dir: string) {
     event.preventDefault(); event.stopPropagation(); setOver(undefined);
@@ -145,52 +183,59 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     if (item) void run(() => move(item.path, dir));
     else if (event.dataTransfer.files.length) { const files = Array.from(event.dataTransfer.files); void run(() => importFiles(files, dir)); }
   }
-  function openFile(path: string) { void run(() => placeTreeFile(canvasId, path, canvasPosition())); }
+  function addFileNode(path: string) { void run(() => placeTreeFile(canvasId, path, canvasPosition())); }
+  function activateFile(path: string) {
+    const linked = linkedNodes.get(path)?.[0];
+    if (linked) locateNode(linked.id);
+    else addFileNode(path);
+  }
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (isImeComposing(event)) return;
-    const i = rows.findIndex(row => row.path === selected), row = rows[i];
-    if (!row) return;
+    const i = Math.max(0, selectedIndex), row = rows[i];
     let next = i;
-    if (event.key === 'ArrowDown') next = Math.min(rows.length - 1, i + 1);
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = rows.length - 1;
+    else if (event.key === 'ArrowDown') next = Math.min(rows.length - 1, i + 1);
     else if (event.key === 'ArrowUp') next = Math.max(0, i - 1);
     else if (event.key === 'ArrowLeft') {
-      if (row.folder && expanded.includes(selected)) toggle(selected);
-      else next = rows.findIndex(r => r.path === parent(selected));
+      if (row.folder && expanded.includes(row.path)) toggle(row.path);
+      else next = rows.findIndex(r => r.path === parent(row.path));
     } else if (event.key === 'ArrowRight' && row.folder) {
-      if (!expanded.includes(selected)) toggle(selected);
-      else if (rows[i + 1] && parent(rows[i + 1].path) === selected) next++;
+      if (!expanded.includes(row.path)) toggle(row.path);
+      else if (rows[i + 1] && parent(rows[i + 1].path) === row.path) next++;
     } else if (event.key === 'Enter' || event.key === ' ') {
-      if (row.folder) toggle(selected); else if (!picker) openFile(selected);
+      if (row.folder) toggle(row.path); else if (!picker) activateFile(row.path);
     } else return;
     event.preventDefault(); event.stopPropagation();
-    if (next !== i && next >= 0) {
+    if (next >= 0) {
       select(rows[next].path);
-      const el = viewport.current!;
-      if (next * rowHeight < el.scrollTop) el.scrollTop = next * rowHeight;
-      else if ((next + 1) * rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = (next + 1) * rowHeight - el.clientHeight;
+      scrollToRow(viewport.current!, next);
     }
   }
   const first = Math.max(0, Math.min(rows.length - 1, Math.floor(scroll / rowHeight) - 4));
+  const end = first + Math.ceil(height / rowHeight) + 9;
   return <div ref={panel} id="canvas-files-panel" style={position} className="canvas-tool-panel canvas-files-panel nodrag nopan nowheel"
     role="region" aria-labelledby="canvas-files-title" data-canvas-files-panel>
     <header className="canvas-files-heading">
-      <FolderTree size={16} /><h2 id="canvas-files-title" className="text-title">{t('canvasFiles.title')}</h2>
-      <button type="button" disabled={folderLaunch === 'opening'} aria-busy={folderLaunch === 'opening'} data-tooltip={t('canvasFiles.showRoot')}
-        aria-label={t('canvasFiles.showRoot')} onClick={() => void openCanvasFolder()}><FolderOpen size={15} /></button>
-      <button type="button" onClick={closeFilePanel} aria-label={t('common.close')} data-tooltip={t('common.close')}><X size={16} /></button>
+      <FolderTree size={18} aria-hidden /><h2 id="canvas-files-title" className="text-title">{t('canvasFiles.title')}</h2>
+      <button type="button" disabled={folderLaunch === 'opening'} aria-busy={folderLaunch === 'opening'}
+        onClick={() => void openCanvasFolder()}><FolderOpen size={15} aria-hidden />{t('canvasFiles.showRoot')}</button>
+      <button type="button" onClick={closeFilePanel} aria-label={t('common.close')}><X size={16} /></button>
     </header>
-    {folderLaunch === 'failed' && <div role="alert">
-      <div className="canvas-files-actions">
-        <span className="text-control">{t('canvasFiles.openFailed')}</span>
-        {snapshot && <button type="button" onClick={() => void copyText(snapshot.root).catch(() => toast('error', t('local.copyFailed')))}>
-          {t('canvasFiles.copyRoot')}
-        </button>}
-      </div>
-      {snapshot && <p className="canvas-files-hint text-control select-text">{snapshot.root}</p>}
-    </div>}
+    <div className="canvas-files-location" role={folderLaunch === 'failed' ? 'alert' : undefined}>
+      {folderLaunch === 'failed' && <p className="text-control text-danger">{t('canvasFiles.openFailed')}</p>}
+      {snapshot && <div className="canvas-files-path">
+        <span data-canvas-folder-path className="text-control font-mono select-text" data-tooltip={snapshot.root} data-tooltip-overflow>{snapshot.root}</span>
+        <button type="button" aria-label={t('canvasFiles.copyRoot')} onClick={() => copyPath(snapshot.root)}><ClipboardCopy size={15} aria-hidden /></button>
+      </div>}
+    </div>
     <div className="canvas-files-actions">
       <button type="button" disabled={busy} onClick={() => setNewFolder('')}><FolderPlus size={14} />{t('canvasFiles.newFolder')}</button>
       {!picker && <button type="button" disabled={busy} onClick={() => upload.current?.click()}><Upload size={14} />{t('canvasFiles.import')}</button>}
+      {!picker && <button type="button" disabled={busy} onClick={() => void run(async () => {
+        const path = await writeCanvasWorkspaceCopy(canvasId);
+        if (path) revealSelection(path);
+      })}><FileJson size={14} aria-hidden />{t('canvasFiles.writeCopy')}</button>}
       <input ref={upload} hidden type="file" multiple onChange={e => {
         const files = Array.from(e.target.files ?? []); e.target.value = ''; void run(() => importFiles(files, directory));
       }} />
@@ -199,7 +244,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
       e.preventDefault(); if (!newFolder.trim()) return;
       void run(async () => {
         const { path } = await canvasFiles(canvasId, { op: 'treeMkdir', parent: directory, name: newFolder.trim() });
-        setNewFolder(undefined); reveal(directory); select(path); fileTreeChanged();
+        setNewFolder(undefined); revealSelection(path); fileTreeChanged();
       });
     }}>
       <input autoFocus aria-label={t('canvasFiles.folderName')} placeholder={t('canvasFiles.folderName')} value={newFolder}
@@ -209,14 +254,17 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     </form>}
     {picker && <p className="canvas-files-hint text-control">{fmt(t(picker.repair ? 'canvasFiles.chooseFile' : 'canvasFiles.chooseFolder'), { name: leaf(picker.source) })}</p>}
     <div ref={viewport} className="canvas-files-tree" role="tree" data-cursor="neutral" tabIndex={0} aria-label={t('canvasFiles.title')}
-      aria-activedescendant={'canvas-file-row-' + rows.findIndex(r => r.path === selected)}
+      aria-activedescendant={selectedIndex >= first && selectedIndex < end ? 'canvas-file-row-' + selectedIndex : undefined}
       onScroll={e => setScroll(e.currentTarget.scrollTop)} onKeyDown={keyboard}>
       <div style={{ height: rows.length * rowHeight, position: 'relative' }}>
-        {rows.slice(first, first + Math.ceil(height / rowHeight) + 9).map((row, offset) => {
+        {rows.slice(first, end).map((row, offset) => {
           const i = first + offset, open = expanded.includes(row.path);
           const depth = row.path ? row.path.split('/').length : 0;
+          const name = row.path ? leaf(row.path) : canvasName || t('canvasFiles.root');
+          const Icon = row.folder ? open ? FolderOpen : Folder : fileIconFor(row.path);
+          const linkCount = linkedNodes.get(row.path)?.length ?? 0;
           return <button type="button" tabIndex={-1} role="treeitem" key={row.path} id={'canvas-file-row-' + i}
-            data-tree-path={row.path} data-over={over === row.path || undefined} data-tooltip={row.path || snapshot?.root}
+            data-tree-path={row.path} data-over={over === row.path || undefined} data-tooltip={name} data-tooltip-overflow
             style={{ top: i * rowHeight, paddingInlineStart: 8 + Math.min(depth, 12) * 13, height: rowHeight }}
             aria-selected={selected === row.path} aria-level={depth + 1} aria-expanded={row.folder ? open : undefined}
             className="canvas-file-row" draggable={!!row.path && !picker && !busy} data-cursor={row.path && !picker && !busy ? 'draggable' : 'action'}
@@ -227,15 +275,18 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
             }}
             onDragLeave={() => setOver(undefined)} onDrop={e => { if (row.folder) drop(e, row.path); }}
             onClick={() => { select(row.path); viewport.current?.focus({ preventScroll: true }); if (row.folder) toggle(row.path); }}
-            onDoubleClick={() => { if (!row.folder && !picker) openFile(row.path); }}>
+            onDoubleClick={() => { if (!row.folder && !picker) activateFile(row.path); }}>
             {row.folder ? open ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : <span className="canvas-file-indent" />}
-            {row.folder ? <Folder size={15} /> : <File size={15} />}<span>{row.path ? leaf(row.path) : t('canvasFiles.root')}</span>
+            <Icon size={15} aria-hidden /><span className="canvas-file-name">{name}</span>
+            {!!linkCount && !picker && <span className="canvas-file-count text-meta" aria-label={fmt(t('canvasFiles.linkCount'), { n: linkCount })}><Link2 size={12} aria-hidden />{linkCount}</span>}
           </button>;
         })}
       </div>
+      {snapshot && expanded.includes('') && !picker && rows.length === 1 && <p className="canvas-files-empty text-control">{t('canvasFiles.empty')}</p>}
     </div>
     {!!missing.length && !picker && <div className="canvas-files-missing"><p className="text-control">{t('canvasFiles.unlocated')}</p>
       {missing.map(b => <button key={JSON.stringify([b.nodeId, b.attachmentId])} type="button" data-tooltip={b.path}
+        data-tooltip-overflow={b.path === leaf(b.path) || undefined}
         onClick={() => { setPicker({ repair: b, source: b.path }); select(''); setError(''); }}>
         {leaf(b.path)} · {t('canvasFiles.locate')}</button>)}</div>}
     {error && <p className="canvas-files-hint text-control text-danger" role="alert">{error}</p>}
@@ -247,9 +298,29 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
             await canvasFiles(canvasId, { op: 'treeRelink', ...picker.repair, path: selected }); cancelPicker(); fileTreeChanged();
           } else await move(picker.source, directory);
         })}>{t(picker.repair ? 'canvasFiles.relink' : 'canvasFiles.moveHere')}</button>
-    </footer> : !!current?.path && <footer className="canvas-files-actions">
-      <button type="button" disabled={busy} onClick={() => { setPicker({ source: selected }); select(parent(selected)); }}>{t('canvasFiles.move')}</button>
-      {!current.folder && <button type="button" disabled={busy} onClick={() => openFile(selected)}>{t('canvasFiles.onCanvas')}</button>}
+    </footer> : !!current?.path && <footer className="canvas-files-selection">
+      <div className="canvas-files-path">
+        <span className="text-control font-mono select-text" data-tooltip={selected} data-tooltip-overflow>{selected}</span>
+        <button type="button" aria-label={t('canvasFiles.copyRelative')} onClick={() => copyPath(selected)}><ClipboardCopy size={14} aria-hidden /></button>
+      </div>
+      {!!links.length && <div className="canvas-files-links">
+        <span className="text-control">{t('canvasFiles.locateNodes')}</span>
+        {links.map(node => {
+          const name = getNodeDisplayName(node.data, t('ctx.unnamedNode'));
+          const code = node.data.nodeNumber ? '#' + node.data.nodeNumber : name;
+          const label = fmt(t('canvasFiles.locateNode'), { name: code === name ? name : code + ' ' + name });
+          return <button type="button" key={node.id} aria-label={label} data-tooltip={code === name ? undefined : label}
+            onClick={() => locateNode(node.id)}>{code}</button>;
+        })}
+      </div>}
+      <div className="canvas-files-actions">
+        <button type="button" disabled={busy} onClick={() => { setPicker({ source: selected }); select(parent(selected)); }}>{t('canvasFiles.move')}</button>
+        {!current.folder && /\.(?:thoughtdag|paradigm)\.json$/i.test(selected) && <button type="button" disabled={busy}
+          onClick={() => void run(() => importCanvasWorkspaceCopy(canvasId, selected))}>{t('canvasFiles.importCopy')}</button>}
+        {!current.folder && <button type="button" className="canvas-files-add" disabled={busy} onClick={() => addFileNode(selected)}>
+          <Plus size={14} aria-hidden />{t('canvasFiles.addNode')}
+        </button>}
+      </div>
     </footer>}
   </div>;
 }

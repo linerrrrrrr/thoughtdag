@@ -67,7 +67,7 @@ export default function DocxHighlighterButton({ active, disabled, color, onToggl
 
   return <>
     <button ref={trigger} type="button" className="native-document-tool native-document-pen"
-      style={{ '--docx-pen-color': color } as CSSProperties} data-docx-highlighter data-highlighter-toggle
+      style={{ '--docx-pen-color': color } as CSSProperties} data-docx-highlighter data-highlighter-toggle data-tooltip=""
       aria-label={t('highlight.pen')} aria-pressed={active} aria-expanded={open} aria-haspopup="dialog"
       aria-controls={open ? id : undefined} aria-keyshortcuts="ArrowDown" disabled={disabled}
       onPointerEnter={event => {
@@ -92,7 +92,7 @@ export default function DocxHighlighterButton({ active, disabled, color, onToggl
       onPointerEnter={cancelLeave} onPointerLeave={event => { if (event.pointerType !== 'touch') leave(); }}>
       <div className="native-document-swatches">
         {swatches.map(([ink, label]) => <button key={ink} type="button" data-docx-ink={ink}
-          aria-label={t(label)} aria-pressed={color === ink} data-tooltip={t(label)}
+          aria-label={t(label)} aria-pressed={color === ink}
           onPointerDown={event => event.preventDefault()} onClick={() => { onColorChange(ink); close(); }}>
           <span style={{ backgroundColor: ink }} />
         </button>)}

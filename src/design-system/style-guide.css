@@ -42,7 +42,7 @@ body.design-system-page { height: auto; min-height: calc(100*var(--ui-vh)); over
 .ds-token-composition { background-image: linear-gradient(to right, var(--node-usage-question) 0 20%, var(--node-usage-answer) 20% 75%, var(--node-usage-tool) 75% 100%); }
 .ds-node-name { padding-bottom: var(--spacing-section-gap); font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; overflow-wrap: anywhere; }
 .ds-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-control-gap); }
-.ds-reader { border: 1px solid var(--color-line); border-radius: var(--radius-panel); overflow: hidden; }
+.ds-reader { overflow: hidden; }
 .ds-reader-heading { border-bottom: 1px solid var(--conversation-line); }
 .ds-reader-heading .ds-caption { display: block; margin-top: var(--spacing-control-gap); }
 .ds-editor { padding: var(--spacing-surface-inset); border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-card); }

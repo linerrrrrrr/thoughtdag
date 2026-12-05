@@ -86,4 +86,13 @@ index.clean();
 assert.equal(marks(), undefined, 'Undo back to the saved baseline clears the overlay');
 index.dispose();
 stop();
+const movedFile = { id: 'external-revision', documentHighlights: [{ id: 'existing-mark', text: 'moved', color,
+  fraction: .5, anchor: { blockId: 'old-block', start: 0, end: 5 } }] };
+items = [block('new-block', textRun('prefix ', 0, false), textRun('moved', 7, true))];
+const external = createDocxHighlightIndex(instance, movedFile);
+const [relocated] = await external.flush();
+assert.equal(relocated.id, 'existing-mark');
+assert.deepEqual(relocated.anchor, { blockId: 'new-block', start: 7, end: 12 },
+  'Opening an externally revised document corrects its saved highlight address before another edit');
+external.dispose();
 console.log('PASS DOCX live highlight identities, adjacent same-color strokes, cross-paragraph grouping, undo/redo, save/reopen and quiet snapshots');

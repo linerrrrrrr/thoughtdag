@@ -111,12 +111,12 @@ export default function RelatedSection({ question, answer }: { question: string;
           <div ref={addRef} onBlur={termEdit.onBlur} className="flex flex-wrap items-center gap-1" data-related-chips>
             {terms.map((term) => (
               <span key={term} className="inline-flex items-center gap-1 text-control px-2 py-0.5 rounded-tag border border-line bg-wash text-ink" data-related-term={term}>
-                {term}<button onClick={() => setTerms(terms.filter((x) => x !== term))} className="text-ink-faint hover:text-ink"><X size={10} /></button>
+                {term}<button aria-label={fmt(t('panel.relatedRemoveTerm'), { name: term })} onClick={() => setTerms(terms.filter((x) => x !== term))} className="text-ink-faint hover:text-ink"><X size={10} /></button>
               </span>
             ))}
             {picked.map((id) => (
               <span key={id} className="inline-flex items-center gap-1 text-control px-2 py-0.5 rounded-tag border border-accent/40 bg-accent/10 text-accent" data-related-topic={id} aria-pressed="true">
-                {nameOf(id)}<button onClick={() => togglePick(id)} className="hover:text-ink"><X size={10} /></button>
+                {nameOf(id)}<button aria-label={fmt(t('panel.relatedRemoveTopic'), { name: nameOf(id) })} onClick={() => togglePick(id)} className="hover:text-ink"><X size={10} /></button>
               </span>
             ))}
             {adding ? (

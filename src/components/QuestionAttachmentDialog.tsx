@@ -88,7 +88,6 @@ export default function QuestionAttachmentDialog({ attachment, scopeKey = '', on
                 style={originalWidth ? { width: `calc(${originalWidth}px / var(--ui-scale))` } : undefined} />
             </div>
             <button type="button" aria-label={t(originalWidth ? 'attach.fitImage' : 'attach.actualSize')}
-              data-tooltip={t(originalWidth ? 'attach.fitImage' : 'attach.actualSize')}
               className="question-attachment-icon" onClick={() => setOriginalWidth(originalWidth ? 0 : image.current?.naturalWidth ?? 0)}>
               {originalWidth ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
             </button>

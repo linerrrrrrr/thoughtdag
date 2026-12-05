@@ -130,7 +130,7 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
         isConnectable={connectable} isConnectableStart={connectable} isConnectableEnd={false}
         className="overview-ruler-mark nodrag nopan" data-overview-ruler-mark={mark.id} data-ruler-kind={kind ?? 'highlight'}
         data-export-ruler-label={readLabel} style={{ top: `${trackHeight ? top / trackHeight * 100 : 0}%`, left, width }}
-        role="button" tabIndex={0} aria-label={label} data-tooltip={label}
+        role="button" tabIndex={0} aria-label={label}
         onPointerDownCapture={event => { delete event.currentTarget.dataset.rulerDragged; }}
         onClickCapture={event => {
           event.stopPropagation();

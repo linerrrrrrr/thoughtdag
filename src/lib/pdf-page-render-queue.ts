@@ -1,8 +1,9 @@
 type Stage = 'bitmap' | 'text';
-type PageWork = { sheet: HTMLElement; stage: Stage };
+export type PdfPageView = { viewport: () => Element | null; reader: boolean };
+type PageWork = { sheet: HTMLElement; stage: Stage; view: PdfPageView };
 type WaitingPage = PageWork & { start: () => void };
 
-/** One queue per document view. Cached bitmaps bypass it. */
+/** Editing views use a local queue. Frozen views share one across a canvas. */
 export class PdfPageRenderQueue {
   private pending = new Set<WaitingPage>();
   private active = new Set<PageWork>();
@@ -10,21 +11,37 @@ export class PdfPageRenderQueue {
   private settleAt = 0;
   private timer?: ReturnType<typeof setTimeout>;
 
-  private readonly viewport: () => Element | null;
+  private preferred?: PdfPageView;
+  private dragging = false;
+  private motionEnds = 0;
+  private readonly frozen: boolean;
 
-  constructor(viewport: () => Element | null) {
-    this.viewport = viewport;
+  constructor(frozen = false) {
+    this.frozen = frozen;
   }
 
-  readonly scrolled = () => {
+  prefer(view: PdfPageView) {
+    if (!this.frozen) return;
+    this.preferred = view;
+    this.schedule();
+  }
+
+  canvasMotion(dragging: boolean, settleAt: number) {
+    this.dragging = dragging;
+    this.motionEnds = settleAt;
+    if (!dragging) this.schedule();
+  }
+
+  scrolled(view: PdfPageView) {
+    this.prefer(view);
     this.settleAt = performance.now() + 100;
     this.schedule();
-  };
+  }
 
-  acquire(sheet: HTMLElement, stage: Stage, signal: AbortSignal): Promise<() => void> {
+  acquire(view: PdfPageView, sheet: HTMLElement, stage: Stage, signal: AbortSignal): Promise<() => void> {
     return new Promise((resolve, reject) => {
       signal.throwIfAborted();
-      const job: WaitingPage = { sheet, stage, start: () => {
+      const job: WaitingPage = { view, sheet, stage, start: () => {
         this.pending.delete(job);
         signal.removeEventListener('abort', cancel);
         this.active.add(job);
@@ -59,18 +76,33 @@ export class PdfPageRenderQueue {
 
   private dispatch() {
     clearTimeout(this.timer);
-    if (!this.pending.size || this.active.size >= 2) return;
-    const viewport = this.viewport()?.getBoundingClientRect();
-    const top = viewport?.top ?? 0, bottom = viewport?.bottom ?? window.innerHeight;
-    const rank = ({ sheet, stage }: PageWork) => {
+    if (!this.pending.size || this.active.size >= (this.frozen ? 1 : 2)) return;
+    const viewports = new Map<PdfPageView, DOMRect | undefined>();
+    const rank = ({ sheet, stage, view }: PageWork) => {
+      if (!viewports.has(view)) viewports.set(view, view.viewport()?.getBoundingClientRect());
+      const viewport = viewports.get(view);
+      const top = viewport?.top ?? 0, bottom = viewport?.bottom ?? window.innerHeight;
       const rect = sheet.getBoundingClientRect();
-      const overlap = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+      let overlap = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+      if (this.frozen) {
+        overlap = Math.min(rect.bottom, bottom, window.innerHeight) - Math.max(rect.top, top, 0);
+        if (rect.left >= window.innerWidth || rect.right <= 0) overlap = 0;
+      }
       // Visible bitmap, visible text, neighbouring bitmap, neighbouring text.
       const priority = (overlap > 0 ? 0 : 2) + (stage === 'bitmap' ? 0 : 1);
-      return { priority, overlap };
+      const preference = this.frozen && view === this.preferred ? 2 : Number(this.frozen && view.reader);
+      return { priority, overlap, preference };
     };
-    const [next] = Array.from(this.pending, job => ({ job, ...rank(job) }))
-      .sort((a, b) => a.priority - b.priority || b.overlap - a.overlap);
+    const remainingMotion = this.motionEnds - performance.now();
+    const pauseCanvas = this.dragging || remainingMotion > 0;
+    const jobs = [...this.pending].filter(job => !pauseCanvas || job.view.reader);
+    if (!jobs.length) {
+      if (!this.dragging) this.timer = setTimeout(() => this.schedule(), remainingMotion);
+      return;
+    }
+    const [next] = jobs.map(job => ({ job, ...rank(job) })).filter(item => !this.frozen || item.overlap > 0)
+      .sort((a, b) => b.preference - a.preference || a.priority - b.priority || b.overlap - a.overlap);
+    if (!next) return;
     const delay = this.settleAt - performance.now();
     if (next.priority >= 2 && delay > 0) {
       this.timer = setTimeout(() => this.schedule(), delay);

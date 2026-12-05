@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { createPortal } from 'react-dom';
 import { useUiStore, confirmDialog, toast } from '../../lib/ui-store';
@@ -27,6 +27,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
   const setScaleDefault = useUiStore((s) => s.setRecallScale);
   const judgeCfg = useUiStore((s) => s.judge);
   const judged = judgeConfigured(judgeCfg);
+  const judgeHintId = useId();
   const node = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data : undefined));
   const on = nodeId ? (node?.recall ?? enabled) : (override?.enabled ?? enabled);
   const reach = nodeId ? (node?.recallReach ?? reachDefault) : (override?.reach ?? reachDefault);
@@ -68,9 +69,8 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
     toast('success', t('recall.menuDefaultDone'), 3000);
     setOpen(false);
   };
-  const seg = (key: string, active: boolean, disabled: boolean, label: string, onClick: () => void, title?: string) => (
-    // greyed, not disabled: a disabled button gets no hover, and the hover is where the reason lives
-    <button key={key} type="button" aria-disabled={disabled || undefined} onClick={disabled ? undefined : onClick} data-tooltip={title} className={`px-2 py-0.5 rounded-tag text-control whitespace-nowrap transition-colors ${active ? 'bg-action text-white' : disabled ? 'text-ink-faint opacity-50' : 'text-ink-muted hover:bg-wash'}`} data-recall-menu-option={key}>{label}</button>
+  const seg = (key: string, active: boolean, disabled: boolean, label: string, onClick: () => void, describedBy?: string) => (
+    <button key={key} type="button" aria-disabled={disabled || undefined} aria-describedby={describedBy} onClick={disabled ? undefined : onClick} className={`px-2 py-0.5 rounded-tag text-control whitespace-nowrap transition-colors ${active ? 'bg-action text-white' : disabled ? 'text-ink-faint opacity-50' : 'text-ink-muted hover:bg-wash'}`} data-recall-menu-option={key}>{label}</button>
   );
   return (
     <div ref={root} className="relative shrink-0">
@@ -96,16 +96,17 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
         <div ref={menu} className="fixed w-[296px] max-w-[calc(100*var(--ui-vw)-16px)] max-h-(--menu-available-height) overflow-y-auto overscroll-contain rounded-overlay border border-line bg-card shadow-lg p-3 z-[90] text-control space-y-2.5" data-type-surface="portal" data-recall-menu data-recall-menu-scope={nodeId ? 'node' : 'ask'} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}>
           <div className="flex items-center justify-between gap-3">
             <span className="text-ink font-medium">{t('recall.menuOn')}</span>
-            <button type="button" role="switch" aria-checked={on} onClick={() => apply({ enabled: !on })} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-recall-menu-switch>
+            <button type="button" role="switch" aria-label={t('recall.menuOn')} aria-checked={on} onClick={() => apply({ enabled: !on })} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-recall-menu-switch>
               <span className={`absolute top-0.5 left-0.5 w-4 h-4 shape-circle bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
             </button>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-ink-faint whitespace-nowrap">{t('recall.menuReach')}</span>
             <div className="flex gap-0.5" data-recall-menu-reach>
-              {(['light', 'deep', 'full'] as RecallReach[]).map((r) => seg(r, reach === r, !on || (!judged && r !== 'light'), reachLabel(r), () => void pickReach(r), on && !judged && r !== 'light' ? t('recall.menuNeedsJudge') : undefined))}
+              {(['light', 'deep', 'full'] as RecallReach[]).map((r) => seg(r, reach === r, !on || (!judged && r !== 'light'), reachLabel(r), () => void pickReach(r), on && !judged && r !== 'light' ? judgeHintId : undefined))}
             </div>
           </div>
+          {on && !judged && <p id={judgeHintId} className="text-control text-ink-muted">{t('recall.menuNeedsJudge')}</p>}
           <div className="flex items-center justify-between gap-2">
             <span className="text-ink-faint whitespace-nowrap">{t('recall.menuScale')}</span>
             <div className="flex gap-0.5" data-recall-menu-scale>

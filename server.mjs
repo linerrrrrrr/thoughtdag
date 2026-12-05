@@ -593,7 +593,7 @@ app.use(cors({
   },
 }));
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
-const storage = localRequire('./runtime/project-storage.cjs').projectStorage(projectRoot, process.env);
+const storage = localRequire('./runtime/project-storage.cjs').projectStorage(projectRoot, process.env, true, process.env.THOUGHTDAG_PACKAGED_HOME);
 if (storage) {
   process.env.THOUGHTDAG_HOME = storage.dataRoot;
   process.env.THOUGHTDAG_DISK_STORAGE = '1';

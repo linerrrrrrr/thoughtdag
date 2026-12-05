@@ -2,6 +2,8 @@ import { canvasTypeVariables } from './canvas-typography';
 import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
+import { readerDockGeometry } from './reader-dock';
+import { uiRect, uiViewport } from './ui-scale';
 
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
@@ -10,8 +12,7 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
   const world = flow.querySelector('.react-flow__viewport');
   const initial = JSON.parse(flow.dataset.exportCamera);
   const typography = JSON.parse(flow.dataset.exportTypography);
-  const canvasArea = flow.parentElement;
-  const panelHost = canvasArea.parentElement;
+  const panelHost = flow.closest('[data-canvas-workspace]');
   let { x, y, zoom } = initial;
   let styledZoom = zoom;
   const frameHeaders = [...world.querySelectorAll('[data-frame-header]')].map(element => ({
@@ -86,7 +87,10 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
   let panEnabled = flow.querySelector('.react-flow__controls-pan')?.getAttribute('aria-pressed') === 'true';
   let readingId = flow.dataset.openReader;
   let readerMode = flow.dataset.readerMode;
-  const dockFits = () => window.innerWidth / (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1) >= Number(flow.dataset.dockMinWidth);
+  function readerDock() {
+    const details = panelHost.querySelector('[data-focus-panel]');
+    return readerDockGeometry(uiViewport().width, readerMode === 'dock', Number(flow.dataset.readerWidth), details ? uiRect(details).width : 0);
+  }
   const scrollPosition = scope => {
     for (const el of scope.querySelectorAll('[data-export-scroll-top],[data-export-scroll-left]')) {
       el.scrollTop = Number(el.dataset.exportScrollTop) || 0;
@@ -198,7 +202,6 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
   function closeReader() {
     const panel = opened ?? document.querySelector('[data-material-reader]');
     if (!panel) return false;
-    if (panel.hasAttribute('data-reader-docked') || panel.hasAttribute('data-reader-strip')) canvasArea.style.left = '0px';
     panel.remove(); opened = null; readingId = null; trigger?.focus({ preventScroll: true }); return true;
   }
   function read(card, action) {
@@ -207,14 +210,13 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
     closeReader();
     trigger = action ?? card;
     readingId = card.dataset.id;
-    opened = template.content.firstElementChild.cloneNode(true);
-    const dock = readerMode === 'dock' && dockFits()
-      && document.querySelector(`template[data-reading-dock="${CSS.escape(readingId)}"]`);
-    if (dock) {
-      const sheet = dock.content.firstElementChild.cloneNode(true);
-      sheet.querySelector('[data-export-reading-body]').replaceWith(opened.querySelector('[data-export-reading-body]'));
-      opened = sheet;
-      canvasArea.style.left = opened.style.width;
+    const dock = readerDock();
+    const layout = dock.collapsed ? 'strip' : 'dock';
+    const shell = dock.docked ? document.querySelector(`template[data-reading-${layout}="${CSS.escape(readingId)}"]`) : template;
+    opened = shell.content.firstElementChild.cloneNode(true);
+    if (dock.docked) {
+      opened.style.width = dock.width + 'px';
+      if (!dock.collapsed) opened.querySelector('[data-export-reading-body]').replaceWith(template.content.querySelector('[data-export-reading-body]').cloneNode(true));
     }
     opened.setAttribute('data-offline-reader', '');
     panelHost.append(opened);
@@ -243,16 +245,26 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
     const body = opened?.querySelector('[data-reader-body]');
     if (body && scroll) body.scrollTop = scroll;
   }
-  window.addEventListener('resize', () => {
-    const panel = document.querySelector('[data-material-reader]');
-    if (readerMode === 'dock' && readingId && panel && dockFits() !== panel.matches('[data-reader-docked],[data-reader-strip]')) switchReaderLayout();
-  });
+  function syncReaderLayout() {
+    const panel = panelHost.querySelector('[data-material-reader]');
+    if (!readingId || !panel) return;
+    const dock = readerDock();
+    if (dock.docked !== panel.matches('[data-reader-docked],[data-reader-strip]') || dock.collapsed !== panel.hasAttribute('data-reader-strip')) switchReaderLayout();
+    else if (dock.docked) panel.style.width = dock.width + 'px';
+  }
+  function syncWorkspaceLayout() {
+    const details = panelHost.querySelector('[data-focus-panel]');
+    if (details && !details.getClientRects().length) details.remove();
+    syncReaderLayout();
+  }
+  syncWorkspaceLayout();
+  window.addEventListener('resize', syncWorkspaceLayout);
   document.addEventListener('submit', e => e.preventDefault());
   function closeDetails() {
     const panel = document.querySelector('[data-focus-panel]');
     if (!panel) return;
     panel.remove();
-    document.querySelector('[data-canvas-header]')?.style.removeProperty('right');
+    syncReaderLayout();
     detailTrigger?.focus({ preventScroll: true });
   }
   const frameTrigger = document.querySelector('[data-frame-nav-trigger]');
@@ -343,7 +355,7 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
     if (pan) { panEnabled = !panEnabled; pan.setAttribute('aria-pressed', String(panEnabled)); return; }
     if (el.closest('[data-material-reader-close]') || el === opened) return closeReader();
     if (el.closest('[data-reader-strip-expand]') && readingId) {
-      closeDetails(); readerMode = 'dock'; switchReaderLayout(); return;
+      closeDetails(); return;
     }
     if (el.closest('[data-reader-expand],[data-reader-dock]') && readingId) {
       readerMode = el.closest('[data-reader-expand]') ? 'full' : 'dock';
@@ -355,14 +367,13 @@ import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geo
       const id = details.dataset.nodeDetails;
       const panel = document.querySelector('[data-focus-panel]');
       const active = panel?.dataset.focusNodeId === id;
-      closeDetails();
       const template = document.querySelector(`template[data-reading-details="${CSS.escape(id)}"]`);
-      if (active || !template) return;
+      if (active || !template) return closeDetails();
       detailTrigger = details;
       const copy = template.content.firstElementChild.cloneNode(true);
-      panelHost.append(copy);
-      const header = document.querySelector('[data-canvas-header]');
-      if (header) header.style.right = `calc(min(${copy.style.width}, 70 * var(--ui-vw)) + 24px)`;
+      if (panel) panel.replaceWith(copy);
+      else panelHost.append(copy);
+      syncWorkspaceLayout();
       copy.querySelector('[data-node-details-close]')?.focus({ preventScroll: true }); return;
     }
     if (el.closest('.react-flow__minimap-svg') && svg) {

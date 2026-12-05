@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import AgentConnectionSection from '../../../src/components/ui/AgentConnectionSection';
 import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
 import AgentPermissionChip from '../../../src/components/ui/AgentPermissionChip';
@@ -92,8 +93,23 @@ export function Badge() {
     <NodeExecutionBadge data={{ model }} /></div>;
 }
 export function Recall() { return <><RecallChip /><ConfirmDialog /></>; }
-export function Tooltip() {
-  return <><button className="border border-line rounded-control px-3 py-1 text-control" data-tooltip="显示画布的完整内容">适合窗口</button><GlobalTooltip /></>;
+export function Tooltip({ focusIcon = false }: { focusIcon?: boolean } = {}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const label = expanded ? '收起文件名' : '展开文件名';
+  const Icon = expanded ? Minimize2 : Maximize2;
+  const name = '季度研究材料与访谈记录汇总.pdf';
+  const toggle = () => setExpanded(value => !value);
+  useEffect(() => { if (focusIcon) trigger.current?.focus(); }, [focusIcon]);
+
+  return <div className="flex flex-wrap items-center gap-3">
+    <button type="button" ref={trigger} className="grid size-8 place-items-center rounded-control border border-line"
+      aria-label={label} onClick={toggle}><Icon size={16} aria-hidden="true" /></button>
+    <button type="button" className="h-8 rounded-control border border-line px-3 text-control" onClick={toggle}>{label}</button>
+    <span className={`min-w-0 truncate text-control ${expanded ? 'max-w-full' : 'max-w-28'}`}
+      data-tooltip={name} data-tooltip-overflow>{name}</span>
+    <GlobalTooltip />
+  </div>;
 }
 export function Harness() {
   const [showChat, change] = useState(false);

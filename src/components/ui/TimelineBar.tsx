@@ -79,7 +79,7 @@ export function TimelineBar() {
     >
       <button
         onClick={() => setOverviewOpen(true)}
-        data-tooltip={t('timeline.openOverview')} aria-label={t('timeline.openOverview')}
+        aria-label={t('timeline.openOverview')}
         data-timeline-overview-btn
         className="pointer-events-auto self-start ml-[9px] w-control-size h-control-size rounded-control flex items-center justify-center text-ink-faint/70 hover:text-accent hover:bg-accent/10 transition-colors"
       >
@@ -98,6 +98,7 @@ export function TimelineBar() {
               <button
                 key={e.id}
                 data-timeline-dot={e.id}
+                data-tooltip=""
                 onMouseEnter={() => setHover({ id: e.id, idx: i })}
                 onMouseLeave={(ev) => { if (document.activeElement !== ev.currentTarget) setHover((h) => (h?.id === e.id ? null : h)); }}
                 onFocus={(ev) => { if (ev.currentTarget.matches(':focus-visible')) setHover({ id: e.id, idx: i }); }}

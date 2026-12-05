@@ -22,6 +22,7 @@ export const DIAGRAMS = { ...componentStory('DIAGRAMS'), name: "指南操作图�
 export const DigestBody = { ...componentStory('DigestBody'), name: "材料导读与页码引用" };
 export const DocumentAttachmentCard = { ...componentStory('DocumentAttachmentCard'), name: "节点文档卡片" };
 export const DocumentEditPreview = { ...componentStory('DocumentEditPreview'), name: "文档替换预览" };
+export const DocumentFreezeButton = { ...componentStory('DocumentFreezeButton'), name: "DocumentFreezeButton" };
 export const DocumentOriginalButton = { ...componentStory('DocumentOriginalButton'), name: "下载原件按钮" };
 export const DocumentRichBody = { ...componentStory('DocumentRichBody'), name: "文档富文本正文" };
 export const DocxCardPreview = { ...componentStory('DocxCardPreview'), name: "DocxCardPreview" };

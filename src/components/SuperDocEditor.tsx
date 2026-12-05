@@ -16,7 +16,7 @@ import DocxCardPreview, { type DocxPreviewCaret } from './DocxCardPreview';
 import {
   activateDocx, activeDocxSession, attachDocxHost, claimDocxHost, docxSnapshot,
   exportDocxSession, getDocxSession, saveDocxSession, startDocxSession,
-  subscribeDocx, updateDocxAttachment, updateDocxHostMode,
+  subscribeDocx, updateDocxAttachment, updateDocxHostMode, docxReadingKey, rememberedDocxProgress, rememberDocxProgress,
 } from '../lib/docx-session';
 import SuperDocToolbar from './SuperDocToolbar';
 import './SuperDocEditor.css';
@@ -30,16 +30,26 @@ function CanvasDocxViewportSync({ viewport }: { viewport: ReturnType<typeof getD
   return null;
 }
 
-export default function SuperDocEditor({ nodeId, attachment, compact = false, readOnly = false, onEditingChange, actionsHost, statusHost, rulerMark }: {
+export default function SuperDocEditor({ nodeId, attachment, compact = false, readOnly = false, onEditingChange, actionsHost, statusHost, rulerMark, onRulerMarkHandled }: {
   nodeId: string; attachment: Attachment; compact?: boolean; readOnly?: boolean;
   onEditingChange?: (attachmentId: string, active: boolean) => void;
   actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null;
   rulerMark?: OverviewRulerMark;
+  onRulerMarkHandled?: (mark: OverviewRulerMark) => void;
 }) {
   // Project hydration swaps graph data before activeId. Remove view hosts
   // through that interval; their document sessions and drafts remain alive.
   const switching = useProjects(state => state.switching);
-  return switching ? null : <LiveDocxEditor nodeId={nodeId} attachment={attachment} compact={compact} readOnly={readOnly}
+  const projectId = useProjects(state => state.activeId) ?? 'default';
+  if (switching) return null;
+  if (attachment.documentFrozen) return <div className={`docx-workspace nodrag nopan nowheel ${compact ? 'docx-workspace--compact' : ''}`}
+    data-docx-frozen={attachment.id} onDoubleClick={event => event.stopPropagation()}>
+    <div className="docx-frozen-host">
+      <DocxCardPreview key={attachment.id + (attachment.editedDocxRevision ?? '')} attachment={attachment}
+        readingKey={docxReadingKey(projectId, nodeId, attachment.id)} rulerMark={rulerMark} onRulerMarkHandled={onRulerMarkHandled} readOnly opening={false} />
+    </div>
+  </div>;
+  return <LiveDocxEditor nodeId={nodeId} attachment={attachment} compact={compact} readOnly={readOnly}
     onEditingChange={onEditingChange} actionsHost={actionsHost} statusHost={statusHost} rulerMark={rulerMark} />;
 }
 
@@ -78,6 +88,18 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
   // Focus the native input after an explicit open only if the user is still
   // waiting in this card. A slow load must not steal focus from another node.
   const previewCaret = useRef<DocxPreviewCaret | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!readyInstance || !host) return;
+    const key = docxReadingKey(projectId, nodeId, attachment.id);
+    const progress = rememberedDocxProgress(key);
+    if (!progress) return;
+    const frame = requestAnimationFrame(() => {
+      if (session.owner !== host) return;
+      if (!previewCaret.current) session.viewport.restoreReadingProgress(progress);
+      rememberDocxProgress(key, 0);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [readyInstance, host, session, projectId, nodeId, attachment.id]);
   useEffect(() => {
     if (!readyInstance || !host || document.activeElement !== host) return;
     let cancelled = false;
@@ -176,11 +198,11 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
   const showToolbar = !!toolbarInstance && (compact || !!readerToolbar);
   const hideToolbar = () => activateDocx(null);
   const actions = showToolbar ? <button type="button" data-type-surface="portal" data-export-omit="files" data-docx-hide-tools
-    aria-label={t('nativeDocument.hideTools')} data-tooltip={t('nativeDocument.hideTools')} onClick={hideToolbar}><X size={15} /></button> : <>
+    aria-label={t('nativeDocument.hideTools')} onClick={hideToolbar}><X size={15} /></button> : <>
     {!readOnly && <button type="button" data-type-surface="portal" data-superdoc-save disabled={session.saving || session.conflict || session.status !== 'ready' || !needsSave}
-      onClick={save} aria-label={t('common.save')} data-tooltip={t('document.saveNode')}><Save size={15} /></button>}
+      onClick={save} aria-label={t('document.saveNode')}><Save size={15} /></button>}
     <button type="button" data-type-surface="portal" data-superdoc-export disabled={session.started && session.status !== 'ready'} onClick={exportFile}
-      aria-label={t('richDocument.exportDocx')} data-tooltip={t('richDocument.exportDocx')}><FileDown size={15} /></button>
+      aria-label={t('richDocument.exportDocx')}><FileDown size={15} /></button>
   </>;
   return <div className={`docx-workspace nodrag nopan nowheel ${compact ? 'docx-workspace--compact' : ''}`}
     data-superdoc-editor={attachment.id} data-superdoc-ready={session.status === 'ready'}

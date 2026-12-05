@@ -122,7 +122,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
     role="group" aria-label={t(objectBounds ? 'format.size' : 'selection.region')}
     onPointerDown={event => { if (event.button === 0) event.stopPropagation(); }}
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-    <button type="button" className="selection-region-hit" data-selection-region-hit
+    <button type="button" className="selection-region-hit" data-selection-region-hit data-tooltip=""
       data-selection-region-resume={!editing || undefined} data-cursor={leftDragPans ? 'draggable' : 'action'}
       tabIndex={editing ? -1 : undefined} aria-label={t(!editing ? 'selection.resumeRegion' : objectBounds ? 'format.size' : 'selection.region')}
       onClick={() => useCanvasEditing.getState().resumeSelectionRegion()}

@@ -6,6 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "icons": "node scripts/generate-icons.cjs",
     "payload": "node scripts/prepare-payload.mjs",
     "dist:mac": "npm run payload && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:win": "npm run payload && electron-builder --win nsis --x64 --publish never",
@@ -26,7 +27,7 @@
         ]
       }
     ],
-    "icon": "build/icon.png",
+    "icon": "../public/favicon.svg",
     "directories": {
       "output": "out"
     },
@@ -68,6 +69,7 @@
       "notarize": true
     },
     "win": {
+      "icon": "../public/favicon.ico",
       "target": "nsis"
     },
     "linux": {

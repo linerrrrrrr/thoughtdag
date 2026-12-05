@@ -12,6 +12,7 @@ import { isImeComposing, generateId } from '../utils';
 import { askCanvas, aliasNodes, answerForCanvas, nodeLabel, type CanvasChatTurn } from '../lib/canvas-chat';
 import { makeNode } from '../lib/import-chat';
 import { nodeRect } from '../lib/frames';
+import { getNodeNameSource } from '../lib/node-display-name';
 import { Markdown } from './Markdown';
 import { COLORS } from '../lib/constants';
 import type { ThoughtEdge } from '../types';
@@ -55,6 +56,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   useEffect(() => { setFocusCleared(false); }, [selectedNodeId]);
   const focusId = !focusCleared && selectedNodeId && nodes.some((n) => n.id === selectedNodeId && !n.data.archived) ? selectedNodeId : null;
   const focusNode = focusId ? nodes.find((n) => n.id === focusId) : undefined;
+  const focusName = focusNode ? getNodeNameSource(focusNode.data, t('ctx.unnamedNode')) : '';
   const { byId } = useMemo(() => aliasNodes(nodes), [nodes]);
 
   const send = async () => {
@@ -137,7 +139,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
         <MessageCircleQuestion size={15} strokeWidth={1.75} className="text-accent" />
         <span className="text-title font-semibold text-ink flex-1">{t('chat.title')}</span>
         <button type="button" onClick={() => { setTurns([]); saveTurns(projectId, []); }} disabled={!turns.length || busy} className="text-control text-ink-faint hover:text-ink disabled:opacity-40" data-chat-clear>{t('chat.clear')}</button>
-        <button type="button" onClick={onClose} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control flex items-center justify-center hover:bg-wash" aria-label={t('common.close')}><X size={15} strokeWidth={1.75} /></button>
+        <button type="button" onClick={onClose} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control flex items-center justify-center hover:bg-wash" aria-label={fmt(t('common.closeNamed'), { name: t('chat.title') })}><X size={15} strokeWidth={1.75} /></button>
       </div>
       <div ref={list} className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-body" data-chat-turns>
         {!turns.length && (
@@ -185,7 +187,13 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
         )}
         <div className="flex items-center gap-1.5 text-control text-ink-faint min-w-0" data-chat-focus>
           {focusNode
-            ? <><span className="shrink-0">{t('chat.focus')}</span><button type="button" onClick={() => onLocate(focusNode.id)} className="text-accent truncate min-w-0 hover:underline">{nodeLabel(focusNode.data, lang).split('：')[0]}</button><button type="button" onClick={() => setFocusCleared(true)} className="shrink-0 w-5 h-5 rounded-control hover:bg-wash flex items-center justify-center" aria-label={t('chat.focusAll')}><X size={11} /></button></>
+            ? <>
+              <span className="shrink-0">{t('chat.focus')}</span>
+              <button type="button" onClick={() => onLocate(focusNode.id)} className="text-accent truncate min-w-0 hover:underline"
+                data-tooltip={focusName} data-tooltip-overflow>{focusName}</button>
+              <button type="button" onClick={() => setFocusCleared(true)} className="shrink-0 w-5 h-5 rounded-control hover:bg-wash flex items-center justify-center"
+                aria-label={t('chat.clearFocus')}><X size={11} /></button>
+            </>
             : <span className="truncate min-w-0"><span className="text-ink-muted">{t('chat.focusAll')}</span> · {t('chat.focusAllHint')}</span>}
         </div>
         <div className="flex items-end gap-1.5">
@@ -199,7 +207,9 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             onInput={(e) => { const ta = e.currentTarget; ta.style.height = 'auto'; ta.style.height = `${Math.min(120, ta.scrollHeight)}px`; }}
             data-chat-input
           />
-          <button type="button" onClick={() => void send()} disabled={!draft.trim() || busy} className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 shrink-0" aria-label={t('chat.send')} data-chat-send><Send size={14} strokeWidth={1.75} /></button>
+          <button type="button" onClick={() => void send()} disabled={!draft.trim() || busy} className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 shrink-0"
+            aria-label={t('chat.send')} aria-keyshortcuts="Enter" data-tooltip={fmt(t('canvas.shortcutHint'), { action: t('chat.send'), shortcut: 'Enter' })}
+            data-chat-send><Send size={14} strokeWidth={1.75} /></button>
         </div>
       </div>
     </div>

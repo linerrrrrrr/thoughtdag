@@ -21,6 +21,7 @@ import { useT, fmt } from '../../i18n';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const day = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : '');
+const sourceBadgeClass = 'inline-flex max-w-full items-center gap-0.5 font-mono text-control text-ink-faint border border-line rounded-tag px-1 [overflow-wrap:anywhere]';
 const autoMerged = new Set<string>();
 const EVIDENCE_KEY = { stated: 'mp.evidenceStated', inferred: 'mp.evidenceInferred', manual: 'mp.evidenceManual', folded: 'mp.evidenceFolded' } as const satisfies Record<LineNote['evidence'], string>;
 
@@ -62,7 +63,7 @@ function ProfileDrawer({ kind, onClose }: { kind: ProfileKind; onClose: () => vo
         {doc.updatedAt && <span className="text-meta text-ink-faint">{fmt(t('mp.updatedAt'), { d: day(doc.updatedAt) })}</span>}
         <span className="flex-1" />
         {!editing && <button onClick={() => { setText(useUiStore.getState().drafts[draftKey] ?? lines.join('\n')); setEditing(true); }} className="text-control px-2.5 py-1 rounded-control border border-line hover:bg-wash" data-mp-profile-edit>{t('mp.edit')}</button>}
-        {lines.length > 0 && <button onClick={() => downloadFile(`thoughtdag-${kind}.json`, JSON.stringify({ kind, lines, notes: doc.notes ?? [], updatedAt: doc.updatedAt, changelog: doc.changelog }, null, 2), 'application/json')} data-tooltip={t('mp.export')} className="text-control px-2 py-1 rounded-control text-ink-faint hover:text-ink flex items-center gap-1"><FileDown size={12} strokeWidth={1.75} /> {t('common.export')}</button>}
+        {lines.length > 0 && <button onClick={() => downloadFile(`thoughtdag-${kind}.json`, JSON.stringify({ kind, lines, notes: doc.notes ?? [], updatedAt: doc.updatedAt, changelog: doc.changelog }, null, 2), 'application/json')} className="text-control px-2 py-1 rounded-control text-ink-faint hover:text-ink flex items-center gap-1"><FileDown size={12} strokeWidth={1.75} /> {t('mp.export')}</button>}
         <button onClick={onClose} className="text-control px-2 py-1 rounded-control text-ink-muted hover:bg-wash">{t('common.close')}</button>
       </div>
       {editing ? (
@@ -196,7 +197,16 @@ function DossierDrawer({ topicId, name, onClose, onChanged, onOpened }: { topicI
                     {lines.map((s, i) => (
                       <li key={i} className="flex flex-wrap items-baseline gap-x-1.5">
                         <span>{s.text}</span>
-                        {s.src.map((k) => { const src = d!.sources[k]; return src ? <button key={k} onClick={() => void openSource(k)} data-tooltip={`${src.title} · ${t('mp.sourceOpen')}`} className="inline-flex items-center gap-0.5 font-mono text-control text-ink-faint border border-line rounded-tag px-1 hover:text-accent hover:border-accent/40" data-mp-source>{src.runner} · {day(src.at)}{src.kind === 'turn' && <ExternalLink size={9} />}</button> : k.startsWith('filed:') ? <span key={k} className="font-mono text-control text-ink-faint border border-line rounded-tag px-1">{t('mp.filedTag')}</span> : null; })}
+                        {s.src.map((k) => {
+                          const src = d!.sources[k];
+                          if (!src) return k.startsWith('filed:') ? <span key={k} className={sourceBadgeClass}>{t('mp.filedTag')}</span> : null;
+                          const label = [src.runner, day(src.at)].filter(Boolean).join(' · ');
+                          if (src.kind === 'memory') return <span key={k} className={sourceBadgeClass} data-mp-source>{[label, src.title].filter(Boolean).join(' · ')}</span>;
+                          return <button key={k} onClick={() => void openSource(k)} data-tooltip={src.title || undefined}
+                            aria-label={t('mp.sourceOpen') + ' · ' + label} className={sourceBadgeClass + ' hover:text-accent hover:border-accent/40'} data-mp-source>
+                            {label}<ExternalLink size={9} aria-hidden />
+                          </button>;
+                        })}
                       </li>
                     ))}
                   </ul>

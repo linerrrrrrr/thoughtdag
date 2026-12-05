@@ -75,11 +75,11 @@ export default defineConfig(({ command, mode, isPreview }) => {
   const storage = options ? localRequire(storageFile) as {
     createBrowserStorage: (options: StorageOptions) => (req: IncomingMessage, res: ServerResponse, next: () => void) => void
   } : null
-  const privateDirs = [resolve(projectRoot, 'local-data')]
+  const privateDirs = [resolve(projectRoot, 'local-data'), resolve(projectRoot, 'Canvas Files')]
   if (options && !options.database) {
     // Some existing installations put browser-storage/ in the checkout itself.
     if (inside(options.dataRoot, projectRoot)) {
-      for (const dir of ['browser-storage', 'desktop-profile', 'workspaces', 'canvases', 'tmp']) {
+      for (const dir of ['browser-storage', 'desktop-profile', 'workspaces', 'canvases', 'Canvas Files', 'tmp']) {
         privateDirs.push(resolve(options.dataRoot, dir))
       }
     } else privateDirs.push(options.dataRoot)
@@ -104,10 +104,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
     worker: { format: 'es' },
     server: {
       fs: {
-        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'],
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**', '**/Canvas Files/**'],
       },
       watch: {
-        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**', '**/local-data/**'],
+        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**', '**/local-data/**', '**/Canvas Files/**'],
       },
     },
   }

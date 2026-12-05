@@ -7,6 +7,8 @@ import { useStore } from '../store';
 import { useNodeDetail } from '../lib/node-detail';
 import { toast, useUiStore } from '../lib/ui-store';
 import { useProjects } from '../store/projects';
+import { nodeDraftKey } from '../lib/node-draft-key';
+import { useSessionDraft } from '../lib/use-session-draft';
 import { hasNodeFileHost, openNodeFile } from '../lib/node-files';
 import { revealLocalPath } from '../lib/local-path';
 import { extractImage, fetchLinkIntoNode, ingestFiles } from '../lib/content';
@@ -46,10 +48,10 @@ const DOCUMENT_BODY_MAX = 520;
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('.react-flow__resize-control, .react-flow__controls');
 
-function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; attachment: Attachment; onClose: () => void }) {
+function ExtractionEditor({ nodeId, attachment, draftKey, onClose }: { nodeId: string; attachment: Attachment; draftKey: string; onClose: () => void }) {
   const t = useT();
-  const draftKey = `extraction:${nodeId}:${attachment.id}`;
-  const [draft, setDraft] = useState(() => useUiStore.getState().drafts[draftKey] ?? attachment.extractedText ?? '');
+  const [draft, setDraft] = useSessionDraft(draftKey, attachment.extractedText);
+  const hasUnsavedEdits = draft !== (attachment.extractedText ?? '');
   const editRef = useRef<HTMLDivElement>(null);
   const discard = () => { useUiStore.getState().setDraft(draftKey, ''); onClose(); };
   const isExtractToggle = (target: EventTarget | null) => target instanceof Element && target.closest('[data-extract-toggle]')?.getAttribute('data-extract-toggle') === attachment.id;
@@ -59,7 +61,7 @@ function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; att
     ignoreFocusOutside: target => isExtractToggle(target) || isGeometryControl(target),
   });
   const save = () => {
-    if (draft !== (attachment.extractedText ?? '')) {
+    if (hasUnsavedEdits) {
       useStore.getState().pushHistory();
       useStore.getState().setAttachmentData(nodeId, attachment.id, { extractedText: draft, extractedBy: 'manual' });
       useStore.getState().pushHistory();
@@ -71,19 +73,21 @@ function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; att
       <textarea
         value={draft}
         aria-describedby={`extraction-hint-${attachment.id}`}
-        onChange={event => { setDraft(event.target.value); useUiStore.getState().setDraft(draftKey, event.target.value, true); }}
+        onChange={event => setDraft(event.target.value)}
         rows={7}
         autoFocus
         className="w-full min-h-0 text-body text-ink bg-surface border border-line rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 resize-y nopan nowheel"
       />
       <div data-export-omit="edit" className="flex shrink-0 items-center gap-2 flex-wrap">
-        <button onClick={() => { discard(); void extractImage(nodeId, attachment.id); }} className="text-control text-ink-muted hover:text-ink px-2 py-1.5 rounded-control flex items-center gap-1">
-          <RefreshCw size={12} strokeWidth={1.75} /> {t('content.reExtractAgain')}
+        <button aria-describedby={hasUnsavedEdits ? `extraction-replace-${attachment.id}` : undefined}
+          onClick={() => { discard(); void extractImage(nodeId, attachment.id); }} className="text-control text-ink-muted hover:text-ink px-2 py-1.5 rounded-control flex items-center gap-1">
+          <RefreshCw size={12} strokeWidth={1.75} /> {t(attachment.extractedText ? 'content.replaceExtraction' : 'content.reExtractAgain')}
         </button>
         <div className="flex-1" />
         <button onClick={discard} className="text-control text-ink-muted hover:bg-wash px-3 py-1.5 rounded-control">{t('common.cancel')}</button>
         <button onClick={save} className="text-control bg-accent text-white hover:bg-accent/90 px-3 py-1.5 rounded-control">{t('common.save')}</button>
       </div>
+      {hasUnsavedEdits && <p id={`extraction-replace-${attachment.id}`} data-export-omit="edit" className="text-control text-ink-muted">{t('content.reExtractDiscardsEdits')}</p>}
       <p id={`extraction-hint-${attachment.id}`} className="material-edit-hint text-control text-ink-faint">{t('content.draftExitHint')}</p>
     </div>
   );
@@ -91,6 +95,7 @@ function ExtractionEditor({ nodeId, attachment, onClose }: { nodeId: string; att
 
 export default function ContentNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   const t = useT();
+  const projectId = useProjects(state => state.activeId);
   const pdfImport = usePdfImportProgress(id);
   const deleteNode = useStore((s) => s.deleteNode);
   const removeAttachment = useStore((s) => s.removeAttachment);
@@ -313,7 +318,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           {kind === 'file' && attachments.length === 1 && !hasNativeDocxSource(attachments[0])
             && <DocumentOriginalButton attachment={attachments[0]} compact />}
           {kind === 'file' && !isViewerMode && attachments.length === 1 && hasNodeFileHost() && window.desktopLocal?.reveal &&
-            <button type="button" data-export-omit="files" aria-label={t('local.reveal')} data-tooltip={t('local.reveal')}
+            <button type="button" data-export-omit="files" aria-label={t('local.reveal')}
               onClick={event => {
                 event.stopPropagation();
                 void openNodeFile(useProjects.getState().activeId ?? 'default', id, attachments[0])
@@ -334,7 +339,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           </button>}
           <button
             onClick={(e) => { e.stopPropagation(); useUiStore.getState().setReaderNodeId(id, kind === 'file' && attachments[0] ? { attachmentId: attachments[0].id } : undefined); }}
-            data-open-export-reader={id} data-tooltip={t('reader.open')} aria-label={t('reader.open')}
+            data-open-export-reader={id} aria-label={t('reader.open')}
             data-document-open={kind === 'file' && attachments[0] && isEditableDocument(attachments[0]) ? attachments[0].id : undefined}
             className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
           >
@@ -346,7 +351,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              data-tooltip={t('content.linkOpen')} aria-label={t('content.linkOpen')}
+              aria-label={t('content.linkOpen')}
               className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
             >
               <ExternalLink size={13} strokeWidth={1.75} />
@@ -475,7 +480,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                         aria-expanded={openExtract === att.id}
                         className="inline-flex items-center gap-1 text-control text-ink-muted hover:bg-wash px-2 py-1 rounded-control"
                       >
-                        {useUiStore.getState().drafts[`extraction:${id}:${att.id}`] !== undefined
+                        {useUiStore.getState().drafts[nodeDraftKey('extraction', projectId, id, att.id)] !== undefined
                           ? t('content.resumeDraft')
                           : <>{t('content.extracted')}{att.extractedBy ? ` · ${att.extractedBy}` : ''}</>}
                         {openExtract === att.id ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
@@ -497,7 +502,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                   {/* Extraction panel: SEE what the model read, fix it, or redo it —
                       this text is what downstream context receives as the image's index */}
                   {openExtract === att.id && (
-                    <ExtractionEditor nodeId={id} attachment={att} onClose={() => setOpenExtract(null)} />
+                    <ExtractionEditor nodeId={id} attachment={att} draftKey={nodeDraftKey('extraction', projectId, id, att.id)} onClose={() => setOpenExtract(null)} />
                   )}
                 </div>
               ) : (

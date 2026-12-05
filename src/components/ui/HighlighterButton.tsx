@@ -18,9 +18,7 @@ export default function HighlighterButton({ active, onClick, buttonRef, classNam
       disabled={disabled}
       data-highlighter-toggle
       aria-label={t('highlight.pen')}
-      data-tooltip={showLabel ? undefined : t('highlight.pen')}
       aria-pressed={active}
-
       onClick={event => { event.stopPropagation(); onClick(); }}
       className={`highlighter-toggle nodrag nopan rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${className}`}
     >

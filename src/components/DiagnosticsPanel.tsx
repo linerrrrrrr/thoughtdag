@@ -75,7 +75,7 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
         {f.nodeIds.length > 0 && (
           <button
             onClick={() => onLocate(f.nodeIds[0])}
-            data-tooltip={t('diag.locate')}
+            data-tooltip={t('diag.locate')} data-tooltip-icon-only
             aria-label={t('diag.locate') + ' · ' + finding}
             className="w-6 h-6 rounded-control text-ink-faint hover:text-accent hover:bg-wash flex items-center justify-center transition-colors"
           >
@@ -85,11 +85,11 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
         {f.fixable && (
           <button
             onClick={() => fix(f)}
-            data-tooltip={t('diag.fix')}
             aria-label={t('diag.fix') + ' · ' + finding}
-            className="w-6 h-6 rounded-control flex items-center justify-center transition-colors object-action-danger" data-icon-only
+            className="h-6 px-1.5 gap-1 rounded-control flex items-center text-control whitespace-nowrap transition-colors object-action-danger"
           >
             <Trash2 size={13} strokeWidth={1.75} />
+            {t('diag.fix')}
           </button>
         )}
       </div>
@@ -104,7 +104,6 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
           className={`bg-card border rounded-control w-8 h-8 flex items-center justify-center transition-colors ${
             open ? 'border-accent/40 text-accent' : 'border-line text-ink-faint hover:bg-wash'
           }`}
-          data-tooltip={t('toolbar.diagnose')}
           aria-label={t('toolbar.diagnose')}
         >
           <Stethoscope size={15} strokeWidth={1.75} />

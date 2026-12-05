@@ -25,12 +25,12 @@ try {
     window.desktopLocal = {
       read: async path => { window.__fileCalls.push(['read', path]); if (path.includes('missing')) return { ok: false, reason: 'missing' }; if (/\.(pdf|zip)$/i.test(path)) return { ok: false, reason: 'not-text' }; return { ok: true, text: Array.from({ length: 50 }, (_, i) => `const value${i + 1} = ${i + 1};`).join('\n') }; },
       open: async path => { window.__fileCalls.push(['open', path]); return { ok: true }; },
-      reveal: async path => { window.__fileCalls.push(['reveal', path]); return { ok: true }; }, image: async () => null,
+      reveal: async path => { window.__fileCalls.push(['reveal', path]); return { ok: true }; }, image: async path => path.endsWith('/diagram.png') ? document.createElement('canvas').toDataURL() : null,
     };
     const fixture = document.createElement('section');
     fixture.id = 'file-fixture'; fixture.className = 'prose'; fixture.style.cssText = 'position:fixed;inset:100px 150px;background:var(--color-card);color:var(--color-ink);padding:32px;z-index:80;overflow:auto';
     document.body.append(fixture);
-    const text = '[windows](C:/work/app/file.ts:12:4)\n\n[uri](file:///C:/work/app/file.ts#L8)\n\n[relative](src/hello.ts#L3)\n\n[unicode](</C:/work/中文 文件.ts:9>)\n\n[web](https://example.com)\n\n[unsafe](javascript:alert(1))\n\n[missing](C:/work/missing.ts)\n\n[archive](C:/work/论文_章节分割_9份.zip)\n\n摘要 :codex-file-citation{path="C:/work/00_Abstract.pdf" purpose="output"}\n\n示例 `:codex-file-citation{path="C:/work/example.pdf" purpose="output"}`';
+    const text = '[windows](C:/work/app/file.ts:12:4 "校对方法")\n\n[uri](file:///C:/work/app/file.ts#L8 "C:/work/app/file.ts:8")\n\n[**relative**](src/hello.ts#L3 "relative")\n\n[unicode](</C:/work/中文 文件.ts:9>)\n\n[web](https://example.com)\n\n[unsafe](javascript:alert(1))\n\n[missing](C:/work/missing.ts)\n\n[archive](C:/work/论文_章节分割_9份.zip)\n\n![架构图](diagram.png "模块之间的调用关系")\n\n![附件](missing.png "附件说明")\n\n摘要 :codex-file-citation{path="C:/work/00_Abstract.pdf" purpose="output"}\n\n示例 `:codex-file-citation{path="C:/work/example.pdf" purpose="output"}`';
     const h = React.createElement ?? React.default.createElement;
     window.__fileFixtureRoot = createRoot(fixture);
     window.__fileFixtureRoot.render(h('div', { onContextMenu: () => window.__outerContext++ }, h(Markdown, { base: 'C:\\work\\app' }, text)));
@@ -49,6 +49,28 @@ try {
   assert.equal(await link('00_Abstract.pdf').getAttribute('data-local-path'), 'C:/work/00_Abstract.pdf');
   assert.match(await page.locator('#file-fixture code').textContent(), /codex-file-citation/);
   console.log('PASS Markdown preserves file URLs and relative cwd without reading files on render');
+  const tip = page.locator('.tdag-tooltip');
+  for (const [anchor, expected] of [
+    [link('windows'), '校对方法\nC:/work/app/file.ts:12:4'],
+    [link('uri'), 'C:/work/app/file.ts:8'],
+    [link('relative'), 'C:/work/app/src/hello.ts:3'],
+    [page.locator('#file-fixture a[data-local-path$="/diagram.png"]'), '模块之间的调用关系\nC:/work/app/diagram.png'],
+    [page.locator('#file-fixture a[data-local-path$="/missing.png"]'), '附件说明\nC:/work/app/missing.png'],
+  ]) {
+    await anchor.hover();
+    await tip.waitFor();
+    assert.equal(await tip.innerText(), expected);
+    assert.equal(await anchor.getAttribute('title'), null);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+    await anchor.focus();
+    await tip.waitFor();
+    assert.equal(await tip.innerText(), expected);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
+  }
+  assert.equal(await page.locator('#file-fixture a[data-local-path$="/diagram.png"] img').count(), 1);
+  console.log('PASS authored local file and image hints retain their paths and line references on hover and focus');
   await link('windows').click();
   const preview = page.locator('[data-file-preview]');
   await preview.waitFor();

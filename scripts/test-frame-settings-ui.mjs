@@ -199,6 +199,12 @@ try {
   check('region content selection follows geometry and leaves obsolete metadata inert');
 
   await fixture(['f1']);
+  const carryButton = node('f1').getByRole('button', { name: '随分区移动内容', exact: true });
+  await carryButton.hover();
+  const carryTip = page.getByRole('tooltip');
+  await carryTip.waitFor();
+  assert.equal(await carryTip.innerText(), '拖动分区时，完全位于框内的节点和分区会一起移动');
+  assert.equal(await carryButton.getAttribute('aria-pressed'), 'true');
   const beforeFrameDrag = await readNodes();
   await dragFrame('f1');
   const afterFrameDrag = await readNodes();
@@ -211,6 +217,10 @@ try {
   }
   assert.deepEqual(afterFrameDrag.find(n => n.id === 'frame-test-d').position, beforeFrameDrag.find(n => n.id === 'frame-test-d').position);
   await page.locator('[data-frame-carry]').uncheck();
+  await carryButton.hover();
+  await carryTip.waitFor();
+  assert.equal(await carryTip.innerText(), '拖动时只移动分区框');
+  assert.equal(await carryButton.getAttribute('aria-pressed'), 'false');
   const beforeUnlinked = await readNodes();
   await dragFrame('f1');
   assert.deepEqual(geometry((await readNodes()).slice(1)), geometry(beforeUnlinked.slice(1)), 'Unlinked dragging changes only the frame');

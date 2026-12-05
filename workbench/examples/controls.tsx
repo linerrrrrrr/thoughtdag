@@ -85,7 +85,7 @@ export const controlsExamples: Record<string, Example> = {
   EdgeRuleDiagram: entry(setup, '连线部位图', '点选线宽、命中宽度、批注或合流序号，查看对应的屏幕尺寸。', pick.EdgeDiagram),
   CondenseDialog: entry(overlays, '对话提炼', '查看示例对话链，选择片段并调整提炼范围。', dialogs.Condense),
   ConfirmDialog: entry(overlays, '操作确认', '在取消和确认之间选择，或按 Esc 收起。', dialogs.Confirm),
-  GlobalTooltip: entry(overlays, '工具提示', '将鼠标停在“适合窗口”按钮上，或按 Tab 聚焦按钮查看提示。', pick.Tooltip),
+  GlobalTooltip: entry(overlays, '工具提示', '悬停或用 Tab 聚焦图标和文字按钮，点击展开文件名，比较裁切前后的提示。', pick.Tooltip),
   HarnessViewSwitch: entry(reading, '宿主视图切换', '从思维图切到宿主对话，再从示例宿主返回。', pick.Harness),
   HighlighterButton: entry(reading, '荧光笔按钮', '点按切换荧光笔的开启状态。', feedback.Pen),
   HighlightsOverviewModal: entry(library, '高亮总览', '阅读画布中的高亮，并定位到来源节点。', dialogs.HighlightsList),

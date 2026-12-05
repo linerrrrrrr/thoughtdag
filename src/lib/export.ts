@@ -10,7 +10,7 @@ import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationEdge } from './normalize-graph';
 import { countTokens } from '../utils';
 import { confirmDialog, toast, useUiStore } from './ui-store';
-import { inlineVaultedContent, internNodes } from './attachment-vault';
+import { decodeBytes, encodeBytes, inlineVaultedContent, internNodes } from './attachment-vault';
 import { hasCanvasFileHost, portableCanvasFiles, validCanvasPath } from './canvas-file-layout';
 import { canvasFiles } from './managed-document-file';
 import { captureImportedCodexVisuals } from './codex-visual-host';
@@ -109,6 +109,37 @@ export async function exportActiveProjectJson(opts?: { sharedReadonly?: boolean 
   appSettings.setItem('thoughtdag.lastBackupAt', String(Date.now()));
   downloadFile(`${sanitizeFilename(project.name)}.thoughtdag.json`, JSON.stringify(payload), 'application/json');
   toast('success', fmt(t('toast.exported'), { name: project.name }));
+}
+
+/** An explicit, portable editing copy. The host allocates each name exclusively
+ * so creating another copy never overwrites someone's external edits. */
+export async function writeCanvasWorkspaceCopy(canvasId: string): Promise<string | null> {
+  const project = activeProject();
+  const isCurrent = () => useProjects.getState().activeId === canvasId && !useProjects.getState().switching;
+  if (project?.id !== canvasId || !isCurrent()) return null;
+  const paradigm = project.kind === 'paradigm';
+  const payload = await buildCanvasBackup(project, useStore.getState(), { paradigm });
+  const { confirmIfSensitive } = await import('./sensitive-scan');
+  if (!isCurrent() || !await confirmIfSensitive(payload.nodes) || !isCurrent()) return null;
+  const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
+  const { path } = await canvasFiles(canvasId, {
+    op: 'treeUpload', path: paradigm ? 'canvas.paradigm.json' : 'canvas.thoughtdag.json',
+    uniqueName: true, base64: encodeBytes(bytes),
+  });
+  const { fileTreeChanged } = await import('./canvas-files');
+  fileTreeChanged();
+  toast('success', fmt(t('canvasFiles.copySaved'), { name: path }));
+  return path;
+}
+
+export async function importCanvasWorkspaceCopy(canvasId: string, path: string): Promise<void> {
+  const isCurrent = () => useProjects.getState().activeId === canvasId && !useProjects.getState().switching;
+  if (!isCurrent()) return;
+  const { base64 } = await canvasFiles(canvasId, { op: 'treeRead', path });
+  if (!isCurrent()) return;
+  const file = new File([decodeBytes(base64)], path.split('/').pop()!, { type: 'application/json' });
+  const result = await importNativeCanvas(file);
+  if (typeof result === 'object') throw new Error(result.error);
 }
 
 /**
@@ -227,6 +258,7 @@ async function reconcileImportedModels(nodes: ThoughtNode[], notify = true): Pro
 export type CanvasImportResult = 'imported' | 'cancelled' | { error: string };
 
 export async function importNativeCanvas(file: File, options?: ProjectPlacement & { quiet?: boolean }, pre?: unknown): Promise<CanvasImportResult> {
+  const initialCanvas = useProjects.getState().activeId;
   type Backup = PersistedState & { name?: string; kind?: string; format?: string; version?: number; sharedReadonly?: boolean; fileFolders?: string[]; instantiatedFrom?: ProjectMeta['instantiatedFrom'] };
   const invalid = (message: string) => {
     if (!options?.quiet) toast('error', message, 9000);
@@ -272,13 +304,13 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   }));
   const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.(?:thoughtdag|paradigm))?\.json$/i, '') || 'Imported canvas';
   try {
-    if (parsed.fileFolders?.length && hasCanvasFileHost()) await canvasFiles(id, { op: 'treeRestore', folders: parsed.fileFolders });
+    if (parsed.fileFolders?.length && hasCanvasFileHost()) await canvasFiles(id, { op: 'treeRestore', folders: parsed.fileFolders, canvasName: name });
     await adoptImportedProject(id, name, paradigm ? 'paradigm' : 'chat', { instantiatedFrom: parsed.instantiatedFrom, fileFolders: parsed.fileFolders }, { ...options, activate: false });
   } catch (error) {
     await idbDel(projectStorageKey(id));
     throw error;
   }
-  if (options?.activate !== false) await switchProject(id);
+  if (options?.activate !== false && useProjects.getState().activeId === initialCanvas) await switchProject(id);
   if (!options?.quiet) toast('success', fmt(t('toast.imported'), { name, n: parsed.nodes.length }));
   return 'imported';
 }

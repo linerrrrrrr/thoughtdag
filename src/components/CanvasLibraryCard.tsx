@@ -108,7 +108,7 @@ export default function CanvasLibraryCard({ project, active, busy, onOpen, onMov
   const deleteLabel = fmt(t('library.deleteCanvas'), { name: project.name });
   return (
     <article className="canvas-library-card" ref={cardRef} data-canvas-library-card={project.id}>
-      <button type="button" className="canvas-library-card-open" onClick={onOpen} disabled={busy}
+      <button type="button" className="canvas-library-card-open" data-tooltip="" onClick={onOpen} disabled={busy}
         aria-current={active ? 'page' : undefined} aria-label={fmt(t('library.openCanvas'), { name: project.name })} aria-describedby={infoId}>
         <span className="canvas-library-preview" aria-hidden="true">
           {preview === undefined ? <LoaderCircle size={17} className="canvas-library-loading" />
@@ -150,9 +150,9 @@ export default function CanvasLibraryCard({ project, active, busy, onOpen, onMov
                   }
                 }} />
               <button type="button" className="canvas-library-icon-button" disabled={saving} aria-label={t('common.save')}
-                data-tooltip={t('common.save')} onClick={() => void saveName(true)}><Check size={16} aria-hidden /></button>
+                onClick={() => void saveName(true)}><Check size={16} aria-hidden /></button>
               <button type="button" className="canvas-library-icon-button" disabled={saving} aria-label={t('common.cancel')}
-                data-tooltip={t('common.cancel')} onClick={() => setDraftName(null)}><X size={16} aria-hidden /></button>
+                onClick={() => setDraftName(null)}><X size={16} aria-hidden /></button>
             </div>
           )}
         </div>
@@ -162,19 +162,19 @@ export default function CanvasLibraryCard({ project, active, busy, onOpen, onMov
         </span>
         <div className="canvas-library-card-actions">
           <button ref={renameButton} type="button" className="canvas-library-icon-button" disabled={busy || editing}
-            aria-label={renameLabel} data-tooltip={renameLabel} onClick={() => setDraftName(project.name)}>
+            aria-label={renameLabel} data-tooltip={t('switcher.rename')} data-tooltip-icon-only onClick={() => setDraftName(project.name)}>
             <Pencil size={16} strokeWidth={1.75} aria-hidden />
           </button>
           <button type="button" className="canvas-library-card-move canvas-library-icon-button" disabled={busy}
-            onClick={onMove} aria-label={moveLabel} data-tooltip={moveLabel}>
+            onClick={onMove} aria-label={moveLabel} data-tooltip={t('library.moveTitle')} data-tooltip-icon-only>
             <FolderInput size={16} strokeWidth={1.75} aria-hidden />
           </button>
           <button type="button" className="canvas-library-icon-button" disabled={busy}
-            onClick={() => onManage('archive')} aria-label={archiveLabel} data-tooltip={t('switcher.archive')}>
+            onClick={() => onManage('archive')} aria-label={archiveLabel} data-tooltip={t('switcher.archiveHint')}>
             <Archive size={16} strokeWidth={1.75} aria-hidden />
           </button>
           <button type="button" className="canvas-library-icon-button object-action-danger" data-icon-only disabled={busy}
-            onClick={() => onManage('delete')} aria-label={deleteLabel} data-tooltip={deleteLabel}>
+            onClick={() => onManage('delete')} aria-label={deleteLabel} data-tooltip={t('common.delete')} data-tooltip-icon-only>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </div>

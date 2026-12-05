@@ -12,8 +12,7 @@ import { captureNativeGraph } from './canvas-html-native-graph';
 import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { captureCanvasSurface, clonePassiveElement } from './canvas-html-surface';
 import { applyReadonlyCanvas } from './canvas-html-readonly';
-import { DOCK_MIN_WINDOW, READER_MIN_WIDTH, readerDockGeometry } from './reader-dock';
-import { uiViewport } from './ui-scale';
+import { READER_STRIP_WIDTH, type ReaderDock } from './reader-dock';
 import { useUiStore } from './ui-store';
 import { isContentKind } from './content';
 import { isFrameNode } from './frames';
@@ -22,6 +21,7 @@ import { overviewRulerMarks } from './overview-ruler';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
 import cursorStyles from '../../runtime/design-system/cursors.css?raw';
+import thoughtDagMark from '/favicon.svg?inline';
 import navigation from 'virtual:thoughtdag-offline-canvas';
 
 /** Freeze the actual application at export time. The file carries its DOM and
@@ -29,10 +29,9 @@ import navigation from 'virtual:thoughtdag-offline-canvas';
 export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges: ThoughtEdge[], kind: 'chat' | 'paradigm' = 'chat'): Promise<string> {
   const lang = useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en';
   const assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark');
-  const { readerMode, readerWidth, readerNodeId, panelWidth, wheelPans } = useUiStore.getState();
-  const width = uiViewport().width;
-  const dock = readerDockGeometry(Math.max(DOCK_MIN_WINDOW, width), true, readerWidth, document.querySelector('[data-focus-panel]') ? panelWidth : 0);
-  const overlay = readerDockGeometry(width, false, readerWidth, 0);
+  const { readerMode, readerWidth, readerNodeId, wheelPans } = useUiStore.getState();
+  const overlay: ReaderDock = { docked: false, collapsed: false, width: 0, maxWidth: 0 };
+  const dock = { ...overlay, docked: true, width: readerWidth, maxWidth: readerWidth };
   const typography = useCanvasTypographyPreferences.getState().settings;
   const [surface, graph] = await Promise.all([captureCanvasSurface(assets), captureNativeGraph(nodes, edges, kind, assets)]);
   if (!surface) throw new Error('The canvas is not mounted');
@@ -42,7 +41,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   flow.dataset.readerMode = readerMode;
   if (wheelPans) flow.dataset.wheelPans = '';
   if (readerNodeId) flow.dataset.openReader = readerNodeId;
-  flow.dataset.dockMinWidth = String(DOCK_MIN_WINDOW);
+  flow.dataset.readerWidth = String(readerWidth);
   const readers: string[] = [];
   const editingNote = surface.root.querySelector<HTMLElement>('[data-reader-note-editor]');
   const capturedReader = editingNote?.closest<HTMLElement>('[data-material-reader]');
@@ -66,14 +65,16 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
       const savedReader = document.createElement('template');
       savedReader.innerHTML = capturedReader.hasAttribute('data-reader-docked')
         ? renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, relatedQuestions,
-          dock: { ...dock, collapsed: false, width: parseFloat(capturedReader.style.width) || dock.width } }))
+          dock: { ...dock, width: parseFloat(capturedReader.style.width) || dock.width } }))
         : markup;
       capturedReader.replaceWith(savedReader.content);
     }
     const markIds = overviewRulerMarks(node.data).map(mark => mark.id);
     readers.push(`<template data-reading-node="${escapeHtml(node.id)}" data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
-    const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: false, width: Math.max(READER_MIN_WIDTH, dock.width) }, relatedQuestions }));
+    const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock, relatedQuestions }));
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);
+    const strip = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: true, width: READER_STRIP_WIDTH } }));
+    readers.push(`<template data-reading-strip="${escapeHtml(node.id)}">${strip}</template>`);
     if (kind === 'chat' && !isContentKind(node.data.stepKind) && !isRunnableKind(node.data.stepKind)) {
       const holder = document.createElement('template');
       holder.innerHTML = renderToStaticMarkup(createElement(FocusPanel, { nodeId: node.id, snapshotNode: node }));
@@ -94,6 +95,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   return `<!doctype html>
 <html data-type-surface="offline-viewer" lang="${lang}" ${surface.htmlAttributes.replace(/\b(?:lang|data-type-surface)="[^"]*"/g, '')}><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="${escapeHtml(thoughtDagMark)}">
 <meta name="referrer" content="no-referrer"><title>${escapeHtml(name)}</title><style>${surface.css}
 ${assets.hasMath ? mathStyles : ''}
 ${readerStyles}

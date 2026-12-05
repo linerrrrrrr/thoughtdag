@@ -24,6 +24,7 @@ export function FrameNavigationMenu({ frames, onLocate, style, panelRef }: {
   const t = useT();
   return <div ref={panelRef} id="canvas-frame-navigation" tabIndex={-1} className="canvas-tool-panel canvas-tool-menu py-1" style={style} data-frame-nav-panel>
     {frames.map(frame => <button key={frame.id} type="button" data-frame-nav-id={frame.id} onClick={() => onLocate?.(frame)}
+      data-tooltip={frame.data.question || t('frame.untitled')} data-tooltip-overflow
       className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2">
       <span className={`w-2.5 h-2.5 rounded-tag shrink-0 ${(FRAME_COLORS[frame.data.frameColor ?? 'gray'] ?? FRAME_COLORS.gray).dot}`} />
       <span className="truncate">{frame.data.question || t('frame.untitled')}</span>
@@ -87,6 +88,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
   // (legacy frames keep the behavior); new frames spawn unlinked so they can
   // be resized / positioned over their nodes first, then linked.
   const carry = data.frameCarry !== false;
+  const carryHint = t(carry ? 'frame.carryOn' : 'frame.carryOff');
 
   const commit = () => {
     setEditing(false);
@@ -141,8 +143,8 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
             dragging doesn't require selecting first */}
         {!isViewerMode && <button
           onClick={(e) => { e.stopPropagation(); setFrameProperties([id], { carry: !carry }); }}
-
-          aria-label={carry ? t('frame.carryOn') : t('frame.carryOff')}
+          aria-label={t('frame.moveContents')} aria-description={carryHint}
+          data-tooltip={carryHint}
           aria-pressed={carry}
           data-frame-carry-toggle
           className={`rounded-control w-6 h-6 flex items-center justify-center transition-colors shrink-0 nodrag ${

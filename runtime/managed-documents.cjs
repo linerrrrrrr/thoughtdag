@@ -3,9 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { withCanvasFiles, identity } = require('./canvas-file-tree.cjs');
+const { withCanvasFiles } = require('./canvas-file-tree.cjs');
 const { withStorageLock } = require('./storage-lock.cjs');
 const { createLocalFiles } = require('./local-files.cjs');
+const { canvasFolder } = require('./named-canvas-folders.cjs');
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const MAX_FILE = 192 * 1024 * 1024;
@@ -57,9 +58,17 @@ async function ensurePhysicalWorkspace(root, namespace, canvasId) {
   return dir;
 }
 
-async function ensureCanvasWorkspace(root, namespace, canvasId) {
+async function workspaceFolder(root, namespace, canvasId, canvasName, rename) {
   const origin = (await readCanvasFileOrigins(root, namespace)).get(canvasId)?.external;
-  return ensurePhysicalWorkspace(root, origin?.namespace ?? namespace, origin?.canvasId ?? canvasId);
+  const legacy = canvasFilePaths(root, origin?.namespace ?? namespace, origin?.canvasId ?? canvasId).external;
+  return canvasFolder(root, legacy, canvasName, checkParents, rename);
+}
+
+async function ensureCanvasWorkspace(root, namespace, canvasId, canvasName, purpose) {
+  const folder = await workspaceFolder(root, namespace, canvasId, canvasName, purpose === 'rename');
+  if (purpose !== 'agent') return folder.display;
+  await checkParents(folder.directory, path.join(folder.directory, '.thoughtdag', 'work'), true);
+  return path.join(folder.display, '.thoughtdag', 'work');
 }
 
 function location(root, scope, key) {
@@ -75,34 +84,42 @@ function location(root, scope, key) {
 /** Additional writable locations are the addressed canvas workspace and its
  * per-attachment preview directories. Preserve the configured native cwd. */
 async function prepareManagedRun(root, request) {
-  if (!request.managedFileDirs?.length) return { ...request, managedFileDirs: [] };
-  if (!Array.isArray(request.managedFileDirs)) throw new Error('Invalid canvas file directories');
-  const dirs = [...new Set(request.managedFileDirs)];
+  if (request.managedFileDirs != null && !Array.isArray(request.managedFileDirs)) throw new Error('Invalid canvas file directories');
+  const dirs = new Set(request.managedFileDirs ?? []);
+  let folder;
+  if (request.canvasFileScope && (dirs.size || request.codexWorkspace)) {
+    const { namespace, canvasId } = request.canvasFileScope;
+    folder = await workspaceFolder(root, namespace, canvasId);
+    if (request.codexWorkspace && typeof request.cwd === 'string' && path.isAbsolute(request.cwd)
+      && !path.relative(request.cwd, path.join(folder.display, '.thoughtdag', 'work'))) {
+      await checkParents(folder.directory, path.join(folder.directory, '.thoughtdag', 'work'), false);
+      dirs.add(folder.display);
+    }
+  }
   for (const dir of dirs) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error('Invalid canvas file directory');
-    if (request.canvasFileScope) {
-      const { namespace, canvasId } = request.canvasFileScope;
-      const visible = await ensureCanvasWorkspace(root, namespace, canvasId);
-      const rel = path.relative(visible, dir);
-      if (!rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep))) {
-        await checkParents(root, dir, false);
-        continue;
-      }
+    const rel = folder && [folder.display, folder.directory].map(base => path.relative(base, dir))
+      .find(part => !path.isAbsolute(part) && part !== '..' && !part.startsWith('..' + path.sep));
+    if (folder && rel !== undefined) {
+      await checkParents(folder.directory, path.join(folder.directory, rel), false);
+      continue;
     }
     const parts = path.relative(root, dir).split(path.sep);
     if (parts.length !== 6 || !/^[\w-][\w.-]{0,79}$/.test(parts[0]) || parts[1] !== '.thoughtdag' || parts[2] !== 'documents'
       || !/^[a-f0-9]{24}$/.test(parts[3]) || !parts.slice(4).every(id => /^[a-f0-9]{32}$/.test(id))) throw new Error('Invalid canvas file directory');
     await checkParents(root, dir, false);
   }
-  return { ...request, managedFileDirs: dirs.map(dir => path.resolve(dir)) };
+  return { ...request, managedFileDirs: [...dirs].map(dir => path.resolve(dir)) };
 }
 
 // Each parent must be an actual directory. An agent may replace an item in
 // its workspace with a link; that must never turn an import into an external reference.
 async function checkParents(root, dir, create) {
+  const relative = path.relative(root, dir);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('Invalid managed document directory');
   if (create) await fs.mkdir(root, { recursive: true, mode: 0o700 });
   let current = root;
-  for (const part of path.relative(root, dir).split(path.sep)) {
+  for (const part of relative.split(path.sep)) {
     current = path.join(current, part);
     if (create) {
       try { await fs.mkdir(current, { mode: 0o700 }); }
@@ -238,7 +255,7 @@ function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles()
     if (!NAMESPACE.test(scope || '')) throw new Error('Invalid document namespace');
     if (request.op === 'treeOpenRoot') {
       // Resolve the same physical folder as the tree on its owning host.
-      const dir = await ensureCanvasWorkspace(workspaceRoot, scope, request.canvasId);
+      const dir = await ensureCanvasWorkspace(workspaceRoot, scope, request.canvasId, request.canvasName);
       return (await openFolder(dir)).ok ? { ok: true } : { treeError: 'openFailed' };
     }
     const origins = await readCanvasFileOrigins(workspaceRoot, scope);
@@ -246,14 +263,16 @@ function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles()
       const origin = origins.get(key.canvasId)?.documents;
       return origin ? location(workspaceRoot, origin.namespace, { ...key, canvasId: origin.canvasId }) : location(workspaceRoot, scope, key);
     };
-    const pathsFor = canvasId => {
+    const pathsFor = async canvasId => {
       const origin = origins.get(canvasId);
+      const legacy = canvasFilePaths(workspaceRoot, origin?.external?.namespace ?? scope, origin?.external?.canvasId ?? canvasId).external;
+      const folder = await canvasFolder(workspaceRoot, legacy, request.canvasName, checkParents);
       return {
-        external: canvasFilePaths(workspaceRoot, origin?.external?.namespace ?? scope, origin?.external?.canvasId ?? canvasId).external,
+        external: folder.directory, display: folder.display,
         documents: canvasFilePaths(workspaceRoot, origin?.documents?.namespace ?? scope, origin?.documents?.canvasId ?? canvasId).documents,
       };
     };
-    const useFiles = (canvasId, action, version) => withCanvasFiles(workspaceRoot, pathsFor(canvasId), checkParents, action, version);
+    const useFiles = async (canvasId, action, version) => withCanvasFiles(workspaceRoot, await pathsFor(canvasId), checkParents, action, version);
     if (typeof request.op === 'string' && request.op.startsWith('tree')) {
       try { return await useFiles(request.canvasId, files => files.command(request, { inspect, decode }), request.op === 'treeList' ? request.version : undefined); }
       catch (error) {
@@ -298,15 +317,14 @@ function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles()
       const legacy = locate(request);
       await checkParents(workspaceRoot, legacy.dir, true);
       const initialize = request.op === 'ensure' ? () => operate(legacy, request) : undefined;
-      const loc = await files.locate(request, legacy, initialize);
+      const matchesContent = async file => (await inspect(file)).revision === digest(decode(request.base64));
+      const loc = await files.locate(request, legacy, initialize, matchesContent);
       if (!loc || loc.missing) return loc ?? { missing: true };
       const response = await operate(loc, request);
       if (response.revision && !response.conflict && loc.row.revision !== response.revision) {
-        loc.row.revision = response.revision;
-        loc.row.identity = identity(await fileStat(loc.file));
-        files.dirty = true;
+        files.updateBinding(loc.row, loc.relativePath, await fileStat(loc.file), response.revision);
       }
-      return response;
+      return { ...response, path: path.join(files.display, loc.relativePath) };
     });
   };
 }

@@ -20,7 +20,7 @@ export default function CanvasModelMenu({ models, onSettings }: { models: ReactN
     <div className="canvas-model-menu-header">
       <h2 className="text-title font-semibold text-ink">{t('settingsAI.defaultModel')}</h2>
       <button type="button" className="canvas-model-refresh" disabled={refreshing}
-        data-model-refresh aria-label={t('model.refreshList')} data-tooltip={t('model.refreshList')} onClick={() => void refresh()}>
+        data-model-refresh aria-label={t('model.refreshList')} onClick={() => void refresh()}>
         <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" className={refreshing ? 'animate-spin' : undefined} />
       </button>
     </div>

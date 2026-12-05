@@ -20,7 +20,7 @@ export interface HistorySlice {
       result into the snapshots taken while it was pending, then record. */
   settleNode: (nodeId: string, pending?: (data: ThoughtNode['data']) => boolean) => void;
   /** Derived content ceilings update matching active geometry without creating an undo step. */
-  normalizeNodeContentHeight: (nodeId: string, limit: number) => void;
+  normalizeNodeContentHeight: (nodeId: string, limit: number | (() => number | undefined)) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -150,6 +150,9 @@ export interface AttachmentSlice {
   getInheritedAttachments: (nodeId: string) => { attachment: Attachment; sourceNodeId: string; sourceQuestion: string; excludedByAncestor: boolean }[];
 }
 
-export type StoreState = HistorySlice & NodeSlice & LlmSlice & HighlightSlice & AttachmentSlice & ReplaySlice & EventSlice;
+export type StoreState = HistorySlice & NodeSlice & LlmSlice & HighlightSlice & AttachmentSlice & ReplaySlice & EventSlice & {
+  setMeasuredNodes: (nodes: ThoughtNode[]) => void;
+  measurementRevision: number;
+};
 
 export type PersistedState = { nodes: ThoughtNode[]; edges: ThoughtEdge[]; events?: CanvasEvent[]; lastNodeNumber?: number };

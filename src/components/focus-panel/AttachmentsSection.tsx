@@ -115,7 +115,7 @@ export default function AttachmentsSection({
                     <span className="w-8 h-8 rounded-tag bg-line flex items-center justify-center text-control text-ink-muted shrink-0"><Icon size={16} strokeWidth={1.75} /></span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-control text-ink truncate">{att.name}</p>
+                    <p className="text-control text-ink truncate" data-tooltip={att.name} data-tooltip-overflow>{att.name}</p>
                     <p className="text-meta text-ink-faint">
                       {(att.size / 1024).toFixed(1)} KB
                       {att.isExtracting && <span className="ml-1 text-accent"><Loader2 className="animate-spin inline" size={12} strokeWidth={1.75} /> {t('attach.extracting')}</span>}
@@ -158,7 +158,6 @@ export default function AttachmentsSection({
                   {att.type === 'application/pdf' && !att.isExtracting && (
                     <button
                       data-open-export-reader={nodeId} data-document-open={att.id} onClick={() => useUiStore.getState().setReaderNodeId(nodeId)}
-                      data-tooltip={t('attach.openReader')}
                       aria-label={t('attach.openReader')}
                       className="text-ink-faint hover:text-accent transition-colors shrink-0"
                     >
@@ -168,7 +167,7 @@ export default function AttachmentsSection({
                   {!isViewerMode && <button
                     data-export-omit="edit" onClick={() => removeAttachment(nodeId, att.id)}
                     aria-label={t('actions.removeAttachment')}
-                    className="text-ink-faint hover:text-red-500 transition-colors shrink-0 opacity-0 group-hover:opacity-100"
+                    className="text-ink-faint hover:text-red-500 transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <X size={14} strokeWidth={1.75} />
                   </button>}
@@ -195,17 +194,17 @@ export default function AttachmentsSection({
                       <span className="w-8 h-8 rounded-tag bg-line flex items-center justify-center text-control text-ink-muted shrink-0"><Icon size={16} strokeWidth={1.75} /></span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className={`text-control truncate ${isEffectivelyExcluded ? 'text-ink-faint line-through' : 'text-ink'}`}>{att.name}</p>
-                      <p className="text-meta text-ink-faint truncate">
-                        ← {sourceQuestion.slice(0, 40)}{sourceQuestion.length > 40 ? '…' : ''}
-                        {excludedByAncestor && !isOverridden && !isExcludedSelf && <span className="ml-1 text-amber-500">• {t('attach.excludedUpstream')}</span>}
-                        {isOverridden && <span className="ml-1 text-green-500">• {t('attach.reIncluded')}</span>}
+                      <p className={`text-control truncate ${isEffectivelyExcluded ? 'text-ink-faint line-through' : 'text-ink'}`}
+                        data-tooltip={att.name} data-tooltip-overflow>{att.name}</p>
+                      <p className="flex items-center gap-1 text-meta text-ink-faint">
+                        <span className="truncate" data-tooltip={sourceQuestion} data-tooltip-overflow>← {sourceQuestion}</span>
+                        {excludedByAncestor && !isOverridden && !isExcludedSelf && <span className="shrink-0 text-amber-500">• {t('attach.excludedUpstream')}</span>}
+                        {isOverridden && <span className="shrink-0 text-green-500">• {t('attach.reIncluded')}</span>}
                       </p>
                     </div>
                     {att.type === 'application/pdf' && (
                       <button
                         data-open-export-reader={sourceNodeId} data-document-open={att.id} onClick={() => useUiStore.getState().setReaderNodeId(sourceNodeId)}
-                        data-tooltip={t('attach.openReader')}
                         aria-label={t('attach.openReader')}
                         className="text-ink-faint hover:text-accent transition-colors shrink-0"
                       >

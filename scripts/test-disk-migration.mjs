@@ -32,6 +32,7 @@ try {
   const testWindow = new EventTarget();
   testWindow.location = new URL('http://localhost:5173/');
   Object.defineProperty(globalThis, 'window', { value: testWindow, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: new EventTarget(), configurable: true });
   Object.defineProperty(globalThis, 'navigator', { value: { locks: { request: async (_name, callback) => callback() } }, configurable: true });
   let handler = createBrowserStorage({ dataRoot: temporary, database });
   let rejectWrites = false;
@@ -57,13 +58,18 @@ try {
     });
   };
   await build({
-    entryPoints: [path.join(root, 'src/lib/disk-storage.ts')], outfile: bundle, bundle: true,
+    stdin: { resolveDir: root, contents: "export * from './src/lib/disk-storage'; export * from './src/lib/persistence';" },
+    outfile: bundle, bundle: true,
     format: 'esm', platform: 'node', logLevel: 'silent',
     plugins: [{ name: 'fake-browser-db', setup(builder) {
       builder.onResolve({ filter: /^idb-keyval$/ }, () => ({ path: 'idb-keyval', namespace: 'fake' }));
       builder.onLoad({ filter: /.*/, namespace: 'fake' }, () => ({ loader: 'js', contents: `
         export const get = async key => globalThis.__testIdb.get(key);
-        export const set = async (key, value) => { globalThis.__testIdb.set(key, structuredClone(value)); };
+        export const set = async (key, value) => {
+          globalThis.__onIdbWrite?.();
+          if (globalThis.__idbWriteGate) await globalThis.__idbWriteGate;
+          globalThis.__testIdb.set(key, structuredClone(value));
+        };
         export const update = async (key, fn) => { globalThis.__testIdb.set(key, fn(globalThis.__testIdb.get(key))); };
         export const del = async key => { globalThis.__testIdb.delete(key); };
         export const keys = async () => [...globalThis.__testIdb.keys()];
@@ -71,6 +77,40 @@ try {
     } }],
   });
   const first = await import(`${pathToFileURL(bundle).href}?first`);
+  const exitAttempt = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    testWindow.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const browserGraph = first.createIdbObjectStorage();
+  const browserChanges = { state: { text: 'last edit' }, version: 1 };
+  let releaseTransaction;
+  let writeStarts = 0;
+  globalThis.__onIdbWrite = () => writeStarts++;
+  globalThis.__idbWriteGate = new Promise(resolve => { releaseTransaction = resolve; });
+  const versionBeforeEdit = first.getLocalSaveVersion();
+  browserGraph.setItem('browser-only-test', browserChanges);
+  assert.equal(first.getLocalSaveStatus(), 'saving', 'debounced canvas must guard exit immediately');
+  assert.ok(first.getLocalSaveVersion() > versionBeforeEdit);
+  assert.equal(exitAttempt(), true);
+  assert.equal(writeStarts, 1, 'beforeunload starts the queued autosave without waiting for its timer');
+  assert.equal(first.getLocalSaveStatus(), 'saving', 'IndexedDB transaction must finish before leaving');
+  releaseTransaction();
+  await first.flushPendingWrites();
+  assert.deepEqual(globalThis.__testIdb.get('browser-only-test'), browserChanges);
+  assert.equal(exitAttempt(), false);
+  globalThis.__idbWriteGate = Promise.reject(new Error('IndexedDB unavailable'));
+  browserGraph.setItem('browser-only-test', { state: { text: 'retained edit' }, version: 1 });
+  await assert.rejects(first.flushPendingWrites(), /IndexedDB unavailable/);
+  assert.equal(first.getLocalSaveStatus(), 'failed');
+  assert.equal(exitAttempt(), true);
+  assert.equal(writeStarts, 2, 'the exit guard must not resubmit a failed write');
+  delete globalThis.__idbWriteGate;
+  await first.flushLocalSaves();
+  assert.equal(globalThis.__testIdb.get('browser-only-test').state.text, 'retained edit');
+  assert.equal(exitAttempt(), false);
+  globalThis.__testIdb.delete('browser-only-test');
+  delete globalThis.__onIdbWrite;
   const shared = { text: 'same object' };
   const complex = { undefinedField: undefined, empty: '', number: -0, nested: [NaN, Infinity, 8n], shared, again: shared };
   complex.cycle = complex;
@@ -120,15 +160,21 @@ try {
   assert.ok((await second.keys()).includes('att-content:doc'));
   rejectWrites = true;
   await assert.rejects(second.set('att-docx-revision:new', 'failed-write'));
-  const blockedExit = new Event('beforeunload', { cancelable: true });
-  testWindow.dispatchEvent(blockedExit);
-  assert.equal(blockedExit.defaultPrevented, true);
+  assert.equal(exitAttempt(), false, 'an aborted immutable revision cannot permanently block exit');
+  const statuses = [];
+  const unsubscribe = second.subscribeLocalSaveStatus(() => statuses.push(second.getLocalSaveStatus()));
+  second.appSettings.setItem('thoughtdag.lang', 'en');
+  await assert.rejects(second.flushDiskWrites());
+  assert.equal(second.getLocalSaveStatus(), 'failed');
+  assert.equal(exitAttempt(), true, 'an unsaved settings change must protect exit');
   rejectWrites = false;
+  await second.flushLocalSaves();
+  assert.equal(second.getLocalSaveStatus(), 'saved');
+  assert.ok(statuses.includes('saving') && statuses.includes('failed') && statuses.at(-1) === 'saved');
+  unsubscribe();
   await second.set('att-docx-revision:new', 'recovered-write');
   await second.flushDiskWrites();
-  const safeExit = new Event('beforeunload', { cancelable: true });
-  testWindow.dispatchEvent(safeExit);
-  assert.equal(safeExit.defaultPrevented, false);
+  assert.equal(exitAttempt(), false);
   await second.del('att-docx-revision:new');
   assert.equal(await second.get('att-docx-revision:new'), undefined);
 
@@ -137,6 +183,7 @@ try {
   globalThis.__testIdb.delete('thoughtdag:disk-storage:locator:v1');
   const restoredClient = await import(`${pathToFileURL(bundle).href}?restored`);
   await restoredClient.initializeDiskStorage();
+  assert.equal(restoredClient.appSettings.getItem('thoughtdag.lang'), 'en', 'retried preference survives reconnect');
   assert.equal(await restoredClient.get('att-docx-revision:rev'), 'updated-on-disk');
   assert.equal(importedRows, rowsBeforeReconnect, 'a lost locator must not reimport the retained browser snapshot');
 
@@ -153,6 +200,9 @@ try {
   revisedGraph.state.nodes[0].data.question = 'edited in the first window';
   await first.saveEditedCanvas('thoughtdag:project:canvas', revisedGraph);
   await assert.rejects(otherPort.saveEditedCanvas('thoughtdag:project:canvas', graph), /another window/);
+  assert.equal(otherPort.getLocalSaveStatus(), 'conflict');
+  assert.equal(exitAttempt(), true);
+  await assert.rejects(otherPort.flushLocalSaves());
   assert.deepEqual(await first.get('thoughtdag:project:canvas'), revisedGraph);
   const increment = (n = 0) => n + 1;
   await Promise.all([first.updateStoredValue('counter', increment), otherPort.updateStoredValue('counter', increment)]);

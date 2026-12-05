@@ -27,6 +27,7 @@ await page.addInitScript(() => {
 });
 const fixture = (id, type, question, extra = {}) => ({
   id, type: 'thought', position: { x: 0, y: 0 }, selected: true,
+  ...(type === 'frame' ? { width: 640, height: 420 } : {}),
   data: { question, response: '', responses: [], responseIndex: 0, summaries: [], isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit', ...(type === 'frame' ? { stepKind: 'frame' } : {}), ...extra },
 });
 const install = async (nodes, edges = []) => {
@@ -49,16 +50,17 @@ try {
   await page.evaluate(() => { window.__ui.getState().setTutorialOpen(false); window.__ui.getState().setReleaseNotesOpen(false); });
 
   await install([fixture('frame-test', 'frame', 'Original frame')]);
-  await node('frame-test').locator('[title="双击编辑"]').dblclick();
+  const frameName = name => node('frame-test').getByText(name, { exact: true }).filter({ visible: true });
+  await frameName('Original frame').dblclick();
   let input = node('frame-test').locator('[data-frame-title-editor]');
   await input.fill('Cancelled frame');
   await input.press('Escape');
   assert.equal((await current('frame-test')).question, 'Original frame');
-  await node('frame-test').locator('[title="双击编辑"]').dblclick();
+  await frameName('Original frame').dblclick();
   await input.fill('Saved frame');
   await outside();
   assert.equal((await current('frame-test')).question, 'Saved frame');
-  await node('frame-test').locator('[title="双击编辑"]').dblclick();
+  await frameName('Saved frame').dblclick();
   await input.fill('Composing frame');
   await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
   assert.equal((await current('frame-test')).question, 'Saved frame');
@@ -106,7 +108,13 @@ try {
   const toggle = node('file-test').locator('[data-extract-toggle]');
   await toggle.click();
   let extraction = node('file-test').locator('[data-extraction-editor]');
+  const replaceExtraction = extraction.getByRole('button', { name: '重新提取并替换文本', exact: true });
+  assert.equal(await replaceExtraction.isVisible(), true);
+  assert.equal(await replaceExtraction.getAttribute('aria-describedby'), null);
   await extraction.locator('textarea').fill('Kept extraction');
+  const replaceWarning = extraction.getByText('重新提取会放弃未保存的修改。', { exact: true });
+  assert.equal(await replaceWarning.isVisible(), true);
+  assert.equal(await replaceExtraction.getAttribute('aria-describedby'), await replaceWarning.getAttribute('id'));
   await outside();
   assert.equal((await current('file-test')).attachments[0].extractedText, 'Original extraction');
   await toggle.click();

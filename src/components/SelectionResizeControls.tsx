@@ -358,7 +358,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     data-selection-multiple={multiple || undefined}
     data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
     style={canvasBoundsStyle(bounds)}>
-    {movable && !connecting && <button type="button" data-selection-move style={{ clipPath: clips.surface }}
+    {movable && !connecting && <button type="button" data-selection-move data-tooltip="" style={{ clipPath: clips.surface }}
       className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
       aria-label={t('selection.move')} onPointerDown={event => start(event, 'move')} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
@@ -399,7 +399,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
             className="shape-resize-handle react-flow__resize-control nodrag nopan" data-resize-edge={edge} data-selection-resize={!sizeObjects || !id ? axis : undefined}
             data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
               : edge === 'top-right' || edge === 'bottom-left' ? 'resize-antidiagonal' : 'resize-diagonal'}
-            aria-label={t(`resizeEdge.${edge}`)} data-resize-active={active === edge || undefined}
+            aria-label={t(`resizeEdge.${edge}`)} data-tooltip="" data-resize-active={active === edge || undefined}
             onPointerDown={event => start(event, edge)} onPointerMove={move}
             onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
             onClick={clickSurface} onDoubleClick={event => event.stopPropagation()}

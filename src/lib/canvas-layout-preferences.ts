@@ -136,7 +136,7 @@ export function fitCanvasLayout(flow?: ReactFlowInstance<ThoughtNode, ThoughtEdg
       return;
     }
     const canvas = document.querySelector<HTMLElement>('.react-flow');
-    const panel = [...document.querySelectorAll<HTMLElement>('[data-selection-toolbar], [data-focus-panel]')]
+    const panel = [...document.querySelectorAll<HTMLElement>('[data-selection-toolbar]')]
       .find((element) => element.getClientRects().length > 0);
     // The format card mounts 300ms after selection / closing layout settings.
     // Let that card appear before choosing the unobscured canvas rectangle.

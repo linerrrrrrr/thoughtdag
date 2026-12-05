@@ -40,6 +40,67 @@ async function checkWidth(locator, name) {
   assert.ok(actual <= visible + 1, `${name} overflows by ${actual - visible}px`);
 }
 
+async function checkDockFrames(viewer = page, left = 'docked', right = true) {
+  const leftFrame = viewer.locator(left === 'strip' ? '[data-reader-strip]' : '[data-reader-docked] .reader-dock-sheet');
+  const rightFrame = viewer.locator('[data-focus-panel]');
+  await leftFrame.waitFor({ state: left ? 'visible' : 'hidden' });
+  await rightFrame.waitFor({ state: right ? 'visible' : 'hidden' });
+  await viewer.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const [material, canvas, details] = await Promise.all([
+    left ? leftFrame.boundingBox() : null, viewer.locator('.react-flow').boundingBox(), right ? rightFrame.boundingBox() : null,
+  ]);
+  const viewport = viewer.viewportSize();
+  const near = (a, b, message) => assert.ok(Math.abs(a - b) <= 1, `${message}: ${a} vs ${b}`);
+  for (const frame of [material, canvas, details].filter(Boolean)) {
+    near(frame.y, 0, 'Columns reach the top of the workspace');
+    near(frame.y + frame.height, viewport.height, 'Columns reach the bottom of the workspace');
+  }
+  near(material?.x ?? canvas.x, 0, 'Workspace starts at the left window edge');
+  near(canvas.x, material?.width ?? 0, 'The canvas starts at the material divider');
+  near(canvas.x + canvas.width, details?.x ?? viewport.width, 'The canvas ends at the details divider');
+  if (details) near(details.x + details.width, viewport.width, 'Details reach the right window edge');
+  for (const [frame, present, side] of [[leftFrame, left, 'Right'], [rightFrame, right, 'Left']]) {
+    if (!present) continue;
+    const plain = await frame.evaluate((el, side) => {
+      const css = getComputedStyle(el);
+      return css.borderRadius === '0px' && css.boxShadow === 'none' && css['border' + side + 'Style'] === 'solid'
+        && ['Top', 'Bottom', side === 'Right' ? 'Left' : 'Right'].every(edge => parseFloat(css['border' + edge + 'Width']) === 0);
+    }, side);
+    assert.ok(plain, 'Each square column has one canvas-facing divider');
+  }
+  const header = await viewer.locator('[data-canvas-header]').boundingBox();
+  near(header.x - canvas.x, canvas.x + canvas.width - header.x - header.width, 'The toolbar insets are relative to the center column');
+  await viewer.waitForFunction(() => {
+    const pane = document.querySelector('.react-flow').getBoundingClientRect();
+    return [...document.querySelectorAll('[data-project-switcher], [data-top-toolbar], .react-flow__minimap')].every(el => {
+      const rect = el.getBoundingClientRect();
+      return !rect.width || (rect.left >= pane.left - 1 && rect.right <= pane.right + 1);
+    });
+  });
+  return { material, canvas, details };
+}
+
+async function assertPlainDockEdge(edge) {
+  assert.equal(await edge.locator(':scope > :visible').count(), 0, 'A dock edge has no visible grip');
+  const style = await edge.evaluate(el => {
+    const css = getComputedStyle(el);
+    return { cursor: css.cursor, fill: css.backgroundColor };
+  });
+  assert.deepEqual(style, { cursor: 'col-resize', fill: 'rgba(0, 0, 0, 0)' }, 'The transparent dock edge uses the resize cursor');
+}
+
+async function dragDockEdge(edge, distance) {
+  const box = await edge.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 3;
+  await assertPlainDockEdge(edge);
+  await page.mouse.move(x, y);
+  await assertPlainDockEdge(edge);
+  await page.mouse.down();
+  await page.mouse.move(x + distance, y, { steps: 8 });
+  await assertPlainDockEdge(edge);
+  await page.mouse.up();
+}
+
 try {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   for (const lang of ['zh', 'en']) {
@@ -64,6 +125,48 @@ try {
     const pdf = body.locator('[data-pdf-page] canvas').first();
     await pdf.waitFor();
     await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => {
+      window.__ui.getState().setPanelWidth(520);
+      window.__ui.getState().setPanelOpen(true, 'ex-chain1');
+    });
+    await page.locator('[data-focus-panel]').waitFor();
+    const initial = await checkDockFrames();
+    await screenshot(`${lang}-workspace-columns`, page);
+    await page.setViewportSize({ width: 960, height: 900 });
+    const compact = await checkDockFrames();
+    await page.locator('[data-toolbar-more]').click();
+    await page.locator('[data-toolbar-more-panel]').waitFor();
+    await page.evaluate(() => window.__ui.getState().setPanelWidth(550));
+    const shifted = await checkDockFrames();
+    assert.ok(Math.abs(shifted.canvas.width - compact.canvas.width) <= 1 && shifted.canvas.x < compact.canvas.x - 10,
+      JSON.stringify({ compact: compact.canvas, shifted: shifted.canvas }));
+    await page.waitForFunction(() => {
+      const menu = document.querySelector('[data-toolbar-more-panel]').getBoundingClientRect();
+      const toolbar = document.querySelector('[data-top-toolbar]').getBoundingClientRect();
+      return Math.abs(menu.right - toolbar.right) <= 1;
+    });
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__ui.getState().setPanelWidth(520));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await checkDockFrames();
+    await dragDockEdge(page.locator('[data-reader-resize]'), 64);
+    const afterLeft = await checkDockFrames();
+    assert.ok(Math.abs(afterLeft.material.width - initial.material.width - 64) <= 3, 'The material frame follows its resize handle');
+    assert.ok(Math.abs(afterLeft.details.width - initial.details.width) <= 1, 'Resizing the material keeps the details width');
+    await dragDockEdge(page.locator('[data-panel-resize]'), -64);
+    const afterRight = await checkDockFrames();
+    assert.ok(Math.abs(afterRight.details.width - afterLeft.details.width - 64) <= 3, 'The details frame follows its resize handle');
+    assert.ok(Math.abs(afterRight.material.width - afterLeft.material.width) <= 1, 'Resizing the details keeps the material width');
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await checkDockFrames();
+    await screenshot(`${lang}-short-docks`, page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('[data-reader-resize]').dblclick();
+    const resetLeft = await checkDockFrames();
+    assert.ok(Math.abs(resetLeft.material.width - initial.material.width) <= 1, 'Double-click restores the material reader’s default width');
+    assert.ok(Math.abs(resetLeft.details.width - afterRight.details.width) <= 1, 'Resetting the material keeps the details width');
+    await page.locator('[data-node-details-close]').click();
+    await checkDockFrames(page, 'docked', false);
     await screenshot(`${lang}-original`);
     assert.equal(await footer.count(), 0, 'The resting reader reserves no footer');
     assert.ok(await ask.isVisible());
@@ -139,6 +242,21 @@ try {
     await screenshot(`${lang}-phone`);
     await page.locator('[data-material-reader-close]').click();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await checkDockFrames(page, false, false);
+
+    await page.evaluate(() => {
+      window.__store.getState().setSelectedNodeId('ex-chain1');
+      window.__ui.getState().setPanelWidth(700);
+      window.__ui.getState().setPanelOpen(true, 'ex-chain1');
+    });
+    await checkDockFrames(page, false, true);
+    await page.setViewportSize({ width: 800, height: 640 });
+    await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-brief'));
+    await checkDockFrames(page, 'strip', true);
+    await page.locator('[data-reader-strip-expand]').click();
+    await checkDockFrames(page, 'docked', false);
+    assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'ex-chain1');
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-note'));
     const editNote = heading.locator('[data-reader-note-edit]');
@@ -167,8 +285,10 @@ try {
     const attachment = { id: 'reader-image', name: 'Figure.png', type: 'image/png', content, size: atob(content).length };
     const original = window.__store.getState().nodes.find(node => node.id === 'ex-brief');
     const node = { ...original, position: { x: 40, y: 80 }, data: { ...original.data, attachments: [attachment] } };
-    window.__store.setState({ nodes: [node], edges: [] });
+    const conversation = window.__store.getState().nodes.find(item => item.id === 'ex-chain1');
+    window.__store.setState({ nodes: [node, conversation], edges: [] });
     window.__ui.getState().setReaderNodeId(node.id);
+    window.__ui.getState().setPanelOpen(true, conversation.id);
   });
   const testZoom = async viewer => {
     const figure = viewer.locator('[data-material-reader] [data-reader-image]');
@@ -179,8 +299,11 @@ try {
     for (const [action, ratio] of [['in', 1.25], ['fit', 1]]) {
       await viewer.locator(`[data-zoom-${action}]`).click();
       await viewer.locator('[data-zoom-fit]').filter({ hasText: `${ratio * 100}%` }).waitFor();
-      const width = (await figure.boundingBox()).width;
-      assert.ok(Math.abs(width - fitted * ratio) < 1, `${action} image width ${width}, expected ${fitted * ratio}`);
+      // The zoom label can update before the image's container-relative width is laid out.
+      await viewer.waitForFunction(expected => {
+        const image = document.querySelector('[data-material-reader] [data-reader-image]');
+        return image && Math.abs(image.getBoundingClientRect().width - expected) < 1;
+      }, fitted * ratio);
     }
   };
   await testZoom(page);
@@ -191,11 +314,18 @@ try {
   const offline = await context.newPage();
   await offline.setViewportSize({ width: 1440, height: 900 });
   await offline.setContent(html);
+  await checkDockFrames(offline);
   await testZoom(offline);
+  await offline.setViewportSize({ width: 800, height: 640 });
+  await checkDockFrames(offline, 'strip', true);
+  await offline.locator('[data-reader-strip-expand]').click();
+  await checkDockFrames(offline, 'docked', false);
+  await offline.locator('[data-material-reader-close]').click();
+  await checkDockFrames(offline, false, false);
   await offline.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
-  console.log('PASS Material reader views, dock widths, narrow threads, note editing, drafts and online/offline image zoom.');
+  console.log('PASS Aligned reading docks, independent resizing, short windows, material views, narrow threads, note editing, drafts and online/offline image zoom.');
 } finally {
   await close();
 }

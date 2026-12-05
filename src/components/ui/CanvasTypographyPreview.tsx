@@ -127,7 +127,7 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, o
         </div> : <DesignRuleEffect rule={rule} context={context} pan={pan} />}
       </div>
       <div className="type-demo-controls">
-        <button type="button" aria-label={playbackLabel} data-tooltip={playbackLabel}
+        <button type="button" aria-label={playbackLabel}
           aria-pressed={playing} data-canvas-type-play onClick={() => onPlayingChange(!playing)}>
           {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
         </button>
@@ -135,7 +135,7 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, o
           aria-label={t('canvasType.previewZoom')} aria-valuetext={`${zoom}%`} data-canvas-typography-preview-zoom
           onChange={event => manualZoom(event.currentTarget.valueAsNumber)} />
         <output className="text-control font-medium tabular-nums" htmlFor={zoomId} aria-live="off">{zoom}%</output>
-        <button type="button" aria-label={t('canvasType.recenter')} data-tooltip={t('canvasType.recenter')}
+        <button type="button" aria-label={t('canvasType.recenter')}
           onClick={() => onPan(defaultRulePreview.pan)}>
           <LocateFixed size={16} aria-hidden="true" />
         </button>

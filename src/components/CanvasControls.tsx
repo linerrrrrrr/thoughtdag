@@ -15,20 +15,19 @@ export default function CanvasControls({ children, leftDragPans, onTogglePan }: 
   const t = useT();
   const panLabel = t('canvas.panWithLeftButton');
   const interactionLocked = useFlowStore(s => !(s.nodesDraggable || s.nodesConnectable || s.elementsSelectable));
+  const lockHint = t(interactionLocked ? 'canvas.unlockInteractions' : 'canvas.lockInteractions');
   useLayoutEffect(() => {
-    // The built-in lock swaps its glyph but does not expose its toggle state.
-    boundary.current?.querySelector('.react-flow__controls-interactive')
-      ?.setAttribute('aria-pressed', String(interactionLocked));
-  }, [interactionLocked]);
+    const button = boundary.current?.querySelector<HTMLButtonElement>('.react-flow__controls-interactive');
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(interactionLocked));
+    button.setAttribute('aria-description', lockHint);
+    button.dataset.tooltip = lockHint;
+  }, [interactionLocked, lockHint]);
   useLayoutEffect(() => {
     const root = boundary.current;
     if (!root) return;
     const syncLabels = () => {
       root.querySelectorAll<HTMLButtonElement>('.react-flow__controls-button').forEach(button => {
-        const label = button.getAttribute('aria-label');
-        if (label && button.matches('.react-flow__controls-fitview, .react-flow__controls-interactive')) {
-          if (button.dataset.tooltip !== label) button.dataset.tooltip = label;
-        }
         button.removeAttribute('title');
       });
       root.querySelectorAll<SVGSVGElement>('.react-flow__minimap-svg').forEach(svg => {
@@ -49,7 +48,7 @@ export default function CanvasControls({ children, leftDragPans, onTogglePan }: 
   }, []);
   return <div ref={boundary} className="contents" data-canvas-controls data-type-surface="canvas-controls">
     <Controls position="bottom-left">
-      <ControlButton className="react-flow__controls-pan" aria-label={panLabel} data-tooltip={panLabel}
+      <ControlButton className="react-flow__controls-pan" aria-label={panLabel}
         aria-pressed={leftDragPans} onClick={onTogglePan}>
         <Hand size={16} strokeWidth={1.75} absoluteStrokeWidth aria-hidden="true" />
       </ControlButton>

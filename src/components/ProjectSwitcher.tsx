@@ -152,31 +152,32 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                   />
                 ) : (
                   <>
-                    <div className="flex-1 min-w-0">
-                      <div data-project-option-name className={`text-control truncate ${p.id === activeId ? 'text-accent font-medium' : 'text-ink'}`}>
+                    <button type="button" className="flex-1 min-w-0 text-left" aria-label={p.name}
+                      aria-current={p.id === activeId ? 'page' : undefined} data-tooltip={p.name} data-tooltip-overflow>
+                      <span data-project-option-name className={`block text-control truncate ${p.id === activeId ? 'text-accent font-medium' : 'text-ink'}`}>
                         {p.name}
-                      </div>
-                      <div className="text-meta text-ink-faint flex items-center gap-1.5">
+                      </span>
+                      <span className="text-meta text-ink-faint flex items-center gap-1.5">
                         <span>{relativeTime(p.updatedAt)}</span>
-                      </div>
-                    </div>
+                      </span>
+                    </button>
                     <button
                       aria-label={t('switcher.rename')}
-                      className="opacity-0 group-hover:opacity-100 text-ink-faint hover:text-ink p-1 rounded-control transition-all shrink-0"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-ink p-1 rounded-control transition-all shrink-0"
                       onClick={(e) => { e.stopPropagation(); setRenamingId(p.id); setRenameValue(p.name); }}
                     >
                       <Pencil size={14} strokeWidth={1.75} />
                     </button>
                     <button
                       aria-label={t('confirm.deleteCanvasTitle')}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-control transition-all shrink-0 object-action-danger" data-icon-only
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-control transition-all shrink-0 object-action-danger" data-icon-only
                       disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'delete'); }}
                     >
                       <Trash2 size={14} strokeWidth={1.75} />
                     </button>
                     <button
-                      data-tooltip={t('switcher.archive')} aria-label={t('switcher.archive')}
-                      className="opacity-0 group-hover:opacity-100 text-ink-faint hover:text-amber-600 p-1 rounded-control transition-all shrink-0"
+                      aria-label={t('switcher.archive')} data-tooltip={t('switcher.archiveHint')}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-amber-600 p-1 rounded-control transition-all shrink-0"
                       disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'archive'); }}
                       data-archive-canvas
                     >
@@ -194,7 +195,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                 </button>
                 {showArchived && archived.map((p) => (
                   <div key={p.id} className="flex flex-wrap items-center gap-x-2 px-3 py-2 text-control text-ink-muted">
-                    <span className="flex-1 truncate">{p.name}</span>
+                    <span className="flex-1 truncate" data-tooltip={p.name} data-tooltip-overflow>{p.name}</span>
                     <button type="button" aria-label={t('switcher.restoreCanvas')} data-restore-canvas className="p-1 rounded-control hover:bg-wash hover:text-ink" onClick={() => { void setProjectArchived(p.id, false).then(() => doSwitch(p.id)); }}>
                       <ArchiveRestore size={14} strokeWidth={1.75} />
                     </button>

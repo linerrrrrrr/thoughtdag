@@ -87,7 +87,12 @@ try {
   const densities = new Set();
   for (const lang of ['zh', 'en']) {
     await page.evaluate(async lang => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang(lang), lang);
-    assert.equal(await item('search-entry').getAttribute('data-tooltip'), await page.evaluate(async () => (await window.__importLive('/src/i18n/index.ts')).t('search.entryTitle')));
+    const searchName = lang === 'zh' ? '搜索画布' : 'Search this canvas';
+    const apple = await page.evaluate(() => /^(Mac|iPhone|iPad|iPod)/i.test(navigator.platform));
+    const searchKeys = apple ? '⌘F' : 'Ctrl+F';
+    assert.equal(await item('search-entry').getAttribute('aria-label'), searchName);
+    assert.equal(await item('search-entry').getAttribute('aria-keyshortcuts'), apple ? 'Meta+F' : 'Control+F');
+    assert.equal(await item('search-entry').getAttribute('data-tooltip'), lang === 'zh' ? `${searchName}（${searchKeys}）` : `${searchName} (${searchKeys})`);
     for (const panelWidth of [0, 520, 900]) {
       await page.evaluate(width => {
         window.__ui.setState({ panelOpen: width > 0, panelNodeId: width ? 'a' : null, panelWidth: width || 520 });

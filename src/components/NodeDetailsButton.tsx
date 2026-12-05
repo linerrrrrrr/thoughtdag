@@ -12,7 +12,7 @@ export default function NodeDetailsButton({ nodeId, label = false, className = '
   if (isParadigm) return null;
   return <button type="button" data-node-details={nodeId} aria-pressed={active}
     aria-controls={active ? 'canvas-node-details' : undefined}
-    aria-label={t('ctx.openPanel')} data-tooltip={t('ctx.openPanel')}
+    aria-label={t('ctx.openPanel')}
     onPointerDown={(event) => event.stopPropagation()}
     onMouseDown={(event) => event.stopPropagation()}
     onFocus={(event) => event.stopPropagation()}

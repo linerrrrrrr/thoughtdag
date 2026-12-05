@@ -129,7 +129,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
       onDrop={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}>
       <div ref={pageRef} className={`canvas-library-page${mobileNav ? ' is-nav-open' : ''}`}
         role="dialog" aria-modal="true" aria-label={t('library.title')} tabIndex={-1}>
-        {mobileNav && <button type="button" className="canvas-library-backdrop" aria-label={t('common.close')}
+        {mobileNav && <button type="button" className="canvas-library-backdrop" data-tooltip="" aria-label={t('common.close')}
           onClick={() => setMobileNav(false)} />}
         <aside ref={navRef} className="canvas-library-nav" aria-label={t('library.navigation')}>
           <header className="canvas-library-nav-header">
@@ -149,7 +149,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
             <div className="canvas-library-nav-label">
               <h3 className="text-control font-medium">{t('library.folders')}</h3>
               <button type="button" className="canvas-library-icon-button" data-library-new-folder aria-label={t('library.newFolder')}
-                data-tooltip={t('library.newFolder')} onClick={() => showAction({ type: 'new-folder' })}><FolderPlus size={16} /></button>
+                onClick={() => showAction({ type: 'new-folder' })}><FolderPlus size={16} /></button>
             </div>
             {folders.map(folder => {
               const children = grouped.get(folder.id) ?? [];
@@ -160,14 +160,14 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
                     aria-label={fmt(t(open ? 'library.collapseFolder' : 'library.expandFolder'), { name: folder.name })}
                     onClick={() => toggleExpanded(folder.id)}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
                   <button type="button" className="canvas-library-nav-row" data-library-folder={folder.id}
-                    aria-pressed={scope === folder.id} onClick={() => selectScope(folder.id)}>
+                    aria-pressed={scope === folder.id} onClick={() => selectScope(folder.id)} data-tooltip={folder.name} data-tooltip-overflow>
                     {open ? <FolderOpen size={16} /> : <Folder size={16} />}
                     <span className="truncate">{folder.name}</span><span className="canvas-library-nav-count text-meta font-normal">{children.length}</span>
                   </button>
                 </div>
                 {open && <div className="canvas-library-folder-children">{children.map(p =>
                   <button type="button" key={p.id} className="canvas-library-nav-row" disabled={projectActions.busy}
-                    aria-current={p.id === activeId ? 'page' : undefined} onClick={() => void openCanvas(p.id)}>
+                    aria-current={p.id === activeId ? 'page' : undefined} onClick={() => void openCanvas(p.id)} data-tooltip={p.name} data-tooltip-overflow>
                     <span className="truncate">{p.name}</span>
                   </button>)}</div>}
               </div>;
@@ -176,7 +176,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
           <section className="canvas-library-nav-section">
             <div className="canvas-library-nav-label"><h3 className="text-control font-medium">{t('library.recent')}</h3></div>
             {visible.slice(0, 5).map(p => <button key={p.id} type="button" disabled={projectActions.busy}
-              className="canvas-library-nav-row" onClick={() => void openCanvas(p.id)}><span className="truncate">{p.name}</span></button>)}
+              className="canvas-library-nav-row" onClick={() => void openCanvas(p.id)} data-tooltip={p.name} data-tooltip-overflow><span className="truncate">{p.name}</span></button>)}
           </section>
         </aside>
         <main className="canvas-library-main" data-page-profile="collection" aria-labelledby={pageTitleId}>
@@ -184,7 +184,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
             <div className="canvas-library-breadcrumb">
               <button type="button" ref={navButton} className="canvas-library-button canvas-library-mobile-only" data-library-nav-toggle
                 aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><PanelLeft size={16} />{t('library.navigation')}</button>
-              <span className="canvas-library-desktop-only">{t('library.title')}</span><ChevronRight size={13} /><span className="truncate">{name}</span>
+              <span className="canvas-library-desktop-only">{t('library.title')}</span><ChevronRight size={13} /><span className="truncate" data-tooltip={name} data-tooltip-overflow>{name}</span>
             </div>
             <button type="button" className="canvas-library-button" data-library-back onClick={onClose}><ArrowLeft size={16} />{t('library.back')}</button>
           </div>
@@ -242,7 +242,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
         </main>
         {action && <CanvasLibraryDialog action={action} onClose={() => setAction(null)} onFolderCreated={selectScope} />}
       </div>
-      <button type="button" tabIndex={-1} className="canvas-library-side-dismiss" onClick={onClose} aria-label={t('library.back')} />
+      <button type="button" tabIndex={-1} className="canvas-library-side-dismiss" data-tooltip="" onClick={onClose} aria-label={t('library.back')} />
     </div>, document.body,
   );
 }

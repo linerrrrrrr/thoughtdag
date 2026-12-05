@@ -317,7 +317,7 @@ export default function WorkspaceSettings() {
                     <div key={p.id} className="border border-line rounded-content px-3 py-2.5 bg-surface flex items-start gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="text-control text-ink font-medium">{p.connectionName ? `${p.name} · ${p.connectionName}` : apiModels.find(m => m.sourceId === p.id)?.sourceLabel ?? p.name}</div>
-                        <div className="text-control text-ink-faint mt-0.5 font-mono truncate">{p.baseURL}</div>
+                        <div className="text-control text-ink-faint mt-0.5 font-mono truncate" data-tooltip={p.baseURL} data-tooltip-overflow>{p.baseURL}</div>
                         <div className="text-control text-ink-muted mt-1">
                           {fmt(t('provider.modelCount'), { n: p.models.length })}
                           {p.models.some((m) => m.vision) && <> · <span className="inline-flex items-center gap-1" data-tooltip={t('provider.visionYes')}>
@@ -443,7 +443,7 @@ export default function WorkspaceSettings() {
                       </div>
                       <div className="border border-line rounded-content max-h-[220px] overflow-y-auto divide-y divide-line/60" data-provider-models>
                         {shown.slice(0, 200).map((m) => (
-                          <label key={m.id} data-cursor="action" className="flex items-center gap-2 px-3 py-1.5 text-control text-ink hover:bg-wash">
+                          <label key={m.id} data-tooltip={m.id} data-tooltip-overflow data-cursor="action" className="flex items-center gap-2 px-3 py-1.5 text-control text-ink hover:bg-wash">
                             <input type="checkbox" checked={picked.has(m.id)}
                               onChange={(e) => {
                                 const next = new Map(picked);
@@ -452,19 +452,20 @@ export default function WorkspaceSettings() {
                               }} />
                             <span className="font-mono flex-1 truncate">{m.id}</span>
                             {m.contextLength ? (
-                              <span className="text-meta text-ink-faint font-mono shrink-0" data-tooltip={m.contextLength.toLocaleString()} data-model-window>
-                                {m.contextLength >= 1024 * 1024 ? `${Math.round(m.contextLength / (1024 * 1024))}M` : `${Math.round(m.contextLength / 1024)}k`}
+                              <span className="text-meta text-ink-faint font-mono shrink-0" data-tooltip={fmt(t('provider.contextWindow'), { n: m.contextLength.toLocaleString(lang) })} data-model-window>
+                                <span aria-hidden="true">{m.contextLength >= 1024 * 1024 ? `${Math.round(m.contextLength / (1024 * 1024))}M` : `${Math.round(m.contextLength / 1024)}k`}</span>
+                                <span className="sr-only">{fmt(t('provider.contextWindow'), { n: m.contextLength.toLocaleString(lang) })}</span>
                               </span>
                             ) : null}
                             {m.vision != null ? (
-                              m.vision && <span data-tooltip={t('provider.visionYes')}>
+                              m.vision && <span data-tooltip={t('provider.visionYes')} data-tooltip-icon-only>
                                 <ImageInputIcon size={13} strokeWidth={1.75} aria-hidden />
                                 <span className="sr-only">{t('provider.visionYes')}</span>
                               </span>
                             ) : picked.has(m.id) && (
                               <button
                                 onClick={(e) => { e.preventDefault(); const next = new Map(picked); next.set(m.id, !next.get(m.id)); setPicked(next); }}
-                                data-tooltip={t('provider.visionToggle')} aria-label={t('provider.visionToggle')}
+                                aria-label={t('provider.visionToggle')}
                                 aria-pressed={!!picked.get(m.id)}
                                 className={`flex items-center gap-0.5 text-control px-1.5 py-0.5 rounded-tag transition-colors ${picked.get(m.id) ? 'bg-accent/10 text-accent' : 'bg-wash text-ink-faint'}`}
                               >

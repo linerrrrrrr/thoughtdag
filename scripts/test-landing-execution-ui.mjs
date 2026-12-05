@@ -116,6 +116,15 @@ async function checkFirstQuestion(kind, width, lang) {
     const recall = landing.locator('[data-recall-toggle]');
     await recall.click();
     await checkMenuSide(recall, page.locator('[data-recall-menu]'), 8);
+    const recallSwitch = page.locator('[data-recall-menu-switch]');
+    const initialOn = await recallSwitch.getAttribute('aria-checked') === 'true';
+    if (!initialOn) await recallSwitch.click();
+    const deep = page.locator('[data-recall-menu-option="deep"]');
+    assert.equal(await deep.getAttribute('aria-disabled'), 'true');
+    const judgeHint = page.locator('[id="' + await deep.getAttribute('aria-describedby') + '"]');
+    assert.ok(await judgeHint.isVisible());
+    assert.match(await judgeHint.innerText(), lang === 'zh' ? /判断模型/ : /decision model/i);
+    if (!initialOn) await recallSwitch.click();
     await page.keyboard.press('Escape');
     const beforeDiscovery = await send.isDisabled();
     await option('codex').click();

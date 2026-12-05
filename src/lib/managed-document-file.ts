@@ -51,9 +51,9 @@ export type TreeOperation =
   | { op: 'treeRelink'; nodeId: string; attachmentId: string; path: string }
   | { op: 'treeBind'; nodeId: string; attachmentId: string; path: string; revision: string }
   | { op: 'treeRead'; path: string }
-  | { op: 'treeUpload'; path: string; base64: string }
+  | { op: 'treeUpload'; path: string; base64: string; uniqueName?: boolean }
   | { op: 'treeLayout' }
-  | { op: 'treeRestore'; folders: string[] };
+  | { op: 'treeRestore'; folders: string[]; canvasName?: string };
 type TreeResponse = CanvasFileSnapshot | CanvasFileLayout | { unchanged: true } | { path: string; identity?: string }
   | { base64: string; revision: string } | { ok: true } | { treeError: string };
 type DocumentRequest = (ManagedFileKey & ManagedFileOperation) | { op: 'probe'; items: ProbeItem[] } | { op: 'deleteCanvas'; canvasId: string }

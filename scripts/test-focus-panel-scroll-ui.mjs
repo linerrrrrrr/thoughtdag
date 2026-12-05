@@ -96,7 +96,7 @@ const wheel = async (target, deltaY) => {
   near(frame.top, 0, 'Wheel input keeps the frame at the top edge');
   near(frame.bottom, frame.viewportHeight, 'Wheel input keeps the frame at the bottom edge');
   near(frame.scrollTop, 0, 'Wheel input cannot scroll the shell');
-  near(frame.headerTop, 1, 'Wheel input cannot shift the header');
+  near(frame.headerTop, 0, 'Wheel input cannot shift the header');
 };
 const layout = () => panel().evaluate(el => {
   const area = el.querySelector('[data-conversation-split="panel"]');
@@ -119,7 +119,7 @@ const checkDockedInspection = async label => {
     const split = el.querySelector('[data-conversation-split="panel"]')?.getBoundingClientRect();
     return { preludeBottom: prelude.bottom, conversationTop: conversation.top, conversationBottom: conversation.bottom,
       inspectTop: inspect.top, inspectBottom: inspect.bottom, splitBottom: split?.bottom,
-      bodyBottom: content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom) };
+      bodyBottom: content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom) * content.currentCSSZoom };
   });
   near(bounds.inspectBottom, bounds.bodyBottom, `${label}: inspection stays at the body bottom`);
   near(bounds.conversationTop, bounds.preludeBottom, `${label}: conversation starts below metadata`);
@@ -314,7 +314,7 @@ try {
   await waitLayout();
   const bounded = await layout();
   near(bounded.panelHeight, bounded.viewportHeight, 'Long content preserves the full-height frame');
-  assert.ok(bounded.splitHeight < bounded.viewportHeight);
+  assert.ok((await split().boundingBox()).height < bounded.viewportHeight);
   assert.ok((await scrolls()).page.max <= 1, JSON.stringify(await scrolls()));
   await checkDockedInspection('Long content');
   check('Ratio and content changes fit the fixed panel without creating an outer scroll range');
@@ -393,6 +393,9 @@ try {
   near(shortPaneAfter.answer.top, shortPaneBefore.answer.top, 'A non-scrollable question does not scroll the answer');
   check('A pane with no internal overflow leaves the outer container and sibling pane still');
 
+  const tallViewport = page.viewportSize();
+  // At the application density the metadata fits in a tall window. Exercise its scroll boundary in a shorter one.
+  await page.setViewportSize({ width: tallViewport.width, height: 600 });
   await seed(shortQuestion, shortAnswer);
   const metadataBefore = await panel().locator('.focus-panel-prelude').evaluate(el => el.offsetHeight);
   await panel().locator('[data-node-metadata-toggle]').click();
@@ -419,6 +422,7 @@ try {
   await panel().locator('[data-node-metadata-cancel]').click();
   assert.equal((await state()).displayName, undefined);
   check('Expanded metadata scrolls within its bounded region and retains unsaved drafts');
+  await page.setViewportSize(tallViewport);
 
   await seed(longQuestion, longAnswer);
   await question().evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -513,7 +517,7 @@ try {
   }));
   await patch({ attachments: inspectAttachments });
   await panel().locator('.focus-panel-inspect summary').first().click();
-  const lastAttachment = panel().getByText('inspection-7.txt', { exact: true });
+  const lastAttachment = panel().locator('.focus-panel-inspect').getByText('inspection-7.txt', { exact: true });
   await lastAttachment.scrollIntoViewIfNeeded();
   const smallInspect = await lastAttachment.evaluate(el => {
     const region = el.closest('.focus-panel-inspect'), rect = region.getBoundingClientRect(), item = el.getBoundingClientRect();
@@ -532,12 +536,12 @@ try {
   near(smallFrame.panelBottom, 420, 'Low viewport keeps the frame at the bottom edge');
   near(await panel().evaluate(el => el.scrollTop), 0, 'Revealing metadata and attachments cannot scroll the shell');
   near(await split().evaluate(el => el.scrollTop), 0, 'Revealing metadata and attachments cannot scroll the conversation frame');
-  near(await panel().locator('.focus-panel-header').evaluate(el => el.getBoundingClientRect().top), 1,
+  near(await panel().locator('.focus-panel-header').evaluate(el => el.getBoundingClientRect().top), 0,
     'Revealing metadata and attachments cannot shift the header');
   await page.screenshot({ path: `${output}/short-viewport.png` });
   check('Low viewports keep both outer edges fixed while metadata Save and inspection content remain reachable');
 
-  await patch({ response: '', responses: [''] });
+  await patch({ response: '', responses: [''], attachments: [] });
   const unsplit = panel().locator('.focus-panel-conversation--unsplit');
   await unsplit.waitFor();
   await waitLayout();

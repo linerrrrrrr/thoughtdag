@@ -14,6 +14,7 @@ import {
   type MapStructure, type MapStats,
 } from '../../lib/thought-map';
 import { backgroundCall } from '../../lib/background-model';
+import thoughtDagMark from '/favicon.svg?inline';
 
 // The thought-map console, two rooms with one door between them. Room one
 // edits the PICTURE: knobs left, live artifact centre, a feed-size
@@ -24,7 +25,7 @@ import { backgroundCall } from '../../lib/background-model';
 // reads the canvas LOCALLY (root question + map plaques) exactly like
 // every other model feature; nothing ships until the user exports it.
 
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="14.5 2.5 22 39"><line x1="19" y1="10" x2="19" y2="18" stroke="#6B5CE7" stroke-width="2.5" stroke-linecap="round"/><line x1="19" y1="25" x2="19" y2="33" stroke="#6B5CE7" stroke-width="2.5" stroke-linecap="round"/><line x1="22.5" y1="23.5" x2="30" y2="28.5" stroke="#E08A3C" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 3"/><circle cx="19" cy="7" r="3.8" fill="#6B5CE7"/><circle cx="19" cy="21.5" r="3.8" fill="none" stroke="#6B5CE7" stroke-width="2.6"/><circle cx="19" cy="36.5" r="3.8" fill="#6B5CE7"/><circle cx="32.5" cy="30" r="3.4" fill="#E08A3C"/></svg>`;
+const LOGO_SVG = <img src={thoughtDagMark} alt="" />;
 
 const KICKER = { zh: '一张思路地图', en: 'A THOUGHT MAP' };
 
@@ -158,8 +159,8 @@ function Artifact({ structure, positions, stats, title, subtitle, mapLang, paper
   }, [structure, positions, bbox, paper, rot, tst, tss, tsx, tpl, title, subtitle, showStats, timeInk, sig, sigPos, artRef]);
 
   const brand = (
-    <div className="tmap-brand">
-      <span dangerouslySetInnerHTML={{ __html: LOGO_SVG }} style={{ display: 'contents' }} />
+    <div className="tmap-brand" style={{ colorScheme: paper }}>
+      {LOGO_SVG}
       <div className="tmap-bt"><b>ThoughtDAG</b></div>
     </div>
   );
@@ -503,10 +504,10 @@ export default function ThoughtMapDialog() {
                 </div>
               ))}
               <div className="flex-1" />
-              <button onClick={() => { void downloadPng().then((ok) => { if (ok) setStep('share'); }); }} disabled={busy} data-tmap-download aria-label={t('tmap.download')} data-tooltip={t('tmap.download')}
+              <button onClick={() => { void downloadPng().then((ok) => { if (ok) setStep('share'); }); }} disabled={busy} data-tmap-download
                 className="flex items-center justify-center gap-1.5 text-control font-semibold bg-action text-white hover:bg-action-strong rounded-control px-3 py-2.5 transition-colors disabled:opacity-50">
                 {busy ? <Loader2 size={13} className="animate-spin" /> : <ImageDown size={13} strokeWidth={1.75} />}
-                {t('common.export')}
+                {t('tmap.download')}
               </button>
             </div>
           </div>

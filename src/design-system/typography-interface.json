@@ -1,6 +1,7 @@
 {
   "boundaries": {
     "src/components/DocxCardPreview.tsx": {
+      ".docx-frozen-reading": "reading",
       ".docx-preview-body": "native-document"
     },
     "design-system.html": {

@@ -9,19 +9,20 @@ import { managedDocumentFile } from '../managed-document-file';
 
 type Target = {
   label: string; canvasId: string; nodeId: string; attachmentId: string; name: string;
-  path: string; previewPath: string; revision: string; supportsPreview: boolean;
+  path: string; pathFromCwd?: string; previewPath: string; revision: string; supportsPreview: boolean;
 };
 export interface AgentFileContext { note: string; targets: Target[] }
 
 /** References are resolved from the person's current question, never from
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
-export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean): Promise<AgentFileContext> {
+export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string): Promise<AgentFileContext> {
   const targets: Target[] = [];
   if (!nodeId) return { targets, note: '' };
   const { nodes } = useStore.getState();
   const canvasId = useProjects.getState().activeId ?? 'default';
   const refs = resolveNodeNumberReferences(question, nodes);
   const explicit = new Set(refs.nodes.map(n => n.id));
+  const canvasFolder = cwd?.replaceAll('\\', '/').match(/^(.+)\/\.thoughtdag\/work\/?$/)?.[1];
   const notes = refs.missing.map(n => `There is no canvas node #${n}. Do not guess a canvas file for this number.`);
   for (const n of nodes) {
     const attachments = (n.data.attachments ?? []).filter(isFileMaterial);
@@ -30,14 +31,16 @@ export async function agentFileContext(nodeId: string | undefined, question: str
       if (!explicit.has(n.id) && !attachmentIds.has(att.id) && !(includeOwn && n.id === nodeId && !n.data.excludedAttachmentIds?.includes(att.id))) continue;
       const file = await openNodeFile(canvasId, n.id, att);
       if (!file) throw new Error('This local agent host cannot open the canvas file. Update or reconnect the local host.');
-      targets.push({ label: '#' + n.data.nodeNumber + (attachments.length > 1 ? '/' + (index + 1) : ''), canvasId,
+      const pathFromCwd = canvasFolder && file.relativePath && file.path.replaceAll('\\', '/') === canvasFolder + '/' + file.relativePath
+        ? '../../' + file.relativePath : undefined;
+      targets.push({ label: '#' + n.data.nodeNumber + (attachments.length > 1 ? '/' + (index + 1) : ''), canvasId, pathFromCwd,
         nodeId: n.id, attachmentId: att.id, name: att.name, path: file.path, previewPath: file.previewPath, revision: file.revision,
         supportsPreview: !att.opaqueFile && !isNotebook(att) && !att.type.startsWith('image/') && !['application/pdf', 'text/html'].includes(att.type) });
     }
   }
   if (targets.length) notes.push(
-    'Canvas file addresses for this turn. Use the exact native file path for the requested node. Save edits at that path with your usual file tools.',
-    ...targets.map(f => `${f.label} ${JSON.stringify(f.name)} → ${JSON.stringify(f.path)}${f.supportsPreview ? ` (previewPath ${JSON.stringify(f.previewPath)}, baseRevision ${f.revision})` : ''}`),
+    'Canvas file addresses for this turn. Relative paths start from the turn working directory. Save edits at the path for the requested node.',
+    ...targets.map(f => `${f.label} ${JSON.stringify(f.name)} → ${JSON.stringify(f.pathFromCwd ?? f.path)}${f.supportsPreview ? ` (previewPath ${JSON.stringify(f.previewPath)}, baseRevision ${f.revision})` : ''}`),
   );
   if (targets.some(t => t.supportsPreview)) notes.push(
     'When rewriting a paragraph in a file with a previewPath, stream its preview before saving: start a separate commentary message with TD-PREVIEW, a space, the exact node label above, a space, and the JSON-quoted original paragraph or unique sentence on the first line. From the next line stream only the replacement text, without a code fence. One message per replacement. Then edit the actual file with your normal tools.',

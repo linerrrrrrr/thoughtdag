@@ -44,7 +44,7 @@ export default function NodeContextSources({ nodeId, compact = false }: { nodeId
   if (count < 2) return null;
   return <>
     <button ref={trigger} type="button" className="node-context-sources-trigger nodrag nopan"
-      aria-label={compact ? t('contextSources.title') : undefined} data-tooltip={compact ? t('contextSources.title') : undefined}
+      aria-label={compact ? t('contextSources.title') : undefined}
       data-context-sources-trigger={nodeId} aria-expanded={visible} aria-controls={panelId} aria-haspopup="dialog"
       onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onClick={event => { event.stopPropagation(); if (visible) close(); else useContextInspection.getState().open(nodeId); }}>

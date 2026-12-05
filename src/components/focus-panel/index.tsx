@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
 import { useUiStore } from '../../lib/ui-store';
-import { PANEL_WIDTH_KEY, PANEL_MIN_WIDTH, PANEL_DEFAULT_WIDTH, PANEL_INSET } from '../../lib/constants';
+import { clampPanelWidth, PANEL_WIDTH_KEY, PANEL_MIN_WIDTH, PANEL_DEFAULT_WIDTH, PANEL_MAX_WINDOW_FRACTION, PANEL_CANVAS_RESERVE } from '../../lib/constants';
 import { activeSummary, awaitingInput } from '../../utils';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
@@ -49,7 +49,6 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
   const [metadataOpen, setMetadataOpen] = useState(false);
 
   // Resizable width, persisted on drag end; double-click resets the default.
-  // The width lives in ui-store so the canvas toolbar can offset itself.
   const panelWidth = useUiStore((s) => s.panelWidth);
   const setPanelWidth = useUiStore((s) => s.setPanelWidth);
   // the recall switch's current default, for a node asked before it existed
@@ -64,8 +63,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
   const onResizePointerMove = (e: React.PointerEvent) => {
     if (!resizing) return;
     const width = uiViewport().width;
-    const maxW = Math.floor(width * 0.7);
-    setPanelWidth(Math.min(maxW, Math.max(PANEL_MIN_WIDTH, width - PANEL_INSET - screenToUi(e.clientX))));
+    setPanelWidth(clampPanelWidth(width - screenToUi(e.clientX), width));
   };
   const onResizePointerUp = (e: React.PointerEvent) => {
     if (!resizing) return;
@@ -134,23 +132,21 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
     <div
       ref={panelRef} id="canvas-node-details" data-type-surface="reading" data-focus-panel data-focus-node-id={nodeId}
       role="complementary" aria-label={t('panel.reading')}
-      className={`focus-panel-shell absolute right-canvas-inset top-0 bottom-0 z-20 border rounded-panel overflow-clip flex flex-col ${resizing ? 'select-none' : ''}`}
-      style={{ width: panelWidth, maxWidth: 'calc(70 * var(--ui-vw))', minWidth: `min(${PANEL_MIN_WIDTH}px, calc(100 * var(--ui-vw) - ${PANEL_INSET * 2}px))` }}
+      className={`focus-panel-shell absolute inset-y-0 right-0 z-20 overflow-clip flex flex-col ${resizing ? 'select-none' : ''}`}
+      style={{ width: panelWidth, minWidth: PANEL_MIN_WIDTH,
+        maxWidth: `min(${100 * PANEL_MAX_WINDOW_FRACTION} * var(--ui-vw), 100 * var(--ui-vw) - ${PANEL_CANVAS_RESERVE}px)` }}
       onKeyDown={handleCanvasPanelKeyDown}
     >
-      {/* Resize handle on the left edge */}
+      {/* The left edge remains draggable without a visible grip. */}
       <div
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}
         onPointerUp={onResizePointerUp}
         onDoubleClick={onResizeDoubleClick}
-        data-cursor="resize-column" className={`absolute left-0 top-0 h-full w-[8px] -ml-[3px] z-20 hover:bg-accent/20 transition-colors flex items-center justify-center ${resizing ? 'bg-accent/30' : ''}`}
+        data-cursor="resize-column" className="absolute left-0 top-0 h-full w-[8px] -ml-[3px] z-20"
         role="separator" aria-orientation="vertical" aria-label={t('panel.resizeTitle')}
         data-panel-resize
-      >
-        {/* a visible grip: the handle exists whether or not you hover it */}
-        <div className={`w-[3px] h-9 rounded-control transition-colors ${resizing ? 'bg-accent' : 'bg-line-strong'}`} />
-      </div>
+      />
       {/* Reading identity stays quiet; operational details follow the conversation. */}
       <div className="focus-panel-header flex items-center gap-related shrink-0">
         <div className="min-w-0 flex-1">

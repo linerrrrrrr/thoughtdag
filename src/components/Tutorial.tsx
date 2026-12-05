@@ -2,7 +2,7 @@ import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useUiStore } from '../lib/ui-store';
-import { useT, useI18n } from '../i18n';
+import { useT, useI18n, fmt } from '../i18n';
 import { COLORS } from '../lib/constants';
 
 // Miniature diagrams for each concept — same visual language as the canvas:
@@ -192,7 +192,7 @@ export default function Tutorial() {
             <h2 className="text-section font-semibold text-ink tracking-tight shrink-0">{t('tutorial.title')}</h2>
             <p className="text-control text-ink-faint truncate">{t('tutorial.subtitle')}</p>
           </div>
-          <button onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink transition-colors mt-1">
+          <button aria-label={t('common.close')} onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink transition-colors mt-1">
             <X size={18} strokeWidth={1.75} />
           </button>
         </div>
@@ -218,6 +218,7 @@ export default function Tutorial() {
         <div className="px-7 py-4 shrink-0 flex items-center justify-between">
           <button
             onClick={() => setPage((p) => Math.max(p - 1, 0))}
+            aria-label={t('tutorial.previousPage')}
             disabled={page === 0}
             className="w-8 h-8 rounded-control border border-line text-ink-muted hover:bg-wash transition-colors flex items-center justify-center disabled:opacity-25 when-unavailable"
           >
@@ -229,7 +230,7 @@ export default function Tutorial() {
                 key={i}
                 onClick={() => setPage(i)}
                 className={`h-2 rounded-full transition-all ${i === page ? 'w-6 bg-accent' : 'w-2 bg-line hover:bg-line-strong'}`}
-                aria-label={`${i + 1}/${SLIDES.length}`}
+                aria-label={fmt(t('tutorial.goToPage'), { n: i + 1 })} aria-current={i === page ? 'page' : undefined}
               />
             ))}
           </div>
@@ -243,6 +244,7 @@ export default function Tutorial() {
           ) : (
             <button
               onClick={() => setPage((p) => p + 1)}
+              aria-label={t('tutorial.nextPage')}
               className="w-8 h-8 rounded-control border border-line text-ink-muted hover:bg-wash transition-colors flex items-center justify-center"
             >
               <ChevronRight size={16} strokeWidth={1.75} />

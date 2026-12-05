@@ -30,7 +30,7 @@ export async function openCanvasSession(runner: string, historicalCwd: string | 
     const { bootProjects, useProjects } = await import('../store/projects');
     if (!useProjects.getState().activeId) await bootProjects();
     const { activeId } = useProjects.getState();
-    cwd = activeId ? await ensureCanvasWorkspace(activeId).catch(() => null) : null;
+    cwd = activeId ? await ensureCanvasWorkspace(activeId, 'agent').catch(() => null) : null;
     if (!cwd || useProjects.getState().activeId !== activeId) return false;
   }
   const result = await window.desktopSessions.openInCli(runner, cwd, sessionId, 'terminal').catch(() => null);

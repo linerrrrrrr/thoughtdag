@@ -66,6 +66,21 @@ const annotations = () => page.evaluate(() => window.__store.getState().nodes.fi
 const waitCount = count => page.waitForFunction(count => (window.__store.getState().nodes.find(node => node.id === 'pdf-original').data.attachments[0].pdfAnnotations ?? []).length === count, count);
 const check = name => { checks.push(name); console.log('PASS', name); };
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+function holdPdfWrite() {
+  return page.evaluate(() => {
+    delete window.finishReaderPdfSave;
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this.type === 'application/pdf') {
+        Blob.prototype.arrayBuffer = read;
+        await new Promise((resolve, reject) => {
+          window.finishReaderPdfSave = success => success ? resolve() : reject(new Error('PDF write interrupted'));
+        });
+      }
+      return read.call(this);
+    };
+  });
+}
 
 try {
   await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
@@ -266,6 +281,50 @@ try {
   assert.equal(await readerPdf.locator('[data-pdf-mode="read"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'pdf-original');
   check('Escape closes comment editing before highlight mode and leaves the reader open');
+
+  // Hold the generated PDF bytes so the reader can be closed mid-write.
+  await holdPdfWrite();
+  await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await comment().locator('textarea').fill('关闭阅读器时保存的评论');
+  await comment().getByRole('button', { name: '保存', exact: true }).click();
+  await page.waitForFunction(() => typeof window.finishReaderPdfSave === 'function');
+  await page.locator('[data-material-reader-close]').click();
+  await page.waitForFunction(() => !window.__ui.getState().readerNodeId);
+  const savingStatus = await canvasNode().locator('[data-pdf-save-status]').textContent();
+  await page.evaluate(() => window.finishReaderPdfSave(true));
+  await page.waitForFunction(id => window.__store.getState().nodes[0].data.attachments[0].pdfSavedAnnotations
+    ?.find(mark => mark.id === id)?.comment === '关闭阅读器时保存的评论', first.id);
+  assert.match(savingStatus, /保存中|正在保存/);
+  assert.equal((await savedAnnotations()).find(mark => mark.id === first.id).comment, '关闭阅读器时保存的评论');
+  check('Closing the reader keeps its explicit PDF save running and the canvas reports its progress');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-original', { attachmentId: 'pdf-original-att' }));
+  await readerPdf.locator('[data-pdf-page]').first().waitFor();
+
+  // An application close during a failed explicit write must retain the draft and report the file.
+  await holdPdfWrite();
+  await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await comment().locator('textarea').fill('等待重试的评论');
+  await comment().getByRole('button', { name: '保存', exact: true }).click();
+  await page.waitForFunction(() => typeof window.finishReaderPdfSave === 'function');
+  await page.locator('[data-material-reader-close]').click();
+  await page.waitForFunction(() => !window.__ui.getState().readerNodeId);
+  assert.equal(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
+  const exit = page.locator('[data-window-exit]');
+  await exit.getByText(fixture.data.attachments[0].name, { exact: false }).first().waitFor();
+  await page.evaluate(() => window.finishReaderPdfSave(false));
+  await page.waitForFunction(async () => {
+    const { getExitPdfFailures } = await import('/src/lib/pdf-document-cache.ts');
+    return getExitPdfFailures().some(doc => doc.attachmentId === 'pdf-original-att' && doc.error === 'document.writeFailed');
+  });
+  await exit.getByRole('alert').filter({ hasText: fixture.data.attachments[0].name }).waitFor();
+  await exit.getByRole('button', { name: '返回文档' }).click();
+  await exit.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'pdf-original');
+  if (!await comment().isVisible()) await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  assert.equal(await comment().locator('textarea').inputValue(), '等待重试的评论');
+  assert.equal((await savedAnnotations()).find(mark => mark.id === first.id).comment, '关闭阅读器时保存的评论');
+  await comment().locator('textarea').press('Escape');
+  check('A failed PDF write during window close reports its document and keeps the comment available for retry');
   await page.setViewportSize({ width: 900, height: 750 });
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
   await page.screenshot({ path: `${output}/reader-pdf-narrow-dark.png` });
@@ -283,7 +342,7 @@ try {
   assert.equal(await viewer.locator('[data-pdf-mode], [data-pdf-delete-annotation]').count(), 0);
   assert.equal(await viewer.locator('[data-pdf-page]').count(), 0);
   assert.match(await viewer.locator('[data-pdf-fallback-text]').textContent(), /Original source text/);
-  assert.match(await viewer.locator('[data-pdf-fallback-annotations]').textContent(), /这是一条待保存的评论/);
+  assert.match(await viewer.locator('[data-pdf-fallback-annotations]').textContent(), /关闭阅读器时保存的评论/);
   assert.match(await viewer.locator('[data-pdf-fallback-annotations]').textContent(), /扫描页位置评论/);
   assert.equal(await viewer.locator('[data-pdf-fallback] textarea').count(), 0);
   await viewer.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-original', { attachmentId: 'pdf-original-att' }));
@@ -324,37 +383,68 @@ try {
   await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   assert.equal(await book.locator('[data-pdf-page]').count(), 530);
   assert.ok(await book.locator('[data-pdf-sized]').count() < 12, 'Opening the file must not request 530 page geometries');
-  const firstRequest = await book.evaluate(async element => {
+  const jump = await book.evaluate(async element => {
     const { peekPdfDocument, pdfDocumentKey } = await import('/src/lib/pdf-document-cache.ts');
     const node = window.__store.getState().nodes.find(item => item.id === 'long-pdf');
     const attachment = node.data.attachments[0];
     const key = pdfDocumentKey(window.__projects.getState().activeId, node.id, attachment.id);
-    const doc = peekPdfDocument(key, attachment).document;
+    const resource = peekPdfDocument(key, attachment);
+    const doc = resource.document;
     const getPage = doc.getPage;
-    const requests = [];
-    doc.getPage = function (number) {
-      if (number > 10) requests.push(number);
-      return getPage.call(this, number);
-    };
-    try {
-      const viewport = element.querySelector('.pdf-page-viewport');
-      const target = element.querySelector('[data-page="20"]');
-      const rect = target.getBoundingClientRect(), view = viewport.getBoundingClientRect();
+    const viewport = element.querySelector('.pdf-page-viewport');
+    const centrePage = number => {
+      const sheet = element.querySelector(`[data-page="${number}"]`);
+      const rect = sheet.getBoundingClientRect(), view = viewport.getBoundingClientRect();
       viewport.scrollTop += (rect.top + rect.bottom - view.top - view.bottom) / 2 * viewport.offsetHeight / view.height;
-      const deadline = performance.now() + 5000;
-      while (!target.querySelector('.tdag-textlayer span')) {
-        if (performance.now() > deadline) throw new Error('Target page did not become selectable');
+      return sheet;
+    };
+    const until = async (condition, failure) => {
+      const deadline = performance.now() + 15000;
+      while (!condition()) {
+        if (performance.now() > deadline) throw new Error(failure);
         await new Promise(requestAnimationFrame);
       }
+    };
+
+    // Hold two real page replies across separate jumps. Even a responsive
+    // PDF worker can deliver a result after its page has left the viewport.
+    const abandoned = [80, 160];
+    const held = new Set();
+    let resume;
+    const gate = new Promise(resolve => { resume = resolve; });
+    let observeTarget = false, firstRequest;
+    doc.getPage = async function (number) {
+      if (observeTarget) firstRequest ??= number;
+      const sheet = await getPage.call(this, number);
+      if (abandoned.includes(number)) {
+        held.add(number);
+        await gate;
+      }
+      return sheet;
+    };
+    try {
+      for (const number of abandoned) {
+        centrePage(number);
+        await until(() => held.has(number), `Page ${number} never acquired a render slot`);
+      }
+      observeTarget = true;
+      const target = centrePage(20);
+      await until(() => target.querySelector('.tdag-textlayer span'), 'Page 20 could not render while abandoned page replies were held');
+      resume();
+      // Let both late continuations run before inspecting their effects.
+      await new Promise(requestAnimationFrame);
+      const latePages = abandoned.filter(number => resource.pageRatios.has(number) || resource.pages.has(number));
       viewport.scrollTop = 0;
-      return requests[0];
+      return { firstRequest, latePages };
     } finally {
+      resume();
       doc.getPage = getPage;
     }
   });
-  assert.equal(firstRequest, 20, 'A cold jump must request the centred page before the overscan pages');
+  assert.equal(jump.firstRequest, 20, 'A cold jump must request the centred page before the overscan pages');
+  assert.deepEqual(jump.latePages, [], 'Abandoned page replies must not size or cache obsolete pages');
   await book.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
-  check('A cold page jump prioritises the visible bitmap and restores selectable text');
+  check('A cold jump renders the visible page first while two abandoned replies are pending and discards both late results');
   const lastPage = book.locator('[data-pdf-page][data-page="530"]');
   const pageRatio = element => parseFloat(element.style.height) / parseFloat(element.style.width);
   assert.equal(await lastPage.getAttribute('data-pdf-sized'), null, 'An estimated page remains unmeasured');

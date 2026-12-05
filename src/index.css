@@ -299,7 +299,7 @@
 .tmap-art .tmap-statline b { color: var(--tm-ink); font-family: var(--tm-mono); font-weight: 600; }
 .tmap-art .tmap-spacer { flex: 1; }
 .tmap-art .tmap-brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.tmap-art .tmap-brand svg { width: auto; height: 21px; flex-shrink: 0; }
+.tmap-art .tmap-brand img { width: 21px; height: 21px; flex-shrink: 0; }
 .tmap-art .tmap-brand .tmap-bt { font-family: var(--tm-mono); letter-spacing: .06em; color: var(--tm-faint); line-height: 1.55; }
 .tmap-art .tmap-brand .tmap-bt b { color: var(--tm-mut); font-weight: 600; letter-spacing: .09em; }
 
@@ -318,6 +318,25 @@ code, pre {
 }
 
 /* ReactFlow overrides */
+[data-canvas-workspace] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+/* The reading columns size the grid. Moving nodes never contribute to track sizing. */
+[data-canvas-workspace] > [data-canvas-pane] {
+  position: absolute;
+  grid-area: 1 / 2 / 2 / 3;
+  inset: 0;
+}
+[data-canvas-workspace] > :is([data-reader-docked], [data-reader-strip]) {
+  position: relative;
+  grid-area: 1 / 1;
+}
+[data-canvas-workspace] > [data-focus-panel] {
+  position: relative;
+  grid-area: 1 / 3;
+}
 .canvas-header {
   position: absolute;
   top: var(--spacing-canvas-inset);
@@ -330,7 +349,6 @@ code, pre {
   flex-wrap: nowrap;
   gap: var(--spacing-related) var(--spacing-surface-inset);
   pointer-events: none;
-  transition: right 0.2s ease;
 }
 .canvas-header > * { pointer-events: auto; }
 .canvas-header > [data-project-switcher] { flex: none; }
@@ -483,7 +501,6 @@ code, pre {
 }
 /* Narrow workspaces keep canvas tools available and collapse the reading panel. */
 @media (max-width: 719px) {
-  .canvas-header { right: var(--spacing-canvas-inset) !important; }
   [data-focus-panel] { display: none; }
 }
 .canvas-palette {
@@ -737,6 +754,20 @@ textarea[class*='outline-none']:focus-visible { outline: none; }
 [data-material-short] .material-upload { margin-top: 0; padding-block: 4px; }
 [data-material-tight] .material-file-details { display: flex; align-items: center; gap: 4px; }
 [data-material-tight] .material-file-meta { margin-top: 0; }
+[data-material-short] .material-file-header:has([data-document-freeze]) .material-file-meta {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+[data-material-short] .material-file-meta > span:has([role='status']:not(:empty)) {
+  order: -1;
+  flex-shrink: 0;
+}
+[data-material-tight] .material-file-header:has([data-document-freeze]) .material-file-name {
+  flex: 1 0 4ch;
+  min-width: 0;
+}
 [data-material-tight] .material-edit-hint { display: none; }
 [data-material-tight] .material-file-header button { padding-block: 0; }
 [data-material-tight] .material-editor textarea { padding-block: 2px; }

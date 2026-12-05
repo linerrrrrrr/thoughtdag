@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'thoughtdag-folders-'));
+const require = createRequire(import.meta.url);
+const runtime = fileURLToPath(new URL('../runtime/', import.meta.url));
+const namespace = randomUUID();
+const key = { namespace, canvasId: 'p', nodeId: 'node', attachmentId: 'att', name: 'notes.md' };
+const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+async function checkout(name) {
+  const project = path.join(scratch, name);
+  const host = path.join(project, 'runtime');
+  await fs.mkdir(host, { recursive: true });
+  for (const file of ['managed-documents.cjs', 'canvas-file-tree.cjs', 'named-canvas-folders.cjs', 'storage-lock.cjs', 'local-files.cjs']) {
+    await fs.copyFile(path.join(runtime, file), path.join(host, file));
+  }
+  const managed = require(path.join(host, 'managed-documents.cjs'));
+  const data = path.join(project, 'local-data', 'data');
+  const root = path.join(data, 'workspaces');
+  return { project, data, root, collection: path.join(project, 'Canvas Files'), managed,
+    doc: managed.createManagedDocuments(root), folder: (id, title, purpose) => managed.ensureCanvasWorkspace(root, namespace, id, title, purpose) };
+}
+try {
+  const a = await checkout('source');
+  // Hydration can request a file with just the ID while the catalog supplies
+  // its title. Pause the first request just before its first directory write.
+  const raceId = 'first-open';
+  const legacyPath = a.managed.canvasFilePaths(a.root, namespace, raceId).external;
+  const { canvasFolder } = require(path.join(a.project, 'runtime', 'named-canvas-folders.cjs'));
+  const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+  const firstOpen = canvasFolder(a.root, legacyPath, undefined, async (_base, dir, create) => {
+    if (create) {
+      paused.resolve();
+      await resume.promise;
+      await fs.mkdir(dir, { recursive: true });
+    } else await fs.access(dir);
+  });
+  await paused.promise;
+  let named;
+  try { named = await a.folder(raceId, 'First open'); }
+  finally { resume.resolve(); }
+  const { directory } = await firstOpen;
+  await fs.writeFile(path.join(directory, 'first.txt'), 'first edit');
+  assert.equal(await fs.readFile(path.join(named, 'first.txt'), 'utf8'), 'first edit');
+  const first = await a.folder('p', '实验/记录');
+  assert.equal(first, path.join(a.collection, '实验_记录'));
+  const other = await a.folder('other', '实验/记录');
+  assert.equal(other, first + ' (2)');
+  const content = Buffer.from('readable on disk').toString('base64');
+  const saved = await a.doc({ ...key, op: 'ensure', base64: content });
+  assert.equal(saved.path, path.join(first, key.name));
+  const renamed = await a.folder('p', '报告', 'rename');
+  assert.equal(renamed, path.join(a.collection, '报告'));
+  assert.equal(await a.folder('p', 'stale catalog title'), renamed);
+  assert.equal((await a.doc({ ...key, op: 'read' })).path, path.join(renamed, key.name));
+  assert.equal(await fs.realpath(path.join(first, key.name)), await fs.realpath(path.join(renamed, key.name)));
+  const cwd = await a.folder('p', undefined, 'agent');
+  assert.equal(cwd, path.join(renamed, '.thoughtdag', 'work'));
+  await fs.writeFile(path.join(cwd, 'intermediate.txt'), 'scratch');
+  const tree = await a.doc({ ...key, op: 'treeList', folders: [] });
+  assert.deepEqual(tree.entries.map(item => item.path), [key.name]);
+  assert.equal(tree.root, renamed);
+  const scope = { namespace, canvasId: 'p' };
+  const request = { cwd, codexWorkspace: {}, canvasFileScope: scope };
+  assert.deepEqual((await a.managed.prepareManagedRun(a.root, request)).managedFileDirs, [renamed]);
+  assert.deepEqual((await a.managed.prepareManagedRun(a.root, { ...request, cwd: other })).managedFileDirs, []);
+  await assert.rejects(a.managed.prepareManagedRun(a.root, { ...request, managedFileDirs: [a.collection] }));
+  const legacy = a.managed.canvasFilePaths(a.root, namespace, 'old').external;
+  await fs.mkdir(legacy, { recursive: true });
+  await fs.writeFile(path.join(legacy, 'legacy.txt'), 'original');
+  const old = await a.folder('old', '档案');
+  assert.equal(old, path.join(a.collection, '档案'));
+  assert.equal(await fs.realpath(old), legacy);
+  const b = await checkout('copy');
+  await fs.cp(a.data, b.data, { recursive: true, verbatimSymlinks: true });
+  // Simulate an installer or archive retaining absolute Windows junctions.
+  await fs.symlink(path.join(a.data, 'Canvas Files'), b.collection, linkType);
+  for (const [name, target] of [['档案', legacy], ['报告', path.join(a.data, 'Canvas Files', '实验_记录')]]) {
+    const alias = path.join(b.data, 'Canvas Files', name);
+    await fs.unlink(alias);
+    await fs.symlink(target, alias, linkType);
+  }
+  assert.equal(await b.folder('old'), path.join(b.collection, '档案'));
+  assert.equal(await b.folder('p'), path.join(b.collection, '报告'));
+  await fs.writeFile(path.join(b.collection, '档案', 'legacy.txt'), 'copy');
+  assert.equal(await fs.readFile(path.join(legacy, 'legacy.txt'), 'utf8'), 'original');
+  assert.equal(await fs.realpath(path.join(b.collection, '报告')), path.join(b.data, 'Canvas Files', '实验_记录'));
+  console.log('PASS named folders, duplicate titles, stable rename, file and scratch roots, shared permissions, portable checkout links');
+} finally {
+  await fs.rm(scratch, { recursive: true, force: true });
+}

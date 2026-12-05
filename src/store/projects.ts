@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { get as idbGet, set as idbSet, del as idbDel, updateStoredValue } from '../lib/disk-storage';
 import { useStore } from './index';
+import { editedNodesChanged } from './node-measurements';
 import type { StoreState } from './types';
 import { activeAbortControllers } from './streaming';
 import { flushPendingWrites } from '../lib/persistence';
@@ -109,8 +110,8 @@ export async function refreshProjectIndex(): Promise<void> {
   }
 }
 
-export async function prepareCanvasFolders(projects: ReadonlyArray<Pick<ProjectMeta, 'id'>> = useProjects.getState().projects): Promise<void> {
-  const results = await Promise.allSettled(projects.map(({ id }) => ensureCanvasWorkspace(id)));
+export async function prepareCanvasFolders(projects: ReadonlyArray<Pick<ProjectMeta, 'id' | 'name'>> = useProjects.getState().projects): Promise<void> {
+  const results = await Promise.allSettled(projects.map(({ id, name }) => ensureCanvasWorkspace(id, undefined, name)));
   const failure = results.find(result => result.status === 'rejected');
   if (failure) {
     console.error('[thoughtdag] could not prepare canvas workspace:', failure.reason);
@@ -266,6 +267,7 @@ export async function setProjectAgentGuard(id: string, guard: { mode: AgentPermi
 
 export async function renameProject(id: string, name: string): Promise<void> {
   await patchProject(id, { name });
+  await ensureCanvasWorkspace(id, 'rename', name);
 }
 
 export async function deleteProject(id: string): Promise<void> {
@@ -296,7 +298,7 @@ async function registerProject(
       id, name, createdAt: now, updatedAt: now, kind, ...extras, ...(options?.folderId && { folderId: options.folderId }),
     }] };
   });
-  await prepareCanvasFolders([{ id }]);
+  await prepareCanvasFolders([{ id, name }]);
   if (options?.activate !== false) await switchProject(id);
 }
 
@@ -319,7 +321,7 @@ if (import.meta.env.DEV) {
 let touchTimer: ReturnType<typeof setTimeout> | null = null;
 function touchProjectOnGraphChange(state: StoreState, prev: StoreState) {
   if (suppressTouch) return;
-  if (state.nodes === prev.nodes && state.edges === prev.edges) return;
+  if (!editedNodesChanged(state, prev) && state.edges === prev.edges) return;
   const { activeId } = useProjects.getState();
   if (!activeId) return;
   if (touchTimer) clearTimeout(touchTimer);

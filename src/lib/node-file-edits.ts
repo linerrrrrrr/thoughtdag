@@ -10,16 +10,16 @@ export { fileEditPreview } from './document-edit-preview';
 export { loadNodePdfFile } from './attachment-vault';
 
 export async function docxRevisionPatch(attachment: Attachment, blob: Blob): Promise<Partial<Attachment>> {
-  const { extractRawText } = await import('mammoth');
+  const { readDocxTableProjection } = await import('./docx-preview-tables');
   const { docxReadingMetadata } = await import('./document-highlights');
   const bytes = await blob.arrayBuffer();
-  const [{ value: text }, metadata] = await Promise.all([
-    extractRawText({ arrayBuffer: bytes }), docxReadingMetadata(bytes, attachment.documentHighlights),
+  const [{ text, tables }, metadata] = await Promise.all([
+    readDocxTableProjection(bytes), docxReadingMetadata(bytes, attachment.documentHighlights),
   ]);
   const revision = await saveDocumentRevision(attachment, blob);
   const hasRevision = attachment.editedDocxRevision || attachment.editedDocxContent !== undefined || attachment.editedDocxSavedAt;
   return {
-    ...revision, ...metadata, size: blob.size, editedText: text, editedHtml: undefined, digest: undefined, digestBy: undefined,
+    ...revision, ...metadata, size: blob.size, editedText: text, docxPreviewTables: tables, editedHtml: undefined, digest: undefined, digestBy: undefined,
     ...(!hasRevision && {
       legacyDocumentHtml: attachment.legacyDocumentHtml ?? attachment.editedHtml,
       legacyDocumentText: attachment.legacyDocumentText ?? attachment.editedText,

@@ -37,7 +37,7 @@ export default function NodeHighlightsSection({ nodeId, highlights, highlightMod
           <span className="node-highlight-text">{highlight.text}</span>
           {!isViewerMode && <button type="button" onClick={() => removeHighlight(nodeId, highlight.id)}
             className="object-action-danger rounded-control w-7 h-7 shrink-0 flex items-center justify-center"
-            aria-label={t('actions.deleteHighlight')} data-tooltip={t('actions.deleteHighlight')}>
+            aria-label={t('actions.deleteHighlight')}>
             <Trash2 size={14} strokeWidth={1.75} />
           </button>}
         </li>)}

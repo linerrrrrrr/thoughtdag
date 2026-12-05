@@ -100,7 +100,7 @@ export default function SelectionSpringPad({ pane, screen, zoom, members, paneWi
   if (!anchor && (right <= 0 || bottom <= 0 || screen.left >= paneWidth || screen.top >= paneHeight)) return null;
   return <>
     <button ref={button} type="button" className="selection-size-pad nodrag nopan" data-selection-size-pad data-type-surface="canvas-screen-tools" data-pad-style="cross"
-      aria-label={t('selection.sizePad')} aria-describedby={statusId} data-pad-axis={point.axis}
+      aria-label={t('selection.sizePad')} aria-describedby={statusId} data-tooltip="" data-pad-axis={point.axis}
       data-pad-active={anchor ? true : undefined} data-cursor={anchor ? 'dragging' : 'crosshair'}
       style={{ left: (position.x - screen.left) / zoom, top: (position.y - screen.top) / zoom, width: padSize, height: padSize,
         '--pad-scale': 1 / zoom,

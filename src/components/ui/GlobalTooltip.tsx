@@ -1,15 +1,26 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { uiRect, uiViewport } from '../../lib/ui-scale';
-
-// Only explicit application hints use this layer. Never borrow or restore
-// native titles: the browser can otherwise open an unstyled second popup.
+import { uiRect, uiToScreen, uiViewport } from '../../lib/ui-scale';
 
 const SHOW_DELAY_MS = 350;
+const triggerSelector = '[data-tooltip], :is(button:not([role]), a[href], [role="button"], [role="menuitem"], [role="tab"])[aria-label]';
+const normalize = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ') ?? '';
+
+function hasVisibleLabel(element: HTMLElement): boolean {
+  if (!element.innerText?.trim()) return false;
+  // A screen-reader label or a decorative glyph is not a visible caption.
+  const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (text.nextNode()) {
+    const parent = text.currentNode.parentElement;
+    if (text.currentNode.textContent?.trim() && parent && !parent.closest('.sr-only, svg, [aria-hidden="true"]')
+      && parent.checkVisibility({ visibilityProperty: true })) return true;
+  }
+  return false;
+}
 
 function hasClippedContent(element: HTMLElement): boolean {
   return [element, ...element.querySelectorAll<HTMLElement>('*')].some(candidate => {
-    if (!candidate.getClientRects().length) return false;
+    if (candidate.closest('.sr-only, svg, [aria-hidden="true"]') || !candidate.getClientRects().length) return false;
     const style = getComputedStyle(candidate);
     const clipsX = /hidden|clip/.test(style.overflowX);
     const clipsY = /hidden|clip/.test(style.overflowY);
@@ -18,13 +29,38 @@ function hasClippedContent(element: HTMLElement): boolean {
   });
 }
 
-function shouldShow(element: HTMLElement): boolean {
+function hintText(element: HTMLElement): string | undefined {
+  const text = element.dataset.tooltip;
+  if (text === undefined) {
+    if (element.isContentEditable || element.hasAttribute('title') || hasVisibleLabel(element)) return;
+    return element.getAttribute('aria-label')?.trim();
+  }
+  if (!text.trim()) return;
   const overflowOnly = element.hasAttribute('data-tooltip-overflow');
   const iconOnly = element.hasAttribute('data-tooltip-icon-only');
-  if (!overflowOnly && !iconOnly) return true;
-  return (overflowOnly && hasClippedContent(element))
-    || (iconOnly && !element.innerText?.trim());
+  // A compact control needs its action name. A clipped caption only needs its full text.
+  if (iconOnly && !hasVisibleLabel(element)) return (overflowOnly && element.getAttribute('aria-label')?.trim()) || text;
+  if (overflowOnly) return hasClippedContent(element) ? text : undefined;
+  if (iconOnly) return;
+  return normalize(element.innerText) !== normalize(text) || hasClippedContent(element) ? text : undefined;
 }
+
+function referencedText(element: HTMLElement, attribute: string): string {
+  return (element.getAttribute(attribute) ?? '').split(/\s+/).filter(Boolean)
+    .map(id => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+}
+
+function needsDescription(element: HTMLElement, text: string): boolean {
+  // A short visual name may omit the item identified in its accessible name.
+  if (element.hasAttribute('data-tooltip-icon-only') && element.getAttribute('aria-label') && !hasVisibleLabel(element)) return false;
+  const name = normalize(referencedText(element, 'aria-labelledby') || element.getAttribute('aria-label') || element.textContent);
+  const hint = normalize(text);
+  if (name === hint || name.startsWith(hint + ' ') || (element.hasAttribute('data-tooltip-overflow') && name.includes(hint))) return false;
+  const description = referencedText(element, 'aria-describedby') || element.getAttribute('aria-description');
+  return normalize(description) !== hint;
+}
+
+type HoverBounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
 
 interface Tip {
   text: string;
@@ -37,13 +73,19 @@ interface Tip {
 export default function GlobalTooltip() {
   const [tip, setTip] = useState<Tip | null>(null);
   const tipId = useId();
+  const boundsRef = useRef<HoverBounds | null>(null);
 
   useEffect(() => {
     let timer = 0;
     let current: HTMLElement | null = null;
     let pointerFocus = false;
+    const overHint = (event: MouseEvent) => {
+      const box = boundsRef.current;
+      return box && event.clientX >= box.left && event.clientX <= box.right
+        && event.clientY >= box.top && event.clientY <= box.bottom;
+    };
     const clearDescription = () => {
-      if (current) {
+      if (current?.getAttribute('aria-describedby')?.split(/\s+/).includes(tipId)) {
         const descriptions = (current.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((id) => id && id !== tipId);
         if (descriptions.length) current.setAttribute('aria-describedby', descriptions.join(' '));
         else current.removeAttribute('aria-describedby');
@@ -51,23 +93,27 @@ export default function GlobalTooltip() {
     };
     const clear = () => {
       window.clearTimeout(timer);
+      document.removeEventListener('mousemove', followPointer, true);
+      boundsRef.current = null;
       clearDescription();
       current = null;
       setTip(null);
     };
 
     const show = (target: EventTarget | null, keyboard = false) => {
-      const el = (target as Element | null)?.closest?.<HTMLElement>('[data-tooltip]');
+      const el = (target as Element | null)?.closest?.<HTMLElement>(triggerSelector);
       if (!el || el === current) return;
       clear();
-      const text = el.dataset.tooltip ?? '';
-      if (!text.trim()) return;
       current = el;
       timer = window.setTimeout(() => {
         if (current !== el || !el.isConnected) return;
-        if (!shouldShow(el)) return;
-        const descriptions = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
-        el.setAttribute('aria-describedby', [...new Set([...descriptions, tipId])].join(' '));
+        const text = hintText(el);
+        if (!text) return;
+        if (needsDescription(el, text)) {
+          const descriptions = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+          el.setAttribute('aria-describedby', [...descriptions, tipId].join(' '));
+        }
+        document.addEventListener('mousemove', followPointer, true);
         const rect = uiRect(el);
         const viewport = uiViewport();
         const above = rect.bottom > viewport.height - 96;
@@ -81,7 +127,14 @@ export default function GlobalTooltip() {
       }, keyboard ? 0 : SHOW_DELAY_MS);
     };
     // Pointer focus must not reopen a hint just dismissed by a drag or click.
-    const over = (e: MouseEvent) => { if (e.buttons === 0) show(e.target); };
+    const over = (e: MouseEvent) => { if (e.buttons === 0 && !overHint(e)) show(e.target); };
+    // The non-interactive portal lets clicks through. Its measured area still
+    // holds the hint open while the pointer crosses the gap or reads its text.
+    function followPointer(e: MouseEvent) {
+      if (e.buttons || overHint(e) || (e.target instanceof Node && current?.contains(e.target))) return;
+      if (!current?.contains(document.activeElement)) clear();
+      show(e.target);
+    }
     const focus = (e: FocusEvent) => {
       if (pointerFocus) { pointerFocus = false; return; }
       show(e.target, true);
@@ -90,7 +143,7 @@ export default function GlobalTooltip() {
     const out = (e: MouseEvent) => {
       if (!current) return;
       const to = e.relatedTarget;
-      if (to instanceof Node && current.contains(to)) return;
+      if (to instanceof Node && (current.contains(to) || overHint(e))) return;
       if (document.activeElement && current.contains(document.activeElement)) return;
       if (e.target instanceof Node && (current === e.target || current.contains(e.target))) clear();
     };
@@ -109,35 +162,37 @@ export default function GlobalTooltip() {
       clear();
     };
 
-    document.addEventListener('mouseover', over);
-    document.addEventListener('mouseout', out);
-    document.addEventListener('focusin', focus);
-    document.addEventListener('focusout', blur);
+    document.addEventListener('mouseover', over, true);
+    document.addEventListener('mouseout', out, true);
+    document.addEventListener('focusin', focus, true);
+    document.addEventListener('focusout', blur, true);
     document.addEventListener('keydown', key, true);
     document.addEventListener('mousedown', down, true);
     document.addEventListener('scroll', down, true);
+    window.addEventListener('resize', clear);
     window.addEventListener('blur', down);
     return () => {
       clear();
-      document.removeEventListener('mouseover', over);
-      document.removeEventListener('mouseout', out);
-      document.removeEventListener('focusin', focus);
-      document.removeEventListener('focusout', blur);
+      document.removeEventListener('mouseover', over, true);
+      document.removeEventListener('mouseout', out, true);
+      document.removeEventListener('focusin', focus, true);
+      document.removeEventListener('focusout', blur, true);
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('mousedown', down, true);
       document.removeEventListener('scroll', down, true);
+      window.removeEventListener('resize', clear);
       window.removeEventListener('blur', down);
     };
   }, [tipId]);
 
   if (!tip) return null;
-  return <TipBox tip={tip} id={tipId} />;
+  return <TipBox tip={tip} id={tipId} boundsRef={boundsRef} />;
 }
 
 // Measured clamping: centering on the anchor alone lets long tips bleed
 // off-screen for edge buttons (left palette, right rail). Render, measure,
 // shove the box fully back inside — before paint, so nothing flashes.
-function TipBox({ tip, id }: { tip: Tip; id: string }) {
+function TipBox({ tip, id, boundsRef }: { tip: Tip; id: string; boundsRef: RefObject<HoverBounds | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   // measure, then write the clamped position straight onto the element:
   // still before paint, and without a second render
@@ -152,7 +207,11 @@ function TipBox({ tip, id }: { tip: Tip; id: string }) {
     const top = fitsBelow ? tip.bottom + 8 : tip.top - height - 8;
     el.style.top = `${Math.max(12, Math.min(top, viewport.height - height - 12))}px`;
     el.style.transform = 'translateX(-50%)';
-  }, [tip]);
+    const box = el.getBoundingClientRect();
+    boundsRef.current = { left: box.left, right: box.right,
+      top: fitsBelow ? Math.min(box.top, uiToScreen(tip.bottom)) : box.top,
+      bottom: fitsBelow ? box.bottom : Math.max(box.bottom, uiToScreen(tip.top)) };
+  }, [tip, boundsRef]);
   return createPortal(
     <div
       ref={ref}

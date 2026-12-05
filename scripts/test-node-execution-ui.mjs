@@ -1,5 +1,6 @@
 // Isolated browser acceptance; all model execution and external requests are blocked.
 import assert from 'node:assert/strict';
+import { readNodeDraft } from './fixtures/node-drafts.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -253,7 +254,7 @@ try {
   await questionInput.fill('Keep on Escape');
   await questionInput.press('Escape');
   assert.equal(await page.evaluate(() => window.__nodeExecutionSends.length), 3);
-  assert.equal(await page.evaluate(id => window.__ui.getState().drafts[`question-edit:${id}`], id), 'Keep on Escape');
+  assert.equal(await readNodeDraft(page, 'question-edit', id), 'Keep on Escape');
   await page.evaluate(() => { window.__store.setState({ editQuestion: window.__originalEditQuestion }); window.__ui.getState().setPanelOpen(false); });
   pass('The reading panel preserves line breaks and IME input and sends with the chosen execution type via its button or Ctrl/Meta+Enter.');
   const versionState = await page.evaluate(id => {

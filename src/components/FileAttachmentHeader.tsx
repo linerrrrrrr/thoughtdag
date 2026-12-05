@@ -28,7 +28,7 @@ export default function FileAttachmentHeader({ attachment, onRemove, statusRef, 
     </div>
     {children}
     {!isViewerMode && onRemove && <button type="button" data-export-omit="edit" onClick={event => { event.stopPropagation(); onRemove(); }}
-      aria-label={t('actions.removeAttachment')} data-tooltip={t('actions.removeAttachment')}
+      aria-label={t('actions.removeAttachment')}
       className="w-8 h-8 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:bg-wash hover:text-red-500">
       <X size={15} strokeWidth={1.75} />
     </button>}

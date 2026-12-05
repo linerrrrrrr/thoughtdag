@@ -103,7 +103,14 @@ try {
   check('details icon toggles by click or keyboard, keeps drafts and selection, and switches to another node');
 
   const resize = reader.locator('[data-panel-resize]');
+  const assertPlainResizeEdge = async () => {
+    assert.equal(await resize.locator(':scope > :visible').count(), 0, 'The details edge has no visible grip');
+    assert.equal(await resize.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'The resize area stays transparent');
+  };
+  await assertPlainResizeEdge();
   await resize.hover(); await page.waitForTimeout(500);
+  await assertPlainResizeEdge();
+  assert.equal(await resize.evaluate(el => getComputedStyle(el).cursor), 'col-resize');
   assert.equal(await page.getByRole('tooltip').count(), 0, 'resize hover has no tooltip');
   assert.equal(await resize.getAttribute('title'), null);
   await resize.click(); await page.waitForTimeout(500);
@@ -113,11 +120,12 @@ try {
   await page.mouse.move(resizeBox.x + 4, resizeBox.y + 200);
   await page.mouse.down();
   await page.mouse.move(resizeBox.x - 116, resizeBox.y + 200, { steps: 10 });
+  await assertPlainResizeEdge();
   await page.mouse.up();
   assert.ok(await reader.evaluate(element => element.getBoundingClientRect().width) > initialWidth + 100);
   await resize.dblclick();
   assert.equal(await page.evaluate(() => window.__ui.getState().panelWidth), 520);
-  check('resize has no hover/click tooltip; dragging and double-click reset still work');
+  check('the plain details edge shows the resize cursor, resizes on drag and resets on double-click');
 
   await select('b');
   assert.equal(await reading(), 'a'); assert.deepEqual(await selected(), ['b']);

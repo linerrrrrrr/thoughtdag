@@ -19,6 +19,7 @@ import { normalizeConversationNode, normalizeConversationEdge } from '../lib/nor
 import { savedDocxRulerEdges } from '../lib/docx-ruler-data';
 import { splitLegacyFileNodes } from '../lib/single-file-nodes';
 import { numberCanvasNodes } from '../lib/node-numbers';
+import { createNodeMeasurements, editedNodesChanged } from './node-measurements';
 
 // Reset transient UI flags — applied both when persisting and when rehydrating,
 // so a refresh mid-stream/mid-edit never restores a node stuck in loading state.
@@ -75,7 +76,7 @@ function withNodeNumbers(createState: StateCreator<StoreState>): StateCreator<St
   };
 }
 
-export const useStore = browserRenderStore(create<StoreState>()(persist(withNodeNumbers((...a) => ({
+const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedState]]> = (setLive, get, api) => persist(withNodeNumbers((...a) => ({
   ...createHistorySlice(...a),
   ...createNodeSlice(...a),
   ...createLlmSlice(...a),
@@ -83,6 +84,7 @@ export const useStore = browserRenderStore(create<StoreState>()(persist(withNode
   ...createAttachmentSlice(...a),
   ...createReplaySlice(...a),
   ...createEventSlice(...a),
+  ...createNodeMeasurements(setLive),
 })), {
   // Placeholder name — bootProjects() (src/store/projects.ts) points this at
   // the active project's key via persist.setOptions() before rehydrating.
@@ -126,14 +128,16 @@ export const useStore = browserRenderStore(create<StoreState>()(persist(withNode
   onRehydrateStorage: () => (_state, error) => {
     if (error) console.error('[thoughtdag] rehydration failed:', error);
   },
-})));
+})(setLive, get, api);
+
+export const useStore = browserRenderStore(create<StoreState>()(createCanvas));
 
 // Staleness watcher: whenever the graph itself changes (any source — edits,
 // generation, undo, project switch, rehydration), recompute which answers
 // now predate their upstream. Debounced so streaming chunks coalesce.
 let staleTimer: ReturnType<typeof setTimeout> | undefined;
 useStore.subscribe((s, prev) => {
-  if (s.nodes === prev.nodes && s.edges === prev.edges) return;
+  if (!editedNodesChanged(s, prev) && s.edges === prev.edges) return;
   clearTimeout(staleTimer);
   staleTimer = setTimeout(() => useStore.getState().recomputeStaleness(), 400);
 });

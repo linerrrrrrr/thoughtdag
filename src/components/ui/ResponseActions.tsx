@@ -59,7 +59,7 @@ export function MessageCopyButton({ kind, text }: { kind: 'question' | 'response
   const Icon = copied ? Check : Copy;
   return <>
     <button type="button" ref={trigger} onClick={event => { event.stopPropagation(); void copy(); }}
-      aria-label={label} data-tooltip={label}
+      aria-label={label}
       className={`${actionClass} nodrag ${isQuestion ? 'size-7' : 'size-8'} ${copied ? 'text-accent' : ''}`}>
       <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
     </button>
@@ -79,20 +79,20 @@ export function ResponseVersions({ nodeId, index, count, allowDelete = true }: {
     <div role="group" aria-label={t('actions.responseVersions')}
       className="inline-flex items-center rounded-content border border-line">
       <button type="button" className={`${actionClass} size-8`} onClick={() => navigate('prev')}
-        aria-label={t('actions.previousVersion')} data-tooltip={t('actions.previousVersion')}>
+        aria-label={t('actions.previousVersion')}>
         <ChevronLeft size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <span className="text-center font-medium tabular-nums text-accent" style={{ minWidth: `${2 + 2 * String(count).length}ch` }}
         aria-live="polite" aria-atomic="true">v{index + 1}/{count}</span>
       <button type="button" className={`${actionClass} size-8`} onClick={() => navigate('next')}
-        aria-label={t('actions.nextVersion')} data-tooltip={t('actions.nextVersion')}>
+        aria-label={t('actions.nextVersion')}>
         <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
     {allowDelete && !isViewerMode && <button type="button"
       className="object-action-danger grid size-8 place-items-center rounded-control focus-visible:outline-2 focus-visible:outline-accent" data-icon-only
       onClick={() => useStore.getState().deleteVersion(nodeId, index)}
-      aria-label={t('common.deleteVersion')} data-tooltip={t('common.deleteVersion')}>
+      aria-label={t('common.deleteVersion')}>
       <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
     </button>}
   </div>;

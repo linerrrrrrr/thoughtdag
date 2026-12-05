@@ -24,7 +24,7 @@ try {
         if (args.importer.endsWith('agent-runtime.ts')) {
           if (args.path === '../../store') contents = storeStub;
           if (args.path === '../../store/projects') contents = projectsStub;
-          if (args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=id=>globalThis.canvasWorkspace(id);';
+          if (args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=(...args)=>globalThis.canvasWorkspace(...args);';
           if (args.path === '../ui-store') contents = `export const useUiStore={getState:()=>globalThis.ui}; export const toast=(...args)=>globalThis.notices.push(args);`;
           if (args.path === '../../i18n') contents = 'export const t=x=>x;';
           if (args.path === '../adapters') contents = `export const anyRunnerSessionConversation=async()=>globalThis.conversation;`;
@@ -63,7 +63,7 @@ try {
   globalThis.notices = [];
   globalThis.graph = { nodes: [], edges: [] };
   globalThis.projects = { activeId: 'canvas', projects: [{ id: 'canvas' }] };
-  globalThis.localStorage = { getItem: () => null };
+  globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
   globalThis.window = { dispatchEvent() {}, addEventListener() {}, location: { origin: 'http://localhost' } };
   const { deriveFollowupModel, agentOutbound, previewAgentFollowup, sessionAllowRules, agentCallStream,
     canSteerAgentNode, steerAgentNode, requestAgentStop, adoptAgentTurn, installAgentsHttpBridge,
@@ -71,8 +71,12 @@ try {
   const sid = '11111111-1111-4111-8111-111111111111';
   const source = (id, cwd = 'D:\\source') => ({ id, data: { question: `q-${id}`, response: `a-${id}`, responses: [`a-${id}`], responseIndex: 0,
     importSource: { runner: 'codex', sessionId: sid, itemIds: [id], cwd }, source: { question: `q-${id}`, response: `a-${id}` }, isLoading: false } });
-  const workspace = 'D:\\canvas\\external';
-  globalThis.canvasWorkspace = async id => id === 'canvas' ? workspace : id === 'another' ? 'D:\\another\\external' : null;
+  const workspace = 'D:\\Canvas Files\\Notes\\.thoughtdag\\work';
+  const otherWorkspace = 'D:\\Canvas Files\\Research\\.thoughtdag\\work';
+  globalThis.canvasWorkspace = async (id, purpose) => {
+    assert.equal(purpose, 'agent', 'Codex must use the work directory');
+    return id === 'canvas' ? workspace : id === 'another' ? otherWorkspace : null;
+  };
   let deliver;
   const sent = [], aborted = [], steered = [];
   window.desktopAgents = {
@@ -170,13 +174,13 @@ try {
   assert.deepEqual(await previewAgentFollowup('parent', 'codex/codex/default'), resumed);
   assert.equal((await previewAgentFollowup('parent', 'codex/codex/default', { hasAttachments: true })).continue, undefined);
   assert.equal((await previewAgentFollowup('parent', 'codex/codex/default', { hasReferences: true })).continue, undefined);
-  parent.data.agentSession.cwd = 'd:/CANVAS/EXTERNAL/';
+  parent.data.agentSession.cwd = workspace.replaceAll('\\', '/').toUpperCase() + '/';
   assert.equal((await agentOutbound('codex/native-model', 'child')).continue, true, 'Windows separators/case do not break native resume');
   projects.projects[0].agentCwd = 'D:\\different';
   assert.deepEqual(await agentOutbound('codex/native-model', 'child'), resumed, 'previously selected paths do not override the canvas folder');
   assert.equal((await agentOutbound('pi/native-model', 'child')).cwd, 'D:\\different', 'other runtimes keep their configured path');
   projects.activeId = 'another';
-  assert.deepEqual(await agentOutbound('codex/native-model', 'child'), { cwd: 'D:\\another\\external' }, 'another canvas cannot resume this workspace session');
+  assert.deepEqual(await agentOutbound('codex/native-model', 'child'), { cwd: otherWorkspace }, 'another canvas cannot resume this workspace session');
   projects.activeId = 'canvas';
   delete projects.projects[0].agentCwd;
   assert.equal((await previewAgentFollowup('parent', 'codex/codex/default', { hasContextChanges: true })).continue, undefined, 'changed context starts a fresh compiled request');

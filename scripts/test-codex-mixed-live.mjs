@@ -19,7 +19,7 @@ await mkdir(join(cwd, '.thoughtdag'), { recursive: true });
 globalThis.graph = { nodes: [], edges: [] };
 globalThis.projects = { activeId: 'test', projects: [{ id: 'test', agentCwd: cwd, agentGuard: { mode: 'auto', allow: [] } }] };
 globalThis.ui = { agentEffort: 'low' };
-globalThis.localStorage = { getItem: () => null };
+globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
 const file = join(dir, 'client.mjs');
 await build({ stdin: { contents: `export {agentCallStream} from './lib/agents/agent-runtime'; export {buildIncomingContext} from './store/context-builder';`, resolveDir: join(root, 'src'), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: file, logLevel: 'silent', define: { 'import.meta.env': '{}' },

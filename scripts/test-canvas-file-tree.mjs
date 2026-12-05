@@ -82,18 +82,52 @@ try {
   assert.equal(data.base64, binary.toString('base64'));
   const binding = { nodeId: 'generic', attachmentId: 'binary', path: 'Papers/data.bin' };
   assert.deepEqual(await api({ op: 'treeBind', ...binding, revision: data.revision }), { ok: true });
+  const alias = { ...binding, nodeId: 'another-view', attachmentId: 'another-attachment' };
+  assert.deepEqual(await api({ op: 'treeBind', ...alias, revision: data.revision }), { ok: true });
+  const readAlias = await api({ op: 'read', ...alias, name: 'data.bin' });
+  assert.equal(readAlias.path, absolute(binding.path));
+  const race = await Promise.all([binding, alias].map((key, i) => api({
+    ...key, name: 'data.bin', op: 'write', expectedRevision: data.revision, base64: encoded('editor ' + i),
+  })));
+  const winner = race.findIndex(result => !result.conflict);
+  assert.equal(race.filter(result => result.conflict).length, 1);
+  // The winning atomic save replaced the file's identity. A move before
+  // the losing view polls must still be followed after restarting.
+  await rename(readAlias.path, absolute('moved.bin'));
+  const staleView = winner === 0 ? alias : binding;
+  const reopenedAlias = requestFromNewProcess({ op: 'read', ...staleView, name: 'data.bin' });
+  assert.equal(reopenedAlias.relativePath, 'moved.bin');
+  assert.equal(reopenedAlias.base64, encoded('editor ' + winner));
+  assert.equal((await api({ op: 'read', ...binding, name: 'data.bin' })).revision, race[winner].revision);
+  await writeFile(absolute('replacement.bin'), binary);
+  await rm(reopenedAlias.path);
+  assert.deepEqual(await api({ op: 'treeRelink', ...binding, path: 'replacement.bin' }), { ok: true });
+  assert.equal(requestFromNewProcess({ op: 'read', ...alias, name: 'data.bin' }).relativePath, 'replacement.bin');
+  assert.equal((await api({ op: 'read', ...binding, name: 'data.bin' })).base64, data.base64);
   const layout = await api({ op: 'treeLayout' });
   assert.ok(layout.folders.includes('Papers/Empty'));
-  assert.ok(layout.bindings.some(b => b.nodeId === binding.nodeId && b.path === binding.path));
+  assert.equal(layout.bindings.filter(b => b.path === 'replacement.bin').length, 2);
   const imported = await api({ canvasId: 'imported', op: 'ensure', ...key, treePath: 'Papers/' + key.name, base64: saved.base64 });
   assert.equal(imported.relativePath, 'Papers/' + key.name);
   assert.notEqual(imported.path, saved.path);
+  const restored = { canvasId: 'imported', op: 'ensure', ...alias, name: key.name, treePath: imported.relativePath };
+  assert.equal((await api({ ...restored, base64: saved.base64 })).path, imported.path);
+  const diverged = await api({ ...restored, nodeId: 'different-bytes', base64: encoded('another saved version') });
+  assert.notEqual(diverged.path, imported.path);
+  assert.equal(await readFile(diverged.path, 'utf8'), 'another saved version');
+  await api({ canvasId: 'imported', op: 'treeUpload', path: 'loose.txt', base64: saved.base64 });
+  const loose = await api({ ...restored, nodeId: 'loose-name', treePath: 'loose.txt', base64: saved.base64 });
+  assert.equal(loose.relativePath, 'loose (2).txt');
+  const copy = { op: 'treeUpload', path: 'canvas.thoughtdag.json', uniqueName: true };
+  const copies = await Promise.all(['first', 'second'].map(text => api({ ...copy, base64: encoded(text) })));
+  assert.deepEqual(new Set(copies.map(result => result.path)), new Set([copy.path, 'canvas (2).thoughtdag.json']));
+  assert.deepEqual(await Promise.all(copies.map(result => readFile(absolute(result.path), 'utf8'))), ['first', 'second']);
   for (const bad of ['../escape', 'C:/escape', 'a\\b', 'NUL', '.thoughtdag', 'a/./b']) {
     assert.deepEqual(await api({ op: 'treeRead', path: bad }), { treeError: 'invalid' });
   }
   await api({ op: 'deleteCanvas' });
-  assert.deepEqual(await readFile(absolute(binding.path)), binary);
-  console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, replace-save, missing/relink, binary binding, layout and isolation');
+  assert.deepEqual(await readFile(absolute('replacement.bin')), binary);
+  console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, shared-node save conflicts and relink, portable references, layout and isolation');
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

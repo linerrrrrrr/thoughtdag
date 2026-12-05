@@ -23,6 +23,9 @@ export default defineConfig({
   publicDir: false,
   resolve: {
     alias: [{
+      find: /^\/favicon\.svg(?=\?|$)/,
+      replacement: fileURLToPath(new URL('../public/favicon.svg', import.meta.url)),
+    }, {
       find: /^(?:\.\.\/|\.\/)+(?:lib\/)?openrouter-oauth$/,
       replacement: fileURLToPath(new URL('../workbench/examples/controls/oauth.fixture.ts', import.meta.url)),
     }, {

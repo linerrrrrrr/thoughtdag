@@ -6,8 +6,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { initializeProjectDatabase } from '../runtime/browser-storage.cjs';
+import { folderRecord } from '../runtime/named-canvas-folders.cjs';
 
-const businessEntries = ['browser-storage', 'canvases', 'config.json', 'dossiers.json', 'topics.json', 'workspaces'];
+const businessEntries = ['browser-storage', 'canvases', 'Canvas Files', 'config.json', 'dossiers.json', 'topics.json', 'workspaces'];
 const receiptName = '.thoughtdag-data-migration.json';
 
 async function optionalStat(file) {
@@ -23,6 +24,17 @@ async function digest(file) {
 
 async function inventory(root) {
   const entries = [];
+  const workspaces = path.join(root, 'workspaces');
+  const collection = path.join(root, 'Canvas Files');
+  const registry = path.join(workspaces, '.canvas-folders');
+  const links = new Map();
+  if ((await optionalStat(registry))?.isDirectory()) {
+    for (const file of await fs.readdir(registry, { withFileTypes: true })) {
+      if (!file.isFile() || !/^[0-9a-f]{64}\.json$/.test(file.name)) continue;
+      const record = JSON.parse(await fs.readFile(path.join(registry, file.name), 'utf8'));
+      for (const name of [...(record.legacy ? [record.name] : []), ...record.aliases]) links.set(name, { record, file: file.name });
+    }
+  }
   async function visit(relative) {
     const file = path.join(root, relative);
     const stat = await fs.lstat(file);
@@ -34,6 +46,14 @@ async function inventory(root) {
       }
     } else if (stat.isFile()) {
       entries.push({ relative, type: 'file', bytes: stat.size, hash: await digest(file) });
+    } else if (stat.isSymbolicLink() && path.dirname(file) === collection && links.has(path.basename(file))) {
+      const { record, file: receipt } = links.get(path.basename(file));
+      const target = await fs.realpath(file);
+      // These directory links are regenerated from the copied registry. The
+      // real files are already visited under Canvas Files/ or workspaces/.
+      if (record.legacy ? within(workspaces, target) && path.basename(folderRecord(workspaces, target)) === receipt
+        : !path.relative(path.join(collection, record.name), target)) return;
+      throw new Error(`Canvas directory link changed: ${file}`);
     } else {
       throw new Error(`Review this link or special file before migration: ${file}`);
     }
