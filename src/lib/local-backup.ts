@@ -1,6 +1,7 @@
 import { appSettings } from './disk-storage';
 import { get as idbGet, set as idbSet, del as idbDel } from './disk-storage';
 import { useStore, stripTransient } from '../store';
+import { editedNodesChanged } from '../store/node-measurements';
 import { useProjects } from '../store/projects';
 import { toast, useUiStore } from './ui-store';
 import { t } from '../i18n';
@@ -128,7 +129,7 @@ function schedule(): void {
 function watch(): void {
   window.addEventListener('thoughtdag:canvas-files-changed', schedule);
   useStore.subscribe((state, prev) => {
-    if (state.nodes !== prev.nodes || state.edges !== prev.edges) schedule();
+    if (editedNodesChanged(state, prev) || state.edges !== prev.edges) schedule();
   });
 }
 

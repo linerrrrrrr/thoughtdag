@@ -77,7 +77,9 @@ export default function AgentMemoryFiles() {
               const isOpen = openFile === f.id;
               return (
                 <div key={f.id} className="border border-line rounded-content bg-card" data-agent-memory-file={f.id}>
-                  <button onClick={() => setOpenFile(isOpen ? null : f.id)} className="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-wash/60 rounded-control transition-colors">
+                  <button onClick={() => setOpenFile(isOpen ? null : f.id)} aria-expanded={isOpen}
+                    data-tooltip={[f.title, f.cwd || f.file].filter(Boolean).join('\n')} data-tooltip-overflow
+                    className="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-wash/60 rounded-control transition-colors">
                     {isOpen ? <ChevronDown size={12} className="text-ink-faint shrink-0" /> : <ChevronRight size={12} className="text-ink-faint shrink-0" />}
                     <span className="flex-1 min-w-0">
                       <span className="block text-control text-ink truncate">{f.title}</span>

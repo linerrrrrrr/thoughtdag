@@ -2,7 +2,7 @@
 
 ## Connect and select a model
 
-Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Answer model → API connection**, authorize or enter a key, fetch the model list, and save the models you want to use. For a local agent, choose **Agent execution**. The default agent reasoning effort applies across canvases on this device. Supported models use the selected level on their next run. Codex uses the active canvas’s dedicated folder. You can view its path here and choose the approval mode for connected runs. See [Connect a model](/setup) for the available connection methods.
+Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Answer model → API connection**, authorize or enter a key, fetch the model list, and save the models you want to use. For a local agent, choose **Agent execution**. The default agent reasoning effort applies across canvases on this device. Supported models use the selected level on their next run. Codex uses the active canvas’s `.thoughtdag/work/` directory for intermediate files. View its path here and choose the approval mode for connected runs. Open **Canvas files** in the toolbar for reading materials and deliverables. See [Connect a model](/setup) for the available connection methods.
 
 ![The model-interface window with provider, plan, local-runtime, and custom-endpoint choices; the API-key field is empty and shows no real credential](../model-connect-en.png)
 

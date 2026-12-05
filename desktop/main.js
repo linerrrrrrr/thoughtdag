@@ -31,10 +31,11 @@ for (const envFile of ['.env.local', '.env']) {
 const dataDirArg = process.argv.find((a) => a.startsWith('--user-data-dir='));
 let dataDir = dataDirArg ? path.resolve(dataDirArg.slice('--user-data-dir='.length)) : null;
 const { projectStorage } = require(path.join(ROOT, 'runtime', 'project-storage.cjs'));
-const storage = projectStorage(ROOT, process.env, !app.isPackaged && !dataDir);
+const packagedHome = app.isPackaged ? (dataDir ?? app.getPath('userData')) : undefined;
+const storage = projectStorage(ROOT, process.env, !app.isPackaged && !dataDir, packagedHome);
 process.env.THOUGHTDAG_DISK_STORAGE = storage ? '1' : '0';
 if (storage) process.env.THOUGHTDAG_HOME = storage.dataRoot;
-if (!dataDir && storage) {
+if (!dataDir && storage && storage.dataRoot !== packagedHome) {
   const previous = app.getPath('userData');
   const next = path.join(storage.dataRoot, 'desktop-profile');
   const fs = require('fs');
@@ -76,6 +77,7 @@ let openingWindow = null;
 // the tray (#77). Quitting from a menu, the tray or an update install
 // closes for real.
 let quitting = false;
+let explicitClose = null; // 'close' or 'restart', until the page accepts or vetoes it
 let tray = null;
 let shellPrefs = null;
 const shellPrefsFile = () => path.join(app.getPath('userData'), 'shell-prefs.json');
@@ -122,6 +124,22 @@ function syncTray() {
 }
 
 function setupShell() {
+  ipcMain.handle('shell:close-window', (event) => {
+    const w = win;
+    if (!w || event.sender !== w.webContents) throw new Error('Window is unavailable');
+    const contents = w.webContents;
+    return new Promise((resolve) => {
+      const finish = () => {
+        w.removeListener('closed', finish);
+        contents.removeListener('will-prevent-unload', finish);
+        resolve();
+      };
+      w.once('closed', finish);
+      contents.once('will-prevent-unload', finish);
+      explicitClose = 'close';
+      w.close();
+    });
+  });
   ipcMain.handle('shell:tray', async (_e, req) => {
     if (process.platform === 'darwin') return { closeToTray: false };
     const next = {};
@@ -190,7 +208,7 @@ async function boot() {
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
     env: { ...process.env, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
-      THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot },
+      THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',
   });
@@ -201,6 +219,9 @@ async function boot() {
     width: 1500,
     height: 950,
     title: 'ThoughtDAG',
+    icon: path.join(ROOT, 'runtime', 'design-system', 'app-icon.png'),
+    // Alt reveals the native commands without reserving a row above the canvas.
+    autoHideMenuBar: process.platform !== 'darwin',
     backgroundColor: '#FAF9F7',
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
@@ -208,9 +229,16 @@ async function boot() {
   // while the bundled server warms up behind it
   const w = win;
   w.on('close', (e) => {
-    if (quitting || !hidesOnClose()) return;
+    if (quitting || explicitClose || !hidesOnClose()) return;
     e.preventDefault();
     w.hide();
+  });
+  w.webContents.on('will-prevent-unload', () => {
+    // The page kept its draft and is showing the reason. A quit via the
+    // tray or Dock may have started with this window hidden or minimized.
+    quitting = false;
+    explicitClose = null;
+    showWindow();
   });
   w.on('closed', () => { if (win === w) win = null; });
   const statusPages = path.join(ROOT, 'runtime', 'status-pages');
@@ -530,8 +558,11 @@ function setupAutoUpdate() {
     });
   });
   ipcMain.handle('update:install', () => {
-    // an update install closes the windows before before-quit fires
-    if (downloadedInfo) { quitting = true; updater.quitAndInstall(); }
+    if (!downloadedInfo || !win || explicitClose) return;
+    // Some installers start before app.quit() checks the renderer. Close
+    // the window first so a document or storage veto also cancels installation.
+    explicitClose = 'restart';
+    win.close();
   });
 }
 
@@ -594,8 +625,8 @@ function setupAgents() {
     return agent.steer(id, String(prompt ?? ''));
   });
   ipcMain.handle('agents:workspace', async (_e, canvasId) => workspaceFor(canvasId));
-  ipcMain.handle('agents:canvas-workspace', (_e, canvasId, namespace) =>
-    require(path.join(RUNTIME_DIR, 'managed-documents.cjs')).ensureCanvasWorkspace(agentWorkspaceRoot, namespace, canvasId));
+  ipcMain.handle('agents:canvas-workspace', (_e, canvasId, namespace, canvasName, purpose) =>
+    require(path.join(RUNTIME_DIR, 'managed-documents.cjs')).ensureCanvasWorkspace(agentWorkspaceRoot, namespace, canvasId, canvasName, purpose));
   ipcMain.handle('agents:answer', async (_e, runId, requestId, response) => agentsRuntime(runOwners.get(String(runId))).answer(String(runId), String(requestId), response));
   ipcMain.handle('agents:guard-write', async (_e, cwd, config) => agentOps.writeGuard(cwd, config));
   // a folder the person picks as a canvas's working directory
@@ -706,6 +737,13 @@ if (!lock) {
     if (link) deliverDeepLink(link);
   });
   app.whenReady().then(() => {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+    ]));
     showWindow();
     setupShell();
     setupAgentSessions();
@@ -720,6 +758,22 @@ if (!lock) {
   // the Dock click brings back the hidden window rather than booting a second server
   app.on('activate', () => { if (win || BrowserWindow.getAllWindows().length === 0) showWindow(); });
   app.on('before-quit', () => { quitting = true; });
-  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  app.on('window-all-closed', () => {
+    const intent = explicitClose;
+    explicitClose = null;
+    if (intent === 'restart') {
+      quitting = true;
+      // The installer can report failure without quitting. The document
+      // window has already closed, so report it here and release the server.
+      const installFailed = (error) => {
+        updater.autoInstallOnAppQuit = false;
+        const message = app.getLocale().startsWith('zh') ? '无法安装更新。' : 'Could not install the update.';
+        dialog.showErrorBox('ThoughtDAG', message + '\n\n' + error.message);
+        app.quit();
+      };
+      updater.once('error', installFailed);
+      try { updater.quitAndInstall(); } catch (error) { installFailed(error); }
+    } else if (intent === 'close' || process.platform !== 'darwin') app.quit();
+  });
   app.on('will-quit', () => { serverProc?.kill(); if (codexRpc && codexRpc !== 'dead') codexRpc.proc.kill(); for (const r of runtimes.values()) r.shutdown(); });
 }

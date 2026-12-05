@@ -34,7 +34,7 @@ export function useCanvasPanelPosition(open = true, dock: 'left' | 'right' | 'se
       const toolbarBounds = toolbar ? uiRect(toolbar) : undefined;
       const left = side === 'left' ? Math.max(16, toolbarBounds?.left ?? bounds?.left ?? 16) : undefined;
       const right = side === 'right' ? Math.max(16, viewport.width - (toolbarBounds?.right ?? viewport.width - 16)) : undefined;
-      const oppositeInset = side === 'left' ? Math.max(16, viewport.width - (bounds?.right ?? viewport.width - 16)) : 16;
+      const oppositeInset = side === 'left' ? Math.max(gap, viewport.width - (bounds?.right ?? viewport.width - gap)) : Math.max(gap, bounds?.left ?? gap);
       const horizontalInsets = (left ?? right ?? 16) + oppositeInset;
       // CSS viewport units constrain the surface during resize, before observers run.
       const next = { top, left, right, maxWidth: `max(0px, calc(100 * var(--ui-vw) - ${horizontalInsets}px))`, maxHeight: `max(0px, calc(100 * var(--ui-dvh) - ${top + 16}px))`, '--canvas-tools-top': `${top}px` };
@@ -46,8 +46,22 @@ export function useCanvasPanelPosition(open = true, dock: 'left' | 'right' | 'se
     if (toolbar) observer.observe(toolbar);
     const selectionToolbar = document.querySelector('[data-selection-target-control]');
     if (selectionToolbar) observer.observe(selectionToolbar);
+    // At its minimum width the canvas can move sideways while its header stays the same size.
+    const workspace = header?.closest('[data-canvas-workspace]');
+    let details: Element | null = null;
+    const observeDetails = () => {
+      const next = workspace?.querySelector(':scope > [data-focus-panel]') ?? null;
+      if (next === details) return;
+      if (details) observer.unobserve(details);
+      details = next;
+      if (details) observer.observe(details);
+      measure();
+    };
+    const columns = new MutationObserver(observeDetails);
+    if (workspace) columns.observe(workspace, { childList: true });
+    observeDetails();
     window.addEventListener('resize', measure);
-    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+    return () => { columns.disconnect(); observer.disconnect(); window.removeEventListener('resize', measure); };
   }, [open, side, region]);
   return position;
 }
@@ -57,11 +71,9 @@ export function canvasToolViewport(canvas: HTMLElement, panel: HTMLElement) {
   const gap = uiToScreen(16);
   const canvasBounds = canvas.getBoundingClientRect();
   const panelBounds = panel.getBoundingClientRect();
-  const readerBounds = document.querySelector<HTMLElement>('[data-focus-panel]')?.getBoundingClientRect();
-  const canvasRight = readerBounds && hasFocusPanelSpace() ? Math.min(canvasBounds.right, readerBounds.left - gap) : canvasBounds.right;
   const top = Math.max(gap, (document.querySelector('[data-canvas-header]')?.getBoundingClientRect().bottom ?? uiToScreen(66)) - canvasBounds.top + gap);
   const beside = { x: gap, y: top, width: Math.max(0, panelBounds.left - canvasBounds.left - gap * 2), height: Math.max(0, canvasBounds.height - top - gap) };
   const belowTop = panelBounds.bottom - canvasBounds.top + gap;
-  const below = { x: gap, y: belowTop, width: Math.max(0, canvasRight - canvasBounds.left - gap * 2), height: Math.max(0, canvasBounds.height - belowTop - gap) };
+  const below = { x: gap, y: belowTop, width: Math.max(0, canvasBounds.width - gap * 2), height: Math.max(0, canvasBounds.height - belowTop - gap) };
   return beside.width * beside.height >= below.width * below.height ? beside : below;
 }

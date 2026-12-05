@@ -86,6 +86,9 @@ async function checkModelCatalog() {
   assert.equal(await page.locator('[data-model-option="flash"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('[data-model-option="flash"]').getByText('Flash', { exact: true }).isVisible(), true);
   assert.equal(await catalog.locator('[data-model-option] [data-model-vision="model"]').count(), 1);
+  const vision = catalog.locator('[data-model-vision="model"]');
+  await vision.hover();
+  await page.getByRole('tooltip').filter({ hasText: await vision.textContent() }).waitFor();
   assert.equal(await item('connection-layout-settings').count(), 0);
   assert.equal(await item('model-settings-entry').isVisible(), true);
   await item('model-picker-panel').screenshot({ path: `${out}/catalog-zh-dark.png`, animations: 'disabled' });
@@ -227,6 +230,7 @@ try {
 
   await openModelConnection(page, 'agents');
   await item('agent-permission-chip').click();
+  assert.match(await page.locator('[data-agent-permission="allow"]').innerText(), /工作区外读写文件、执行命令，无需审批/);
   await page.locator('[data-agent-permission="auto"]').click();
   await item('agent-permission-menu').waitFor({ state: 'hidden' });
   assert.equal((await activeProject()).agentGuard.mode, 'auto');

@@ -10,7 +10,7 @@ import NodeResizeControls from './NodeResizeControls';
 import { isViewerMode } from '../lib/viewer';
 import NodeOverview from './NodeOverview';
 import { useNodeDetail } from '../lib/node-detail';
-import { getNodeDisplayName } from '../lib/node-display-name';
+import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
 import { pixelDimension } from '../lib/node-content-height';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 
@@ -67,7 +67,8 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
         setEditing(true);
         requestAnimationFrame(() => root.current?.querySelector('input')?.focus());
       }}>
-        <NodeOverview name={getNodeDisplayName(data, t('paradigm.titlePlaceholder'))} preview={data.instruction}
+        <NodeOverview name={getNodeDisplayName(data, t('paradigm.titlePlaceholder'))}
+          source={getNodeNameSource(data, t('paradigm.titlePlaceholder'))} preview={data.instruction}
           compact={tier === 'glyph'} previewAlways={!!fixed} typeLabel={t(`paradigm.kind.${kind}`)} />
       </div> : <div className="node-reading-frame">
 
@@ -78,7 +79,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
             <button
               key={k}
               onClick={(e) => { e.stopPropagation(); patch({ stepKind: k }); }}
-              data-tooltip={t(labelKey as Parameters<typeof t>[0])} aria-label={t(labelKey as Parameters<typeof t>[0])}
+              aria-label={t(labelKey as Parameters<typeof t>[0])}
               className={`nodrag nopan w-7 h-7 rounded-control flex items-center justify-center transition-colors ${
                 kind === k ? (k === 'human' ? 'bg-warm/15 text-warm' : 'bg-accent/10 text-accent') : 'text-ink-faint hover:bg-wash'
               }`}

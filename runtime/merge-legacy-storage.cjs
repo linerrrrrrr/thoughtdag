@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { canvasFilePaths, readCanvasFileOrigins, ensurePhysicalWorkspace } = require('./managed-documents.cjs');
+const { folderRecord } = require('./named-canvas-folders.cjs');
 
 const INDEX = 'thoughtdag:projects';
 const GRAPH = 'thoughtdag:project:';
@@ -105,6 +106,7 @@ async function populated(dir) {
 
 async function fileData(ctx, namespace, id) {
   const paths = canvasFilePaths(ctx.workspaceRoot, namespace, id);
+  if (await read(folderRecord(ctx.workspaceRoot, paths.external)) !== null) return true;
   const container = await entries(path.dirname(paths.external));
   if (container.some(entry => entry.name !== 'external' || !entry.isDirectory())) return true;
   return await populated(paths.external) || await populated(paths.documents);
@@ -313,7 +315,7 @@ async function mergeLegacyStorage(ctx) {
       const paths = canvasFilePaths(ctx.workspaceRoot, fileNamespace, project.id);
       await archiveEmptyWorkspace(ctx, fileNamespace, project.id);
       origins.set(id, { id, sourceNamespace: profile.namespace,
-        ...(await populated(paths.external) && { external: ref }),
+        ...((await read(folderRecord(ctx.workspaceRoot, paths.external)) !== null || await populated(paths.external)) && { external: ref }),
         ...(await populated(paths.documents) && { documents: ref }),
       });
       if (!index.value.activeId) index.value.activeId = id;

@@ -812,6 +812,15 @@
     "storyId": "parts-content--document-edit-preview"
   },
   {
+    "key": "DocumentFreezeButton",
+    "file": "src/components/DocumentFreezeButton.tsx",
+    "symbol": "DocumentFreezeButton",
+    "group": "content",
+    "title": "DocumentFreezeButton",
+    "preview": "product-page",
+    "storyId": "parts-content--document-freeze-button"
+  },
+  {
     "key": "DocumentOriginalButton",
     "file": "src/components/DocumentOriginalButton.tsx",
     "symbol": "DocumentOriginalButton",
@@ -1095,7 +1104,7 @@
     "group": "controls",
     "title": "工具提示",
     "category": "对话框与通知",
-    "description": "将鼠标停在“适合窗口”按钮上，或按 Tab 聚焦按钮查看提示。",
+    "description": "悬停或用 Tab 聚焦图标和文字按钮，点击展开文件名，比较裁切前后的提示。",
     "storyId": "parts-controls--global-tooltip"
   },
   {
@@ -2598,6 +2607,15 @@
     "category": "对话框与通知",
     "description": "在发布说明中查看随应用提供的功能演示。",
     "storyId": "parts-controls--whats-new-media-view"
+  },
+  {
+    "key": "WindowExitDialog",
+    "file": "src/components/ui/WindowExitDialog.tsx",
+    "symbol": "WindowExitDialog",
+    "group": "controls",
+    "title": "WindowExitDialog",
+    "preview": "product-page",
+    "storyId": "parts-controls--window-exit-dialog"
   },
   {
     "key": "WorkspaceAgentsPage",

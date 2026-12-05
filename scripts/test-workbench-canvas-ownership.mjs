@@ -504,7 +504,7 @@ try {
     }
     await resetCanvas();
   }
-  for (const [type,label] of [['note','新建便笺'],['file','新建文件节点'],['frame','新建分区框'],['ask','新建提问节点']]) {
+  for (const [type,label] of [['note','新建便笺'],['file','新建文件节点'],['frame','新建分区'],['ask','新建提问节点']]) {
     const name='palette:'+type;
     if (!wants(name)) continue;
     const rendered = await q('.react-flow__node[data-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.id));

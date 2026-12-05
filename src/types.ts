@@ -18,6 +18,8 @@ export interface Attachment {
   name: string;
   type: string; // MIME type
   size: number;
+  /** Persisted reading mode for this node's document. Older attachments open normally. */
+  documentFrozen?: boolean;
   /** Last synchronized content digest of the application-owned working file. */
   nodeFileRevision?: string;
   /** Relative working path carried in portable canvas backups. */
@@ -39,6 +41,7 @@ export interface Attachment {
   editedText?: string; // saved Markdown working copy; never overwrites the original or extraction
   documentHtml?: string; // sanitized DOCX body, including embedded images; original bytes remain separate
   docxPaper?: import('./lib/docx-paper').DocxPaper;
+  docxPreviewTables?: import('./lib/docx-preview-tables').DocxPreviewTable[];
   editedHtml?: string; // saved rich-text working copy; editedText is its model-readable projection
   /** Immutable native DOCX revision in the vault; the original content is unchanged. */
   editedDocxRevision?: string;

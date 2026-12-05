@@ -3,7 +3,7 @@ import { AgentActivityView } from '../../../src/components/ui/AgentActivityView'
 import type { AgentActivityEntry } from '../../../src/types';
 import { ApprovalCard } from '../../../src/components/ui/ApprovalCard';
 import { useStore } from '../../../src/store';
-import GlobalTooltip from '../../../src/components/ui/GlobalTooltip';
+import { Tooltip } from './pickers';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
 import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
@@ -57,8 +57,7 @@ export function Form() {
   ] }} />;
 }
 export function Tip() {
-  useEffect(() => { document.querySelector<HTMLElement>('[data-tip-trigger]')?.focus(); }, []);
-  return <><button type="button" data-tip-trigger data-tooltip="显示画布的完整内容" className="text-control rounded-control border border-line px-3 py-1">适合窗口</button><GlobalTooltip /></>;
+  return <Tooltip focusIcon />;
 }
 export function Profile() {
   return <div data-memory-part="profile"><FocusPart target="[data-mp-profile-drawer]" open="[data-mp-doc=preferences]"><Memory /></FocusPart></div>;
@@ -99,5 +98,5 @@ export function ManualCopy() {
 }
 export function Artwork() { return <FocusPart target="[data-tmap-art]"><Map /></FocusPart>; }
 export function Stat() { return <FocusPart target=".tmap-sg"><Map /></FocusPart>; }
-export function Logo() { return <FocusPart target=".tmap-brand svg"><Map /></FocusPart>; }
+export function Logo() { return <FocusPart target=".tmap-brand img"><Map /></FocusPart>; }
 export function Graph() { return <FocusPart target=".tmap-graph svg"><Map /></FocusPart>; }

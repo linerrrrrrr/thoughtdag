@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import type { Attachment, ThoughtData } from '../../types';
 import { Check, Pencil, Send, X } from 'lucide-react';
 import { useStore } from '../../store';
+import { useProjects } from '../../store/projects';
+import { nodeDraftKey } from '../../lib/node-draft-key';
 import { isImeComposing } from '../../utils';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
@@ -61,7 +63,8 @@ export default function QuestionSection({
   const filesPending = useNodeFilesPending(nodeId);
   const modelUnavailable = useDraftModelUnavailable(executionDraft);
 
-  const draftKey = `question-edit:${nodeId}`;
+  const projectId = useProjects(state => state.activeId);
+  const draftKey = nodeDraftKey('question-edit', projectId, nodeId);
   const [editValue, setEditValue] = useSessionDraft(draftKey, question);
   const showEditor = (isEditing || awaiting) && !isViewerMode;
   const editorRef = useRef<HTMLDivElement>(null);

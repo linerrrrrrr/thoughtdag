@@ -4,9 +4,8 @@
   height: auto;
   max-height: 100%;
   background: var(--conversation-surface, var(--color-card));
-  border-color: var(--conversation-line, var(--color-line));
+  border-inline-start: 1px solid var(--conversation-line, var(--color-line));
   color: var(--color-ink);
-  box-shadow: 0 12px 36px rgb(0 0 0 / 10%);
 }
 
 .focus-panel-header {

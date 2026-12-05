@@ -52,7 +52,7 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
           <span className="block mt-1 text-control text-ink-muted" data-selection-summary>{summary}</span></span>
         {collapse.collapsed ? <ChevronRight size={16} className="shrink-0 mt-1" /> : <ChevronDown size={16} className="shrink-0 mt-1" />}
       </button>
-      <button type="button" className="edge-inspector-icon shrink-0 mr-2 mt-2" aria-label={t('common.close')}
+      <button type="button" className="edge-inspector-icon shrink-0 mr-2 mt-2" aria-label={fmt(t('common.closeNamed'), { name: t('selection.properties') })}
         data-selection-properties-close onClick={onClose}><X size={17} /></button>
     </header>
     <SelectionPanelContext.Provider value={drafts}>

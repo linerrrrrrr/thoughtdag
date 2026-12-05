@@ -1,4 +1,5 @@
 import { useStore, stripTransient } from '../store';
+import { editedNodesChanged } from '../store/node-measurements';
 import { useProjects, beforeSwitchHooks } from '../store/projects';
 import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
@@ -89,7 +90,7 @@ export function startCanvasRecord(): void {
   if (started || isViewerMode || typeof window === 'undefined' || !window.desktopCanvas) return;
   started = true;
   useStore.subscribe((state, prev) => {
-    if (state.nodes !== prev.nodes || state.edges !== prev.edges || state.events !== prev.events) schedule();
+    if (editedNodesChanged(state, prev) || state.edges !== prev.edges || state.events !== prev.events) schedule();
   });
   // leaving a canvas flushes it before the next one loads
   beforeSwitchHooks.push(async () => { if (dirty) await flushCanvasRecord(); });

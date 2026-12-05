@@ -113,6 +113,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
     };
     const openLabel = fmt(t(kind === 'conversation' ? 'inputRegion.trace' : 'inputRegion.open'), { name });
     const actionLabel = fmt(t(edge ? 'inputRegion.disconnect' : 'inputRegion.remove'), { name });
+    const inheritedStatus = kind === 'inherited' ? t(excluded ? 'inputRegion.unused' : 'inputRegion.used') : '';
     return <li key={edge?.id ?? `${kind}-${owner.id}-${attachment?.id}`} className="input-source-row"
       data-input-source-kind={kind} data-input-source-id={owner.id} data-input-edge-id={edge?.id}
       data-input-excluded={excluded || undefined}
@@ -122,21 +123,21 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
       onFocus={trace} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) endTrace(nodeId, edge?.id);
       }}>
-      <button type="button" className="input-source-open" aria-label={openLabel} data-tooltip={name} onClick={onOpen}>
+      <button type="button" className="input-source-open" aria-label={openLabel}
+        data-tooltip={[name, origin, inheritedStatus].filter(Boolean).join('\n')} data-tooltip-overflow onClick={onOpen}>
         <span className="input-source-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.75} /></span>
         <span className="input-source-copy">
-        <span className="input-source-name" data-tooltip={name} data-tooltip-overflow>{name}</span>
+        <span className="input-source-name">{name}</span>
         {origin && <span className="input-source-origin">{origin}</span>}
-        {kind === 'inherited' && <span className="input-source-origin">{t(excluded ? 'inputRegion.unused' : 'inputRegion.used')}</span>}
+        {inheritedStatus && <span className="input-source-origin">{inheritedStatus}</span>}
         </span>
       </button>
       {editable && kind === 'inherited' && attachment ? <button type="button" className="input-source-action"
         aria-label={t(excluded ? 'attach.titleInclude' : 'attach.titleExclude')} aria-pressed={!excluded}
-        data-tooltip={t(excluded ? 'attach.titleInclude' : 'attach.titleExclude')}
         onClick={() => useStore.getState().toggleExcludeAttachment(nodeId, attachment.id, row.ancestorExcluded)}>
         {excluded ? <Minus size={14} /> : <Check size={14} />}
       </button> : editable && (edge || kind === 'local') && <button type="button" className="input-source-action"
-        aria-label={actionLabel} data-tooltip={actionLabel} onClick={() => {
+        aria-label={actionLabel} onClick={() => {
           endTrace(nodeId);
           if (edge) useStore.getState().deleteEdges([edge.id]);
           else if (attachment) useStore.getState().removeAttachment(nodeId, attachment.id);

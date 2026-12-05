@@ -10,7 +10,9 @@ export interface DocxViewport {
   attach(host: HTMLElement | null): void;
   refresh(): void;
   beginNavigation(): void;
-  initialZoom(): number;
+  readingProgress(): number | undefined;
+  restoreReadingProgress(progress: number): void;
+  initialZoom(paperWidth?: number): number;
   engineReady(): void;
   engineZoomChanged(change: { zoom: number; mode: 'manual' | 'fit-width' }): void;
   getSnapshot(): DocxZoomSnapshot;
@@ -27,6 +29,8 @@ interface ScrollBookmark {
 
 const MIN_FIT_ZOOM = 15;
 const MAX_FIT_ZOOM = 100;
+const fitWidth = (viewWidth: number, paperWidth: number) =>
+  Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, (viewWidth - DOCX_FIT_GUTTER) / paperWidth * 100));
 const nearlyEqual = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
 /** Keep native hit testing in screen pixels; the document's own zoom supplies
@@ -67,7 +71,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     // The contained editor scrolls its sub-document. Resolve its current mount
     // on each lookup since the engine can replace it when a file is reloaded.
     const documentPort = element.querySelector<HTMLElement>('.superdoc__sub-document');
-    if (documentPort && canScroll(documentPort)) return documentPort;
+    if (documentPort && (documentPort.closest('.superdoc--contained') || canScroll(documentPort))) return documentPort;
     // Other layouts can put the scrollable overflow on a different element.
     return [element, ...element.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? null;
   };
@@ -140,7 +144,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     let logicalZoom = snapshot.value;
     const documentWidth = instance.getViewportMetrics()?.documentWidth;
     if (snapshot.mode === 'fit-width' && documentWidth && documentWidth > 0) {
-      logicalZoom = Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, (layoutWidth - DOCX_FIT_GUTTER) / documentWidth * 100));
+      logicalZoom = fitWidth(layoutWidth, documentWidth);
     }
     const actualZoom = logicalZoom * outerScale;
     const nativeState = instance.getZoomState();
@@ -171,7 +175,10 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   };
 
   const refresh = () => {
-    if (disposed || !host) return;
+    // A cold engine gets its host geometry once in initialZoom, just before
+    // construction. Camera transforms can scale that surface until the first
+    // native layout is ready. Resizing it on every gesture restarts layout.
+    if (disposed || !host || !readyInstance || getInstance() !== readyInstance) return;
     // Ancestor transform notifications can precede the updated client rect by
     // several frames. Only external notifications replenish this short window;
     // continuation samples never call refresh, so an idle editor stops polling.
@@ -229,14 +236,28 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       refresh();
     },
     refresh,
+    readingProgress() {
+      const view = scrollport();
+      return view && view.scrollHeight > view.clientHeight ? view.scrollTop / (view.scrollHeight - view.clientHeight) : undefined;
+    },
+    restoreReadingProgress(progress) {
+      const view = scrollport();
+      if (!view) return;
+      stopPendingRestore();
+      view.scrollTop = progress * Math.max(0, view.scrollHeight - view.clientHeight);
+      rememberScroll();
+      restoreDeadline = performance.now() + 500;
+      scheduleRestore();
+    },
     beginNavigation() {
       // Resolve any pending host resize first. Its old scroll bookmark must
       // not overwrite an explicit navigation to another page.
       measureViewport();
       stopPendingRestore();
     },
-    initialZoom() {
+    initialZoom(paperWidth) {
       measureViewport();
+      if (snapshot.mode === 'fit-width' && paperWidth && width > 0) return fitWidth(width / outerScale, paperWidth) * outerScale;
       return snapshot.value * outerScale;
     },
     engineReady() {

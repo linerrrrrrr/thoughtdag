@@ -48,7 +48,7 @@ export default function AgentPermissionChip({ open, onOpenChange, triggerRef }: 
       <button ref={triggerRef} type="button"
         onClick={(e) => { e.stopPropagation(); onOpenChange(!open); }}
         className="node-metadata-toggle"
-        data-tooltip={`${t('connection.approvals')} · ${t(LABEL[shown])}`} aria-label={`${t('connection.approvals')} · ${t(LABEL[shown])}`} data-tooltip-icon-only
+        data-tooltip={t(LABEL[shown])} data-tooltip-overflow aria-label={`${t('connection.approvals')} · ${t(LABEL[shown])}`}
         data-agent-permission-chip={shown}
         aria-expanded={open}
         aria-controls={menuId}

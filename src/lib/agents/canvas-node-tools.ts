@@ -8,6 +8,7 @@ import { resolveNodeNumberReferences } from '../node-numbers';
 import { useRunnableTasks } from '../runnable-node';
 import { runnableRecord } from '../runnable-record';
 import { useUiStore } from '../ui-store';
+import { nodeDraftKey } from '../node-draft-key';
 import { isViewerMode } from '../viewer';
 import { recordAgentSourceEdit } from './source-edits';
 
@@ -106,11 +107,11 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     }
     const drafts = useUiStore.getState().drafts;
     if (source !== undefined && source !== node.data.question) {
-      const key = kind === 'note' ? `note:${node.id}` : `runnable:${canvasId}:${node.id}`;
+      const key = kind === 'note' ? nodeDraftKey('note', canvasId, node.id) : `runnable:${canvasId}:${node.id}`;
       if (drafts[key] !== undefined || node.data.isEditing) throw new Error('This node has an open source edit. Its draft must be resolved first.');
       if (useRunnableTasks.getState().active.has(node.id)) throw new Error('This node is running. Retry after the run finishes.');
     }
-    if (displayName !== undefined && drafts[`node-metadata-title:${node.id}`] !== undefined) {
+    if (displayName !== undefined && drafts[nodeDraftKey('node-metadata-title', canvasId, node.id)] !== undefined) {
       throw new Error('This node has an open title edit. Its draft must be resolved first.');
     }
     if (!saveContentNodeSource(node.id, kind, source ?? node.data.question, displayName)) throw new Error('Canvas edits are currently locked.');

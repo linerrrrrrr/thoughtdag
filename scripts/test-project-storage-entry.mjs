@@ -18,6 +18,12 @@ try {
     { dataRoot: projectHome, database: true });
   assert.equal(projectStorage(fixture, { THOUGHTDAG_DISK_STORAGE: '0' }), null);
   assert.equal(projectStorage(fixture, {}, false), null);
+  const packagedHome = path.join(fixture, 'userData');
+  assert.equal(projectStorage(fixture, {}, false, packagedHome), null);
+  assert.deepEqual(projectStorage(fixture, { THOUGHTDAG_DISK_STORAGE: '1' }, false, packagedHome),
+    { dataRoot: packagedHome, database: true });
+  assert.deepEqual(projectStorage(fixture, { THOUGHTDAG_HOME: packagedHome, THOUGHTDAG_DISK_STORAGE: '1' }, true, packagedHome),
+    { dataRoot: packagedHome, database: true });
   assert.throws(() => projectStorage(fixture, { THOUGHTDAG_HOME: 'relative' }), /absolute/);
 
   // Load the build configuration from a checkout without machine-specific .env files.

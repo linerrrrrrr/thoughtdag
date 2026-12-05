@@ -29,7 +29,7 @@ function FilePreview({ value, onClose }: { value: Preview; onClose: () => void }
       <header>
         <Icon size={17} />
         <div className="file-preview-heading"><strong>{basenameOf(value.target.path)}</strong><span data-tooltip={value.target.path} data-tooltip-overflow>{value.target.path}</span></div>
-        <button type="button" data-tooltip={t('local.reveal')} aria-label={t('local.reveal')} onClick={() => void reveal(value.target.path)}><FolderOpen size={17} /></button>
+        <button type="button" aria-label={t('local.reveal')} onClick={() => void reveal(value.target.path)}><FolderOpen size={17} /></button>
         <button type="button" aria-label={t('common.close')} data-file-preview-close onClick={onClose}><X size={18} /></button>
       </header>
       {value.truncated && <div className="file-preview-notice">{t('local.previewTruncated')}</div>}
@@ -41,11 +41,19 @@ function FilePreview({ value, onClose }: { value: Preview; onClose: () => void }
 }
 
 /** One link behavior is shared by answers, commentary, and tool file references. */
-export function ConversationLink({ base, title, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { base?: string }) {
+export function ConversationLink({ base, title, labelText, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { base?: string; labelText?: string }) {
   const t = useT();
   const href = safeMarkdownUrl(props.href ?? '');
   const target = localTargetOf(href, base);
   const linkHref = target ? localFileHref(target) : href;
+  let hint = title?.trim();
+  if (target) {
+    const location = [target.path, target.line, target.column].filter(Boolean).join(':');
+    const label = labelText ?? (typeof props.children === 'string' ? props.children : '');
+    const distinctTitle = hint && hint !== label && hint !== target.path && hint !== location;
+    if (!distinctTitle) hint = location;
+    else if (location !== label) hint = `${hint}\n${location}`;
+  }
   const anchor = useRef<HTMLAnchorElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
@@ -79,7 +87,7 @@ export function ConversationLink({ base, title, ...props }: AnchorHTMLAttributes
     <a {...props} href={linkHref || undefined} ref={anchor} target={target || !href ? undefined : '_blank'} rel={target ? undefined : 'noreferrer noopener'}
       className={[props.className, 'conversation-link nodrag nopan', target ? 'conversation-file-link' : ''].filter(Boolean).join(' ')}
       data-local-path={target?.path} data-file-line-ref={target?.line} aria-busy={busy || undefined}
-      data-tooltip={target ? `${target.path}${target.line ? `:${target.line}${target.column ? `:${target.column}` : ''}` : ''}` : title}
+      data-tooltip={hint}
       onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
       onClick={e => { e.stopPropagation(); if (!href) e.preventDefault(); else if (target) { e.preventDefault(); void open(); } }}
       onAuxClick={e => { if (target) { e.preventDefault(); e.stopPropagation(); if (e.button === 1) void open(); } }}

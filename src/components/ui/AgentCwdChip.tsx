@@ -21,7 +21,7 @@ export default function AgentCwdChip({ open, onOpenChange, triggerRef }: {
   useEffect(() => {
     if (!activeId || !open) return;
     let active = true;
-    void ensureCanvasWorkspace(activeId).catch(() => null).then(path => {
+    void ensureCanvasWorkspace(activeId, 'agent').catch(() => null).then(path => {
       if (active) setWorkspace({ canvasId: activeId, path });
     });
     return () => { active = false; };
@@ -32,7 +32,7 @@ export default function AgentCwdChip({ open, onOpenChange, triggerRef }: {
   return <div className="node-metadata">
     <button ref={triggerRef} type="button" onClick={() => onOpenChange(!open)}
       className="node-metadata-toggle" data-agent-cwd="workspace"
-      data-tooltip={path ?? t('agent.cwd')} aria-expanded={open} aria-controls={menuId}>
+      data-tooltip={!open && path ? path : undefined} aria-expanded={open} aria-controls={menuId}>
       {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
       <span>{t('agent.cwd')}</span>
       <span className="agent-connection-setting-value">{t('agent.cwdWorkspace')}</span>

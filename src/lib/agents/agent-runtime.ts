@@ -202,7 +202,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   const sessionCwd = tail?.data.agentSession?.cwd ?? tail?.data.importSource?.cwd;
   // Only legacy runtimes follow a branch back to its source directory.
   const cwd = runtime === 'codex'
-    ? activeId && await ensureCanvasWorkspace(activeId).catch(() => null)
+    ? activeId && await ensureCanvasWorkspace(activeId, 'agent').catch(() => null)
     : meta?.agentCwd ?? sessionCwd ?? commonSourceDirectory(nodes)
       ?? (previewOnly ? null : await window.desktopAgents.workspace(activeId ?? 'default').catch(() => null));
   if (!cwd) return undefined;
@@ -286,7 +286,7 @@ export async function steerAgentNode(nodeId: string, text: string): Promise<void
   const prompt = text.trim();
   if (!prompt) throw new Error('Additional instructions cannot be empty.');
   if (!active || active.runtime !== 'codex' || !window.desktopAgents?.steer) throw new Error('This agent run is not ready to receive additional instructions.');
-  const files = await agentFileContext(nodeId, prompt, new Set(), false);
+  const files = await agentFileContext(nodeId, prompt, new Set(), false, active.cwd);
   const input = files.note ? files.note + '\n\n' + prompt : prompt;
   if (nodeRuns.get(nodeId) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
   const { useProjects } = await import('../../store/projects');
@@ -294,7 +294,7 @@ export async function steerAgentNode(nodeId: string, text: string): Promise<void
   if (project.switching || project.activeId !== active.canvasId || !useStore.getState().nodes.some(n => n.id === nodeId)) return;
   if (nodeRuns.get(nodeId) === active) active.canvasTools?.grantReferences(prompt);
   for (const f of files.targets) {
-    const index = active.files.targets.findIndex(x => x.path === f.path);
+    const index = active.files.targets.findIndex(x => x.nodeId === f.nodeId && x.attachmentId === f.attachmentId);
     if (index < 0) active.files.targets.push(f);
     else active.files.targets[index] = f;
   }
@@ -428,7 +428,7 @@ export async function agentCallStream(
   // Resolve Codex's directory at dispatch too: historical sessions and
   // callers supplying an old route cannot redirect a turn off this canvas.
   const cwd = target.runtime === 'codex'
-    ? canvasId && await ensureCanvasWorkspace(canvasId)
+    ? canvasId && await ensureCanvasWorkspace(canvasId, 'agent')
     : route?.cwd ?? (await agentOutbound(modelId))?.cwd;
   if (!cwd) throw new Error('No working directory is available for this canvas.');
   signal?.throwIfAborted();
@@ -441,7 +441,7 @@ export async function agentCallStream(
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
     ...(images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : [])]);
   const canvasQuestion = useStore.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
-  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true);
+  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd);
   const canvasTools = native && canvasId && nodeId
     ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal)
     : undefined;
@@ -480,8 +480,10 @@ export async function agentCallStream(
       ...(canvasTools && { canvasTools: true }),
       nativePermissions: guard.mode === 'native',
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
-      ...(files.targets.length && canvasId && {
+      ...((target.runtime === 'codex' || files.targets.length > 0) && canvasId && {
         canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
+      }),
+      ...(files.targets.length > 0 && canvasId && {
         managedFileDirs: [...new Set(files.targets.flatMap(f => [f.path, f.previewPath]).map(p => p.replace(/[\\/][^\\/]+$/, '')))],
       }),
       ...(native ? { codexHistory: native.history, instructions: native.instructions } : {

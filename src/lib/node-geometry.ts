@@ -1,4 +1,5 @@
 import type { ThoughtData, ThoughtNode } from '../types';
+import type { NodeChange } from '@xyflow/react';
 import { DEFAULT_NODE_WIDTH, NODE_CSS_WIDTH } from './constants';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
@@ -18,6 +19,15 @@ export interface NodeGeometryPatch {
 
 const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'note' || kind === 'file' || kind === 'link';
 const positive = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
+
+/** React Flow copies measured nodes even when remounting a card reports the same size. */
+export function repeatsNodeMeasurements(changes: NodeChange[], before: ThoughtNode[], after: ThoughtNode[]): boolean {
+  return changes.every(change => change.type === 'dimensions') && after.every((node, index) => {
+    const prior = before[index];
+    return node === prior || (node.measured?.width === prior.measured?.width && node.measured?.height === prior.measured?.height
+      && node.width === prior.width && node.height === prior.height && node.resizing === prior.resizing);
+  });
+}
 
 function restoreFields<T extends object>(live: T, original: T, keys: readonly (keyof T)[]): T {
   let result = live;

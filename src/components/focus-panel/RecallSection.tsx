@@ -80,7 +80,6 @@ export default function RecallSection({ nodeId, items, meta, recallOn, progress 
                 <button
                   onClick={() => toggle(i.id)}
                   className="shrink-0 text-ink-faint hover:text-ink w-6 h-6 rounded-control flex items-center justify-center hover:bg-wash transition-colors"
-                  data-tooltip={i.excluded ? t('panel.recallInclude') : t('panel.recallExclude')}
                   aria-label={i.excluded ? t('panel.recallInclude') : t('panel.recallExclude')}
                   data-recall-item-toggle
                 >

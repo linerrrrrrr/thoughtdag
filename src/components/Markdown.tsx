@@ -71,7 +71,7 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
           setTimeout(() => setCopied(false), 1600);
         }}
         aria-label={t('common.copyCode')}
-        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/pre:opacity-100 transition-opacity nodrag nopan"
+        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/pre:opacity-100 focus-visible:opacity-100 transition-opacity nodrag nopan"
       >
         {copied ? <Check size={12} strokeWidth={2} className="text-green-600" /> : <ClipboardCopy size={12} strokeWidth={1.75} />}
       </button>
@@ -111,11 +111,12 @@ function MermaidBlock({ code, source }: { code: string; source: ReactNode }) {
     }, 250);
     return () => { live = false; clearTimeout(timer); };
   }, [code, theme]);
+  const toggleLabel = t(showSource ? 'md.diagramView' : 'md.diagramSource');
   const toggle = svg && (
     <button
       onClick={(e) => { e.stopPropagation(); setShowSource((v) => !v); }}
-      data-tooltip={showSource ? t('md.diagramView') : t('md.diagramSource')}
-      className={`absolute top-1.5 ${showSource ? 'right-9' : 'right-1.5'} w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/diagram:opacity-100 transition-opacity nodrag nopan`}
+      aria-label={toggleLabel}
+      className={`absolute top-1.5 ${showSource ? 'right-9' : 'right-1.5'} w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/diagram:opacity-100 focus-visible:opacity-100 transition-opacity nodrag nopan`}
       data-diagram-toggle
     >
       {showSource ? <Workflow size={12} strokeWidth={1.75} /> : <Code2 size={12} strokeWidth={1.75} />}
@@ -166,13 +167,13 @@ function Table(props: React.HTMLAttributes<HTMLTableElement>) {
 // relative path in it resolves against this, not against the app.
 const BaseContext = createContext<string | undefined>(undefined);
 
-function Anchor(props: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <ConversationLink {...props} base={useContext(BaseContext)} />;
+function Anchor({ node, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) {
+  return <ConversationLink {...props} base={useContext(BaseContext)} labelText={props.title && node ? textOf(node).trim() : undefined} />;
 }
 
 // An image the agent produced shows inline, read from disk through the
 // shell; where there is no disk (the browser) a chip names the file.
-function LocalImage({ path, alt }: { path: string; alt?: string }) {
+function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: string }) {
   const [src, setSrc] = useState<string | null>(null);
   // no shell, no disk: the chip is final from the first paint
   const [failed, setFailed] = useState(() => !window.desktopLocal);
@@ -184,12 +185,11 @@ function LocalImage({ path, alt }: { path: string; alt?: string }) {
     return () => { live = false; };
   }, [path]);
   if (src) {
-    return <ConversationLink href={path}><img src={src} alt={alt ?? basenameOf(path)}  data-cursor="zoom-in" className="nopan" /></ConversationLink>;
+    return <ConversationLink href={path} title={title}><img src={src} alt={alt ?? basenameOf(path)} data-cursor="zoom-in" className="nopan" /></ConversationLink>;
   }
   return (
-    <ConversationLink href={path}
+    <ConversationLink href={path} title={title} labelText={basenameOf(path)}
       data-cursor="action" className={`inline-flex items-center gap-1 text-control border border-line rounded-tag px-1.5 py-0.5 font-mono nopan ${failed ? 'text-ink-faint' : 'text-ink-muted'}`}
-      title={path}
       data-local-image={path}
     >
       <FileImage size={14} strokeWidth={1.75} aria-hidden="true" /> {basenameOf(path)}
@@ -199,7 +199,7 @@ function LocalImage({ path, alt }: { path: string; alt?: string }) {
 
 function Img({ title, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   const local = localPathOf(props.src, useContext(BaseContext));
-  if (local) return <LocalImage path={local} alt={props.alt} />;
+  if (local) return <LocalImage path={local} alt={props.alt} title={title} />;
   return <img {...props} data-cursor="native" data-tooltip={title} />;
 }
 

@@ -166,7 +166,15 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false, inlineV
     if (imports.includes(op)) return library.importing(state, body);
     if (namespace !== state.namespace) throw failure(409, 'Reconnect to the shared project storage');
     if (op === 'open') return { ok: true };
-    if (op === 'canvasWorkspace') return { dir: await ensureCanvasWorkspace(workspaceRoot, namespace, body.canvasId) };
+    if (op === 'canvasWorkspace') {
+      let title = body.canvasName;
+      if (body.purpose === 'rename') {
+        const records = database?.records ?? fileRecords(io, namespace);
+        const raw = await records.get('kv', 'thoughtdag:projects');
+        title = raw && JSON.parse(raw).value?.projects?.find(p => p.id === body.canvasId)?.name;
+      }
+      return { dir: await ensureCanvasWorkspace(workspaceRoot, namespace, body.canvasId, title, body.purpose) };
+    }
     if (op === 'document') {
       if (!['read', 'probe'].includes(body.request?.op) && body.protocol !== 3) throw failure(409, 'Refresh before modifying canvas documents');
       if (body.request?.op === 'ensureVault') {

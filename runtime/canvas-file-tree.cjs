@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { withStorageLock } = require('./storage-lock.cjs');
 
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-const internal = name => name === '.thoughtdag' || name.startsWith('.write-') || name.startsWith('~$');
+const internal = name => name.toLowerCase() === '.thoughtdag' || name.startsWith('.write-') || name.startsWith('~$');
 const keyOf = key => JSON.stringify([key.nodeId, key.attachmentId]);
 const identity = stat => stat.ino ? [stat.dev, stat.ino, stat.birthtimeNs].join(':') : '';
 const parentOf = rel => rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
@@ -68,6 +68,8 @@ function diskView(root) {
   // A removed watched directory on Windows may continue reporting rename
   // events until its handle closes. Check once per burst, including teardown.
   const onChange = (event, name) => {
+    // Work files can change hundreds of times during a single agent turn.
+    if (typeof name === 'string' && name.split(path.sep).some(internal)) return;
     invalidate(event, name);
     if (checkingRoot) return;
     checkingRoot = true;
@@ -92,6 +94,7 @@ function diskView(root) {
 class CanvasFiles {
   constructor(paths, checkParents, records) {
     this.root = paths.external;
+    this.display = paths.display ?? this.root;
     this.meta = paths.documents;
     this.checkParents = checkParents;
     this.records = records;
@@ -157,6 +160,17 @@ class CanvasFiles {
     if (this.view.version === version) this.view.identities = index;
     return index;
   }
+  updateBinding(row, rel, stat, revision) {
+    const previousPath = row.path, previousIdentity = row.identity;
+    const nextIdentity = identity(stat);
+    for (const other of this.records.values()) {
+      if (other.pending || other.path !== previousPath || other.identity !== previousIdentity) continue;
+      other.path = rel;
+      other.identity = nextIdentity;
+      if (revision !== undefined) other.revision = revision;
+    }
+    this.dirty = true;
+  }
   async follow(row) {
     const stat = await this.inspect(row.path);
     if (stat?.isFile() && stat.nlink === 1n && identity(stat) === row.identity) return true;
@@ -175,7 +189,7 @@ class CanvasFiles {
           let actual;
           try { actual = await this.inspect(candidate); } catch { continue; }
           if (actual?.isFile() && actual.nlink === 1n && identity(actual) === row.identity) {
-            row.path = candidate; this.dirty = true; return true;
+            this.updateBinding(row, candidate, actual); return true;
           }
         }
       }
@@ -184,30 +198,43 @@ class CanvasFiles {
     if (relocated) {
       const actual = await this.inspect(relocated);
       if (actual?.isFile() && actual.nlink === 1n && identity(actual) === row.identity) {
-        row.path = relocated; this.dirty = true; return true;
+        this.updateBinding(row, relocated, actual); return true;
       }
     }
     // Office editors commonly replace the file at the same path on save.
     if (stat?.isFile() && stat.nlink === 1n) {
-      row.identity = identity(stat); this.dirty = true; return true;
+      this.updateBinding(row, row.path, stat); return true;
     }
     if (!stat && this.view.version === version) this.view.missing.add(miss);
     return false;
   }
-  async available(preferred) {
-    const ext = path.posix.extname(preferred);
+  async available(preferred, ext = path.posix.extname(preferred)) {
     const stem = preferred.slice(0, preferred.length - ext.length);
     let rel = preferred;
     const claimed = new Set([...this.records.values()].map(r => r.path.toLowerCase()));
     for (let i = 2; claimed.has(rel.toLowerCase()) || await this.inspect(rel); i++) rel = stem + ' (' + i + ')' + ext;
     return rel;
   }
-  async locate(key, legacy, initialize) {
+  async locate(key, legacy, initialize, matchesContent) {
     const id = keyOf(key);
     let row = this.records.get(id);
     if (!row) {
       if (!await statOrNull(legacy.file)) {
         if (!initialize) return null;
+        if (key.treePath && matchesContent) {
+          // Portable backups record the same relative path for views of one
+          // file. Only reuse a bound file when its bytes match the import.
+          // A loose file or a different saved version keeps its own name.
+          const preferred = relative(key.treePath);
+          const shared = [...this.records.values()].find(other => !other.pending && other.path === preferred);
+          if (shared && await this.follow(shared) && shared.path === preferred &&
+              await matchesContent(path.join(this.root, preferred))) {
+            row = { ...shared, nodeId: key.nodeId, attachmentId: key.attachmentId };
+            this.records.set(id, row);
+            this.dirty = true;
+            return { ...legacy, file: path.join(this.root, preferred), relativePath: preferred, row };
+          }
+        }
         await initialize();
       }
       const stat = await fs.lstat(legacy.file, { bigint: true });
@@ -264,7 +291,7 @@ class CanvasFiles {
       const present = !row.pending && await this.follow(row);
       bindings.push({ nodeId: row.nodeId, attachmentId: row.attachmentId, path: row.path, missing: !present });
     }
-    return { entries, bindings, root: this.root, version: revision };
+    return { entries, bindings, root: this.display, version: revision };
   }
   async command(request, io) {
     const { op } = request;
@@ -297,8 +324,12 @@ class CanvasFiles {
       this.view.invalidate();
       return { ok: true };
     }
-    const rel = relative(request.path);
+    let rel = relative(request.path);
     if (op === 'treeUpload') {
+      if (request.uniqueName) {
+        const suffix = rel.match(/\.(?:thoughtdag|paradigm)\.json$/i)?.[0];
+        rel = await this.available(rel, suffix);
+      }
       const bytes = io.decode(request.base64);
       const dir = await this.directory(parentOf(rel));
       const staging = path.join(dir, '.write-' + randomUUID());
@@ -330,7 +361,9 @@ class CanvasFiles {
     } else {
       if (!row || await this.follow(row)) fail('changed');
       const oldDir = parentOf(row.path);
-      row.path = rel; row.identity = identity(stat);
+      // Relinking a file also repairs its other node views when the reader
+      // picks a replacement with a different filename or revised bytes.
+      this.updateBinding(row, rel, stat);
       // Repair siblings only when their exact saved bytes corroborate the new directory.
       for (const other of this.records.values()) {
         if (other === row || !other.revision || parentOf(other.path) !== oldDir || await this.follow(other)) continue;
@@ -338,7 +371,7 @@ class CanvasFiles {
         const candidateStat = await this.inspect(candidate);
         if (candidateStat?.isFile() && candidateStat.nlink === 1n &&
             (await io.inspect(path.join(this.root, candidate))).revision === other.revision) {
-          other.path = candidate; other.identity = identity(candidateStat);
+          this.updateBinding(other, candidate, candidateStat);
         }
       }
     }
@@ -350,11 +383,10 @@ class CanvasFiles {
 async function withCanvasFiles(workspaceRoot, paths, checkParents, action, knownVersion) {
   const manifest = path.join(paths.documents, 'file-tree.json');
   const cached = views.get(paths.external);
-  if (knownVersion && cached?.version === knownVersion && Date.now() < cached.expires) {
+  if (knownVersion && cached?.version === knownVersion && cached.display === paths.display && Date.now() < cached.expires) {
     const stat = await statOrNull(manifest);
     if (cached.manifestStamp === manifestStamp(stat)) return { unchanged: true };
   }
-  await checkParents(workspaceRoot, paths.external, true);
   await checkParents(workspaceRoot, paths.documents, true);
   const lock = paths.documents + '.index-lock';
   await checkParents(workspaceRoot, lock, true);
@@ -367,8 +399,9 @@ async function withCanvasFiles(workspaceRoot, paths, checkParents, action, known
     }
     const files = new CanvasFiles(paths, checkParents, new Map(rows.map(row => [keyOf(row), row])));
     const stamp = manifestStamp(stat);
-    if (files.view.manifestStamp !== stamp) {
+    if (files.view.manifestStamp !== stamp || files.view.display !== paths.display) {
       files.view.manifestStamp = stamp;
+      files.view.display = paths.display;
       files.view.version = randomUUID();
     }
     try { return await action(files); } finally { await files.save(); }

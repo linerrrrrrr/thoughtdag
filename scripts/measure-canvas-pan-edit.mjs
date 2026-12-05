@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 const targetId = 'pan-edit-0-0';
-const draftKey = `question-edit:${targetId}`;
 const question = 'Which observation needs a follow-up?';
 const home = { x: 140, y: 150, zoom: 1 };
 const targetSelector = `.react-flow__node[data-id="${targetId}"]`;
@@ -63,15 +62,19 @@ async function installGraph(page) {
 
 export async function measureCanvasPanEdit(page) {
   await installGraph(page);
-  await page.evaluate(async ({ home, draftKey }) => {
-    window.__ui.getState().setDraft(draftKey, '');
+  await page.evaluate(async home => {
+    for (const key of Object.keys(window.__ui.getState().drafts)) {
+      if (key.startsWith('question-edit:')) window.__ui.getState().setDraft(key, '');
+    }
     await window.__rf.setViewport(home, { duration: 0 });
-  }, { home, draftKey });
+  }, home);
   const editor = page.locator(editorSelector);
   assert.equal(await editor.inputValue(), question, 'The saved question must be distinct from the empty draft');
   await editor.fill('');
   await editor.press('Escape');
   await page.locator(focusSelector).focus();
+  // The same isolated scenario can run against checkouts with older draft keys.
+  const draftKey = await page.evaluate(() => Object.keys(window.__ui.getState().drafts).find(key => key.startsWith('question-edit:')));
   assert.equal(await page.evaluate(key => window.__ui.getState().drafts[key], draftKey), '', 'Clearing the question must create an explicit empty draft');
 
   // Each move is followed by a rendering opportunity, including the final move.

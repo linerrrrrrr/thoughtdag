@@ -17,7 +17,7 @@ export function QuestionFilePicker({ onAttach }: { onAttach: (files: File[]) => 
   const t = useT();
   return <>
     <button type="button" className="question-attach-button" onClick={() => input.current?.click()}
-      aria-label={t('landing.attach')} data-tooltip={t('landing.attach')}><Paperclip size={17} strokeWidth={1.75} aria-hidden /></button>
+      aria-label={t('landing.attach')}><Paperclip size={17} strokeWidth={1.75} aria-hidden /></button>
     <input ref={input} hidden type="file" multiple accept={attachmentFileAccept()}
       onChange={event => { onAttach(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
   </>;
@@ -62,8 +62,8 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
     data-pending-attachment={attachment ? undefined : file.id}>
     {attachment ? <button type="button" className="question-attachment-face" data-attachment-open data-export-reading-label
       aria-haspopup={onRemove ? 'dialog' : undefined} aria-label={fmt(t('inputRegion.open'), { name: file.name })}
-      data-tooltip={file.name} onClick={() => onOpen(file.id)}>{contents}</button>
-      : <div className="question-attachment-face">{contents}</div>}
+      data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow onClick={() => onOpen(file.id)}>{contents}</button>
+      : <div className="question-attachment-face" data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow>{contents}</div>}
     {onRemove && <button type="button" data-attachment-remove className="question-attachment-remove"
       aria-label={`${t('actions.removeAttachment')} · ${file.name}`} data-tooltip={t('actions.removeAttachment')}
       onClick={() => onRemove(file.id)}><X size={13} aria-hidden /></button>}

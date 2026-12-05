@@ -68,6 +68,9 @@ try {
   const revised = [ { ...pdf, editedText: 'revised PDF text' }, { ...docx, editedText: 'revised DOCX text' }, { ...legacy, editedText: '' } ];
   const nodes = graph(revised);
   const compiled = buildContext('ask', nodes, [edge]);
+  const frozenContext = buildContext('ask', graph(revised.map(att => ({ ...att, documentFrozen: true }))), [edge]);
+  assert.deepEqual(frozenContext.messages, compiled.messages, 'Freezing preserves saved model text, including empty edits');
+  assert.deepEqual(frozenContext.images, compiled.images);
   const text = compiled.messages.map(message => message.content).join('\n');
   assert.ok(text.includes('revised PDF text') && text.includes('revised DOCX text'));
   assert.ok(!text.includes('BINARY_BYTES') && !text.includes('source PDF text') && !text.includes('source DOCX text') && !text.includes('legacy DOCX text'));

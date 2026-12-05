@@ -34,12 +34,14 @@ import DocumentOriginalButton from './DocumentOriginalButton';
 import FileIdentity from './FileIdentity';
 import { fileSizeLabel } from '../lib/file-identity';
 import './MaterialReaderHeader.css';
+import DocumentFreezeButton from './DocumentFreezeButton';
 import SearchToggles from './ui/SearchToggles';
 import './ReaderQuestions.css';
 import HighlighterButton from './ui/HighlighterButton';
 import { MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
 import { copyText } from '../lib/export';
-import { useReaderDock, READER_MIN_WIDTH, READER_DEFAULT_WIDTH, READER_STRIP_WIDTH, DOCK_MIN_WINDOW, type ReaderDock } from '../lib/reader-dock';
+import { readerDockGeometry, READER_MIN_WIDTH, READER_DEFAULT_WIDTH, READER_STRIP_WIDTH, DOCK_MIN_WINDOW, type ReaderDock } from '../lib/reader-dock';
+import { clampPanelWidth } from '../lib/constants';
 import { screenToUi, uiToScreen, uiViewport } from '../lib/ui-scale';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
@@ -82,7 +84,7 @@ function materialTitle(n: ThoughtNode, noteFallback: string): string {
   const pdf = d.attachments?.find((a) => a.type === 'application/pdf');
   if (pdf?.name) return pdf.name;
   if (d.stepKind === 'link') return d.linkTitle || d.linkUrl || '';
-  return d.attachments?.[0]?.name || d.question.split('\n')[0].replace(/^#+\s*/, '').slice(0, 48) || '…';
+  return d.attachments?.[0]?.name || d.question.split('\n')[0].replace(/^#+\s*/, '') || '…';
 }
 
 /** Material bodies and legacy conversation nodes carrying a PDF. */
@@ -90,12 +92,48 @@ const isReadable = (n: ThoughtNode): boolean =>
   n.data.stepKind === 'file' || n.data.stepKind === 'link' || n.data.stepKind === 'note'
   || (!n.data.stepKind && (n.data.attachments ?? []).some((a) => a.type === 'application/pdf'));
 
-export default function MaterialReader({ onLocate }: { onLocate: (id: string) => void }) {
+export default function MaterialReader({ onLocate, detailsOpen = false }: { onLocate: (id: string) => void; detailsOpen?: boolean }) {
   const readerNodeId = useUiStore((s) => s.readerNodeId);
   const readerAttachmentId = useUiStore((s) => s.readerAttachmentId);
   const conversationTurn = useUiStore(s => s.readerConversationTurn);
   const node = useStore((s) => (readerNodeId ? s.nodes.find((n) => n.id === readerNodeId) : undefined));
-  const dock = useReaderDock();
+  const mode = useUiStore(s => s.readerMode);
+  const preferredWidth = useUiStore(s => s.readerWidth);
+  const detailsWidth = useUiStore(s => detailsOpen ? s.panelWidth : 0);
+  const [windowWidth, setWindowWidth] = useState(() => uiViewport().width);
+  useEffect(() => {
+    const measure = () => setWindowWidth(uiViewport().width);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  const dock = readerDockGeometry(windowWidth, !!node && mode === 'dock', preferredWidth,
+    detailsOpen ? clampPanelWidth(detailsWidth, windowWidth) : 0);
+  const selectedNodeId = useStore(s => s.selectedNodeId);
+  const previousSelection = useRef(selectedNodeId);
+  useEffect(() => {
+    // An explicit reading destination lasts until the next canvas selection.
+    if (previousSelection.current === selectedNodeId) return;
+    previousSelection.current = selectedNodeId;
+    if (!dock.docked || !selectedNodeId) return;
+    const { nodes, edges } = useStore.getState();
+    const selected = nodes.find(item => item.id === selectedNodeId);
+    if (!selected) return;
+    const ui = useUiStore.getState();
+    const kind = selected.data.stepKind;
+    if (kind === 'file' || kind === 'link') {
+      // Native documents move their editor only through the explicit reading entry.
+      if (kind === 'file' && selected.data.attachments?.some(hasNativeDocxSource)) return;
+      if (ui.readerNodeId !== selected.id) ui.setReaderNodeId(selected.id);
+      return;
+    }
+    const anchor = selected.data.anchor;
+    if (!anchor?.page) return;
+    const grownFrom = edges.find(edge => edge.target === selected.id && isStructuralEdge(edge)
+      && nodes.some(item => item.id === edge.source && ['file', 'link', 'note'].includes(item.data.stepKind ?? '')))?.source;
+    const clippedFrom = anchor.attId ? nodes.find(item => item.data.attachments?.some(att => att.id === anchor.attId))?.id : undefined;
+    const material = clippedFrom ?? grownFrom;
+    if (material) ui.setReaderNodeId(material, { page: anchor.page, attachmentId: anchor.attId });
+  }, [dock.docked, selectedNodeId]);
   useEffect(() => {
     // the node can be deleted from the canvas while the reader is open
     if (readerNodeId && !node) useUiStore.getState().setReaderNodeId(null);
@@ -162,6 +200,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const documentAttachment = activeAttachment && isEditableDocument(activeAttachment) ? activeAttachment : undefined;
   const editableAttachment = documentAttachment && isDocxDocument(documentAttachment) ? documentAttachment : undefined;
   const [readDocumentCopy, setReadDocumentCopy] = useState(false);
+  const [documentVisit, setDocumentVisit] = useState(0);
   const nativeDocx = !readDocumentCopy && editableAttachment && hasNativeDocxSource(editableAttachment) ? editableAttachment : undefined;
   // Three faces, one body (lib/reader-dock decides which): the full-screen
   // overlay; the column docked on the canvas's left, where the canvas and
@@ -783,6 +822,15 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   useEffect(() => {
     if (!readerJump || readerJump !== useUiStore.getState().readerJump) return;
     useUiStore.setState({ readerJump: null });
+    if (readerJump.editDocument) {
+      setExpandedForJump(true);
+      setThreadId(null);
+      setReadDocumentCopy(false);
+      setView(pdfAtt ? 'original' : 'text');
+      setDocumentVisit(visit => visit + 1);
+      requestAnimationFrame(() => layerRef.current?.focus({ preventScroll: true }));
+      return;
+    }
     if (readerJump.threadId) setThreadId(readerJump.threadId);
     if (!readerJump.page && !readerJump.rulerMark) return;
     scrollRestored.current = true;
@@ -955,7 +1003,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   );
   const askButton = canAsk && (
     <button type="button" ref={composeTriggerRef} data-reader-compose-toggle data-export-omit="run"
-      aria-expanded={composerOpen} aria-label={askAction} data-tooltip={askAction}
+      aria-expanded={composerOpen} aria-label={askAction}
       onClick={() => { setRelatedOpen(false); setComposerOpen(!composerOpen); }} className="reader-heading-action">
       <ChatIcon size={15} strokeWidth={1.75} />{t(showingThread || conversationTurn ? 'reader.followUp' : 'reader.ask')}
     </button>
@@ -973,7 +1021,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         <details ref={relatedRef} open={relatedOpen} className="reader-related-questions">
           <summary ref={relatedTriggerRef} className="reader-heading-action reader-history-toggle"
             aria-label={fmt(t('reader.grown'), { n: grownChildren.length })}
-            data-tooltip={fmt(t('reader.grown'), { n: grownChildren.length })} data-reader-related-toggle onClick={(event) => {
+            data-reader-related-toggle onClick={(event) => {
             event.preventDefault();
             setComposerOpen(false);
             setRelatedOpen(!relatedOpen);
@@ -984,13 +1032,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             {grownChildren.map((child) => (
               <div key={child.id} className="reader-related-question" data-current={threadId === child.id || undefined}>
                 <button type="button" data-export-reading-label data-open-export-reader={child.id} onClick={() => setThreadId(child.id)}
-                  aria-expanded={threadId === child.id} className="reader-related-open">
+                  aria-expanded={threadId === child.id} className="reader-related-open" data-tooltip={child.data.question} data-tooltip-overflow>
                   {child.data.isLoading && !exportBody && <Loader2 data-export-omit="run" size={13} strokeWidth={1.75} className="animate-spin text-accent shrink-0" />}
                   {child.data.anchor && <span className="font-mono shrink-0 text-ink-faint">{`p.${child.data.anchor.page}`}</span>}
-                  <span className="truncate" data-tooltip={child.data.question} data-tooltip-overflow>{child.data.question || '…'}</span>
+                  <span className="truncate">{child.data.question || '…'}</span>
                 </button>
                 {!exportBody && <button type="button" data-export-omit="run" onClick={() => locateOnCanvas(child.id)}
-                  data-tooltip={t('reader.locate')} aria-label={t('reader.locate')} className="reader-related-locate">
+                  aria-label={t('reader.locate')} className="reader-related-locate">
                   <LocateFixed size={14} strokeWidth={1.75} />
                 </button>}
               </div>
@@ -1010,7 +1058,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             className="reader-question-input text-body" />
           <div className="reader-question-tools">
             <SearchToggles size={15} />
-            <button type="button" className="reader-discussion-action" aria-label={t('reader.closeComposer')} data-tooltip={t('reader.closeComposer')}
+            <button type="button" className="reader-discussion-action" aria-label={t('reader.closeComposer')}
               onClick={() => { setComposerOpen(false); composeTriggerRef.current?.focus(); }}>
               <X size={14} strokeWidth={1.75} />
             </button>
@@ -1038,24 +1086,26 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     <button data-export-reading-label
                       onClick={() => setPickerOpen((v) => !v)}
                       aria-expanded={pickerOpen} aria-controls={pickerOpen ? 'reader-material-switcher' : undefined}
-                      aria-label={`${t('reader.switchMaterial')} · ${shownTitle}`}
+                      aria-label={`${t('reader.switchMaterial')} · ${shownTitle}`} data-tooltip={shownTitle} data-tooltip-overflow
                       className="reader-heading-picker flex items-center gap-1 text-title font-semibold text-ink min-w-0 max-w-full text-left rounded-control hover:text-accent transition-colors"
                     >
-                      <span className="reader-heading-name" data-tooltip={shownTitle} data-tooltip-overflow>{shownTitle}</span>
+                      <span className="reader-heading-name">{shownTitle}</span>
                       <ChevronDown size={13} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
                     </button>
                     {pickerOpen && (
                       <div id="reader-material-switcher" data-reader-material-menu className="reader-heading-menu absolute left-0 top-full mt-1 z-50 bg-card border border-line rounded-overlay shadow-lg p-1 max-h-[calc(50*var(--ui-vh))] overflow-y-auto">
-                        {materials.map((m) => (
-                          <button
-                            key={m.id}
-                            onClick={() => { setPickerOpen(false); if (m.id !== node.id) useUiStore.getState().setReaderNodeId(m.id, m.data.stepKind === 'note' ? { attachmentId: '' } : undefined); }}
-                            aria-current={m.id === node.id || undefined}
-                            className={`w-full text-left px-3 py-1.5 text-control truncate rounded-control transition-colors ${m.id === node.id ? 'text-accent bg-accent/10' : 'text-ink hover:bg-wash'}`}
-                          >
-                            {materialTitle(m, noteFallback)}
-                          </button>
-                        ))}
+                        {materials.map((m) => {
+                          const name = materialTitle(m, noteFallback);
+                          return (
+                            <button key={m.id}
+                              onClick={() => { setPickerOpen(false); if (m.id !== node.id) useUiStore.getState().setReaderNodeId(m.id, m.data.stepKind === 'note' ? { attachmentId: '' } : undefined); }}
+                              aria-current={m.id === node.id || undefined} data-tooltip={name} data-tooltip-overflow
+                              className={`w-full text-left px-3 py-1.5 text-control truncate rounded-control transition-colors ${m.id === node.id ? 'text-accent bg-accent/10' : 'text-ink hover:bg-wash'}`}
+                            >
+                              {name}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1067,6 +1117,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                   {headingDetail && headingDetail !== shownTitle && <span>{headingDetail}</span>}
                 </div>
               </div>
+              {!exportBody && !isViewerMode && documentAttachment &&
+                <DocumentFreezeButton nodeId={node.id} attachment={documentAttachment} />}
             </div>
             <div className="reader-heading-toolbar">
               {conversationTurn && !exportBody && (
@@ -1127,7 +1179,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 {(pdfAtt || imageAtts.length > 0 || htmlAtt || linkHtml) && view === 'original' && !isViewerMode && (
                   <button
                     onClick={() => setClipMode((v) => !v)}
-                    data-reader-clip-toggle aria-pressed={clipMode} data-tooltip={t('reader.clipTitle')}
+                    data-reader-clip-toggle aria-pressed={clipMode} data-tooltip={clipMode ? undefined : t('reader.clipTitle')}
                     className="reader-heading-action"
                   >
                     <Crosshair size={13} strokeWidth={1.75} />
@@ -1144,7 +1196,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     {imageAtts.some((a) => a.isExtracting)
                       ? <Loader2 size={13} strokeWidth={1.75} className="animate-spin" />
                       : <ScanText size={13} strokeWidth={1.75} />}
-                    {t(imageAtts.every((a) => a.extractedText?.trim()) ? 'reader.imageReRecognize' : 'reader.imageRecognize')}
+                    {t(imageAtts.some((a) => a.extractedText?.trim()) ? 'reader.imageReRecognize' : 'reader.imageRecognize')}
                   </button>
                 )}
                 {docAtt && !digestText && !digesting && !!textBody.trim() && !isViewerMode && (
@@ -1173,7 +1225,9 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       className="reader-heading-action when-unavailable" data-confirming={recog === 'confirm' || undefined} data-tooltip={t('reader.recognizeTitle')}
                     >
                       <ScanText size={13} strokeWidth={1.75} />
-                      {recog === 'confirm' ? fmt(t('reader.recognizeConfirm'), { n: pagesToRecognize }) : t('reader.recognize')}
+                      {recog === 'confirm'
+                        ? fmt(t(pdfAtt.extractedText?.trim() ? 'reader.recognizeReplaceConfirm' : 'reader.recognizeConfirm'), { n: pagesToRecognize })
+                        : t('reader.recognize')}
                     </button>
                   )
                 )}
@@ -1183,20 +1237,20 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             <div className="reader-heading-window">
               {!exportBody && !editingNote && <button type="button" data-reader-locate-source data-export-omit="run"
                 onClick={() => locateOnCanvas(node.id)} className="canvas-toolbar-button"
-                aria-label={t('reader.locate')} data-tooltip={t('reader.locate')}>
+                aria-label={t('reader.locate')}>
                 <LocateFixed size={15} strokeWidth={1.75} />
               </button>}
               {headingFile && (activeAttachment || attachments.length === 1) && <DocumentOriginalButton attachment={headingFile} />}
               {docked ? (
-                <button onClick={() => useUiStore.getState().setReaderMode('full')} aria-label={t('reader.expand')} data-tooltip={t('reader.expand')} data-reader-expand className="canvas-toolbar-button">
+                <button onClick={() => useUiStore.getState().setReaderMode('full')} aria-label={t('reader.expand')} data-reader-expand className="canvas-toolbar-button">
                   <Maximize2 size={15} strokeWidth={1.75} />
                 </button>
               ) : uiViewport().width >= DOCK_MIN_WINDOW && (
-                <button onClick={() => { setExpandedForJump(false); useUiStore.getState().setReaderMode('dock'); }} data-tooltip={t('reader.dock')} aria-label={t('reader.dock')} data-reader-dock className="canvas-toolbar-button">
+                <button onClick={() => { setExpandedForJump(false); useUiStore.getState().setReaderMode('dock'); }} aria-label={t('reader.dock')} data-reader-dock className="canvas-toolbar-button">
                   <PanelLeft size={15} strokeWidth={1.75} />
                 </button>
               )}
-              <button onClick={close} data-material-reader-close aria-label={t('panel.close')} data-tooltip={t('panel.close')} className="canvas-toolbar-button">
+              <button onClick={close} data-material-reader-close aria-label={t('panel.close')} className="canvas-toolbar-button">
                 <X size={16} strokeWidth={1.75} />
               </button>
             </div>
@@ -1295,7 +1349,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               ) : editableAttachment && !readDocumentCopy ? (
                 nativeDocx
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
-                    <SuperDocEditor nodeId={node.id} attachment={nativeDocx} readOnly={isViewerMode} rulerMark={landing?.rulerMark} />
+                    <SuperDocEditor key={documentVisit} nodeId={node.id} attachment={nativeDocx} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                      onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>
                   : <DocumentRichBody attachment={editableAttachment} />
               ) : previewParts ? <StreamingFileText parts={previewParts} /> : !textBody.trim() && !sections.some(section => section.heading) ? (
@@ -1351,7 +1406,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               )}
               <button
                 onClick={() => locateOnCanvas(thread[0].id)}
-                data-tooltip={t('reader.locate')} aria-label={t('reader.locate')}
+                aria-label={t('reader.locate')}
                 className="reader-discussion-action"
               >
                 <LocateFixed size={13} strokeWidth={1.75} />
@@ -1452,45 +1507,42 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   );
 
   // the strip: not even the narrowest column fits beside the node panel. The
-  // material's name stays in view; the chevron closes the panel (deselects)
+  // material's name stays in view; the chevron closes the details column
   // so the column returns.
   if (docked && collapsed) {
     return (
-      <div role="complementary" aria-label={shownTitle} className="absolute inset-y-canvas-inset left-0 z-[30] bg-card border border-line rounded-panel flex flex-col items-center py-related gap-related" style={{ width: READER_STRIP_WIDTH }} data-type-surface="reading" data-material-reader data-reader-strip>
-        <button onClick={() => useStore.getState().setSelectedNodeId(null)} aria-label={t('reader.stripExpand')} data-tooltip={t('reader.stripExpand')} data-reader-strip-expand className="canvas-toolbar-button">
+      <div role="complementary" aria-label={shownTitle} className="absolute inset-y-0 left-0 z-[30] bg-card border-r border-line flex flex-col items-center py-related gap-related" style={{ width: READER_STRIP_WIDTH }} data-type-surface="reading" data-material-reader data-reader-strip>
+        <button onClick={() => useUiStore.getState().setPanelOpen(false)} aria-label={t('reader.stripExpand')} data-reader-strip-expand className="canvas-toolbar-button">
           <ChevronRight size={15} strokeWidth={1.75} />
         </button>
         {headerIcon}
         <span className="text-title font-medium text-ink truncate [writing-mode:vertical-rl] min-h-0" data-tooltip={shownTitle} data-tooltip-overflow>{shownTitle}</span>
         <div className="flex-1" />
-        <button onClick={() => useUiStore.getState().setReaderMode('full')} aria-label={t('reader.expand')} data-tooltip={t('reader.expand')} data-reader-expand className="canvas-toolbar-button">
+        <button onClick={() => useUiStore.getState().setReaderMode('full')} aria-label={t('reader.expand')} data-reader-expand className="canvas-toolbar-button">
           <Maximize2 size={14} strokeWidth={1.75} />
         </button>
-        <button onClick={close} data-material-reader-close aria-label={t('panel.close')} data-tooltip={t('panel.close')} className="canvas-toolbar-button">
+        <button onClick={close} data-material-reader-close aria-label={t('panel.close')} className="canvas-toolbar-button">
           <X size={15} strokeWidth={1.75} />
         </button>
       </div>
     );
   }
 
-  // the docked column: a sheet along the canvas's left edge, resizable on
-  // its right; the canvas steps aside by its width (App reads lib/reader-dock)
+  // The docked sheet occupies the first workspace column.
   if (docked) {
     return (
-      <div ref={layerRef} role="complementary" aria-label={shownTitle} className={`absolute inset-y-canvas-inset left-0 z-[30] flex flex-col ${resizing ? 'select-none' : ''}`}
-        style={{ width: dock.width, '--reader-min-width': `${READER_MIN_WIDTH}px` } as CSSProperties} data-type-surface="reading" data-material-reader data-reader-docked>
+      <div ref={layerRef} role="complementary" tabIndex={-1} aria-label={shownTitle} className={`absolute inset-y-0 left-0 z-[30] flex flex-col ${resizing ? 'select-none' : ''}`}
+        style={{ width: dock.width }} data-type-surface="reading" data-material-reader data-reader-docked>
         <div className="reader-dock-sheet">{inner}</div>
         <div
           onPointerDown={onResizePointerDown}
           onPointerMove={onResizePointerMove}
           onPointerUp={onResizePointerUp}
           onDoubleClick={onResizeDoubleClick}
-          data-cursor="resize-column" className={`absolute right-0 top-0 h-full w-[8px] -mr-[3px] z-20 hover:bg-accent/20 transition-colors flex items-center justify-center ${resizing ? 'bg-accent/30' : ''}`}
-          aria-label={t('panel.resizeTitle')}
+          data-cursor="resize-column" className="absolute right-0 top-0 h-full w-[8px] -mr-[3px] z-20"
+          role="separator" aria-orientation="vertical" aria-label={t('panel.resizeTitle')}
           data-reader-resize
-        >
-          <div className={`w-[3px] h-9 rounded-control transition-colors ${resizing ? 'bg-accent' : 'bg-line-strong'}`} />
-        </div>
+        />
         {askBar}
       </div>
     );

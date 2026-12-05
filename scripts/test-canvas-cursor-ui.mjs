@@ -390,7 +390,7 @@ try {
     const palette = page.locator('[data-content-palette]');
     const preview = page.locator('[data-palette-drag-preview]');
     const drop = { x: 1450, y: 820 };
-    for (const [kind, label] of [['note', /^新建便笺/], ['file', /^新建文件节点/], ['frame', /^新建分区框/]]) {
+    for (const [kind, label] of [['note', /^新建便笺$/], ['file', /^新建文件节点$/], ['frame', /^新建分区$/]]) {
       await fixture();
       const tool = palette.getByRole('button', { name: label });
       const center = await point(tool);

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, LoaderCircle, Pencil, WandSparkles } from 'lucide-react';
 import type { ThoughtData } from '../types';
 import { useStore } from '../store';
+import { useProjects } from '../store/projects';
+import { nodeDraftKey } from '../lib/node-draft-key';
 import { useT } from '../i18n';
 import { activeSummary, isImeComposing } from '../utils';
 import { getNodeNameSource } from '../lib/node-display-name';
@@ -26,8 +28,9 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
   variant?: 'canvas' | 'panel';
 }) {
   const t = useT();
-  const titleKey = `node-metadata-title:${id}`;
-  const summaryKey = `node-metadata-summary:${id}`;
+  const projectId = useProjects(state => state.activeId);
+  const titleKey = nodeDraftKey('node-metadata-title', projectId, id);
+  const summaryKey = nodeDraftKey('node-metadata-summary', projectId, id);
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,7 +46,7 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
 
   useEffect(() => () => requestRef.current?.abort(), []);
   // A changed answer must never receive a result generated from its old version.
-  useEffect(() => () => requestRef.current?.abort(), [data.question, data.response, data.responseIndex]);
+  useEffect(() => () => requestRef.current?.abort(), [projectId, data.question, data.response, data.responseIndex]);
 
   const writeTitle = (value: string) => {
     revisionRef.current++;
@@ -102,7 +105,7 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
     setError('');
     try {
       const result = await generateNodeMetadata(data.question, data.response, { model: data.model, signal: controller.signal });
-      if (controller.signal.aborted || requestRef.current !== controller) return;
+      if (controller.signal.aborted || requestRef.current !== controller || useProjects.getState().activeId !== projectId) return;
       if (revisionRef.current !== revision) { setError(t('node.metadataChanged')); return; }
       writeTitle(result.title);
       writeSummary(result.summary);

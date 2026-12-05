@@ -35,11 +35,10 @@ export default function ShareDialog() {
           <button
             onClick={() => void exportActiveProjectJson({ sharedReadonly: readonlyMark })}
             data-share-fullfile
-            data-tooltip={t('share.fullFile')}
             className="text-control px-3 py-1.5 rounded-control border border-line text-ink-muted hover:bg-wash hover:text-ink transition-colors flex items-center gap-1.5"
           >
             <FileDown size={13} strokeWidth={1.75} />
-            {t('share.exportCanvas')}
+            {t('share.fullFile')}
           </button>
           <label data-cursor="action" className="flex items-center gap-1.5 text-control text-ink-muted select-none">
             <input type="checkbox" checked={readonlyMark} onChange={(e) => setReadonlyMark(e.target.checked)}

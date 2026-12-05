@@ -3,6 +3,21 @@ import { isImeComposing } from '../utils';
 
 type HistoryKeys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
+const usesCommandKey = /^(Mac|iPhone|iPad|iPod)/i.test(globalThis.navigator?.platform ?? '');
+function primaryShortcut(key: string, shift = false) {
+  const chord = `${shift ? 'Shift+' : ''}${key}`;
+  return {
+    display: usesCommandKey ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${chord}`,
+    aria: `${usesCommandKey ? 'Meta' : 'Control'}+${chord}`,
+  };
+}
+
+export const canvasShortcuts = {
+  undo: primaryShortcut('Z'),
+  redo: primaryShortcut('Z', true),
+  search: primaryShortcut('F'),
+};
+
 /** Keep panel routing and the canvas handler on the same shortcut contract. */
 export function canvasHistoryCommand(event: HistoryKeys): 'undo' | 'redo' | null {
   if ((!event.ctrlKey && !event.metaKey) || event.altKey) return null;

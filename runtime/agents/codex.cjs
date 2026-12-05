@@ -24,6 +24,7 @@ const RESPONSE_MS = 30 * 1000;
 const { createCodexLaunchResolver } = require('./codex-launch.cjs');
 const EXTRA_HOMES = [path.join(os.homedir(), '.codex', 'bin')];
 const CANVAS_VISUAL_INSTRUCTIONS = [
+  'Keep drafts, intermediate files and helper scripts in the current working directory. When it is the canvas .thoughtdag/work directory, the reader-facing canvas folder is two levels up. Save requested deliverables there, and edit explicitly addressed files at their supplied paths.',
   'This canvas can show interactive previews inside an answer. When the user requests an inline interactive preview, use the visualize skill if available.',
   'Otherwise save a self-contained HTML fragment with local interaction to a new .html file in a writable task output folder under the current workspace.',
   'Place \uE200visualize\uE202{"path":"<absolute path to that file>"}\uE201 on its own line in the final answer. Use a distinct filename for each revision.',

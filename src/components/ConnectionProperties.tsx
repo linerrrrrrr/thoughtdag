@@ -93,7 +93,7 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
         {([{ node: source, label: 'edgeEditor.source', value: 'source' }, { node: target, label: 'edgeEditor.target', value: 'target' }] as const).map(({ node, label, value }, index) => <div key={value}>
           {index === 1 && <EndpointIcon size={13} className="edge-inspector-direction" aria-hidden="true" />}
           <button type="button" disabled={!node} onClick={() => { if (node) onLocateNode(node.id); }}
-            className="edge-inspector-endpoint" data-tooltip={fmt(t('edgeEditor.locateNode'), { name: name(node) })} data-edge-locate={value}>
+            className="edge-inspector-endpoint" data-tooltip={node ? fmt(t('edgeEditor.locateNode'), { name: name(node) }) : undefined} data-edge-locate={value}>
             <span className="edge-inspector-endpoint-label">{t(relationValue === 'association' ? 'edgeEditor.endpoint' : label)}</span><span className="edge-inspector-endpoint-name">{name(node)}</span><LocateFixed size={14} aria-hidden="true" />
           </button>
         </div>)}

@@ -1,4 +1,4 @@
-// Explicit short hints must never leak a native or legacy explanatory popup.
+// Check short hints on real controls, with mouse and keyboard input.
 // Run against Vite with THOUGHTDAG_DISK_STORAGE=0. Fixtures only use this browser context.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -20,6 +20,9 @@ await page.route('**/*', route => {
   if (url.pathname.startsWith('/__thoughtdag_storage')) return route.fulfill({ status: 404 });
   if (url.pathname.startsWith('/api/')) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(url.pathname);
+    if (url.pathname === '/api/models') return route.fulfill({ json: {
+      models: [{ id: 'fixture', name: 'Fixture', provider: 'Test', vision: true }], default: 'fixture',
+    } });
     return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
   }
   return url.origin === new URL(appUrl).origin ? route.continue() : route.abort();
@@ -42,10 +45,24 @@ const hover = async locator => {
   await page.waitForTimeout(450);
 };
 const noTip = async message => assert.equal(await tip.count(), 0, message);
+const checkIconName = async control => {
+  const name = await control.getAttribute('aria-label');
+  assert.ok(name, 'Icon controls have a permanent accessible name');
+  await hover(control);
+  assert.equal(await tip.innerText(), name, 'An icon shows its action name on hover');
+  await reset();
+  await page.keyboard.press('Tab');
+  await control.focus();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), name, 'The same name is visible on keyboard focus');
+  assert.equal(await control.getAttribute('aria-describedby'), null, 'The name is announced only once');
+  await page.keyboard.press('Escape');
+  await noTip('Escape dismisses the name');
+};
 
 try {
-  await page.goto(appUrl);
-  await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
+  await page.goto(appUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated(), undefined, { timeout: 60000 });
   await page.evaluate(() => {
     window.__ui.getState().setTutorialOpen(false);
     window.__ui.getState().setReleaseNotesOpen(false);
@@ -54,6 +71,9 @@ try {
         displayName: `节点 ${id}`, question: `研究问题 ${id}`, response: `回答 ${id}`,
         responses: [`回答 ${id}`], responseIndex: 0, isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 10, highlights: [], attachments: [],
       } }));
+    const answer = '[项目说明](https://example.org/guide "项目说明") 和 [参考资料](https://example.org/source "研究资料 · 第三章")';
+    nodes[0].data.response = answer;
+    nodes[0].data.responses = [answer];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
       history: [{ nodes, edges: [] }], historyIndex: 0 });
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
@@ -68,7 +88,6 @@ try {
   assert.ok(await layout.getAttribute('aria-label'), 'the accessible name survives suppression');
   await reset();
   assert.equal(await layout.getAttribute('title'), null, 'native titles stay absent after leaving');
-  assert.ok(await layout.getAttribute('data-tooltip'), 'the explicit hint remains available');
 
   // Verify the real toolbar after its visible labels collapse to icons.
   let compactSeen = false;
@@ -95,18 +114,35 @@ try {
   await page.waitForTimeout(150);
 
   const more = page.locator('[data-toolbar-more]');
-  await hover(more);
-  await noTip('the familiar More icon remains quiet');
-  assert.ok(await more.getAttribute('aria-label'));
+  await checkIconName(more);
   const zoom = page.locator('.react-flow__controls-zoomin');
-  await hover(zoom);
-  await noTip('a plus sign in the zoom rail needs no hover explanation');
-  assert.equal(await zoom.getAttribute('aria-label'), '放大');
+  await checkIconName(zoom);
+  await checkIconName(page.locator('.react-flow__controls-zoomout'));
   assert.equal(await zoom.getAttribute('title'), null);
   await hover(page.locator('.react-flow__controls-fitview'));
   assert.equal(await tip.innerText(), '适配整张画布');
   await hover(page.getByRole('button', { name: '左键平移画布', exact: true }));
   assert.equal(await tip.innerText(), '左键平移画布');
+
+  const link = page.getByRole('link', { name: '项目说明', exact: true });
+  await hover(link);
+  await noTip('a fully visible Markdown link does not echo its own title');
+  assert.equal(await link.getAttribute('title'), null);
+  const source = page.getByRole('link', { name: '参考资料', exact: true });
+  await hover(source);
+  assert.equal(await tip.innerText(), '研究资料 · 第三章', 'a distinct authored title remains available');
+  const sourceTipBounds = await tip.boundingBox();
+  await page.mouse.move(sourceTipBounds.x + sourceTipBounds.width / 2, sourceTipBounds.y + sourceTipBounds.height / 2, { steps: 12 });
+  await page.waitForTimeout(450);
+  assert.equal(await tip.innerText(), '研究资料 · 第三章', 'The source description stays open as the pointer crosses into it');
+  await reset();
+  await noTip('Leaving both the source and the tooltip dismisses the description');
+  await page.keyboard.press('Tab');
+  await source.focus();
+  await tip.waitFor();
+  assert.equal(await source.getAttribute('aria-describedby'), await tip.getAttribute('id'), 'The supplemental source description is available from the link');
+  await page.keyboard.press('Escape');
+  assert.equal(await source.getAttribute('aria-describedby'), null);
 
   const usage = page.locator('button[data-node-token-usage]').first();
   const tokenDetails = page.locator('[data-node-token-details]');
@@ -129,24 +165,32 @@ try {
     const fixture = document.createElement('div');
     fixture.id = 'tooltip-content-fixture';
     fixture.style.cssText = 'position:fixed;bottom:80px;right:30px;z-index:1000;background:white;padding:10px';
-    fixture.innerHTML = '<button id="tooltip-name" data-tooltip="完整内容 Full content" aria-label="完整内容 Full content" data-tooltip-overflow style="width:300px"><span style="display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">完整内容 Full content</span></button>'
-      + '<button id="tooltip-both" data-tooltip="模型名称" aria-label="模型名称" data-tooltip-overflow data-tooltip-icon-only style="width:120px"><span style="display:none">模型名称</span><svg width="16" height="16" aria-hidden="true"></svg></button>';
+    fixture.innerHTML = '<span id="saved-description" hidden>查看详细内容</span>'
+      + '<button id="tooltip-name" aria-describedby="saved-description" data-tooltip="完整内容 Full content" aria-label="切换材料 · 完整内容 Full content" data-tooltip-overflow style="width:300px"><span style="display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">完整内容 Full content</span></button>'
+      + '<button id="tooltip-both" data-tooltip="模型名称" aria-label="选择模型：模型名称" data-tooltip-overflow data-tooltip-icon-only style="width:120px"><span style="display:none">模型名称</span><svg width="16" height="16" aria-hidden="true"></svg></button>';
     document.body.append(fixture);
   });
   const name = page.locator('#tooltip-name');
+  await name.evaluate(button => {
+    const hidden = document.createElement('span');
+    hidden.className = 'sr-only';
+    hidden.textContent = '仅供辅助技术读取的附加说明';
+    button.append(hidden);
+  });
   await hover(name);
   await noTip('fully visible user content is not repeated');
   assert.equal(await name.getAttribute('title'), null);
   await name.evaluate(element => { element.style.width = '60px'; });
   await hover(name);
   assert.equal(await tip.innerText(), '完整内容 Full content', 'clipped descendant content exposes its full text');
+  assert.equal(await name.getAttribute('aria-describedby'), 'saved-description', 'A clipped name preserves other accessible descriptions');
   await hover(page.locator('#tooltip-both'));
-  assert.equal(await tip.innerText(), '模型名称', 'icon-only and overflow conditions are alternatives');
+  assert.equal(await tip.innerText(), '选择模型：模型名称', 'a collapsed command identifies its action as well as the current value');
   await reset();
   await page.keyboard.press('Tab');
   await page.locator('#tooltip-both').focus();
   await tip.waitFor();
-  assert.equal(await page.locator('#tooltip-both').getAttribute('aria-describedby'), await tip.getAttribute('id'));
+  assert.equal(await page.locator('#tooltip-both').getAttribute('aria-describedby'), null);
   await page.locator('#tooltip-both').dispatchEvent('keydown', { key: 'Escape', isComposing: true });
   assert.equal(await tip.count(), 1, 'IME composition does not dismiss a hint');
   await page.keyboard.press('Escape');
@@ -189,18 +233,72 @@ try {
   await noTip('timeline click locates its node without an instruction popup');
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), await tick.getAttribute('data-timeline-dot'));
   await page.locator('[data-timeline-overview-btn]').click();
-  assert.ok(await page.getByRole('dialog').count(), 'the full timeline remains usable');
-  await page.keyboard.press('Escape');
+  const timeline = page.locator('[data-timeline-overview-dialog]');
+  const closeTimeline = timeline.getByRole('button', { name: /^关闭/ });
+  await closeTimeline.hover();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), await closeTimeline.getAttribute('aria-label'), 'An icon-only close action identifies the surface');
+  await closeTimeline.click();
+  await timeline.waitFor({ state: 'detached' });
   await reset();
   assert.equal(await page.locator('[title]').count(), 0, 'rendered application controls have no native titles');
   assert.equal(await page.locator('.react-flow__minimap-svg title:not(:empty)').count(), 0, 'minimap title cannot open a native window');
   assert.ok(await page.locator('.react-flow__minimap-svg').getAttribute('aria-label'), 'minimap retains an accessible name');
 
+  // The reader exposes replacement before activation, including a batch with one fresh image.
+  await page.evaluate(async () => {
+    const { buildExampleGraph } = await import('/src/lib/example-graph.ts');
+    const pdf = buildExampleGraph('zh').nodes.find(n => n.id === 'ex-brief');
+    const png = document.createElement('canvas').toDataURL().split(',')[1];
+    const images = { ...pdf, id: 'image-batch', data: { ...pdf.data, attachments: ['first', 'second'].map(id => ({
+      id, name: id + '.png', type: 'image/png', size: 1, content: png,
+    })) } };
+    window.__store.setState({ nodes: [pdf, images], edges: [], selectedNodeId: null, selectedNodeIds: [] });
+    const ui = window.__ui.getState();
+    ui.setPanelOpen(false);
+    ui.setReaderMode('dock');
+    ui.setReaderWidth(380);
+    ui.setReaderNodeId(images.id);
+  });
+  const readerHeading = page.locator('[data-reader-heading]');
+  const readImages = readerHeading.locator('[data-image-recognize]');
+  assert.equal(await readImages.innerText(), '识读图片');
+  await hover(readImages);
+  assert.doesNotMatch(await tip.innerText(), /替换|覆盖/, 'A first extraction has no replacement warning');
+  await reset();
+  await page.evaluate(() => window.__store.getState().setAttachmentData('image-batch', 'first', { extractedText: '已校对的文本' }));
+  await readerHeading.getByRole('button', { name: '识读并替换已有提取文本', exact: true }).waitFor();
+  assert.ok(await readImages.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest('header').getBoundingClientRect().right),
+    'The replacement action fits inside the narrow reader header');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-brief'));
+  const bodyTab = readerHeading.getByRole('button', { name: '正文', exact: true });
+  await bodyTab.click();
+  await readerHeading.getByRole('button', { name: '识别为 Markdown', exact: true }).click();
+  await readerHeading.getByRole('button', { name: '识别 2 页并替换已有提取文本？', exact: true }).waitFor();
+  await bodyTab.focus();
+  await readerHeading.getByRole('button', { name: '识别为 Markdown', exact: true }).waitFor();
+  const longFilename = '访谈纪要与参考材料'.repeat(8) + '.pdf';
+  await page.evaluate(filename => {
+    window.desktopAgents = { ...window.desktopAgents, managedDocument: async ({ op }) => op === 'treeList'
+      ? { root: '/workspace', version: '1', bindings: [], entries: [
+        { path: '笔记', folder: true }, { path: '笔记/简报.pdf', folder: false }, { path: '笔记/' + filename, folder: false },
+      ] } : null };
+    window.__ui.getState().setReaderNodeId(null);
+  }, longFilename);
+  await page.locator('[data-canvas-files-entry]').click();
+  await page.locator('[data-tree-path="笔记"]').click();
+  const shortFile = page.locator('[data-tree-path="笔记/简报.pdf"]');
+  await hover(shortFile);
+  await noTip('A nested filename that fits stays quiet');
+  await shortFile.click();
+  await page.locator('.canvas-files-selection').getByText('笔记/简报.pdf', { exact: true }).waitFor();
+  await hover(page.locator('[data-tree-path="笔记/' + longFilename + '"]'));
+  assert.equal(await tip.innerText(), longFilename, 'A clipped tree label reveals the filename without repeating its folder');
   assert.deepEqual(writes, startupWrites, 'hover/focus and local edits never invoke remote actions');
   assert.deepEqual(errors, [], 'no browser errors');
-  console.log('PASS explicit hints, responsive controls, permanent accessible names, click-only token details, timeline navigation, keyboard dismissal, click safety, and note editing');
+  console.log('PASS icon names, hoverable descriptions, keyboard dismissal, responsive controls, token details, timeline, reader actions, file tree names and safe editing');
 } catch (error) {
-  await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  await page.screenshot({ path: `${output}/failure.png`, fullPage: true }).catch(screenshotError => console.warn(screenshotError.message));
   throw error;
 } finally {
   await browser.close();

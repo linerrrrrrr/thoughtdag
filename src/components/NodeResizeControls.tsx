@@ -120,7 +120,7 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
     style={resizeControlStyle(zoom, true)}
     data-node-resizing={active ? legacyDirection(active) : undefined}>
     {resizeEdges.map(edge => <button key={edge} type="button" data-node-resize={legacyDirection(edge)} data-resize-edge={edge}
-      data-resize-active={active === edge || undefined}
+      data-tooltip="" data-resize-active={active === edge || undefined}
       data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
         : edge === 'top-left' || edge === 'bottom-right' ? 'resize-diagonal' : 'resize-antidiagonal'}
       className="shape-resize-handle node-resize-handle react-flow__resize-control nodrag nopan" tabIndex={selected ? 0 : -1}

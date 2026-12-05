@@ -1,4 +1,5 @@
 import { appSettings } from './disk-storage';
+import { CANVAS_MIN_BESIDE_PANEL, READER_STRIP_WIDTH } from './reader-dock';
 // Base URL of the LLM proxy. Dev defaults to the local server.mjs; a
 // production build defaults to SAME-ORIGIN /api/* (the deployment's worker
 // serves it) — zero-config correct on any host. Override with VITE_API_BASE
@@ -65,14 +66,18 @@ export const FRAME_COLORS: Record<string, { border: string; bg: string; dot: str
   rose: { border: 'border-rose-400/50', bg: 'bg-rose-400/[0.06]', dot: 'bg-rose-400' },
 };
 
-// Focus panel overlay: the panel floats OVER the canvas (the canvas never
-// resizes). Width is user-resizable and persisted; App reads it to nudge
-// the viewport when the selected node would be hidden underneath.
+// The stored preference is clamped to the current window when the column is shown.
 export const PANEL_WIDTH_KEY = 'thoughtdag.panelWidth';
 export const PANEL_MIN_WIDTH = 380;
 export const PANEL_DEFAULT_WIDTH = 520;
-export const PANEL_INSET = 16; // Matches --spacing-canvas-inset in index.css.
+export const PANEL_MAX_WINDOW_FRACTION = 0.7;
+// Both reading columns can open independently. Keep room for the canvas tools and the folded reader.
+export const PANEL_CANVAS_RESERVE = CANVAS_MIN_BESIDE_PANEL + READER_STRIP_WIDTH;
 export const PANEL_MIN_WINDOW_WIDTH = 960; // Keep in sync with the narrow-panel CSS guard.
+
+export function clampPanelWidth(width: number, windowWidth: number): number {
+  return Math.max(PANEL_MIN_WIDTH, Math.min(width, windowWidth * PANEL_MAX_WINDOW_FRACTION, windowWidth - PANEL_CANVAS_RESERVE));
+}
 
 export function loadPanelWidth(): number {
   const raw = appSettings.getItem(PANEL_WIDTH_KEY);

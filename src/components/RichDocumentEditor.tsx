@@ -28,7 +28,7 @@ type Props = { nodeId: string; attachment: Attachment; onClose: () => void; comp
 function Tool({ icon: Icon, label, action, active, disabled, name }: {
   icon: LucideIcon; label: string; action: () => void; active?: boolean; disabled?: boolean; name: string;
 }) {
-  return <button type="button" className="rich-document-tool" aria-label={label} data-tooltip={label}
+  return <button type="button" className="rich-document-tool" aria-label={label}
     aria-pressed={active} disabled={disabled} data-rich-action={name}
     onPointerDown={event => event.preventDefault()} onClick={action}>
     <Icon size={16} strokeWidth={1.75} />

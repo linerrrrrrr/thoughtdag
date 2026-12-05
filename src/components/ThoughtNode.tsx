@@ -57,6 +57,8 @@ import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useSessionDraft } from '../lib/use-session-draft';
+import { nodeDraftKey } from '../lib/node-draft-key';
+import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
 import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
@@ -89,10 +91,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const [isDropTarget, setIsDropTarget] = useState(false);
   // An ask node's first question lives in shared drafts until sent:
   // undoing the node and redoing it brings the words back.
-  const questionEditKey = `question-edit:${id}`;
-  const responseEditKey = `response-edit:${id}`;
+  const projectId = useProjects(state => state.activeId);
+  const questionEditKey = nodeDraftKey('question-edit', projectId, id);
+  const responseEditKey = nodeDraftKey('response-edit', projectId, id);
   const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.question);
-  const [editResponseValue, setEditResponseValue] = useState(() => useUiStore.getState().drafts[responseEditKey] ?? data.response);
+  const [editResponseValue, setEditResponseValue] = useSessionDraft(responseEditKey, data.response);
   const [metadataEditing, setMetadataEditing] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
@@ -176,7 +179,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       || previous.responseIndex !== data.responseIndex || previous.width !== configuredWidth) {
       contentCeiling.current = { question: data.question, response: data.response, responseIndex: data.responseIndex, width: configuredWidth, height: 0 };
     }
-    const normalize = () => {
+    const normalize = () => useStore.getState().normalizeNodeContentHeight(id, () => {
       const measured = measureConversationContentHeight(root);
       if (measured === undefined) return;
       // A closed disclosure is a view state, not shorter saved prose. Keep
@@ -184,12 +187,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       // highlights, reasoning or activity cannot permanently shrink the card.
       const ceiling = contentCeiling.current!;
       ceiling.height = Math.max(ceiling.height, 240, measured);
-      const limit = ceiling.height;
-      // Existing saved sizes obey the same content ceiling as new resizes.
-      // Reconcile the active history baseline too: normalization must not
-      // become a dirty undo step that immediately repeats itself.
-      useStore.getState().normalizeNodeContentHeight(id, limit);
-    };
+      return ceiling.height;
+    });
     let frame: number | undefined;
     const scheduleNormalization = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
@@ -232,13 +231,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (!data.anchor || !anchorMaterialId) return;
     useUiStore.getState().setReaderNodeId(anchorMaterialId, { page: data.anchor.page, attachmentId: data.anchor.attId, threadId: id });
   };
-
-  // Sync local edit buffer when the response changes externally (streaming, undo)
-  const [prevResponse, setPrevResponse] = useState(data.response);
-  if (prevResponse !== data.response) {
-    setPrevResponse(data.response);
-    setEditResponseValue(data.response);
-  }
 
   // React Flow mounts new nodes visibility:hidden until measured, so the
   // textarea's autoFocus fires against a hidden element and is dropped.
@@ -286,7 +278,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (isViewerMode) return;
     const draft = useUiStore.getState().drafts[responseEditKey] ?? data.response;
     setEditResponseValue(draft);
-    useUiStore.getState().setDraft(responseEditKey, draft, true);
     setEditingResponse(id, true);
   };
 
@@ -383,6 +374,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const references = activeWebReferences(data);
   const headerModel = generatedModel ?? data.model;
   const authorLabel = headerModel && displayModelName(headerModel);
+  const shortAuthorLabel = headerModel && displayModelName(headerModel, headerModel.split('/').pop());
   const modelHint = generatedModel && data.model && generatedModel !== data.model
     ? `${authorLabel}\n${fmt(t('node.pinnedModel'), { m: displayModelName(data.model) })}` : authorLabel;
   const takeawayType = data.summaryTypes?.[data.responseIndex] ?? undefined;
@@ -557,14 +549,15 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <div className="node-header-author">
             {!isHuman && <NodeExecutionBadge data={data} />}
             {!isHuman && headerModel && <span className="text-meta text-ink-faint" aria-hidden="true">/</span>}
-            {headerModel && <span className="text-meta font-mono text-ink truncate" data-tooltip={modelHint}>
-              {displayModelName(headerModel, headerModel.split('/').pop())}
+            {headerModel && <span className="text-meta font-mono text-ink truncate" data-tooltip={modelHint}
+              data-tooltip-overflow={modelHint === shortAuthorLabel || undefined}>
+              {shortAuthorLabel}
             </span>}
           </div>
           <NodeTokenUsage data={data} />
           <div className="node-header-actions nodrag nopan">
             <button ref={headerMenuButton} type="button" data-node-header-menu data-export-omit="node-menu"
-              aria-label={t('toolbar.more')} aria-expanded={!!headerMenu} data-tooltip={t('toolbar.more')}
+              aria-label={t('toolbar.more')} aria-expanded={!!headerMenu}
               onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
               onDoubleClick={stopMenuEvent} onKeyDown={stopMenuEvent} onKeyUp={stopMenuEvent} onClick={toggleHeaderMenu}
               className="rounded-control w-7 h-7 items-center justify-center text-ink-muted hover:bg-wash">
@@ -736,7 +729,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end gap-0.5 text-ink-muted">
               {!isViewerMode && <button type="button" onClick={handleDoubleClickQuestion}
                 aria-label={t(hasQuestionDraft ? 'edit.resumeDraft' : 'actions.editQuestion')}
-                data-tooltip={t(hasQuestionDraft ? 'edit.resumeDraft' : 'actions.editQuestion')}
                 disabled={data.isLoading} data-edit-question
                 className="inline-flex size-7 items-center justify-center rounded-control hover:bg-wash hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-30">
                 <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -826,7 +818,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             <div ref={responseEditorRef} onBlur={responseDismiss.onBlur}>
               <textarea
                 value={editResponseValue}
-                onChange={(e) => { setEditResponseValue(e.target.value); useUiStore.getState().setDraft(responseEditKey, e.target.value, true); }}
+                onChange={e => setEditResponseValue(e.target.value)}
                 onKeyDown={handleResponseEditKeyDown}
                 aria-label={t('panel.response')}
                 data-canvas-response-editor
@@ -888,7 +880,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 <button
                   data-export-omit="run" onClick={(e) => { e.stopPropagation(); void rerunNode(id); }}
                   className="rounded-control w-6 h-6 flex items-center justify-center transition-colors hover:text-accent hover:bg-wash"
-                  data-tooltip={t('common.regenerate')}
                   aria-label={t('common.regenerate')}
                 >
                   <RefreshCw size={14} strokeWidth={1.75} />
@@ -899,7 +890,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 <button
                   onClick={(e) => { e.stopPropagation(); startEditResponse(); }}
                   className="rounded-control w-6 h-6 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"
-                  aria-label={t(hasResponseDraft ? 'edit.resumeDraft' : 'actions.editResponse')} data-tooltip={t(hasResponseDraft ? 'edit.resumeDraft' : 'actions.editResponse')}
+                  aria-label={t(hasResponseDraft ? 'edit.resumeDraft' : 'actions.editResponse')}
                   data-edit-response
                 >
                   <Pencil size={13} strokeWidth={1.75} />
@@ -907,7 +898,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               )}
               <AgentRerunButton nodeId={id} data={data} />
               {data.focusRole === 'ctx' && (
-                <span className="w-[7px] h-[7px] rounded-full bg-accent inline-block ml-1 shrink-0" data-tooltip={t('focus.inContext')} data-focus-dot />
+                <span className="w-[7px] h-[7px] rounded-full bg-accent inline-block ml-1 shrink-0" role="img" aria-label={t('focus.inContext')} data-tooltip={t('focus.inContext')} data-focus-dot />
               )}
               {data.agentSession?.continued && (
                 <span className="text-meta text-ink-faint ml-1 shrink-0"  data-agent-continued>↩ {t('agent.continued')}</span>
@@ -916,7 +907,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 <button
                   onClick={(e) => { e.stopPropagation(); void window.desktopSessions!.openInCli('pi', data.importSource!.cwd ?? '', data.importSource!.sessionId, 'terminal'); }}
                   className="rounded-control w-6 h-6 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"
-                  data-tooltip={t('agent.openInTerminal')} aria-label={t('agent.openInTerminal')}
+                  aria-label={t('agent.openInTerminal')}
                   data-open-in-terminal
                 >
                   <SquareTerminal size={13} strokeWidth={1.75} />

@@ -1,6 +1,7 @@
 // Unsent questions keep the same input state on the canvas and in node details.
 // Fresh browser storage, intercepted network access, and stubbed explicit sends.
 import assert from 'node:assert/strict';
+import { readNodeDraft } from './fixtures/node-drafts.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -50,7 +51,7 @@ const settle = () => page.evaluate(() => new Promise(resolve => requestAnimation
 const pass = name => { checks.push(name); console.log('PASS', name); };
 const focused = locator => locator.evaluate(element => element === document.activeElement);
 const data = (id = nodeId) => page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id).data, id);
-const draft = (id = nodeId) => page.evaluate(id => window.__ui.getState().drafts[`question-edit:${id}`], id);
+const draft = (id = nodeId) => readNodeDraft(page, 'question-edit', id);
 const openPanel = async (id = nodeId) => {
   await page.evaluate(id => window.__ui.getState().setPanelOpen(true, id), id);
   await panelInput().waitFor();

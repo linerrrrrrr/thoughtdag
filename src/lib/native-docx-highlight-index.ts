@@ -45,6 +45,7 @@ export function nativeDocxHighlights(paragraphs: Paragraph[], previous: Document
   const marks: DocumentHighlight[] = [];
   const byBlock = new Map<string, DocumentHighlight[]>();
   const byText = new Map<string, DocumentHighlight[]>();
+  const currentBlocks = new Set(paragraphs.map(paragraph => paragraph.blockId));
   const used = new Set<string>();
   for (const mark of previous) {
     const list = byText.get(mark.text) ?? [];
@@ -96,8 +97,12 @@ export function nativeDocxHighlights(paragraphs: Paragraph[], previous: Document
         const excerpt = text.slice(start, end);
         if (!excerpt.trim()) continue;
         const identity = identities.get(start + '/' + end);
-        const existing = byText.get(excerpt)?.find(mark => !used.has(mark.id) && (!mark.anchor || mark.anchor.blockId === blockId))
-          ?? available.find(mark => !used.has(mark.id) && mark.anchor?.start === start && mark.anchor.end === end);
+        const textMatches = byText.get(excerpt);
+        const existing = textMatches?.find(mark => !used.has(mark.id) && (!mark.anchor || mark.anchor.blockId === blockId))
+          ?? available.find(mark => !used.has(mark.id) && mark.anchor?.start === start && mark.anchor.end === end)
+          // External saves can replace paragraph IDs without changing the
+          // highlighted text. Never borrow an identity from another live block.
+          ?? textMatches?.find(mark => !used.has(mark.id) && mark.anchor && !currentBlocks.has(mark.anchor.blockId));
         const match = identity && !used.has(identity.id) ? identity : existing;
         const id = match?.id ?? generateId();
         used.add(id);

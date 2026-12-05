@@ -70,11 +70,13 @@ try {
     provisioned('migration-test'), provisioned('archived-migration'),
     page.goto(origin, { waitUntil: 'domcontentloaded' }),
   ]);
-  const workspaceScope = path.dirname(path.dirname(existingDir));
-  const folderFor = id => path.join(workspaceScope, id, 'external');
-  assert.equal(existingDir, folderFor('migration-test'));
-  assert.equal(archivedDir, folderFor('archived-migration'));
-  assert.deepEqual(await readdir(existingDir), []);
+  const workspaceScope = path.dirname(existingDir);
+  assert.equal(path.basename(workspaceScope), 'Canvas Files');
+  assert.equal(path.basename(existingDir), 'Migration Test');
+  assert.equal(archivedDir, path.join(workspaceScope, 'Archived'));
+  const visibleFiles = async dir => (await readdir(dir)).filter(name => name !== '.thoughtdag');
+  // The mounted document reader can materialize the imported attachment before this response is observed.
+  assert.ok((await visibleFiles(existingDir)).every(name => name === 'sample.docx'));
   assert.deepEqual(await readdir(archivedDir), []);
   await page.waitForFunction(() => window.__projects?.getState().activeId === 'migration-test', null, { timeout: 30000 });
   const first = await page.evaluate(async () => {
@@ -87,7 +89,7 @@ try {
   await page.locator('[data-agent-connection-status="disconnected"]').waitFor();
   assert.equal(await page.evaluate(() => !!window.desktopAgents), false);
   await page.locator('[data-agent-cwd]').click();
-  assert.equal(await page.locator('[data-agent-cwd-path]').textContent(), existingDir);
+  assert.equal(await page.locator('[data-agent-cwd-path]').textContent(), path.join(existingDir, '.thoughtdag', 'work'));
   assert.equal(await page.locator('[data-agent-permission-chip]').count(), 0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -101,15 +103,16 @@ try {
   const waitForActive = id => page.waitForFunction(id => window.__projects?.getState().activeId === id, id);
   const switchTo = async id => {
     await openMenu();
-    await row(id).locator('div.truncate').click();
+    await row(id).locator('[data-project-option-name]').click();
     await waitForActive(id);
   };
   await openMenu();
   await menu.getByRole('button', { name: '新建画布', exact: true }).click();
   await page.waitForFunction(() => window.__projects.getState().activeId !== 'migration-test');
   const newId = await page.evaluate(() => window.__projects.getState().activeId);
-  const newDir = folderFor(newId);
-  assert.deepEqual(await readdir(newDir), [], 'a new canvas gets an empty directory immediately');
+  const projectName = id => page.evaluate(id => window.__projects.getState().projects.find(p => p.id === id).name, id);
+  const newDir = path.join(workspaceScope, await projectName(newId));
+  assert.deepEqual(await visibleFiles(newDir), [], 'a new canvas gets an empty directory immediately');
   const marker = path.join(newDir, 'external-only.txt');
   await writeFile(marker, 'outside the canvas', { flag: 'wx' });
   await openMenu();
@@ -123,18 +126,20 @@ try {
   await menu.locator('[data-archived-canvases]').click();
   await row(newId).locator('[data-restore-canvas]').click();
   await waitForActive(newId);
-  assert.equal(await page.locator('.canvas-project-button').getAttribute('aria-label'), 'Renamed');
+  assert.equal((await page.locator('.canvas-project-button').textContent()).trim(), 'Renamed');
   await openMenu();
   await menu.locator('input[type=file]').setInputFiles({ name: 'copy.thoughtdag.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ name: 'Renamed', projectId: newId, nodes: [], edges: [] })) });
   await page.waitForFunction(id => window.__projects.getState().activeId !== id, newId);
   const importedId = await page.evaluate(() => window.__projects.getState().activeId);
-  assert.deepEqual(await readdir(folderFor(importedId)), [], 'same-name import makes an independent folder even when the backup carries the source ID');
+  const importedDir = await page.evaluate(async id => (await import('/src/lib/disk-storage.ts')).diskCanvasWorkspace(id), importedId);
+  assert.notEqual(newDir, importedDir);
+  assert.deepEqual(await visibleFiles(importedDir), [], 'same-name import makes an independent folder even when the backup carries the source ID');
   await switchTo(newId);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(id => window.__projects?.getState().activeId === id && window.__store?.persist.hasHydrated(), newId);
   assert.equal(await readFile(marker, 'utf8'), 'outside the canvas');
-  assert.deepEqual(await readdir(newDir), ['external-only.txt']);
+  assert.deepEqual(await visibleFiles(newDir), ['external-only.txt']);
   assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(node => node.id)), [],
     'external files do not materialize as canvas nodes on reopen');
   await switchTo('migration-test');

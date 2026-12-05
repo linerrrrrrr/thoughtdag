@@ -17,7 +17,7 @@ async function discover(): Promise<FileHost | undefined> {
   }
   return {
     managedDocument: request => post(request),
-    canvasWorkspace: (canvasId, namespace) => post({ op: 'canvasWorkspace', canvasId, namespace }),
+    canvasWorkspace: (canvasId, namespace, canvasName, purpose) => post({ op: 'canvasWorkspace', canvasId, namespace, canvasName, purpose }),
   };
 }
 

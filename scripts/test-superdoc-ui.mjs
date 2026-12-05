@@ -112,7 +112,21 @@ try {
   await sizeBravo(fixtures[1].width);
   for (let index = 1; index <= 3; index++) {
     const card = page.locator(`[data-superdoc-editor="superdoc-att-${index}"]`);
-    await card.locator('[data-docx-preview]').click();
+    if (index === 1) {
+      const hit = await preview.getByRole('heading', { name: 'ALPHA original document' }).evaluate(heading => {
+        const range = new Range(), text = heading.firstChild;
+        range.setStart(text, 6); range.setEnd(text, 7);
+        const box = range.getBoundingClientRect();
+        const x = box.left + box.width / 4, y = box.top + box.height / 2;
+        return { x, y, offset: document.caretRangeFromPoint(x, y).startOffset };
+      });
+      await page.mouse.click(hit.x, hit.y);
+      await page.waitForFunction(offset => {
+        const doc = document.querySelector('[data-superdoc-scroll="superdoc-att-1"]')?.__docxSession?.instance;
+        const point = doc?.ui.selection.getSnapshot().target?.segments?.[0]?.range;
+        return point?.start === offset && point.end === offset && document.activeElement?.closest('.docx-engine');
+      }, hit.offset);
+    } else await card.locator('[data-docx-preview]').click();
     await card.locator('.superdoc-text-run').first().waitFor();
   }
   timings.threeEditorsReadyMs = Math.round(performance.now() - started);

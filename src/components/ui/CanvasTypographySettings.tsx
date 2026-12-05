@@ -189,13 +189,13 @@ export default function CanvasTypographySettings() {
       <button type="button" className="rule-detail-back" data-rule-back onClick={backToOverview}>
         <ArrowLeft size={15} aria-hidden="true" />{fmt(t('canvasType.backToScene'), { scene: t(`canvasType.scene.${ruleScene(rule.family)}`) })}
       </button>
-      <button type="button" data-rule-reset={rule.id} disabled={!canResetRule} aria-label={t('canvasType.resetProperty')}
-        aria-description={resetHint} data-tooltip={resetHint}
+      <button type="button" data-rule-reset={rule.id} disabled={!canResetRule} aria-describedby={titleId + '-reset'}
         className="ms-auto flex min-h-8 items-center gap-1.5 rounded-control border border-line px-2 py-1 text-control text-ink-muted enabled:hover:bg-wash focus-visible:outline-accent disabled:opacity-70"
         onClick={restoreRule}>
         <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /><span>{t('canvasType.resetProperty')}</span>
       </button>
     </div>
+    <p id={titleId + '-reset'} className="settings-field-hint">{resetHint}</p>
     <div className="canvas-type-workspace" data-edge-workspace={rule.family === 'edges' || undefined}>
       <div className="rule-settings-fields">
         <RulePropertyFields rule={rule} onSelect={selectRule} />

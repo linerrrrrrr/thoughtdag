@@ -139,6 +139,18 @@ try {
   // from storage while the original window keeps the other unsaved draft.
   const reopened = await context.newPage();
   try {
+    // This fresh canvas has text previews for all three files. Observe native
+    // document bytes at the storage boundary, even if an editor stays hidden.
+    await reopened.addInitScript(() => {
+      window.__docxVaultReads = [];
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (key) {
+        if (typeof key === 'string' && (key.startsWith('att-content:') || key.startsWith('att-docx-revision:'))) {
+          window.__docxVaultReads.push(key);
+        }
+        return get.call(this, key);
+      };
+    });
     const savedPreview = reopened.locator('[data-docx-preview]').filter({ hasText: 'CANVAS-EDIT' });
     const deadline = Date.now() + 20000;
     do {
@@ -146,8 +158,19 @@ try {
       if (await savedPreview.waitFor({ timeout: 3000 }).then(() => true, () => false)) break;
     } while (Date.now() < deadline);
     assert.equal(await savedPreview.count(), 1);
+    assert.equal(await savedPreview.getByRole('cell', { name: 'Merged heading' }).getAttribute('colspan'), '2');
+    assert.equal(await savedPreview.getByRole('cell', { name: 'Vertical merge' }).getAttribute('rowspan'), '2');
+    await savedPreview.screenshot({ path: output + '/production-table-preview.png' });
     assert.equal(await reopened.locator('.docx-engine').count(), 0);
-    checks.push('A fresh window previews the saved revision before starting any editor');
+    await savedPreview.hover();
+    assert.deepEqual(await reopened.evaluate(() => window.__docxVaultReads), [],
+      'Showing a saved canvas must not read any native DOCX payloads');
+    await savedPreview.click();
+    await reopened.locator('.superdoc-text-run').filter({ hasText: 'CANVAS-EDIT' }).first().waitFor();
+    const openedFiles = await reopened.evaluate(() => window.__docxVaultReads);
+    assert.equal(openedFiles.length, 1, 'Opening one Word card must read its native bytes only once');
+    assert.match(openedFiles[0], /^att-docx-revision:/, 'The native editor must read the saved DOCX revision');
+    checks.push('A fresh canvas shows its previews without reading native DOCX bytes; opening one saved card reads only its revision');
   } finally { await reopened.close(); }
   assert.deepEqual(errors, []);
   assert.deepEqual(failures, []);

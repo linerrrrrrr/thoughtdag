@@ -64,7 +64,7 @@ export default function ModelPicker() {
   return <div ref={rootRef} className="relative">
     <button ref={triggerRef} type="button" data-model-picker-trigger aria-expanded={open} aria-controls={open ? menuId : undefined}
       className="bg-card border border-line rounded-control h-8 px-2.5 flex items-center gap-1.5 hover:bg-wash transition-colors text-ink-muted max-w-[190px]"
-      data-tooltip={description} data-tooltip-icon-only data-tooltip-overflow aria-label={description}
+      data-tooltip={label} data-tooltip-icon-only data-tooltip-overflow aria-label={description}
       onClick={event => { event.stopPropagation(); setOpen(previous => !previous); }}>
       <ModelIcon size={14} strokeWidth={1.75} className="shrink-0 text-accent" aria-hidden />
       <span className="text-control truncate font-medium">{label}</span>
@@ -187,7 +187,7 @@ function AgentModelParameters({ model, options, preference, onChange, onConfirm 
       <header className="agent-options-heading text-control">
         <label id={`${effortId}-label`} htmlFor={lastIndex > 0 ? effortId : `${effortId}-value`}>{t('model.effort')}</label>
         {levels.length > 0 && <button type="button" className="agent-options-reset" data-agent-effort-reset
-          disabled={!options?.effort} aria-label={t('model.resetEffort')} data-tooltip={t('model.resetEffort')}
+          disabled={!options?.effort} aria-label={t('model.resetEffort')}
           onClick={() => setEffort('')}>
           <RotateCcw size={15} strokeWidth={1.75} aria-hidden />
         </button>}
@@ -416,7 +416,7 @@ export function DraftExecutionPicker({
       <button ref={modelButton} type="button"
         className={'text-control px-3 py-2 rounded-control transition-colors flex items-center gap-1.5 max-w-[200px] ' + (value ? 'bg-accent/10 text-accent' : 'bg-wash hover:bg-line text-ink-muted')}
         aria-label={description} aria-expanded={open && atModelButton} aria-controls={atModelButton ? panelId : undefined}
-        data-tooltip={description} data-tooltip-icon-only data-tooltip-overflow data-model-picker-trigger
+        data-tooltip={activeLabel} data-tooltip-icon-only data-tooltip-overflow data-model-picker-trigger
         onClick={event => browse(event, lane, activeSource?.key, true)}>
         <ModelIcon size={14} strokeWidth={1.75} className="shrink-0" aria-hidden />
         <span className="truncate font-medium">{activeLabel}</span>

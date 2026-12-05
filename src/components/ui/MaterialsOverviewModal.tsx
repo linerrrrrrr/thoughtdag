@@ -110,7 +110,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
             return (
               <div key={e.key}>
                 {e.showGroup && (
-                  <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate">{e.nodeTitle}</div>
+                  <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate" data-tooltip={e.nodeTitle} data-tooltip-overflow>{e.nodeTitle}</div>
                 )}
                 <div role="listitem" aria-label={entry} className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
@@ -119,26 +119,26 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                     <Icon size={14} strokeWidth={1.75} />
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-control text-ink truncate">{e.name}</p>
+                    <p className="text-control text-ink truncate" data-tooltip={e.name} data-tooltip-overflow>{e.name}</p>
                     <p className="text-meta text-ink-faint">
                       {e.sizeKB != null ? `${e.sizeKB.toFixed(1)} KB` : t(`matov.kind.${e.icon}` as Parameters<typeof t>[0])}
                       {e.at ? ` · ${e.at.slice(0, 10)}` : ''}
                     </p>
                   </div>
                   {sort === 'time' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
-                      {e.nodeTitle.slice(0, 14)}{e.nodeTitle.length > 14 ? '…' : ''}
+                    <button className={`${chip} max-w-[min(14em,35%)] truncate`} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={e.nodeTitle} data-tooltip-overflow aria-label={locate}>
+                      {e.nodeTitle}
                     </button>
                   )}
                   {sort === 'node' && (
-                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} aria-label={locate}>
+                    <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} data-tooltip-icon-only aria-label={locate}>
                       <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   )}
                   {e.canOpen && (
                     <button
                       onClick={() => openReader(e.nodeId)}
-                      data-tooltip={t('attach.openReader')} aria-label={fmt(t('matov.readRecord'),{entry})}
+                      data-tooltip={t('attach.openReader')} data-tooltip-icon-only aria-label={fmt(t('matov.readRecord'),{entry})}
                       className="w-7 h-7 rounded-control text-ink-faint hover:text-accent hover:bg-wash flex items-center justify-center transition-colors shrink-0"
                     >
                       <BookOpen size={14} strokeWidth={1.75} />

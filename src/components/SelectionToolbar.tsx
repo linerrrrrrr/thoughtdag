@@ -13,7 +13,7 @@ import { isImeComposing } from '../utils';
 import { useT, t as ti, fmt } from '../i18n';
 import SelectionArrangeMenu, { type ViewportRectGetter } from './SelectionArrangeMenu';
 import FrameSettings, { FrameObjectActions } from './FrameSettings';
-import { getNodeDisplayName } from '../lib/node-display-name';
+import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
 import type { CanvasSelection } from '../lib/canvas-selection';
@@ -166,7 +166,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
           {([-1, 1] as const).map(delta => {
             const label = fmt(t(delta < 0 ? 'format.decrease' : 'format.increase'), { field: t(fieldLabels[name]) });
             const Icon = delta < 0 ? Minus : Plus;
-            return <button key={delta} type="button" aria-label={label} data-tooltip={label}
+            return <button key={delta} type="button" aria-label={label}
               disabled={!valid || (delta < 0 ? value <= min : value >= max)}
               onClick={event => {
                 step(delta);
@@ -187,7 +187,8 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-title font-semibold text-ink">{t('format.size')}</h3>
         {editingMarquee && <button type="button" data-selection-handle-toggle aria-pressed={sizingObjects}
-          disabled={sizingLocked} data-tooltip={t(sizingLocked ? 'condense.editLocked' : sizingObjects ? 'selection.backToRange' : 'selection.showObjectHandles')}
+          disabled={sizingLocked} aria-description={sizingLocked ? t('condense.editLocked') : undefined}
+          data-tooltip={t(sizingLocked ? 'condense.editLocked' : sizingObjects ? 'selection.backToRange' : 'selection.showObjectHandles')}
           className={`${buttonClass} border border-line aria-pressed:bg-accent/10 aria-pressed:text-accent`}
           onKeyDown={event => {
             if (isImeComposing(event) && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
@@ -249,6 +250,9 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
 
   if (!contentNodes.length && !frames.length) return null;
   const mixedTypes = frames.length > 0 && contentNodes.length > 0;
+  const singleNode = contentNodes.length === 1 ? contentNodes[0] : undefined;
+  const name = singleNode ? getNodeDisplayName(singleNode.data, t('ctx.unnamedNode')) : '';
+  const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
   const totalTokens = contentNodes.reduce((sum, node) => sum + (node.data.tokenCount || 0), 0);
   const allHighlights = contentNodes.flatMap(node => node.data.highlights || []);
   const run = () => {
@@ -270,9 +274,9 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={fmt(t('frame.nodeScope'), { n: contentNodes.length })}>
       <div className="px-4 pt-3">
         <h3 className="text-title font-semibold text-ink">{fmt(t('frame.nodeScope'), { n: contentNodes.length })}</h3>
-        {contentNodes.length === 1 && <p className="text-control text-ink-muted mt-1 truncate" data-format-node-name
-          data-tooltip={getNodeDisplayName(contentNodes[0].data, t('ctx.unnamedNode'))} data-tooltip-overflow>
-          {getNodeDisplayName(contentNodes[0].data, t('ctx.unnamedNode'))}
+        {singleNode && <p className="text-control text-ink-muted mt-1 truncate" data-format-node-name
+          data-tooltip={fullName} data-tooltip-overflow={fullName === name || undefined}>
+          {name}
         </p>}
       </div>
       <GeometryEditor key={selectionKey} selectedNodes={contentNodes} allowPosition={contentNodes.length === 1} />
@@ -306,7 +310,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       </div>
       <footer className="border-t border-line px-2 py-2 flex flex-wrap gap-1 [&>button]:px-2 [&>button]:gap-1.5 [&_svg]:shrink-0">
         <button type="button" onClick={() => duplicateSelection(contentIds)} className={buttonClass} ><Files size={14} strokeWidth={1.75} />{t('common.duplicate')}</button>
-        <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('common.exportMd')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>
+        <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>
         <button type="button" data-selection-delete-nodes onClick={() => {
           void confirmDialog({ title: ti('confirm.deleteNodesTitle'), message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }), confirmLabel: ti('common.delete'), danger: true })
             .then(ok => { if (ok) batchDelete(contentIds); });

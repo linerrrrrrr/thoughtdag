@@ -26,6 +26,7 @@ import CanvasDetailControl from './components/CanvasDetailControl';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
+import { postponeCanvasAutosave } from './lib/persistence';
 import { CanvasPdfScheduler, CanvasPdfScheduling, useCanvasPdfMotion } from './lib/canvas-pdf-scheduler';
 import { canvasGrid } from './lib/canvas-grid';
 import { minimapNodeClass } from './lib/canvas-minimap';
@@ -68,9 +69,10 @@ import MaterialReader from './components/MaterialReader';
 import { NativeGraphSource } from './lib/canvas-html-native-source';
 import ProjectSwitcher from './components/ProjectSwitcher';
 import { useStore } from './store';
+import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
-import { canvasHistoryCommand, isTextEditingTarget } from './lib/canvas-shortcuts';
+import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
 import { resolveCanvasSelection, type SelectionTarget } from './lib/canvas-selection';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
@@ -88,15 +90,14 @@ import { generateId, isImeComposing } from './utils';
 import { recapToNote, recapCamera } from './lib/recap';
 import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
-import { hasNativeDocxSource, isDocxDocument } from './lib/document-copy';
+import { isDocxDocument } from './lib/document-copy';
 import { carriesContext, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
-import { PANEL_INSET, EDGE_ARROW_GEOMETRY } from './lib/constants';
-import { newNodeWidth } from './lib/node-geometry';
+import { EDGE_ARROW_GEOMETRY } from './lib/constants';
+import { newNodeWidth, repeatsNodeMeasurements } from './lib/node-geometry';
 import { panelShift } from './lib/panel-shift';
-import { useReaderDock } from './lib/reader-dock';
 import { screenToUi, uiToScreen } from './lib/ui-scale';
 import { handleDismissableLayerKeyDown, useDismissableLayer } from './lib/use-dismissable-layer';
 import { migrateActiveCanvasToVault, gcVaultAtBoot } from './lib/attachment-vault-boot';
@@ -105,6 +106,8 @@ import { consumeOpenRouterCallback, handMintedKeyToModal } from './lib/openroute
 import { bootDesktopUpdateUI } from './lib/desktop-update-ui';
 import { confirmDialog, toast, useUiStore } from './lib/ui-store';
 import ConfirmDialog from './components/ui/ConfirmDialog';
+import WindowExitDialog from './components/ui/WindowExitDialog';
+import { dismissExitReview, exitReviewRequested, subscribeExitReview } from './lib/window-exit';
 import Toaster from './components/ui/Toaster';
 import GlobalTooltip from './components/ui/GlobalTooltip';
 import MemoryManagerModal from './components/ui/MemoryManagerModal';
@@ -137,10 +140,11 @@ import { useReactFlow } from '@xyflow/react';
 // on each React Flow store tick is the difference between smooth and stuck
 const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof ThoughtNode>[0]) {
   const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
-  if (props.data?.stepKind === 'frame') return <FrameNode {...props} />;
-  if (isRunnableKind(props.data?.stepKind)) return <RunnableNode {...props} />;
-  if (isContentKind(props.data?.stepKind)) return <ContentNode {...props} />;
-  return isParadigm ? <ParadigmNode {...props} /> : <ThoughtNode {...props} />;
+  const projectId = useProjects(s => s.activeId);
+  if (props.data?.stepKind === 'frame') return <FrameNode key={projectId} {...props} />;
+  if (isRunnableKind(props.data?.stepKind)) return <RunnableNode key={projectId} {...props} />;
+  if (isContentKind(props.data?.stepKind)) return <ContentNode key={projectId} {...props} />;
+  return isParadigm ? <ParadigmNode key={projectId} {...props} /> : <ThoughtNode key={projectId} {...props} />;
 });
 const nodeTypes = { thought: NodeDispatch };
 function hasReadingPanel(node: ThoughtNodeType) {
@@ -154,6 +158,7 @@ const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
 // mounting the canvas only after hydration lets ReactFlow's fitView see the
 // restored graph (and avoids flashing the landing input).
 export default function App() {
+  const reviewExit = useSyncExternalStore(subscribeExitReview, exitReviewRequested);
   const [hydrated, setHydrated] = useState(isViewerMode || useStore.persist.hasHydrated());
   useEffect(() => useStore.persist.onFinishHydration(() => setHydrated(true)), []);
   useEffect(() => {
@@ -228,6 +233,7 @@ export default function App() {
       <Tutorial />
       <WhatsNewDialog />
       <ReleaseNotesDialog />
+      {reviewExit && <WindowExitDialog onDismiss={dismissExitReview} />}
     </>
   );
 }
@@ -271,6 +277,9 @@ function Canvas() {
   }, []);
   const undoable = useMemo(() => undoState({ nodes, edges, history, historyIndex }), [nodes, edges, history, historyIndex]);
   const t = useT();
+  const undoHint = fmt(t('canvas.shortcutHint'), { action: t('canvas.undo'), shortcut: canvasShortcuts.undo.display });
+  const redoHint = fmt(t('canvas.shortcutHint'), { action: t('canvas.redo'), shortcut: canvasShortcuts.redo.display });
+  const searchHint = fmt(t('canvas.shortcutHint'), { action: t('search.entryTitle'), shortcut: canvasShortcuts.search.display });
   const setTutorialOpen = useUiStore((s) => s.setTutorialOpen);
   const annotationsHidden = useUiStore((s) => s.annotationsHidden);
   const wheelPans = useUiStore((s) => s.wheelPans);
@@ -299,7 +308,7 @@ function Canvas() {
     const canvas = document.querySelector<HTMLElement>('.react-flow');
     if (!viewport || !canvas) return undefined;
     const canvasBounds = canvas.getBoundingClientRect();
-    const panelBounds = document.querySelector<HTMLElement>('[data-focus-panel], [data-edge-inspector]')?.getBoundingClientRect();
+    const panelBounds = document.querySelector<HTMLElement>('[data-edge-inspector]')?.getBoundingClientRect();
     const visibleRight = panelBounds ? Math.min(canvasBounds.right, panelBounds.left) : canvasBounds.right;
     return { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, width: Math.max(0, visibleRight - canvasBounds.left) / viewport.zoom, height: canvas.clientHeight / viewport.zoom };
   }, []);
@@ -335,10 +344,7 @@ function Canvas() {
 
   }, [resolvedTheme]);
   const prevNodeCount = useRef(nodes.length);
-  // Every "center on node" goes through here: when the focus panel is open
-  // the visual center sits half the panel further left, so the target shifts
-  // right by panelShift/2 in world units — otherwise the node parks under
-  // the panel.
+  // React Flow centers within its workspace column. A floating inspector can still cover part of it.
   const centerNode = useCallback((n: { id: string; position: { x: number; y: number } }, opts: { zoom?: number; duration?: number; offX?: number } = {}) => {
     const rf = rfInstance.current;
     if (!rf) return;
@@ -352,6 +358,7 @@ function Canvas() {
   const lang = useI18n((s) => s.lang);
   const condenseRunState = useUiStore((s) => s.condenseRun);
   const condenseBuilding = condenseRunState.status === 'building';
+  const condenseProgressLabel = condenseBuilding ? fmt(t('condense.entryBuilding'), { i: condenseRunState.current, n: condenseRunState.total }) : '';
   const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
 
   const showLanding = !hasNodes && !isParadigm && !isViewerMode;
@@ -520,7 +527,9 @@ function Canvas() {
   }, []);
 
   const flowPosAt = useCallback((screen?: { x: number; y: number } | null) => {
-    const at = rfInstance.current?.screenToFlowPosition(screen ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }) ?? { x: 140, y: 140 };
+    const canvas = !screen && document.querySelector('.react-flow')?.getBoundingClientRect();
+    const point = screen ?? (canvas ? { x: canvas.left + canvas.width / 2, y: canvas.top + canvas.height / 2 } : null);
+    const at = (point && rfInstance.current?.screenToFlowPosition(point)) ?? { x: 140, y: 140 };
     return { x: at.x - 200, y: at.y - 60 };
   }, []);
 
@@ -617,6 +626,7 @@ function Canvas() {
       const accepted = changes.filter(change => !(previewing && (change.type === 'dimensions' || change.type === 'position')));
       if (!accepted.length) return;
       let next = applyNodeChanges(accepted, current) as typeof current;
+      if (repeatsNodeMeasurements(accepted, current, next)) next = current;
       const settled = new Map<ThoughtNodeType, ThoughtNodeType['position']>();
       for (const [id, pending] of pendingConnectionDrops.current) {
         const node = next.find(item => item.id === id);
@@ -638,7 +648,11 @@ function Canvas() {
         useStore.setState(state => ({ nodes: next, history: state.history.map(snapshot => snapshot.nodes.some(node => settled.has(node)) ? {
           ...snapshot, nodes: snapshot.nodes.map(node => settled.has(node) ? { ...node, position: settled.get(node)! } : node),
         } : snapshot) }));
-      } else setNodes(next);
+      } else if (next !== current) {
+        if (onlyObservedDimensions(accepted)) {
+          useStore.getState().setMeasuredNodes(next);
+        } else setNodes(next);
+      }
     },
     [setNodes, layoutPreview, fixedLayout]
   );
@@ -812,10 +826,6 @@ function Canvas() {
   const panelFits = useFocusPanelSpace();
   const panelNodeId = useUiStore((s) => s.panelNodeId);
   const viewerLoadError = useUiStore((s) => s.viewerLoadError);
-  const livePanelWidth = useUiStore((s) => s.panelWidth);
-  // The panel exists only while its node does: a node deleted, undone or
-  // switched away from under the selection must take the panel — and the
-  // toolbar's shift for it — with it, not only the X button.
   const selectedNode = nodes.find((nd) => nd.id === selectedNodeId);
   const readingNode = nodes.find((node) => node.id === panelNodeId);
   const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && hasReadingPanel(readingNode);
@@ -841,7 +851,6 @@ function Canvas() {
     const timer = window.setTimeout(() => setFormatPanelReady(showProperties), showProperties ? 300 : 0);
     return () => window.clearTimeout(timer);
   }, [showProperties]);
-  const occupiedPanelWidth = panelOpen ? livePanelWidth : 0;
   const toolbarPanelPosition = useCanvasPanelPosition(true, 'right');
   const canvasHeaderRef = useResponsiveCanvasHeader();
   useEffect(() => {
@@ -1233,10 +1242,7 @@ function Canvas() {
   const edgeRoutingSettings = useEdgeRoutingPreferences(state => state.settings);
   const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
 
-  // The panel is an overlay — the canvas never resizes. When it opens (or
-  // the selection moves while it is open) and the selected node would be
-  // hidden underneath it, the node re-centers in the space LEFT of the
-  // panel — the visible half becomes the stage, not a peek-out sliver.
+  // Bring a selection back into view if opening the details narrows the canvas past it.
   useEffect(() => {
     if (!panelOpen || !selectedNodeId) return;
     const timer = setTimeout(() => {
@@ -1247,55 +1253,20 @@ function Canvas() {
       const vp = rf.getViewport();
       const w = node.measured?.width ?? node.width ?? 480;
       const nodeRight = (node.position.x + w) * vp.zoom + vp.x;
-      const visibleRight = window.innerWidth - uiToScreen(useUiStore.getState().panelWidth + PANEL_INSET + 24);
-      if (nodeRight > visibleRight) {
+      const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
+      if (canvas && nodeRight > canvas.width - uiToScreen(24)) {
         const nodeCenter = (node.position.x + w / 2) * vp.zoom + vp.x;
-        rf.setViewport({ ...vp, x: vp.x - (nodeCenter - visibleRight / 2) }, { duration: 300 });
+        rf.setViewport({ ...vp, x: vp.x - (nodeCenter - canvas.width / 2) }, { duration: 300 });
       }
     }, 60);
     return () => clearTimeout(timer);
   }, [panelOpen, selectedNodeId]);
 
-  // The docked reader: a column on the left the canvas steps aside for
-  // (lib/reader-dock decides its width, or 0). While it is up, the reader
-  // follows the selection: a selected material shows in it, and a question
-  // anchored to a page scrolls it to that page, so the text beside the
-  // canvas is always the one the selected node came from.
-  const readerDock = useReaderDock();
-  const previousReaderSelection = useRef(selectedNodeId);
-  useEffect(() => {
-    // Opening the reader at a passage must preserve that explicit destination.
-    // Follow the canvas again when the user makes a new selection.
-    if (previousReaderSelection.current === selectedNodeId) return;
-    previousReaderSelection.current = selectedNodeId;
-    if (!readerDock.docked || !selectedNodeId) return;
-    const st = useStore.getState();
-    const n = st.nodes.find((x) => x.id === selectedNodeId);
-    if (!n) return;
-    const ui = useUiStore.getState();
-    const kind = n.data.stepKind;
-    if (kind === 'file' || kind === 'link') {
-      // Native document editors move to the reader only through its explicit entry.
-      if (kind === 'file' && n.data.attachments?.some(hasNativeDocxSource)) return;
-      if (ui.readerNodeId !== n.id) ui.setReaderNodeId(n.id);
-      return;
-    }
-    const anchor = n.data.anchor;
-    if (!anchor?.page) return;
-    const grownFrom = st.edges.find((e) =>
-      e.target === n.id && isStructuralEdge(e)
-      && st.nodes.some((m) => m.id === e.source && (m.data.stepKind === 'file' || m.data.stepKind === 'link' || m.data.stepKind === 'note')))?.source;
-    const clippedFrom = anchor.attId ? st.nodes.find((m) => m.data.attachments?.some((a) => a.id === anchor.attId))?.id : undefined;
-    const material = clippedFrom ?? grownFrom;
-    if (material) ui.setReaderNodeId(material, { page: anchor.page, attachmentId: anchor.attId });
-  }, [readerDock.docked, selectedNodeId]);
-
   return (
     <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
-      {/* Canvas — steps aside by the docked reader's width; the focus panel floats on top of it */}
+      <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <div
-        className="absolute inset-y-0 right-0" data-cursor="neutral"
-        style={{ left: readerDock.width }}
+        data-canvas-pane data-cursor="neutral"
         onDoubleClick={(e) => {
           // Double-click on empty canvas → drop an ask node right there
           // Node headers handle their own reading gesture.
@@ -1365,7 +1336,6 @@ function Canvas() {
         }}
       >
       <CanvasEdgeRouting.Provider value={routingContext}>
-      <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <CanvasConnectionLayout.Provider value={fixedLayout}>
       <ReactFlow
         data-type-surface="canvas-viewport"
@@ -1450,6 +1420,7 @@ function Canvas() {
         deleteKeyCode={null}
         fitView
         onlyRenderVisibleElements={!scene || retainedScene !== scene.key}
+        onMove={postponeCanvasAutosave}
         // 0.04, not 0.1: a canvas with a condensed copy beside the original
         // doubles in width — the overview must still fit in one screen for
         // whole-branch selection and cleanup.
@@ -1503,7 +1474,7 @@ function Canvas() {
         <CanvasWheelZoom />
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
         {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
-        <ThoughtMapPill panelShiftWidth={occupiedPanelWidth} />
+        <ThoughtMapPill />
         <TimelineBar />
         {!showLanding && !isViewerUnavailable && <CanvasControls leftDragPans={leftDragPans} onTogglePan={() => setLeftDragPans(active => !active)}>
         {nodes.length > 0 && <MiniMap className="canvas-pannable-minimap" nodeClassName={minimapNodeClass}
@@ -1532,7 +1503,6 @@ function Canvas() {
         </CanvasControls>}
       </ReactFlow>
       </CanvasConnectionLayout.Provider>
-      </CanvasPdfScheduling.Provider>
       </CanvasEdgeRouting.Provider>
 
       {/* Initial input */}
@@ -1610,7 +1580,7 @@ function Canvas() {
               onClick={() => spawnAskNode(flowPosAt(null))}
               draggable
               onDragStart={(e) => { e.dataTransfer.setData('application/thoughtdag-content', 'ask'); e.dataTransfer.effectAllowed = 'copy'; }}
-              data-tooltip={t('palette.askTitle')} aria-label={t('palette.askTitle')}
+              aria-label={t('palette.askTitle')}
               data-cursor="draggable" className="w-9 h-9 rounded-control flex items-center justify-center text-accent hover:bg-accent/10 transition-colors"
             >
               <nodeKindIcons.qa size={17} strokeWidth={1.75} />
@@ -1620,7 +1590,7 @@ function Canvas() {
             data-create-note
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('note', flowPosAt(screen)))}
             data-cursor="draggable"
-            data-tooltip={t('palette.noteTitle')} aria-label={t('palette.noteTitle')}
+            aria-label={t('palette.noteTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-amber-600 hover:bg-amber-500/10 transition-colors"
           >
             <nodeKindIcons.note size={17} strokeWidth={1.75} />
@@ -1628,7 +1598,7 @@ function Canvas() {
           <button
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('file', flowPosAt(screen)))}
             data-cursor="draggable"
-            data-tooltip={t('palette.fileTitle')} aria-label={t('palette.fileTitle')}
+            aria-label={t('palette.fileTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors"
           >
             <nodeKindIcons.file size={17} strokeWidth={1.75} />
@@ -1636,7 +1606,7 @@ function Canvas() {
           <button
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnFrame(flowPosAt(screen)))}
             data-cursor="draggable"
-            data-tooltip={t('palette.frameTitle')} aria-label={t('palette.frameTitle')}
+            aria-label={t('palette.frameTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors"
           >
             <nodeKindIcons.frame size={17} strokeWidth={1.75} />
@@ -1647,7 +1617,7 @@ function Canvas() {
             return <button key={kind} type="button" data-create-runnable={kind}
               onPointerDown={event => paletteDrag(event, point => spawnContentNode(kind, flowPosAt(point), { findRoom: !point }))}
               onClick={event => { if (event.detail === 0) spawnContentNode(kind, flowPosAt(null), { findRoom: true }); }}
-              data-cursor="draggable" data-tooltip={label} aria-label={label}
+              data-cursor="draggable" aria-label={label}
               className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
               <Icon size={17} strokeWidth={1.75} aria-hidden />
             </button>;
@@ -1655,8 +1625,7 @@ function Canvas() {
         </div>
       )}
 
-      <div ref={canvasHeaderRef} className="canvas-header" data-canvas-header
-        style={{ right: occupiedPanelWidth ? `calc(min(${occupiedPanelWidth}px, 70 * var(--ui-vw)) + ${PANEL_INSET * 2}px)` : undefined }}>
+      <div ref={canvasHeaderRef} className="canvas-header" data-canvas-header>
       <CanvasToolbarOverflowContext.Provider value={overflowContext}>
       {/* Session controls and transient status stay with the project on the left. */}
       {!isViewerMode && <ProjectSwitcher onSwitched={afterProjectSwitch} filesAction={activeProjectId && hasCanvasFileHost() && (
@@ -1703,11 +1672,11 @@ function Canvas() {
         {!isParadigm && <WaitingPill />}
         {/* Keep transient status separate from the canvas view controls. */}
         {condenseBuilding && !isViewerMode && (
-          <CanvasToolbarOverflowAction label={fmt(t('condense.entryBuilding'), { i: String(condenseRunState.current), n: String(condenseRunState.total) })} icon={<Loader2 size={14} className="animate-spin" />}>
+          <CanvasToolbarOverflowAction label={condenseProgressLabel} icon={<Loader2 size={14} className="animate-spin" />}>
           <button
             onClick={() => useUiStore.getState().setCondenseDialogOpen(true)}
             className="bg-card border border-accent/50 rounded-control h-8 px-2 flex items-center justify-center gap-1.5 hover:bg-wash transition-colors text-accent"
-            data-tooltip={fmt(t('condense.entryBuilding'), { i: String(condenseRunState.current), n: String(condenseRunState.total) })}
+            aria-label={condenseProgressLabel} data-tooltip={condenseProgressLabel}
             data-condense-entry
           >
             <Loader2 size={14} strokeWidth={1.75} className="animate-spin" /><span className="text-control font-mono">{condenseRunState.current}/{condenseRunState.total}</span>
@@ -1731,7 +1700,7 @@ function Canvas() {
           <button
             onClick={() => setSearchOpen(true)}
             className="bg-card border border-line rounded-control w-8 h-8 flex items-center justify-center hover:bg-wash transition-colors text-ink-muted hover:text-accent"
-            data-tooltip={t('search.entryTitle')} aria-label={t('search.entryTitle')}
+            data-tooltip={searchHint} aria-label={t('search.entryTitle')} aria-keyshortcuts={canvasShortcuts.search.aria}
             aria-expanded={searchOpen} aria-controls={searchOpen ? 'canvas-search-panel' : undefined}
             data-search-entry
           >
@@ -1741,7 +1710,7 @@ function Canvas() {
           <button
             onClick={() => exportActiveProjectJson()}
             className="bg-card border border-line rounded-control w-8 h-8 flex items-center justify-center hover:bg-wash transition-colors text-ink-muted hover:text-accent"
-            data-tooltip={t('viewer.downloadJson')} aria-label={t('viewer.downloadJson')}
+            aria-label={t('viewer.downloadJson')}
           >
             <FileDown size={15} strokeWidth={1.75} />
           </button>
@@ -1766,7 +1735,7 @@ function Canvas() {
             <button
               onClick={() => setFrameNavOpen((v) => !v)}
               className="canvas-toolbar-button canvas-toolbar-secondary"
-              data-tooltip={t('toolbar.frames')} aria-label={t('toolbar.frames')}
+              aria-label={t('toolbar.frames')}
               aria-expanded={frameNavOpen} aria-controls={frameNavOpen ? 'canvas-frame-navigation' : undefined}
               data-frame-nav-trigger
             >
@@ -1785,7 +1754,7 @@ function Canvas() {
             onClick={() => setChatOpen((v) => !v)}
             className="canvas-toolbar-button canvas-toolbar-secondary"
             aria-pressed={chatOpen} aria-controls={showChatPanel ? 'canvas-question-panel' : undefined}
-            data-tooltip={t('chat.entryTitle')} aria-label={t('chat.entryTitle')}
+            aria-label={t('chat.entryTitle')}
             data-chat-entry
           >
             <MessageCircleQuestion size={16} strokeWidth={1.75} />
@@ -1796,7 +1765,7 @@ function Canvas() {
             onClick={() => setSearchOpen(true)}
             className="canvas-toolbar-button"
             aria-expanded={searchOpen} aria-controls={searchOpen ? 'canvas-search-panel' : undefined}
-            data-tooltip={t('search.entryTitle')} aria-label={t('search.entryTitle')}
+            data-tooltip={searchHint} aria-label={t('search.entryTitle')} aria-keyshortcuts={canvasShortcuts.search.aria}
             data-search-entry
           >
             <Search size={16} strokeWidth={1.75} />
@@ -1877,15 +1846,15 @@ function Canvas() {
                 <FolderSync size={14} className="text-ink-faint shrink-0" />{t('backup.dialogTitle')}
               </button>}
               <div ref={setOverflowMenu} className="canvas-toolbar-minimal-menu">
-                <button type="button" data-menu-undo disabled={!undoable.canUndo}
+                <button type="button" data-menu-undo disabled={!undoable.canUndo} aria-label={t('canvas.undo')} aria-keyshortcuts={canvasShortcuts.undo.aria}
                   onClick={() => { setMoreOpen(false); undo(); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash disabled:opacity-30 flex items-center gap-2.5">
-                  <Undo2 size={14} className="text-ink-faint shrink-0" />{t('canvas.undo')}
+                  <Undo2 size={14} className="text-ink-faint shrink-0" />{undoHint}
                 </button>
-                <button type="button" data-menu-redo disabled={!undoable.canRedo}
+                <button type="button" data-menu-redo disabled={!undoable.canRedo} aria-label={t('canvas.redo')} aria-keyshortcuts={canvasShortcuts.redo.aria}
                   onClick={() => { setMoreOpen(false); redo(); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash disabled:opacity-30 flex items-center gap-2.5">
-                  <Redo2 size={14} className="text-ink-faint shrink-0" />{t('canvas.redo')}
+                  <Redo2 size={14} className="text-ink-faint shrink-0" />{redoHint}
                 </button>
               </div>
               {highlightCount > 0 && (
@@ -1962,7 +1931,6 @@ function Canvas() {
                 <button
                   onClick={() => { setMoreOpen(false); exportEventLogCsv(); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
-                  data-tooltip={t('toolbar.exportEventsTitle')}
                 >
                   <FileDown size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('toolbar.exportEvents')}
                 </button>
@@ -2019,7 +1987,7 @@ function Canvas() {
           onClick={undo}
           disabled={!undoable.canUndo}
           className="canvas-toolbar-button"
-          data-tooltip={t('canvas.undo')} aria-label={t('canvas.undo')}
+          data-tooltip={undoHint} aria-label={t('canvas.undo')} aria-keyshortcuts={canvasShortcuts.undo.aria}
         >
           <Undo2 size={16} strokeWidth={1.75} />
         </button>
@@ -2027,7 +1995,7 @@ function Canvas() {
           onClick={redo}
           disabled={!undoable.canRedo}
           className="canvas-toolbar-button"
-          data-tooltip={t('canvas.redo')} aria-label={t('canvas.redo')}
+          data-tooltip={redoHint} aria-label={t('canvas.redo')} aria-keyshortcuts={canvasShortcuts.redo.aria}
         >
           <Redo2 size={16} strokeWidth={1.75} />
         </button>
@@ -2110,8 +2078,6 @@ function Canvas() {
       )}
       </div>
 
-      {/* Focus Panel — floating overlay on the right; never for orchestration
-          or content nodes, which are edited in place on the canvas */}
       <CondenseDialog onFocusSegment={(ids) => {
         const rf = rfInstance.current;
         // read fresh state: the condensed copy may have been created AFTER
@@ -2124,7 +2090,7 @@ function Canvas() {
         // widen rightwards: the condense panel covers the right edge
         rf.fitBounds({ x, y, width: w + 700, height: h }, { duration: 350, padding: 0.15 });
       }} />
-      {panelOpen && panelNodeId && <FocusPanel nodeId={panelNodeId} onFocusNode={(id) => {
+      {panelOpen && panelNodeId && <FocusPanel key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
         const node = nodes.find(n => n.id === id);
         if (node) {
           if (hasReadingPanel(node)) useUiStore.getState().setPanelOpen(true, id);
@@ -2154,13 +2120,14 @@ function Canvas() {
 
       {/* Material reading overlay: select a passage, ask, the node lands on
           the canvas immediately (a view onto the material, not a container) */}
-      <MaterialReader onLocate={(id) => {
+      <MaterialReader detailsOpen={panelOpen} onLocate={(id) => {
         const n = useStore.getState().nodes.find((x) => x.id === id);
         if (n) {
           setSelectedNodeId(id);
           centerNode(n, { zoom: 1 });
         }
       }} />
+      </CanvasPdfScheduling.Provider>
     </div>
   );
 }
@@ -2173,10 +2140,7 @@ function Canvas() {
 // The moment of looking at the shape IS the moment of wanting to share it:
 // the pill exists only in the map/glyph tiers, the working tier stays
 // silent. Must live inside <ReactFlow> to reach the flow store.
-// panelShiftWidth comes from the App's COMPOSITE panel-visible signal —
-// reading the raw ui-store panelOpen here desyncs the dock when the panel
-// closes via a pane click (which clears the selection, not the flag).
-function ThoughtMapPill({ panelShiftWidth }: { panelShiftWidth: number }) {
+function ThoughtMapPill() {
   const tier = useZoomTier();
   const t = useT();
   const rf = useReactFlow();
@@ -2220,8 +2184,7 @@ function ThoughtMapPill({ panelShiftWidth }: { panelShiftWidth: number }) {
 
   return (
     <div
-      className="canvas-map-dock absolute z-10 flex items-center gap-related -translate-x-1/2 transition-[left] duration-300"
-      style={{ left: `calc((100% - ${panelShiftWidth}px) / 2)` }}
+      className="canvas-map-dock absolute left-1/2 z-10 flex items-center gap-related -translate-x-1/2"
       data-map-dock data-type-surface="canvas-screen-tools"
     >
       <button

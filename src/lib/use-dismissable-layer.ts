@@ -51,6 +51,15 @@ function topLayer(): Layer | undefined { return orderedLayers().at(-1); }
 
 export function hasDismissableLayer(): boolean { return !!topLayer(); }
 
+/** Explicit navigation to a document may originate above settings or the
+ * canvas library. Use their outside-dismiss behavior to preserve drafts. */
+export function dismissModalsForNavigation(origin: HTMLElement | null): boolean {
+  const modals = orderedLayers().reverse().filter(layer => layer.options().modal && !contains(layer, origin));
+  if (modals.some(layer => layer.options().dismissOnEscape === false)) return false;
+  for (const layer of modals) dismiss(layer, 'outside');
+  return true;
+}
+
 function dismiss(layer: Layer, reason: DismissReason) {
   layer.dismissedBy = reason;
   layer.options().onDismiss(reason);

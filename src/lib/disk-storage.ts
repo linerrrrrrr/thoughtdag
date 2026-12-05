@@ -67,7 +67,29 @@ export function storeVaultFile(key: string, file: File, progress?: (done: number
 let storedSettings: Map<string, string> | null = null;
 const pending = new Map<string, Promise<unknown>>();
 const failed = new Map<string, boolean>();
+const writeListeners = new Set<() => void>();
+let diskWriteVersion = 0;
 const editRevisions = new Map<string, string | null>();
+
+export type LocalSaveStatus = 'saved' | 'saving' | 'failed' | 'conflict';
+
+export function getDiskWriteStatus(): LocalSaveStatus {
+  if (pending.size) return 'saving';
+  if (failed.size) return [...failed.values()].includes(true) ? 'conflict' : 'failed';
+  return 'saved';
+}
+
+export const getDiskWriteVersion = () => diskWriteVersion;
+
+export function subscribeDiskWrites(listener: () => void): () => void {
+  writeListeners.add(listener);
+  return () => { writeListeners.delete(listener); };
+}
+
+function notifyDiskWrites() {
+  diskWriteVersion++;
+  writeListeners.forEach(listener => listener());
+}
 
 /** Preserve structured-clone values used by the canvas, including empty and
  * undefined fields and repeated references. Unsupported types fail closed. */
@@ -160,9 +182,9 @@ async function request(payload: Record<string, unknown>): Promise<Record<string,
   return await response.json() as Record<string, unknown>;
 }
 
-export async function diskCanvasWorkspace(canvasId: string): Promise<string | null> {
+export async function diskCanvasWorkspace(canvasId: string, purpose?: 'agent' | 'rename', canvasName?: string): Promise<string | null> {
   if (!locator) return null;
-  const { dir } = await request({ op: 'canvasWorkspace', namespace: locator.namespace, origin: locator.origin, canvasId });
+  const { dir } = await request({ op: 'canvasWorkspace', namespace: locator.namespace, origin: locator.origin, canvasId, canvasName, purpose });
   if (typeof dir !== 'string' || !dir) throw new Error('Missing canvas workspace path');
   return dir;
 }
@@ -188,17 +210,23 @@ function reportFailure(key?: string, conflict = false): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ERROR_EVENT, { detail: { conflict } }));
 }
 
-function queueOperation<T>(space: Space, key: string, operation: () => Promise<T>): Promise<T> {
+function queueOperation<T>(space: Space, key: string, operation: () => Promise<T>, retainFailure = false): Promise<T> {
   const id = `${space}:${key}`;
   const previous = pending.get(id) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(operation);
   pending.set(id, next);
+  notifyDiskWrites();
   void next.then(() => {
     failed.delete(id);
     if (pending.get(id) === next) pending.delete(id);
+    notifyDiskWrites();
   }, (error: unknown) => {
-    reportFailure(id, error instanceof CanvasWriteConflict);
+    // Canvas edits and optimistic settings remain unsaved in memory. A
+    // rejected transaction (e.g. writing a new attachment revision) never
+    // committed its change; retaining its unique key would block exit forever.
+    reportFailure(retainFailure ? id : undefined, error instanceof CanvasWriteConflict);
     if (pending.get(id) === next) pending.delete(id);
+    notifyDiskWrites();
   });
   return next;
 }
@@ -208,7 +236,7 @@ function queueWrite(space: Space, key: string, op: 'set' | 'delete', value?: str
   const namespace = locator.namespace;
   return queueOperation(space, key, async () => {
     await request({ op, namespace, space, key, ...(op === 'set' ? { value } : {}) });
-  });
+  }, space === 'settings');
 }
 
 async function diskRead(space: Space, key: string, forEditing = false): Promise<unknown> {
@@ -241,7 +269,7 @@ export async function saveEditedCanvas(key: string, value: unknown): Promise<voi
     if (result.applied === false) throw new CanvasWriteConflict('Canvas was saved in another window');
     if (result.applied !== true || typeof result.revision !== 'string') throw new Error('Invalid canvas save response');
     editRevisions.set(key, result.revision);
-  });
+  }, true);
 }
 
 /** Apply a change to the latest index even when another entrance to this
@@ -279,7 +307,7 @@ export async function set(key: IDBValidKey, value: unknown): Promise<void> {
   if (typeof key !== 'string') throw new Error('Unsupported storage key');
   let encoded: string;
   try { encoded = encodeStoredValue(value); }
-  catch (error) { reportFailure(`kv:${key}`); throw error; }
+  catch (error) { reportFailure(); throw error; }
   return queueWrite('kv', key, 'set', encoded);
 }
 
@@ -454,12 +482,18 @@ export function onDiskStorageError(listener: (conflict: boolean) => void): () =>
 }
 
 export async function flushDiskWrites(): Promise<void> {
-  await Promise.all([...pending.values()]);
+  while (pending.size) await Promise.all([...pending.values()]);
   if (failed.size) throw new Error('Some local data could not be saved');
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', (event) => {
-    if (pending.size || failed.size) event.preventDefault();
-  });
+export async function retryFailedSettingsWrites(): Promise<void> {
+  if (!storedSettings) return;
+  const writes: Promise<void>[] = [];
+  for (const id of failed.keys()) {
+    if (!id.startsWith('settings:') || pending.has(id)) continue;
+    const key = id.slice('settings:'.length);
+    const value = storedSettings.get(key);
+    writes.push(value === undefined ? queueWrite('settings', key, 'delete') : queueWrite('settings', key, 'set', encodeStoredValue(value)));
+  }
+  await Promise.all(writes);
 }

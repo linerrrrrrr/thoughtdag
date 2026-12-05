@@ -22,8 +22,8 @@ const config: StorybookConfig = {
     return mergeConfig(config, {
       plugins: [nativeStatusPages()],
       server: {
-        fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**'] },
-        watch: { ignored: ['**/local-data/**', '**/local-tests/**', '**/storybook-static/**'] },
+        fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**', '**/Canvas Files/**'] },
+        watch: { ignored: ['**/local-data/**', '**/Canvas Files/**', '**/local-tests/**', '**/storybook-static/**'] },
       },
     });
   },

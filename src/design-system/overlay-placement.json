@@ -390,6 +390,18 @@
           ]
         },
         {
+          "id": "window-exit-review",
+          "name": "关闭窗口前的保存提示",
+          "entry": "关窗或刷新时，有未保存的文档、正在进行的保存或本地写入失败",
+          "natural": "居中显示在当前工作区和已打开的对话框上方。",
+          "fallback": "窄窗保留侧边距，过长的文件名换行，长列表纵向滚动。",
+          "coexistence": "可返回所属画布的对应文档。桌面版放弃更改并关闭需要再次确认，默认焦点在取消。",
+          "evidence": [
+            "src/components/ui/WindowExitDialog.tsx#data-window-exit",
+            "src/lib/window-exit.ts#blockWindowUnload"
+          ]
+        },
+        {
           "id": "confirm",
           "name": "操作确认",
           "entry": "需要确认的删除、清空或其他显式操作",
@@ -596,8 +608,8 @@
           "id": "focus-reader",
           "name": "节点详情／右侧阅读面板",
           "entry": "节点的详情按钮，或从支持定位的工具打开相应节点",
-          "natural": "沿画布右侧停靠，可拖左边调整宽度。",
-          "fallback": "宽度受窗口比例限制，界面宽度小于 960 时关闭。",
+          "natural": "占据工作区右栏，贴齐窗口的上、下、右边缘。左侧直线分隔画布，拖动可调宽，双击恢复默认宽度。",
+          "fallback": "详情宽度最多占窗口的 70%，同时为画布工具栏及材料竖条保留空间。界面宽度小于 960 时关闭。",
           "coexistence": "独立于画布工具卡。左右阅读面板同时出现时，按尺寸给左侧材料阅读器和中间画布分配宽度。",
           "evidence": [
             "src/components/NodeDetailsButton.tsx#data-node-details",
@@ -609,7 +621,7 @@
           "id": "material-reader",
           "name": "材料阅读器（展开、停靠、收窄）",
           "entry": "打开材料节点、附件原文、总览中的材料，或使用阅读器的展开／停靠按钮",
-          "natural": "展开时以窗口为中心，停靠时贴左侧，收窄时仍贴左侧显示竖条。",
+          "natural": "停靠时占据工作区左栏，贴齐窗口的上、下、左边缘。右侧直线分隔画布，拖动可调宽，双击恢复默认宽度。收窄后的竖条与工作区等高。展开时以窗口为中心。",
           "fallback": "偏好停靠时，界面宽度小于 1000 改为居中。宽窗中同时打开右侧详情而空间不足时，左栏缩为 44 个界面单位。",
           "coexistence": "停靠模式给画布留空间并允许一起操作。居中展开使用遮罩，讨论与选区提问都是阅读器的子界面。",
           "evidence": [
@@ -737,7 +749,7 @@
         {
           "id": "tooltip",
           "name": "全局短提示",
-          "entry": "指针悬停或键盘聚焦到已登记短提示的控件",
+          "entry": "指针悬停或键盘聚焦到纯图标命令，或带补充说明的控件。",
           "natural": "以目标控件横向中心为准，通常在其下方。",
           "fallback": "测量提示本身，下方放不下时移到上方，四周保留内距。",
           "coexistence": "全局只显示一个短提示，按 Esc 或按下指针收起。每个入口可查已有的短提示审计。",
@@ -939,9 +951,10 @@
           "name": "离开页面时的未保存提示",
           "entry": "存在未落盘的数据或未保存的 Word 编辑时，尝试关闭或刷新页面",
           "natural": "由浏览器决定是否以及在哪里显示离开页面确认。",
-          "coexistence": "属于离开页面事件。应用内的操作确认有单独的登记。",
+          "coexistence": "浏览器中选择留下后可查看应用内保存提示。桌面版直接显示保存提示。",
           "evidence": [
-            "src/lib/disk-storage.ts#beforeunload",
+            "src/lib/persistence.ts#beforeunload",
+            "src/lib/pdf-document-cache.ts#beforeunload",
             "src/lib/docx-session.ts#beforeunload"
           ]
         },

@@ -31,7 +31,7 @@ export default function DocumentOriginalButton({ attachment, compact = false }: 
     } finally { setBusy(false); }
   };
   return <button type="button" onClick={() => void download()} disabled={busy}
-    aria-label={t('document.downloadFile')} data-tooltip={t('document.downloadFile')}
+    aria-label={t('document.downloadFile')}
     data-document-original={attachment.id}
     className={`${compact ? 'w-6 h-6' : 'w-8 h-8'} shrink-0 flex items-center justify-center rounded-control text-ink-muted hover:bg-wash hover:text-ink disabled:opacity-40`}>
     {busy ? <Loader2 size={compact ? 13 : 15} className="animate-spin" /> : <Download size={compact ? 13 : 15} strokeWidth={1.75} />}

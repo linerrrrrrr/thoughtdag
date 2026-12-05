@@ -1,0 +1,103 @@
+name: Document node regressions
+
+on:
+  pull_request:
+    paths:
+      # Shared controls and CSS can resize a document without editing its renderer.
+      - 'src/App.*'
+      - 'src/app-entry.tsx'
+      - 'src/index.css'
+      - 'src/components/**'
+      - 'src/design-system/**'
+      - 'src/store/**'
+      - 'src/types.ts'
+      - 'src/lib/**/*attachment*'
+      - 'src/lib/**/*canvas*'
+      - 'src/lib/**/*doc*'
+      - 'src/lib/**/*file*'
+      - 'src/lib/**/*frame*'
+      - 'src/lib/**/*layout*'
+      - 'src/lib/**/*node*'
+      - 'src/lib/**/*pdf*'
+      - 'src/lib/**/*reader*'
+      - 'src/lib/**/*resize*'
+      - 'src/lib/**/*ruler*'
+      - 'src/lib/**/*selection*'
+      - 'src/lib/**/*viewport*'
+      - 'src/lib/**/*zoom*'
+      - 'src/lib/panel-shift.ts'
+      - 'src/lib/ui-store.ts'
+      - 'runtime/design-system/**'
+      - 'package*.json'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'scripts/vite-rendering.ts'
+      - 'scripts/fixtures/original-file-browser.mjs'
+      - 'scripts/fixtures/superdoc-fixture.mjs'
+      - 'scripts/fixtures/document-zoom-pan.mjs'
+      - 'scripts/test-document-zoom-pan.mjs'
+      - 'scripts/test-pdf-freeze-ui.mjs'
+      - 'scripts/test-superdoc-production-ui.mjs'
+      - 'scripts/test-document-viewport-ui.mjs'
+      - 'scripts/test-pdf-document-ui.mjs'
+      - '.github/workflows/document-nodes.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  document:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Word preview and on-demand editing
+            script: scripts/test-superdoc-production-ui.mjs
+            server: preview
+          - check: Document reuse after canvas panning
+            script: scripts/test-document-viewport-ui.mjs
+            server: dev
+          - check: PDF visible page priority
+            script: scripts/test-pdf-document-ui.mjs
+            server: dev
+          - check: Frozen PDF navigation and page reuse
+            script: scripts/test-pdf-freeze-ui.mjs
+            server: dev
+          - check: Continuous document zoom and pan
+            script: scripts/test-document-zoom-pan.mjs
+            server: standalone
+    env:
+      THOUGHTDAG_DISK_STORAGE: '0'
+      APP_URL: http://127.0.0.1:5173
+      VITE_API_BASE: http://127.0.0.1:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the production Word preview
+        if: matrix.server == 'preview'
+        run: npm run build
+      - name: Run the document interaction in Chromium
+        shell: bash
+        env:
+          SERVER_MODE: ${{ matrix.server }}
+          TEST_SCRIPT: ${{ matrix.script }}
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          if [[ "$SERVER_MODE" == "standalone" ]]; then
+            exec node "$TEST_SCRIPT"
+          fi
+          node node_modules/vite/bin/vite.js "$SERVER_MODE" --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/document-vite.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --retry 45 --retry-connrefused --retry-delay 1 --max-time 10 -fsS "$APP_URL" -o /dev/null
+          node "$TEST_SCRIPT"
+      - name: Show the test server log on failure
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/document-vite.log" || true

@@ -5,7 +5,6 @@ import type { Attachment } from '../types';
 import { t } from '../i18n';
 import { canvasFiles, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
-import { useUiStore } from './ui-store';
 import { newNodeWidth } from './node-geometry';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
@@ -30,11 +29,6 @@ export function readTreeDrag(transfer: DataTransfer, canvasId: string): TreeDrag
 export async function placeTreeFile(canvasId: string, path: string, position: { x: number; y: number }) {
   const active = () => !useProjects.getState().switching && useProjects.getState().activeId === canvasId;
   if (!active()) return;
-  const listing = await canvasFiles(canvasId, { op: 'treeList', folders: [] });
-  if (!('bindings' in listing) || !active()) return;
-  const linked = listing.bindings.find(b => b.path === path && !b.missing && useStore.getState().nodes.some(n =>
-    n.id === b.nodeId && n.data.attachments?.some(a => a.id === b.attachmentId)));
-  if (linked) { useUiStore.getState().setArrivalFocusNodeId(linked.nodeId); return; }
   const [{ base64, revision }, { processFile, TEXT_EXTENSIONS, HTML_EXTENSIONS }, { buildContentNode }] = await Promise.all([
     canvasFiles(canvasId, { op: 'treeRead', path }), import('./attachments'), import('./content'),
   ]);

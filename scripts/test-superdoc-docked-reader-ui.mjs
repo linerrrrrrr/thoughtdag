@@ -111,6 +111,112 @@ try {
   await page.waitForFunction(() => window.__dockSessions[1].element.innerText.includes('DRAFT[HERE]'));
   assert.ok(await page.evaluate(() => window.__dockSessions[1].dirty && window.__dockSessions[1].instance === window.__dockInstances[1]));
   check('Resizing the reader and bringing its card back into view preserve the unsaved document and the insertion point');
+
+  const cardFreeze = nodeB.locator('[data-document-freeze]');
+  const reader = page.locator('[data-reader-docked]');
+  const readerFreeze = reader.locator('[data-document-freeze]');
+  const confirm = page.getByRole('alertdialog');
+  await readerFreeze.click();
+  await confirm.getByRole('button', { name: '继续编辑' }).waitFor();
+  assert.equal(await confirm.getByRole('button', { name: '继续编辑' }).evaluate(button => button === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  await readerFreeze.click();
+  await confirm.waitFor();
+  await page.mouse.click(20, 20);
+  await confirm.waitFor({ state: 'detached' });
+  assert.equal(await readerFreeze.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => window.__dockSessions[1].dirty), true);
+  check('Escape and an outside click keep the reader, editor and pending changes');
+
+  await page.evaluate(() => {
+    const instance = window.__dockSessions[1].instance;
+    const original = instance.export;
+    instance.export = async () => { instance.export = original; throw new Error('Test save failure'); };
+  });
+  await cardFreeze.click();
+  await confirm.getByRole('button', { name: '保存并冻结' }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-document-freeze="dock-att-2"]').disabled
+    && !window.__dockSessions[1].saving);
+  assert.equal(await readerFreeze.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => window.__dockSessions[1].dirty), true);
+  await page.locator('[data-toaster]').getByText('无法保存此文档。修改已保留，请重试。').waitFor();
+  await page.locator('[data-toaster] button').last().click();
+  check('A failed save leaves the shared draft available for retry');
+
+  await readerFreeze.click();
+  await confirm.getByRole('button', { name: '保存并冻结' }).click();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const surface of [reader, nodeB]) {
+    await surface.locator('[data-document-freeze="dock-att-2"][aria-pressed="true"]').waitFor();
+    const preview = surface.locator('[data-docx-preview]');
+    await preview.getByText(/DRAFT\[HERE\]/).first().waitFor();
+    await preview.click({ position: { x: 30, y: 30 } });
+    await preview.evaluate(el => {
+      const text = 'DRAFT[HERE]';
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const at = node.textContent.indexOf(text);
+        if (at < 0) continue;
+        const range = new Range();
+        range.setStart(node, at); range.setEnd(node, at + text.length);
+        const selection = window.getSelection();
+        selection.removeAllRanges(); selection.addRange(range);
+        return;
+      }
+      throw new Error('Saved edit missing from preview');
+    });
+    await page.keyboard.press('Control+c');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'DRAFT[HERE]');
+    assert.equal(await surface.locator('[data-superdoc-scroll]').count(), 0);
+  }
+  await page.waitForFunction(() => !window.__dockSessions[1].instance);
+  assert.equal(await page.locator('[data-document-card="dock-att-1"] [data-document-freeze]').getAttribute('aria-pressed'), 'false');
+  await page.screenshot({ path: `${output}/frozen-canvas-and-reader.png` });
+  await page.evaluate(async () => {
+    (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
+    window.__ui.getState().setReaderWidth(420);
+  });
+  const header = reader.locator('[data-reader-heading]');
+  assert.equal(await header.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, 'Narrow reader header fits both name and switch');
+  await page.screenshot({ path: `${output}/frozen-narrow-dark.png` });
+  check('Both surfaces show the saved edit, clicks keep the lightweight reader open and the other file stays independent');
+
+  await page.evaluate(async () => { await (await import('/src/lib/persistence.ts')).flushPendingWrites(); });
+  await page.reload();
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('dock-node-2', { attachmentId: 'dock-att-2' }));
+  await reader.locator('[data-document-freeze][aria-pressed="true"]').waitFor();
+  await reader.locator('[data-docx-preview]').getByText(/DRAFT\[HERE\]/).first().waitFor();
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 }));
+  const headerB = await nodeB.locator('.material-header .material-label').boundingBox();
+  const beforeX = await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'dock-node-2').position.x);
+  await page.mouse.move(headerB.x + headerB.width / 2, headerB.y + headerB.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(headerB.x + headerB.width / 2 + 55, headerB.y + headerB.height / 2 + 12, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(x => window.__store.getState().nodes.find(n => n.id === 'dock-node-2').position.x > x + 30, beforeX);
+  await nodeB.hover();
+  const port = await nodeB.locator('[data-connection-role="source"][data-connection-side="bottom"]').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    // On a selected card the inner half of the port wires, and the outer half resizes.
+    const y = rect.top + rect.height / 2 - 6;
+    if (document.elementFromPoint(x, y) !== el) throw new Error('The document output port is unreachable');
+    return { x, y };
+  });
+  await page.mouse.move(port.x, port.y);
+  await page.mouse.down();
+  await page.mouse.move(port.x, port.y + 100, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.__store.getState().edges.some(edge => edge.source === 'dock-node-2'));
+  assert.equal(await cardFreeze.getAttribute('aria-pressed'), 'true');
+  check('A frozen document can move and start a downstream connection without opening its editor');
+  await readerFreeze.click();
+  await reader.locator('[data-superdoc-scroll] .superdoc-text-run').first().waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-reader-docked] [data-superdoc-scroll]')?.innerText.includes('DRAFT[HERE]'));
+  check('Reopening retains the frozen reading mode and thawing restores the saved native revision');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   await writeFile(`${output}/result.json`, JSON.stringify({ checks, errors, writes }, null, 2));

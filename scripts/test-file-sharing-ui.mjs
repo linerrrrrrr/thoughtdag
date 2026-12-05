@@ -65,7 +65,7 @@ try {
   const dialog = page.locator('[data-share-dialog]');
   await dialog.waitFor();
   assert.equal(await dialog.locator('[data-share-copy], [data-share-link], input[readonly]').count(), 0);
-  assert.equal(await dialog.locator('[data-share-fullfile]').count(), 1);
+  assert.match(await dialog.locator('[data-share-fullfile]').innerText(), /\.json/i);
   assert.equal(await dialog.locator('[data-share-thought-map]').count(), 1);
   assert.equal(await dialog.locator('input[type=checkbox]').isChecked(), true);
   await page.screenshot({ path: resolve(output, 'share-dialog.png') });

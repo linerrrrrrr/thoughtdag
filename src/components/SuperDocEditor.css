@@ -10,6 +10,9 @@
 .docx-document-actions button:focus-visible, .docx-return-view:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .docx-view-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--color-wash); }
 .docx-card-preview { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.docx-frozen-host { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.docx-frozen-reading { width: 100%; max-width: var(--reader-page-width, 100%); margin-inline: auto; padding: var(--spacing-surface-inset); overflow-wrap: anywhere; user-select: text; }
+[data-reader-body] .docx-frozen-reading { padding: var(--spacing-related) 0; }
 .docx-card-preview[data-opening] { z-index: 1; background: var(--color-wash); }
 .docx-preview-sheet {
   position: relative; container-type: inline-size; width: min(calc(100% - var(--docx-fit-gutter)), var(--docx-paper-width));

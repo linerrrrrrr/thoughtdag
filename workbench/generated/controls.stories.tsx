@@ -90,6 +90,7 @@ export const WaitingPill = { ...componentStory('WaitingPill'), name: "待处理�
 export const WhatsNewDialog = { ...componentStory('WhatsNewDialog'), name: "版本更新介绍" };
 export const WhatsNewItems = { ...componentStory('WhatsNewItems'), name: "版本更新条目" };
 export const WhatsNewMediaView = { ...componentStory('WhatsNewMediaView'), name: "版本演示媒体" };
+export const WindowExitDialog = { ...componentStory('WindowExitDialog'), name: "WindowExitDialog" };
 export const WorkspaceAgentsPage = { ...componentStory('WorkspaceAgentsPage'), name: "Agent 设置页" };
 export const WorkspaceEdgesPage = { ...componentStory('WorkspaceEdgesPage'), name: "连线设置页" };
 export const WorkspaceGeneralPage = { ...componentStory('WorkspaceGeneralPage'), name: "界面设置页" };

@@ -1,4 +1,5 @@
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { useT } from '../../i18n';
 import { useUiStore, type ToastItem } from '../../lib/ui-store';
 
 const KIND_STYLES: Record<ToastItem['kind'], string> = {
@@ -14,6 +15,7 @@ const KIND_ICONS: Record<ToastItem['kind'], typeof Info> = {
 };
 
 export default function Toaster() {
+  const translate = useT();
   const jobShowing = useUiStore((s) => !!s.ladderJob);
   const toasts = useUiStore((s) => s.toasts);
   const dismissToast = useUiStore((s) => s.dismissToast);
@@ -44,6 +46,7 @@ export default function Toaster() {
               )}
             </div>
             <button
+              aria-label={translate('toast.dismiss')}
               onClick={() => dismissToast(t.id)}
               className="shrink-0 opacity-50 hover:opacity-100 transition-opacity"
             >

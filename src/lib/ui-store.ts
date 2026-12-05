@@ -5,6 +5,7 @@ import type { NodeDetailLevel } from '../types';
 import type { OverviewRulerMark } from './overview-ruler';
 
 interface ReaderJump {
+  editDocument?: boolean;
   page?: number;
   threadId?: string;
   attachmentId?: string;
@@ -28,6 +29,8 @@ interface ConfirmRequest {
   title?: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
+  initialFocus?: 'cancel' | 'confirm';
   danger?: boolean;
   resolve: (ok: boolean) => void;
 }

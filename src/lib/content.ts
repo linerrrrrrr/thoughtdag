@@ -124,6 +124,7 @@ export function clipboardTextToMarkdown(text: string): string {
     short materials skip the call (their name is label enough). */
 export function generateMaterialSummary(nodeId: string, name: string, text: string): void {
   if (text.length < 400) return;
+  const projectId = useProjects.getState().activeId;
   const node = useStore.getState().nodes.find((n) => n.id === nodeId);
   if (!node || !isContentKind(node.data.stepKind)) return;
   // Labels follow the INTERFACE language (the digest precedent): an English
@@ -133,6 +134,7 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
   backgroundCall([
     { role: 'user', content: `A source material on a thinking map:\n\n[${name}]\n${text.slice(0, 6000)}\n\nCompress it for a map plaque. Output exactly ONE line in the format: topic | takeaway\n\ntopic: the subject as a bare noun phrase. Hard limit: 6 characters for CJK languages, 14 characters otherwise.\n\ntakeaway: what this material contains or claims, one plain clause. Hard limit: 18 characters for CJK languages, 40 characters otherwise.\n\nBoth in ${labelLang} (the reader's interface language), regardless of the material's language. Never use dash characters (—, –, -); use commas or colons instead. Output only that one line.` },
   ]).then(({ text: raw }) => {
+    if (useProjects.getState().switching || useProjects.getState().activeId !== projectId) return;
     const line = raw.trim().split('\n')[0].trim();
     const m = line.match(/^([^|｜]+?)\s*[|｜]\s*(.+)$/s);
     const topic = m ? m[1].trim() : undefined;
@@ -283,19 +285,22 @@ async function normalizeImageForVision(base64: string, mimeType: string): Promis
  * on the attachment (extraction provenance).
  */
 export async function extractImage(nodeId: string, attId: string): Promise<void> {
+  const projectId = useProjects.getState().activeId;
+  const ownsCanvas = () => !useProjects.getState().switching && useProjects.getState().activeId === projectId;
   const st = useStore.getState();
   const att = st.nodes.find((n) => n.id === nodeId)?.data.attachments?.find((a) => a.id === attId);
   if (!att || !att.type.startsWith('image/')) return;
 
   const data = await getModelsOnce();
   const vision = apiVisionModels(data?.models ?? []);
-  if (vision.length === 0) return; // no vision model: the capabilities panel explains
+  if (!ownsCanvas() || vision.length === 0) return;
   const candidates = rankVision(vision);
 
   st.setAttachmentData(nodeId, attId, { isExtracting: true });
   const image = await normalizeImageForVision(att.content, att.type);
   const failures: string[] = [];
   for (const model of candidates) {
+    if (!ownsCanvas()) return;
     try {
       // a model that never answers passes to the next instead of leaving the image reading forever
       const text = await llmCall(
@@ -304,13 +309,21 @@ export async function extractImage(nodeId: string, attId: string): Promise<void>
         model.id,
         { timeoutMs: BACKGROUND_TIMEOUT_MS },
       );
-      useStore.getState().setAttachmentData(nodeId, attId, { isExtracting: false, extractedText: text.trim(), extractedBy: model.id });
+      if (!ownsCanvas()) return;
+      const current = useStore.getState().nodes.find(n => n.id === nodeId)?.data.attachments?.find(a => a.id === attId);
+      if (!current?.isExtracting) return;
+      if (current.extractedText !== att.extractedText) {
+        st.setAttachmentData(nodeId, attId, { isExtracting: false });
+        return;
+      }
+      st.setAttachmentData(nodeId, attId, { isExtracting: false, extractedText: text.trim(), extractedBy: model.id });
       generateMaterialSummary(nodeId, att.name, text.trim());
       if (failures.length > 0) {
         toast('info', `${t('content.extractFellBack')} ${model.name} — ${failures.join('; ')}`);
       }
       return;
     } catch (err) {
+      if (!ownsCanvas()) return;
       const msg = err instanceof Error ? err.message : String(err);
       failures.push(`${model.name}: ${msg}`);
       // Key problems are permanent for the session — skip this model next time

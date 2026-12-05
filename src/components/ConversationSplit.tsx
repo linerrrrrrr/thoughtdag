@@ -66,6 +66,7 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
   // ceiling, the remaining pane must consume all remaining space, not a fraction.
   const questionGrow = ratio * 100;
   const answerGrow = (1 - ratio) * 100;
+  const awaitingNodeSize = surface === 'node' && !contentHeight.total;
 
   // Canvas cards keep stable outer geometry. Panel reading space also stops
   // at the full-content height instead of filling the window with empty space.
@@ -84,7 +85,9 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
     observer.observe(answerRef.current);
     if (toolsRef.current) observer.observe(toolsRef.current);
     if (rootRef.current) observer.observe(rootRef.current);
-    measure();
+    // A remounted canvas card receives its first size before paint. Use its
+    // intrinsic content for that layout instead of forcing layout per card.
+    if (surface === 'panel') measure();
     return () => observer.disconnect();
   }, [surface]);
 
@@ -158,10 +161,10 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
 
   return (
     <div ref={rootRef} className={`conversation-split${preview?.nodeId === nodeId ? ' conversation-split--dragging' : ''}`}
-      style={{ '--conversation-natural-height': `${fullHeight}px`, height: panelHeight } as CSSProperties}
+      style={{ '--conversation-natural-height': awaitingNodeSize ? 'auto' : `${fullHeight}px`, height: panelHeight } as CSSProperties}
       data-conversation-split={surface} data-conversation-node-id={nodeId}>
       <div id={`${id}-question`} className="conversation-split-question nodrag nopan nowheel"
-        data-conversation-split-question style={{ flexGrow: questionGrow, maxHeight: contentHeight.question + 1 }}>
+        data-conversation-split-question style={{ flexGrow: questionGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.question + 1 }}>
         <div ref={questionRef} className="conversation-split-content">{question}{!dockQuestionActions && questionActions}</div>
       </div>
       {surface === 'node' && <div ref={toolsRef} className="shrink-0" data-split-question-tools>
@@ -180,7 +183,7 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
         onClick={event => event.stopPropagation()}
         onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if (adjustable) setRatio(nodeId, DEFAULT_QUESTION_HEIGHT_RATIO); }} />
       <div id={`${id}-answer`} className="conversation-split-answer nodrag nopan nowheel"
-        data-conversation-split-answer style={{ flexGrow: answerGrow, maxHeight: contentHeight.answer + 1 }}><div ref={answerRef} className="conversation-split-content">{answer}</div></div>
+        data-conversation-split-answer style={{ flexGrow: answerGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.answer + 1 }}><div ref={answerRef} className="conversation-split-content">{answer}</div></div>
     </div>
   );
 }

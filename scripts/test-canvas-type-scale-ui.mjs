@@ -570,7 +570,9 @@ async function checkScopedTypographyReset() {
   const draftSize = await handleSize('bodySize');
   assert.ok(draftSize > applied.bodySize);
   await selectRule('summaryTitle');
-  assert.match(await propertyReset.getAttribute('aria-description'), /摘要标题和摘录/);
+  const resetHint = settingsPanel.locator('[id="' + await propertyReset.getAttribute('aria-describedby') + '"]');
+  assert.ok(await resetHint.isVisible());
+  assert.match(await resetHint.innerText(), /摘要标题和摘录/);
   await propertyReset.click();
   const afterSummary = { ...applied, summaryExponent: 0 };
   assert.deepEqual(JSON.parse(await storedSettings()), afterSummary, 'Summary reset saves just its shared exponent');
@@ -584,7 +586,7 @@ async function checkScopedTypographyReset() {
   await propertyReset.click();
   assert.deepEqual(JSON.parse(await storedSettings()), afterSummary, 'A fixed property preserves both applied curves');
   await selectRule('contentX');
-  assert.match(await propertyReset.getAttribute('aria-description'), /共用阅读倍率/);
+  assert.match(await resetHint.innerText(), /共用阅读倍率/);
   await propertyReset.click();
   assert.deepEqual(JSON.parse(await storedSettings()), { bodySize: 16, bodyExponent: 1, summaryExponent: 0 },
     'Restoring the composite column offset restores its actual reading scale');

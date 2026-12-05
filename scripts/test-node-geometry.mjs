@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { applyNodeChanges } from '@xyflow/react';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const temporary = mkdtempSync(join(tmpdir(), 'tdag-geometry-'));
@@ -33,11 +34,18 @@ try {
     stdin: { contents: `
       export * from './lib/node-geometry';
       export { resizeEdges } from './lib/resize-controls';
-      export { registerNodeContentHeightMeasure, measureConversationContentHeight } from './lib/node-content-height';
+      export { contentHeightKey, registerNodeContentHeightMeasure, measureConversationContentHeight } from './lib/node-content-height';
       import { create } from 'zustand';
+      import { persist } from 'zustand/middleware';
       import { createNodeSlice } from './store/slices/nodes';
       import { createHistorySlice } from './store/slices/history';
-      export const makeStore = () => create((...args) => ({ ...createNodeSlice(...args), ...createHistorySlice(...args), events: [], logEvent: () => {} }));
+      import { createNodeMeasurements } from './store/node-measurements';
+      export { onlyObservedDimensions, editedNodesChanged } from './store/node-measurements';
+      const slices = (...args) => ({ ...createNodeSlice(...args), ...createHistorySlice(...args), events: [], logEvent: () => {} });
+      export const makeStore = storage => create((set, get, api) => {
+        const state = (...args) => ({ ...slices(...args), ...createNodeMeasurements(set) });
+        return (storage ? persist(state, { name: 'geometry', storage, skipHydration: true }) : state)(set, get, api);
+      });
     `, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
     loader: { '.css': 'empty' },
@@ -49,13 +57,91 @@ try {
   });
   const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy,
     resizeFromEdge, restoreResizeGeometry, resizeEdges, newNodeWidth, registerNodeContentHeightMeasure,
-    measureConversationContentHeight, makeStore } = await import(pathToFileURL(bundle).href);
+    measureConversationContentHeight, contentHeightKey, repeatsNodeMeasurements, onlyObservedDimensions, editedNodesChanged, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
     attachments: [], highlights: [], tokenCount: 0, ...data,
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
+
+  test('repeated content limits do not schedule another persisted write', () => {
+    const writes = [];
+    const store = makeStore({ setItem: (_name, value) => writes.push(value.state.nodes[0].height) });
+    const original = [node('measured', 600, 800)];
+    store.setState({ nodes: original, history: [{ nodes: original, edges: [] }], historyIndex: 0 });
+    const normalize = store.getState().normalizeNodeContentHeight;
+    normalize('measured', 500);
+    normalize('measured', 500);
+    normalize('measured', 700);
+    normalize('removed', 500);
+    assert.deepEqual(writes, [800, 500]);
+    assert.equal(store.getState().history[0].nodes[0].height, 500);
+  });
+
+  test('only repeated dimension reports can bypass a graph update', () => {
+    const nodes = [{ ...node('measured'), measured: { width: 600, height: 480 } }];
+    const report = { id: 'measured', type: 'dimensions', dimensions: nodes[0].measured };
+    const repeated = changes => repeatsNodeMeasurements(changes, nodes, applyNodeChanges(changes, nodes));
+    assert.equal(repeated([report]), true);
+    assert.equal(repeated([{ ...report, dimensions: { width: 600.5, height: 480 } }]), false);
+    assert.equal(repeated([{ ...report, setAttributes: 'height' }]), false);
+    assert.equal(repeated([{ ...report, resizing: true }]), false);
+    assert.equal(repeated([report, { id: 'measured', type: 'position', position: { x: 5, y: 0 } }]), false);
+  });
+
+  test('normalization reads layout only if a saved size or the active undo size can shrink', () => {
+    const store = makeStore();
+    const natural = { ...node('observed'), height: undefined };
+    const kept = { ...natural, height: 510, data: { ...natural.data,
+      contentHeightIntent: { height: 510, content: contentHeightKey(natural.data) } } };
+    let reads = 0;
+    const normalize = (current, snapshot) => {
+      store.setState({ nodes: [current], history: [{ nodes: [snapshot], edges: [] }], historyIndex: 0 });
+      store.getState().normalizeNodeContentHeight(current.id, () => { reads++; return 375; });
+    };
+    normalize(natural, natural);
+    normalize(kept, kept);
+    assert.equal(reads, 0);
+    const legacy = { ...natural, style: { height: '620px' } };
+    normalize(natural, legacy);
+    assert.equal(reads, 1);
+    assert.equal(store.getState().history[0].nodes[0].height, 375);
+    const edited = { ...kept, data: { ...kept.data, response: 'new answer' } };
+    normalize(edited, edited);
+    assert.equal(reads, 2);
+    assert.equal(store.getState().nodes[0].height, 375);
+  });
+
+  test('observed dimensions notify geometry consumers without dirtying a graph or swallowing the next edit', () => {
+    const writes = [];
+    const edits = [];
+    const store = makeStore({ setItem: (_key, value) => writes.push(value.state.nodes) });
+    store.subscribe((state, previous) => edits.push(editedNodesChanged(state, previous)));
+    const nodes = [node('observed')];
+    store.getState().setNodes(nodes);
+    const report = { type: 'dimensions', id: nodes[0].id, dimensions: { width: 605, height: 420 } };
+    assert.equal(onlyObservedDimensions([report]), true);
+    const measured = applyNodeChanges([report], nodes);
+    store.getState().setMeasuredNodes(measured);
+    assert.deepEqual(edits, [true, false]);
+    assert.deepEqual(writes, [nodes]);
+    assert.deepEqual(store.getState().nodes[0].measured, report.dimensions);
+    for (const change of [{ ...report, setAttributes: 'width' }, { ...report, resizing: false }, { type: 'position', id: 'observed' }]) {
+      assert.equal(onlyObservedDimensions([report, change]), false);
+    }
+    const mixed = [report, { ...report, setAttributes: 'width' }];
+    const resized = applyNodeChanges(mixed, measured);
+    assert.equal(onlyObservedDimensions(mixed), false);
+    store.getState().setNodes(resized);
+    assert.deepEqual(edits, [true, false, true]);
+    assert.deepEqual(writes, [nodes, resized]);
+    assert.equal(resized[0].width, 605);
+    const observedAgain = applyNodeChanges([{ ...report, dimensions: { width: 605, height: 481 } }], resized);
+    store.getState().setMeasuredNodes(observedAgain);
+    assert.deepEqual(writes, [nodes, resized]);
+    assert.equal(store.getState().nodes[0].measured.height, 481);
+  });
 
   test('new cards use the median across the canvas, excluding frames and preserving fractional widths', () => {
     const frame = node('frame', 3000, 1000, { stepKind: 'frame' });

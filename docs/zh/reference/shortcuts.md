@@ -1,5 +1,7 @@
 # 键盘快捷键
 
+Windows 和 Linux 桌面版默认收起菜单栏。单按 `Alt` 可以展开，按 `Esc` 返回画布。macOS 的应用菜单在屏幕顶部。
+
 | 操作 | macOS | Windows / Linux |
 |---|---|---|
 | 撤销 | `Cmd+Z` | `Ctrl+Z` |

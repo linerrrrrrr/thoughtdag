@@ -204,7 +204,7 @@ export default defineConfig({
   },
   head: [
     ['meta', { name: 'theme-color', content: '#f7f4ed' }],
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${docsBase}thoughtdag-mark.svg` }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${docsBase}favicon.svg?v=td` }],
   ],
   locales: {
     root: {

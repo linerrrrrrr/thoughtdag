@@ -4,11 +4,12 @@ import { triggerParadigmCascade } from '../store/streaming';
 import { saveContentNodeSource } from './content';
 import { isStructuralEdge } from './graph';
 import { useUiStore } from './ui-store';
+import { nodeDraftKey } from './node-draft-key';
 
 /** Canvas and reader edit one session draft. Only an explicit save can advance a waiting step. */
 export function useNoteDraft(id: string, saved: string) {
   const projectId = useProjects(state => state.activeId);
-  const key = `note:${JSON.stringify([projectId, id])}`;
+  const key = nodeDraftKey('note', projectId, id);
   const retained = useUiStore(state => state.drafts[key]);
   const canContinueWorkflow = useStore(state => state.edges.some(edge =>
     edge.source === id && isStructuralEdge(edge) && state.nodes.some(node => node.id === edge.target

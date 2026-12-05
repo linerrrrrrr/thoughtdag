@@ -69,7 +69,8 @@ export function createDocxHighlightIndex(instance: SuperDoc, attachment: Attachm
     timer = setTimeout(() => { void flush(); }, delay);
   };
   const unsubscribe = instance.ui.document.onChange(() => changed(strokes.length ? 0 : 220));
-  // Clean files already expose their saved index. Only existing marks need initial block addresses.
+  // Clean files already expose their saved index. Existing marks can carry
+  // addresses from before an externally saved revision, so revalidate them.
   if (marks.length) changed(0);
 
   return {

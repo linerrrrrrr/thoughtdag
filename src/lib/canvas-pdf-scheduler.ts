@@ -1,8 +1,10 @@
 import { createContext, useContext, useLayoutEffect } from 'react';
 import { useStoreApi } from '@xyflow/react';
+import { PdfPageRenderQueue } from './pdf-page-render-queue';
 
 /** Per viewport. Ready text stays mounted; only new page work joins this queue. */
 export class CanvasPdfScheduler {
+  readonly frozenPages = new PdfPageRenderQueue(true);
   private dragging = false;
   private settleAt = 0;
   private frame = 0;
@@ -14,6 +16,7 @@ export class CanvasPdfScheduler {
     this.dragging = dragging;
     // Only queued pages need a wakeup. Ordinary canvas movement has no timers.
     this.settleAt = dragging || released ? 0 : performance.now() + 80;
+    this.frozenPages.canvasMotion(dragging, this.settleAt);
     this.schedule();
   }
 

@@ -1,5 +1,6 @@
 // Run against Vite in an isolated browser context; all API writes are blocked.
 import assert from 'node:assert/strict';
+import { readNodeDraft } from './fixtures/node-drafts.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -32,7 +33,7 @@ const response = () => node().locator('[data-canvas-response-editor]');
 const current = () => page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'dismiss-node').data);
 const blank = () => page.mouse.click(900, 840);
 const check = name => { checks.push(name); console.log('PASS', name); };
-const draft = key => page.evaluate(key => window.__ui.getState().drafts[key + ':dismiss-node'], key);
+const draft = field => readNodeDraft(page, field, 'dismiss-node');
 const focusNode = () => page.evaluate(() => window.__store.getState().setSelectedNodeId('dismiss-node'));
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5189', { waitUntil: 'networkidle' });
@@ -186,6 +187,62 @@ try {
   await node().locator('[data-edit-question]').click();
   await page.screenshot({ path: 'local-tests/edit-dismiss/dark-editor.png' });
   await question().press('Escape');
+  const backup = await page.evaluate(() => JSON.stringify({
+    name: 'Duplicate import', nodes: window.__store.getState().nodes, edges: [],
+  }));
+  const importCopy = () => page.evaluate(async text => {
+    const { importProjectFromFile } = await import('/src/lib/export.ts');
+    if (!await importProjectFromFile(new File([text], 'copy.thoughtdag.json'))) throw Error('Import failed');
+    return window.__projects.getState().activeId;
+  }, backup);
+  const firstCopy = await importCopy();
+  await node().locator('[data-edit-response]').click();
+  const savedAnswer = await response().inputValue();
+  assert.ok(savedAnswer);
+  await response().fill('');
+  await blank();
+  const secondCopy = await importCopy();
+  assert.notEqual(secondCopy, firstCopy);
+  await node().locator('[data-edit-response]').click();
+  assert.equal(await response().inputValue(), savedAnswer);
+  await response().fill('Only on the second canvas');
+  await blank();
+  await page.evaluate(async id => (await import('/src/store/projects.ts')).switchProject(id), firstCopy);
+  await node().locator('[data-edit-response]').click();
+  assert.equal(await response().inputValue(), '');
+  await blank();
+  await page.evaluate(async id => (await import('/src/store/projects.ts')).switchProject(id), secondCopy);
+  await node().locator('[data-edit-response]').click();
+  assert.equal(await response().inputValue(), 'Only on the second canvas');
+  check('duplicate imports keep independent answer drafts, including an intentionally empty draft');
+  const attachImage = () => page.evaluate(() => window.__store.getState().addAttachment('dismiss-node', {
+    id: 'sample', name: 'sample.png', type: 'image/png', size: 64,
+    content: document.createElement('canvas').toDataURL().split(',')[1], extractedText: 'Original extraction',
+  }));
+  await attachImage();
+  let releaseExtraction;
+  const release = new Promise(resolve => { releaseExtraction = resolve; });
+  await page.route('**/api/claude', async route => {
+    await release;
+    await route.fulfill({ json: { text: 'Late extraction' } });
+  });
+  const requested = page.waitForRequest('**/api/claude');
+  await page.evaluate(async () => {
+    const { setModelsCache } = await import('/src/lib/use-models.ts');
+    setModelsCache({ default: 'vision-test', models: [{ id: 'vision-test', name: 'Vision test', vision: true }] });
+    const { extractImage } = await import('/src/lib/content.ts');
+    window.__pendingExtraction = extractImage('dismiss-node', 'sample');
+  });
+  await requested;
+  await page.evaluate(async id => (await import('/src/store/projects.ts')).switchProject(id), firstCopy);
+  await attachImage();
+  releaseExtraction();
+  await page.evaluate(() => window.__pendingExtraction);
+  const extraction = await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'dismiss-node').data.attachments[0]);
+  assert.equal(extraction.extractedText, 'Original extraction');
+  check('a late image extraction cannot update the same attachment in another imported canvas');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
   console.log(`${checks.length} interaction checks passed; no API writes or page errors.`);
 } catch (error) {
   await mkdir('local-tests/edit-dismiss', { recursive: true });

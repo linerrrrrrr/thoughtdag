@@ -56,10 +56,11 @@ export function ArrangeItems({ ids, getViewportRect, onClose }: { ids: string[];
     {actions.map(({ action, label, icon: Icon }, index) => {
       const minimum = action.startsWith('distribute') ? (reference === 'selection' ? 3 : 2) : (reference === 'selection' ? 2 : 1);
       const disabled = unitCount < minimum;
+      const unavailableReason = disabled ? fmt(t('arrange.minimum'), { n: minimum }) : undefined;
       return <div key={action}>
         {(index === 3 || index === 6) && <div className="my-1 border-t border-line" role="separator" />}
         <button type="button" role="menuitem" className={itemClass} disabled={disabled}
-          data-tooltip={disabled ? fmt(t('arrange.minimum'), { n: minimum }) : undefined}
+          aria-description={unavailableReason} data-tooltip={unavailableReason}
           onClick={() => run(action)} data-arrange-action={action}>
           <Icon size={15} strokeWidth={1.75} className="text-ink-muted shrink-0" aria-hidden="true" />{t(label)}
         </button>

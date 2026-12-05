@@ -303,12 +303,12 @@ Codex 的状态根目录默认是 `~/.codex`，可由 `CODEX_HOME` 指定；这�
 | Pi 会话 | `~/.pi/agent/sessions/<cwd编码>/*.jsonl` | Agent 管 |
 | Harness 会话 | `${DSH_HOME 或 ~/.dsh}/sessions/<cwd编码>/<session>/session*.jsonl.zstd` | 宿主管；读取已适配版本 |
 | Agent 登录和配置 | 各 Agent 原有机制 | 原生登录仍由原生系统管理，不拷贝进画布或 API 设置 |
-| 业务项目文件 | Codex 使用所属画布的外部目录，其他运行时沿用各自的工作目录规则 | 用户和 Agent 可直接操作目录内的文件 |
-| 画布外部目录 | `<项目数据根>/workspaces/<存储命名空间>/<canvasId>/external` | 每张本地画布一个目录，连接设置显示实际路径 |
-| 画布文件 | 在单独的文档存储中按节点和附件隔离 | 连接材料或在问题中引用节点编号时向 Agent 提供内部路径 |
+| 业务项目文件 | Codex 在所属画布的 `.thoughtdag/work/` 内运行，其他运行时沿用各自的工作目录规则 | 连接设置显示实际工作目录 |
+| 画布可见目录 | `Canvas Files/<画布名称>/`，旧文件可经同名目录链接访问 | 「画布文件」提供资源管理器入口与相对路径 |
+| 画布文件 | 普通文件保存在画布可见目录，一个文件可由多个节点引用 | 在问题中引用节点编号会向 Agent 提供对应文件路径 |
 | guard | 原生节点默认沿用运行时设置 | Codex 随运行请求接收画布审批模式，Pi 与 Claude Code 通过 `<cwd>/.thoughtdag/guard.json` 读取显式设置 |
-| 画布主数据 | IndexedDB，按 origin/应用 profile 隔离 | 保留应用数据语义；需要明确可备份的完整持久化形式 |
-| PDF 等附件原件 | IndexedDB `att-content:<id>` 等 | 必须被完整备份覆盖；主数据之外的附件不能遗漏 |
+| 画布主数据 | 源码项目默认使用 `local-data/data/thoughtdag.sqlite`，纯静态网页使用 IndexedDB | 在文件树中生成画布 JSON 副本，可以编辑后作为新画布导入 |
+| PDF 等附件原件 | 本地存储库中的 `att-content:<id>` 等记录，已关联的普通文件也能从可见目录访问 | 画布 JSON 包含节点附件，单独分发未挂到节点的资料时需同时复制文件 |
 | 画布索引源记录 | `${THOUGHTDAG_HOME 或 ~/.thoughtdag}/canvases/*.thoughtdag.json`，目前桌面写入 | 这是精简可检索记录，不是完整画布备份 |
 | 历史索引、主题档案 | `${THOUGHTDAG_HOME 或 ~/.thoughtdag}/` 下 JSON/JSONL 等 | 应用管；索引可重建，人工编辑的档案不能一律当缓存删掉 |
 | API 设置和密钥 | 当前可在 localStorage，服务端也读取环境变量/.env | 不宣称现有加密存储；目标将凭据与普通配置分离 |

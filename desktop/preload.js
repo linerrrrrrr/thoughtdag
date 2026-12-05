@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('desktop', {
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  closeWindow: () => ipcRenderer.invoke('shell:close-window'),
   onUpdateEvent: (cb) => { ipcRenderer.on('update:event', (_e, data) => cb(data)); },
   // Windows and Linux: keep running in the tray when the window closes
   // (#77). macOS hides on close by itself, so the page offers no switch there.
@@ -48,7 +49,7 @@ contextBridge.exposeInMainWorld('desktopAgents', {
   abort: (runId) => ipcRenderer.invoke('agents:abort', runId),
   steer: (runId, prompt) => ipcRenderer.invoke('agents:steer', runId, prompt),
   workspace: (canvasId) => ipcRenderer.invoke('agents:workspace', canvasId),
-  canvasWorkspace: (canvasId, namespace) => ipcRenderer.invoke('agents:canvas-workspace', canvasId, namespace),
+  canvasWorkspace: (canvasId, namespace, canvasName, purpose) => ipcRenderer.invoke('agents:canvas-workspace', canvasId, namespace, canvasName, purpose),
   answer: (runId, requestId, response) => ipcRenderer.invoke('agents:answer', runId, requestId, response),
   guardWrite: (cwd, config) => ipcRenderer.invoke('agents:guard-write', cwd, config),
   pickCwd: () => ipcRenderer.invoke('agents:pick-cwd'),

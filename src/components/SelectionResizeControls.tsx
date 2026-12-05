@@ -324,7 +324,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     role="group" aria-label={t('selection.region')} data-selection-gesture={active || undefined}
     data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
     style={canvasBoundsStyle(bounds)}>
-    {movable && <button type="button" data-selection-move className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
+    {movable && <button type="button" data-selection-move data-tooltip="" className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
       aria-label={t('selection.move')} onPointerDown={event => start(event, 'move')} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
@@ -363,7 +363,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
             className="shape-resize-handle react-flow__resize-control nodrag nopan" data-resize-edge={edge} data-selection-resize={!sizeObjects || !id ? axis : undefined}
             data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
               : edge === 'top-right' || edge === 'bottom-left' ? 'resize-antidiagonal' : 'resize-diagonal'}
-            aria-label={t(`resizeEdge.${edge}`)} data-resize-active={active === edge || undefined}
+            aria-label={t(`resizeEdge.${edge}`)} data-tooltip="" data-resize-active={active === edge || undefined}
             onPointerDown={event => start(event, edge)} onPointerMove={move}
             onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
             onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}

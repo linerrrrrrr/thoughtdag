@@ -110,7 +110,7 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
         className="shape-resize-handle nodrag nopan"
         data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
           : edge === 'top-right' || edge === 'bottom-left' ? 'resize-antidiagonal' : 'resize-diagonal'}
-        aria-label={`${t('selection.resizeRegion')} · ${t(`resizeEdge.${edge}`)}`} data-resize-active={active === edge || undefined}
+        aria-label={`${t('selection.resizeRegion')} · ${t(`resizeEdge.${edge}`)}`} data-tooltip="" data-resize-active={active === edge || undefined}
         onPointerDown={event => {
           if (event.button !== 0 || drag.current || !root) return;
           event.stopPropagation();

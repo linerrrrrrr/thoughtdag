@@ -1,9 +1,11 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Attachment } from '../types';
+import type { MessageKey } from '../i18n';
 import { decodeBytes, loadNodePdfFile, nodeFileVaultKey } from './attachment-vault';
 import { vaultBinaryAddress } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
 import { readPdfVaultBytes } from './pdf-file-background';
+import { blockWindowUnload } from './window-exit';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type PdfTask = ReturnType<Pdfjs['getDocument']>;
@@ -31,6 +33,7 @@ export interface PdfDocumentResource {
   timer?: ReturnType<typeof setTimeout>;
   lastUsed: number;
   pages: Map<number, CachedPdfPage>;
+  frozenProject?: string;
   pageRatios: Map<number, number>;
   widths: Map<'compact' | 'reader', number>;
   canvasScroll?: { top: number; left: number };
@@ -40,6 +43,16 @@ const RETAIN_MS = 30_000;
 const MAX_IDLE_DOCUMENTS = 4;
 const MAX_PAGE_PIXELS = 4_000_000;
 const resources = new Map<string, PdfDocumentResource>();
+const frozenResources = new Set<PdfDocumentResource>();
+const pageAccess = new WeakMap<CachedPdfPage, number>();
+let accessOrder = 0;
+interface PdfSaveDocument { name: string; projectId: string | null; nodeId: string; attachmentId: string }
+export interface PdfSaveFailure extends PdfSaveDocument { error: MessageKey }
+const saves = new Map<string, PdfSaveDocument>();
+const saveListeners = new Set<() => void>();
+const exitWrites = new Set<PdfSaveDocument>();
+let exitFailures: readonly PdfSaveFailure[] = [];
+let savingDocuments: readonly PdfSaveDocument[] = [];
 let pdfjsPromise: Promise<Pdfjs> | undefined;
 
 export function loadPdfjs(): Promise<Pdfjs> {
@@ -53,6 +66,52 @@ export function loadPdfjs(): Promise<Pdfjs> {
 
 export const pdfDocumentKey = (projectId: string | null, nodeId: string, attachmentId: string) =>
   JSON.stringify([projectId, nodeId, attachmentId]);
+
+export const isPdfDocumentSaving = (projectId: string | null, nodeId: string, attachmentId: string) =>
+  saves.has(pdfDocumentKey(projectId, nodeId, attachmentId));
+
+export const getPendingPdfSaves = () => savingDocuments;
+export const getExitPdfFailures = () => exitFailures;
+
+export function clearExitPdfFailures() {
+  exitWrites.clear();
+  if (!exitFailures.length) return;
+  exitFailures = [];
+  publishSaves();
+}
+
+export function subscribePdfSaves(listener: () => void) {
+  saveListeners.add(listener);
+  return () => { saveListeners.delete(listener); };
+}
+
+function publishSaves() {
+  savingDocuments = [...saves.values()];
+  for (const listener of saveListeners) listener();
+}
+
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (saves.size && blockWindowUnload(event)) {
+    for (const doc of saves.values()) exitWrites.add(doc);
+  }
+}
+
+export function beginPdfDocumentSave(resource: PdfDocumentResource, doc: PdfSaveDocument) {
+  if (saves.has(resource.key) || resource.disposed) return;
+  // The write owns the document until it finishes, even after both views close.
+  resource.refs++;
+  saves.set(resource.key, doc);
+  exitFailures = exitFailures.filter(item => pdfDocumentKey(item.projectId, item.nodeId, item.attachmentId) !== resource.key);
+  if (saves.size === 1) window.addEventListener('beforeunload', beforeUnload);
+  publishSaves();
+  return (error?: MessageKey) => {
+    if (exitWrites.delete(doc) && error) exitFailures = [...exitFailures, { ...doc, error }];
+    saves.delete(resource.key);
+    if (!saves.size) window.removeEventListener('beforeunload', beforeUnload);
+    releasePdfDocument(resource);
+    publishSaves();
+  };
+}
 
 /** Both readers paint the current canvas marks separately from the PDF pages. */
 export async function readPdfPageBytes(attachment: Attachment): Promise<Uint8Array> {
@@ -85,6 +144,7 @@ function dispose(resource: PdfDocumentResource) {
   resource.disposed = true;
   if (resource.timer) clearTimeout(resource.timer);
   if (resources.get(resource.key) === resource) resources.delete(resource.key);
+  frozenResources.delete(resource);
   resource.pages.clear();
   if (resource.document) void resource.document.destroy();
   else if (resource.task) void resource.task.destroy();
@@ -157,13 +217,44 @@ export function getCachedPdfPage(resource: PdfDocumentResource, page: number, wi
   if (!cached || cached.width !== width || cached.pixelRatio !== pixelRatio) return undefined;
   resource.pages.delete(page);
   resource.pages.set(page, cached);
+  pageAccess.set(cached, ++accessOrder);
   return cached;
+}
+
+function trimFrozenPages(project: string) {
+  const entries = [...frozenResources].filter(resource => resource.frozenProject === project)
+    .flatMap(resource => [...resource.pages].map(([page, snapshot]) => ({
+      resource, page, order: pageAccess.get(snapshot) ?? 0, pixels: snapshot.canvas.width * snapshot.canvas.height,
+    })));
+  let pixels = entries.reduce((sum, entry) => sum + entry.pixels, 0);
+  if (pixels <= MAX_PAGE_PIXELS) return;
+  for (const entry of entries.sort((a, b) => a.order - b.order)) {
+    entry.resource.pages.delete(entry.page);
+    pixels -= entry.pixels;
+    if (pixels <= MAX_PAGE_PIXELS) break;
+  }
+}
+
+export function setPdfCacheFrozen(resource: PdfDocumentResource, projectId: string | null, frozen: boolean) {
+  const project = frozen ? projectId ?? '' : undefined;
+  if (resource.disposed || resource.frozenProject === project) return;
+  resource.frozenProject = project;
+  if (project === undefined) frozenResources.delete(resource);
+  else {
+    frozenResources.add(resource);
+    trimFrozenPages(project);
+  }
 }
 
 export function cachePdfPage(resource: PdfDocumentResource, page: number, snapshot: CachedPdfPage) {
   if (resource.disposed) return;
   resource.pages.delete(page);
   resource.pages.set(page, snapshot);
+  pageAccess.set(snapshot, ++accessOrder);
+  if (resource.frozenProject !== undefined) {
+    trimFrozenPages(resource.frozenProject);
+    return;
+  }
   let pixels = [...resource.pages.values()].reduce((sum, value) => sum + value.canvas.width * value.canvas.height, 0);
   while (pixels > MAX_PAGE_PIXELS && resource.pages.size) {
     const oldest = resource.pages.keys().next().value as number;
@@ -173,4 +264,7 @@ export function cachePdfPage(resource: PdfDocumentResource, page: number, snapsh
   }
 }
 
-if (import.meta.hot) import.meta.hot.dispose(() => { resources.forEach(dispose); });
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  window.removeEventListener('beforeunload', beforeUnload);
+  resources.forEach(dispose);
+});

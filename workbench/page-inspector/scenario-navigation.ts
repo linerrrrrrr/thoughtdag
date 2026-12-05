@@ -79,8 +79,16 @@ export function useScenarioNavigation(active:boolean) {
         await set(projectStorageKey(galleryProjectId),{version:1,state:{...graph,events:[]}});
         const {drafts} = useUiStore.getState();
         const ids = new Set(graph.nodes.map(node => node.id));
-        useUiStore.setState({drafts:{...Object.fromEntries(Object.entries(drafts).filter(([key]) =>
-          !ids.has(key.slice(key.lastIndexOf(':')+1)))),...scenarioDrafts}});
+        useUiStore.setState({drafts:{...Object.fromEntries(Object.entries(drafts).filter(([key]) => {
+          const entity = key.slice(key.indexOf(':') + 1);
+          if (entity.startsWith('[')) {
+            try {
+              const [projectId, nodeId] = JSON.parse(entity);
+              return projectId !== galleryProjectId || !ids.has(nodeId);
+            } catch { return true; }
+          }
+          return !ids.has(key.slice(key.lastIndexOf(':') + 1));
+        })),...scenarioDrafts}});
         // Remount the inner app with the new history, file vault and reader
         // sessions. Other projects and the outer workbench remain available.
         window.location.reload();

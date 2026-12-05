@@ -1,6 +1,7 @@
 // Input visibility follows detail and editing, independently of canvas selection.
 // Isolated browser storage and intercepted API requests; no model calls.
 import assert from 'node:assert/strict';
+import { readNodeDraft } from './fixtures/node-drafts.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -35,7 +36,7 @@ const zoom = async value => { await page.evaluate(zoom => window.__rf.setViewpor
 const blank = async () => { await page.mouse.click(1350, 830); await settle(); };
 const check = name => { checks.push(name); console.log('PASS', name); };
 const assertFocused = async locator => assert.equal(await locator.evaluate(el => el === document.activeElement), true);
-const draft = key => page.evaluate(key => window.__ui.getState().drafts[key], key);
+const draft = (field, id) => readNodeDraft(page, field, id);
 const patch = async (id, patch) => { await page.evaluate(({ id, patch }) => window.__store.setState(s => ({ nodes: s.nodes.map(n => n.id === id ? { ...n, data: { ...n.data, ...patch } } : n) })), { id, patch }); await settle(); };
 
 try {
@@ -109,7 +110,7 @@ try {
   assert.equal(await detail(), 'full', 'Input and actions share an editing boundary');
   await blank();
   assert.equal(await detail(), 'summary');
-  assert.equal(await draft('question-edit:input-blank'), '尚未发送的新节点问题');
+  assert.equal(await draft('question-edit', 'input-blank'), '尚未发送的新节点问题');
   await page.screenshot({ path: `${output}/idle-overview.png` });
   check('Outside click suspends new-question editing and keeps the draft; internal Tab and zoom controls do not');
 
@@ -129,7 +130,7 @@ try {
   await question().press('Escape');
   await settle();
   assert.equal(await detail(), 'summary');
-  assert.equal(await draft('question-edit:input-blank'), '尚未发送的新节点问题');
+  assert.equal(await draft('question-edit', 'input-blank'), '尚未发送的新节点问题');
   check('Escape leaves new-question editing without sending or losing its draft');
 
   await zoom(1);
@@ -184,14 +185,14 @@ try {
   await assertFocused(question('input-a'));
   await blank();
   assert.equal(await detail('input-a'), 'compact');
-  assert.equal(await draft('question-edit:input-a'), '修改问题的草稿');
+  assert.equal(await draft('question-edit', 'input-a'), '修改问题的草稿');
   await zoom(1);
   await node().locator('[data-edit-response]').click();
   await node().locator('[data-canvas-response-editor]').fill('修改回答的草稿');
   await zoom(.6);
   assert.equal(await detail('input-a'), 'full');
   await blank();
-  assert.equal(await draft('response-edit:input-a'), '修改回答的草稿');
+  assert.equal(await draft('response-edit', 'input-a'), '修改回答的草稿');
   check('Question and answer revision keep the established editing/dismissal contract');
 
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));

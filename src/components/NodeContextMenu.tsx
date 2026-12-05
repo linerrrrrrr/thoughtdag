@@ -142,6 +142,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
       {fileActions}
       {kind !== 'frame' && (
         <button className={`${item} disabled:opacity-50 when-unavailable`} disabled={node.data.isLoading}
+          aria-description={node.data.isLoading ? t('ctx.renameBusy') : undefined}
           data-tooltip={node.data.isLoading ? t('ctx.renameBusy') : undefined}
           onClick={() => { setRenameDraft(node.data.displayName ?? ''); setRenaming(true); }} data-rename-node>
           <Pencil size={14} strokeWidth={1.75} className={icon} /> {t('ctx.rename')}

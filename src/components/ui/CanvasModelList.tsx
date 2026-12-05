@@ -13,7 +13,7 @@ interface CanvasModelListProps {
 }
 
 function VisionIcon({ kind, label }: { kind: 'source' | 'model'; label: string }) {
-  return <span data-model-vision={kind} data-tooltip={label} className="shrink-0 text-ink-faint">
+  return <span data-model-vision={kind} data-tooltip={label} data-tooltip-icon-only className="shrink-0 text-ink-faint">
     <ImageInputIcon size={13} strokeWidth={1.75} aria-hidden="true" />
     <span className="sr-only">{label}</span>
   </span>;

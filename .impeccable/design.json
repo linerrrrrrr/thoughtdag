@@ -809,12 +809,7 @@
       {
         "name": "lg",
         "value": "0 8px 24px rgb(24 35 52 / 0.12)",
-        "purpose": "Menu overlays; xl and 2xl share this value. The conversation reading panel uses its scoped shadow."
-      },
-      {
-        "name": "conversation-focus-panel",
-        "value": "0 12px 36px rgb(0 0 0 / 10%)",
-        "purpose": "Soft separation for the continuous conversation reading panel."
+        "purpose": "Menu overlays. The xl and 2xl tokens share this value."
       }
     ],
     "motion": [
@@ -928,9 +923,9 @@
       "name": "Continuous reading panel",
       "kind": "custom",
       "refersTo": "focus-panel",
-      "description": "A reading panel using the shared card surface and 14px panel radius, with a fixed header and scrolling question, activity and answer content aligned to 16px horizontal insets. Completed nodes have no composer footer; further questions belong to new connected nodes.",
+      "description": "A full-height reading column with square corners and a single canvas-facing divider. The header stays fixed above the reading area with 16px horizontal insets. Completed nodes have no composer footer; further questions belong to new connected nodes.",
       "html": "<aside class=\"ds-panel\"><header>Research conversation</header><div class=\"ds-panel-reading\"><div class=\"ds-panel-user\">What is the next step?</div><div class=\"ds-panel-answer\">Clarify the question, then record the evidence supporting each conclusion.</div></div></aside>",
-      "css": ".ds-panel{font-family:var(--font-sans);width:520px;max-width:100%;background:var(--conversation-surface);color:var(--color-ink);border:1px solid var(--conversation-line);border-radius:var(--radius-panel);overflow:hidden;box-shadow:0 12px 36px rgb(0 0 0 / 10%)}.ds-panel>header{min-height:56px;padding:12px 16px;font-size:var(--text-title,1rem);line-height:var(--text-title--line-height,1.5);font-weight:600}.ds-panel-reading{padding:12px 16px}.ds-panel-user{width:fit-content;max-width:90%;margin:0 0 16px auto;padding:12px 16px;border-radius:var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);background:var(--conversation-user-bg);color:var(--conversation-user-ink);font-weight:400;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}.ds-panel-answer{margin-bottom:16px;padding:0;background:transparent;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}"
+      "css": ".ds-panel{font-family:var(--font-sans);width:520px;max-width:100%;background:var(--conversation-surface);color:var(--color-ink);border-inline-start:1px solid var(--conversation-line);overflow:hidden}.ds-panel>header{min-height:56px;padding:12px 16px;font-size:var(--text-title,1rem);line-height:var(--text-title--line-height,1.5);font-weight:600}.ds-panel-reading{padding:12px 16px}.ds-panel-user{width:fit-content;max-width:90%;margin:0 0 16px auto;padding:12px 16px;border-radius:var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);background:var(--conversation-user-bg);color:var(--conversation-user-ink);font-weight:400;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}.ds-panel-answer{margin-bottom:16px;padding:0;background:transparent;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}"
     },
     {
       "name": "Conversation summary preview",

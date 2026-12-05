@@ -73,6 +73,26 @@ try {
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
   }, nodes);
   await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').first().waitFor();
+  const wheel = await page.evaluate(async () => {
+    const canvas = document.querySelector('.react-flow');
+    const pane = canvas.querySelector('.react-flow__pane');
+    const readingScale = () => canvas.style.getPropertyValue('--canvas-conversation-scale');
+    const before = readingScale();
+    const observed = [];
+    for (let step = 0; step < 6; step++) {
+      pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -16 }));
+      observed.push(readingScale());
+      await new Promise(requestAnimationFrame);
+    }
+    return { before, observed, zoom: window.__rf.getZoom() };
+  });
+  assert.ok(wheel.zoom > 1.1, 'Wheel input must move the camera throughout the gesture');
+  assert.ok(wheel.observed.every(value => value === wheel.before), 'Continuous wheel zoom must reuse the current reading layout');
+  await page.waitForFunction(zoom => {
+    const scale = Number(document.querySelector('.react-flow').style.getPropertyValue('--canvas-conversation-scale'));
+    return Math.abs(scale - 1 / zoom) < .0001;
+  }, wheel.zoom);
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await page.locator('[data-docx-preview]').click();
   await page.locator('[data-superdoc-editor="viewport-docx-att"][data-superdoc-ready="true"]').waitFor();
   await page.locator('[data-docx-hide-tools]').click();
@@ -100,7 +120,26 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => {
     const cached = window.__pdfResource.pages.get(1);
-    return cached && cached.width === window.__pdfResource.widths.get('compact');
+    return cached?.text?.hasText && cached.width === window.__pdfResource.widths.get('compact');
+  });
+  // This browser contains one PDF page. Observe the underlying PDF.js work
+  // even if a remount creates another proxy or discards its result.
+  const pdfWork = await page.evaluateHandle(async () => {
+    const prototype = Object.getPrototypeOf(await window.__pdfDocument.getPage(1));
+    const { render, getTextContent } = prototype;
+    const calls = { render: 0, getTextContent: 0 };
+    prototype.render = function (...args) {
+      calls.render++;
+      return render.apply(this, args);
+    };
+    prototype.getTextContent = function (...args) {
+      calls.getTextContent++;
+      return getTextContent.apply(this, args);
+    };
+    return { calls, atRelease: null, restore() {
+      prototype.render = render;
+      prototype.getTextContent = getTextContent;
+    } };
   });
   await page.evaluate(() => { window.__pdfPageSnapshot = window.__pdfResource.pages.get(1); window.__originalSheet = document.querySelector('[data-pdf-document] canvas'); });
   const pdfBody = page.locator('.react-flow__node[data-id="viewport-pdf"] [data-content-body]');
@@ -130,6 +169,8 @@ try {
   });
   console.log('PDF identities after edge crossings:', pdfIdentity);
   assert.ok(pdfIdentity.document && pdfIdentity.page, 'Returning to the edge must reuse the parsed PDF and rendered page.');
+  assert.deepEqual(await pdfWork.evaluate(probe => probe.calls), { render: 0, getTextContent: 0 },
+    'Panning a retained warm page must not start PDF.js rendering or text extraction.');
   await page.waitForFunction(expected => Math.abs(document.querySelector('.react-flow__node[data-id="viewport-pdf"] [data-content-body]')?.scrollTop - expected) < 2, pdfScroll);
   assert.ok(reads <= 2, `A translation should not repeatedly remeasure the DOCX host (${reads} reads).`);
   assert.equal(await page.evaluate(() => window.__docxSession.instance === window.__docxInstance), true);
@@ -155,20 +196,20 @@ try {
       await page.waitForTimeout(150);
       assert.equal(await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').count(), 0,
         'The bitmap is ready while a held pan defers selectable runs.');
-      if (!cached) {
-        await page.evaluate(() => { window.__partial = window.__pdfResource.pages.get(1); });
-        await page.mouse.move(600, 870, { steps: 8 });
-        await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
-        await page.mouse.move(1080, 870, { steps: 8 });
-        await page.waitForFunction(() => document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas')?.width > 300);
-        assert.equal(await page.evaluate(() => !!window.__partial && window.__partial === window.__pdfResource.pages.get(1)
-          && !window.__partial.text), true, 'An unfinished page reuses its bitmap on the next crossing.');
-      }
-      await page.evaluate(() => {
+      if (!cached) await page.evaluate(() => { window.__partial = window.__pdfResource.pages.get(1); });
+      await page.mouse.move(600, 870, { steps: 8 });
+      await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
+      await page.mouse.move(1080, 870, { steps: 8 });
+      await page.waitForFunction(() => document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas')?.width > 300);
+      if (!cached) assert.equal(await page.evaluate(() => !!window.__partial && window.__partial === window.__pdfResource.pages.get(1)
+        && !window.__partial.text), true, 'An unfinished page reuses its bitmap on the next crossing.');
+      await pdfWork.evaluate(probe => {
         const layer = document.querySelector('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer');
+        probe.atRelease = null;
+        window.__textReadyAfterPan = null;
         document.addEventListener('pointerup', () => {
+          probe.atRelease = { ...probe.calls };
           const released = performance.now();
-          window.__textReadyAfterPan = null;
           const observer = new MutationObserver(() => {
             if (!layer.querySelector('span')) return;
             observer.disconnect();
@@ -180,9 +221,16 @@ try {
     } finally { await page.mouse.up({ button: 'middle' }); }
     await page.locator('[data-pdf-document="viewport-pdf-att"] .tdag-textlayer span').first().waitFor();
     await page.waitForFunction(() => Number.isFinite(window.__textReadyAfterPan));
+    const { atRelease, calls } = await pdfWork.evaluate(probe => ({ atRelease: probe.atRelease, calls: probe.calls }));
+    assert.deepEqual(atRelease, { render: cached ? 0 : 1, getTextContent: 0 },
+      'A held pan must reuse the warm bitmap, render a missing bitmap once, and defer text extraction.');
+    assert.deepEqual(calls, { render: cached ? 0 : 1, getTextContent: cached ? 0 : 1 },
+      'Restoring selectable text must reuse warm content and extract a cold page exactly once.');
     console.log(cached ? 'Warm page' : 'Cold page', 'release to text (ms):', await page.evaluate(() => window.__textReadyAfterPan));
     if (cached) assert.equal(await page.evaluate(() => window.__pdfResource.pages.get(1) === window.__pdfPageSnapshot), true);
   }
+  await pdfWork.evaluate(probe => probe.restore());
+  await pdfWork.dispose();
   console.log('PASS warm and cold pages paint during a held pan and restore selection on release');
 
   const beforeDrag = await page.evaluate(() => window.__rf.getViewport());

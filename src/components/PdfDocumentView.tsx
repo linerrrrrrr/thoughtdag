@@ -1,14 +1,14 @@
-import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { cloneElement, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Highlighter, Loader2, MessageSquare, MousePointer2, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
-import { acquirePdfDocument, cachePdfPage, getCachedPdfPage, pdfDocumentKey, peekPdfDocument, releasePdfDocument, type PdfDocumentResource } from '../lib/pdf-document-cache';
+import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
 import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-scheduler';
-import { PdfPageRenderQueue } from '../lib/pdf-page-render-queue';
+import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-queue';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useSessionDraft } from '../lib/use-session-draft';
@@ -30,7 +30,9 @@ type Anchor = { id: string; question: string; rects: Rect[] };
 type ScreenRect = { left: number; top: number; width: number; height: number };
 type ClipHandler = (pageNo: number, rect: Rect, dataUrl: string, screenRect?: ScreenRect) => void;
 type PageInteraction = {
+  frozen: boolean;
   pageQueue: PdfPageRenderQueue;
+  view: PdfPageView;
   scheduler: CanvasPdfScheduler | null;
   onAnnotate: (page: number, rects: Rect[], text?: string, pointNote?: boolean) => void;
   clipMode: boolean; onClipped?: ClipHandler;
@@ -72,7 +74,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
 }) {
   const t = useT();
   const projectId = useProjects(state => state.activeId);
-  const [saving, setSaving] = useState(false);
+  const frozen = !!attachment.documentFrozen;
+  const readOnly = isViewerMode || frozen;
+  const saving = useSyncExternalStore(subscribePdfSaves, () => isPdfDocumentSaving(projectId, nodeId, attachment.id), () => false);
   const revision = useMemo(() => annotationRevision(attachment.pdfAnnotations), [attachment.pdfAnnotations]);
   const needsWrite = revision !== annotationRevision(attachment.pdfSavedAnnotations);
   const cacheKey = pdfDocumentKey(projectId, nodeId, attachment.id);
@@ -80,8 +84,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const initialResource = cached?.document && cached.pdfjs ? { doc: cached.document, pdfjs: cached.pdfjs, resource: cached } : null;
   const root = useRef<HTMLDivElement>(null);
   const pageViewport = useRef<HTMLDivElement>(null);
-  const pageQueue = useMemo(() => new PdfPageRenderQueue(() =>
-    compact ? pageViewport.current : pageViewport.current?.closest('[data-reader-body]') ?? null), [compact]);
+  const view = useMemo<PdfPageView>(() => ({ reader: !compact, viewport: () =>
+    compact ? pageViewport.current : pageViewport.current?.closest('[data-reader-body]') ?? null }), [compact]);
+  const canvasScheduler = useContext(CanvasPdfScheduling);
+  const pageQueue = useMemo(() => frozen && canvasScheduler ? canvasScheduler.frozenPages : new PdfPageRenderQueue(frozen), [frozen, canvasScheduler]);
   const resourceRef = useRef<PdfDocumentResource | null>(null);
   const previousRetry = useRef(0);
   const [mode, setMode] = useState<Mode>('read');
@@ -89,19 +95,19 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const [loaded, setLoaded] = useState<{ doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource } | null>(initialResource);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [retry, setRetry] = useState(0);
-  const canvasScheduler = useContext(CanvasPdfScheduling);
   const [width, setWidth] = useState(() => cached?.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
-  const [nearbyPages, setNearbyPages] = useState<Set<number>>(() => new Set());
+  const [pageWindow, setPageWindow] = useState<{ resource: PdfDocumentResource; pages: Set<number> }>();
   useEffect(() => {
     const viewport = pageViewport.current;
     if (!loaded || !viewport || savedPages !== undefined) return;
     const nearby = new Set<number>();
     const selected = new Map<number, Element>();
-    const publish = () => setNearbyPages(new Set([...nearby, ...selected.keys()]));
+    const publish = () => setPageWindow({ resource: loaded.resource, pages: new Set([...nearby, ...selected.keys()]) });
     const includesSelection = (sheet: Element) => {
       const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return false;
       const layer = sheet.querySelector('.tdag-textlayer');
-      return !!(selection?.rangeCount && !selection.isCollapsed && layer && selection.getRangeAt(0).intersectsNode(layer));
+      return !!layer && selection.getRangeAt(0).intersectsNode(layer);
     };
     const releaseSelection = () => {
       const size = selected.size;
@@ -112,12 +118,14 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     };
     const scrollRoot = compact ? viewport : viewport.closest('[data-reader-body]');
     const scrollTarget = scrollRoot ?? window;
-    scrollTarget.addEventListener('scroll', pageQueue.scrolled, { passive: true });
+    const scrolled = () => pageQueue.scrolled(view);
+    scrollTarget.addEventListener('scroll', scrolled, { passive: true });
+    let first = true;
     const observer = new IntersectionObserver(entries => {
       let changed = false;
       for (const entry of entries) {
         const page = Number((entry.target as HTMLElement).dataset.page);
-        if (entry.isIntersecting === nearby.has(page)) continue;
+        if (!first && entry.isIntersecting === nearby.has(page)) continue;
         if (entry.isIntersecting) {
           nearby.add(page);
           selected.delete(page);
@@ -129,20 +137,20 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
         changed = true;
       }
       if (changed) publish();
-    }, { root: scrollRoot, rootMargin: '700px 0px' });
+      first = false;
+    }, frozen ? { root: null } : { root: scrollRoot, rootMargin: '700px 0px' });
     viewport.querySelectorAll('[data-pdf-page]').forEach(page => observer.observe(page));
     document.addEventListener('selectionchange', releaseSelection);
     return () => {
       document.removeEventListener('selectionchange', releaseSelection);
       observer.disconnect();
-      scrollTarget.removeEventListener('scroll', pageQueue.scrolled);
-      setNearbyPages(new Set());
+      scrollTarget.removeEventListener('scroll', scrolled);
     };
-  }, [loaded, compact, savedPages, pageQueue]);
+  }, [loaded, compact, savedPages, pageQueue, view, frozen]);
   const selectedComment = useRef(false);
   const anchorDraftKey = pendingKey(projectId, nodeId, attachment.id);
   const pendingRaw = useUiStore(state => state.drafts[anchorDraftKey]);
-  const pendingAnnotations = useMemo(() => readPendingComments(pendingRaw), [pendingRaw]);
+  const pendingAnnotations = useMemo(() => readOnly ? NO_ANNOTATIONS : readPendingComments(pendingRaw), [pendingRaw, readOnly]);
   const annotations = attachment.pdfAnnotations ?? NO_ANNOTATIONS;
   const marksByPage = useMemo(() => annotationsByPage(annotations), [annotations]);
   const draftsByPage = useMemo(() => annotationsByPage(pendingAnnotations), [pendingAnnotations]);
@@ -151,11 +159,14 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const quote = active?.commentGroupId
     ? (pending ? pendingAnnotations : annotations).filter(mark => sameComment(mark, active)).map(mark => mark.text).join('\n\n')
     : active?.text;
-  const effectiveMode = isViewerMode || clipMode || error || !loaded ? 'read' : mode;
+  const effectiveMode = readOnly || clipMode || error || !loaded ? 'read' : mode;
+  useEffect(() => {
+    if (frozen) { setMode('read'); setActiveId(null); }
+  }, [frozen]);
   useDismissableLayer({ open: effectiveMode !== 'read', refs: [root], dismissOnOutside: false, onDismiss: () => setMode('read') });
   const editingChanged = useRef(onEditingChange);
   editingChanged.current = onEditingChange;
-  const isEditing = !!active && !!loaded && !error && !isViewerMode;
+  const isEditing = !!active && !!loaded && !error && !readOnly;
   useEffect(() => {
     editingChanged.current?.(isEditing);
     return () => editingChanged.current?.(false);
@@ -168,7 +179,8 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     previousRetry.current = retry;
     const resource = acquirePdfDocument(cacheKey, attachment, retryRequested);
     resourceRef.current = resource;
-    setLoaded(resource.document && resource.pdfjs ? { doc: resource.document, pdfjs: resource.pdfjs, resource } : null);
+    const { document: doc, pdfjs } = resource;
+    setLoaded(current => current?.resource === resource ? current : doc && pdfjs ? { doc, pdfjs, resource } : null);
     setError(null);
     setWidth(resource.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
     void resource.promise.then(({ doc, pdfjs }) => {
@@ -184,6 +196,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     // Vault migrations change storage location, not the immutable PDF identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey, attachment.pdfFileRevision, retry]);
+
+  useEffect(() => {
+    if (loaded) setPdfCacheFrozen(loaded.resource, projectId, frozen);
+  }, [loaded, projectId, frozen]);
 
   useEffect(() => {
     const element = pageViewport.current;
@@ -230,7 +246,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     if (isViewerMode) return;
     const state = useStore.getState();
     const current = currentAttachment();
-    if (!current) return;
+    if (!current || current.documentFrozen) return;
     state.pushHistory();
     state.setAttachmentData(nodeId, attachment.id, {
       pdfAnnotations: change(current.pdfAnnotations ?? []),
@@ -268,7 +284,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   };
   const saveAnnotations = async (edit?: { annotation: PdfAnnotation; comment: string }) => {
     const current = currentAttachment();
-    if (isViewerMode || !loaded || !current || saving) return false;
+    if (isViewerMode || !loaded || !current || current.documentFrozen || saving) return false;
+    const finishSave = beginPdfDocumentSave(loaded.resource, { name: current.name, projectId, nodeId, attachmentId: attachment.id });
+    if (!finishSave) return false;
     const previous = current.pdfAnnotations;
     const marks = previous ?? [];
     let next = marks;
@@ -280,10 +298,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     }
     const assertCurrent = () => {
       const live = currentAttachment();
-      if (!live || live.pdfAnnotations !== previous || live.pdfFileRevision !== current.pdfFileRevision
-        || resourceRef.current !== loaded.resource) throw new DocumentSourceError('document.editChanged');
+      if (!live || live.documentFrozen || live.pdfAnnotations !== previous || live.pdfFileRevision !== current.pdfFileRevision
+        || peekPdfDocument(cacheKey, live) !== loaded.resource) throw new DocumentSourceError('document.editChanged');
     };
-    setSaving(true);
+    let failure: ReturnType<typeof documentWriteError> | undefined;
     try {
       const [{ annotatedPdf }, { saveNodeFile }] = await Promise.all([import('../lib/pdf-annotations'), import('../lib/node-files')]);
       const blob = await annotatedPdf(loaded.doc, next);
@@ -298,13 +316,16 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
         state.pushHistory();
       });
       return true;
-    } catch (error) { toast('error', t(documentWriteError(error))); return false; }
-    finally { setSaving(false); }
+    } catch (error) {
+      failure = documentWriteError(error);
+      toast('error', current.name + ' · ' + t(failure));
+      return false;
+    } finally { finishSave(failure); }
   };
   const saveComment = async (annotation: PdfAnnotation, comment: string) => {
     if (!await saveAnnotations({ annotation, comment })) return false;
     clearPending(annotation);
-    setActiveId(null);
+    setActiveId(current => current === annotation.id ? null : current);
     return true;
   };
   const clearPending = (annotation: PdfAnnotation) => {
@@ -322,8 +343,26 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     cancelComment(annotation);
   };
 
+  const activeMark = active?.commentGroupId ?? activeId;
+  const pageLabel = t('pdfDocument.page'), draftLabel = t('pdfDocument.commentDraft'), savedLabel = t('pdfDocument.savedMark');
+  const placeholders = useMemo(() => {
+    if (!loaded || savedPages !== undefined || error) return [];
+    return Array.from({ length: loaded.doc.numPages }, (_, index) => {
+      const page = index + 1;
+      return <PdfOriginalPage key={attachment.id + ':' + page} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
+        annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} pending={draftsByPage.get(page) ?? NO_ANNOTATIONS}
+        activeId={activeMark} onAnnotationClick={setActiveId} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId} onAnchorClick={onAnchorClick}
+        label={fmt(pageLabel, { page })} draftLabel={draftLabel} savedLabel={savedLabel} />;
+    });
+  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, draftsByPage, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, draftLabel, savedLabel]);
+  // Changing the visible window only changes the pages that gain or lose a surface.
+  const pages = placeholders.slice();
+  if (loaded && placeholders.length && pageWindow?.resource === loaded.resource) {
+    const interaction: PageInteraction = { frozen, onAnnotate: annotate, clipMode, onClipped, pageQueue, view, scheduler: compact && !frozen ? canvasScheduler : null };
+    for (const page of pageWindow.pages) pages[page - 1] = cloneElement(placeholders[page - 1], { interaction });
+  }
   const saveButton = <button type="button" data-type-surface="portal" data-pdf-save disabled={!needsWrite || saving || !loaded}
-    onClick={() => void saveAnnotations()} aria-label={t('common.save')} data-tooltip={t('document.saveNode')}
+    onClick={() => void saveAnnotations()} aria-label={t('document.saveNode')}
     className={actionsHost ? undefined : 'pdf-document-tool text-control text-ink-muted hover:bg-wash'}><Save size={15} strokeWidth={1.75} /></button>;
   const status = <span data-pdf-save-status data-type-surface="portal" role="status" className="text-meta text-ink-faint">{saving ? t('richDocument.saving')
     : needsWrite ? t('docx.unsaved') : t('nativeDocument.saved')}</span>;
@@ -331,10 +370,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     <p className="flex-1 min-w-0">{t('pdfDocument.textFallback')}</p>
     {!isViewerMode && <button type="button" onClick={() => setRetry(value => value + 1)} className="pdf-document-tool text-control text-accent"><RefreshCw size={14} />{t('pdfDocument.retry')}</button>}
   </div>;
-  const toolbar = !isViewerMode && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.read')}>
+  const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.read')}>
     {([{ value: 'read', icon: MousePointer2, label: 'pdfDocument.read' }, { value: 'highlight', icon: Highlighter, label: 'pdfDocument.highlight' }, { value: 'comment', icon: MessageSquare, label: 'pdfDocument.comment' }] as const).map(({ value, icon: Icon, label }) => (
       <button key={value} type="button" disabled={clipMode} aria-pressed={effectiveMode === value} onClick={() => setMode(current => current === value ? 'read' : value)} data-pdf-mode={value}
-        aria-label={toolsHost ? t(label) : undefined} data-tooltip={toolsHost ? t(label) : undefined}
+        aria-label={toolsHost ? t(label) : undefined}
         className={`pdf-document-tool text-control ${effectiveMode === value ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-wash'}`}>
         <Icon size={15} strokeWidth={1.75} />{!toolsHost && t(label)}
       </button>
@@ -343,11 +382,11 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     {statusHost && createPortal(status, statusHost)}
   </div>;
   return <div ref={root} className={`pdf-document-view nodrag nopan nowheel ${compact ? 'pdf-document-compact' : ''}`}
-    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => { selectedComment.current = false; }} onMouseUp={selectText}>
+    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => { selectedComment.current = false; pageQueue.prefer(view); }} onMouseUp={selectText}>
     <div className="pdf-document-controls">
       {toolsHost ? createPortal(toolbar, toolsHost) : toolbar}
       {!isViewerMode && effectiveMode !== 'read' && <p className="pdf-document-mode-hint text-control text-ink-faint">{t(effectiveMode === 'highlight' ? 'pdfDocument.highlightHint' : 'pdfDocument.commentHint')}</p>}
-      {active && loaded && !error && <PdfComment key={active.commentGroupId ?? active.id} annotation={active} quote={quote} nodeId={nodeId} attachmentId={attachment.id} isNew={!!pending} saving={saving} compact={compact}
+      {active && loaded && !error && <PdfComment key={active.commentGroupId ?? active.id} annotation={active} quote={quote} nodeId={nodeId} attachmentId={attachment.id} isNew={!!pending} saving={saving} compact={compact} readOnly={readOnly}
         onClose={() => setActiveId(null)} onCancel={() => cancelComment(active)} onSave={comment => saveComment(active, comment)} onDelete={() => removeAnnotation(active)} />}
       {compact && fallbackNotice}
     </div>
@@ -365,20 +404,13 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
           </article>)}
         </section>}
       </div> : !loaded ? <div className="pdf-document-status text-control text-ink-muted"><Loader2 size={16} className="animate-spin" />{t('pdfDocument.loading')}</div>
-        : <div className="pdf-document-pages">{Array.from({ length: loaded.doc.numPages }, (_, index) => {
-          const page = index + 1;
-          const nearby = nearbyPages.has(page);
-          return <PdfOriginalPage key={`${attachment.id}:${page}`} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
-            annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} pending={draftsByPage.get(page) ?? NO_ANNOTATIONS}
-            activeId={active?.commentGroupId ?? activeId} onAnnotationClick={setActiveId} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId}
-            onAnchorClick={onAnchorClick} interaction={nearby ? { onAnnotate: annotate, clipMode, onClipped, pageQueue, scheduler: compact ? canvasScheduler : null } : undefined} />;
-        })}</div>}
+        : <div className="pdf-document-pages">{pages}</div>}
     </div>
   </div>;
 }
 
-function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, compact, onClose, onCancel, onSave, onDelete }: {
-  annotation: PdfAnnotation; quote?: string; nodeId: string; attachmentId: string; isNew: boolean; saving: boolean; compact: boolean;
+function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, compact, readOnly, onClose, onCancel, onSave, onDelete }: {
+  annotation: PdfAnnotation; quote?: string; nodeId: string; attachmentId: string; isNew: boolean; saving: boolean; compact: boolean; readOnly: boolean;
   onClose: () => void; onCancel: () => void; onSave: (value: string) => Promise<boolean>; onDelete: () => void;
 }) {
   const t = useT();
@@ -388,52 +420,52 @@ function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, co
   const boundary = useRef<HTMLDivElement>(null);
   const cancel = () => { if (!saving) { useUiStore.getState().setDraft(key, ''); onCancel(); } };
   const save = async () => {
-    if (isViewerMode || saving || (isNew && !draft.trim())) return;
-    if (await onSave(draft)) useUiStore.getState().setDraft(key, '');
+    if (readOnly || saving || (isNew && !draft.trim())) return;
+    if (await onSave(draft) && useUiStore.getState().drafts[key] === draft) useUiStore.getState().setDraft(key, '');
   };
-  const dismiss = useInlineEditDismiss({ active: true, ref: boundary, onOutside: onClose, onCancel: cancel, independentOutside: compact });
+  const dismiss = useInlineEditDismiss({ active: true, ref: boundary, onOutside: onClose, onCancel: readOnly ? onClose : cancel, independentOutside: compact });
   return <div ref={boundary} onBlur={dismiss.onBlur} className="pdf-document-comment" data-pdf-comment-editor={annotation.id}
     onMouseUp={event => event.stopPropagation()} onKeyDown={event => {
       if (!isImeComposing(event) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); save(); }
     }}>
     <div className="flex items-center gap-2 text-control text-ink-muted"><MessageSquare size={15} />{fmt(t('pdfDocument.page'), { page: annotation.page })}{isNew && <span className="text-ink-faint">{t('pdfDocument.commentDraft')}</span>}</div>
     {quote && <blockquote className="pdf-document-quote text-control text-ink-muted">{quote}</blockquote>}
-    {isViewerMode ? <p className="text-body whitespace-pre-wrap text-ink">{annotation.comment || annotation.text || t('pdfDocument.savedMark')}</p>
+    {readOnly ? <p className="text-body whitespace-pre-wrap text-ink">{annotation.comment || annotation.text || t('pdfDocument.savedMark')}</p>
       : <textarea value={draft} readOnly={saving} onChange={event => setDraft(event.target.value)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
         className="w-full resize-y min-h-[80px] text-body text-ink bg-card border border-line rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40" />}
     <div className="flex items-center justify-end gap-2 flex-wrap">
-      {!isViewerMode && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-red-500" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
-      <button type="button" disabled={saving} onClick={isViewerMode ? onClose : cancel} className="pdf-document-tool text-control text-ink-muted hover:bg-wash">{t(isViewerMode ? 'panel.close' : 'common.cancel')}</button>
-      {!isViewerMode && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} className="pdf-document-tool text-control text-white bg-action disabled:opacity-40">{t('common.save')}</button>}
+      {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-red-500" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
+      <button type="button" disabled={saving} onClick={readOnly ? onClose : cancel} className="pdf-document-tool text-control text-ink-muted hover:bg-wash">{t(readOnly ? 'panel.close' : 'common.cancel')}</button>
+      {!readOnly && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} className="pdf-document-tool text-control text-white bg-action disabled:opacity-40">{t('common.save')}</button>}
     </div>
   </div>;
 }
 
-const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, mode, annotations, pending, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction }: {
+const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, mode, annotations, pending, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction, label, draftLabel, savedLabel }: {
   doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource; pageNo: number; width: number; mode: Mode;
+  label: string; draftLabel: string; savedLabel: string;
   annotations: PdfAnnotation[]; pending: PdfAnnotation[]; activeId: string | null;
   onAnnotationClick: (id: string) => void; interaction?: PageInteraction;
   anchors?: Anchor[]; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
 }) {
-  const t = useT();
   const holder = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => resource.pageRatios.get(pageNo));
   const height = width * (ratio ?? resource.pageRatios.get(1) ?? 1.4142);
   const allAnnotations = [...annotations, ...pending];
   return <div className="pdf-document-page-wrap">
-    <div className="pdf-document-page-label text-meta text-ink-faint">{fmt(t('pdfDocument.page'), { page: pageNo })}</div>
+    <div className="pdf-document-page-label text-meta text-ink-faint">{label}</div>
     <div ref={holder} data-pdf-page data-page={pageNo} data-cursor="neutral" data-pdf-sized={ratio !== undefined || undefined} className="pdf-document-page" style={{ width, height }}>
       {interaction ? <PdfPageSurface holder={holder} doc={doc} pdfjs={pdfjs} resource={resource} pageNo={pageNo}
         width={width} mode={mode} onRatio={setRatio} {...interaction} />
         : <img className="pdf-document-canvas" data-export-missing-pdf-page alt="" />}
       {allAnnotations.map(annotation => <div key={annotation.id}>
         {annotation.rects.map((rect, index) => <button key={index} type="button" data-pdf-annotation={annotation.id}
-          aria-label={annotation.comment || annotation.text || t(pending.some(item => item.id === annotation.id) ? 'pdfDocument.commentDraft' : 'pdfDocument.savedMark')}
+          aria-label={annotation.comment || annotation.text || (pending.some(item => item.id === annotation.id) ? draftLabel : savedLabel)}
           tabIndex={index === 0 ? 0 : -1} onClick={event => { event.stopPropagation(); onAnnotationClick(annotation.id); }}
           className={`pdf-document-mark ${activeId === (annotation.commentGroupId ?? annotation.id) ? 'pdf-document-mark-active' : ''} ${pending.some(item => item.id === annotation.id) ? 'pdf-document-mark-draft' : ''}`}
           style={{ ...areaStyle(rect), backgroundColor: annotation.color || YELLOW, pointerEvents: mode === 'read' ? 'auto' : 'none' }} />)}
         {annotation.rects[0] && <button type="button" className="pdf-document-comment-pin" data-pdf-comment-pin={annotation.id}
-          style={{ top: `${annotation.rects[0][1] * 100}%` }} aria-label={annotation.comment || t('pdfDocument.savedMark')}
+          style={{ top: `${annotation.rects[0][1] * 100}%` }} aria-label={annotation.comment || savedLabel}
           onClick={event => { event.stopPropagation(); onAnnotationClick(annotation.id); }}><MessageSquare size={13} /></button>}
       </div>)}
       {anchors?.map(anchor => <div key={anchor.id}>{anchor.rects.map((rect, index) => <div key={index} className="pdf-document-thread-mark" style={{ ...areaStyle(rect), opacity: activeThreadId === anchor.id ? .25 : .12 }} />)}
@@ -454,29 +486,55 @@ function displayPdfTextLayer(target: HTMLDivElement, source: HTMLElement) {
   else target.setAttribute('data-main-rotation', rotation);
 }
 
-function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, clipMode, onClipped, scheduler, pageQueue }: {
+function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, clipMode, onClipped, scheduler, pageQueue, view, frozen }: {
   holder: RefObject<HTMLDivElement | null>; doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource;
   pageNo: number; width: number; mode: Mode; onRatio: (ratio: number) => void;
 } & PageInteraction) {
   const t = useT();
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const bitmapHost = useRef<HTMLSpanElement>(null);
+  const privateCanvas = useRef<HTMLCanvasElement>(null);
   const textLayer = useRef<HTMLDivElement>(null);
+  const displayed = useRef<{ resource: PdfDocumentResource; width: number; factor: number } | null>(null);
   const [hasText, setHasText] = useState<boolean | null>(null);
   const [renderError, setRenderError] = useState(false);
   const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const drag = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   useDismissableLayer({ open: !!band, refs: [holder], dismissOnOutside: false, onDismiss: () => { drag.current = null; setBand(null); } });
   useEffect(() => {
+    const host = bitmapHost.current!;
+    const placeholder = document.createElement('canvas');
+    placeholder.className = 'pdf-document-canvas';
+    placeholder.width = placeholder.height = 0;
+    privateCanvas.current = placeholder;
+    host.replaceChildren(placeholder);
+    // The cache can outlive a culled node. Release its reference to the host tree.
+    return () => { host.replaceChildren(); privateCanvas.current = null; displayed.current = null; };
+  }, []);
+  useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     let render: RenderTask | undefined;
     let layer: InstanceType<Pdfjs['TextLayer']> | undefined;
     const factor = Math.min(window.devicePixelRatio || 1, 1.75);
-    const output = canvas.current, target = textLayer.current, sheet = holder.current;
+    const output = bitmapHost.current, target = textLayer.current, sheet = holder.current;
     if (!output || !target || !sheet) return;
+    // A scheduling change leaves a finished page and its native selection intact.
+    if (displayed.current?.resource === resource && displayed.current.width === width && displayed.current.factor === factor) return;
+    displayed.current = null;
     const displayBitmap = (bitmap: HTMLCanvasElement) => {
-      output.width = bitmap.width; output.height = bitmap.height;
-      output.getContext('2d')?.drawImage(bitmap, 0, 0);
+      if (bitmap.parentElement === output) return;
+      let visible = bitmap;
+      // Live pages keep their display canvas through repaints. A frozen page can
+      // show the cache directly unless another host is already displaying it.
+      if (!frozen || bitmap.parentElement) {
+        visible = privateCanvas.current ?? document.createElement('canvas');
+        privateCanvas.current = visible;
+        visible.width = bitmap.width;
+        visible.height = bitmap.height;
+        visible.getContext('2d')?.drawImage(bitmap, 0, 0);
+      } else privateCanvas.current = null;
+      visible.className = 'pdf-document-canvas';
+      if (visible.parentElement !== output) output.replaceChildren(visible);
     };
     void (async () => {
       let page: PDFPageProxy | undefined;
@@ -489,15 +547,16 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
           if (scheduler?.busy || !snapshot.text) target.replaceChildren();
           if (scheduler?.busy) await scheduler.wait(signal);
           if (signal.aborted) return;
-          release = await pageQueue.acquire(sheet, 'text', signal);
+          release = await pageQueue.acquire(view, sheet, 'text', signal);
           if (signal.aborted) return;
           if (snapshot.text) {
             displayPdfTextLayer(target, snapshot.text.layer);
+            displayed.current = { resource, width, factor };
             setHasText(snapshot.text.hasText); setRenderError(false);
             return;
           }
         } else {
-          release = await pageQueue.acquire(sheet, 'bitmap', signal);
+          release = await pageQueue.acquire(view, sheet, 'bitmap', signal);
           if (signal.aborted) return;
         }
         page = await doc.getPage(pageNo);
@@ -524,7 +583,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
           release();
           release = undefined;
           if (scheduler?.busy) await scheduler.wait(signal);
-          release = await pageQueue.acquire(sheet, 'text', signal);
+          release = await pageQueue.acquire(view, sheet, 'text', signal);
           if (signal.aborted) return;
         }
         setHasText(null);
@@ -571,6 +630,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         stagedText.style.width = `${unrotated.width}px`;
         stagedText.style.height = `${unrotated.height}px`;
         displayPdfTextLayer(target, stagedText);
+        displayed.current = { resource, width, factor };
         const hasPageText = items.some(item => item.str.trim());
         setHasText(hasPageText); setRenderError(false);
         snapshot.text = { layer: stagedText, hasText: hasPageText };
@@ -579,7 +639,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
       } finally { release?.(); page?.cleanup(); }
     })();
     return () => { controller.abort(); render?.cancel(); layer?.cancel(); };
-  }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, holder]);
+  }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, view, holder, frozen]);
   const fraction = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = holder.current!.getBoundingClientRect();
     return { x: clamp((event.clientX - bounds.left) / bounds.width), y: clamp((event.clientY - bounds.top) / bounds.height) };
@@ -591,8 +651,9 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
     if (!selection) return;
     const rect: Rect = [Math.min(selection.x0, selection.x1), Math.min(selection.y0, selection.y1), Math.abs(selection.x1 - selection.x0), Math.abs(selection.y1 - selection.y0)];
     if (clipMode) {
-      if (rect[2] < .01 || rect[3] < .005 || !canvas.current || !holder.current) return;
-      const source = canvas.current, output = document.createElement('canvas');
+      const source = bitmapHost.current?.firstElementChild;
+      if (rect[2] < .01 || rect[3] < .005 || !(source instanceof HTMLCanvasElement) || !source.width || !source.height || !holder.current) return;
+      const output = document.createElement('canvas');
       output.width = Math.max(1, Math.round(rect[2] * source.width)); output.height = Math.max(1, Math.round(rect[3] * source.height));
       output.getContext('2d')?.drawImage(source, rect[0] * source.width, rect[1] * source.height, rect[2] * source.width, rect[3] * source.height, 0, 0, output.width, output.height);
       const bounds = holder.current.getBoundingClientRect();
@@ -603,7 +664,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
     } else if (rect[2] >= .01 && rect[3] >= .005) onAnnotate(pageNo, [rect]);
   };
   return <>
-      <canvas ref={canvas} className="pdf-document-canvas" />
+      <span ref={bitmapHost} />
       <div ref={textLayer} data-type-surface="native-document" data-cursor="neutral" className="tdag-textlayer"
       onClick={event => {
         if (mode !== 'comment' || clipMode || hasText === false || (event.target instanceof Element && event.target.closest('button'))) return;
