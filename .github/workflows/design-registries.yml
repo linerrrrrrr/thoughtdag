@@ -23,6 +23,10 @@ jobs:
       - run: npm run test:cursor-gate
       - run: npm run test:spacing-gate
       - run: npm run build
+      - name: Install Chinese fonts for browser layout checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
       - name: Verify input layouts, screen sizes and cursors in Chromium
         shell: bash
         env:
@@ -36,10 +40,10 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$APP_URL" >/dev/null
           node scripts/test-agent-api-connections-ui.mjs
+          npm run test:spacing-ui
           npm run test:layout-visibility
           node scripts/test-node-input-region-ui.mjs
           node scripts/test-canvas-type-scale-ui.mjs
-          npm run test:spacing-ui
           node scripts/test-status-typography-ui.mjs
           node scripts/test-canvas-cursor-ui.mjs
           node scripts/test-document-cursor-ui.mjs
