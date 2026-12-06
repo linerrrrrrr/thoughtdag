@@ -34,6 +34,7 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$APP_URL" >/dev/null
+          node scripts/test-agent-api-connections-ui.mjs
           npm run test:layout-visibility
           node scripts/test-node-input-region-ui.mjs
           node scripts/test-canvas-type-scale-ui.mjs
@@ -43,6 +44,13 @@ jobs:
           node scripts/test-document-cursor-ui.mjs
           node scripts/test-reader-drag-cursors-ui.mjs
           node scripts/test-canvas-html-ui.mjs
+      - name: Upload Agent settings layout evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-settings-layout
+          path: local-tests/agent-api-connections/
+          if-no-files-found: ignore
       - name: Upload failed control layout screenshots
         if: failure()
         uses: actions/upload-artifact@v4

@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import AgentConnectionSection from '../../../src/components/ui/AgentConnectionSection';
+import AgentConnectionSectionView from '../../../src/components/ui/AgentConnectionSection';
 import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
 import AgentPermissionChip from '../../../src/components/ui/AgentPermissionChip';
 import CanvasModelList from '../../../src/components/ui/CanvasModelList';
 import CanvasModelMenu from '../../../src/components/ui/CanvasModelMenu';
 import ModelPicker from '../../../src/components/ui/ModelPicker';
 import NodeExecutionPicker, { NodeExecutionBadge } from '../../../src/components/ui/NodeExecutionPicker';
-import { DefaultModelSettings, AgentEffortSettings, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
+import { DefaultModelSettings, AgentEffortSettings as AgentEffortSettingsView, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
 import JudgeSettings from '../../../src/components/ui/JudgeSettings';
 import SettingsNavigation from '../../../src/components/ui/SettingsNavigation';
 import CanvasTypographyCurve from '../../../src/components/ui/CanvasTypographyCurve';
@@ -24,15 +24,27 @@ import RecallChip from '../../../src/components/ui/RecallChip';
 import ConfirmDialog from '../../../src/components/ui/ConfirmDialog';
 import { apiModel, agentModel, draftId, modelData } from './fixtures';
 
-export { AgentConnectionSection, ModelPicker, AgentEffortSettings, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
+export { ModelPicker, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
+
+// Isolated settings examples retain the product form's container queries.
+export function AgentConnectionSection() {
+  return <div style={{ container: 'settings-fields / inline-size' }}><AgentConnectionSectionView /></div>;
+}
+export function AgentEffortSettings() {
+  return <div style={{ container: 'settings-fields / inline-size' }}><AgentEffortSettingsView /></div>;
+}
 
 export function Cwd() {
   const [open, setOpen] = useState(false);
-  return <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />;
+  return <div className="agent-connection agent-connection-fields" style={{ container: 'settings-fields / inline-size' }}>
+    <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
+  </div>;
 }
 export function Permission() {
   const [open, setOpen] = useState(false);
-  return <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />;
+  return <div className="agent-connection agent-connection-fields" style={{ container: 'settings-fields / inline-size' }}>
+    <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
+  </div>;
 }
 export function Models() {
   const [active, setActive] = useState(apiModel);
