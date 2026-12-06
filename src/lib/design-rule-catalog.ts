@@ -128,10 +128,10 @@ function compactRule(id: string, key: 'paddingX' | 'paddingY' | 'headingMin' | '
   return rule(id, 'compactLayout', 'compactInterior', label, formula, project('compact', c => compactGeometry(c)[key]), inputs);
 }
 
-/** Two equal, fixed-footprint notes locked to a compact one-line name.
+/** Two equal, fixed-footprint Markdown nodes locked to a compact one-line name.
  * The measured composition has no actions, file identity or second line.
  * The browser snaps its border to the measured CSS layout increment before camera projection. */
-export function notePairGeometry(axis: 'x' | 'y', c: RuleContext) {
+export function markdownPairGeometry(axis: 'x' | 'y', c: RuleContext) {
   const pair = c.pair ?? { placement: 'auto', density: 'standard', direction: 'vertical' };
   const extent = axis === 'x' ? c.width : c.height;
   const autoStart = extent + layoutAxisGap(axis, pair);
@@ -185,14 +185,14 @@ function portDimension(key: 'port' | 'overviewPort' | 'portRadius' | 'portHit' |
 }
 
 export const designRules: readonly DesignRule[] = [
-  rule('nodeRowGap', 'clearance', 'rowGap', wording('上下两张简略笔记的净空', 'Vertical gap between compact notes'),
-    wording('两张笔记的上沿距离 × 倍率 − 简略笔记的屏幕高度。A 位于原点，两张均锁定简略、名称单行且无按钮。负值表示重叠。',
-      'Distance between top edges × zoom − the compact note’s screen height. A starts at the origin. Both notes are locked to compact with a one-line name and no actions. A negative gap indicates overlap.'),
-    c => notePairGeometry('y', c).visibleGap, 'size'),
-  rule('nodeColumnGap', 'clearance', 'columnGap', wording('左右两张简略笔记的净空', 'Horizontal gap between compact notes'),
-    wording('（两个左边缘之间的距离 − 节点宽度）× 画布倍率。A 位于原点，两张笔记等宽。负值表示重叠。',
-      'Distance between left edges minus the node width, multiplied by zoom. A starts at the origin and both notes have the same width. A negative gap indicates overlap.'),
-    c => notePairGeometry('x', c).visibleGap, 'width'),
+  rule('nodeRowGap', 'clearance', 'rowGap', wording('上下两个简略 Markdown 节点的净空', 'Vertical gap between compact Markdown nodes'),
+    wording('两个节点的上沿距离 × 倍率 − 简略 Markdown 节点的屏幕高度。A 位于原点，两者均锁定简略、名称单行且无按钮。负值表示重叠。',
+      'Distance between top edges × zoom − the compact Markdown node’s screen height. A starts at the origin. Both nodes are locked to compact with a one-line name and no actions. A negative gap indicates overlap.'),
+    c => markdownPairGeometry('y', c).visibleGap, 'size'),
+  rule('nodeColumnGap', 'clearance', 'columnGap', wording('左右两个简略 Markdown 节点的净空', 'Horizontal gap between compact Markdown nodes'),
+    wording('（两个左边缘之间的距离 − 节点宽度）× 画布倍率。A 位于原点，两个节点等宽。负值表示重叠。',
+      'Distance between left edges minus the node width, multiplied by zoom. A starts at the origin and both nodes have the same width. A negative gap indicates overlap.'),
+    c => markdownPairGeometry('x', c).visibleGap, 'width'),
   ...typographyRules('reading', ['body', 'title', 'control', 'meta']),
   rule('summary', 'overviewType', 'text', wording('摘要摘录字号', 'Summary excerpt'),
     summaryRule,

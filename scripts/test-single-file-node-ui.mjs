@@ -61,7 +61,7 @@ try {
     question.data.question = 'What do these documents say?';
     question.data.anchor = { page: 2, attId: 'b' };
     question.data.detailLevel = 'full';
-    const collision = base('old~file~2', 'note');
+    const collision = base('old~file~2', 'markdown');
     collision.position = { x: 460, y: 0 };
     const graph = { nodes: [material, collision, question], edges: [
       { id: 'forward', source: 'old', target: 'question', data: { contextOrder: 2, label: 'kept' } },
@@ -139,7 +139,7 @@ try {
     const { buildContentNode } = await import('/src/lib/content.ts');
     const empty = { ...buildContentNode('file', { x: 80, y: 80 }), id: 'empty', width: 400 };
     empty.data.detailLevel = 'full';
-    const question = { ...buildContentNode('note', { x: 50, y: 850 }, { question: 'A question' }), id: 'question', width: 1400 };
+    const question = { ...buildContentNode('markdown', { x: 50, y: 850 }, { question: 'A question' }), id: 'question', width: 1400 };
     delete question.data.stepKind;
     const edges = [{ id: 'existing', source: 'empty', target: 'question', data: { isCrossLink: false, label: 'existing connection' } }];
     window.__store.setState({ nodes: [empty, question], edges, selectedNodeId: null, selectedNodeIds: [],
@@ -194,7 +194,7 @@ try {
     const extra = { id: 'direct', name: 'direct.txt', type: 'text/plain', size: 1, content: 'x' };
     store.getState().addAttachment('empty', extra);
     const emptyCount = store.getState().nodes.find(node => node.id === 'empty').data.attachments.length;
-    const chat = { ...buildContentNode('note', { x: 0, y: 0 }), id: 'chat' };
+    const chat = { ...buildContentNode('markdown', { x: 0, y: 0 }), id: 'chat' };
     delete chat.data.stepKind;
     store.setState(state => ({ nodes: [...state.nodes, chat] }));
     store.getState().addAttachment('chat', extra);

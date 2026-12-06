@@ -1,5 +1,5 @@
 import { appSettings } from './lib/disk-storage';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
   Background,
@@ -26,7 +26,9 @@ import CanvasDetailControl from './components/CanvasDetailControl';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
+import { observeCanvasSidebarCamera } from './lib/canvas-sidebar-camera';
 import { postponeCanvasAutosave } from './lib/persistence';
+import { notifyCanvasDocumentMotion } from './lib/canvas-document-motion';
 import { CanvasPdfScheduler, CanvasPdfScheduling, useCanvasPdfMotion } from './lib/canvas-pdf-scheduler';
 import { canvasGrid } from './lib/canvas-grid';
 import { minimapNodeClass } from './lib/canvas-minimap';
@@ -87,10 +89,11 @@ import { instantiateParadigm } from './lib/paradigm';
 import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
 import { createQuestionDraft } from './lib/question-draft';
 import { generateId, isImeComposing } from './utils';
-import { recapToNote, recapCamera } from './lib/recap';
+import { recapToMarkdown, recapCamera } from './lib/recap';
 import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
 import { isDocxDocument } from './lib/document-copy';
+import { isHtmlFile } from './lib/attachments';
 import { carriesContext, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
@@ -299,8 +302,26 @@ function Canvas() {
   const hasEvents = useStore((s) => s.events.length > 0);
   const highlightCount = useStore((s) => s.nodes.reduce((sum, n) => sum + (n.data.highlights?.length ?? 0), 0));
   const materialCount = useStore((s) => s.nodes.reduce((sum, n) =>
-    sum + (n.data.attachments?.length ?? 0) + (['note', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
+    sum + (n.data.attachments?.length ?? 0) + (['markdown', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
   const rfInstance = useRef<ReactFlowInstance<ThoughtNodeType, ThoughtEdge> | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!canvasRef.current) return;
+    return observeCanvasSidebarCamera(canvasRef.current, (dx, dy) => {
+      const rf = rfInstance.current;
+      if (!rf) return;
+      const { x, y, zoom } = rf.getViewport();
+      void rf.setViewport({ x: x + dx, y: y + dy, zoom });
+    }, id => {
+      const rf = rfInstance.current;
+      const node = rf?.getInternalNode(id);
+      if (!rf || !node || node.hidden) return;
+      const bounds = rf.getNodesBounds([id]);
+      const { x, y } = rf.flowToScreenPosition(bounds);
+      const zoom = rf.getZoom();
+      return { left: x, top: y, right: x + bounds.width * zoom, bottom: y + bounds.height * zoom };
+    });
+  }, []);
   const layoutPanelRef = useRef<CanvasLayoutPanelHandle>(null);
   const quickLayout = useCallback((ids?: string[]) => quickCanvasLayout(rfInstance.current, ids), []);
   const getViewportRect = useCallback((): ArrangeRect | undefined => {
@@ -456,8 +477,8 @@ function Canvas() {
     const ok: File[] = [];
     for (const f of Array.from(list)) {
       const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-      if (f.type.startsWith('image/') || f.type === 'application/pdf' || f.type.startsWith('text/')
-        || ['pdf', 'docx', 'ipynb', 'txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'js', 'ts', 'tsx', 'jsx', 'py', 'sh', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'rb', 'swift', 'css', 'html', 'xml', 'sql', 'tex', 'bib'].includes(ext)) {
+      if (f.type.startsWith('image/') || f.type === 'application/pdf' || f.type.startsWith('text/') || isHtmlFile(f)
+        || ['pdf', 'docx', 'ipynb', 'txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'js', 'ts', 'tsx', 'jsx', 'py', 'sh', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'rb', 'swift', 'css', 'xml', 'sql', 'tex', 'bib'].includes(ext)) {
         ok.push(f);
       } else {
         toast('info', fmt(ti('toast.unsupportedFile'), { name: f.name }));
@@ -469,7 +490,7 @@ function Canvas() {
   // Empty turns become requests only when their question is explicitly sent.
   const spawnAskNode = useCallback((pos: { x: number; y: number }) => createQuestionDraft({ position: pos }), []);
   // Material-first entry: every dropped document becomes a material node.
-  // DOCX opens directly in its canvas editor; other readable files can open
+  // HTML and DOCX open directly in the node; other readable files can open
   // the reader while extraction fills the model channel. Attachments to
   // the root question remain an EXPLICIT action (the paperclip).
   const startFromDocuments = useCallback((list: FileList | File[]) => {
@@ -479,7 +500,7 @@ function Canvas() {
     const width = newNodeWidth(useStore.getState().nodes, 'file');
     const imports = files.map((f, i) => {
       const id = spawnContentNode('file', { x: 120 + (i % 3) * (width + 80), y: 120 + Math.floor(i / 3) * 620 });
-      if (!readerTarget && !f.type.startsWith('image/') && !isDocxDocument(f)) readerTarget = id;
+      if (!readerTarget && !f.type.startsWith('image/') && !isDocxDocument(f) && !isHtmlFile(f)) readerTarget = id;
       return ingestFiles(id, [f]);
     });
     if (readerTarget) useUiStore.getState().setReaderNodeId(readerTarget);
@@ -535,7 +556,7 @@ function Canvas() {
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => { lastMouse.current = { x: e.clientX, y: e.clientY }; };
-    // Canvas paste: text → note, a lone URL → link snapshot, files → file
+    // Canvas paste: text → Markdown node, a lone URL → link snapshot, files → file
     // node with the image/document itself. Inputs keep their own paste.
     const onPaste = (e: ClipboardEvent) => {
       if (isViewerMode) return;
@@ -568,7 +589,7 @@ function Canvas() {
           const id = spawnContentNode('link', pos, { linkUrl: text });
           void fetchLinkIntoNode(id, text);
         } else {
-          spawnContentNode('note', pos, { question: clipboardTextToMarkdown(text) });
+          spawnContentNode('markdown', pos, { question: clipboardTextToMarkdown(text) });
         }
       }
     };
@@ -668,6 +689,7 @@ function Canvas() {
   // directly dragged nodes; only the extra carried members are moved here.
   const carriedDrag = useRef<{ anchorId: string; start: { x: number; y: number }; members: { id: string; start: { x: number; y: number } }[] } | null>(null);
   const startCarry = useCallback((anchor: ThoughtNodeType, dragged: ThoughtNodeType[]) => {
+    notifyCanvasDocumentMotion();
     const editing = useCanvasEditing.getState();
     const region = editing.selectionRegion;
     const membersOfType = editing.selectionTarget === 'frames' ? region?.frameIds : region?.nodeIds;
@@ -801,7 +823,7 @@ function Canvas() {
         const tgt = useStore.getState().nodes.find((n) => n.id === targetId);
         const kind = tgt?.data.stepKind ?? '';
         if (fixedLayout && supportsFixedPorts(kind) && !surface?.closest('[data-node-input-region]')) return;
-        if (tgt && tgt.connectable !== false && !['note', 'file', 'link', 'frame'].includes(kind)) {
+        if (tgt && tgt.connectable !== false && !['markdown', 'file', 'link', 'frame'].includes(kind)) {
           useStore.getState().addCrossLink(parentId, targetId, sourceHandle);
         }
       }
@@ -1242,26 +1264,6 @@ function Canvas() {
   const edgeRoutingSettings = useEdgeRoutingPreferences(state => state.settings);
   const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
 
-  // Bring a selection back into view if opening the details narrows the canvas past it.
-  useEffect(() => {
-    if (!panelOpen || !selectedNodeId) return;
-    const timer = setTimeout(() => {
-      const rf = rfInstance.current;
-      if (!rf) return;
-      const node = useStore.getState().nodes.find((n) => n.id === selectedNodeId);
-      if (!node) return;
-      const vp = rf.getViewport();
-      const w = node.measured?.width ?? node.width ?? 480;
-      const nodeRight = (node.position.x + w) * vp.zoom + vp.x;
-      const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
-      if (canvas && nodeRight > canvas.width - uiToScreen(24)) {
-        const nodeCenter = (node.position.x + w / 2) * vp.zoom + vp.x;
-        rf.setViewport({ ...vp, x: vp.x - (nodeCenter - canvas.width / 2) }, { duration: 300 });
-      }
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [panelOpen, selectedNodeId]);
-
   return (
     <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
       <CanvasPdfScheduling.Provider value={pdfScheduler}>
@@ -1321,7 +1323,7 @@ function Canvas() {
             spawnFrame(pos);
             return;
           }
-          if (paletteKind === 'note' || paletteKind === 'file' || isRunnableKind(paletteKind)) {
+          if (paletteKind === 'markdown' || paletteKind === 'file' || isRunnableKind(paletteKind)) {
             e.preventDefault();
             spawnContentNode(paletteKind, pos);
             return;
@@ -1338,6 +1340,7 @@ function Canvas() {
       <CanvasEdgeRouting.Provider value={routingContext}>
       <CanvasConnectionLayout.Provider value={fixedLayout}>
       <ReactFlow
+        ref={canvasRef}
         data-type-surface="canvas-viewport"
         data-fixed-connection-layout={fixedLayout}
         onKeyDownCapture={event => {
@@ -1484,7 +1487,7 @@ function Canvas() {
             // fades to paper, ordinary turns stay a readable mid-gray
             if (data.archived) return minimapColors.archived;
             const sk = data.stepKind as string | undefined;
-            if (sk === 'note') return '#D97706';
+            if (sk === 'markdown') return '#D97706';
             if (sk === 'file' || sk === 'link') return '#64748B';
             if (Array.isArray(data.condensedFrom) && data.condensedFrom.length) return '#8B7CF0';
             return isConversationStart(node.id, edges) ? themePalette.accent : minimapColors.ordinary;
@@ -1572,7 +1575,7 @@ function Canvas() {
 
       {/* Content palette — canvas material, both modes. Click drops at the
           viewport center; DRAG drops at the pointer. Paste works anywhere:
-          text → note, a URL → link snapshot, image/files → file node. */}
+          text → Markdown node, a URL → link snapshot, image/files → file node. */}
       {(hasNodes || isParadigm) && !isViewerMode && (
         <div className="canvas-toolbar canvas-palette" data-content-palette>
           {!isParadigm && (
@@ -1587,13 +1590,13 @@ function Canvas() {
             </button>
           )}
           <button
-            data-create-note
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('note', flowPosAt(screen)))}
+            data-create-markdown
+            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('markdown', flowPosAt(screen)))}
             data-cursor="draggable"
-            aria-label={t('palette.noteTitle')}
+            aria-label={t('palette.markdownTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-amber-600 hover:bg-amber-500/10 transition-colors"
           >
-            <nodeKindIcons.note size={17} strokeWidth={1.75} />
+            <nodeKindIcons.markdown size={17} strokeWidth={1.75} />
           </button>
           <button
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('file', flowPosAt(screen)))}
@@ -2034,7 +2037,7 @@ function Canvas() {
 
       {/* Edge context menu */}
       {nodeMenu && (
-        <NodeContextMenu x={nodeMenu.x} y={nodeMenu.y} nodeId={nodeMenu.nodeId} onClose={() => setNodeMenu(null)} />
+        <NodeContextMenu x={nodeMenu.x} y={nodeMenu.y} nodeId={nodeMenu.nodeId} conversationCanvas={!isParadigm} onClose={() => setNodeMenu(null)} />
       )}
       <MaterialsOverviewModal onLocate={(nid) => {
         const n = useStore.getState().nodes.find((x) => x.id === nid);
@@ -2093,8 +2096,8 @@ function Canvas() {
       {panelOpen && panelNodeId && <FocusPanel key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
         const node = nodes.find(n => n.id === id);
         if (node) {
-          if (hasReadingPanel(node)) useUiStore.getState().setPanelOpen(true, id);
-          centerNode(node, { duration: 300 });
+          if (hasReadingPanel(node) && id !== panelNodeId) useUiStore.getState().setPanelOpen(true, id);
+          else centerNode(node, { duration: 300 });
         }
       }} />}
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
@@ -2148,7 +2151,7 @@ function ThoughtMapPill() {
   const nodes = useStore((s) => s.nodes);
 
   // The flight destination: the thought node touched most recently.
-  // Content nodes (notes, files, links, frames) never count as "work".
+  // Content nodes (Markdown, files, links, frames) never count as "work".
   const lastActive = useMemo(() => {
     let best: (typeof nodes)[number] | null = null;
     let bestAt = '';
@@ -2163,23 +2166,15 @@ function ThoughtMapPill() {
 
   if (isViewerMode || tier === 'work' || nodeCount < 2) return null;
 
-  const flyBack = () => {
+  const flyBack = async () => {
     if (!lastActive) return;
     useUiStore.getState().setBeaconNodeId(null);
     const { node } = lastActive;
-    rf.setCenter(node.position.x + 260, node.position.y + 110, { zoom: 1, duration: 1100 });
-    // three beats: flight → panel opens (recentered for its width) → recap toast
-    window.setTimeout(() => {
-      useStore.getState().setSelectedNodeId(node.id);
-      useUiStore.getState().setPanelOpen(true, node.id);
-      window.setTimeout(() => {
-        rf.setCenter(node.position.x + 260 + panelShift(node.id) / 2, node.position.y + 110, { zoom: 1, duration: 300 });
-      }, 60);
-    }, 1150);
-    window.setTimeout(() => {
-      toast('success', t('continue.arrived'), 12000,
-        { label: t('continue.summarize'), run: () => void recapToNote(node.id) });
-    }, 1550);
+    await rf.setCenter(node.position.x + 260, node.position.y + 110, { zoom: 1, duration: 1100 });
+    useStore.getState().setSelectedNodeId(node.id);
+    useUiStore.getState().setPanelOpen(true, node.id);
+    toast('success', t('continue.arrived'), 12000,
+      { label: t('continue.summarize'), run: () => void recapToMarkdown(node.id) });
   };
 
   return (

@@ -36,11 +36,11 @@ import { toolScope, toolPaths, renderCall,
 //   - A task notification (the runner delivering a subagent's report) rides
 //     a user line but nobody typed it: it folds into the turn in progress as
 //     an arrival, never a question of its own.
-//   - A compaction boundary becomes a [Note] node wired into the next
+//   - A compaction boundary becomes a [Markdown] node wired into the next
 //     turn: the source model's history was truncated there, and an honest
 //     projection keeps that visible and prunable.
 //   - Sessions can carry thousands of turns; only the most recent
-//     MAX_TURNS import, and a [Note] node says so out loud.
+//     MAX_TURNS import, and a [Markdown] node says so out loud.
 // The source session file is never written — read-only by contract.
 
 // a subagent's report is the one payload of a turn worth keeping whole
@@ -90,7 +90,7 @@ interface Turn {
   parentItemId?: string | null;
   tools: RunnerTool[];
   at?: string;
-  compactionBefore?: string; // note text for a compaction boundary preceding this turn
+  compactionBefore?: string; // text for a compaction boundary preceding this turn
   /** the subagents this turn launched (Agent / Task tool calls), in call order */
   subagents?: SubagentRun[];
   reasoningTokens?: number;
@@ -308,10 +308,10 @@ export function indexClaudeSessionTurns(text: string, sessionId: string) {
   return { cwd: session.cwd, turns: new Map(session.turns.map(turn => [turn.itemIds[0], turn])) };
 }
 
-function noteNode(text: string): ThoughtNode {
+function markdownNode(text: string): ThoughtNode {
   // every canvas node is React Flow type 'thought'; stepKind dispatches
   const n = makeNode(text, '');
-  n.data.stepKind = 'note';
+  n.data.stepKind = 'markdown';
   return n;
 }
 
@@ -331,19 +331,18 @@ function buildGraphFromTurns(turns: Turn[], sessionId: string, cwd?: string): { 
   };
 
   for (const turn of turns) {
-    // A compaction note ANNOTATES the chain, never joins it: layout skips
-    // content nodes and their edges, so a note wired INTO the chain would
+    // A compaction annotation sits beside its turn. Layout skips
+    // content nodes and their edges, so inserting one into the chain would
     // sever it — the second half restarts at the top and overlaps the
-    // first. The main line stays turn→turn; the note points at the turn
+    // first. The main line stays turn→turn; the annotation points at the turn
     // it narrates from the side.
-    let noteToWire: ThoughtNode | null = null;
+    let annotation: ThoughtNode | null = null;
     if (turn.compactionBefore) {
-      const note = noteNode(turn.compactionBefore);
-      // importer-owned notes carry provenance too, so "node without
+      annotation = markdownNode(turn.compactionBefore);
+      // imported annotations carry provenance too, so "node without
       // importSource" strictly means "the user made this by hand"
-      note.data.importSource = { runner: 'claude-code', sessionId, itemIds: [], ...origin };
-      nodes.push(note);
-      noteToWire = note;
+      annotation.data.importSource = { runner: 'claude-code', sessionId, itemIds: [], ...origin };
+      nodes.push(annotation);
     }
     const node = makeNode(turn.question, turn.response);
     node.data.importSource = { runner: 'claude-code', sessionId, itemIds: turn.itemIds, parentItemId: turn.parentItemId, ...origin };
@@ -359,7 +358,7 @@ function buildGraphFromTurns(turns: Turn[], sessionId: string, cwd?: string): { 
     const parent = turn.parentItemId ? byItem.get(turn.parentItemId) : undefined;
     if (parent) link(parent, node);
     else if (prev) link(prev, node);
-    if (noteToWire) link(noteToWire, node);
+    if (annotation) link(annotation, node);
     for (const id of turn.itemIds) byItem.set(id, node);
     prev = node;
   }

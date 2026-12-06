@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { Attachment } from '../types';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
 import { toast } from '../lib/ui-store';
 import { fmt, useT } from '../i18n';
@@ -22,57 +21,56 @@ export interface HtmlSelection {
   y: number;
 }
 
-export function HtmlMaterialView({ att, onSelect, clipMode, onClipped, baseUrl }: {
-  att: Attachment;
-  onSelect: (sel: HtmlSelection | null) => void;
+export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, onClipped, baseUrl }: {
+  source: string;
+  canvas?: boolean;
+  onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
   onClipped?: (pageNo: number, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => void;
   /** set for link snapshots: relative URLs resolve against the source page */
   baseUrl?: string;
 }) {
   const t = useT();
-  const [pages, setPages] = useState<ReaderPage[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [pages, setPages] = useState<ReaderPage[] | null>();
 
-  // the reader mounts this view keyed by attachment id — content is fixed
-  // for the lifetime of one instance, so a single build is enough
+  // A managed file can change on disk while the same node and reader stay open.
   useEffect(() => {
     let dead = false;
-    buildReaderPages(att.content, baseUrl ? { baseUrl } : undefined)
+    buildReaderPages(source, { baseUrl, embeddedOnly: canvas })
       .then((p) => { if (!dead) setPages(p); })
-      .catch(() => { if (!dead) setFailed(true); });
+      .catch(() => { if (!dead) setPages(null); });
     return () => { dead = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [source, baseUrl, canvas]);
 
-  if (failed) {
+  if (pages === null) {
     return <p className="reader-prose text-body text-ink-muted">{t('reader.htmlNoText')}</p>;
   }
   if (!pages) {
     return (
-      <div className="flex items-center justify-center gap-2 h-full min-h-[200px] text-control text-ink-muted">
+      <div className={`flex items-center justify-center gap-2 text-control text-ink-muted ${canvas ? 'py-2' : 'h-full min-h-[200px]'}`}>
         <Loader2 size={16} strokeWidth={1.75} className="animate-spin text-accent" /> {t('reader.loading')}
       </div>
     );
   }
   return (
-    <div className="reader-original-pages">
+    <div className={canvas ? 'grid min-w-0 gap-section-gap' : 'reader-original-pages'}>
       {pages.map((p) => (
         <div key={p.page ?? 0} data-page={p.page ?? undefined} className="w-full">
           {p.page != null && (
             <div className="reader-page-caption text-meta">{fmt(t('pdfDocument.page'), { page: p.page })}</div>
           )}
-          <PageFrame srcdoc={p.srcdoc} page={p.page} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
+          <PageFrame srcdoc={p.srcdoc} page={p.page} canvas={canvas} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
         </div>
       ))}
     </div>
   );
 }
 
-function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText }: {
+function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFailedText }: {
   srcdoc: string;
   page: number | null;
-  onSelect: (sel: HtmlSelection | null) => void;
+  canvas: boolean;
+  onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
   onClipped?: (pageNo: number, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => void;
   clipFailedText: string;
@@ -126,6 +124,12 @@ function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText
     if (!frame || !idoc?.body) return;
     fitToColumn(frame);
 
+    if (canvas) {
+      // Native text selection and ordinary scrolling belong to the document.
+      // Clicks and modified wheel gestures still operate the surrounding node.
+      bindCanvasPage(frame, idoc);
+    }
+    if (!onSelect) return;
     idoc.addEventListener('mouseup', () => {
       const sel = frame.contentWindow?.getSelection();
       // a plain click inside the page dismisses the ask bar, same as the
@@ -180,6 +184,7 @@ function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText
         ref={ref}
         data-type-surface="native-document" sandbox="allow-same-origin"
         srcDoc={srcdoc}
+        loading={canvas && page != null && page > 1 ? 'lazy' : undefined}
         onLoad={handleLoad}
         style={{ height }}
         className="w-full border-0 bg-white rounded-content"
@@ -217,4 +222,29 @@ function PageFrame({ srcdoc, page, onSelect, clipMode, onClipped, clipFailedText
       )}
     </div>
   );
+}
+
+function bindCanvasPage(frame: HTMLIFrameElement, doc: Document) {
+  // A frame has its own event tree. Reuse the node's selection, reader,
+  // context menu and zoom handlers, with pointer coordinates in the canvas.
+  doc.addEventListener('pointerdown', event => frame.dispatchEvent(new PointerEvent('pointerdown', event)));
+  const relayMouse = (event: MouseEvent) => {
+    if (event.type === 'contextmenu' && doc.getSelection()?.toString()) return;
+    const bounds = frame.getBoundingClientRect();
+    const scale = frame.offsetWidth ? bounds.width / frame.offsetWidth : 1;
+    const accepted = frame.dispatchEvent(new MouseEvent(event.type, {
+      bubbles: true, cancelable: true, view: window, detail: event.detail,
+      button: event.button, buttons: event.buttons, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      altKey: event.altKey, shiftKey: event.shiftKey,
+      clientX: bounds.left + event.clientX * scale, clientY: bounds.top + event.clientY * scale,
+    }));
+    if (!accepted || event.type === 'click' || event.type === 'auxclick') event.preventDefault();
+    if (event.type === 'click' && doc.getSelection()?.isCollapsed) {
+      frame.closest<HTMLElement>('.react-flow__node')?.focus({ preventScroll: true });
+    }
+  };
+  for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu'] as const) doc.addEventListener(type, relayMouse);
+  doc.addEventListener('wheel', event => {
+    if ((event.ctrlKey || event.metaKey) && !frame.dispatchEvent(new WheelEvent('wheel', event))) event.preventDefault();
+  }, { passive: false });
 }

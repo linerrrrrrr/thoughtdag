@@ -103,7 +103,7 @@ export function instantiateParadigm(pNodes: ThoughtNode[], pEdges: ThoughtEdge[]
       data.webSearch = pn.data.webSearch;
       data.scholarSearch = pn.data.scholarSearch;
     }
-    if (kind === 'note' || kind === 'file' || kind === 'link' || kind === 'frame') {
+    if (kind === 'markdown' || kind === 'file' || kind === 'link' || kind === 'frame') {
       // Content nodes / frames pass through as-is: filled = experiment
       // material, empty = a MATERIAL SLOT the cascade waits on; frames are
       // pure annotation — stage regions travel with the paradigm

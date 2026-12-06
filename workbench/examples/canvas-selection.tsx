@@ -67,12 +67,12 @@ export function RegionExample() {
   return <div className="wb-canvas-full-diagram"><SelectionResizeExample withRegion /></div>;
 }
 export function SpringPadExample() {
-  const ready = useStore(state => state.nodes.some(node => node.id === 'observation' && node.data.stepKind === 'note'));
+  const ready = useStore(state => state.nodes.some(node => node.id === 'observation' && node.data.stepKind === 'markdown'));
   useLayoutEffect(() => {
     useStore.setState(state => {
       const nodes = state.nodes.filter(node => selectionIds.includes(node.id)).map(node => node.id === 'observation'
         ? { ...node, width: 840, height: 240, position: { x: 0, y: 0 }, data: { ...node.data,
-          stepKind: 'note' as const, displayName: '访谈笔记', question: '# 访谈笔记\n回看收藏时，更容易记起当时在解决的问题。' } }
+          stepKind: 'markdown' as const, displayName: '访谈笔记', question: '# 访谈笔记\n回看收藏时，更容易记起当时在解决的问题。' } }
         : { ...node, width: 900, height: 260, position: { x: 0, y: 308 } });
       return { nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 };
     });

@@ -1,11 +1,11 @@
-import { FileCode2, FileImage, FileText, Frame, Link2, MessageCircleQuestion, Minimize2, Notebook, SquareTerminal, StickyNote, Table2, UserRound } from 'lucide-react';
+import { FileCode2, FileImage, FilePenLine, FileText, Frame, Link2, MessageCircleQuestion, Minimize2, Notebook, SquareTerminal, Table2, UserRound } from 'lucide-react';
 import { fileIdentity } from './file-identity';
 
 export const nodeKindIcons = {
   qa: MessageCircleQuestion,
   human: UserRound,
   prompt: SquareTerminal,
-  note: StickyNote,
+  markdown: FilePenLine,
   file: FileText,
   link: Link2,
   frame: Frame,

@@ -28,7 +28,7 @@ export function getNodeNameSource(data: Partial<ThoughtData>, fallback: string, 
   let source = '';
   if (data.stepKind === 'file') source = data.attachments?.[0]?.name?.split(/[\\/]/).pop() ?? '';
   else if (data.stepKind === 'link') source = data.linkTitle?.startsWith('⚠') ? data.linkUrl ?? '' : data.linkTitle || data.linkUrl || '';
-  else if (data.stepKind === 'note') source = data.question?.match(/^[ \t]{0,3}#{1,6}[ \t]+.+$/m)?.[0] ?? firstLine(data.question);
+  else if (data.stepKind === 'markdown') source = data.question?.match(/^[ \t]{0,3}#{1,6}[ \t]+.+$/m)?.[0] ?? firstLine(data.question);
   return plainText(source) || plainText(firstLine(data.question)) || plainText(fallback);
 }
 
@@ -36,7 +36,7 @@ export function getNodeNameSource(data: Partial<ThoughtData>, fallback: string, 
 export function getNodeDisplayName(data: Partial<ThoughtData>, fallback: string): string {
   const source = getNodeNameSource(data, fallback);
   let name = source;
-  if (!data.displayName?.trim() && !['file', 'link', 'note'].includes(data.stepKind ?? '') && source === clean(firstLine(data.question))) {
+  if (!data.displayName?.trim() && !['file', 'link', 'markdown'].includes(data.stepKind ?? '') && source === clean(firstLine(data.question))) {
     name = name
       .replace(/^(?:请(?:你(?:帮我)?|帮我|问)|麻烦(?:你(?:帮我)?|帮我)|帮我)[，,、\s]*/, '')
       .replace(/^(?:(?:please\s+)?(?:can|could|would)\s+you\s+|please\s+|help me\s+)/i, '')

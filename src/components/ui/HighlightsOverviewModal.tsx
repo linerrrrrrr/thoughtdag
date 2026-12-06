@@ -3,13 +3,14 @@ import { useSessionDraft } from '../../lib/use-session-draft';
 import { useProjects } from '../../store/projects';
 import { useRef, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileDown, Highlighter, Trash2, LocateFixed, X } from 'lucide-react';
+import { Clock3, FileDown, Highlighter, Network, Trash2, LocateFixed, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { downloadMarkdown } from '../../lib/export';
 import { isImeComposing } from '../../utils';
 import { useT, fmt } from '../../i18n';
 import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
+import './OverviewDialog.css';
 
 // Every highlight on the canvas, in one place: the essence the reading
 // left behind. Two lenses (by time = the reading journey, by node = the
@@ -89,22 +90,27 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
   const sortBtn = (v: 'time' | 'node', label: string) => (
     <button
       onClick={() => setSort(v)}
-      className={`text-control px-2.5 py-1 rounded-tag transition-colors ${sort === v ? 'bg-accent/10 text-accent' : 'text-ink-faint hover:bg-wash'}`}
+      aria-label={label} aria-pressed={sort === v}
+      className={`overview-dialog-sort text-control px-2.5 py-1 rounded-tag transition-colors ${sort === v ? 'bg-accent/10 text-accent' : 'text-ink-faint hover:bg-wash'}`}
     >
-      {label}
+      {v === 'time' ? <Clock3 size={15} aria-hidden /> : <Network size={15} aria-hidden />}
+      <span>{label}</span>
     </button>
   );
 
   return createPortal((
     <div data-highlights-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('hlov.title')} tabIndex={-1} className="bg-card rounded-panel shadow-lg border border-line w-[640px] max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-line shrink-0">
-          <Highlighter size={15} strokeWidth={1.75} className="text-amber-500" />
-          <span className="text-section font-semibold text-ink">{t('hlov.title')}</span>
-          <span className="text-meta text-ink-faint">{fmt(t('hlov.count'), { n: entries.length })}</span>
-          <div className="flex-1" />
-          {sortBtn('time', t('hlov.byTime'))}
-          {sortBtn('node', t('hlov.byNode'))}
+      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('hlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
+          <div className="overview-dialog-title">
+            <Highlighter size={15} strokeWidth={1.75} className="shrink-0 text-amber-500" />
+            <span className="text-section font-semibold text-ink" data-tooltip={t('hlov.title')} data-tooltip-overflow>{t('hlov.title')}</span>
+            <span className="text-meta text-ink-faint">{fmt(t('hlov.count'), { n: entries.length })}</span>
+          </div>
+          <div className="overview-dialog-controls">
+            {sortBtn('time', t('hlov.byTime'))}
+            {sortBtn('node', t('hlov.byNode'))}
+          </div>
           <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('hlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
             <X size={15} strokeWidth={1.75} />
           </button>
@@ -128,7 +134,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                     onChange={() => togglePick(e.hlId)}
                     className="mt-1 accent-amber-500 shrink-0"
                   />
-                  <span className="flex-1 text-body text-ink min-w-0">
+                  <span className="overview-highlight-excerpt text-body text-ink" tabIndex={0} data-cursor="text" data-tooltip={e.text} data-tooltip-overflow>
                     <mark className="bg-amber-100 text-amber-800 px-0.5 rounded-tag">{e.text}</mark>
                   </span>
                   {sort === 'time' && (
@@ -159,13 +165,13 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
         <div className="px-5 py-3 border-t border-line shrink-0 space-y-2">
           {picked.size > 0 && (
             <div className="flex gap-1.5">
-              <input
+              <input data-editor="field"
                 type="text"
                 value={intent}
                 onChange={(e) => setIntent(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) weavePicked(); }}
                 placeholder={t('toolbar.intentPlaceholder')}
-                className="flex-1 text-control border border-amber-500/30 rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-amber-500 bg-amber-500/5"
+                className="min-w-0 flex-1"
               />
               <button onClick={weavePicked} className="text-control bg-amber-500 hover:bg-amber-400 text-white px-3 py-2 rounded-control transition-colors shrink-0">
                 {fmt(t('hlov.weavePicked'), { n: picked.size })}

@@ -114,6 +114,17 @@
   margin-bottom: var(--spacing-surface-inset);
 }
 
+.focus-panel-content--split [data-question-editing] .focus-question-section {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.focus-panel-content--split [data-question-editing] .question-composer-input {
+  field-sizing: content;
+}
+
 .focus-user-turn {
   display: flex;
   flex-direction: column;
@@ -144,22 +155,6 @@
   margin-bottom: 0;
 }
 
-.focus-question-edit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  color: var(--conversation-muted, var(--color-ink-muted));
-}
-
-.focus-question-edit:hover,
-.focus-question-edit:focus-visible {
-  background: var(--conversation-user-bg, var(--color-wash));
-  color: var(--color-ink);
-}
-
 .focus-response-section {
   margin-bottom: var(--spacing-surface-inset);
 }
@@ -179,14 +174,6 @@
 
 .focus-model-source {
   max-width: 220px;
-}
-
-.focus-message-editor textarea {
-  border-color: var(--conversation-line, var(--color-line));
-  background: var(--conversation-composer-bg, var(--color-wash));
-  border-radius: var(--radius-content);
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
 }
 
 .focus-panel-inspect {
@@ -231,27 +218,9 @@
 }
 
 .agent-instruction-title { margin-bottom: 10px; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
-.agent-instruction textarea {
-  display: block;
-  width: 100%;
-  min-height: 92px;
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--conversation-line, var(--color-line));
-  border-radius: 8px;
-  background: var(--conversation-composer-bg, var(--color-wash));
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
-}
-.agent-instruction textarea::placeholder { color: var(--color-ink-muted); }
-.agent-instruction textarea:focus-visible { outline: 1px solid var(--color-ink-faint); outline-offset: 1px; }
-.agent-instruction-error { margin-top: 8px; color: var(--color-danger, #dc2626); font-size: var(--text-control); line-height: var(--text-control--line-height); overflow-wrap: anywhere; }
-.agent-instruction-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.agent-instruction-actions button { min-height: 30px; padding: 4px 10px; border-radius: 6px; font-size: var(--text-control); line-height: var(--text-control--line-height); }
-.agent-instruction-actions button:hover { background: var(--color-wash); }
-.agent-instruction-actions .agent-instruction-send { display: inline-flex; align-items: center; gap: 4px; background: var(--color-action); color: white; }
-.agent-instruction-actions .agent-instruction-send:hover { opacity: 0.85; }
-.agent-instruction-actions .agent-instruction-send:disabled { opacity: 0.4; }
+.agent-instruction-send { display: inline-flex; align-items: center; gap: var(--spacing-control-gap); min-height: var(--spacing-control-size); padding: var(--spacing-control-gap) var(--spacing-section-gap); border-radius: var(--radius-control); font-size: var(--text-control); line-height: var(--text-control--line-height); background: var(--color-action); color: white; }
+.agent-instruction-send:hover { background: var(--color-action-strong); }
+.agent-instruction-send:disabled { opacity: .4; }
 
 @container (max-width: 420px) {
   .focus-panel-header-actions [data-model-picker-trigger] { max-width: 88px; }

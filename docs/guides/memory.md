@@ -39,7 +39,7 @@ The local conversation index (how many turns it holds) and the memory files othe
 
 ## Search
 
-The box at the top searches dossiers, conversations and the other agents' memory files in one go. A topic named by the phrase shows its dossier first; hits are grouped by conversation, one line per conversation saying what it was about, the turns unfolding underneath. Every turn can be opened in its mirror or cited onto the canvas as a note wired into the selected node.
+The box at the top searches dossiers, conversations and the other agents' memory files in one go. A topic named by the phrase shows its dossier first; hits are grouped by conversation, one line per conversation saying what it was about, the turns unfolding underneath. Every turn can be opened in its mirror or cited onto the canvas as a Markdown node wired into the selected node.
 
 ## Recall, on a node
 

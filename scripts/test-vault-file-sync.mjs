@@ -63,7 +63,7 @@ try {
         const attachment = { id: 'synthetic-pdf', name: 'synthetic.pdf', type: 'application/pdf',
           size: 65536, content: '', contentInVault: true };
         await disk.set('att-content:synthetic-pdf', base64);
-        const node = buildContentNode('note', { x: 0, y: 0 });
+        const node = buildContentNode('markdown', { x: 0, y: 0 });
         node.data.question = 'Synthetic file sync';
         node.data.attachments = [attachment];
         const store = window.__store.getState();

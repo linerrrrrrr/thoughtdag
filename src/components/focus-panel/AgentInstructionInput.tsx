@@ -59,7 +59,7 @@ export default function AgentInstructionInput({ nodeId, open, position, triggerR
     <div ref={editorRef} className="agent-instruction" style={position} role="dialog" aria-label={t('agent.addInstructions')} data-type-surface="portal" data-agent-instruction>
       <div className="agent-instruction-title">{t('agent.addInstructions')}</div>
       <textarea
-        autoFocus value={draft} rows={3} data-agent-instruction-input
+        autoFocus value={draft} rows={3} data-agent-instruction-input data-editor="body" className="min-h-[92px] resize-y"
         aria-label={t('agent.addInstructions')} placeholder={t('agent.addInstructionsHint')}
         onChange={event => { useUiStore.getState().setDraft(draftKey, event.target.value, true); setError(''); }}
         onKeyDown={event => {
@@ -69,9 +69,9 @@ export default function AgentInstructionInput({ nodeId, open, position, triggerR
           }
         }}
       />
-      {error && <p className="agent-instruction-error" role="alert">{error}</p>}
-      <div className="agent-instruction-actions">
-        <button type="button" onClick={cancel}>{t('common.cancel')}</button>
+      {error && <p className="editor-error mt-2" role="alert">{error}</p>}
+      <div className="editor-actions mt-3">
+        <button type="button" onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
         <button type="button" className="agent-instruction-send" data-agent-instruction-send
           disabled={sending || !draft.trim() || !canSteerAgentNode(nodeId)} onClick={() => void send()}>
           <Send size={14} strokeWidth={1.75} />{t('common.send')}

@@ -48,7 +48,7 @@ The canvas has three main node families:
 | Type | What it stores | How to create and open it |
 | --- | --- | --- |
 | **Question and answer** | One question and its answer versions | Ask a question or continue from an existing answer; double-click the node to open the [floating panel](/guides/conversations#floating-panel-areas) |
-| **Note** | Editable text or Markdown | Create a note, or paste ordinary text onto the canvas |
+| **Markdown node** | Editable text or Markdown | Create a Markdown node, or paste ordinary text onto the canvas |
 | **Material** | PDFs, images, Word `.docx`, HTML, Markdown, plain text and common code files, plus web snapshots | Drop or paste a file; pasting a single web URL stores the fetched page and timestamp; double-click to enter the [material reader](/guides/materials#understand-the-reader) |
 
 A question-and-answer node stores one question and its answer versions. **Double-click the question** to edit it; use the **pencil button** at the end of an answer to edit that answer. **Right-click a node** for its action menu; see [Conversation nodes and panel](/guides/conversations#node-right-click-menu).

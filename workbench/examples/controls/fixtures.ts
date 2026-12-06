@@ -41,7 +41,7 @@ export const sampleNode: ThoughtNode = {
     tokenCount: 24, highlightMode: 'tag', includedAttachmentIds: [], excludedAttachmentIds: [] },
 };
 export const demoNodes: ThoughtNode[] = [sampleNode,
-  { ...sampleNode, id: 'sample-note', position: { x: 480, y: 140 }, data: { ...sampleNode.data, stepKind: 'note', question: '访谈笔记', response: '先计划阅读，再收藏文章。', createdAt: '2026-05-08T09:00:00Z', pendingApprovals: [] } },
+  { ...sampleNode, id: 'sample-note', position: { x: 480, y: 140 }, data: { ...sampleNode.data, stepKind: 'markdown', question: '访谈笔记', response: '先计划阅读，再收藏文章。', createdAt: '2026-05-08T09:00:00Z', pendingApprovals: [] } },
   { ...sampleNode, id: draftId, position: { x: 260, y: 320 }, data: { ...sampleNode.data, question: '有什么方法？', response: '', responses: [], executionKind: 'api', model: apiModel, createdAt: '2026-05-09T10:00:00Z', pendingApprovals: [] } },
 ];
 export function createPreviewAgentBridge(): DesktopAgentsBridge {

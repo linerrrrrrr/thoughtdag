@@ -130,7 +130,7 @@ export function collectMapLines(nodeId: string, nodes: StoreState['nodes'], edge
     .filter((l): l is string => !!l)
     .slice(-8);
   const root = ordered.find((n) => n.id !== nodeId
-    && !['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')
+    && !['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')
     && isConversationStart(n.id, edges));
   if (root?.data.question) lines.unshift(`Opening question of the map: ${root.data.question.slice(0, 200)}`);
   return lines;
@@ -184,6 +184,8 @@ export async function runNodeGeneration(
   const isCurrent = () => generationSeq.get(nodeId) === myGen;
   const abortController = new AbortController();
   activeAbortControllers.set(nodeId, abortController);
+  const startedAt = performance.now();
+  let responseDurationMs: number | undefined;
 
   // A retry is starting — clear any previous failure flag and reasoning
   // buffer, and mark the old response as awaiting replacement (the canvas
@@ -283,6 +285,8 @@ export async function runNodeGeneration(
         // counts stay on the versions that had them; the new one, if an agent's, gets its count on adoption
         const reasoningTokens = kept.some(({ rt }) => rt) ? [...kept.map(({ rt }) => rt), undefined] : undefined;
         const generatedAts = [...kept.map(({ at }) => at), now];
+        const responseDurationsMs = [...kept.map(({ i }) => n.data.responseDurationsMs?.[i]),
+          responseDurationMs ?? Math.round(performance.now() - startedAt)];
         const editedAts = [...kept.map(({ ed }) => ed), undefined];
         const agentActivities = [...kept.map(({ ac }) => ac), settleAgentActivity(n.data.agentActivity, activityStatus)];
         const native = !failed && activityStatus === 'completed' && modelUsed?.startsWith('codex/') ? capturedForRun : undefined;
@@ -291,7 +295,7 @@ export async function runNodeGeneration(
           ? [...kept.map(v => codexThreadId(v.threadId)), runThreadId] : undefined;
         const codexVisuals = visualSnapshots || kept.some(v => v.visuals?.length)
           ? [...kept.map(v => v.visuals), visualSnapshots] : undefined;
-        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };
@@ -566,6 +570,8 @@ export async function runNodeGeneration(
         pushStream({ reasoning: fullSoFar });
       },
     }, toolPrefsNow(), requestedModel, harnessRoute ?? (isAgentModel(requestedModel) ? { ...agentRoute, nodeId, agentOptions } : undefined));
+    // Snapshot capture, attachments and summaries run after the answer has arrived.
+    responseDurationMs = Math.round(performance.now() - startedAt);
     flushStream();
     if (!isCurrent()) return; // superseded while finishing: drop everything
     if (!response.trim()) {
@@ -660,10 +666,10 @@ export function triggerParadigmCascade(get: Get, completedNodeId: string): void 
     if (!n || n.data.isLoading) return false;
     if (isRunnableKind(n.data.stepKind)) return n.data.runResult?.status === 'success' && n.data.runResult.source === n.data.question;
     if (n.data.stepKind === 'human') return !!n.data.question.trim();
-    // Content nodes: complete when they hold material. An EMPTY note/file/
+    // Content nodes: complete when they hold material. An EMPTY Markdown/file/
     // link in a paradigm is a material slot — the cascade waits for the
     // human to fill it, same pause semantics as a human turn.
-    if (n.data.stepKind === 'note' || n.data.stepKind === 'link') return !!n.data.question.trim();
+    if (n.data.stepKind === 'markdown' || n.data.stepKind === 'link') return !!n.data.question.trim();
     if (n.data.stepKind === 'file') return (n.data.attachments?.length ?? 0) > 0;
     return !!n.data.response && !n.data.generationFailed;
   };

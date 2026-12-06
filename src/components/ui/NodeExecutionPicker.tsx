@@ -5,43 +5,66 @@ import { draftExecutionModels, ensureAgentsFresh, useModels } from '../../lib/us
 import { catalogModel } from '../../lib/model-sources';
 import { AGENT_RUNTIMES, runtimeOf } from '../../lib/agents/agent-runtime';
 import { isInterruptedResponse, modelExecutionKind, nodeExecutionKind, resolveNodeModel } from '../../lib/node-execution';
+import { useQuestionExecutionDraft } from '../../lib/use-question-execution-draft';
 import { useT } from '../../i18n';
 import type { ThoughtData } from '../../types';
 import { DraftExecutionPicker } from './ModelPicker';
 
 /** Selection is explicit and local; dismissing the model menu never sends the draft. */
-export default function NodeExecutionPicker({ nodeId, onOpenChange }: { nodeId: string; onOpenChange?: (open: boolean) => void }) {
+export default function NodeExecutionPicker({ nodeId, revision = false, onOpenChange }: {
+  nodeId: string; revision?: boolean; onOpenChange?: (open: boolean) => void;
+}) {
   const data = useStore(state => state.nodes.find(node => node.id === nodeId)?.data);
   const setModel = useStore(state => state.setNodeModel);
   const setAgentOptions = useStore(state => state.setNodeAgentOptions);
   const globalModel = useUiStore(state => state.selectedModel);
-  const models = useModels();
   const editable = !!data && !data.isLoading && data.stepKind !== 'human'
-    && ((!data.response && !data.responses.length) || isInterruptedResponse(data));
-  const kind = nodeExecutionKind(data);
+    && (revision || (!data.response && !data.responses.length) || isInterruptedResponse(data));
+  const { effective, pickModel, setAgentOptions: stageAgentOptions } = useQuestionExecutionDraft(nodeId, data, revision && editable);
+  const models = useModels(editable);
+  const kind = nodeExecutionKind(effective);
   useEffect(() => {
     if (editable && kind !== 'api') void ensureAgentsFresh();
   }, [editable, kind]);
-  if (!editable) return null;
+  if (!editable || !effective) return null;
   const choices = draftExecutionModels(models);
-  const inherited = resolveNodeModel(data, globalModel, choices);
+  const inherited = resolveNodeModel(effective, globalModel, choices);
   return (
     <div className="flex flex-wrap items-center gap-2 nodrag nopan" data-node-execution-picker={nodeId}
       onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-      <DraftExecutionPicker kind={kind} models={choices} onOpenChange={onOpenChange} value={catalogModel(choices, data.model)?.id ?? data.model}
-        inheritedModel={catalogModel(choices, inherited)?.id ?? inherited} agentOptions={data.agentOptions}
-        onPick={model => setModel(nodeId, model)} onAgentOptionsChange={options => setAgentOptions(nodeId, options)} />
+      <DraftExecutionPicker variant={revision ? 'revision' : 'node'} kind={kind} models={choices} onOpenChange={onOpenChange} value={catalogModel(choices, effective.model)?.id ?? effective.model}
+        inheritedModel={catalogModel(choices, inherited)?.id ?? inherited} agentOptions={effective.agentOptions}
+        onPick={revision ? pickModel : model => setModel(nodeId, model)}
+        onAgentOptionsChange={revision ? stageAgentOptions : options => setAgentOptions(nodeId, options)} />
     </div>
   );
 }
 
-/** A saved answer identifies its author even after the next run is reconfigured. */
+/** Only version-aligned evidence describes a saved answer, even on older imports. */
+function answerExecution(data: Partial<ThoughtData>) {
+  const index = data.responseIndex ?? 0;
+  const author = data.generatedBy?.[index];
+  if (author) return { kind: modelExecutionKind(author), runtime: runtimeOf(author) };
+  const question = data.questions?.[index] ?? data.question;
+  const response = data.responses?.[index] ?? data.response;
+  const native = data.agentSession?.nativeHistory;
+  if (data.codexThreadIds?.[index] || data.codexHistories?.[index]
+    || (native && native.question === question && native.response === response)) return { kind: 'codex' };
+  if (data.source && data.source.question === question && data.source.response === response) {
+    const runner = data.importSource?.runner;
+    if (runner === 'codex') return { kind: 'codex' };
+    if (runner === 'pi' || runner === 'claude-code') return { kind: 'legacy-agent', runtime: runner } as const;
+    if (runner === 'dsh') return { kind: 'legacy-agent' };
+  }
+  return { kind: 'unknown' };
+}
+
 export function NodeExecutionBadge({ data }: { data: Partial<ThoughtData> }) {
   const t = useT();
-  const author = !data.isLoading ? data.generatedBy?.[data.responseIndex ?? -1] : undefined;
-  const kind = author ? modelExecutionKind(author) : nodeExecutionKind(data);
-  const runtime = kind === 'legacy-agent' ? runtimeOf(author ?? data.model) ?? data.agentSession?.runtime : null;
+  const { kind, runtime } = !data.isLoading && (data.response || data.responses?.length)
+    ? answerExecution(data) : { kind: nodeExecutionKind(data), runtime: runtimeOf(data.model) ?? data.agentSession?.runtime };
   return <span className="text-meta text-ink-muted shrink-0" data-node-execution-kind={kind}>
-    {runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'api' ? 'nodeExecution.api' : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
+    {kind === 'legacy-agent' && runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'unknown' ? 'insight.usageUnrecorded'
+      : kind === 'api' ? 'nodeExecution.api' : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
   </span>;
 }

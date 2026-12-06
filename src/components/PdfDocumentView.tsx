@@ -432,11 +432,11 @@ function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, co
     {quote && <blockquote className="pdf-document-quote text-control text-ink-muted">{quote}</blockquote>}
     {readOnly ? <p className="text-body whitespace-pre-wrap text-ink">{annotation.comment || annotation.text || t('pdfDocument.savedMark')}</p>
       : <textarea value={draft} readOnly={saving} onChange={event => setDraft(event.target.value)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
-        className="w-full resize-y min-h-[80px] text-body text-ink bg-card border border-line rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40" />}
-    <div className="flex items-center justify-end gap-2 flex-wrap">
+        data-editor="body" className="min-h-[80px]" />}
+    <div className="editor-actions">
       {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-red-500" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
-      <button type="button" disabled={saving} onClick={readOnly ? onClose : cancel} className="pdf-document-tool text-control text-ink-muted hover:bg-wash">{t(readOnly ? 'panel.close' : 'common.cancel')}</button>
-      {!readOnly && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} className="pdf-document-tool text-control text-white bg-action disabled:opacity-40">{t('common.save')}</button>}
+      <button type="button" disabled={saving} onClick={readOnly ? onClose : cancel} data-editor-action="cancel">{t(readOnly ? 'panel.close' : 'common.cancel')}</button>
+      {!readOnly && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} data-editor-action="save">{t('common.save')}</button>}
     </div>
   </div>;
 }

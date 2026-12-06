@@ -48,10 +48,10 @@ function conversation(): Graph {
 function materials(): Graph {
   return {
     nodes: [
-      card('note-field', 0, 0, '### 河岸观察\n靠近桥头的位置有三棵梧桐。午后树影覆盖大半条人行道。', '', {stepKind:'note',displayName:'现场笔记'}),
+      card('note-field', 0, 0, '### 河岸观察\n靠近桥头的位置有三棵梧桐。午后树影覆盖大半条人行道。', '', {stepKind:'markdown',displayName:'现场笔记'}),
       card('link-snapshot', 0, 1, paragraph, '', {stepKind:'link', displayName:'街区观察网页',linkTitle:'步行观察方法',linkUrl:'https://field-notes.example/method',linkSnapshotHtml:html,linkFetchedAt:observationDate}),
       card('material-consumer', 1, 0.5, '笔记与网页记录的是同一种遮荫吗？', '现场记录标出树影，网页说明记录时段。二者可以一起作为观察依据。', {displayName:'比较材料'}),
-      card('note-empty', 2, 0, '', '', {stepKind:'note',displayName:'待填写的笔记'}),
+      card('note-empty', 2, 0, '', '', {stepKind:'markdown',displayName:'待填写的笔记'}),
       card('link-failed', 2, 1, '', '', {stepKind:'link',displayName:'待重新抓取的网页', linkTitle:'⚠ 上次获取快照时连接中断',linkUrl:'https://field-notes.example/river'}),
       card('file-empty', 1, 1.55, '', '', {stepKind:'file',displayName:'待添加文件'}),
     ],
@@ -69,7 +69,7 @@ function documents(): Graph {
       card('digest-notes', 2, 0, '这份采样记录怎样使用？', '先读路线说明（p.1），再核对现场记录（p.2）。', {displayName:'文档导读',digestOf:files.pdf.id}),
       card('file-docx', 0, 1, '', '', {stepKind:'file',displayName:'可编辑的文档',attachments:[files.docx]},400,340),
       card('file-notebook', 1, 1, '', '', {stepKind:'file',displayName:'含代码与输出的笔记本',attachments:[files.notebook]},400,340),
-      card('clip-quote', 2, 1, 'Field notes', '', {stepKind:'note',displayName:'摘录 · 第一页',anchor}),
+      card('clip-quote', 2, 1, 'Field notes', '', {stepKind:'markdown',displayName:'摘录 · 第一页',anchor}),
       card('file-image', 0, 2, '', '', {stepKind:'file',displayName:'图片与提取文字',attachments:[files.image]},400,340),
       card('file-html', 1, 2, '', '', {stepKind:'file',displayName:'保存的网页原文',attachments:[files.html]},400,340),
       card('file-text', 2, 2, '', '', {stepKind:'file',displayName:'纯文本观察日志',attachments:[files.text]},400,340),
@@ -116,7 +116,7 @@ function agentSessions(): Graph {
       ]]}),
       card('agent-import',0,1,'上周记录了几条路线？','共记录两条。',{...agent,displayName:'导入的会话',importSource:source,source:{question:'上周记录了几条路线？',response:'共记录两条。'},recallItems:[structuredClone(recall)],recall:true}),
       card('agent-child',1,1,'单独核对市集路口。','周六中午在两个路口都等了一轮灯。',{...agent,displayName:'导入的子任务',importSource:{...source,itemIds:['turn-market'],subagent:{agent:'路口核查',of:'turn-river'}}}),
-      card('recall-quote',2,1,paragraph,'',{stepKind:'note',displayName:'从历史观察摘录',recallSource:{kind:'turn',runner:'thoughtdag',session:recall.session,turn:recall.turn,title:recall.title,file:recall.file,at:observationDate,open:'',cwd:recall.cwd}}),
+      card('recall-quote',2,1,paragraph,'',{stepKind:'markdown',displayName:'从历史观察摘录',recallSource:{kind:'turn',runner:'thoughtdag',session:recall.session,turn:recall.turn,title:recall.title,file:recall.file,at:observationDate,open:'',cwd:recall.cwd}}),
       card('agent-ready',2,0,'','',{...agent,displayName:'本地 Agent 提问',instruction:'请申请读取示例访谈笔记，再整理关键发现。',agentOptions:{effort:'medium'}}),
     ],
     edges:[wire('agent-record','agent-retry'),wire('agent-import','agent-child'),wire('recall-quote','agent-ready',{isCrossLink:true})],

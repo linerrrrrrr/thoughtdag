@@ -28,7 +28,7 @@ export interface MapStats {
   ruleouts: number;
 }
 
-const MATERIAL_KINDS = new Set(['file', 'note', 'link']);
+const MATERIAL_KINDS = new Set(['file', 'markdown', 'link']);
 
 export function extractStructure(nodes: ThoughtNode[], edges: ThoughtEdge[]): MapStructure {
   return {

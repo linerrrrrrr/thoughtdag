@@ -25,13 +25,13 @@
   place-items: center;
   color: var(--color-ink-muted);
 }
-.reader-heading-art[data-kind='note'] {
+.reader-heading-art[data-kind='markdown'] {
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
-  border: 1px solid var(--color-material-note-line);
+  border: 1px solid var(--color-material-markdown-line);
   border-radius: var(--radius-content);
-  background: var(--color-material-note);
-  color: var(--color-material-note-ink);
+  background: var(--color-material-markdown);
+  color: var(--color-material-markdown-ink);
 }
 .reader-heading-art[data-kind='link'] { color: var(--color-accent); }
 .reader-heading-art > .file-identity[data-file-kind] { min-height: 0; border: 0; background: transparent; }
@@ -103,15 +103,16 @@
   line-height: var(--text-control--line-height);
 }
 .reader-heading-action > svg { flex-shrink: 0; }
-.reader-heading-action[data-reader-note-edit] {
-  border: 1px solid var(--color-material-note-line);
-  color: var(--color-material-note-ink);
+.reader-heading-action[data-reader-highlight-menu-toggle][aria-expanded='true'] { color: var(--color-ink); background: var(--color-wash); }
+.reader-heading-action[data-reader-highlight-menu-toggle][aria-expanded='true'] svg { transform: rotate(180deg); }
+.reader-highlight-menu {
+  width: min(24rem, calc(100 * var(--ui-vw) - 2 * var(--spacing-surface-inset)));
+  max-height: min(22rem, var(--menu-available-height));
 }
-.reader-heading-action[data-reader-note-edit]:hover { background: var(--color-material-note); color: var(--color-material-note-ink); }
 .reader-heading-action:hover:not(:disabled) { color: var(--color-ink); background: var(--color-wash); }
 .reader-heading-action:is([aria-pressed='true'], [data-confirming='true']) {
-  color: var(--color-material-note-ink);
-  background: var(--color-material-note);
+  color: var(--color-material-markdown-ink);
+  background: var(--color-material-markdown);
 }
 .reader-heading-action:disabled { opacity: .4; }
 .reader-heading :is(button, select, a, summary):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

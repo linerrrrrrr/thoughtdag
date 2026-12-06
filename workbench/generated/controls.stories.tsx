@@ -16,6 +16,7 @@ export const AgentPermissionChip = { ...componentStory('AgentPermissionChip'), n
 export const AgentRerunButton = { ...componentStory('AgentRerunButton'), name: "使用 Agent 重试" };
 export const AgentSourcePanel = { ...componentStory('AgentSourcePanel'), name: "Agent 来源选择面板" };
 export const AgentTrace = { ...componentStory('AgentTrace'), name: "工具调用轨迹" };
+export const AnswerWorkSummary = { ...componentStory('AnswerWorkSummary'), name: "AnswerWorkSummary" };
 export const ApiModelCatalog = { ...componentStory('ApiModelCatalog'), name: "API 模型列表" };
 export const ApiModelPanel = { ...componentStory('ApiModelPanel'), name: "API 模型设置面板" };
 export const ApiSourcePanel = { ...componentStory('ApiSourcePanel'), name: "API 连接选择面板" };

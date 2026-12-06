@@ -33,10 +33,12 @@ export async function docxHighlightAddress(instance: SuperDoc, attachment: Attac
   if (!mark?.text || !doc) return;
   const sameText = saved.filter(item => item.text === mark.text);
   const colored: TextAddress[] = [];
+  const inBlock: TextAddress[] = [];
   let offset = 0;
   while (!signal.aborted) {
     const result = await doc.query.match({ select: { type: 'text', pattern: mark.text, caseSensitive: true },
       in: { kind: 'story', storyType: 'body' }, offset, limit: 100 });
+    if (signal.aborted) return;
     for (const item of result.items) {
       if (item.matchKind !== 'text' || item.blocks.length !== 1) continue;
       const block = item.blocks[0];
@@ -44,6 +46,7 @@ export async function docxHighlightAddress(instance: SuperDoc, attachment: Attac
       if (anchor && block.blockId === anchor.blockId && block.range.start === anchor.start && block.range.end === anchor.end) {
         return { kind: 'text' as const, blockId: block.blockId, range: block.range };
       }
+      if (anchor?.blockId === block.blockId) inBlock.push({ kind: 'text', blockId: block.blockId, range: block.range });
       if (block.runs.length && block.runs.every(run => run.styles.highlight && run.styles.highlight !== 'none')) {
         colored.push({ kind: 'text', blockId: block.blockId, range: block.range });
       }
@@ -52,30 +55,24 @@ export async function docxHighlightAddress(instance: SuperDoc, attachment: Attac
     if (!result.items.length || offset >= result.total) break;
   }
   if (signal.aborted) return;
-  const occurrence = sameText.indexOf(mark);
-  if (colored.length === sameText.length) return colored[occurrence];
-  // A longer highlight can contain the same words; Word character shading
-  // may lack a highlight property. Tabs and soft breaks become one space in
-  // our OOXML index. Read literal block text to disambiguate by its position.
+  if (inBlock.length === 1) return inBlock[0];
+  if (inBlock.length > 1) return;
+  // Legacy indices have document order and formatting but may lack block IDs.
+  if (!mark.anchor && colored.length === sameText.length) return colored[sameText.indexOf(mark)];
   const body = await doc.extract({});
-  const length = body.blocks.reduce((total, block) => total + block.text.length + 1, 0);
-  let start = 0;
-  let best: TextAddress | undefined;
-  let distance = Infinity;
-  for (const block of body.blocks) {
+  if (signal.aborted) return;
+  const local = body.blocks.find(block => block.nodeId === mark.anchor?.blockId);
+  const candidates: TextAddress[] = [];
+  for (const block of local ? [local] : body.blocks) {
     const text = block.text.replace(/[\t\n\r\v]/g, ' ');
     const anchor = mark.anchor;
-    if (anchor && anchor.blockId === block.nodeId && text.slice(anchor.start, anchor.end) === mark.text) {
+    if (anchor && local && text.slice(anchor.start, anchor.end) === mark.text) {
       return { kind: 'text' as const, blockId: block.nodeId, range: { start: anchor.start, end: anchor.end } };
     }
     for (let i = text.indexOf(mark.text); i >= 0; i = text.indexOf(mark.text, i + mark.text.length)) {
-      const delta = Math.abs(start + i + mark.text.length / 2 - mark.fraction * length);
-      if (delta < distance) {
-        distance = delta;
-        best = { kind: 'text', blockId: block.nodeId, range: { start: i, end: i + mark.text.length } };
-      }
+      candidates.push({ kind: 'text', blockId: block.nodeId, range: { start: i, end: i + mark.text.length } });
+      if (candidates.length > 1) return;
     }
-    start += text.length + 1;
   }
-  return best;
+  return candidates[0];
 }

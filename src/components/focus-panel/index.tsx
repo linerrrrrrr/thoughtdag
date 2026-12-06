@@ -5,7 +5,7 @@ import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
 import { useUiStore } from '../../lib/ui-store';
 import { clampPanelWidth, PANEL_WIDTH_KEY, PANEL_MIN_WIDTH, PANEL_DEFAULT_WIDTH, PANEL_MAX_WINDOW_FRACTION, PANEL_CANVAS_RESERVE } from '../../lib/constants';
-import { activeSummary, awaitingInput } from '../../utils';
+import { activeSummary } from '../../utils';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import NodeInfoLine from './NodeInfoLine';
@@ -22,6 +22,7 @@ import HeaderActions from './HeaderActions';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { handleCanvasPanelKeyDown } from '../../lib/canvas-shortcuts';
 import { getNodeNameSource } from '../../lib/node-display-name';
+import { questionPresentation } from '../../lib/question-presentation';
 import NodeMetadataEditor from '../NodeMetadataEditor';
 import ConversationSplit from '../ConversationSplit';
 import './FocusPanel.css';
@@ -122,9 +123,8 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
   }
 
   const data = node.data;
+  const questionEditing = data.stepKind !== 'human' && questionPresentation(data, 'panel', data.question, data.question).showEditor;
   const hasMultipleVersions = data.responses.length > 1;
-  // A draft node uses its own question editor.
-  const awaiting = awaitingInput(data);
   const hasAnswer = !!(data.response || data.isLoading || data.isEditingResponse
     || data.generationFailed || activeAgentActivity(data).length);
 
@@ -180,23 +180,15 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode }: { node
         <div data-cursor="native" onMouseUp={event => highlighter.markConversationSelection(event, nodeId)}
           className={`focus-panel-conversation${hasAnswer ? '' : ' focus-panel-conversation--unsplit'}`}
           style={hasAnswer ? undefined : { maxHeight: availableHeight }}>
-          <ConversationSplit nodeId={nodeId} surface="panel" enabled={hasAnswer} availableHeight={availableHeight}
+          <ConversationSplit nodeId={nodeId} surface="panel" enabled={hasAnswer} availableHeight={availableHeight} questionEditing={questionEditing}
             question={
               <QuestionSection
                 key={`q-${nodeId}`}
                 nodeId={nodeId!}
-                base={data.agentSession?.cwd ?? data.importSource?.cwd}
-                question={data.question}
-                attachments={data.attachments}
+                data={data}
                 highlights={questionHighlights}
                 penActive={highlighter.active}
                 displayQuestion={originalQuestionBeforeInstructions(data.question, activeAgentActivity(data))}
-                isEditing={data.isEditing && data.questionEditor === 'panel'}
-                isHuman={data.stepKind === 'human'}
-                awaiting={!!awaiting}
-                executionDraft={!isViewerMode && (awaiting === 'ask' || awaiting === 'stopped') ? data : undefined}
-                canResend={awaiting === 'failed' || awaiting === 'stopped'}
-                placeholder={awaiting ? (data.instruction || t('node.askPlaceholder')) : undefined}
               />
             }
             answer={

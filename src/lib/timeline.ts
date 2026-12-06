@@ -49,11 +49,11 @@ const last = (arr?: (string | undefined)[]) => {
 };
 
 /** Material nodes have no question — their name IS the label: the file's
-    own name, the link's title, the note's first line. */
+    own name, the link's title, the Markdown document's first line. */
 function materialName(d: ThoughtData): string | undefined {
   if (d.stepKind === 'file') return d.attachments?.[0]?.name;
   if (d.stepKind === 'link') return d.linkTitle || d.linkUrl;
-  if (d.stepKind === 'note') return d.question?.split('\n')[0].replace(/^#+\s*/, '') || undefined;
+  if (d.stepKind === 'markdown') return d.question?.split('\n')[0].replace(/^#+\s*/, '') || undefined;
   return undefined;
 }
 

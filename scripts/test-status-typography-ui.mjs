@@ -28,7 +28,14 @@ try {
     });
     assert.equal(background, 'rgb(23, 27, 34)', 'The desktop dark preference wins on a light OS');
   }
-  async function checkNativeCursor() {
+  async function checkNativeAssets() {
+    const icon = await page.locator('link[rel="icon"]').evaluate(async link => {
+      const img = new Image();
+      img.src = link.href;
+      await img.decode();
+      return [new URL(img.src).pathname.split('/').pop(), img.naturalWidth, img.naturalHeight];
+    });
+    assert.deepEqual(icon, ['app-icon.png', 512, 512]);
     const cursors = await page.evaluate(() => {
       const control = document.createElement('button');
       document.body.append(control);
@@ -42,12 +49,12 @@ try {
   }
   await page.goto(statusPage('splash.html'));
   await checkStartupSurface();
-  await checkNativeCursor();
+  await checkNativeAssets();
   assert.equal(await font('h1'), 22);
   assert.equal(await font('p'), 12.5);
   await page.goto(statusPage('startup-error.html?port=3100'));
   await checkStartupSurface();
-  await checkNativeCursor();
+  await checkNativeAssets();
   assert.match(await page.locator('pre').innerText(), /port 3100/);
 
   const probe = net.createServer();
@@ -68,14 +75,14 @@ try {
   for (const route of ['/oauth/openrouter', '/oauth/openrouter/']) {
     const response = await page.goto(origin + route + '?code=local-test');
     assert.equal(response.status(), 200);
-    await checkNativeCursor();
+    await checkNativeAssets();
     assert.equal(await font('.status-icon'), 40);
     assert.equal(await font('h2'), 24);
     assert.equal(await font('p'), 16);
     assert.deepEqual(await (await fetch(origin + '/oauth/openrouter/code')).json(), { code: 'local-test' });
     assert.deepEqual(await (await fetch(origin + '/oauth/openrouter/code')).json(), { code: null });
   }
-  console.log('PASS desktop startup and error pages, authorization callback typography and one-time readback');
+  console.log('PASS desktop startup, error and authorization page icons, type, cursors and one-time readback');
 } finally {
   proxy?.kill();
   await browser.close();

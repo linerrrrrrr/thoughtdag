@@ -68,11 +68,11 @@ function ProfileDrawer({ kind, onClose }: { kind: ProfileKind; onClose: () => vo
       </div>
       {editing ? (
         <div ref={editorRef} onBlur={onBlur}>
-          <textarea autoFocus value={text} onChange={(e) => { setText(e.target.value); useUiStore.getState().setDraft(draftKey, e.target.value, true); }} rows={Math.max(4, text.split('\n').length + 1)} className="w-full bg-wash border border-accent rounded-control p-3 text-body text-ink resize-y focus:outline-none" data-mp-profile-text />
-          <p className="text-control text-ink-faint mt-1">{t('mp.docHint')}</p>
-          <div className="flex justify-end gap-2 mt-2">
-            <button onClick={cancel} className="text-control px-3 py-1 rounded-control text-ink-muted hover:bg-wash">{t('common.cancel')}</button>
-            <button onClick={() => { setDocText(kind, text, t('mp.editedNote')); useUiStore.getState().setDraft(draftKey, ''); setEditing(false); }} className="text-control px-3 py-1 rounded-control bg-action text-white" data-mp-profile-save>{t('mp.save')}</button>
+          <textarea data-editor="body" data-editor-border="line" autoFocus value={text} onChange={(e) => { setText(e.target.value); useUiStore.getState().setDraft(draftKey, e.target.value, true); }} rows={Math.max(4, text.split('\n').length + 1)} className="w-full resize-y" data-mp-profile-text />
+          <p className="editor-hint mt-1">{t('mp.docHint')}</p>
+          <div className="editor-actions justify-end mt-2">
+            <button onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
+            <button onClick={() => { setDocText(kind, text, t('mp.editedNote')); useUiStore.getState().setDraft(draftKey, ''); setEditing(false); }} data-editor-action="save" data-mp-profile-save>{t('mp.save')}</button>
           </div>
         </div>
       ) : lines.length === 0 ? (
@@ -173,7 +173,7 @@ function DossierDrawer({ topicId, name, onClose, onChanged, onOpened }: { topicI
         )}
         <button onClick={onClose} className="text-control px-2 py-1 rounded-control text-ink-muted hover:bg-wash">{t('common.close')}</button>
       </div>
-      {error && <p className="text-control text-red-500 mb-2" data-mp-dossier-error>{error}</p>}
+      {error && <p className="editor-error mb-2" data-mp-dossier-error>{error}</p>}
       {d === undefined ? <Loader2 size={14} className="animate-spin text-ink-faint" /> : (
         <div className="grid gap-3 max-w-[72ch]">
           {SECTION_ORDER.map((sec) => {
@@ -189,8 +189,8 @@ function DossierDrawer({ topicId, name, onClose, onChanged, onOpened }: { topicI
                 </div>
                 {editSec === sec ? (
                   <div ref={editorRef} onBlur={onEditBlur}>
-                    <textarea autoFocus value={editText} onChange={(e) => { setEditText(e.target.value); useUiStore.getState().setDraft(sectionDraftKey(sec), e.target.value, true); }} rows={Math.max(3, editText.split('\n').length + 1)} className="w-full bg-wash border border-accent rounded-control p-2 text-body text-ink resize-y focus:outline-none" />
-                    <div className="flex justify-end gap-2 mt-1"><button onClick={cancelEdit} className="text-control px-3 py-1 rounded-control text-ink-muted hover:bg-wash">{t('common.cancel')}</button><button onClick={() => void saveSection()} disabled={saving} className="text-control px-3 py-1 rounded-control bg-action text-white disabled:opacity-40">{t('mp.save')}</button></div>
+                    <textarea data-editor="body" data-editor-border="line" autoFocus value={editText} onChange={(e) => { setEditText(e.target.value); useUiStore.getState().setDraft(sectionDraftKey(sec), e.target.value, true); }} rows={Math.max(3, editText.split('\n').length + 1)} className="w-full resize-y" />
+                    <div className="editor-actions justify-end mt-1"><button onClick={cancelEdit} data-editor-action="cancel">{t('common.cancel')}</button><button onClick={() => void saveSection()} disabled={saving} data-editor-action="save">{t('mp.save')}</button></div>
                   </div>
                 ) : (
                   <ul className="text-body text-ink space-y-0.5">

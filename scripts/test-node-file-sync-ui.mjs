@@ -67,7 +67,7 @@ try {
     const left = buildContentNode('file', { x: 10, y: 20 });
     const right = buildContentNode('file', { x: 450, y: 20 });
     for (const n of [left, right]) n.data.attachments = [await readFileToAttachment(new File([bytes], 'report.docx'))];
-    const asker = buildContentNode('note', { x: 10, y: 520 });
+    const asker = buildContentNode('markdown', { x: 10, y: 520 });
     const graph = window.__store;
     graph.getState().setNodes([left, right, asker]);
     const live = graph.getState().nodes;
@@ -389,22 +389,22 @@ try {
   const copyRow = tree.locator('[data-tree-path="canvas.thoughtdag.json"]');
   await copyRow.waitFor();
   const copy = JSON.parse(await readFile(copyPath, 'utf8'));
-  const editedNote = copy.nodes.find(n => n.data.stepKind === 'note');
-  const originalQuestion = editedNote.data.question;
+  const editedMarkdown = copy.nodes.find(n => n.data.stepKind === 'markdown');
+  const originalQuestion = editedMarkdown.data.question;
   copy.name = '修订稿';
-  editedNote.data.question = '外部修改的便签';
+  editedMarkdown.data.question = '外部修改的 Markdown 节点';
   await writeFile(copyPath, JSON.stringify(copy));
   await copyRow.click();
   await tree.getByRole('button', { name: '作为新画布导入' }).click();
   await page.waitForFunction(({ id, nodeId }) => window.__projects.getState().activeId !== id
-    && window.__store.getState().nodes.find(n => n.id === nodeId)?.data.question === '外部修改的便签', { id: originalId, nodeId: editedNote.id });
+    && window.__store.getState().nodes.find(n => n.id === nodeId)?.data.question === '外部修改的 Markdown 节点', { id: originalId, nodeId: editedMarkdown.id });
   const imported = await page.evaluate(() => {
     const state = window.__projects.getState();
     return state.projects.find(p => p.id === state.activeId)?.name;
   });
   assert.equal(imported, '修订稿');
   await page.evaluate(async id => { await (await import('/src/store/projects.ts')).switchProject(id); }, originalId);
-  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.question, editedNote.id), originalQuestion);
+  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.question, editedMarkdown.id), originalQuestion);
   console.log('PASS visible and copied workspace paths, edited JSON imported into a new canvas with original preserved');
   console.log('PASS native edits, dirty DOCX move and save after external rename, stable graph and editor, real drag and undo, 1200-file virtualization, binary backup, PDF import and relink, narrow and wide entry');
 } finally {

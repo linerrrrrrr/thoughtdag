@@ -92,6 +92,7 @@ try {
   const input = card.locator('[data-canvas-question-editor]');
   const reader = page.locator('[data-focus-panel]');
   const readerInput = reader.locator('[data-conversation-question] textarea');
+  const bubble = surface => surface.locator('[data-conversation-user-message]');
   const menu = page.locator('[data-model-picker-panel]');
   const picker = surface => surface.locator('[data-node-execution-picker]');
   const data = () => page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data, id);
@@ -116,6 +117,20 @@ try {
 
   const closeProperties = page.locator('[data-selection-properties-close]');
   if (await closeProperties.isVisible()) await closeProperties.click();
+  await card.getByRole('button', { name: '显示为聊天气泡' }).click();
+  for (const surface of [card, reader]) {
+    assert.equal(await bubble(surface).innerText(), question);
+    assert.equal(await picker(surface).count(), 0);
+  }
+  assert.deepEqual((await data()).responses, [partial]);
+  assert.deepEqual((await data()).interruptedResponses, [true]);
+  assert.equal(requests.length, 1);
+  await card.screenshot({ path: output + '/stopped-bubble.png', animations: 'disabled' });
+  await reader.locator('[data-edit-question]').click();
+  assert.equal(await input.inputValue(), question);
+  assert.equal(await readerInput.inputValue(), question);
+  console.log('PASS the stopped question switches to a bubble on both surfaces and reopens without regenerating');
+
   await picker(card).locator('[data-node-execution-option="codex"]').click();
   await menu.getByRole('button', { name: /Codex/i }).click();
   await menu.locator('[data-agent-effort-slider]').press('End');
@@ -188,6 +203,20 @@ try {
   await picker(reader).locator('[data-node-execution-option="api"]').click();
   await menu.getByRole('button', { name: /团队接口/ }).waitFor();
   await page.keyboard.press('Escape');
+  const versionDraft = 'Draft for the stopped version';
+  await readerInput.fill(versionDraft);
+  await reader.getByRole('button', { name: 'Show as chat bubble' }).press('Space');
+  assert.equal(await bubble(reader).locator('p').innerText(), versionDraft);
+  await navigate('next');
+  assert.equal(await bubble(reader).innerText(), question);
+  await navigate('prev');
+  assert.equal(await bubble(reader).locator('p').innerText(), versionDraft);
+  await page.evaluate(async () => (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await bubble(card).waitFor();
+  assert.equal(await input.count(), 0);
+  assert.equal(await bubble(card).innerText(), question);
+  console.log('PASS the explicit bubble view survives a reload of a stopped turn');
   const viewer = await page.evaluate(async () => {
     const { nodes, edges } = window.__store.getState();
     return (await window.__importLive('/src/lib/viewer.ts')).buildViewerLink(nodes, edges);

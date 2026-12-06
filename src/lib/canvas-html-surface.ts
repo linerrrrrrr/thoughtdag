@@ -95,6 +95,13 @@ async function passiveCopy(source: Node, ctx: CopyOptions): Promise<Node | null>
     for (const { name, value } of [...source.attributes]) copy.setAttribute(name, value);
   }
   presentationAttributes(source, copy);
+  // A bubble may preview a private session draft. Freeze the saved question, as for an open editor.
+  const savedQuestion = source.getAttribute('data-export-saved-question');
+  if (savedQuestion !== null) {
+    copy.removeAttribute('data-export-saved-question');
+    copy.textContent = savedQuestion;
+    return copy;
+  }
   if (ctx.shell && source.matches(graphLayers)) return copy;
   if (source instanceof HTMLCanvasElement) {
     let picture: string | undefined;

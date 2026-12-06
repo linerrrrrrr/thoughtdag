@@ -3,6 +3,7 @@ import { makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
 import { generateId } from '../../utils';
 import { isInternalCodexSession } from './codex-session-kind';
+import { nativeTurnDurationMs } from '../answer-duration';
 import { adoptCodexApprovals } from './codex-approval';
 import { boundedActivity, completeRolloutActivity, publicCodexActivity, rolloutToolActivity } from './codex-activity';
 import {
@@ -30,7 +31,7 @@ import {
 //     share spent while it ran.
 //   - role=developer messages (sandbox/permission boilerplate re-sent each
 //     turn) are runner template, not conversation — dropped.
-//   - MAX_TURNS tail cap + note, compaction-free (Codex compacts via its
+//   - MAX_TURNS tail cap + annotation, compaction-free (Codex compacts via its
 //     own mechanisms not visible in the rollout — nothing to mark yet).
 // The source rollout is never written — read-only by contract.
 
@@ -54,6 +55,9 @@ interface RolloutLine {
     originator?: string;
     // turn boundaries
     turn_id?: string;
+    duration_ms?: number;
+    started_at?: number;
+    completed_at?: number;
     // messages
     role?: string;
     phase?: string;
@@ -78,6 +82,7 @@ export interface CodexTurn {
   itemIds: string[];
   tools: RunnerTool[];
   at?: string;
+  durationMs?: number;
   compactionBefore?: string;
   /** child threads adopted onto this turn (Codex names the parent in the child's header, never the child in the parent) */
   subagents?: SubagentRun[];
@@ -195,6 +200,13 @@ export class CodexSessionCollector {
       if (p.turn_id) t.itemIds.push(p.turn_id);
       return;
     }
+    if (line.type === 'event_msg' && (p.type === 'task_complete' || p.type === 'turn_aborted')) {
+      const id = p.turn_id;
+      const turn = !id || this.current?.itemIds.includes(id) ? this.current : this.turns.find(t => t.itemIds.includes(id));
+      const duration = nativeTurnDurationMs(p.duration_ms, p.started_at, p.completed_at);
+      if (turn && duration !== undefined) turn.durationMs = duration;
+      return;
+    }
     if (line.type === 'event_msg' && p.type === 'token_count') {
       // the total only grows within one run; the file's first total and a
       // total below the last one (a fresh process) step by their own call
@@ -279,7 +291,11 @@ export class CodexSessionCollector {
       const prev = folded[folded.length - 1];
       if (!turn.question.trim() && prev) {
         if (turn.compactionBefore) carriedCompaction = carriedCompaction ?? turn.compactionBefore;
-        if (turn.response) prev.response = prev.response ? `${prev.response}\n\n${turn.response}` : turn.response;
+        if (turn.response) {
+          prev.response = prev.response ? `${prev.response}\n\n${turn.response}` : turn.response;
+          // A native segment's duration cannot describe the entire joined answer.
+          prev.durationMs = undefined;
+        }
         prev.tools.push(...turn.tools);
         (prev.activity ??= []).push(...turn.activity ?? []);
         prev.itemIds.push(...turn.itemIds);
@@ -339,14 +355,13 @@ export function buildGraphFromTurns(turns: CodexTurn[], sessionId: string, cwd?:
   let prev: ThoughtNode | null = null;
 
   for (const turn of turns) {
-    // annotation, not chain link — see the Claude Code adapter's note
-    let noteToWire: ThoughtNode | null = null;
+    // annotation, not chain link — see the Claude Code adapter's compaction handling
+    let annotation: ThoughtNode | null = null;
     if (turn.compactionBefore) {
-      const note = makeNode(turn.compactionBefore, '');
-      note.data.stepKind = 'note';
-      note.data.importSource = { runner: 'codex', sessionId, itemIds: [], ...origin };
-      nodes.push(note);
-      noteToWire = note;
+      annotation = makeNode(turn.compactionBefore, '');
+      annotation.data.stepKind = 'markdown';
+      annotation.data.importSource = { runner: 'codex', sessionId, itemIds: [], ...origin };
+      nodes.push(annotation);
     }
     const node = makeNode(turn.question || '(tool-only turn)', turn.response);
     node.data.importSource = { runner: 'codex', sessionId, itemIds: turn.itemIds, ...origin };
@@ -355,7 +370,7 @@ export function buildGraphFromTurns(turns: CodexTurn[], sessionId: string, cwd?:
     seedPlaque(node);
     nodes.push(node);
     if (prev) edges.push({ id: generateId(), source: prev.id, target: node.id, type: 'smoothstep' } as ThoughtEdge);
-    if (noteToWire) edges.push({ id: generateId(), source: noteToWire.id, target: node.id, type: 'smoothstep' } as ThoughtEdge);
+    if (annotation) edges.push({ id: generateId(), source: annotation.id, target: node.id, type: 'smoothstep' } as ThoughtEdge);
     attachSubagentBranches(node, turn, nodes, edges, 'codex', sessionId, cwd);
     prev = node;
   }

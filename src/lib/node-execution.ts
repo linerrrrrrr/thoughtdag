@@ -1,11 +1,17 @@
 import type { AgentTurnOptions, ThoughtData } from '../types';
 import { en } from '../i18n/en';
 import { zh } from '../i18n/zh';
+import { codexVersionThreadIds } from './codex-thread-link';
 
 /** Other agent runtimes, including imported sessions, are identified by the model's runtime prefix. */
 export type NodeExecutionKind = 'api' | 'codex' | 'legacy-agent';
 type NodeData = Partial<ThoughtData> | undefined;
-type ModelChoice = { id: string };
+type ModelChoice = { id: string; efforts?: readonly string[]; supportsFast?: boolean };
+
+export interface QuestionExecutionSelection {
+  model: string | undefined;
+  agentOptions?: AgentTurnOptions;
+}
 
 export function isStoppedPlaceholder(text?: string): boolean {
   return text === en['node.stoppedPlaceholder'] || text === zh['node.stoppedPlaceholder'];
@@ -84,6 +90,40 @@ export function supportedAgentOptions(
   const effort = options.effort === '' || (options.effort && model.efforts?.includes(options.effort)) ? options.effort : undefined;
   const fast = model.supportsFast ? options.fast : undefined;
   return effort !== undefined || fast !== undefined ? { effort, fast } : undefined;
+}
+
+/** Resolve a question's proposed execution settings without changing the node. */
+export function questionExecutionPatch(
+  data: Partial<ThoughtData>, selection: QuestionExecutionSelection, globalModel?: string | null,
+  models: readonly ModelChoice[] = [],
+): Pick<ThoughtData, 'model' | 'executionKind' | 'agentOptions' | 'agentSession'> {
+  const { model, agentOptions } = selection;
+  const previousKind = nodeExecutionKind(data);
+  const kind = model ? modelExecutionKind(model) : previousKind;
+  const effectiveModel = kind === 'codex' ? resolveNodeModel({ ...data, model, executionKind: kind }, globalModel, models) : undefined;
+  const sameRuntime = !model || !data.agentSession || runtimePrefix(model) === sourcePrefix({ agentSession: data.agentSession });
+  return {
+    model,
+    executionKind: kind === 'legacy-agent' ? undefined : kind,
+    agentOptions: kind === 'codex' ? supportedAgentOptions(agentOptions, models.find(choice => choice.id === effectiveModel)) : undefined,
+    agentSession: kind === previousKind && sameRuntime ? data.agentSession : undefined,
+  };
+}
+
+/** Freeze legacy node-wide provenance against the old wording before a new run can replace it. */
+export function withQuestionExecution(
+  data: ThoughtData, selection: QuestionExecutionSelection, globalModel?: string | null, models?: readonly ModelChoice[],
+): ThoughtData {
+  const threadIds = codexVersionThreadIds(data);
+  const native = !data.codexHistories && data.agentSession?.nativeHistory;
+  // A legacy session describes a specific turn. A later identical wording can have a different answer.
+  const nativeIndex = native ? data.responses.reduce((found, answer, i) =>
+    native.response === answer && native.question === (data.questions?.[i] ?? data.question) ? i : found, -1) : -1;
+  return {
+    ...data, ...questionExecutionPatch(data, selection, globalModel, models),
+    ...(threadIds ? { codexThreadIds: threadIds } : {}),
+    ...(native && nativeIndex >= 0 ? { codexHistories: data.responses.map((_, i) => i === nativeIndex ? native : null) } : {}),
+  };
 }
 
 /** New roots snapshot the global execution type; children preserve their parent's type. */

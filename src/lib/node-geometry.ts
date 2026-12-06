@@ -17,7 +17,7 @@ export interface NodeGeometryPatch {
   fitContentHeight?: true;
 }
 
-const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'note' || kind === 'file' || kind === 'link';
+const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'markdown' || kind === 'file' || kind === 'link';
 const positive = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
 
 /** React Flow copies measured nodes even when remounting a card reports the same size. */

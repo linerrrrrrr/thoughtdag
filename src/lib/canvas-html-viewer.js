@@ -3,6 +3,7 @@ import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
 import { readerDockGeometry } from './reader-dock';
+import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
 import { uiRect, uiViewport } from './ui-scale';
 
 // No app bundle or store is loaded. Only camera and document reading actions
@@ -257,6 +258,10 @@ import { uiRect, uiViewport } from './ui-scale';
     if (details && !details.getClientRects().length) details.remove();
     syncReaderLayout();
   }
+  observeCanvasSidebarCamera(flow, (dx, dy) => {
+    x += dx; y += dy;
+    paint();
+  });
   syncWorkspaceLayout();
   window.addEventListener('resize', syncWorkspaceLayout);
   document.addEventListener('submit', e => e.preventDefault());

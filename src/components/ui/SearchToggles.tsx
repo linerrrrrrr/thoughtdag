@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Globe, GraduationCap } from 'lucide-react';
 import { hasWhy } from '../../lib/why-bridge';
 import { useUiStore } from '../../lib/ui-store';
@@ -15,8 +16,9 @@ import { nodeExecutionKind, type NodeExecutionKind } from '../../lib/node-execut
 // its question editor): what its re-asks run with, the defaults where the
 // node has none; changing them changes the node, never the defaults.
 // First-ask editors pass only executionNodeId to filter tools while editing defaults.
-export default function SearchToggles({ size = 16, nodeId, executionNodeId = nodeId, draftExecution }: {
+export default function SearchToggles({ size = 16, nodeId, executionNodeId = nodeId, draftExecution, children }: {
   size?: number; nodeId?: string; executionNodeId?: string; draftExecution?: { kind: NodeExecutionKind; model?: string | null };
+  children?: ReactNode;
 }) {
   const webDefault = useUiStore((s) => s.webSearchEnabled);
   const setWebDefault = useUiStore((s) => s.setWebSearchEnabled);
@@ -25,7 +27,7 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
   const nodeWeb = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.webSearch : undefined));
   const nodeScholar = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.scholarSearch : undefined));
   const storedCodexNode = useStore((s) => !!executionNodeId && nodeExecutionKind(s.nodes.find((n) => n.id === executionNodeId)?.data) === 'codex');
-  const isCodexNode = storedCodexNode || draftExecution?.kind === 'codex';
+  const isCodexNode = draftExecution ? draftExecution.kind === 'codex' : storedCodexNode;
   const patchNode = (p: { webSearch?: boolean; scholarSearch?: boolean }) =>
     useStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...p } } : n)) }));
   const web = nodeId ? (nodeWeb ?? webDefault) : webDefault;
@@ -84,6 +86,7 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
       >
         <GraduationCap size={size} strokeWidth={1.75} />
       </button>}
+      {children}
       {recallAvailable && (
         // recall is a quiet chip after a hairline, not a third search icon: it
         // names itself and its reach, and opens the menu (switch, reach, amount)

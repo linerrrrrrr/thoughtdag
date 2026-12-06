@@ -126,7 +126,9 @@ try {
     const callout = overview.locator('[data-rule-family="reading"]');
     assert.ok(await callout.evaluate(el => el === document.activeElement), 'Back returns focus to the same part of the map');
     await callout.press('Enter');
-    await gap('Detail heading and fields', 'heading', '.rule-detail-heading', typeGroup + ' .canvas-type-workspace');
+    const resetHint = '.rule-detail-heading + .settings-field-hint';
+    await gap('Detail heading and restore explanation', 'hint', '.rule-detail-heading', resetHint);
+    await gap('Restore explanation and first field', 'heading', resetHint, typeGroup + ' .canvas-type-workspace');
     const restoreProperty = panel.getByRole('button', { name: lang === 'zh' ? '恢复默认值' : 'Restore defaults', exact: true });
     const resetBounds = await restoreProperty.boundingBox();
     const headingBounds = await panel.locator('.rule-detail-heading').boundingBox();

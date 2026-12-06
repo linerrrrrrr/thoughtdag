@@ -67,7 +67,7 @@ async function fixture({ zoom = 1, theme = 'light', detail = 'full', disabled = 
       { id: 'frame', position: { x: 80, y: 100 }, width: 1200, height: 780,
         data: data('材料与引用', { stepKind: 'frame', frameCarry: true }) },
       { id: 'note', position: { x: 130, y: 190 }, width: 440, height: 310,
-        data: data('# 我的收藏夹体检\n\nSelectable material text keeps its reading behavior.\n\n[Reference](https://example.com/reference)', { stepKind: 'note', response: '', responses: [], responseIndex: -1 }) },
+        data: data('# 我的收藏夹体检\n\nSelectable material text keeps its reading behavior.\n\n[Reference](https://example.com/reference)', { stepKind: 'markdown', response: '', responses: [], responseIndex: -1 }) },
       { id: 'thought', position: { x: 680, y: 190 }, width: 440, height: 450,
         data: data('How should this material be used?', { displayName: '整理结果', displaySummary: '阅读正文和拖动卡片使用不同区域。' }) },
     ].map(item => ({ ...item, type: 'thought', dragHandle: '.drag-handle', draggable: !disabled, selected: false }));
@@ -222,7 +222,7 @@ try {
       await selectText('note', '[data-content-body] .markdown-body p');
       await fixture({ theme, zoom });
       await cursorAt(await point(node('thought').locator('[data-thought-body]'), .025, .1), 'default', 'Conversation body padding');
-      await cursorAt(await point(node('note').locator('[data-content-body]').locator('..'), .025, .5), 'default', 'Material body padding');
+      await cursorAt(await point(node('note').locator('[data-content-body]').locator('..'), .025, .5), 'text', 'Editable Markdown node padding');
       await cursorAt(await point(node('thought').locator('.conversation-answer a').first()), 'pointer', 'Reference link', 'a');
       await cursorAt(await point(node('thought').locator('[data-node-metadata-toggle]')), 'pointer', 'Metadata edit action', 'button');
       const frame = await node('frame').boundingBox();
@@ -255,7 +255,7 @@ try {
     });
 
     await probe(`${label}: header button gestures never move their node`, async () => {
-      for (const [id, selector] of [['thought', '[data-node-details]'], ['note', '[data-note-edit]'], ['frame', '[data-frame-carry-toggle]']]) {
+      for (const [id, selector] of [['thought', '[data-node-details]'], ['note', '[data-open-export-reader]'], ['frame', '[data-frame-carry-toggle]']]) {
         await fixture({ theme, zoom });
         const at = await point(node(id).locator(selector));
         await cursorAt(at, 'pointer', `${id} header button`, 'button');
@@ -390,7 +390,7 @@ try {
     const palette = page.locator('[data-content-palette]');
     const preview = page.locator('[data-palette-drag-preview]');
     const drop = { x: 1450, y: 820 };
-    for (const [kind, label] of [['note', /^新建便笺$/], ['file', /^新建文件节点$/], ['frame', /^新建分区$/]]) {
+    for (const [kind, label] of [['markdown', /^新建 Markdown 节点$/], ['file', /^新建文件节点$/], ['frame', /^新建分区$/]]) {
       await fixture();
       const tool = palette.getByRole('button', { name: label });
       const center = await point(tool);
@@ -413,7 +413,7 @@ try {
     }
     // Use a native touch cancellation to end an actual pointer stream.
     await fixture();
-    const start = await point(palette.getByRole('button', { name: /^新建便笺/ }));
+    const start = await point(palette.getByRole('button', { name: /^新建 Markdown 节点/ }));
     const original = await positions();
     const cdp = await context.newCDPSession(page);
     try {

@@ -204,7 +204,7 @@ try {
     const link = node('link', 580, 440, { stepKind: 'link', linkUrl: 'https://example.org/article', linkTitle: '原文快照',
       linkSnapshotHtml: '<link rel="stylesheet" href="' + location.origin + '/export-test-style.css"><article class="original-layout"><p>网页中的<strong>原始段落</strong>。</p><div class="end-band"></div></article>', question: '网页中的原始段落。',
       highlights: [{ id: 'quote', text: '网页中的原始段落。' }] });
-    const note = node('offscreen-note', 4200, 40, { stepKind: 'note', displayName: '远处的笔记', detailLevel: 'full',
+    const note = node('offscreen-note', 4200, 40, { stepKind: 'markdown', displayName: '远处的笔记', detailLevel: 'full',
       question: ['# 记录', Array(12).fill('- 事项').join('\n'), '## 数据',
         '| 名称 | 数量 |\n| --- | ---: |\n| 已复核 | 42 |', '补充说明。'.repeat(500)].join('\n\n') });
     const section = overviewRulerMarks(note.data).find(mark => mark.chapter?.kind === 'section');

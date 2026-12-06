@@ -48,7 +48,7 @@ try {
     assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'c'), nodes)), ['bottom', 'top']);
   });
   test('unmounted ruler wires start at distinct heights on the common right tip', () => {
-    const source = node('a', 10, 20, 200, 100, { stepKind: 'note', question: 'marked',
+    const source = node('a', 10, 20, 200, 100, { stepKind: 'markdown', question: 'marked',
       highlights: [{ id: 'first', text: 'marked' }, { id: 'second', text: 'marked' }] });
     const nodes = [source, node('b', 600, 20)];
     for (const [id, y] of [['first', 63], ['second', 77]]) {
@@ -101,7 +101,7 @@ try {
     assert.equal(b.axis, 'vertical');
   });
   test('material sources can face sideways but materials and frames cannot receive', () => {
-    for (const kind of ['note', 'file', 'link']) {
+    for (const kind of ['markdown', 'file', 'link']) {
       const nodes = [node('a', 0, 0, 350, 200, { stepKind: kind }), node('b', 600, 0)];
       assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['right', 'left']);
       assert.equal(resolveEdgeAnchors(edge('b', 'a'), nodes), null);

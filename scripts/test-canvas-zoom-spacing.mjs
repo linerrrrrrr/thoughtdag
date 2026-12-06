@@ -60,7 +60,7 @@ try {
         excludedAttachmentIds: [], includedAttachmentIds: [],
       };
       if (isFile) data.stepKind = 'file';
-      else if (r === 2) data.stepKind = 'note';
+      else if (r === 2) data.stepKind = 'markdown';
       return { id: row + '-' + c, type: 'thought', dragHandle: '.drag-handle', width, height,
         position: { x: c * 512, y: [0, 176, 324][r] }, style: { width, height }, data };
     }));

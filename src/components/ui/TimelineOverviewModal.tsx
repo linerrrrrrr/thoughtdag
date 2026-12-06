@@ -7,6 +7,7 @@ import { useUiStore } from '../../lib/ui-store';
 import { useDateLocale, useI18n, useT, fmt } from '../../i18n';
 import { collectTimeline } from '../../lib/timeline';
 import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
+import './OverviewDialog.css';
 import { type LadderLevel } from '../../lib/ladder';
 import { LadderMorph } from '../ZoomText';
 import { useLadderCacheVersion } from '../../lib/local-ladder-cache';
@@ -98,27 +99,32 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
 
   return createPortal((
     <div data-timeline-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('tlov.title')} tabIndex={-1} className="bg-card rounded-panel shadow-lg border border-line w-[640px] h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-line shrink-0">
-          <History size={15} strokeWidth={1.75} className="text-accent" />
-          <span className="text-section font-semibold text-ink">{t('tlov.title')}</span>
-          <span className="text-meta text-ink-faint">{fmt(t('tlov.count'), { n: entries.length })}</span>
-          <div className="flex items-center gap-2 ml-3 text-control text-ink-faint">
-            <label htmlFor={detailId}>{t('tlov.detail')}</label>
-            <input id={detailId} type="range" min={0} max={3} step={0.01} value={detail} aria-valuetext={levelName}
-              onChange={(e) => changeDetail(Number(e.target.value))} className="w-28 accent-accent" data-tlov-detail />
-            <output htmlFor={detailId} className="text-ink-muted w-8" aria-live="off">{levelName}</output>
+      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('tlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
+          <div className="overview-dialog-title">
+            <History size={15} strokeWidth={1.75} className="shrink-0 text-accent" />
+            <span className="text-section font-semibold text-ink" data-tooltip={t('tlov.title')} data-tooltip-overflow>{t('tlov.title')}</span>
+            <span className="text-meta text-ink-faint">{fmt(t('tlov.count'), { n: entries.length })}</span>
           </div>
-          <div className="flex-1" />
-          <button
-            onClick={() => { close(); useUiStore.getState().setThoughtMapOpen(true); }}
-            disabled={entries.length === 0}
-            data-tmap-from-timeline
-            className="flex items-center gap-1.5 text-control text-ink-muted hover:text-accent hover:bg-accent/10 rounded-tag px-2.5 py-1 transition-colors disabled:opacity-50"
-          >
-            <ImageDown size={13} strokeWidth={1.75} />
-            {t('tmap.export')}
-          </button>
+          <div className="overview-dialog-controls">
+            <div className="overview-detail flex items-center gap-2 text-control text-ink-faint">
+              <label className="overview-detail-label" htmlFor={detailId}>{t('tlov.detail')}</label>
+              <input id={detailId} type="range" min={0} max={3} step={0.01} value={detail}
+                aria-label={t('tlov.detail')} aria-valuetext={levelName}
+                onChange={(e) => changeDetail(Number(e.target.value))} className="overview-detail-slider min-w-0 w-28 accent-accent" data-tlov-detail />
+              <output htmlFor={detailId} className="text-ink-muted" aria-live="off">{levelName}</output>
+            </div>
+            <button
+              onClick={() => { close(); useUiStore.getState().setThoughtMapOpen(true); }}
+              disabled={entries.length === 0}
+              aria-label={t('tmap.export')}
+              data-tmap-from-timeline
+              className="flex items-center gap-1.5 text-control text-ink-muted hover:text-accent hover:bg-accent/10 rounded-tag px-2.5 py-1 transition-colors disabled:opacity-50"
+            >
+              <ImageDown size={13} strokeWidth={1.75} />
+              <span className="overview-export-label">{t('tmap.export')}</span>
+            </button>
+          </div>
           <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />
           </button>

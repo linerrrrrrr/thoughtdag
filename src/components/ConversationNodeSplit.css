@@ -53,6 +53,21 @@
   contain: size;
 }
 
+/* Keep one scrolling column for the activity and the editable Markdown. */
+[data-fill-answer] > .conversation-split-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+[data-canvas-response-editor] {
+  display: block;
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 1lh;
+  field-sizing: content;
+  resize: none;
+}
+
 /* Match the question pane's right edge while keeping its actions above the divider. */
 [data-split-question-tools] > .conversation-question-actions {
   overflow: hidden;
@@ -86,9 +101,31 @@
   display: flex;
   flex-direction: column;
 }
+.conversation-node[data-thought-resized] .conversation-question-body .conversation-question-editor > .question-composer-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.conversation-question-body .conversation-question-editor > .question-editor-actions { flex: none; }
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer {
   flex: 1 1 auto;
 }
+
+/* On a short fixed card, scroll the editing work area once its two panes,
+   question tools and response footer can no longer fit at their minimums. */
+.conversation-node[data-thought-resized] .conversation-node-split-body:has([data-canvas-question-editor]) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.conversation-node[data-thought-resized] .conversation-node-split-body > .conversation-split:has([data-canvas-question-editor]) {
+  contain: layout;
+  min-height: min-content;
+}
+.conversation-node[data-thought-resized] .conversation-split-question:has([data-canvas-question-editor]) ~ .conversation-split-answer {
+  min-height: 1lh;
+}
+
 .conversation-question-body :is(.conversation-user-message, [data-canvas-question-editor]) {
   min-height: 0;
   overscroll-behavior: contain;

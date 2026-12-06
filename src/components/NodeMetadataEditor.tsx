@@ -157,25 +157,25 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
         }}>
         <label className="node-metadata-field">
           <span>{t('node.metadataTitle')}</span>
-          <input value={title} onChange={event => writeTitle(event.target.value)} autoFocus data-node-title-input
+          <input value={title} onChange={event => writeTitle(event.target.value)} autoFocus data-node-title-input data-editor="field"
             placeholder={t('node.metadataTitlePlaceholder')} />
         </label>
         <label className="node-metadata-field">
           <span>{t('node.metadataSummary')}</span>
-          <textarea value={summary} onChange={event => writeSummary(event.target.value)} rows={2} data-node-summary-input
+          <textarea value={summary} onChange={event => writeSummary(event.target.value)} rows={2} data-node-summary-input data-editor="body"
             placeholder={t('node.metadataSummaryPlaceholder')}
             className="nowheel" />
         </label>
-        {error && <p role="alert" className="node-metadata-error">{error}</p>}
-        <div className="node-metadata-actions">
+        {error && <p role="alert" className="editor-error">{error}</p>}
+        <div className="node-metadata-actions editor-actions">
           <button type="button" onClick={() => void generate()} disabled={busy || data.isLoading || !(data.question.trim() || data.response.trim())}
             data-node-metadata-generate className="node-metadata-action">
             {busy ? <LoaderCircle size={14} className="animate-spin" /> : <WandSparkles size={14} />}
             {t(busy ? 'node.metadataGenerating' : 'node.metadataGenerate')}
           </button>
           <div>
-            <button type="button" onClick={() => close(true)} data-node-metadata-cancel className="node-metadata-action">{t('common.cancel')}</button>
-            <button type="button" onClick={save} disabled={data.isLoading} data-node-metadata-save className="node-metadata-action node-metadata-save">{t('common.save')}</button>
+            <button type="button" onClick={() => close(true)} data-node-metadata-cancel data-editor-action="cancel">{t('common.cancel')}</button>
+            <button type="button" onClick={save} disabled={data.isLoading} data-node-metadata-save data-editor-action="save">{t('common.save')}</button>
           </div>
         </div>
       </div>}

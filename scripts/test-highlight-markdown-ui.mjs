@@ -135,6 +135,9 @@ try {
     assert.match(result.context, /\[Important\].*\[\/Important\]/s, `${test.id}: tagged for downstream context`);
     if (test.fallback) assert.ok(result.context.includes(`[Important] ${expectedText} [/Important]`), `${test.id}: exact passage reaches context`);
     if (test.link) assert.equal(await answer.locator('a').getAttribute('href'), 'https://example.com');
+    await selectText(answer, test.text);
+    assert.equal(await answer.locator('mark.highlight-mark').count(), 0, `${test.id}: selecting the full passage again removes all its fragments`);
+    assert.equal(await answer.textContent(), before);
   }
   console.log(`PASS ${cases.length} formatted text cases preserve rendering, saved marks and downstream tagging`);
 
@@ -165,6 +168,9 @@ try {
     assert.equal((await answer.locator('mark.highlight-mark').allTextContents()).join('').replace(/\s+/g, ''), test.visible);
     assert.equal(await answer.locator('pre mark.highlight-mark').count(), 0);
     assert.equal(await answer.textContent(), before, `${test.id}: original rendering preserved`);
+    await selectBetween(answer, test.first, test.last);
+    assert.equal(await answer.locator('mark.highlight-mark').count(), 0);
+    assert.equal(await card.locator('[data-ruler-kind="highlight"]').count(), 0);
   }
   console.log('PASS cross-cell and cross-code selections preserve table and code rendering');
 

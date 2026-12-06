@@ -45,7 +45,7 @@ try {
     const nodes = [
       { id: 'turn-a', type: 'thought', position: { x: 70, y: 140 }, width: 470, data: { ...base, question: '第一轮问题', displayName: '对话起点' } },
       { id: 'turn-b', type: 'thought', position: { x: 640, y: 140 }, width: 470, data: { ...base, question: '继续讨论', displayName: '普通问答' } },
-      { id: 'material', type: 'thought', position: { x: 1200, y: 650 }, data: { ...base, response: '', responses: [], stepKind: 'note', question: 'Selected evidence stays visible.\n\nThe next paragraph supplies context.' } },
+      { id: 'material', type: 'thought', position: { x: 1200, y: 650 }, data: { ...base, response: '', responses: [], stepKind: 'markdown', question: 'Selected evidence stays visible.\n\nThe next paragraph supplies context.' } },
     ];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges: [] }], historyIndex: 0 });
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });

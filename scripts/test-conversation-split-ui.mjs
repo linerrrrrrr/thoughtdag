@@ -176,6 +176,44 @@ try {
   assert.ok(scroll.both[1] > 0);
   check('Long questions and answers scroll independently');
 
+  // Source-heavy links and a folded tool make the source and painted heights
+  // deliberately non-proportional. Read the same named line across each swap.
+  const originalAnswer = await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.response, nodeId);
+  const marker = '锚点段落 17. ';
+  const fixtureAnswer = ['<tool_call>' + 'unseen payload '.repeat(220) + '</tool_call>', '\\[ x^2 \\]',
+    ...Array.from({ length: 36 }, (_, i) => '锚点段落 ' + i + '. ' + (i < 14
+      ? '[短链接](https://example.org/' + 'segment/'.repeat(50) + ')' : '后段有相同的文字。'))].join('\n\n');
+  await patch({ data: { response: fixtureAnswer, responses: [fixtureAnswer] } });
+  const answerPane = answer('node');
+  const passage = answerPane.getByText(marker, { exact: false });
+  const position = () => passage.evaluate(el => {
+    const pane = el.closest('[data-conversation-split-answer]');
+    return el.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  });
+  await passage.evaluate(el => {
+    const pane = el.closest('[data-conversation-split-answer]');
+    pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8;
+  });
+  const beforeEdit = await position();
+  for (const action of ['cancel', 'outside', 'save']) {
+    await node().locator('[data-edit-response]').click();
+    const input = node().locator('[data-canvas-response-editor]');
+    await settle();
+    const visibleLine = await input.evaluate((el, y) => {
+      const pane = el.closest('[data-conversation-split-answer]').getBoundingClientRect();
+      const caret = document.caretPositionFromPoint(el.getBoundingClientRect().left + 12, pane.top + y + 9);
+      return caret?.offsetNode === el ? el.value.slice(0, caret.offset).split('\n').at(-1) + el.value.slice(caret.offset).split('\n')[0] : null;
+    }, beforeEdit);
+    assert.ok(visibleLine?.includes(marker), 'The same source line must remain at the reading inset: ' + visibleLine?.slice(0, 100));
+    if (action === 'outside') await page.mouse.click(1200, 980);
+    else await input.press(action === 'cancel' ? 'Escape' : 'Control+Enter');
+    await passage.waitFor();
+    await settle();
+    near(await position(), beforeEdit, 12, action + ' preserves the rendered passage');
+  }
+  await patch({ data: { response: originalAnswer, responses: [originalAnswer] } });
+  check('Answer edit, cancel, outside dismissal and save retain the source passage and its local inset');
+
   await resetScroll('node');
   await openPanel();
   await divider('panel').waitFor({ state: 'visible' });

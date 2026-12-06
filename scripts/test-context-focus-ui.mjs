@@ -64,7 +64,7 @@ try {
         responses: [`ANSWER_${id}`], responseIndex: 0, isCollapsed: false, isEditing: false, isLoading: false,
         tokenCount: 10, highlights: [], highlightMode: 'off', attachments: [], ...extra } });
     const nodes = [node('ancestor', 40, 20), node('reference', 40, 300), node('target', 510, 300),
-      node('child', 980, 300), node('material', 510, 20, { stepKind: 'note' }),
+      node('child', 980, 300), node('material', 510, 20, { stepKind: 'markdown' }),
       node('archived', 510, 600, { archived: true }), node('external', 40, 600)];
     const edge = (source, target, reference = false) => ({ id: `${source}-${target}`, source, target, type: 'smoothstep',
       data: reference ? { isCrossLink: true } : {},

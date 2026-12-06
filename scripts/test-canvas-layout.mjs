@@ -174,7 +174,7 @@ try {
     }
     await test(`${direction} includes selected documents, notes and links in their context chains`, async () => {
       const nodes = [node('file', 400, 1200, 800, 600, { stepKind: 'file' }),
-        node('note', -1000, 900, 500, 350, { stepKind: 'note' }), node('link', 1400, -1000, 400, 200, { stepKind: 'link' }),
+        node('note', -1000, 900, 500, 350, { stepKind: 'markdown' }), node('link', 1400, -1000, 400, 200, { stepKind: 'link' }),
         node('question', -400, -600), node('follow-up', 800, 400), node('frame', -2000, -2000, 8000, 8000, { stepKind: 'frame' })];
       const edges = [edge('file', 'question'), edge('question', 'follow-up'), edge('note', 'link')];
       const result = (await plan(nodes, edges, { direction }, nodes.map((n) => n.id)));
@@ -220,7 +220,7 @@ try {
   await test('automatic layouts reorder selected nodes while retaining context order', async () => {
     const nodes = [node('a', 500, 800, 200, 100, {}),
       node('b', 300, 100, 200, 100, {}),
-      node('branch', 900, -500, 200, 100, { stepKind: 'note' })];
+      node('branch', 900, -500, 200, 100, { stepKind: 'markdown' })];
     const edges = [edge('a', 'b'), edge('a', 'branch')];
     for (const direction of ['vertical', 'horizontal']) for (const method of ['chains', 'layers']) {
       for (const ids of [undefined, ['a', 'b', 'branch']]) {
@@ -237,7 +237,7 @@ try {
     for (const direction of ['vertical', 'horizontal']) for (const method of ['chains', 'layers']) {
       const horizontal = direction === 'horizontal';
       const nodes = [node('a', 80, 80, 200, 120, {}),
-        node('b', 400, 400, 200, 120, { stepKind: 'note' }),
+        node('b', 400, 400, 200, 120, { stepKind: 'markdown' }),
         node('c', horizontal ? 1600 : 80, horizontal ? 80 : 1600, 200, 120, {})];
       const edges = [edge('a', 'b'), edge('b', 'c')];
       const original = JSON.stringify(nodes);
@@ -300,7 +300,7 @@ try {
     assert.ok(result.nodes[2].position.y >= 500); assertClear(result.nodes);
   });
   await test('a materials-only selection can be arranged', async () => {
-    const nodes = [node('file', 0, 800, 400, 500, { stepKind: 'file' }), node('note', 0, -400, 600, 250, { stepKind: 'note' }),
+    const nodes = [node('file', 0, 800, 400, 500, { stepKind: 'file' }), node('note', 0, -400, 600, 250, { stepKind: 'markdown' }),
       node('link', 0, 0, 300, 200, { stepKind: 'link' }), node('frame', -100, -600, 2200, 2500, { stepKind: 'frame' })];
     const edges = [edge('file', 'note'), edge('note', 'link')];
     const result = (await plan(nodes, edges, {}, ['file', 'note', 'link']));
@@ -348,7 +348,7 @@ try {
   await test('a selected region arranges its contents without moving outside cards', async () => {
     const nodes = [node('frame', 0, 0, 2200, 2200, { stepKind: 'frame' }),
       node('a', 1500, 1500, 200, 120, {}),
-      node('b', 5000, 5000, 200, 120, { stepKind: 'note' }), node('c', 100, 100)];
+      node('b', 5000, 5000, 200, 120, { stepKind: 'markdown' }), node('c', 100, 100)];
     const edges = [edge('a', 'c')];
     for (const direction of ['vertical', 'horizontal']) for (const method of ['chains', 'layers']) {
       const result = (await plan(nodes, edges, { direction, method }, ['frame']));

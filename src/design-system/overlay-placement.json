@@ -200,6 +200,13 @@
       ],
       "surfaces": [
         {
+          "id": "question-tools",
+          "name": "更多提问工具",
+          "entry": "窄提问栏左侧的更多按钮。",
+          "natural": "工具与按钮左边对齐，在可用空间较大的一侧展开。",
+          "evidence": ["src/components/QuestionComposerBar.tsx#data-question-tools-popup"]
+        },
+        {
           "id": "recall-menu",
           "name": "回忆设置",
           "entry": "首页、节点草稿或右侧提问编辑区的「回忆」按钮。",
@@ -293,6 +300,15 @@
             "src/components/ui/CodexApprovalCard.tsx#data-approval-options",
             "src/components/ui/CodexApprovalCard.css#.codex-approval-menu"
           ]
+        },
+        {
+          "id": "reader-highlights",
+          "name": "阅读器高亮列表",
+          "entry": "材料正文或阅读对话栏中荧光笔旁的「高亮」按钮",
+          "natural": "贴当前按钮右边缘，在可用空间较大的一侧展开。",
+          "fallback": "列表限制在视口内，长列表可滚动。",
+          "coexistence": "Esc 先收起列表，再退出荧光笔。删除最后一条后焦点返回对应的荧光笔。",
+          "evidence": ["src/components/ReaderHighlightMenu.tsx#data-reader-highlight-menu"]
         },
         {
           "id": "material-switcher",
@@ -597,7 +613,7 @@
           "name": "凝练工作窗",
           "entry": "画布工具栏的凝练进度／打开按钮，或「更多操作」中的凝练",
           "natural": "初次靠窗口左下，左侧 80、底部 16 个界面单位。拖标题后使用用户放置的位置。",
-          "fallback": "内容区限高、可滚动。拖动时约束左上坐标，使窗口至少一部分留在视野内。",
+          "fallback": "初次打开时，窄屏先减小左侧空位，再收窄工作窗，两边各留至少 16 个界面单位。内容区限高、可滚动。拖动后保留用户位置，视口缩小时标题仍可拖回。",
           "coexistence": "非模态。可以同时操作画布、打开右侧节点详情，收起工作窗后后台任务继续。",
           "evidence": [
             "src/components/ui/CondenseDialog.tsx#data-condense-dialog",

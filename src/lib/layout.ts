@@ -63,21 +63,21 @@ const compareLayoutNodes = (a: ThoughtNode, b: ThoughtNode) =>
  *   - Any overlap (bbox intersection + padding) pushes the lower node down.
  *   - Iterates until stable (max 5 passes).
  */
-/** Legacy mirrors (imported before importer notes became annotations)
- *  wired notes INTO the chain — prev→note→turn — which severs the chain
+/** Legacy mirrors (imported before compaction annotations moved off the chain)
+ *  inserted Markdown nodes into the chain — prev→annotation→turn — which severs the chain
  *  for layout and no relayout can fix it. Heal the wiring: incoming
- *  edges of a provenance-stamped note re-aim at the turn it annotates,
- *  the note keeps only its outgoing annotation edge. Idempotent; user
- *  notes (no provenance) are untouched. */
-export function healLegacyNoteEdges(nodes: ThoughtNode[], edges: ThoughtEdge[]): ThoughtEdge[] {
-  const legacy = nodes.filter((n) => n.data.stepKind === 'note' && n.data.importSource
+ *  edges of a provenance-stamped node re-aim at the turn it annotates,
+ *  the node keeps only its outgoing annotation edge. Idempotent; user
+ *  Markdown nodes (no provenance) are untouched. */
+export function healLegacyMarkdownEdges(nodes: ThoughtNode[], edges: ThoughtEdge[]): ThoughtEdge[] {
+  const legacy = nodes.filter((n) => n.data.stepKind === 'markdown' && n.data.importSource
     && edges.some((e) => e.target === n.id && carriesContext(e)));
   if (legacy.length === 0) return edges;
   let out = [...edges];
-  for (const note of legacy) {
-    const incoming = out.filter((e) => e.target === note.id && carriesContext(e));
-    const onward = out.find((e) => e.source === note.id && carriesContext(e));
-    out = out.filter((e) => e.target !== note.id || !carriesContext(e));
+  for (const annotation of legacy) {
+    const incoming = out.filter((e) => e.target === annotation.id && carriesContext(e));
+    const onward = out.find((e) => e.source === annotation.id && carriesContext(e));
+    out = out.filter((e) => e.target !== annotation.id || !carriesContext(e));
     if (!onward) continue;
     for (const inc of incoming) {
       if (!out.some((e) => e.source === inc.source && e.target === onward.target && carriesContext(e))) {
@@ -90,11 +90,11 @@ export function healLegacyNoteEdges(nodes: ThoughtNode[], edges: ThoughtEdge[]):
 
 export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): ThoughtNode[] {
   if (allNodes.length === 0) return allNodes;
-  // Content nodes (notes / files) are user-arranged material: layout never
+  // Content nodes (Markdown / files) are user-arranged material: layout never
   // moves them and their edges don't shape the column tree. A node whose
   // only parent is a content node simply roots its own chain.
   const contentIds = new Set(
-    allNodes.filter((n) => ['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')).map((n) => n.id)
+    allNodes.filter((n) => ['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')).map((n) => n.id)
   );
   const nodes = allNodes.filter((n) => !contentIds.has(n.id)).sort(compareLayoutNodes);
   const edges = orderConversationEdges(nodes, allEdges.filter((e) => !contentIds.has(e.source) && !contentIds.has(e.target)));
@@ -410,15 +410,14 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   // nothing else occupies the space to the right — a canvas with branches
   // or side material keeps its tall single line rather than colliding.
   // Fold points PREFER chapter boundaries: past 60% of the column budget,
-  // a turn annotated by an importer note (compaction) starts a new column,
+  // a turn following an imported compaction boundary starts a new column,
   // so chapters and columns tend to coincide.
   const FOLD_HEIGHT = 8000;
   const FOLD_COL_GAP = 180; // folded columns breathe wider than branch columns
-  // importer-owned notes (provenance-stamped) annotate turns via an edge;
-  // those targets are the preferred fold points
-  const importerNotes = allNodes.filter((n) => n.data.stepKind === 'note' && n.data.importSource);
-  const noteTargets = new Set(
-    allEdges.filter((e) => carriesContext(e) && importerNotes.some((n) => n.id === e.source)).map((e) => e.target)
+  // Imported annotations point to the preferred fold points.
+  const importAnnotations = allNodes.filter((n) => n.data.stepKind === 'markdown' && n.data.importSource);
+  const annotationTargets = new Set(
+    allEdges.filter((e) => carriesContext(e) && importAnnotations.some((n) => n.id === e.source)).map((e) => e.target)
   );
   for (const root of roots) {
     const chain: string[] = [];
@@ -444,7 +443,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
       const h = nodeHeightMap.get(id) || 220;
       const used = y - first.y;
       const mustFold = used + h > FOLD_HEIGHT;
-      const chapterFold = noteTargets.has(id) && used > FOLD_HEIGHT * 0.6;
+      const chapterFold = annotationTargets.has(id) && used > FOLD_HEIGHT * 0.6;
       if ((mustFold || chapterFold) && y !== first.y) { foldCol++; y = first.y; }
       const p = positioned.get(id)!;
       p.x = first.x + foldCol * (NODE_WIDTH + FOLD_COL_GAP);
@@ -453,11 +452,9 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
     }
   }
 
-  // --- Pass 5: Importer-note placement ---
-  // The layout law, refined: USER content (notes, files, frames the user
-  // arranged) is never moved — but importer-OWNED notes (provenance-
-  // stamped) are the mirror's own annotations, and the mirror may re-seat
-  // them on every relayout. Preference order: the gutter left of the turn
+  // --- Pass 5: Imported annotation placement ---
+  // Keep user-arranged material in place. Reposition imported annotations
+  // alongside their turns. Preference order: the gutter left of the turn
   // they annotate → directly above it (a chapter heading when the turn
   // opens a folded column) → stacked above the column top.
   const solidRects = nodes.map((n) => {
@@ -466,11 +463,11 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   });
   const NOTE_H = 130;
   const colTopStacks = new Map<number, number>();
-  for (const note of importerNotes) {
-    const targetId = allEdges.find((e) => e.source === note.id && carriesContext(e))?.target;
+  for (const annotation of importAnnotations) {
+    const targetId = allEdges.find((e) => e.source === annotation.id && carriesContext(e))?.target;
     const tp = targetId ? positioned.get(targetId) : undefined;
     if (!tp) continue;
-    const width = note.width ?? note.measured?.width ?? 460;
+    const width = annotation.width ?? annotation.measured?.width ?? 460;
     const collides = (x: number, y: number) =>
       solidRects.some((r) => x < r.x + r.w && x + width > r.x && y < r.y + r.h && y + NOTE_H > r.y);
     let x = tp.x - width - 60;
@@ -484,7 +481,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
       x = tp.x;
       y = colMinY - NOTE_H - 40 - k * (NOTE_H + 30);
     }
-    positioned.set(note.id, { x, y });
+    positioned.set(annotation.id, { x, y });
   }
 
   // Frames are not part of the column tree, and layout never touches them:
@@ -522,7 +519,7 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
   const placed = new Map<string, { x: number; y: number }>();
   const preferences = new Map<string, { layoutDirection: 'vertical' | 'horizontal'; edgeRouteDefault?: 'auto' | 'curve' | 'orthogonal' }>();
   const byId = new Map(allNodes.map((n) => [n.id, n]));
-  const isContent = (n: ThoughtNode) => ['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '');
+  const isContent = (n: ThoughtNode) => ['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '');
   const pos = (n: ThoughtNode) => placed.get(n.id) ?? n.position;
   // A parent this very action folded still carries its expanded measurement.
   const footprint = (n: ThoughtNode) => (n.data.isCollapsed && n.data.detailLevel !== 'full' ? estimateNodeHeight(n) : nodeHeight(n));

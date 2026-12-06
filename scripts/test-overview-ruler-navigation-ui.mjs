@@ -186,7 +186,7 @@ try {
     const annotation = (id, page, y) => ({ id, page, kind: 'highlight', color: '#ffdd22',
       rects: [[0.07, y, 0.3, 0.012]], createdAt: new Date().toISOString() });
     const nodes = [
-      make('note', 100, 70, 480, 300, { stepKind: 'note', question: body, highlights }),
+      make('note', 100, 70, 480, 300, { stepKind: 'markdown', question: body, highlights }),
       make('file', 100, 460, 480, 470, { stepKind: 'file', attachments: [
         { id: 'jump-original', name: '原始观测.pdf', type: 'application/pdf', content, size: content.length,
           numPages: 2, pdfAnnotations: [annotation('early-area', 1, 0.15), annotation('late-area', 2, 0.86)] },
@@ -208,24 +208,24 @@ try {
   const beforeJumps = await graph();
   const passage = (scope, label) => scope.locator('p').filter({ hasText: label }).locator('mark.highlight-mark');
   const latePassage = scope => passage(scope, '后续观测');
-  const secondNoteTick = marks('note').last();
-  const noteScroll = card('note').locator('[data-content-body]');
-  await noteScroll.evaluate(el => { el.scrollTop = 0; });
-  const tick = await secondNoteTick.boundingBox();
+  const secondMarkdownTick = marks('note').last();
+  const markdownScroll = card('note').locator('[data-content-body]');
+  await markdownScroll.evaluate(el => { el.scrollTop = 0; });
+  const tick = await secondMarkdownTick.boundingBox();
   const x = tick.x + tick.width / 2, y = tick.y + tick.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 70, y, { steps: 7 });
   await page.mouse.move(x, y, { steps: 7 });
   await page.mouse.up();
-  assert.equal(await noteScroll.evaluate(el => el.scrollTop), 0, 'Returning a wire to its starting tick must not navigate');
+  assert.equal(await markdownScroll.evaluate(el => el.scrollTop), 0, 'Returning a wire to its starting tick must not navigate');
   assert.deepEqual(await graph(), beforeJumps, 'Returning a wire to its origin must not create a new question');
-  await secondNoteTick.click();
+  await secondMarkdownTick.click();
   await assertInReadingViewport(latePassage(card('note')));
   await assertScrolledRuler('note', '[data-content-body]');
   assert.equal(await reader.count(), 0);
-  await noteScroll.evaluate(el => { el.scrollTop = 0; });
-  await secondNoteTick.click();
+  await markdownScroll.evaluate(el => { el.scrollTop = 0; });
+  await secondMarkdownTick.click();
   await assertInReadingViewport(latePassage(card('note')));
   await marks('note').first().focus();
   await page.keyboard.press('Enter');
@@ -284,7 +284,7 @@ try {
   await card('note').locator('[data-node-overview-surface="compact"]').waitFor();
   await reader.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'file');
-  await secondNoteTick.click();
+  await secondMarkdownTick.click();
   const readingSurface = page.locator('[data-reader-docked] [data-reader-highlight-content]');
   await assertInReadingViewport(latePassage(readingSurface));
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'note',

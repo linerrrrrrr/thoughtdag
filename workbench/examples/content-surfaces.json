@@ -138,6 +138,12 @@
     "group": "content"
   },
   {
+    "key": "DocxStyleSelect",
+    "file": "src/components/SuperDocToolbar.tsx",
+    "symbol": "DocxStyleSelect",
+    "group": "content"
+  },
+  {
     "key": "LiveDocxEditor",
     "file": "src/components/SuperDocEditor.tsx",
     "symbol": "LiveDocxEditor",

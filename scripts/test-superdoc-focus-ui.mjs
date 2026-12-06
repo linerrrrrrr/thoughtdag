@@ -29,6 +29,11 @@ await context.addInitScript(() => {
 });
 
 const engine = index => page.locator(`[data-superdoc-scroll="focus-att-${index}"]`);
+async function openCard(index) {
+  const card = page.locator(`[data-superdoc-editor="focus-att-${index}"]`).first();
+  await card.locator('[data-docx-preview]').getByRole('button').evaluate(button => button.click());
+  await engine(index).locator('.superdoc-text-run').first().waitFor();
+}
 async function expectCaret(index, visibility, message) {
   await page.waitForFunction(({ index, visibility }) => {
     const element = document.querySelector(`[data-superdoc-scroll="focus-att-${index}"] [data-v2-local-selection-caret="true"]`);
@@ -81,15 +86,14 @@ try {
     }));
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     const ui = window.__ui.getState();
-    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
+    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full'); ui.setCanvasDetail('full');
   }, sources.map(source => source.buffer.toString('base64')));
-  for (const id of ['focus-att-1', 'focus-att-2']) {
-    await page.locator(`[data-superdoc-editor="${id}"] [data-docx-preview]`).click();
-  }
-  await page.locator('[data-superdoc-editor][data-superdoc-ready="true"]').nth(1).waitFor({ timeout: 45000 });
+  await page.locator('[data-docx-preview]').nth(1).waitFor();
   await page.waitForTimeout(700);
+  await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 30, zoom: 0.85 }, { duration: 0 }));
+  await openCard(1);
+  await openCard(2);
   await page.evaluate(() => {
-    window.__rf.setViewport({ x: 80, y: 30, zoom: 0.85 }, { duration: 0 });
     window.__focusSessions = [1, 2].map(index => document.querySelector(`[data-superdoc-scroll="focus-att-${index}"]`).__docxSession);
     window.__focusInstances = window.__focusSessions.map(session => session.instance);
   });
@@ -104,6 +108,7 @@ try {
   await mkdir(output, { recursive: true });
   for (const viewport of [{ x: 160, y: 250, zoom: 0.6 }, { x: 300, y: 180, zoom: 1.25 }]) {
     await page.evaluate(viewport => window.__rf.setViewport(viewport, { duration: 0 }), viewport);
+    await openCard(1);
     await page.waitForFunction(() => {
       const node = document.querySelector('.react-flow__node[data-id="focus-node-1"]').getBoundingClientRect();
       const dock = document.querySelector('[data-superdoc-toolbar]').getBoundingClientRect();
@@ -114,6 +119,7 @@ try {
       'Zooming the canvas must keep the toolbar controls at interface size');
   }
   await page.evaluate(() => window.__rf.setViewport({ x: 200, y: 280, zoom: 0.15 }, { duration: 0 }));
+  await openCard(1);
   const strip = dock.locator('.native-document-format-scroll');
   await dock.locator('.native-document-format-scroll[data-can-right]').waitFor();
   await page.waitForFunction(() => {
@@ -175,6 +181,7 @@ try {
     useAppearance.getState().setLighting('dark');
     window.__rf.setViewport({ x: 180, y: 210, zoom: 0.72 }, { duration: 0 });
   });
+  await openCard(1);
   await page.waitForFunction(() => {
     const node = document.querySelector('.react-flow__node[data-id="focus-node-1"]').getBoundingClientRect();
     const dock = document.querySelector('[data-superdoc-toolbar]').getBoundingClientRect();
@@ -196,6 +203,8 @@ try {
   assert.equal(await pen.getAttribute('aria-pressed'), 'false');
   console.log('PASS responsive toolbar alignment, fixed font controls, overflow fades, keyboard tabs and canvas zoom');
   await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 30, zoom: 0.85 }, { duration: 0 }));
+  await openCard(2);
+  await openCard(1);
   await page.locator('.react-flow__node[data-id="focus-node-1"] .material-header .material-label').click();
   assert.equal(await page.locator('[data-docx-toolbar]').count(), 1, 'Clicking within the same node must keep the toolbar.');
   await engine(1).getByText('FOCUS-A original document', { exact: true }).first().click();
@@ -283,7 +292,10 @@ try {
   assert.match(await page.locator('[data-docx-toolbar]').getAttribute('aria-label'), /focus-1\.docx$/);
   await engine(2).getByText('FOCUS-B original document', { exact: true }).first().click();
   assert.match(await page.locator('[data-docx-toolbar]').getAttribute('aria-label'), /focus-2\.docx$/, 'Switching documents must immediately activate the new toolbar.');
-  await page.locator('[data-docx-font]').focus();
+  await expectCaret(2, 'visible');
+  await page.locator('[data-docx-font]:enabled').focus();
+  await page.waitForFunction(() => document.activeElement?.matches('[data-docx-font]')
+    && !window.__focusSessions[1].element.matches(':focus-within'));
   assert.equal((await snapshot(2)).focused, false);
   await expectCaret(2, 'hidden', 'Keyboard focus in the toolbar is outside the document.');
   assert.equal(await page.locator('[data-docx-toolbar]').count(), 1, 'The toolbar remains usable as part of the editing boundary.');

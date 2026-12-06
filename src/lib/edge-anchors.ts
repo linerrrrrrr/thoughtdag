@@ -21,7 +21,7 @@ export interface EdgeAnchors {
 type NodeCollection = readonly ThoughtNode[] | ReadonlyMap<string, ThoughtNode>;
 interface NodeRect { x: number; y: number; width: number; height: number }
 
-const MATERIAL_KINDS = new Set(['note', 'file', 'link']);
+const MATERIAL_KINDS = new Set(['markdown', 'file', 'link']);
 const SIDES = new Set<AnchorSide>(['top', 'right', 'bottom', 'left']);
 const AXIS_BIAS = 48;
 

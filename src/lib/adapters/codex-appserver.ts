@@ -2,6 +2,7 @@ import type { ImportableConversation } from '../import-chat';
 import { buildGraphFromTurns, type CodexTurn } from './codex-session';
 import { isInternalCodexSession } from './codex-session-kind';
 import { boundedActivity, publicCodexActivity } from './codex-activity';
+import { nativeTurnDurationMs } from '../answer-duration';
 
 // Tier 2 read path: `codex app-server` speaks for the thread store —
 // real names, fork lineage, structured turns. This adapter projects a
@@ -23,7 +24,7 @@ interface ThreadItem {
   results?: unknown[];
   [k: string]: unknown;
 }
-interface ThreadTurn { id?: string; items?: ThreadItem[] }
+interface ThreadTurn { id?: string; items?: ThreadItem[]; durationMs?: number | null; startedAt?: number | null; completedAt?: number | null }
 export interface AppServerThread {
   id?: string; sessionId?: string; name?: string | null; preview?: string | null;
   source?: unknown;
@@ -41,6 +42,7 @@ export function threadToTurns(thread: AppServerThread): CodexTurn[] {
   let pendingCompaction = false;
   for (const t of thread.turns ?? []) {
     const turn: CodexTurn = { question: '', response: '', itemIds: t.id ? [t.id] : [], tools: [], activity: [] };
+    turn.durationMs = nativeTurnDurationMs(t.durationMs, t.startedAt, t.completedAt);
     if (pendingCompaction) {
       turn.compactionBefore = '[Compaction] The source runner compacted its history here. Everything above reached later turns only as a summary.';
       pendingCompaction = false;

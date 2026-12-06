@@ -71,34 +71,35 @@ try {
 
   const child = fixture('waiting-step', 'thought', 'Waiting', { stepKind: 'prompt' });
   child.position = { x: 650, y: 0 };
-  await install([fixture('note-test', 'content', 'Original note', { stepKind: 'note' }), child], [{ id: 'note-edge', source: 'note-test', target: 'waiting-step' }]);
+  await install([fixture('note-test', 'content', 'Original note', { stepKind: 'markdown' }), child], [{ id: 'note-edge', source: 'note-test', target: 'waiting-step' }]);
   await page.evaluate(() => {
     window.__testRerun = window.__store.getState().rerunNode;
     window.__testCascadeCount = 0;
     window.__store.setState({ rerunNode: async () => { window.__testCascadeCount += 1; } });
     });
   await node('note-test').locator('.markdown-body').dblclick();
-  let noteEditor = node('note-test').locator('[data-note-editor]');
-  await noteEditor.locator('textarea').fill('Kept note draft');
+  const markdownEditor = node('note-test').locator('[data-markdown-editor]');
+  const markdownSurface = node('note-test').locator('[data-markdown-edit-surface]');
+  await markdownEditor.locator('textarea').fill('Kept note draft');
   await outside();
   assert.equal((await current('note-test')).question, 'Original note');
   assert.equal(await page.evaluate(() => window.__testCascadeCount), 0);
-  await node('note-test').locator('[data-resume-note-draft]').click();
-  assert.equal(await noteEditor.locator('textarea').inputValue(), 'Kept note draft');
-  await noteEditor.locator('textarea').fill('');
+  await markdownSurface.dblclick();
+  assert.equal(await markdownEditor.locator('textarea').inputValue(), 'Kept note draft');
+  await markdownEditor.locator('textarea').fill('');
   await outside();
-  await node('note-test').locator('[data-resume-note-draft]').click();
-  assert.equal(await noteEditor.locator('textarea').inputValue(), '');
-  await noteEditor.locator('textarea').press('Escape');
-  assert.equal(await node('note-test').locator('[data-resume-note-draft]').count(), 0);
+  await markdownSurface.dblclick();
+  assert.equal(await markdownEditor.locator('textarea').inputValue(), '');
+  await markdownEditor.locator('textarea').press('Escape');
+  assert.equal(await markdownSurface.getAttribute('aria-label'), '编辑 Markdown 节点');
   assert.equal((await current('note-test')).question, 'Original note');
   await node('note-test').locator('.markdown-body').dblclick();
-  await noteEditor.locator('textarea').fill('Saved note');
-  await noteEditor.getByRole('button', { name: '保存', exact: true }).click();
+  await markdownEditor.locator('textarea').fill('Saved note');
+  await markdownEditor.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal((await current('note-test')).question, 'Saved note');
   assert.equal(await page.evaluate(() => window.__testCascadeCount), 1);
   await page.evaluate(() => { window.__store.setState({ rerunNode: window.__testRerun }); });
-  check('note outside keeps even empty drafts without cascade; Escape discards; explicit save advances once');
+  check('Markdown node outside keeps even empty drafts without cascade; Escape discards; explicit save advances once');
 
   await install([fixture('file-test', 'content', '', { stepKind: 'file', attachments: [{
     id: 'image-test', name: 'sample.png', type: 'image/png', size: 68,

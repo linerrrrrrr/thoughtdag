@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -118,6 +119,15 @@ try {
   const handle = dialog.locator('[data-condense-drag-handle]');
   const close = handle.locator('button');
   await handle.waitFor();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
+      `The floating window fits on initial display at ${width}px`);
+    await assertControlLayout(handle, `Condense window heading at ${width}px`, { required: ['button'] });
+  }
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  check('the floating window and its close control fit narrow viewports');
   assert.equal(await cursor(handle), 'grab');
   assert.equal(await cursor(close), 'pointer');
   const original = await dialog.boundingBox();
@@ -142,6 +152,15 @@ try {
   assert.equal(await cursor(handle), 'grab');
   check('left drag moves the window and resets the cursor on release');
   await page.screenshot({ path: `${output}/condense-moved.png` });
+  await move(await point(handle, .3), 700, 0);
+  await page.mouse.up();
+  await page.setViewportSize({ width: 320, height: 720 });
+  const afterResize = await handle.boundingBox();
+  const grip = { x: afterResize.x + 8, y: afterResize.y + afterResize.height / 2 };
+  assert.ok(await handle.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), grip),
+    'A moved window keeps its title reachable after the viewport shrinks');
+  await move(grip, 12 - afterResize.x, -30);
+  await page.mouse.up();
   await close.click();
   await dialog.waitFor({ state: 'hidden' });
   check('close button still explicitly closes the window');

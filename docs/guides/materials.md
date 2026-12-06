@@ -2,7 +2,9 @@
 
 ## Add a source
 
-Drag, paste, or use the attachment control to add a supported file, image, text, note, or link snapshot. See [Supported inputs](/reference/supported-inputs) for current format boundaries.
+Drag, paste, or use the attachment control to add a supported file, image, text, Markdown node, or link snapshot. See [Supported inputs](/reference/supported-inputs) for current format boundaries.
+
+Choose **New Markdown node** or paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.
 
 A material node shows its source name, type, and connection state. Unwired material remains on the canvas only; it becomes model context when a wire or attachment relationship brings it into a question.
 
@@ -14,7 +16,8 @@ A material node shows its source name, type, and connection state. Unwired mater
 |---|---|
 | View bar | Switch between **Original**, **Text**, and **Digest** when available; enter clipping, recognition, editing, or digest regeneration |
 | Reading surface | Display PDF pages, an image, HTML pages, or extracted text while remembering reading position |
-| Selection toolbar | **Ask**, **highlight source text**, or **save the selection as a note/image node** |
+| Highlighter | In the text view, select a passage to mark it. Select the same passage again to remove the mark, or delete it from **Highlights** beside the pen |
+| Selection toolbar | **Ask** about the selection or **save it as a Markdown or image node** |
 | Thread band | Show the question chain grown from the source, continue it, and jump to its canvas node; under the text when docked, beside it in full screen |
 | Question index | Switch between whole-document and page-anchored questions and revisit existing branches |
 
@@ -38,7 +41,7 @@ An extracted passage or image region becomes its own canvas node while retaining
 
 - Generate a short guide to a long document, with page jumps where available.
 - Paste a URL to keep a time-stamped link snapshot.
-- Add a Markdown note for your own wording or decisions.
+- Add a Markdown node for your own wording or decisions.
 - Add an image; a configured vision model can create companion text for text-only downstream models.
 - Export unsupported presentation formats to PDF or HTML before importing.
 

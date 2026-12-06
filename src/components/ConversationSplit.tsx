@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { useStore } from '../store';
 import { fmt, useT } from '../i18n';
 import { DEFAULT_QUESTION_HEIGHT_RATIO, MIN_QUESTION_HEIGHT_RATIO, MAX_QUESTION_HEIGHT_RATIO, questionHeightRatio } from '../lib/conversation-split';
@@ -12,8 +12,13 @@ interface Props {
   availableHeight?: number;
   question: ReactNode;
   questionActions?: ReactNode;
-  questionTools?: ReactNode;
+  questionEditing?: boolean;
   answer: ReactNode;
+  answerEditor?: {
+    readingHeight?: number;
+    ref: RefObject<HTMLDivElement | null>;
+    onBlur: FocusEventHandler<HTMLDivElement>;
+  };
 }
 
 interface Drag {
@@ -30,10 +35,10 @@ interface Drag {
 export default function ConversationSplit({ enabled, ...props }: Props) {
   return enabled
     ? <ResizableConversation key={props.nodeId} {...props} />
-    : <>{props.question}{props.questionActions}{props.questionTools}{props.answer}</>;
+    : <>{props.question}{props.questionActions}{props.answer}</>;
 }
 
-function ResizableConversation({ nodeId, surface, availableHeight, question, questionActions, questionTools, answer }: Omit<Props, 'enabled'>) {
+function ResizableConversation({ nodeId, surface, availableHeight, question, questionActions, questionEditing, answer, answerEditor }: Omit<Props, 'enabled'>) {
   const t = useT();
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -54,8 +59,12 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
   const panelHeight = surface === 'panel'
     ? preview?.height ?? Math.min(availableHeight ?? 420, fullHeight)
     : undefined;
-  const available = Math.max(0, Math.min(contentHeight.total - contentHeight.tools - 12, contentHeight.question + contentHeight.answer + 2));
-  const minimum = available ? Math.max(0, 1 - (contentHeight.answer + 1) / available) : 0;
+  // Keep the reading allocation available for writing, including when the draft is cleared.
+  // An editor already fills its pane, so adding rounding slack here would grow it on every resize observation.
+  const readingHeight = answerEditor?.readingHeight;
+  const answerLimit = readingHeight === undefined ? contentHeight.answer + 1 : Math.max(contentHeight.answer, readingHeight);
+  const available = Math.max(0, Math.min(contentHeight.total - contentHeight.tools - 12, contentHeight.question + 1 + answerLimit));
+  const minimum = available ? Math.max(0, 1 - answerLimit / available) : 0;
   const maximum = available ? Math.min(1, (contentHeight.question + 1) / available) : 1;
   const effectiveRatio = Math.min(maximum, Math.max(minimum, ratio));
   const lowerRatio = Math.max(MIN_QUESTION_HEIGHT_RATIO, minimum);
@@ -72,8 +81,13 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
   // at the full-content height instead of filling the window with empty space.
   useLayoutEffect(() => {
     if (!questionRef.current || !answerRef.current) return;
+    const viewport = questionEditing ? questionRef.current.querySelector<HTMLElement>('.question-composer-viewport') : null;
+    const source = viewport?.querySelector<HTMLElement>('.question-composer-content');
     const measure = () => {
-      const question = questionRef.current?.offsetHeight ?? 0;
+      // Only the text scrolls. Include its clipped portion in the natural size
+      // so shrinking the question pane never locks its divider in place.
+      const textHeightAdjustment = source && viewport ? source.offsetHeight - viewport.clientHeight : 0;
+      const question = (questionRef.current?.offsetHeight ?? 0) + textHeightAdjustment;
       const answer = answerRef.current?.offsetHeight ?? 0;
       const tools = toolsRef.current?.offsetHeight ?? 0;
       const total = rootRef.current?.offsetHeight ?? 0;
@@ -83,13 +97,15 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
     const observer = new ResizeObserver(measure);
     observer.observe(questionRef.current);
     observer.observe(answerRef.current);
+    if (source) observer.observe(source);
+    if (viewport) observer.observe(viewport);
     if (toolsRef.current) observer.observe(toolsRef.current);
     if (rootRef.current) observer.observe(rootRef.current);
     // A remounted canvas card receives its first size before paint. Use its
     // intrinsic content for that layout instead of forcing layout per card.
     if (surface === 'panel') measure();
     return () => observer.disconnect();
-  }, [surface]);
+  }, [surface, questionEditing]);
 
   const cancelDrag = () => {
     const drag = dragRef.current;
@@ -164,11 +180,12 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
       style={{ '--conversation-natural-height': awaitingNodeSize ? 'auto' : `${fullHeight}px`, height: panelHeight } as CSSProperties}
       data-conversation-split={surface} data-conversation-node-id={nodeId}>
       <div id={`${id}-question`} className="conversation-split-question nodrag nopan nowheel"
-        data-conversation-split-question style={{ flexGrow: questionGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.question + 1 }}>
+        data-conversation-split-question data-question-editing={questionEditing || undefined}
+        style={{ flexGrow: questionGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.question + 1 }}>
         <div ref={questionRef} className="conversation-split-content">{question}{!dockQuestionActions && questionActions}</div>
       </div>
       {surface === 'node' && <div ref={toolsRef} className="shrink-0" data-split-question-tools>
-        {dockQuestionActions && questionActions}{questionTools}
+        {dockQuestionActions && questionActions}
       </div>}
       <div ref={dividerRef} role="separator" tabIndex={adjustable ? 0 : -1} aria-orientation="horizontal" aria-label={t('conversation.resize')}
         aria-controls={`${id}-question ${id}-answer`} aria-valuemin={Math.round(minimum * 100)} aria-valuemax={Math.round(maximum * 100)}
@@ -183,7 +200,11 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
         onClick={event => event.stopPropagation()}
         onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if (adjustable) setRatio(nodeId, DEFAULT_QUESTION_HEIGHT_RATIO); }} />
       <div id={`${id}-answer`} className="conversation-split-answer nodrag nopan nowheel"
-        data-conversation-split-answer style={{ flexGrow: answerGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.answer + 1 }}><div ref={answerRef} className="conversation-split-content">{answer}</div></div>
+        ref={answerEditor?.ref} onBlur={answerEditor?.onBlur} tabIndex={answerEditor ? -1 : undefined}
+        data-conversation-split-answer data-fill-answer={readingHeight !== undefined || undefined}
+        style={{ flexGrow: answerGrow, maxHeight: awaitingNodeSize ? undefined : answerLimit }}>
+        <div ref={answerRef} className="conversation-split-content">{answer}</div>
+      </div>
     </div>
   );
 }

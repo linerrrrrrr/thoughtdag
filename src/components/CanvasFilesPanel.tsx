@@ -247,7 +247,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
         setNewFolder(undefined); revealSelection(path); fileTreeChanged();
       });
     }}>
-      <input autoFocus aria-label={t('canvasFiles.folderName')} placeholder={t('canvasFiles.folderName')} value={newFolder}
+      <input data-editor="field" className="flex-1" autoFocus aria-label={t('canvasFiles.folderName')} placeholder={t('canvasFiles.folderName')} value={newFolder}
         onKeyDown={e => { if (e.key === 'Enter' && isImeComposing(e)) e.preventDefault(); }}
         onChange={e => setNewFolder(e.target.value)} maxLength={255} />
       <button type="submit" disabled={busy || !newFolder.trim()}>{t('canvasFiles.create')}</button>

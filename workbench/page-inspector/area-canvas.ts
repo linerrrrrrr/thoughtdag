@@ -26,7 +26,7 @@ function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], object:GraphObject, p
   let description: string;
   if (data.stepKind === 'file') description = data.attachments?.map(file => file.name).join('、') || '用于放置文件材料。';
   else if (data.stepKind === 'link') description = data.linkUrl || '保存网页地址和链接材料。';
-  else if (data.stepKind === 'note') description = data.displaySummary || '保存在画布上的笔记，可作为后续对话的材料。';
+  else if (data.stepKind === 'markdown') description = data.displaySummary || '画布上的 Markdown 文本，可作为后续对话的材料。';
   else if (paradigm) description = data.instruction || '定义编排中的一步及其执行说明。';
   else if (data.isLoading) description = '正在生成回答。';
   else if (data.generationFailed) description = '本次回答生成失败。';

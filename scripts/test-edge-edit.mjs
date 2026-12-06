@@ -142,7 +142,7 @@ try {
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c', { isAssociation: true }), backward]).ok, true);
   });
   test('materials can turn intake off and restore their original route, while frames keep their role', () => {
-    for (const stepKind of ['file', 'note', 'link', 'frame']) {
+    for (const stepKind of ['file', 'markdown', 'link', 'frame']) {
       const specialNodes = [node('a'), node('b', { stepKind }), node('c')];
       const materialEdge = edge('b', 'c');
       assert.deepEqual(change(materialEdge, { relation: 'reference' }, specialNodes), { ok: false, error: 'restricted' });

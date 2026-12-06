@@ -43,15 +43,6 @@
 .canvas-files-path > button { flex: none; }
 .canvas-files-actions { flex: none; flex-wrap: wrap; padding: 6px 8px; }
 .canvas-files-panel > .canvas-files-actions { border-block-start: 1px solid var(--color-line); }
-.canvas-files-actions input:not([hidden]) {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  padding: 4px 7px;
-  background: var(--color-surface);
-  font-size: var(--text-control);
-}
 .canvas-files-tree {
   min-height: 92px;
   max-height: 400px;

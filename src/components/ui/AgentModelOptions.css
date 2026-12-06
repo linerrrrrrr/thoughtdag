@@ -150,10 +150,7 @@
   white-space: nowrap;
   vertical-align: middle;
 }
-.landing-execution .draft-model-trigger-anchor, .node-ask-actions .draft-model-trigger-anchor { min-width: 0; max-width: 100%; }
-@container (max-width: 435px) {
-  .node-ask-actions [data-node-execution-option] > .draft-execution-chevron { display: none; }
-}
+.draft-model-trigger-anchor { min-width: 0; max-width: 100%; }
 .draft-source-panel {
   width: 20rem;
   max-width: var(--menu-available-width, calc(100 * var(--ui-vw) - 16px));

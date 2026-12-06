@@ -43,8 +43,8 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   if (readerNodeId) flow.dataset.openReader = readerNodeId;
   flow.dataset.readerWidth = String(readerWidth);
   const readers: string[] = [];
-  const editingNote = surface.root.querySelector<HTMLElement>('[data-reader-note-editor]');
-  const capturedReader = editingNote?.closest<HTMLElement>('[data-material-reader]');
+  const editingMarkdown = surface.root.querySelector<HTMLElement>('[data-reader-markdown-editor]');
+  const capturedReader = editingMarkdown?.closest<HTMLElement>('[data-material-reader]');
   const readings = new Map<string, string>();
   const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node)).map(node => [node.id, node]));
   const relatedByParent = new Map<string, Set<ThoughtNode>>();
@@ -60,7 +60,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
     readings.set(node.id, text);
     const relatedQuestions = [...(relatedByParent.get(node.id) ?? [])];
     const markup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, dock: overlay, relatedQuestions }));
-    if (capturedReader && editingNote?.dataset.readerNoteEditor === node.id) {
+    if (capturedReader && editingMarkdown?.dataset.readerMarkdownEditor === node.id) {
       // The initially visible panel comes from the live DOM. Freeze the saved reading view even when its draft is open.
       const savedReader = document.createElement('template');
       savedReader.innerHTML = capturedReader.hasAttribute('data-reader-docked')

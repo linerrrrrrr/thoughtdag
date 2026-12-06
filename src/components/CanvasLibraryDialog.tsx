@@ -78,10 +78,10 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated }
           <form onSubmit={event => { event.preventDefault(); if (!pending.current && name.trim()) void apply(); }}>
             <label className="grid gap-1.5">
               <span className="font-medium">{t(action.type === 'new-folder' ? 'library.folderName' : 'library.canvasName')}</span>
-              <input autoFocus required value={name} disabled={busy} data-library-name
+              <input data-editor="field" autoFocus required value={name} disabled={busy} data-library-name
                 onChange={event => setName(event.target.value)}
                 onKeyDown={event => { if (event.key === 'Enter' && isImeComposing(event)) event.preventDefault(); }}
-                className="min-w-0 rounded-control border border-line bg-surface px-2 py-1.5 text-control text-ink" />
+                className="min-w-0" />
             </label>
             {action.type === 'new-canvas' && <p className="mt-1 text-control text-ink-muted">
               {fmt(t('library.destination'), { name: folder?.name ?? t('library.unfiled') })}

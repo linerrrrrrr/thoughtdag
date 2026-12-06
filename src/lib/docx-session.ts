@@ -1,5 +1,5 @@
 import type { SuperDoc } from 'superdoc';
-import type { SelectionInfo } from 'superdoc/ui';
+import type { SelectionCapture, SelectionInfo, SelectionTarget } from 'superdoc/ui';
 import { createDocxHighlightIndex } from './docx-live-highlights';
 import type { Attachment } from '../types';
 import { useStore } from '../store';
@@ -10,6 +10,8 @@ import { DocumentSourceError } from './document-errors';
 import { docxRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
 import { handleDismissableLayerKeyDown } from './use-dismissable-layer';
+import { withDocxPassage, type DocxReadingAnchor } from './docx-reading-anchor';
+import { onNextCanvasDocumentMotion } from './canvas-document-motion';
 import { createDocxViewport } from './docx-viewport';
 import { validDocxPaper } from './docx-paper';
 import { blockWindowUnload } from './window-exit';
@@ -34,6 +36,9 @@ export interface DocxSession {
   conflict: boolean;
   missingFonts: string[];
   started: boolean;
+  suspended?: { capture?: SelectionCapture | null; caret?: SelectionTarget | null; text?: string; anchor?: DocxReadingAnchor; editable: boolean };
+  pendingCaret?: SelectionTarget | null;
+  stopCanvasMotion?: () => void;
   generation: number;
   stopObserve?: () => void;
   highlights?: ReturnType<typeof createDocxHighlightIndex>;
@@ -44,16 +49,16 @@ export interface DocxSession {
 // their placement. Moving focus or opening the reader never recreates a file.
 const sessions = new Map<string, DocxSession>();
 // A small location survives engine disposal without retaining DOM or bytes.
-const readingProgress = new Map<string, number>();
+const readingAnchors = new Map<string, DocxReadingAnchor>();
 export function docxReadingKey(projectId: string, nodeId: string, attachmentId: string) {
   return JSON.stringify([projectId, nodeId, attachmentId]);
 }
-export function rememberDocxProgress(key: string, value: number) {
-  readingProgress.delete(key);
-  if (value > 0) readingProgress.set(key, Math.min(value, 1));
-  if (readingProgress.size > 64) readingProgress.delete(readingProgress.keys().next().value!);
+export function rememberDocxAnchor(key: string, value?: DocxReadingAnchor) {
+  readingAnchors.delete(key);
+  if (value) readingAnchors.set(key, value);
+  if (readingAnchors.size > 64) readingAnchors.delete(readingAnchors.keys().next().value!);
 }
-export function rememberedDocxProgress(key: string) { return readingProgress.get(key); }
+export function rememberedDocxAnchor(key: string) { return readingAnchors.get(key); }
 const listeners = new Set<() => void>();
 let serial = 0;
 let active: DocxSession | null = null;
@@ -90,28 +95,35 @@ function currentAttachment(projectId: string, nodeId: string, attachmentId: stri
   return useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(att => att.id === attachmentId);
 }
 
+function releaseDetachedEngine(session: DocxSession) {
+  session.generation++;
+  session.stopObserve?.();
+  session.stopObserve = undefined;
+  session.highlights?.dispose();
+  session.highlights = undefined;
+  session.viewport.dispose();
+  session.instance?.destroy();
+  session.instance = null;
+  if (session.suspended) session.suspended.capture = null;
+  session.element.remove();
+  session.element.replaceChildren();
+  session.started = false;
+  session.status = 'loading';
+  if (session.hosts.size) session.viewport = createDocxViewport(session.element, () => session.instance);
+}
+
 function scheduleRelease(session: DocxSession) {
   cancelRelease(session);
-  if (session.hosts.size || session.saving || hasDocxDraft(session)) return;
+  const inUse = () => (session.hosts.size > 0 && !session.suspended) || session.saving || hasDocxDraft(session);
+  if (inUse()) return;
   // Keep an ordinary detached editor for navigation. Freezing both views
   // grants only a ready editor a short grace period for rapid toggles.
   const frozen = currentAttachment(session.projectId, session.nodeId, session.attachment.id)?.documentFrozen;
   const delay = frozen ? (session.status === 'ready' ? 350 : 0) : 60_000;
   session.releaseTimer = setTimeout(() => {
-    if (session.hosts.size || session.saving || hasDocxDraft(session)) return;
-    session.generation++;
-    session.stopObserve?.();
-    session.stopObserve = undefined;
-    session.highlights?.dispose();
-    session.highlights = undefined;
-    session.viewport.dispose();
-    session.instance?.destroy();
-    session.instance = null;
-    session.element.remove();
-    session.element.replaceChildren();
-    session.started = false;
-    session.status = 'loading';
-    if (sessions.get(session.key) === session) sessions.delete(session.key);
+    if (inUse()) return;
+    releaseDetachedEngine(session);
+    if (!session.hosts.size && sessions.get(session.key) === session) sessions.delete(session.key);
     if (active === session) active = null;
     emit();
   }, delay);
@@ -149,22 +161,70 @@ export function getDocxSession(projectId: string, nodeId: string, attachment: At
   return session;
 }
 
-export function claimDocxHost(session: DocxSession, host: HTMLElement) {
+export function claimDocxHost(session: DocxSession, host: HTMLElement, restoreSelection = true) {
   if (!session.hosts.has(host)) return;
   if (session.owner === host) return;
   cancelRelease(session);
   const instance = session.instance;
   const generation = session.generation;
-  const selection = session.status === 'ready' ? instance?.ui.selection.capture() : undefined;
+  const suspended = session.suspended;
+  const selection = restoreSelection && (suspended?.capture ?? (session.status === 'ready' ? instance?.ui.selection.capture() : undefined));
+  if (!restoreSelection) session.pendingCaret = null;
+  else if (!instance && suspended?.caret) session.pendingCaret = suspended.caret;
+  session.stopCanvasMotion?.();
+  session.suspended = undefined;
   session.viewport.attach(null);
   host.appendChild(session.element);
   session.owner = host;
   session.viewport.attach(host);
   applyOwnerMode(session);
+  if (host.closest('.react-flow__node')) {
+    session.stopCanvasMotion = onNextCanvasDocumentMotion(() => suspendCanvasDocx(session));
+  }
   requestAnimationFrame(() => {
-    if (session.owner !== host || session.generation !== generation || session.instance !== instance) return;
-    if (selection) session.instance?.ui.selection.restore(selection);
+    if (!restoreSelection || session.owner !== host || session.generation !== generation || session.instance !== instance) return;
+    if (selection && instance?.ui.selection.restore(selection).success) return;
+    if (suspended?.caret) instance?.ui.selection.apply(suspended.caret);
   });
+  emit();
+}
+
+export function suspendCanvasDocx(session: DocxSession) {
+  if (!session.owner?.closest('.react-flow__node')) return;
+  session.stopCanvasMotion?.();
+  session.stopCanvasMotion = undefined;
+  const instance = session.instance;
+  const ready = session.status === 'ready' && instance;
+  const suspended: NonNullable<DocxSession['suspended']> = {
+    editable: !ownerIsReadOnly(session),
+    capture: ready ? instance.ui.selection.capture() : null,
+    caret: ready ? instance.ui.selection.getSnapshot().selectionTarget : session.pendingCaret,
+  };
+  session.pendingCaret = null;
+  session.suspended = suspended;
+  const anchor = session.viewport.cachedReadingAnchor();
+  if (ready && anchor) void withDocxPassage(instance, anchor).then(point => {
+    if (session.suspended !== suspended) return;
+    suspended.anchor = point;
+    rememberDocxAnchor(session.key, point);
+    emit();
+  }).catch(() => {});
+  if (ready && hasDocxDraft(session)) {
+    // Project the in-memory draft once. Camera frames neither serialize nor save it.
+    void Promise.resolve().then(() => instance.activeEditor?.doc?.getText({})).then(text => {
+      if (session.suspended === suspended && hasDocxDraft(session)) { suspended.text = text; emit(); }
+    }).catch(() => {});
+  }
+  session.viewport.attach(null);
+  session.element.remove();
+  session.owner = null;
+  if (session.status === 'loading') {
+    // A cold import may resolve after the pointer has already left the card.
+    // Its original open no longer authorizes constructing a detached editor.
+    releaseDetachedEngine(session);
+  }
+  if (active === session) active = null;
+  scheduleRelease(session);
   emit();
 }
 
@@ -174,7 +234,7 @@ export function attachDocxHost(session: DocxSession, host: HTMLElement, compact:
   session.hostReadOnly.set(host, readOnly);
   // A cold canvas host shows its own preview. The reader opens the native
   // session directly. A returning card can reclaim a detached draft.
-  if (!compact || (session.started && !session.owner)) {
+  if (!compact || (session.started && !session.owner && !session.suspended)) {
     claimDocxHost(session, host);
     void startDocxSession(session);
   }
@@ -187,6 +247,8 @@ export function attachDocxHost(session: DocxSession, host: HTMLElement, compact:
       // into the other view while React is detaching it in the same commit.
       if (remaining && !currentAttachment(session.projectId, session.nodeId, session.attachment.id)?.documentFrozen) claimDocxHost(session, remaining);
       else {
+        session.stopCanvasMotion?.();
+        session.stopCanvasMotion = undefined;
         session.viewport.attach(null);
         session.element.remove();
         session.owner = null;
@@ -248,6 +310,8 @@ export async function startDocxSession(session: DocxSession, reload = false) {
         session.revision = session.attachment.editedDocxRevision;
         applyOwnerMode(session);
         session.viewport.engineReady();
+        if (session.owner && session.pendingCaret) superdoc.ui.selection.apply(session.pendingCaret);
+        session.pendingCaret = null;
         session.highlights = createDocxHighlightIndex(superdoc, session.attachment);
         session.stopObserve = superdoc.ui.document.observe(state => {
           if (generation !== session.generation) return;
@@ -261,7 +325,10 @@ export async function startDocxSession(session: DocxSession, reload = false) {
               session.draftLocation = '#' + node.data.nodeNumber + (files.length > 1 ? '/' + (index + 1) : '');
             }
           }
-          if (!state.dirty) session.highlights?.clean();
+          if (!state.dirty) {
+            if (session.suspended) session.suspended.text = undefined;
+            session.highlights?.clean();
+          }
           scheduleRelease(session);
           emit();
         });
@@ -306,7 +373,12 @@ export function updateDocxAttachment(session: DocxSession, attachment: Attachmen
     if (!session.conflict) { session.conflict = true; emit(); }
   } else {
     session.revision = attachment.editedDocxRevision;
-    void startDocxSession(session, true);
+    if (session.suspended) {
+      cancelRelease(session);
+      releaseDetachedEngine(session);
+      session.suspended = { editable: session.suspended.editable, anchor: session.suspended.anchor };
+      emit();
+    } else void startDocxSession(session, true);
   }
 }
 
@@ -329,8 +401,12 @@ export async function prepareDocxFreeze(projectId: string, nodeId: string, attac
     assertCurrent();
     if (hasDocxDraft(session)) throw new DocumentSourceError('document.editChanged');
   }
-  const progress = session?.owner && session.viewport.readingProgress();
-  if (typeof progress === 'number') rememberDocxProgress(docxReadingKey(projectId, nodeId, attachmentId), progress);
+  if (session?.owner) {
+    const anchor = await session.viewport.readingAnchor();
+    assertCurrent();
+    if (hasDocxDraft(session)) return 'needs-save';
+    rememberDocxAnchor(key, anchor);
+  }
   commit();
   if (session && !session.hosts.size) scheduleRelease(session);
   return 'frozen';
@@ -340,7 +416,7 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
   const instance = session.instance;
   if (!instance || session.saving || session.status !== 'ready') return;
   if (useProjects.getState().switching) throw new Error('The canvas is switching; the draft is retained.');
-  const readOnly = () => session.owner ? ownerIsReadOnly(session) : !allowDetached;
+  const readOnly = () => session.owner ? ownerIsReadOnly(session) : !(allowDetached || session.suspended?.editable);
   if (isViewerMode || readOnly() || session.conflict) throw new Error('This document cannot be saved from the current view.');
   const generation = session.generation;
   const attachmentId = session.attachment.id;
@@ -418,6 +494,6 @@ window.addEventListener('beforeunload', beforeUnload);
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
   window.removeEventListener('beforeunload', beforeUnload);
-  sessions.forEach(session => { cancelRelease(session); session.generation++; session.stopObserve?.(); session.highlights?.dispose(); session.viewport.dispose(); session.instance?.destroy(); });
+  sessions.forEach(session => { cancelRelease(session); session.stopCanvasMotion?.(); session.generation++; session.stopObserve?.(); session.highlights?.dispose(); session.viewport.dispose(); session.instance?.destroy(); });
   sessions.clear();
 });

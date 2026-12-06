@@ -15,7 +15,7 @@
 [data-cursor="neutral"], .routing-preview-node { cursor: default; }
 [data-cursor="native"] { cursor: auto; }
 [data-cursor="inherit"] { cursor: inherit; }
-pre[tabindex], [data-cursor="text"] { cursor: text; }
+pre[tabindex], [data-cursor="text"], [data-markdown-edit-surface] > .material-content { cursor: text; }
 [data-cursor="crosshair"] { cursor: crosshair; }
 [data-cursor="draggable"] { cursor: grab; }
 [data-cursor="dragging"] { cursor: grabbing; }
@@ -79,7 +79,7 @@ body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { curso
 .conversation-split--dragging, .conversation-split--dragging * { cursor: row-resize !important; }
 .pdf-document-region-layer { cursor: crosshair; }
 [data-highlighter-active], [data-highlighter-active] *,
-[data-docx-highlighter-active] .superdoc-page, [data-docx-highlighter-active] .superdoc-page * { cursor: crosshair !important; }
+[data-cursor="crosshair"] .superdoc-page, [data-cursor="crosshair"] .superdoc-page * { cursor: crosshair !important; }
 
 /* Specialized actions and their availability states. */
 .canvas-layout-choice input[data-connection-layout-choice], .canvas-layout-choice span,

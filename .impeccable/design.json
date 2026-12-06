@@ -214,9 +214,9 @@
           "oklch(95% 0.0067 260.30)"
         ]
       },
-      "material-note": {
+      "material-markdown": {
         "role": "secondary",
-        "displayName": "material note",
+        "displayName": "Markdown material",
         "tonalRamp": [
           "oklch(15% 0.0042 87.47)",
           "oklch(26% 0.0073 87.47)",
@@ -228,9 +228,9 @@
           "oklch(95% 0.0016 87.47)"
         ]
       },
-      "material-note-line": {
+      "material-markdown-line": {
         "role": "secondary",
-        "displayName": "material note line",
+        "displayName": "Markdown material line",
         "tonalRamp": [
           "oklch(15% 0.0194 88.54)",
           "oklch(26% 0.0335 88.54)",
@@ -242,9 +242,9 @@
           "oklch(95% 0.0075 88.54)"
         ]
       },
-      "material-note-ink": {
+      "material-markdown-ink": {
         "role": "secondary",
-        "displayName": "material note ink",
+        "displayName": "Markdown material ink",
         "tonalRamp": [
           "oklch(15% 0.0391 79.97)",
           "oklch(26% 0.0677 79.97)",
@@ -480,9 +480,9 @@
           "oklch(95% 0.0051 254.72)"
         ]
       },
-      "dark-material-note": {
+      "dark-material-markdown": {
         "role": "secondary",
-        "displayName": "dark material note",
+        "displayName": "dark Markdown material",
         "tonalRamp": [
           "oklch(15% 0.0056 87.57)",
           "oklch(26% 0.0098 87.57)",
@@ -494,9 +494,9 @@
           "oklch(95% 0.0022 87.57)"
         ]
       },
-      "dark-material-note-line": {
+      "dark-material-markdown-line": {
         "role": "secondary",
-        "displayName": "dark material note line",
+        "displayName": "dark Markdown material line",
         "tonalRamp": [
           "oklch(15% 0.0179 87.69)",
           "oklch(26% 0.0310 87.69)",
@@ -508,9 +508,9 @@
           "oklch(95% 0.0069 87.69)"
         ]
       },
-      "dark-material-note-ink": {
+      "dark-material-markdown-ink": {
         "role": "secondary",
-        "displayName": "dark material note ink",
+        "displayName": "dark Markdown material ink",
         "tonalRamp": [
           "oklch(15% 0.0338 85.75)",
           "oklch(26% 0.0586 85.75)",
@@ -772,7 +772,7 @@
       },
       "body": {
         "displayName": "Body",
-        "purpose": "16px/28px normal-weight questions, answers, activity prose, notes, source reading, and multiline editors. Card and panel reading and editing use the same role and CJK fallback stack."
+        "purpose": "16px/28px normal-weight questions, answers, activity prose, Markdown node content, source reading, and multiline editors. Card and panel reading and editing use the same role and CJK fallback stack."
       },
       "title": {
         "displayName": "Compact title",
@@ -904,12 +904,12 @@
       "css": ".ds-start{container-type:inline-size;font-family:var(--font-sans);width:520px;max-width:100%;background:var(--conversation-surface);color:var(--color-ink);border:1px solid var(--color-line);border-left:3px solid var(--color-accent);border-radius:var(--radius-node);box-shadow:none;transition:border-color .16s ease}.ds-start:hover{border-color:var(--color-line-strong);border-left-color:var(--color-accent)}.ds-start header{--ds-inset:16px;display:flex;align-items:center;column-gap:10px;row-gap:8px;min-height:52px;padding:12px var(--ds-inset);border-bottom:1px solid var(--conversation-line);border-radius:calc(var(--radius-node) - 1px) calc(var(--radius-node) - 1px) 0 0;cursor:grab}.ds-start header button{width:28px;height:28px;border:0;border-radius:var(--radius-control);background:color-mix(in srgb,var(--color-accent) 10%,transparent);color:var(--color-accent);cursor:pointer}.ds-start header button:hover{background:color-mix(in srgb,var(--color-accent) 15%,transparent)}.ds-start button:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}.ds-start header span{color:var(--conversation-muted);font-size:var(--text-meta,.75rem);line-height:var(--text-meta--line-height,1.5)}.ds-metadata-section{padding:0 16px;border-bottom:1px solid var(--conversation-line);background:color-mix(in srgb,var(--conversation-composer-bg) 40%,var(--conversation-surface))}.ds-metadata{display:flex;align-items:center;gap:6px;width:100%;min-height:38px;padding:8px 0;margin:0;border:0;background:transparent;color:var(--conversation-muted);font-weight:500;list-style:none;cursor:pointer;font-size:var(--text-control,.875rem);line-height:var(--text-control--line-height,1.5)}.ds-metadata::-webkit-details-marker{display:none}.ds-metadata-section[open] .ds-metadata svg{transform:rotate(90deg)}.ds-metadata-fields{display:flex;flex-direction:column;gap:12px;padding:8px 0 12px;margin:0;border:0;border-radius:0;background:transparent}.ds-metadata-fields label{display:flex;flex-direction:column;gap:5px;color:var(--conversation-muted);font-size:var(--text-control,.875rem);line-height:var(--text-control--line-height,1.5)}.ds-metadata-fields input,.ds-metadata-fields textarea{width:100%;padding:4px 0;font-family:inherit;background:transparent;color:var(--color-ink);border:0;border-radius:0;outline:none}.ds-metadata-fields input{font-size:var(--text-title,1rem);line-height:var(--text-title--line-height,1.5);font-weight:600}.ds-metadata-fields textarea{resize:vertical;min-height:76px;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}.ds-metadata-fields input:focus-visible,.ds-metadata-fields textarea:focus-visible{box-shadow:0 1px 0 var(--color-accent)}.ds-metadata-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--conversation-line)}.ds-metadata-actions button{min-height:30px;padding:5px 8px;border:0;border-radius:var(--radius-control);background:transparent;color:var(--conversation-muted);font-family:inherit;font-size:var(--text-control,.875rem);line-height:var(--text-control--line-height,1.5)}.ds-metadata-actions button:hover{background:var(--conversation-line)}.ds-metadata-actions span button:last-child{padding-inline:13px;background:var(--color-ink);color:var(--conversation-surface)}.ds-metadata:hover{color:var(--color-ink)}.ds-node-body{padding:16px;overflow-wrap:anywhere}.ds-user{width:fit-content;max-width:88%;margin:0 0 16px auto;padding:12px 16px;border-radius:var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);background:var(--conversation-user-bg);color:var(--conversation-user-ink);font-weight:400;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}.ds-answer{padding:0;background:transparent;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}.ds-author{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-author code{font-family:var(--font-mono)}@container(max-width:430px){.ds-start .ds-usage{display:none}}@container(max-width:384px){.ds-start header,.ds-start .ds-metadata-section,.ds-start .ds-node-body{padding-inline:12px}}@container(max-width:256px){.ds-start header,.ds-start .ds-metadata-section,.ds-start .ds-node-body{padding-inline:8px}}.ds-usage{display:inline-flex;flex-direction:column;align-items:stretch;gap:4px;min-width:104px;padding:3px 0;cursor:inherit;user-select:none;font-variant-numeric:tabular-nums;font-weight:500;font-size:var(--text-meta,.75rem);line-height:var(--text-meta--line-height,1.5)}.ds-usage-heading{display:flex;align-items:center;gap:12px;white-space:nowrap}.ds-usage-bar{--ds-usage-question:#8474b4;--ds-usage-answer:#7a8da5;--ds-usage-tool:#ad8251;--ds-usage-think:#548e83;display:block;box-sizing:border-box;width:100%;height:6px;border:1px solid color-mix(in srgb,var(--conversation-muted) 55%,var(--conversation-surface));border-radius:var(--radius-tag);background-color:var(--conversation-line);background-clip:padding-box;background-image:linear-gradient(to right,var(--ds-usage-question) 0% 16.6667%,var(--ds-usage-answer) 16.6667% 66.6667%,var(--ds-usage-tool) 66.6667% 91.6667%,var(--ds-usage-think) 91.6667% 100%)}:root[data-theme=dark] .ds-usage-bar{--ds-usage-question:#b0a0d6;--ds-usage-answer:#9aafc5;--ds-usage-tool:#cfaa79;--ds-usage-think:#7db7a9}.ds-tools{display:inline-flex;align-items:center;gap:5px;user-select:none;cursor:inherit}.ds-start header .ds-start-label{font-size:var(--text-meta,.75rem);line-height:var(--text-meta--line-height,1.5)}.ds-metadata:focus-visible{outline:2px solid var(--color-accent);outline-offset:4px}"
     },
     {
-      "name": "Note material",
+      "name": "Markdown node",
       "kind": "card",
-      "refersTo": "note-node",
-      "description": "Warm paper distinguishes source notes from generated responses.",
-      "html": "<article class=\"ds-note\"><header>Note</header><div>Research observations and source text.</div></article>",
-      "css": ".ds-note{font-family:var(--font-sans);background:var(--color-material-note);color:var(--color-ink);border:1px solid var(--color-material-note-line);border-radius:var(--radius-node);box-shadow:none}.ds-note header{padding:12px 16px;border-bottom:1px solid var(--color-material-note-line);color:var(--color-material-note-ink);font-weight:500;font-size:var(--text-control,.875rem);line-height:var(--text-control--line-height,1.5)}.ds-note>div{padding:16px;overflow-wrap:anywhere;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}"
+      "refersTo": "markdown-node",
+      "description": "Warm paper distinguishes Markdown nodes from generated responses.",
+      "html": "<article class=\"ds-markdown\"><header>Markdown node</header><div>Research observations and source text.</div></article>",
+      "css": ".ds-markdown{font-family:var(--font-sans);background:var(--color-material-markdown);color:var(--color-ink);border:1px solid var(--color-material-markdown-line);border-radius:var(--radius-node);box-shadow:none}.ds-markdown header{padding:12px 16px;border-bottom:1px solid var(--color-material-markdown-line);color:var(--color-material-markdown-ink);font-weight:500;font-size:var(--text-control,.875rem);line-height:var(--text-control--line-height,1.5)}.ds-markdown>div{padding:16px;overflow-wrap:anywhere;font-size:var(--text-body,1rem);line-height:var(--text-body--line-height,1.75)}"
     },
     {
       "name": "File material",
@@ -941,7 +941,7 @@
     "keyCharacteristics": [
       "Stable graph geometry across interaction and appearance.",
       "Compact controls, readable content, and restrained overlay depth.",
-      "Distinct start, note, and file identities at every semantic zoom tier."
+      "Distinct start, Markdown, and file identities at every semantic zoom tier."
     ],
     "rules": [
       "Action toolbar: 16px group gaps and 4px related-control gaps; selection uses text in full layouts and accessible icons when compact, with no filled track or visible group caption. Selected/open/non-default controls share accent/9% fill while retaining correct ARIA semantics. Search has a 40px input row, 14px regular input text, a short placeholder, a single focus boundary, no shadow, and 14px keyboard hints only below results.",
@@ -950,7 +950,7 @@
       "Canvas spacing: 16px viewport and content insets, 8px toolbar padding, 4px control gaps, 32px controls, 12px section spacing. Compact overview names use 8px padding with the same zoom compensation as their text. Top control groups stay on a 50px single row, shortening labels and moving secondary entries into More as available canvas width decreases. Their 15px outer radius equals the 6px control radius plus 8px inset and 1px border. Project and source-session controls are borderless at rest; model connection keeps an accent fill without a nested outline.",
       "Node proportions: standard working headers start at 52px high with 28px controls, then compact their padding and collect secondary actions; 12px working ports and 16px overview ports; Shared resize marks use 2px by 14px edge lines and a 14px two-line diagonal corner; all marks sit 6px inward from the boundary while pointer targets remain on the edge, with neutral resting color and accent hover/focus/drag states. Single-node marks follow canvas zoom with transparent 32px screen-space targets; multi-selection reuses the marks on its screen-space boundary and hides individual controls. Short-card width targets avoid side ports; wiring and sizing controls yield to the active gesture. Arrowheads use canvas coordinates independently of stroke thickness. First-question inputs group 16px search and send icons in a padded composer with 32px actions.",
       "Conversation surfaces: thought cards and the focus panel alias the shared card, line, ink-muted, and wash roles used by More and Object Format, with blue right-aligned user messages and plain assistant text. The canvas node radius uses the 14px token capped at 6% of the visible short side. Headers and summary ends follow the inner shell contour. User bubbles use 8px content corners with a 4px lower-right tag corner; code blocks, editors, and composers use 8px, while metadata actions use 6px control corners. Metadata is a full-width section with a bottom divider and a 40% composer-tone background. Its 38px disclosure stays folded in full view and becomes the name-and-summary preview in summary view. Metadata shares the card’s responsive horizontal inset; expanded fields have 12px gaps and 8px 0 12px padding, transparent backgrounds, and no inner border or radius. The conversation body and summary preview use the shared card inset. User bubbles use 12px 16px padding and a 16px gap before the answer, with no extra top margin. The focus header has a 56px minimum height and 12px 16px padding; scrolling content has 12px vertical padding, and all reading sections, metadata, and inspection sections share 16px horizontal insets. Metadata ends with a 12px gap, and question and answer sections each end with 16px. Narrow panels retain these insets and bubble padding while widening user messages to 94%. AI fill edits session drafts; only explicit Save commits them. Summary controls use bounded zoom compensation. Shared card insets step between 16px, 12px and 8px by available width at the content scale. Material identities retain their existing palettes; compact shells follow the same geometry rule as working cards. The main header row groups node identity, execution source and model, usage and actions. The main action row stays on one line and collects secondary items as the header’s available width decreases. Wider cards show complete tokens text immediately followed by a wrench and the tool-call count on the same line, separated by 12px. The 6px-high composition bar with a continuous 1px neutral perimeter below matches the whole group width, with a 104px minimum group width. One block element paints all segments as a hard-stop linear gradient with identical adjacent stop positions. Colors are clipped to the padding box inside a continuous 1px neutral perimeter, keeping their transitions away from the shared outside contour at fractional canvas scales. The tool indicator displays only its wrench icon and count. The total, icon, count, and bar are static metadata with no hover, focus, or click popup and no additional keyboard stop. They remain drag targets. The estimate includes saved question, answer, tool records, and recorded thinking; it excludes other attachments and upstream context and is not API billing usage. Missing thinking contributes no invented segment.",
-      "Typography uses purpose-based shared roles from src/index.css: meta 12px/18px, control 14px/21px, body 16px/28px, title 16px/24px, heading 18px/27px, section 20px/28px, and page 24px/32px at the default root size. Titles use weight 600; body and metadata use 400. Questions, answers, activity prose, notes, and multiline editors use body across canvas cards and focus panels. Controls and explanations use control, while short counts and dates use meta. Full cards at 100% zoom match the reading panel. Markdown h1/h2/h3 use page/section/heading consistently. Narrow surfaces reflow rather than shrink labels.",
+      "Typography uses purpose-based shared roles from src/index.css: meta 12px/18px, control 14px/21px, body 16px/28px, title 16px/24px, heading 18px/27px, section 20px/28px, and page 24px/32px at the default root size. Titles use weight 600; body and metadata use 400. Questions, answers, activity prose, Markdown node content, and multiline editors use body across canvas cards and focus panels. Controls and explanations use control, while short counts and dates use meta. Full cards at 100% zoom match the reading panel. Markdown h1/h2/h3 use page/section/heading consistently. Narrow surfaces reflow rather than shrink labels.",
       "Overview names use title at 16px, summary previews use control at 14px, and compact names and file identities use meta at 12px. Summary previews intentionally differ from full 16px multiline editors. Existing zoom compensation retains the summary 0.32-to-1 clamp and compact 0.22 lower clamp, allowing smaller apparent text only at extreme canvas distances. Exported .tmap-art artwork, tutorial SVG diagrams, and timeline ladder dynamic text retain separate coordinate-dependent type scales."
     ],
     "dos": [

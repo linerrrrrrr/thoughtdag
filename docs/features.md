@@ -19,7 +19,7 @@ Guide: [Canvas, navigation, and frames](/guides/canvas-projects)
 - One node stores a question, answer versions, model provenance, highlights, and attachments.
 - Continue a path, edit questions and answers, or regenerate in place or as a sibling node.
 - Floating panel for reading, version switching, token estimates, attachments, highlights, and recall; context-source inspection stays on the canvas.
-- Right-click node menu for panel/reading access, regeneration, summarizing to a note, copying, CLI continuation, duplication, archiving, and deletion.
+- Right-click node menu for panel/reading access, regeneration, summarizing to a Markdown node, copying, CLI continuation, duplication, archiving, and deletion.
 
 Guide: [Conversation nodes and panel](/guides/conversations)
 

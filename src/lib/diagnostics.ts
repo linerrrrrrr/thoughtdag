@@ -24,7 +24,7 @@ export interface Finding {
   fixable: boolean;
 }
 
-const CONTENT_KINDS = new Set(['note', 'file', 'link']);
+const CONTENT_KINDS = new Set(['markdown', 'file', 'link']);
 const title = (n: ThoughtNode | undefined) => {
   const q = (n?.data.question ?? '').replace(/\s+/g, ' ').trim();
   return q.length > 24 ? `${q.slice(0, 24)}…` : q || '(空)';

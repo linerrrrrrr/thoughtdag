@@ -75,7 +75,7 @@ const DIAGRAMS: Record<number, React.ReactNode> = {
   ),
   7: (
     <svg viewBox="0 0 120 84" className="w-full h-full">
-      {/* a note (amber) wired solid + a reference arriving dashed from the side */}
+      {/* a Markdown node (amber) wired solid + a reference arriving dashed from the side */}
       <rect x={14} y={12} width={30} height={22} rx={2} fill="#FEF3C7" stroke="#F59E0B" strokeWidth={0.8} />
       <line x1={29} y1={34} x2={29} y2={50} stroke={COLORS.accent} strokeWidth={1.75} />
       <path d="M 26 47 L 29 52 L 32 47 Z" fill={COLORS.accent} />
@@ -98,7 +98,7 @@ const DIAGRAMS: Record<number, React.ReactNode> = {
   ),
   6: (
     <svg viewBox="0 0 120 84" className="w-full h-full">
-      {/* palette strip + a note and an image card */}
+      {/* palette strip + a Markdown node and an image card */}
       <rect x={8} y={18} width={14} height={48} rx={2} fill="white" stroke={COLORS.line} strokeWidth={1} />
       <circle cx={15} cy={27} r={3} fill={COLORS.accent} opacity={0.7} />
       <rect x={12} y={37} width={6} height={6} rx={2} fill="#F59E0B" opacity={0.8} />

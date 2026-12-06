@@ -425,7 +425,7 @@ try {
 
   const palette = product.locator('[data-content-palette]');
   const existing = await nodes.evaluateAll(elements=>elements.map(el=>el.getAttribute('data-id')));
-  await palette.getByRole('button',{name:/^新建便笺/}).click();
+  await palette.getByRole('button',{name:/^新建 Markdown 节点/}).click();
   const newNote = product.locator('.react-flow__node' + existing.map(id=>`:not([data-id="${id}"])`).join(''));
   await newNote.waitFor();
   const createdId = await newNote.getAttribute('data-id');

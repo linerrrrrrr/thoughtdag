@@ -1,7 +1,7 @@
 // HTML materials: parse → sanitize (scripts never execute) → slide detection
 // → Markdown with tdag-page markers, all in the browser. The extracted
 // Markdown is the ONLY thing a model ever sees; raw source serves the
-// reader's original view. Heavy converters load lazily — non-HTML users
+// canvas and reader original views. Heavy converters load lazily — non-HTML users
 // never pay for them (same pattern as mammoth for .docx).
 
 import documentTypography from '../design-system/typography-document.css?raw';
@@ -52,6 +52,7 @@ function rebaseUrls(doc: Document, baseUrl: string): void {
   for (const [sel, attr] of [['img', 'src'], ['source', 'src'], ['video', 'poster'], ['a', 'href']] as const) {
     doc.querySelectorAll(`${sel}[${attr}]`).forEach((el) => {
       const v = el.getAttribute(attr);
+      if (attr !== 'href' && v && /^data:image\//i.test(v)) return;
       const a = v ? webSourceUrl(v, baseUrl) : null;
       if (a) el.setAttribute(attr, a);
       else el.removeAttribute(attr);
@@ -233,23 +234,27 @@ function shellWrap(el: Element, inner: string): string {
   return `<${tag}${attrs} data-tdag-shell>${inner}</${tag}>`;
 }
 
-function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bodyStyle: string | null, slide = false): string {
+// Automatically displayed previews and offline exports use only embedded assets.
+const embeddedPagePolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; base-uri 'none'; form-action 'none'";
+
+function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bodyStyle: string | null, embeddedOnly = false, slide = false): string {
+  const policy = embeddedOnly ? `<meta http-equiv="Content-Security-Policy" content="${embeddedPagePolicy}">` : '';
   const cls = bodyClass ? ` class="${escapeAttr(bodyClass)}"` : '';
   const bst = bodyStyle ? ` style="${escapeAttr(bodyStyle)}"` : '';
   // A standalone article keeps its authored margins. A detached slide still
   // normalizes the surrounding stage to the reader's page coordinates.
   const reset = 'body{margin:0;padding:0}';
-  return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8"><style>${reset}</style>${styles}<style>${slide ? reset : ''}\n${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
+  return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8">${policy}<style>${reset}</style>${styles}<style>${slide ? reset : ''}\n${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
 }
 
-export async function buildReaderPages(source: string, opts?: HtmlSourceOptions): Promise<ReaderPage[]> {
+export async function buildReaderPages(source: string, opts?: HtmlSourceOptions & { embeddedOnly?: boolean }): Promise<ReaderPage[]> {
   const doc = await sanitize(source, opts);
   const styles = Array.from(doc.querySelectorAll('style, link[rel="stylesheet" i]')).map((s) => s.outerHTML).join('\n');
   const bodyClass = doc.body?.getAttribute('class');
   const bodyStyle = doc.body?.getAttribute('style');
   const slides = detectSlides(doc);
   if (!slides) {
-    return [{ page: null, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle) }];
+    return [{ page: null, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle, opts?.embeddedOnly) }];
   }
   return slides.map((slide, i) => {
     const copy = slide.cloneNode(true) as Element;
@@ -258,6 +263,6 @@ export async function buildReaderPages(source: string, opts?: HtmlSourceOptions)
     for (let anc = slide.parentElement; anc && anc !== doc.body && anc.tagName !== 'HTML'; anc = anc.parentElement) {
       html = shellWrap(anc, html);
     }
-    return { page: i + 1, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle, true) };
+    return { page: i + 1, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle, opts?.embeddedOnly, true) };
   });
 }

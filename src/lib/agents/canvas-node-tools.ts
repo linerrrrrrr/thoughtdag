@@ -12,8 +12,8 @@ import { nodeDraftKey } from '../node-draft-key';
 import { isViewerMode } from '../viewer';
 import { recordAgentSourceEdit } from './source-edits';
 
-type EditableKind = 'note' | RunnableKind;
-const editableKind = (kind: unknown): kind is EditableKind => kind === 'note' || isRunnableKind(kind);
+type EditableKind = 'markdown' | RunnableKind;
+const editableKind = (kind: unknown): kind is EditableKind => kind === 'markdown' || isRunnableKind(kind);
 
 interface ReadVersion {
   revision: string;
@@ -37,7 +37,10 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     // expose its full editable body. Match the representation actually sent.
     const data = node.data;
     if (isRunnableKind(data.stepKind) && message.content.includes(runnableRecord(data))) allowed.add(node.id);
-    if (data.stepKind === 'note' && origin?.part === 'question' && message.content === '[Note]\n' + data.question) allowed.add(node.id);
+    if (data.stepKind === 'markdown' && origin?.layer === 'material' && origin.part === 'question'
+      && (message.content === '[Markdown]\n' + data.question || message.content === '[Note]\n' + data.question)) {
+      allowed.add(node.id);
+    }
   }
   const versions = new Map<string, ReadVersion>();
   let revisionNumber = 0;
@@ -83,13 +86,15 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (source !== undefined && typeof source !== 'string') throw new Error('source must be a string.');
     if (displayName !== undefined && typeof displayName !== 'string') throw new Error('displayName must be a string.');
     if (name === 'canvas_create_node') {
-      if (!editableKind(args.kind) || typeof source !== 'string') throw new Error('Supply a valid node kind and source.');
+      // A worker may still be completing a turn with the previous tool schema.
+      const kind = args.kind === 'note' ? 'markdown' : args.kind;
+      if (!editableKind(kind) || typeof source !== 'string') throw new Error('Supply a valid node kind and source.');
       if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
-      const id = spawnContentNode(args.kind, owner.position, {
+      const id = spawnContentNode(kind, owner.position, {
         question: source, displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true,
       });
       allowed.add(id);
-      return read(useStore.getState().nodes.find(node => node.id === id)!, args.kind);
+      return read(useStore.getState().nodes.find(node => node.id === id)!, kind);
     }
     if (name !== 'canvas_read_node' && name !== 'canvas_edit_node') throw new Error('Unknown canvas tool.');
     if (!Number.isSafeInteger(args.nodeNumber) || Number(args.nodeNumber) < 1) throw new Error('Supply a positive integer nodeNumber.');
@@ -107,7 +112,7 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     }
     const drafts = useUiStore.getState().drafts;
     if (source !== undefined && source !== node.data.question) {
-      const key = kind === 'note' ? nodeDraftKey('note', canvasId, node.id) : `runnable:${canvasId}:${node.id}`;
+      const key = kind === 'markdown' ? nodeDraftKey('markdown', canvasId, node.id) : `runnable:${canvasId}:${node.id}`;
       if (drafts[key] !== undefined || node.data.isEditing) throw new Error('This node has an open source edit. Its draft must be resolved first.');
       if (useRunnableTasks.getState().active.has(node.id)) throw new Error('This node is running. Retry after the run finishes.');
     }

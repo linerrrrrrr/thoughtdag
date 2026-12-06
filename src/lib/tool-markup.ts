@@ -5,6 +5,8 @@
 // tools (#74). Code fences are left alone: an answer that QUOTES such
 // markup (a bug report, this very file) is not a call.
 
+import { replaceOutsideCode, type RecordChanges } from './markdown-source-map';
+
 const BAR = '[｜|]{1,2}';
 const DSML = new RegExp(`<${BAR}\\s*DSML\\s*${BAR}\\s*(?:function_)?calls\\s*>[\\s\\S]*?(?:<\\/${BAR}\\s*DSML\\s*${BAR}\\s*(?:function_)?calls\\s*>|$)`, 'g');
 const XML = /<(function_calls|tool_calls?)>[\s\S]*?(?:<\/\1>|$)/g;
@@ -37,10 +39,8 @@ export function toolCallsIn(text: string): string[] {
 }
 
 /** The text with every call folded to `fold(names)`; prose and fences otherwise untouched. */
-export function foldToolCalls(text: string, fold: (names: string[]) => string): string {
+export function foldToolCalls(text: string, fold: (names: string[]) => string, record?: RecordChanges): string {
   if (!text.includes('<')) return text;
-  return eachOutsideFences(text, (prose) => {
-    for (const re of [DSML, XML, INVOKE]) prose = prose.replace(re, (block) => fold(namesIn(block)));
-    return prose;
-  });
+  for (const re of [DSML, XML, INVOKE]) text = replaceOutsideCode(text, FENCE, re, match => fold(namesIn(match[0])), record);
+  return text;
 }

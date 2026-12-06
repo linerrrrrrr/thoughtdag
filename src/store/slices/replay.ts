@@ -22,7 +22,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
     // In-place regenerate works for anything with a question — roots included
     // (their context is just the question). Material/frames never generate.
     if (!node.data.question) return;
-    if (['note', 'file', 'link', 'frame'].includes(node.data.stepKind ?? '')) return;
+    if (['markdown', 'file', 'link', 'frame'].includes(node.data.stepKind ?? '')) return;
 
     // Digest nodes regenerate through the digest prompt against the source
     // attachment's full extracted text — not the context walk (the walk

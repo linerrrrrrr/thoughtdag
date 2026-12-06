@@ -24,16 +24,21 @@ function previewDocument(html: string, label: string) {
     if (guest?.contentWindow) { guest.style.colorScheme = e.data.theme; guest.contentWindow.postMessage(e.data, '*'); }
   });`;
   const measure = `<script>${syncTheme}addEventListener('DOMContentLoaded', () => {
-    const measure = () => parent.parent.postMessage({ type: '${heightMessage}', height: Math.ceil(document.body.getBoundingClientRect().height + Math.max(0, document.body.offsetTop) * 2) }, '*');
+    const measure = () => parent.postMessage({ type: '${heightMessage}', height: Math.ceil(document.body.getBoundingClientRect().height + Math.max(0, document.body.offsetTop) * 2) }, '*');
     new ResizeObserver(measure).observe(document.body);
     measure();
   }, { once: true });</script>`;
+  // Each parent verifies its direct child, even while sibling previews are mounting.
+  const relaySize = `addEventListener('message', e => {
+    if (e.origin !== 'null' || e.data?.type !== '${heightMessage}' || e.source !== document.getElementById('visual-guest')?.contentWindow) return;
+    parent.postMessage({ type: '${heightMessage}', height: e.data.height }, '*');
+  });`;
   const attr = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   const guest = head("'none'") + measure + html;
-  return head('about:') + `<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>${syncTheme}</script></head><body><iframe id="visual-guest" aria-label="${attr(label)}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attr(guest)}"></iframe></body></html>`;
+  return head('about:') + `<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>${syncTheme}${relaySize}</script></head><body><iframe id="visual-guest" aria-label="${attr(label)}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attr(guest)}"></iframe></body></html>`;
 }
 
-export function CodexVisual({ path, title, html }: { path: string; title?: string; html?: string }) {
+export function CodexVisual({ path, title, html, sourceBounds }: { path: string; title?: string; html?: string; sourceBounds?: string }) {
   const t = useT();
   const theme = useAppearance(state => state.resolved);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -47,17 +52,17 @@ export function CodexVisual({ path, title, html }: { path: string; title?: strin
     if (!srcDoc) return;
     const resize = (event: MessageEvent) => {
       const outer = frameRef.current?.contentWindow;
-      if (!outer || event.origin !== 'null' || event.source !== outer[0] || event.data?.type !== heightMessage) return;
+      if (!outer || event.origin !== 'null' || event.source !== outer || event.data?.type !== heightMessage) return;
       const next = event.data.height;
       if (typeof next === 'number' && Number.isFinite(next)) setHeight(Math.min(720, Math.max(64, Math.ceil(next))));
     };
     window.addEventListener('message', resize);
     return () => window.removeEventListener('message', resize);
   }, [srcDoc]);
-  if (!srcDoc) return <p className="text-control text-ink-muted" data-codex-visual-missing>
+  if (!srcDoc) return <p className="text-control text-ink-muted" data-codex-visual-missing data-md-source={sourceBounds}>
     {t('md.previewUnavailable')} · {title || basenameOf(path)}
   </p>;
-  return <iframe ref={frameRef} data-codex-visual data-type-surface="native-document"
+  return <iframe ref={frameRef} data-codex-visual data-md-source={sourceBounds} data-type-surface="native-document"
     aria-label={label} sandbox="allow-scripts" referrerPolicy="no-referrer"
     onLoad={() => frameRef.current?.contentWindow?.postMessage({ type: themeMessage, theme }, '*')}
     className="nodrag nopan nowheel block w-full min-w-0 my-2 rounded-content border-0"

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen } from 'lucide-react';
 import { fmt, useI18n, useT } from '../../i18n';
-import { designRuleValue, notePairGeometry, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { designRuleValue, markdownPairGeometry, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
 import { nodeShellMetrics } from '../../lib/node-shell-metrics';
 import { canvasTypeVariables } from '../../lib/canvas-typography';
 import { NodeOverviewBody } from '../NodeOverview';
@@ -31,7 +31,7 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
   const isNodeDimension = id === 'width' || id === 'height';
   const isRuler = id.startsWith('ruler');
   const pairAxis = sample === 'rowGap' ? 'y' : sample === 'columnGap' ? 'x' : undefined;
-  const pair = pairAxis && notePairGeometry(pairAxis, context);
+  const pair = pairAxis && markdownPairGeometry(pairAxis, context);
   const compactInterior = sample === 'compactInterior';
   const fileIdentity = id === 'compactIdentityGap';
   const pairWidth = pair ? (context.width + (pairAxis === 'x' ? Math.abs(pair.nextStart) : 0)) * context.zoom : 0;
@@ -82,10 +82,10 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
           {(['A', 'B'] as const).map(name => {
             const start = name === 'A' ? -Math.min(0, pair.nextStart) : Math.max(0, pair.nextStart);
             return <div key={name} className="rule-pair-card" data-rule-pair-card={name} data-node-detail-level="compact"
-              data-node-overview-surface="compact" data-node-overview-kind="note" data-type-surface="canvas-geometry"
+              data-node-overview-surface="compact" data-node-overview-kind="markdown" data-type-surface="canvas-geometry"
               style={{ ...nodeShellMetrics(context.width, context.height), width: context.width,
                 left: pairAxis === 'x' ? start : 0, top: pairAxis === 'y' ? start : 0 }}>
-              <NodeOverviewBody name={name} compact variant="note" showPreview={false} />
+              <NodeOverviewBody name={name} compact variant="markdown" showPreview={false} />
             </div>;
           })}
         </div>

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import codex from '../runtime/agents/codex.cjs';
+import canvasProtocol from '../runtime/agents/canvas-tools.cjs';
 
 const live = process.argv.includes('--live');
 const root = await mkdtemp(path.join(tmpdir(), 'thoughtdag-node-edit-'));
@@ -66,16 +67,16 @@ try {
     window.__ui.getState().setReleaseNotesOpen(false);
     window.__ui.getState().setCanvasDetail('full');
     store.setState({ nodes: [], edges: [], lastNodeNumber: 4 });
-    const parent = buildContentNode('note', { x: 400, y: 20 }, { question: '这是什么？' });
+    const parent = buildContentNode('markdown', { x: 400, y: 20 }, { question: '这是什么？' });
     Object.assign(parent.data, { stepKind: undefined, response: '这是一个计算整数之和的 Python 节点。', responses: ['这是一个计算整数之和的 Python 节点。'], responseIndex: 0 });
     const node = buildContentNode('python', { x: 10, y: 20 }, { question: source });
     Object.assign(node.data, { response: '15', responses: ['15'], responseIndex: 0,
       runResult: { source, status: 'success', exitCode: 0, ranAt: new Date().toISOString() } });
-    const unrelated = buildContentNode('note', { x: 900, y: 20 }, { question: 'unrelated' });
+    const unrelated = buildContentNode('markdown', { x: 900, y: 20 }, { question: 'unrelated' });
     store.getState().setNodes([parent, node, unrelated]);
     store.getState().addCrossLink(node.id, parent.id);
     await window.__rf.setViewport({ x: 40, y: 60, zoom: 1 });
-    const question = '把上游的 Python 节点原地改成用 SymPy 对 x 的三次方求导，再创建一个便笺说明求导结果。直接修改画布，不用执行代码。';
+    const question = '把上游的 Python 节点原地改成用 SymPy 对 x 的三次方求导，再创建一个 Markdown 节点说明求导结果。直接修改画布，不用执行代码。';
     window.finishedTurn = store.getState().addQuestion(question, { parentId: parent.id, execution: { executionKind: 'codex', model } });
     return node.id;
   }, { source, model: 'codex/' + catalog.default });
@@ -84,6 +85,21 @@ try {
   await assertEventually(() => !!request, 'Agent did not start');
   const card = page.locator(`.react-flow__node[data-id="${id}"]`);
   if (!live) {
+    const access = await page.evaluate(async ownerId => {
+      const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+      const material = window.__store.getState().nodes.find(n => n.data.nodeNumber === 7);
+      const canvasId = window.__projects.getState().activeId;
+      const listed = (tag, text, part = 'question', layer = 'material') => {
+        const message = { role: 'user', content: tag + '\n' + text, canvasSource: { nodeId: material.id, part, layer } };
+        return createCanvasNodeTools(canvasId, ownerId, '', [message]).execute('canvas_list_nodes', {}).nodes.map(n => n.kind);
+      };
+      return [
+        listed('[Markdown]', material.data.question), listed('[Note]', material.data.question),
+        listed('[Note]', 'excerpt'), listed('[Markdown]', material.data.question, 'attachment'),
+        listed('[Markdown]', material.data.question, 'question', 'reference'),
+      ];
+    }, id);
+    assert.deepEqual(access, [['markdown'], ['markdown'], [], [], []]);
     let sequence = 0;
     const call = async (tool, args, callId = 'call-' + ++sequence) => {
       const id = 'request-' + ++sequence;
@@ -116,12 +132,18 @@ try {
     assert.ok((await diff.innerText()).includes('+import sympy'));
     assert.equal(await card.locator('.runnable-source-view').textContent(), replacement);
     assert.equal((await card.locator('[data-runnable-output]').textContent()).trim(), '15');
-    const args = { kind: 'note', source: '3*x**2' };
+    const schema = canvasProtocol.canvasTools.find(tool => tool.name === 'canvas_create_node').inputSchema;
+    assert.ok(schema.properties.kind.enum.includes('markdown'));
+    const args = { kind: 'markdown', source: '3*x**2' };
     const created = success(await call('canvas_create_node', args, 'same-native-call'));
+    assert.equal(created.kind, 'markdown');
     assert.deepEqual(success(await call('canvas_create_node', args, 'same-native-call')), created);
-    const newNote = success(await call('canvas_read_node', { nodeNumber: created.nodeNumber }));
-    assert.equal(newNote.source, args.source);
-    success(await call('canvas_edit_node', { nodeNumber: created.nodeNumber, revision: newNote.revision, source: 'Derivative: 3*x**2' }));
+    const createdMarkdown = success(await call('canvas_read_node', { nodeNumber: created.nodeNumber }));
+    assert.equal(createdMarkdown.source, args.source);
+    success(await call('canvas_edit_node', { nodeNumber: created.nodeNumber, revision: createdMarkdown.revision, source: 'Derivative: 3*x**2' }));
+    const legacy = success(await call('canvas_create_node', { kind: 'note', source: 'Created by an older client' }));
+    assert.equal(legacy.kind, 'markdown');
+    assert.equal(success(await call('canvas_read_node', { nodeNumber: legacy.nodeNumber })).kind, 'markdown');
     const cell = success(await call('canvas_create_node', { kind: 'notebook-cell', source: 'x**3' }));
     success(await call('canvas_edit_node', { nodeNumber: cell.nodeNumber, revision: cell.revision, source: '3*x**2' }));
     await page.evaluate(async () => {
@@ -141,17 +163,17 @@ try {
   assert.equal(final.runResult.source, source);
   assert.equal(final.response, '15');
   if (live) assert.ok(['canvas_read_node', 'canvas_edit_node', 'canvas_create_node'].every(name => called.includes(name)), JSON.stringify(called));
-  const notes = () => page.evaluate(() => window.__store.getState().nodes.filter(n => n.data.stepKind === 'note' && n.data.nodeNumber !== 7).map(n => n.data.question));
-  assert.equal((await notes()).length, 1);
+  const countMarkdownNodes = () => page.evaluate(() => window.__store.getState().nodes.filter(n => n.data.stepKind === 'markdown' && n.data.nodeNumber !== 7).length);
+  assert.equal(await countMarkdownNodes(), live ? 1 : 2);
   await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__store.getState().nodes.some(n => n.data.nodeNumber === 6));
   assert.equal((await node()).question, final.question);
-  assert.equal((await notes()).length, 1);
+  assert.equal(await countMarkdownNodes(), live ? 1 : 2);
   if (!live) assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'notebook-cell').data.question), '3*x**2');
   assert.equal(codeExecutions, 0);
   assert.deepEqual(errors, []);
-  console.log(live ? 'PASS: installed Codex edited the connected Python node and created a note; both survived reload.'
+  console.log(live ? 'PASS: installed Codex edited the connected Python node and created a Markdown node; both survived reload.'
     : 'PASS: live source edit, scoped reads, conflict detection, idempotent creation, editing the created node, persistence and no implicit execution.');
 } finally {
   if (run) runtime?.abort(run);

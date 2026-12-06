@@ -8,7 +8,7 @@ import { useModels } from '../../lib/use-models';
 import { backgroundModels, isApiModel } from '../../lib/background-model';
 import { findCandidateSegments, startCondenseRun, cancelCondenseRun, type CondenseSegment } from '../../lib/condense';
 import { useI18n, useT, fmt } from '../../i18n';
-import { screenToUi, uiRect, uiViewport } from '../../lib/ui-scale';
+import { screenToUi, uiRect } from '../../lib/ui-scale';
 
 // Condense v4b: a FLOATING window on the canvas's left side (the focus
 // panel owns the right — the two never fight), and the build itself is a
@@ -58,10 +58,9 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
     const start = drag.current;
     if (!start || start.pointerId !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 3) return;
     setDragging(true);
-    const viewport = uiViewport();
     setPos({
-      x: Math.min(viewport.width - 120, Math.max(0, start.left + screenToUi(event.clientX - start.x))),
-      y: Math.min(viewport.height - 80, Math.max(0, start.top + screenToUi(event.clientY - start.y))),
+      x: Math.max(0, start.left + screenToUi(event.clientX - start.x)),
+      y: Math.max(0, start.top + screenToUi(event.clientY - start.y)),
     });
   };
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -107,8 +106,12 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
   return createPortal((
     <div
       ref={winRef}
-      className="fixed z-[70] bg-surface border border-line rounded-panel shadow-lg w-[400px] max-h-[calc(72*var(--ui-vh))] flex flex-col p-4 animate-fade-in"
-      style={pos ? { left: pos.x, top: pos.y } : { left: 80, bottom: 16 }}
+      className="fixed z-[70] bg-surface border border-line rounded-panel shadow-lg max-h-[calc(72*var(--ui-vh))] flex flex-col p-4 animate-fade-in"
+      style={pos ? {
+        left: `min(${pos.x}px, max(0px, calc(100% - 120px)))`,
+        top: `min(${pos.y}px, max(0px, calc(100% - 80px)))`,
+        bottom: 'auto',
+      } : undefined}
       data-type-surface="portal" data-condense-dialog
       onClick={(e) => e.stopPropagation()}
     >

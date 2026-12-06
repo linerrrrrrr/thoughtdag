@@ -27,14 +27,14 @@ function passageTop(range: Range, card: HTMLElement, track: DOMRect, height: num
   return Math.max(0, Math.min(height, (y - track.top) * height / track.height));
 }
 
-export type RulerTextSurface = 'conversation' | 'note';
+export type RulerTextSurface = 'conversation' | 'markdown';
 
 /** Measure the track and its mounted passages in the same layout pass. A resize
  * reuses live ranges. Only an edit or disclosure changes the text index. */
 export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[], surface: RulerTextSurface | undefined,
   publish: (layout: RulerLayout) => void) {
   const card = ruler.parentElement!;
-  const body = surface && card.querySelector(surface === 'note' ? '.material-content' : '[data-thought-body]');
+  const body = surface && card.querySelector(surface === 'markdown' ? '.material-content' : '[data-thought-body]');
   const ranges = new Map<string, Range>();
   const measure = () => {
     const height = ruler.clientHeight;
@@ -66,7 +66,7 @@ export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[
       for (const turn of ['question', 'response'] as const) {
         const turnMarks = marks.filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn);
         if (!turnMarks.length) continue;
-        const selector = surface === 'note' ? '[data-content-body] .markdown-body' : `[data-highlight-turn="${turn}"]`;
+        const selector = surface === 'markdown' ? '[data-content-body] .markdown-body' : `[data-highlight-turn="${turn}"]`;
         const scopes = body.querySelectorAll<HTMLElement>(selector);
         const find = turnMarks.some(mark => !mark.chapter) ? indexHighlightedPassages(scopes) : undefined;
         const findHeading = turnMarks.some(mark => mark.chapter) ? indexRulerHeadings(scopes) : undefined;

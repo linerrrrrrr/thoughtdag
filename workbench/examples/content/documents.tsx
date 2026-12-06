@@ -64,7 +64,7 @@ function Highlighter() {
 }
 function HtmlExample() {
   const [selection, setSelection] = useState('');
-  return <><HtmlMaterialView att={webPage} onSelect={s => setSelection(s?.text ?? '')} />
+  return <><HtmlMaterialView source={webPage.content} onSelect={s => setSelection(s?.text ?? '')} />
     {selection && <output className="text-control">已选文字 · {selection}</output>}</>;
 }
 

@@ -97,7 +97,7 @@ try {
     };
     window.restoreCanvasWrites = () => { IDBObjectStore.prototype.put = put; };
     window.__store.getState().setNodes([{ id: 'retry-note', type: 'thought', position: { x: 100, y: 100 },
-      data: { stepKind: 'note', question: value, response: '', responses: [], responseIndex: 0, tokenCount: 0,
+      data: { stepKind: 'markdown', question: value, response: '', responses: [], responseIndex: 0, tokenCount: 0,
         highlights: [], highlightMode: 'off', detailLevel: 'full' } }]);
   }, changedText);
   await page.waitForFunction(async () => (await import('/src/lib/persistence.ts')).getLocalSaveStatus() === 'failed');

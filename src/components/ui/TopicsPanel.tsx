@@ -116,16 +116,16 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
         <div ref={editorRef} onBlur={onBlur} className="space-y-1.5 max-w-[720px]" data-topics-editor>
           {draft.map((d, i) => (
             <div key={i} className="flex items-center gap-2">
-              <input autoFocus={i === 0} value={d.name} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder={t('topics.name')} className="w-[180px] bg-wash border border-line rounded-control px-2 py-1 text-control text-ink" data-topic-name />
-              <input value={d.description} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} placeholder={t('topics.description')} className="flex-1 bg-wash border border-line rounded-control px-2 py-1 text-control text-ink" data-topic-description />
+              <input data-editor="field" autoFocus={i === 0} value={d.name} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder={t('topics.name')} className="w-[min(40%,180px)]" data-topic-name />
+              <input data-editor="field" value={d.description} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} placeholder={t('topics.description')} className="flex-1" data-topic-description />
               <button onClick={() => setDraft(draft.filter((_, j) => j !== i))} className="p-1 object-action-danger" data-icon-only aria-label={t('topics.remove')}><Trash2 size={12} strokeWidth={1.75} /></button>
             </div>
           ))}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="editor-actions pt-1">
             <button onClick={() => setDraft([...draft, { name: '', description: '' }])} className="text-control px-2 py-1 rounded-control text-ink-muted hover:bg-wash flex items-center gap-1" data-topics-add><Plus size={12} /> {t('topics.add')}</button>
             <span className="flex-1" />
-            <button onClick={cancelEdit} className="text-control px-3 py-1 rounded-control text-ink-muted hover:bg-wash">{t('topics.cancel')}</button>
-            <button onClick={() => void save(draft, true)} disabled={saving} className="text-control px-3 py-1 rounded-control bg-action text-white hover:bg-action-strong disabled:opacity-40" data-topics-save>{t('topics.save')}</button>
+            <button onClick={cancelEdit} data-editor-action="cancel">{t('topics.cancel')}</button>
+            <button onClick={() => void save(draft, true)} disabled={saving} data-editor-action="save" data-topics-save>{t('topics.save')}</button>
           </div>
         </div>
       ) : topics.length === 0 ? (
@@ -171,7 +171,7 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
           {st?.lastError && <span className="text-amber-600">{fmt(t('topics.lastError'), { e: st.lastError })}</span>}
         </div>
       )}
-      {error && <p className="text-control text-red-500 mt-2" data-topics-error>{error}</p>}
+      {error && <p className="editor-error mt-2" data-topics-error>{error}</p>}
 
       {browse && (
         <div className="mt-4" data-topics-browse>

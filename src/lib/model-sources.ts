@@ -1,5 +1,6 @@
 import { AGENT_PROVIDER, agentTarget, runtimeLabelOf } from './agents/agent-runtime';
 import type { ModelData, ModelInfo } from './use-models';
+import type { AgentTurnOptions } from '../types';
 import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
 
 /** Old canvases can carry an upstream model id from before connections had their own ids. */
@@ -10,6 +11,19 @@ export function catalogModel(models: readonly ModelInfo[], id?: string | null) {
 
 export function defaultModelId(data: ModelData | null, selected: string | null) {
   return catalogModel(data?.models ?? [], selected)?.id ?? data?.default ?? null;
+}
+
+export function modelEffort(model: ModelInfo | undefined, options: AgentTurnOptions | undefined, preference: string) {
+  const levels = model?.efforts ?? [];
+  const defaultEffort = model?.defaultEffort;
+  const inherited = levels.includes(preference) ? preference
+    : defaultEffort && levels.includes(defaultEffort) ? defaultEffort : undefined;
+  const effort = options?.effort && levels.includes(options.effort) ? options.effort : inherited;
+  return { levels, inherited, effort };
+}
+
+export function modelFast(model: ModelInfo | undefined, options?: AgentTurnOptions): boolean {
+  return !!model?.supportsFast && (options?.fast ?? model.defaultFast) === true;
 }
 
 interface ModelSource {

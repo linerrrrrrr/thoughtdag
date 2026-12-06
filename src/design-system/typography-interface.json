@@ -57,6 +57,9 @@
     "src/components/NodeTokenUsage.tsx": {
       "[data-node-token-details]": "portal"
     },
+    "src/components/ReaderHighlightMenu.tsx": {
+      "[data-reader-highlight-menu]": "portal"
+    },
     "src/components/PdfDocumentView.tsx": {
       ".pdf-page-viewport": "native-document",
       "[data-pdf-save]": "portal",
@@ -69,6 +72,9 @@
     },
     "src/components/QuestionAttachmentDialog.tsx": {
       ".question-attachment-backdrop": "portal"
+    },
+    "src/components/QuestionComposerBar.tsx": {
+      "[data-question-tools-popup]": "portal"
     },
     "src/components/RichDocumentEditor.tsx": {
       ".rich-document-surface": "native-document"

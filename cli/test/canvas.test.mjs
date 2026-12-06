@@ -64,6 +64,20 @@ const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: c
 const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const events = (file) => run('events', file).trim().split('\n').map((l) => JSON.parse(l));
 
+test('current and legacy Markdown nodes project their authored source as the same event', () => {
+  const file = join(tmp, 'markdown.thoughtdag.json');
+  const question = '# Analysis\n\nA **source** paragraph.';
+  const project = stepKind => {
+    writeFileSync(file, JSON.stringify({ ...canvas, nodes: [node('material', { stepKind, question })], edges: [], events: [] }));
+    return events(file).filter(event => event.kind === 'message.recorded');
+  };
+  const current = project('markdown');
+  assert.deepEqual(project('note'), current);
+  assert.deepEqual(current.map(({ role, actor, excerpt }) => ({ role, actor, excerpt })), [
+    { role: 'custom', actor: 'human', excerpt: question },
+  ]);
+});
+
 test('a canvas backup projects onto the contract with its own runner and manifest', () => {
   const ev = events(canvasFile);
   assert.equal(ev[0].kind, 'adapter.manifest'); assert.equal(ev[0].runner, 'thoughtdag');

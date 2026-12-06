@@ -8,7 +8,7 @@ function group(id: string, title: string, nodeIds: string[]) {
 // by the outer inspector, which never loads the product or its document assets.
 export const scenarioGroups = [
   group('conversation', '对话分支与汇合', ['survey-question', 'branch-river', 'branch-market', 'merge-routes']),
-  group('material', '笔记、网页与素材入口', ['note-field', 'link-snapshot', 'material-consumer', 'note-empty', 'link-failed', 'file-empty']),
+  group('material', 'Markdown 节点、网页与素材入口', ['note-field', 'link-snapshot', 'material-consumer', 'note-empty', 'link-failed', 'file-empty']),
   group('documents', '文档阅读与摘录', ['file-pdf', 'pdf-anchor', 'digest-notes', 'file-docx', 'file-notebook', 'clip-quote', 'file-image', 'file-html', 'file-text']),
   group('lifecycle', '提问、版本与恢复', ['question-blank', 'question-failed', 'answer-versions', 'question-reasoning', 'answer-archived', 'question-api']),
   group('agent', 'Agent 会话与工具记录', ['agent-record', 'agent-retry', 'agent-import', 'agent-child', 'recall-quote', 'agent-ready']),

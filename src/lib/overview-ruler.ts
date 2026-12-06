@@ -72,7 +72,7 @@ export function resolveRulerHandle(data: ThoughtData, handle?: string | null): s
   if (marks.some(mark => mark.id === handle)) return handle;
   const [, kind, file, highlight, occurrence] = handle.split('/');
   if (kind !== 'text' || !file || !data.attachments?.some(att => encode(att.id) === file)
-    || ['file', 'note', 'link'].includes(data.stepKind ?? '')) return;
+    || ['file', 'markdown', 'link'].includes(data.stepKind ?? '')) return;
   const body = `${PREFIX}text//${highlight}/`;
   const answerMarks = marks.filter(mark => !mark.source && mark.id.startsWith(body));
   return answerMarks.find(mark => mark.id === body + occurrence)?.id ?? answerMarks[0]?.id;
@@ -171,7 +171,7 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   if (existing) return existing;
   const highlights = data.highlights ?? [];
   const sections: OverviewRulerMark[][] = [];
-  const material = data.stepKind === 'file' || data.stepKind === 'note' || data.stepKind === 'link';
+  const material = data.stepKind === 'file' || data.stepKind === 'markdown' || data.stepKind === 'link';
   const marks = material ? [] : conversationMarks(data, highlights);
   if (material) {
     const question = textSection(data.question ?? '', highlights, undefined, 'question');

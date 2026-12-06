@@ -154,7 +154,7 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   const textFields: [string, string | undefined][] = [
     ['[data-node-paradigm] input,[data-frame-title-editor]', data.question],
     ['[data-node-paradigm] textarea', data.instruction],
-    ['[data-note-editor] textarea,.node-question-composer textarea,.conversation-question-editor textarea', data.question],
+    ['[data-markdown-editor] textarea,.node-question-composer textarea,.conversation-question-editor textarea', data.question],
     ['[data-canvas-response-editor]', data.response],
     ['[data-node-title-input]', getNodeNameSource(data, '')],
     ['[data-node-summary-input]', data.displaySummary ?? activeSummary(data) ?? ''],

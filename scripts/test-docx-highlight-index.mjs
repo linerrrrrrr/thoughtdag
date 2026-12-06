@@ -95,4 +95,10 @@ assert.equal(relocated.id, 'existing-mark');
 assert.deepEqual(relocated.anchor, { blockId: 'new-block', start: 7, end: 12 },
   'Opening an externally revised document corrects its saved highlight address before another edit');
 external.dispose();
+items = [block('new-first', textRun('moved', 0, true)), block('new-second', textRun('moved', 0, true))];
+const ambiguous = createDocxHighlightIndex(instance, { ...movedFile, id: 'ambiguous-revision' });
+const replacements = await ambiguous.flush();
+assert.equal(replacements.length, 2);
+assert.ok(replacements.every(mark => mark.id !== 'existing-mark'), 'Identical replacement blocks cannot claim the old wire');
+ambiguous.dispose();
 console.log('PASS DOCX live highlight identities, adjacent same-color strokes, cross-paragraph grouping, undo/redo, save/reopen and quiet snapshots');

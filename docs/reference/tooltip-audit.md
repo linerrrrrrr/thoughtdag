@@ -83,7 +83,7 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | # | 位置 | 原文案 / 表达式 | 判断与措施 |
 | --- | --- | --- | --- |
 | 2 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1872 行 | 新建提问节点：连入材料作为上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
-| 3 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1880 行 | 新建便笺：连线后进入下游上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
+| 3 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1880 行 | 新建 Markdown 节点：连线后进入下游上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 4 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1887 行 | 新建文件节点：连线后进入下游上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 5 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1894 行 | 新建分区框：组织画布，不进入上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 6 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1930 行 | 把这个范式变成可运行的对话画布（在你动手之前不会有任何生成） | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
@@ -135,7 +135,7 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | 107 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 243 行 | 生成合并摘要后删除原节点 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 108 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 244 行 | 把圈选节点中你标过的高光串成一段带引用的文字 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 109 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 245 行 | 归档选中节点（淡化显示、排除出上下文、可恢复） | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
-| 110 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 246 行 | 用当前选中的模型为选中的节点更新四层摘要；文件、便签和短回答自动跳过，进度在右下角，随时可停 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
+| 110 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 246 行 | 用当前选中的模型为选中的节点更新四层摘要；文件、Markdown 节点和短回答自动跳过，进度在右下角，随时可停 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 111 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 264 行 | 创建所选对象的副本，保留选区内部连线，不复制跨出选区的连线。 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 112 | [SelectionToolbar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionToolbar.tsx) · 原 265 行 | 将选中节点导出为 Markdown 文档 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 113 | [SelectionArrangeMenu.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/SelectionArrangeMenu.tsx) · 原 53 行 | 至少需要 {n} 个独立对象 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |

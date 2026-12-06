@@ -182,6 +182,9 @@ try {
     const legacy = page.locator('[data-docx-frozen="legacy-att"]');
     await legacy.waitFor();
     await page.waitForFunction(() => document.querySelector('[data-docx-frozen="legacy-att"]')?.innerText.includes('FREEZE original'));
+    // The replacement node occupies the former node's graph coordinates.
+    // Place its last ruler tick on screen before testing pointer navigation.
+    await page.evaluate(() => window.__rf.setViewport({ x: 40, y: 25, zoom: 1 }, { duration: 0 }));
     const ruler = page.locator('.react-flow__node[data-id="legacy-node"] [data-overview-ruler-mark]').first();
     await ruler.click();
     await page.waitForFunction(() => {
@@ -189,7 +192,7 @@ try {
       return view.scrollTop > 0 && Array.from(CSS.highlights.get('ruler-destination') ?? []).some(range => range.toString().includes('FINAL FULL TEXT'));
     });
     assert.equal(await page.locator('[data-reader-docked]').count(), 0, 'A visible frozen canvas handles its own mark');
-    const selected = await legacy.locator('.docx-preview-plain').evaluate(body => {
+    const selected = await legacy.locator('.docx-preview-plain').filter({ hasText: 'FINAL FULL TEXT' }).evaluate(body => {
       const text = body.firstChild;
       const range = document.createRange();
       range.setStart(text, text.data.indexOf('FINAL FULL TEXT'));
@@ -205,7 +208,7 @@ try {
       ui.setReaderWidth(420); ui.setReaderNodeId('legacy-node', { attachmentId: 'legacy-att' });
     });
     const reader = page.locator('[data-reader-docked]');
-    await reader.locator('.docx-frozen-reading').getByText(/FREEZE original/).first().waitFor();
+    await reader.locator('.docx-frozen-reading [data-docx-block]').first().waitFor();
     const typeSize = await reader.locator('.docx-frozen-reading').evaluate(body => parseFloat(getComputedStyle(body).fontSize));
     assert.ok(typeSize >= 14, 'Frozen text keeps normal reading size in a narrow reader');
     await reader.locator('[data-docx-preview]').evaluate(view => { view.scrollTop = 0; });

@@ -1,4 +1,6 @@
 import type { SuperDoc } from 'superdoc';
+import { captureDocxReading, resolveDocxReading, withDocxPassage, type DocxReadingAnchor } from './docx-reading-anchor';
+import { alignViewportAnchor } from './viewport-anchor';
 import { DOCX_FIT_GUTTER } from './docx-paper';
 
 export interface DocxZoomSnapshot {
@@ -9,9 +11,11 @@ export interface DocxZoomSnapshot {
 export interface DocxViewport {
   attach(host: HTMLElement | null): void;
   refresh(): void;
-  beginNavigation(): void;
+  beginNavigation(): AbortSignal;
   readingProgress(): number | undefined;
-  restoreReadingProgress(progress: number): void;
+  readingAnchor(): Promise<DocxReadingAnchor | undefined>;
+  cachedReadingAnchor(): DocxReadingAnchor | undefined;
+  restoreReadingAnchor(anchor: DocxReadingAnchor): void;
   initialZoom(paperWidth?: number): number;
   engineReady(): void;
   engineZoomChanged(change: { zoom: number; mode: 'manual' | 'fit-width' }): void;
@@ -19,12 +23,6 @@ export interface DocxViewport {
   subscribe(listener: () => void): () => void;
   setZoom(value: number | 'fit-width'): void;
   dispose(): void;
-}
-
-interface ScrollBookmark {
-  top: number;
-  left: number;
-  zoom: number;
 }
 
 const MIN_FIT_ZOOM = 15;
@@ -51,7 +49,16 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   let height = 0;
   let applyingZoom = false;
   let expectedZoom: number | null = null;
-  let bookmark: ScrollBookmark | null = null;
+  let bookmark: DocxReadingAnchor | undefined;
+  let lastReading: DocxReadingAnchor | undefined;
+  let sampleFrame = 0;
+  let sample: AbortController | undefined;
+  let navigation = 0;
+  let movingToPage = false;
+  let pageRequestedFor: DocxReadingAnchor | undefined;
+  let reveal: AbortController | undefined;
+  let sampledTop = 0, sampledLeft = 0;
+  let sampledVersion: ReturnType<SuperDoc['ui']['document']['getVersion']> | undefined;
   let restoreDeadline = 0;
   const listeners = new Set<() => void>();
 
@@ -76,25 +83,58 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     return [element, ...element.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? null;
   };
 
-  const currentZoom = () => {
-    const value = getInstance()?.getZoomState().value;
-    return value && value > 0 ? value : snapshot.value * outerScale;
+  const acceptReading = (anchor: DocxReadingAnchor, view: HTMLElement, instance: SuperDoc) => {
+    lastReading = anchor;
+    sampledTop = view.scrollTop;
+    sampledLeft = view.scrollLeft;
+    sampledVersion = instance.ui.document.getVersion();
   };
 
+  const sampleReading = () => {
+    if (sampleFrame || bookmark || !host || !readyInstance) return;
+    sampleFrame = requestAnimationFrame(() => {
+      sampleFrame = 0;
+      const view = scrollport(), instance = readyInstance;
+      if (!view || !instance || !host?.isConnected || bookmark || canvasZooming()) return;
+      sample?.abort();
+      const request = new AbortController();
+      sample = request;
+      void captureDocxReading(instance, view, request.signal).then(result => {
+        if (!request.signal.aborted && result && !bookmark) acceptReading(result, view, instance);
+      }).catch(() => {});
+    });
+  };
+
+  const canvasZooming = () => !!host?.closest('[data-reading-zoom-pending]');
   const rememberScroll = () => {
-    if (bookmark && restoreDeadline > 0 && performance.now() > restoreDeadline) stopPendingRestore();
-    if (bookmark) return;
-    const scroller = scrollport();
-    if (scroller) bookmark = { top: scroller.scrollTop, left: scroller.scrollLeft, zoom: currentZoom() };
+    if (!movingToPage && bookmark && restoreDeadline > 0 && performance.now() > restoreDeadline) stopPendingRestore();
+    bookmark ??= lastReading;
   };
 
   const restoreScroll = () => {
-    if (!bookmark || !host || !readyInstance || getInstance() !== readyInstance) return;
-    const scroller = scrollport();
-    if (!scroller) return;
-    const factor = currentZoom() / bookmark.zoom;
-    scroller.scrollTop = bookmark.top * factor;
-    scroller.scrollLeft = bookmark.left * factor;
+    const anchor = bookmark, instance = readyInstance;
+    if (!anchor?.target.address || !host || !instance || getInstance() !== instance || canvasZooming()) return;
+    const view = scrollport();
+    if (!view) return;
+    const geometry = instance.ui.viewport.getRect({ target: anchor.target.address });
+    if (geometry.rect) {
+      alignViewportAnchor(view, geometry.rect, anchor);
+      acceptReading(anchor, view, instance);
+    } else if (!movingToPage && pageRequestedFor !== anchor && geometry.reason !== 'invalid-target') {
+      // A large change in pagination can leave the target page unmounted.
+      // Ask the native editor to materialize it once, then align its exact line.
+      const epoch = navigation;
+      movingToPage = true;
+      pageRequestedFor = anchor;
+      void instance.ui.viewport.scrollIntoView({ target: anchor.target.address, block: 'center', behavior: 'instant' })
+        .then(result => {
+          if (epoch !== navigation || bookmark !== anchor) return;
+          movingToPage = false;
+          if (!result.success) { stopPendingRestore(); return; }
+          restoreDeadline = performance.now() + 600;
+          scheduleRestore();
+        }).catch(() => { if (epoch === navigation) stopPendingRestore(); });
+    }
   };
 
   const scheduleRestore = () => {
@@ -113,15 +153,19 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   };
 
   const stopPendingRestore = () => {
-    bookmark = null;
+    navigation++;
+    sample?.abort();
+    bookmark = undefined;
+    movingToPage = false;
+    pageRequestedFor = undefined;
     restoreDeadline = 0;
     if (restoreFrame) cancelAnimationFrame(restoreFrame);
     restoreFrame = 0;
   };
 
   const measureViewport = () => {
-    if (disposed || !host?.isConnected) return;
-    if (bookmark && restoreDeadline && performance.now() > restoreDeadline) stopPendingRestore();
+    if (disposed || !host?.isConnected || canvasZooming()) return;
+    if (!movingToPage && bookmark && restoreDeadline && performance.now() > restoreDeadline) stopPendingRestore();
     const rect = host.getBoundingClientRect();
     const style = getComputedStyle(host);
     const layoutWidth = parseFloat(style.width);
@@ -158,8 +202,8 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     }
     publish({ mode: snapshot.mode, value: logicalZoom });
     if (geometryChanged || zoomChanged) {
-      restoreDeadline = performance.now() + 500;
-      scheduleRestore();
+      if (bookmark) { restoreDeadline = performance.now() + 600; scheduleRestore(); }
+      else sampleReading();
     }
   };
 
@@ -197,15 +241,22 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     remainingSamples = 0;
   };
 
+  const userNavigation = () => { reveal?.abort(); stopPendingRestore(); lastReading = undefined; sampleReading(); };
+  const onScroll = () => { if (!movingToPage && (!bookmark || performance.now() > restoreDeadline)) { stopPendingRestore(); sampleReading(); } };
+  element.addEventListener('scroll', onScroll, { passive: true, capture: true });
+
   // User interaction takes precedence over a pending post-layout restoration.
-  element.addEventListener('wheel', stopPendingRestore, { passive: true, capture: true });
-  element.addEventListener('pointerdown', stopPendingRestore, true);
-  element.addEventListener('keydown', stopPendingRestore, true);
+  element.addEventListener('wheel', userNavigation, { passive: true, capture: true });
+  element.addEventListener('pointerdown', userNavigation, true);
+  element.addEventListener('keydown', userNavigation, true);
 
   return {
     attach(nextHost) {
       if (disposed) return;
       rememberScroll();
+      reveal?.abort();
+      navigation++;
+      sample?.abort();
       disconnectHost();
       host = nextHost;
       if (!host) {
@@ -223,37 +274,51 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       resizeObserver.observe(host);
       mutationObserver = new MutationObserver(records => {
         // React Flow changes this transform on every pan frame. Translation
-        // cannot change the document's size or scale; canvas zoom is already
-        // observed by CanvasDocxViewportSync. Other ancestor changes can still
+        // cannot change the document's size or scale. Canvas zoom suspends
+        // its live hosts before painting. Other ancestor changes can still
         // affect the scale inherited by a reader or canvas host.
         if (records.some(record => !(record.attributeName === 'style'
           && record.target instanceof Element && record.target.classList.contains('react-flow__viewport')))) refresh();
       });
       for (let ancestor: HTMLElement | null = host; ancestor; ancestor = ancestor.parentElement) {
-        mutationObserver.observe(ancestor, { attributes: true, attributeFilter: ['style', 'class'] });
+        mutationObserver.observe(ancestor, { attributes: true, attributeFilter: ['style', 'class', 'data-reading-zoom-pending'] });
       }
       window.addEventListener('resize', refresh);
       refresh();
     },
     refresh,
+    cachedReadingAnchor: () => bookmark ?? lastReading,
     readingProgress() {
       const view = scrollport();
       return view && view.scrollHeight > view.clientHeight ? view.scrollTop / (view.scrollHeight - view.clientHeight) : undefined;
     },
-    restoreReadingProgress(progress) {
-      const view = scrollport();
-      if (!view) return;
+    async readingAnchor() {
+      const view = scrollport(), instance = readyInstance;
+      if (!view || !instance || !host) return;
+      const epoch = navigation;
+      const anchor = bookmark ?? await captureDocxReading(instance, view, new AbortController().signal) ?? lastReading;
+      if (!anchor || epoch !== navigation) return;
+      const located = await withDocxPassage(instance, anchor).catch(() => anchor);
+      return epoch === navigation && readyInstance === instance ? located : undefined;
+    },
+    restoreReadingAnchor(anchor) {
       stopPendingRestore();
-      view.scrollTop = progress * Math.max(0, view.scrollHeight - view.clientHeight);
-      rememberScroll();
-      restoreDeadline = performance.now() + 500;
-      scheduleRestore();
+      const epoch = navigation, instance = readyInstance;
+      if (!instance) return;
+      void resolveDocxReading(instance, anchor).then(address => {
+        if (!address || epoch !== navigation || !host || disposed) return;
+        bookmark = { ...anchor, target: { ...anchor.target, address } };
+        restoreDeadline = performance.now() + 800;
+        scheduleRestore();
+      }).catch(() => { if (epoch === navigation) stopPendingRestore(); });
     },
     beginNavigation() {
       // Resolve any pending host resize first. Its old scroll bookmark must
       // not overwrite an explicit navigation to another page.
       measureViewport();
-      stopPendingRestore();
+      userNavigation();
+      reveal = new AbortController();
+      return reveal.signal;
     },
     initialZoom(paperWidth) {
       measureViewport();
@@ -263,10 +328,22 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     engineReady() {
       stopGeometry?.();
       readyInstance = getInstance();
+      lastReading = undefined;
       expectedZoom = null;
       stopGeometry = readyInstance?.ui.viewport.observe(() => {
+        if (movingToPage || canvasZooming()) return;
         if (bookmark && performance.now() <= restoreDeadline) scheduleRestore();
-        else if (restoreDeadline) stopPendingRestore();
+        else if (restoreDeadline) { stopPendingRestore(); sampleReading(); }
+        else {
+          const view = scrollport(), instance = readyInstance;
+          if (!lastReading || !view || !instance || sampledVersion !== instance.ui.document.getVersion()
+            || sampledTop !== view.scrollTop || sampledLeft !== view.scrollLeft) { sampleReading(); return; }
+          // A font or pagination pass can settle after the resize frame. Only
+          // correct a stationary viewport on the same document revision.
+          const address = lastReading.target.address;
+          const line = address && instance.ui.viewport.getRect({ target: address }).rect;
+          if (line) alignViewportAnchor(view, line, lastReading);
+        }
       });
       refresh();
     },
@@ -291,14 +368,17 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     },
     dispose() {
       disposed = true;
+      reveal?.abort();
       disconnectHost();
       stopPendingRestore();
       stopGeometry?.();
       stopGeometry = undefined;
+      cancelAnimationFrame(sampleFrame);
+      element.removeEventListener('scroll', onScroll, true);
       readyInstance = null;
-      element.removeEventListener('wheel', stopPendingRestore, true);
-      element.removeEventListener('pointerdown', stopPendingRestore, true);
-      element.removeEventListener('keydown', stopPendingRestore, true);
+      element.removeEventListener('wheel', userNavigation, true);
+      element.removeEventListener('pointerdown', userNavigation, true);
+      element.removeEventListener('keydown', userNavigation, true);
       listeners.clear();
     },
   };

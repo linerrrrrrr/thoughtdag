@@ -1,4 +1,3 @@
-import { appSettings } from '../../lib/disk-storage';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
@@ -9,9 +8,9 @@ import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
 import { followAnchoredMenu } from '../../lib/anchored-menu';
 import { nodeHeaderFocusTarget } from '../../lib/node-header-focus';
 import { useUiStore } from '../../lib/ui-store';
-import { useModels, ensureAgentsFresh, getModelsOnce, recheckAgents, type ModelInfo } from '../../lib/use-models';
+import { useModels, ensureAgentsFresh, getModelsOnce, recheckAgents, rememberDraftExecutionModel, storedSourceModels, type ModelInfo } from '../../lib/use-models';
 import { isAgentModel, runtimeOf } from '../../lib/agents/agent-runtime';
-import { defaultModelId, displayModelName, groupBySource, modelName } from '../../lib/model-sources';
+import { defaultModelId, displayModelName, groupBySource, modelEffort, modelFast, modelName } from '../../lib/model-sources';
 import { fmt, useT } from '../../i18n';
 import type { NodeExecutionKind } from '../../lib/node-execution';
 import type { AgentTurnOptions } from '../../types';
@@ -93,36 +92,8 @@ const panelLabels = {
   'agent-sources': 'model.agentSourcesPanel',
   'api-sources': 'model.apiConnectionsPanel',
 } as const;
-const SOURCE_MODEL_KEY = 'thoughtdag.lastDraftModelBySource';
-
-function storedSourceModels(): Record<string, string> {
-  try {
-    const saved = JSON.parse(appSettings.getItem(SOURCE_MODEL_KEY) ?? '{}');
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
-  } catch { /* A fresh catalog still has source defaults. */ }
-  return {};
-}
-
-function rememberSourceModel(sourceKey: string, modelId: string) {
-  try { appSettings.setItem(SOURCE_MODEL_KEY, JSON.stringify({ ...storedSourceModels(), [sourceKey]: modelId })); }
-  catch { /* The explicit choice is already in the draft. */ }
-}
-
 function effortName(level: string): string {
   return level.toLowerCase() === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1);
-}
-
-function modelEffort(model: ModelInfo | undefined, options: AgentTurnOptions | undefined, preference: string) {
-  const levels = model?.efforts ?? [];
-  const defaultEffort = model?.defaultEffort;
-  const inherited = levels.includes(preference) ? preference
-    : defaultEffort && levels.includes(defaultEffort) ? defaultEffort : undefined;
-  const effort = options?.effort && levels.includes(options.effort) ? options.effort : inherited;
-  return { levels, inherited, effort };
-}
-
-function modelFast(model: ModelInfo | undefined, options?: AgentTurnOptions): boolean {
-  return !!model?.supportsFast && (options?.fast ?? model.defaultFast) === true;
 }
 
 function AgentModelParameters({ model, options, preference, onChange, onConfirm }: {
@@ -238,7 +209,7 @@ interface DraftExecutionPickerProps {
   onPick: (id: string) => void;
   onAgentOptionsChange: (options: AgentTurnOptions | undefined) => void;
   onOpenChange?: (open: boolean) => void;
-  variant?: 'landing' | 'node';
+  variant?: 'landing' | 'node' | 'revision';
 }
 
 export function DraftExecutionPicker({
@@ -248,6 +219,7 @@ export function DraftExecutionPicker({
   const data = useModels();
   const preference = useUiStore(s => s.agentEffort);
   const [view, setView] = useState<SourceView | null>(null);
+  const [revisionChoices, setRevisionChoices] = useState<Record<string, string>>({});
   const [apiPending, setApiPending] = useState(false);
   const [apiFailed, setApiFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -271,7 +243,7 @@ export function DraftExecutionPicker({
   const lane = kind === 'api' ? 'api' : 'codex';
   const effort = modelEffort(activeModel, agentOptions, preference).effort;
   const fast = modelFast(activeModel, agentOptions);
-  const rememberedNames = view ? storedSourceModels() : {};
+  const rememberedNames = view ? { ...storedSourceModels(), ...revisionChoices } : {};
   const catalogModel = data?.models.find(model => model.id === activeId);
   const activeLabel = activeModel && activeSource ? modelName(activeModel, activeSource)
     : activeId && !activeId.endsWith('/default') ? displayModelName(activeId, catalogModel?.name) : t('model.chooseModel');
@@ -307,10 +279,14 @@ export function DraftExecutionPicker({
       ?? source.models[0];
   }
 
+  function pick(source: ModelSource, model: ModelInfo) {
+    if (variant === 'revision') setRevisionChoices(last => ({ ...last, [source.key]: model.id }));
+    else rememberDraftExecutionModel(model);
+    onPick(model.id);
+  }
+
   function chooseSource(source: ModelSource) {
-    const picked = preferredModel(source);
-    rememberSourceModel(source.key, picked.id);
-    onPick(picked.id);
+    pick(source, preferredModel(source));
     setView(current => current && { ...current, sourceKey: source.key, direct: false });
   }
 
@@ -320,8 +296,7 @@ export function DraftExecutionPicker({
   }
 
   function selectModel(source: ModelSource, model: ModelInfo) {
-    rememberSourceModel(source.key, model.id);
-    onPick(model.id);
+    pick(source, model);
     if (!split) closeAfterSelection();
   }
 
@@ -398,7 +373,8 @@ export function DraftExecutionPicker({
         const SourceIcon = option === 'api' ? ApiSourceIcon : AgentSourceIcon;
         const label = t(option === 'api' ? 'nodeExecution.api' : 'settings.agents');
         const sourceLabel = option === lane ? activeSource?.label : undefined;
-        const modeLabel = sourceLabel ? (option === 'api' ? 'API' : 'Agent') + ' · ' + sourceLabel : label;
+        const shortLabel = option === 'api' ? 'API' : 'Agent';
+        const modeLabel = sourceLabel ? shortLabel + ' · ' + sourceLabel : label;
         const selectedStyle = lane === option ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-line/50';
         return <button key={option} type="button" aria-label={sourceLabel ? label + ' · ' + sourceLabel : label} aria-pressed={lane === option}
           aria-controls={view?.lane === option && !atModelButton ? panelId : undefined}
@@ -406,8 +382,8 @@ export function DraftExecutionPicker({
           data-node-execution-option={option} data-tooltip={modeLabel} data-tooltip-overflow data-tooltip-icon-only
           className={variant === 'landing' ? 'draft-execution-button text-control' : 'draft-execution-button h-8 px-2.5 rounded-control text-control transition-colors ' + selectedStyle}
           onClick={event => browse(event, option)}>
-          {variant === 'node' && <SourceIcon className="hidden" size={15} strokeWidth={1.75} aria-hidden />}
-          <span className="draft-execution-label">{modeLabel}</span>
+          {variant !== 'landing' && <SourceIcon className="hidden" size={15} strokeWidth={1.75} aria-hidden />}
+          <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>
           <ChevronDown className="draft-execution-chevron shrink-0" size={12} strokeWidth={1.75} aria-hidden />
         </button>;
       })}
@@ -420,7 +396,7 @@ export function DraftExecutionPicker({
         onClick={event => browse(event, lane, activeSource?.key, true)}>
         <ModelIcon size={14} strokeWidth={1.75} className="shrink-0" aria-hidden />
         <span className="truncate font-medium">{activeLabel}</span>
-        {effortLabel && <span className="shrink-0 text-accent">{effortLabel}</span>}
+        {effortLabel && <span className="truncate text-accent">{effortLabel}</span>}
         {fast && <Zap size={14} strokeWidth={1.75} className="shrink-0 text-accent" aria-hidden />}
         <ChevronDown size={12} strokeWidth={1.75} className="shrink-0" aria-hidden />
       </button>

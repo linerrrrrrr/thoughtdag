@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
+import JSZip from 'jszip';
 import { documentBrowser, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5187';
@@ -61,8 +62,9 @@ try {
   const handles = () => ticks.evaluateAll(elements => elements.map(element => element.dataset.overviewRulerMark));
   await ticks.nth(2).waitFor();
   const originalHandles = await handles();
-  assert.deepEqual(await ticks.evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundColor)),
-    ['rgb(255, 255, 0)', 'rgb(255, 255, 0)', 'rgb(0, 255, 255)']);
+  assert.deepEqual(before.map(mark => mark.color.toLowerCase()), ['yellow', 'yellow', 'cyan']);
+  assert.equal(new Set(await ticks.evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundColor))).size, 1,
+    'The overview uses its shared theme ink for all highlight ports');
   console.log('PASS file drop imports real DOCX highlight colors, repeated passages and adjacent formatted runs');
 
   await ticks.nth(2).click();
@@ -125,6 +127,25 @@ try {
   assert.deepEqual(await handles(), originalHandles);
   console.log('PASS native editor save moves the ruler ticks while preserving the identities of duplicate passages');
 
+  await node.locator('[data-document-freeze]').click();
+  await node.locator('.docx-frozen-reading').getByText(/Repeated mark/).first().waitFor();
+  await ticks.nth(1).click();
+  await page.waitForFunction(phrase => {
+    const article = document.querySelector('.docx-frozen-reading');
+    for (const range of CSS.highlights.get('ruler-destination') ?? []) {
+      if (!article.contains(range.startContainer) || range.toString() !== phrase) continue;
+      const before = document.createRange();
+      before.selectNodeContents(article);
+      before.setEnd(range.startContainer, range.startOffset);
+      // There is also an unmarked occurrence in the opening paragraph.
+      return before.toString().split(phrase).length - 1 === 2;
+    }
+    return false;
+  }, phrase);
+  assert.deepEqual(await handles(), originalHandles);
+  await node.locator('[data-document-freeze]').click();
+  console.log('PASS a frozen projection uses the second marked occurrence and preserves the original handles');
+
   await page.evaluate(id => {
     const store = window.__store.getState(), source = store.nodes.find(node => node.id === id);
     const legacyData = { ...source.data.attachments[0] };
@@ -138,6 +159,22 @@ try {
     saved.documentHighlights.map(({ text, color, fraction }) => ({ text, color, fraction })));
   assert.equal(await ticks.count(), 3);
   console.log('PASS older canvas metadata backfills the saved native revision including its edited reading positions');
+
+  const markedBytes = ids => {
+    const zip = new JSZip();
+    zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body>' +
+      ids.map(id => '<w:p w14:paraId="' + id + '"><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>Identical</w:t></w:r></w:p>').join('') + '</w:body></w:document>');
+    return zip.generateAsync({ type: 'base64' });
+  };
+  const revisions = await Promise.all([['00000001','00000002'], ['00000002','00000001'], ['00000003','00000004']].map(markedBytes));
+  const [original, reordered, replaced] = await page.evaluate(async bytes => {
+    const { docxHighlights } = await import('/src/lib/document-highlights.ts');
+    const original = await docxHighlights(bytes[0]);
+    return [original, await docxHighlights(bytes[1], original), await docxHighlights(bytes[2], original)];
+  }, revisions);
+  assert.deepEqual(reordered.map(mark => mark.id), original.map(mark => mark.id).reverse());
+  assert.ok(replaced.every(mark => !original.some(prior => prior.id === mark.id)), 'Ambiguous replacements cannot inherit a wire');
+  console.log('PASS reordered OOXML paragraphs keep their highlight handles and ambiguous replacements receive fresh handles');
 
   const rich = await page.evaluate(async () => {
     const { richTextHighlights } = await import('/src/lib/document-highlights.ts');

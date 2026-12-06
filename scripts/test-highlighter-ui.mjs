@@ -83,7 +83,8 @@ try {
         data: { ...base, displayName: '荧光笔交互验收', question: '如何保留阅读中的重点？请核对 **Version two**。\n\n' + instruction.text,
           agentActivities: [[instruction], [instruction]] } },
       { id: 'highlight-material', type: 'thought', position: { x: 950, y: 150 },
-        data: { ...base, response: '', responses: [], question: 'Material passage one.\n\nMaterial passage two.', stepKind: 'note' } },
+        data: { ...base, response: '', responses: [], stepKind: 'markdown',
+          question: '| 编号 | 内容 |\n| --- | --- |\n| B1 | Material **passage** one. |\n| B2 | Material passage two. |' } },
       { id: 'highlight-rail', type: 'thought', position: { x: 950, y: 600 },
         data: { ...base, response: 'Rail answer to mark.', responses: ['Rail answer to mark.'], question: 'A reading question'} },
     ];
@@ -153,10 +154,11 @@ try {
   assert.equal(await count('highlight-answer'), 2);
   assert.equal(await answer.locator('mark.highlight-mark').count(), 2);
   await selectText(answer, 'Alpha evidence matters.');
-  assert.equal(await count('highlight-answer'), 2);
+  assert.deepEqual((await marks('highlight-answer')).map(mark => mark.text), ['Beta finding stays visible.']);
+  await selectText(answer, 'Alpha evidence matters.');
   await selectText(answer, 'const codeOnly = 42;');
   assert.equal(await count('highlight-answer'), 2);
-  check('enabled tool marks consecutive passages, stays active, and skips duplicates and fenced code');
+  check('the active pen removes an exact repeat selection, can mark it again, and skips fenced code');
 
   const beforeFold = await marks('highlight-answer');
   await disclosure(card).click();
@@ -241,6 +243,8 @@ try {
   assert.deepEqual(await visibleMarks(question), [sharedText], 'A mouse drag marks the formatted instruction text');
   assert.ok(!(await visibleMarks(answer)).includes(sharedText));
   await selectText(question, sharedText);
+  assert.equal(await count('highlight-answer'), countBeforeQuestion);
+  await selectText(question, sharedText);
   assert.equal(await count('highlight-answer'), countBeforeQuestion + 1);
   const activity = card.locator('[data-agent-activity]');
   const supplementary = activity.locator('.activity-user-message');
@@ -277,6 +281,9 @@ try {
   assert.deepEqual(await visibleMarks(panel.locator('.activity-user-message')), ['请补充', '回归验证']);
   await selectText(panelQuestion, '阅读中的重点');
   await selectText(panelAnswer, sharedText);
+  await selectText(panelAnswer, sharedText);
+  assert.ok(!(await visibleMarks(answer)).includes(sharedText));
+  assert.ok((await visibleMarks(question)).includes(sharedText));
   await selectText(panelAnswer, sharedText);
   assert.deepEqual(await visibleMarks(question), ['阅读中的重点', sharedText]);
   assert.ok((await visibleMarks(answer)).includes(sharedText));
@@ -330,9 +337,38 @@ try {
   const materialToggle = toggle(reader).first();
   await materialToggle.click();
   const material = reader.locator('[data-reader-highlight-surface]');
-  await selectText(material, 'Material passage one.');
+  const cell = material.locator('td').filter({ hasText: 'Material passage one.' });
+  const dragCell = async () => {
+    const points = await cell.evaluate(element => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode();
+      let last = first;
+      while (walker.nextNode()) last = walker.currentNode;
+      const range = document.createRange();
+      range.setStart(first, 0); range.collapse(true);
+      const start = range.getBoundingClientRect();
+      range.setStart(last, last.length); range.collapse(true);
+      const end = range.getBoundingClientRect();
+      return [start.left + 0.2, end.right - 0.2, start.y + start.height / 2];
+    });
+    await page.mouse.move(points[0], points[2]);
+    await page.mouse.down();
+    await page.mouse.move(points[1], points[2], { steps: 16 });
+    await page.mouse.up();
+    await settle();
+  };
+  await dragCell();
   assert.equal(await count('highlight-material'), 1);
-  assert.equal(await material.locator('mark.highlight-mark').count(), 1);
+  assert.equal((await visibleMarks(material)).join(''), 'Material passage one.');
+  await materialToggle.click();
+  assert.equal(await materialToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await count('highlight-material'), 1);
+  await materialToggle.click();
+  await dragCell();
+  assert.equal(await count('highlight-material'), 0);
+  assert.deepEqual(await visibleMarks(material), []);
+  assert.equal(await reader.locator('[data-reader-markdown-editor]').count(), 0);
+  await selectText(material, 'Material passage one.');
   const rail = reader.locator('[data-turn-answer="highlight-rail"]');
   await rail.waitFor();
   await reader.locator('[data-reader-rail] [data-highlighter-toggle]').click();
@@ -351,6 +387,97 @@ try {
   assert.equal(await reader.locator('[data-reader-rail] [data-highlighter-toggle]').getAttribute('aria-pressed'), 'false');
   assert.equal(await reader.count(), 1);
   check('material and rail highlights write to their own nodes; Escape leaves the reader open');
+
+  const bodyList = reader.locator('[data-reader-heading] [data-reader-highlight-menu-toggle]');
+  const railList = reader.locator('[data-reader-rail] [data-reader-highlight-menu-toggle]');
+  const menu = page.locator('[data-reader-highlight-menu]');
+  await materialToggle.click();
+  await selectText(material, 'Material passage two.');
+  await bodyList.click();
+  assert.equal(await menu.getByRole('button').count(), 2);
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.count(), 0);
+  assert.equal(await materialToggle.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await materialToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await reader.count(), 1);
+  await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await page.setViewportSize({ width: 820, height: 720 });
+  await bodyList.press('Enter');
+  const menuBox = await menu.boundingBox();
+  assert.ok(menuBox.x >= 0 && menuBox.y >= 0 && menuBox.x + menuBox.width <= 820 && menuBox.y + menuBox.height <= 720);
+  await page.screenshot({ path: `${output}/markdown-highlight-removal-dark-zh.png` });
+  await menu.getByRole('button', { name: '删除「Material passage one.」', exact: true }).press('Enter');
+  assert.equal(await menu.getByRole('button').count(), 1);
+  assert.deepEqual(await visibleMarks(material), ['Material passage two.']);
+  assert.equal(await material.locator('td strong').textContent(), 'passage');
+  await page.keyboard.press('Escape');
+  const remaining = await marks('highlight-material');
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal(await count('highlight-material'), 2);
+  await page.evaluate(() => window.__store.getState().redo());
+  assert.deepEqual(await marks('highlight-material'), remaining);
+  check('in a Markdown node table, keyboard deletion preserves Markdown formatting and is a single undoable edit');
+
+  await railList.click();
+  await menu.getByRole('button', { name: /Rail answer to mark/ }).click();
+  assert.deepEqual(await visibleMarks(rail), []);
+  assert.deepEqual(await visibleMarks(railQuestion), ['reading question']);
+  await menu.getByRole('button').click();
+  assert.equal(await menu.count(), 0);
+  assert.equal(await railList.count(), 0);
+  assert.deepEqual(await marks('highlight-material'), remaining);
+  await page.evaluate(async () => { await (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites(); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('highlight-material', { threadId: 'highlight-rail' }));
+  await material.waitFor();
+  assert.deepEqual(await visibleMarks(material), ['Material passage two.']);
+  assert.deepEqual(await marks('highlight-material'), remaining);
+  assert.equal(await count('highlight-rail'), 0);
+  check('removing the last rail highlight closes the list and deleted passages stay deleted after a reload');
+
+  await page.evaluate(() => {
+    const base = window.__store.getState().nodes.find(n => n.id === 'highlight-material');
+    const attachments = ['alpha', 'beta'].map(id => ({ id, name: id + '.txt', type: 'text/plain', size: 40,
+      content: 'Shared passage. ' + id + ' legacy.' }));
+    window.__store.setState(state => ({ nodes: [...state.nodes, { ...base, id: 'highlight-files', data: {
+      ...base.data, stepKind: 'file', attachments, question: '', highlights: [{ id: 'legacy', text: 'alpha legacy.' }],
+    } }] }));
+    window.__ui.getState().setReaderNodeId('highlight-files', { attachmentId: 'alpha' });
+  });
+  const file = id => reader.locator(`[data-reader-highlight-content][data-reading-attachment="${id}"]`);
+  await materialToggle.click();
+  await selectText(file('alpha'), 'Shared passage.');
+  const alphaMarks = await marks('highlight-files');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('highlight-files', { attachmentId: 'beta' }));
+  await file('beta').waitFor();
+  assert.equal(await bodyList.count(), 0, 'A different attachment has its own list, including for legacy marks');
+  await materialToggle.click();
+  await selectText(file('beta'), 'Shared passage.');
+  await bodyList.click();
+  assert.equal(await menu.getByRole('button').count(), 1);
+  await menu.getByRole('button').click();
+  assert.deepEqual(await marks('highlight-files'), alphaMarks);
+  assert.equal(await materialToggle.evaluate(el => document.activeElement === el), true);
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('highlight-files', { attachmentId: 'alpha' }));
+  await materialToggle.click();
+  await selectText(file('alpha'), 'alpha legacy.');
+  assert.deepEqual(await visibleMarks(file('alpha')), ['Shared passage.']);
+  check('identical text in separate attachments is removed by its owner, including marks from older canvases');
+
+  const viewerLink = await page.evaluate(async () => {
+    const { nodes } = window.__store.getState();
+    return (await window.__importLive('/src/lib/viewer.ts')).buildViewerLink(nodes.filter(n => n.id === 'highlight-material'), []);
+  });
+  await page.goto(viewerLink, { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__ui && window.__store?.getState().nodes.some(n => n.id === 'highlight-material'));
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('highlight-material'));
+  await material.waitFor();
+  assert.deepEqual(await visibleMarks(material), ['Material passage two.']);
+  assert.equal(await reader.locator('[data-highlighter-toggle], [data-reader-highlight-menu-toggle]').count(), 0);
+  check('a read-only Markdown node displays the saved highlight and has no editing controls');
 
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);

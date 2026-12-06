@@ -144,8 +144,8 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     return <div className={dimension
       ? 'grid min-w-0 grid-cols-[auto_minmax(0,13rem)] items-center justify-between gap-2' : 'min-w-0 space-y-1.5'}>
       <label htmlFor={id} className="block text-control text-ink-muted">{t(fieldLabels[name])}</label>
-      <div className={`flex min-w-0 items-center h-9 rounded-control border bg-card focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${error?.field === name ? 'border-danger' : 'border-line'}`}>
-        <input id={id} type="text" inputMode="decimal" data-node-format-field={name}
+      <div data-editor-frame="field" className="flex min-w-0 items-center h-9 p-0">
+        <input data-editor="embedded" id={id} type="text" inputMode="decimal" data-node-format-field={name}
           {...display} autoComplete="off"
           aria-invalid={error?.field === name ? true : undefined}
           aria-describedby={error?.field === name ? errorId : undefined}
@@ -160,7 +160,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
               step((event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1));
             }
           }}
-          className="min-w-0 flex-1 h-full bg-transparent px-2 text-control tabular-nums text-ink placeholder:text-ink-faint outline-none rounded-control" />
+          className="flex-1 h-full px-2 tabular-nums" />
         <span className="pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</span>
         {dimension && <div className="flex h-full shrink-0 items-center border-l border-line px-0.5">
           {([-1, 1] as const).map(delta => {
@@ -294,12 +294,12 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
             <button type="button" onClick={() => { void updateSummaries(contentIds); }} disabled={!contentIds.length} className={buttonClass}  data-batch-reselect><Layers size={14} className="shrink-0" />{t('toolbar.reselectLadders')}</button>
           </div>
           {pending && <div className="px-2 space-y-2">
-            <input ref={inputRef} type="text" value={input}
+            <input data-editor="field" ref={inputRef} type="text" value={input}
               onChange={event => { setInput(event.target.value); useUiStore.getState().setDraft(draftKey(pending), event.target.value, true); }}
               onKeyDown={event => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); run(); } }}
               aria-label={t('toolbar.intentPlaceholder')}
               placeholder={t('toolbar.intentPlaceholder')}
-              className="w-full text-control border border-line rounded-control px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-accent bg-card min-w-0" />
+              className="w-full min-w-0" />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={cancelInput} className={buttonClass}>{t('common.cancel')}</button>
               <button type="button" onClick={run} disabled={!contentIds.length}

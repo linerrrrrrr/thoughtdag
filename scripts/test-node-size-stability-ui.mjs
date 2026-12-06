@@ -75,9 +75,9 @@ const compare = (label, before, after) => {
   if (problems.length) { failures.push(`${label}: ${problems.join(', ')}`); console.log('FAIL', failures.at(-1)); }
   else console.log('PASS', label);
 };
-const openAndClose = async (label, open, close = open) => {
+const openAndClose = async (label, open, close = open, clickCount = 1) => {
   const before = await snapshot();
-  await node().locator(open).first().click();
+  await node().locator(open).first().click({ clickCount });
   compare(`${label} open`, before, await snapshot());
   await node().locator(close).first().click();
   compare(`${label} close`, before, await snapshot());
@@ -201,10 +201,10 @@ try {
     await page.keyboard.press('Escape');
     compare(`${label} automatic cancel`, before, await snapshot());
   }
-  await seed({ kind: 'note', response: '', question: '短便笺。' });
-  await openAndClose('note automatic edit', '[data-note-edit]', '[data-note-editor] button');
+  await seed({ kind: 'markdown', response: '', question: '短 Markdown 节点。' });
+  await openAndClose('automatic Markdown node edit', '[data-content-body]', '[data-markdown-editor] button', 2);
   const materialText = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.`).join('\n\n');
-  for (const kind of ['note', 'link', 'file']) {
+  for (const kind of ['markdown', 'link', 'file']) {
     const extra = kind === 'file' ? { attachments: [
       { id: 'text-1', name: 'sample.txt', type: 'text/plain', size: materialText.length, content: materialText },
     ] } : kind === 'link' ? { linkTitle: 'Material preview' } : {};
@@ -213,10 +213,11 @@ try {
     const overflow = () => body.evaluate(element => element.scrollHeight - element.clientHeight);
     assert.ok(await overflow() > 2, `Default ${kind} preview has a bounded height`);
     await page.evaluate(id => window.__store.getState().setSelectedNodeIds([id]), id);
-    await node().locator('[data-node-resize="height"]').dblclick();
+    // The connection port occupies the midpoint of the bottom edge.
+    await node().locator('[data-node-resize="height"]').dblclick({ position: { x: 35, y: 4 } });
     await settle();
     assert.ok(await overflow() <= 2, `Fitted ${kind} preview shows all rendered content`);
-    if (kind === 'note') await openAndClose('fitted note edit', '[data-note-edit]', '[data-note-editor] button');
+    if (kind === 'markdown') await openAndClose('fitted Markdown node edit', '[data-content-body]', '[data-markdown-editor] button', 2);
   }
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n7sAAAAASUVORK5CYII=';
   await seed({ kind: 'file', response: '', question: '', extra: { attachments: [

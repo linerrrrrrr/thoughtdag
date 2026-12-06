@@ -1,0 +1,62 @@
+.overview-dialog {
+  width: min(100%, 640px);
+  min-width: 0;
+  container: overview-dialog / inline-size;
+}
+
+.overview-dialog-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--spacing-related);
+  white-space: nowrap;
+}
+
+.overview-dialog-title { display: flex; min-width: 0; align-items: center; gap: var(--spacing-related); }
+.overview-dialog-title > .text-section { overflow: hidden; text-overflow: ellipsis; }
+.overview-dialog-title > .text-meta { flex: none; }
+.overview-dialog-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+}
+.overview-dialog-controls > button { flex: none; }
+.overview-dialog-sort svg { display: none; }
+
+.overview-highlight-excerpt {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  scrollbar-width: none;
+}
+.overview-highlight-excerpt:focus { text-overflow: clip; }
+.overview-highlight-excerpt:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+
+@container overview-dialog (max-width: 36rem) {
+  .overview-dialog-heading { padding-inline: var(--spacing-section-gap); }
+  .overview-dialog-controls { gap: var(--spacing-control-gap); }
+  .overview-detail-slider { width: 5rem; }
+  .overview-dialog-controls [data-tmap-from-timeline] {
+    justify-content: center;
+    width: var(--spacing-control-size);
+    height: var(--spacing-control-size);
+    padding: 0;
+  }
+  .overview-export-label { display: none; }
+}
+@container overview-dialog (max-width: 25rem) {
+  .overview-dialog-heading, .overview-dialog-title, .overview-detail { gap: var(--spacing-control-gap); }
+  .overview-dialog-sort {
+    display: grid;
+    place-items: center;
+    width: var(--spacing-control-size);
+    height: var(--spacing-control-size);
+    padding: 0;
+  }
+  .overview-dialog-sort svg { display: block; }
+  [data-timeline-overview-dialog] .overview-dialog-title > svg { display: none; }
+  .overview-dialog-sort span, .overview-detail-label { display: none; }
+  .overview-detail-slider { width: 4rem; }
+}

@@ -2,6 +2,7 @@ import { appSettings } from './disk-storage';
 import { create } from 'zustand';
 import { browserRenderStore } from './browser-render-store';
 import type { NodeDetailLevel } from '../types';
+import type { QuestionExecutionSelection } from './node-execution';
 import type { OverviewRulerMark } from './overview-ruler';
 
 interface ReaderJump {
@@ -93,6 +94,8 @@ interface UiState {
   /** Half-typed inputs keyed by surface (e.g. follow:<nodeId>) — survive
       node/panel switches within the session, cleared on submit. */
   drafts: Record<string, string>;
+  questionExecutionDrafts: Record<string, QuestionExecutionSelection | undefined>;
+  setQuestionExecutionDraft: (key: string, selection: QuestionExecutionSelection | undefined) => void;
   /** Live overlay-panel width: the toolbar offsets itself by it so nothing
       hides underneath the panel. */
   panelWidth: number;
@@ -406,6 +409,14 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setReaderMode: (mode) => { appSettings.setItem('thoughtdag.readerMode', mode); set({ readerMode: mode }); },
   setReaderWidth: (w) => set({ readerWidth: w }),
   drafts: {},
+  questionExecutionDrafts: {},
+  setQuestionExecutionDraft: (key, selection) => set(state => {
+    if (state.questionExecutionDrafts[key] === selection) return state;
+    const drafts = { ...state.questionExecutionDrafts };
+    if (selection) drafts[key] = selection;
+    else delete drafts[key];
+    return { questionExecutionDrafts: drafts };
+  }),
   setDraft: (key, text, keepEmpty = false) => set((s) => {
     if (!text && !keepEmpty) {
       if (!(key in s.drafts)) return s;

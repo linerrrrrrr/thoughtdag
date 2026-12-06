@@ -79,7 +79,7 @@ try {
   await page.evaluate(nodes => {
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     const ui = window.__ui.getState();
-    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
+    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full'); ui.setCanvasDetail('full');
   }, fixtures);
   await root(1).waitFor();
   // Off-screen nodes are virtualized. Frame all three after the initial camera animation.
@@ -97,9 +97,13 @@ try {
   });
   const normal = await measurePaper();
   await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: .25 }, { duration: 0 }));
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.react-flow__viewport');
+    return Math.abs(new DOMMatrix(getComputedStyle(viewport).transform).a - .25) < .001;
+  });
   const overview = await measurePaper();
   assert.ok(Math.abs(overview.margin / overview.width - normal.margin / normal.width) < .001);
-  assert.ok(Math.abs(overview.width - normal.width * .25 / .95) < 1);
+  assert.ok(Math.abs(overview.width - normal.width * .25 / .95) < 1, JSON.stringify({ normal, overview }));
   assert.equal(overview.overflow, 0);
   await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: .95 }, { duration: 0 }));
   const sizeBravo = width => page.evaluate(width => {

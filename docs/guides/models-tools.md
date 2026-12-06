@@ -14,7 +14,7 @@ Each answer version records the model that produced it. Local models can run wit
 
 ## Edit canvas nodes with an agent
 
-Select **Agent execution** in the question composer. Connect a code node to the question or refer to its number. For example, “Change #6 to differentiate x³ with SymPy, then create a note explaining the result.” Codex can create and edit Python scripts, notebook cells, shell commands and notes. Each saved edit appears on the canvas. Expand the changes on a code card to see the added and removed lines, or use canvas Undo to restore a previous version.
+Select **Agent execution** in the question composer. Connect a code node to the question or refer to its number. For example, “Change #6 to differentiate x³ with SymPy, then create a Markdown node explaining the result.” Codex can create and edit Python scripts, notebook cells, shell commands and Markdown nodes. Each saved edit appears on the canvas. Expand the changes on a code card to see the added and removed lines, or use canvas Undo to restore a previous version.
 
 Existing output belongs to the last run. Select **Run** on the code node to execute the new source.
 

@@ -59,7 +59,7 @@ function JudgeSources() {
         <label htmlFor={`${formId}-${label}`} className="settings-field-title">{t(label)}</label>
         {extra.hint && <p id={`${formId}-${label}-hint`} className="settings-field-hint">{extra.hint}</p>}
       </div>
-      <input
+      <input data-editor="field"
         id={`${formId}-${label}`}
         aria-describedby={extra.hint ? `${formId}-${label}-hint` : undefined}
         type={extra.secret ? 'password' : 'text'}
@@ -68,7 +68,7 @@ function JudgeSources() {
         placeholder={extra.placeholder}
         spellCheck={false}
         autoComplete="off"
-        className={`${fieldStyle} font-mono`}
+        className="settings-field-control font-mono"
       />
     </div>
   );
@@ -107,9 +107,9 @@ function JudgeSources() {
             <p id={`${formId}-model-hint`} className="settings-field-hint">{t('judge.modelHint')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <input id={`${formId}-model`} aria-describedby={`${formId}-model-hint`} type="text"
+            <input data-editor="field" id={`${formId}-model`} aria-describedby={`${formId}-model-hint`} type="text"
               value={model} placeholder="jev-latest" spellCheck={false} autoComplete="off"
-              className={`${fieldStyle} font-mono`}
+              className="settings-field-control font-mono"
               onChange={e => {
                 if (e.target.value === judgeCfg.customModel) finishModelEdit();
                 else { setEditingModel(true); setModel(e.target.value); }

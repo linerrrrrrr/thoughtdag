@@ -21,6 +21,43 @@
 
 .conversation-split-content { display: flow-root; }
 
+/* Keep one line of text and the entire toolbar visible when sharing height
+   with the answer. The source retains its intrinsic height for the divider. */
+.conversation-split-question[data-question-editing] {
+  display: flex;
+  flex-direction: column;
+  min-height: min-content;
+  overflow: clip;
+}
+.conversation-split-question[data-question-editing] > .conversation-split-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: min-content;
+}
+.conversation-split-question[data-question-editing] .question-composer {
+  flex: 1 1 auto;
+  min-height: min-content;
+}
+.conversation-split-question[data-question-editing] .question-composer-viewport {
+  contain: size;
+  flex: 1 1 auto;
+  min-height: calc(var(--text-body) * var(--text-body--line-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.conversation-split-question[data-question-editing] .question-composer-content {
+  overflow: visible;
+}
+.conversation-split-question[data-question-editing] .question-composer-input {
+  max-height: none;
+  overflow-y: hidden;
+}
+.conversation-split-question[data-question-editing] .question-composer-bar {
+  flex: none;
+}
+
 .conversation-divider {
   position: relative;
   display: flex;

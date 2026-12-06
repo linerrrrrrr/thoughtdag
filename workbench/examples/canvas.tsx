@@ -49,7 +49,7 @@ export const canvasExamples: Record<string, Example> = {
   ThoughtEdgeView: example(edges, '画布连线 · 仅关联', '拖动节点查看点线走向，切换连线用途，对照目标节点收到的问答和附件。', tool.RelationExample),
   ThoughtNode: example(nodes, '问答节点', '阅读提问与回答，编辑节点内容或调整分栏。', node.ThoughtExample),
   ThoughtNodeHeader: example(nodes, '问答节点顶栏', '显示这次问答的来源与状态。点击左侧箭头可展开或收起正文，点击书本图标可打开节点详情。', node.ThoughtHeaderExample, 'ThoughtNode'),
-  ContentNode: example(nodes, '材料节点', '在画布上拖动便签，或双击内容进入编辑。', node.ContentExample),
+  ContentNode: example(nodes, '材料节点', '在画布上拖动 Markdown 节点，或双击内容进入编辑。', node.ContentExample),
   RunnableNode: example(nodes, '可运行节点', '查看 Notebook 单元格的代码与上次运行的结果，编辑并保存新的代码。', node.RunnableExample),
   ParadigmNode: example(nodes, '范式步骤节点', '切换步骤种类并修改操作提示，查看流程步骤的编辑方式。', node.ParadigmExample),
   NodeConnectionHandles: example(nodes, '节点连接端口', '从一个节点的输出端口拖到另一个节点，创建新的连线。', node.HandlesExample),
@@ -92,6 +92,6 @@ export const canvasExamples: Record<string, Example> = {
   LabelLayer: example(edges, '连线标签层', '点击画布上写有「检索依据」的标签选中连线；移动端点观察标签跟随。', part.LabelExample, 'ThoughtEdgeView'),
   CanvasLibraryNavigation: example(library, '画布库窄屏导航抽屉', '在已打开的窄屏导航中选择文件夹，或收起后从标题栏再次打开。', part.LibraryNavigationExample, 'CanvasLibrary'),
   ContentPalette: example(controls, '画布创建工具', '点击图标添加提问、材料、分区、Python 脚本、Notebook 单元格或 CLI 命令。也可把图标拖到画布上的指定位置。', part.CanvasWorkspaceExample),
-  PaletteDragPreview: example(controls, '创建工具拖动预览', '查看跟随指针的便签图标，按 Esc 收起示例，再从工具栏拖出便签体验实际放置。', part.PaletteDragExample),
+  PaletteDragPreview: example(controls, '创建工具拖动预览', '查看跟随指针的 Markdown 节点图标，按 Esc 收起示例，再从工具栏拖出 Markdown 节点体验实际放置。', part.PaletteDragExample),
   CanvasMiniMap: example(controls, '画布导航小地图', '拖动小地图中的可视范围平移画布，或用滚轮调整视野。', part.CanvasWorkspaceExample),
 };

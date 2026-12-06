@@ -66,6 +66,28 @@ try {
   assert.equal(isConversationStart('target', cleaned.edges), true, 'references do not create conversation ancestry');
   assert.equal(isConversationStart('target', [...cleaned.edges, { source: 'source', target: 'target' }]), false);
   console.log('PASS legacy canvas and role cleanup, visible quotations, reference scope, and dynamic conversation starts');
+
+  const body = '# Source\n\n- **Kept**\n- `as written`\n';
+  const legacyNode = node('stable-material-id', {
+    stepKind: 'note', question: body, response: '', displayName: 'My original note',
+    highlights: [{ id: 'highlight', text: 'Kept' }],
+    anchor: { attId: 'original-pdf', page: 3 },
+    recallSource: { topicId: 'topic-1' },
+  });
+  legacyNode.position = { x: 125, y: 240 };
+  legacyNode.width = 480;
+  const currentNode = node('current', { stepKind: 'markdown', question: '', response: '' });
+  const file = node('pdf', { stepKind: 'file', attachments: [{ id: 'original-pdf', pdfAnnotations: [{ id: 'comment', kind: 'note' }] }] });
+  const wire = { id: 'input', source: legacyNode.id, target: 'target' };
+  const migrated = normalizeConversationGraph({ nodes: [legacyNode, currentNode, file, node('target')], edges: [wire] });
+  assert.deepEqual(migrated.nodes[0], { ...legacyNode, data: { ...legacyNode.data, stepKind: 'markdown' } });
+  assert.equal(legacyNode.data.stepKind, 'note', 'The original backup stays intact');
+  assert.equal(migrated.nodes[1], currentNode, 'A current Markdown node needs no migration');
+  assert.equal(migrated.nodes[2], file, 'A PDF point note is an annotation');
+  assert.equal(migrated.edges[0], wire, 'Connected materials keep their edge identity');
+  assert.equal(normalizeConversationGraph(migrated).nodes[0], migrated.nodes[0]);
+  assert.ok(buildContext('target', migrated.nodes, migrated.edges).messages.some(m => m.content === '[Markdown]\n' + body));
+  console.log('PASS legacy Markdown node identity, raw source, annotation and context compatibility');
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }

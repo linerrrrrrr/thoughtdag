@@ -79,7 +79,7 @@ export async function docxPagePictures(att: Attachment, bytes: Uint8Array<ArrayB
  * layout in a scriptless, isolated frame; retain the selectable body alongside it. */
 export async function htmlPagePictures(source: string): Promise<string> {
   if (!/<(?:style|svg)\b|\sstyle\s*=|class=["'][^"']*\bslides?\b/i.test(source)) return '';
-  const pages = await buildReaderPages(source);
+  const pages = await buildReaderPages(source, { embeddedOnly: true });
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
   frame.inert = true;
@@ -88,14 +88,13 @@ export async function htmlPagePictures(source: string): Promise<string> {
   try {
     const result: string[] = [];
     for (const { page, srcdoc } of pages) {
-      const policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; base-uri 'none'; form-action 'none'";
       let timeout = 0;
       try {
         await new Promise<void>((resolve, reject) => {
           timeout = window.setTimeout(() => reject(new Error('HTML page unavailable')), 10000);
           frame.onload = () => resolve();
           frame.onerror = () => reject(new Error('HTML page unavailable'));
-          frame.srcdoc = srcdoc.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);
+          frame.srcdoc = srcdoc;
         });
       } finally { clearTimeout(timeout); }
       const doc = frame.contentDocument!;

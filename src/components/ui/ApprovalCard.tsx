@@ -98,14 +98,14 @@ export function ApprovalCard({ nodeId, request, compact }: { nodeId: string; req
 
       {(kind === 'input' || kind === 'editor') && (
         <div className="mt-2.5">
-          <textarea
+          <textarea data-editor="body"
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { e.stopPropagation(); if (kind === 'input' && e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) { e.preventDefault(); void send({ value: text }, 'answered'); } }}
             placeholder={request.placeholder ?? t('approval.inputPlaceholder')}
             rows={kind === 'editor' ? (compact ? 3 : 6) : (compact ? 1 : 2)}
             disabled={busy}
-            className="w-full text-body text-ink bg-card border border-line rounded-control px-2 py-1.5 resize-y focus:outline-none focus:border-accent/60 disabled:opacity-50"
+            className="w-full resize-y"
             data-question-input
           />
           <div className={`mt-1.5 flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
@@ -208,14 +208,14 @@ function FormQuestions({ questions, compact, busy, onSubmit, onSkip }: { questio
               </div>
             )}
             {takesOwn && (
-              <input
+              <input data-editor="field"
                 type={q.secret ? 'password' : 'text'}
                 value={own[q.id] ?? ''}
                 onChange={(e) => setOwn((p) => ({ ...p, [q.id]: e.target.value }))}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !isImeComposing(e)) { e.preventDefault(); submit(); } }}
                 placeholder={q.options.length ? t('approval.formOwn') : t('approval.inputPlaceholder')}
                 disabled={busy}
-                className={`mt-1.5 w-full text-ink bg-card border border-line rounded-control px-2 py-1 focus:outline-none focus:border-accent/60 disabled:opacity-50 ${compact ? 'text-control' : 'text-control'}`}
+                className="mt-1.5 w-full"
                 data-question-own={q.id}
               />
             )}

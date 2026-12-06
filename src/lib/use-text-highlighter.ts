@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type MouseEvent, type RefObject
 import { useStore } from '../store';
 import type { Highlight, ThoughtData } from '../types';
 import { awaitingInput, generateId } from '../utils';
-import { attachmentHighlights, conversationHighlightTexts, withinOneCodeBlock } from './highlight-match';
+import { attachmentHighlights, conversationHighlights, conversationHighlightTexts, withinOneCodeBlock } from './highlight-match';
 import { useDismissableLayer } from './use-dismissable-layer';
 import { isViewerMode } from './viewer';
 
@@ -50,7 +50,7 @@ export function useTextHighlighter({ scopeKey, enabled, surfaceRef }: {
   });
 
   // Hosts validate both range endpoints against one reading passage.
-  // Consume unsupported or repeated selections without creating undo entries.
+  // An exact repeat removes the saved passage from this source only.
   const markSelection = useCallback((selection: Selection, nodeId: string, origin: Pick<Highlight, 'source' | 'attachmentId'> = {}) => {
     if (!active) return false;
     if (!selection.rangeCount || selection.isCollapsed) return true;
@@ -61,10 +61,11 @@ export function useTextHighlighter({ scopeKey, enabled, surfaceRef }: {
     const node = state.nodes.find(candidate => candidate.id === nodeId);
     if (text && node && !node.data.isLoading && !node.data.isEditingResponse) {
       const candidates = origin.attachmentId ? attachmentHighlights(node.data, origin.attachmentId)
-        : node.data.highlights.filter(mark => !mark.attachmentId && mark.source === origin.source);
-      if (!candidates.some(mark => mark.text.replace(/\s+/g, ' ').trim() === text)) {
-        state.addHighlight(nodeId, { id: generateId(), text, ...origin });
-      }
+        : conversationHighlights(node.data.highlights, origin.source ?? 'response');
+      const matching = candidates.filter(mark => mark.text.replace(/\s+/g, ' ').trim() === text);
+      const existing = matching.find(mark => mark.attachmentId === origin.attachmentId) ?? matching[0];
+      if (existing) state.removeHighlight(nodeId, existing.id);
+      else state.addHighlight(nodeId, { id: generateId(), text, ...origin });
     }
     selection.removeAllRanges();
     return true;

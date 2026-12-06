@@ -2,11 +2,12 @@
 // the bundled server.mjs runs as a child, serves the built dist on a
 // local port, and this window points at it. No second stack: everything
 // the web app is, the desktop app is.
-const { app, BrowserWindow, shell, utilityProcess, ipcMain, dialog, Tray, Menu, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, shell, utilityProcess, ipcMain, dialog, Tray, Menu, nativeTheme } = require('electron');
 const path = require('path');
 const net = require('net');
 const os = require('os');
 const fsp = require('fs/promises');
+const identity = require('./app-identity.json');
 
 // Development: the repo root (source-built UI + server.mjs + root node_modules).
 // Packaged: a self-contained payload under Resources — same three files,
@@ -14,6 +15,10 @@ const fsp = require('fs/promises');
 const ROOT = app.isPackaged
   ? path.join(process.resourcesPath, 'payload')
   : path.join(__dirname, '..');
+const appImage = path.join(ROOT, 'runtime', 'design-system', 'app-icon.png');
+const taskbarDetails = process.platform === 'win32'
+  ? require('./windows-taskbar.cjs')(app, ROOT, identity.appId)
+  : null;
 // Read only the local data-location switches; credentials stay with the
 // existing server configuration rather than entering the shell's settings.
 for (const envFile of ['.env.local', '.env']) {
@@ -128,7 +133,7 @@ function syncTray() {
   if (process.platform === 'darwin') return;
   if (!prefs().closeToTray) { tray?.destroy(); tray = null; return; }
   if (!tray) {
-    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
+    tray = new Tray(taskbarDetails?.appIconPath ?? path.join(__dirname, 'tray.png'));
     tray.setToolTip('ThoughtDAG');
     tray.on('click', showWindow);
   }
@@ -250,13 +255,18 @@ async function boot() {
   win = new BrowserWindow({
     width: 1500,
     height: 950,
-    title: 'ThoughtDAG',
-    icon: path.join(ROOT, 'runtime', 'design-system', 'app-icon.png'),
+    title: identity.productName,
+    icon: taskbarDetails?.appIconPath ?? appImage,
+    show: !taskbarDetails,
     // Alt reveals the native commands without reserving a row above the canvas.
     autoHideMenuBar: process.platform !== 'darwin',
     backgroundColor: windowBackground(),
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
+  if (taskbarDetails) {
+    win.setAppDetails({ ...taskbarDetails, relaunchDisplayName: win.getTitle() });
+    win.show();
+  }
   // splash first: the window exists from the first moment, breathing,
   // while the bundled server warms up behind it
   const w = win;
@@ -769,6 +779,7 @@ if (!lock) {
     if (link) deliverDeepLink(link);
   });
   app.whenReady().then(() => {
+    if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(appImage);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
       { role: 'fileMenu' },

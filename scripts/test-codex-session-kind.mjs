@@ -117,6 +117,19 @@ try {
   });
 
   console.log(`PASS: ${checks} Codex session-kind regressions`);
+  const records = rollout({}, question, answer).split('\n').map(line => JSON.parse(line));
+  records[3].timestamp = '2026-01-01T00:00:18.500Z';
+  const project = lines => collector(lines.map(line => JSON.stringify(line)).join('\n')).toConversation().build().nodes[0].data;
+  const done = { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'session-turn', duration_ms: 1368512 } };
+  assert.deepEqual(project([...records, done]).responseDurationsMs, [1368512]);
+  assert.deepEqual(project([...records, { ...done, payload: { ...done.payload, turn_id: 'unrelated' } }]).responseDurationsMs, [18500]);
+  assert.equal(project(records.map(({ timestamp, ...rest }) => rest)).responseDurationsMs, undefined);
+  const items = [{ type: 'userMessage', content: [{ type: 'text', text: question }] }, { type: 'agentMessage', text: answer }];
+  const fromNative = turn => api.appServerThreadConversation({ id: 'native', turns: [{ id: 't', items, ...turn }] }).build().nodes[0].data.responseDurationsMs;
+  assert.deepEqual(fromNative({ startedAt: 1000, completedAt: 1100 }), [100000]);
+  assert.deepEqual(fromNative({ startedAt: 1000, completedAt: 1100, durationMs: 100100 }), [100100]);
+  assert.equal(fromNative({ startedAt: 2000, completedAt: 1000 }), undefined);
+  console.log('PASS native turn duration, timestamp fallback, missing clocks and turn identity');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

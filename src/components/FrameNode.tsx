@@ -108,7 +108,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
       }`}
       onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
     >
-      <span ref={measureRef} aria-hidden="true" data-frame-label-measure data-type-surface="canvas-object" className={`absolute invisible pointer-events-none whitespace-nowrap font-semibold ${editing ? 'text-title' : 'text-control'}`}>{label}</span>
+      <span ref={measureRef} aria-hidden="true" data-frame-label-measure data-type-surface="canvas-object" className="absolute invisible pointer-events-none whitespace-nowrap font-semibold text-control">{label}</span>
       {/* The label adapts to existing space; it never expands the region. */}
       <div
         data-frame-header data-type-surface="frame-label"
@@ -127,8 +127,8 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
             onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) { e.preventDefault(); e.stopPropagation(); commit(); } }}
             placeholder={t('frame.titlePlaceholder')}
             autoFocus
-            className="flex-1 min-w-0 bg-transparent text-title font-semibold text-ink-muted focus:outline-none placeholder-ink-faint nodrag"
-            data-frame-title-editor
+            className="flex-1 min-w-0 text-control font-semibold nodrag"
+            data-editor="prose" data-frame-title-editor
           />
         ) : (
           <span

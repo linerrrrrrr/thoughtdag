@@ -4,7 +4,7 @@ import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, FRAME_COLORS } from '../../lib/constants';
-import { healLegacyNoteEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
+import { healLegacyMarkdownEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
 import { carriesContext, chapterReferenceHandle, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
 import { pruneHighlights } from '../../lib/highlight-match';
@@ -26,8 +26,7 @@ import { isChapterRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } fr
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
 import { questionHeightRatio } from '../../lib/conversation-split';
 import { getCachedModels } from '../../lib/use-models';
-import { runtimeOf } from '../../lib/agents/agent-runtime';
-import { modelExecutionKind, modelMatchesExecution, nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../../lib/node-execution';
+import { modelMatchesExecution, nodeExecutionKind, withQuestionExecution } from '../../lib/node-execution';
 
 /** Do not propagate retired metadata when copying older saved documents. */
 function copiedNodeData(data: ThoughtNode['data']): ThoughtNode['data'] {
@@ -211,7 +210,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     if (editing && condenseGuard()) return;
     set((state) => ({
       nodes: state.nodes.map((n) =>
-        n.id === nodeId ? { ...n, data: { ...n.data, isEditing: editing, questionEditor: editing ? surface : undefined } } : n
+        n.id === nodeId ? { ...n, data: { ...n.data, isEditing: editing, questionEditor: editing ? surface : undefined,
+          questionBubbleVersion: editing ? undefined : n.data.questionBubbleVersion } } : n
       ),
     }));
   },
@@ -274,7 +274,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     // material is a nearly-empty gesture that LOOKS like "file connected"
     // (the exact misreading a real canvas produced). Solid is the only
     // honest default; the toast offers the way back down.
-    if (!isChapterRulerHandle(markId) && ['note', 'file', 'link'].includes(src.data.stepKind ?? '')) {
+    if (!isChapterRulerHandle(markId) && ['markdown', 'file', 'link'].includes(src.data.stepKind ?? '')) {
       get().pushHistory();
       const matEdge: ThoughtEdge = {
         id: markId ? `edge-${generateId()}` : `edge-${sourceId}-${targetId}`,
@@ -328,7 +328,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     // decision, not a nudge. When the source has no upstream chain the two
     // relationships carry the same conversation, so no choice is needed.
     const { ordered } = walkUpAncestors(sourceId, nodes, edges.filter(isStructuralEdge));
-    const chain = ordered.filter((n) => n.id !== sourceId && !['note', 'file', 'link'].includes(n.data.stepKind ?? ''));
+    const chain = ordered.filter((n) => n.id !== sourceId && !['markdown', 'file', 'link'].includes(n.data.stepKind ?? ''));
     if (chain.length > 0) {
       const quoteTok = countTokens(referenceBlockContent({ source: src, edge: newEdge }));
       // Full tier = SOLID wiring: the target reads the source's whole
@@ -359,7 +359,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const fps: Record<string, string> = {};
     for (const n of nodes) {
       if (!n.data.lastContextHash || !n.data.response) continue;
-      if (['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')) continue;
+      if (['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')) continue;
       // an archived answer feeds no context: replaying it would only cost model calls
       if (n.data.archived) continue;
       const fp = upstreamFingerprint(n.id, nodes, edges);
@@ -510,6 +510,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         const newIndex = Math.min(n.data.responseIndex, newResponses.length - 1);
         const questions = n.data.questions?.filter((_, i) => i !== versionIndex);
         const question = questions?.[newIndex] ?? n.data.question;
+        const bubbleVersion = n.data.questionBubbleVersion;
         return {
           ...n,
           data: {
@@ -521,6 +522,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             responseIndex: newIndex,
             response: newResponses[newIndex],
             questions, question,
+            questionBubbleVersion: bubbleVersion === undefined || bubbleVersion === versionIndex ? undefined
+              : bubbleVersion > versionIndex ? bubbleVersion - 1 : bubbleVersion,
             summaries: n.data.summaries?.filter((_, i) => i !== versionIndex),
             generatedBy: n.data.generatedBy?.filter((_, i) => i !== versionIndex),
             summaryTypes: n.data.summaryTypes?.filter((_, i) => i !== versionIndex),
@@ -532,6 +535,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             codexVisuals: n.data.codexVisuals?.filter((_, i) => i !== versionIndex),
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
+            responseDurationsMs: n.data.responseDurationsMs?.filter((_, i) => i !== versionIndex),
             editedAts: n.data.editedAts?.filter((_, i) => i !== versionIndex),
             highlights: pruneHighlights(n.data.highlights, newResponses[newIndex], question),
           },
@@ -545,10 +549,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     if (condenseGuard()) return;
     get().pushHistory();
     set((state) => {
-      // one-click relayout also heals legacy mirror wiring (notes once
-      // sat INSIDE the chain) — otherwise no relayout could ever fix
-      // those canvases and the button would look broken
-      const edges = healLegacyNoteEdges(state.nodes, state.edges);
+      // Older canvases placed Markdown nodes inside the conversation chain.
+      const edges = healLegacyMarkdownEdges(state.nodes, state.edges);
       return { nodes: autoLayout(state.nodes, edges), edges };
     });
     get().pushHistory();
@@ -571,21 +573,12 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   setNodeModel: (nodeId: string, model: string | undefined) => {
     const node = get().nodes.find(n => n.id === nodeId);
     if (!node || node.data.isLoading || node.data.model === model) return;
-    const kind = model ? modelExecutionKind(model) : nodeExecutionKind(node.data);
     const models = getCachedModels()?.models;
-    const effectiveModel = kind === 'codex'
-      ? resolveNodeModel({ ...node.data, model, executionKind: kind }, useUiStore.getState().selectedModel, models)
-      : undefined;
-    const modelInfo = models?.find(candidate => candidate.id === effectiveModel);
     get().pushHistory();
     set((state) => ({
       nodes: state.nodes.map((n) =>
-        n.id === nodeId ? { ...n, data: { ...n.data, model,
-          ...(kind !== nodeExecutionKind(n.data) || (model && n.data.agentSession && runtimeOf(model) !== n.data.agentSession.runtime)
-            ? { agentSession: undefined } : {}),
-          executionKind: kind === 'legacy-agent' ? undefined : kind,
-          agentOptions: kind === 'codex' ? supportedAgentOptions(n.data.agentOptions, modelInfo) : undefined,
-        } } : n
+        n.id === nodeId ? { ...n, data: withQuestionExecution(n.data, { model, agentOptions: n.data.agentOptions },
+          useUiStore.getState().selectedModel, models) } : n
       ),
     }));
     get().pushHistory();

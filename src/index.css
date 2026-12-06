@@ -6,6 +6,7 @@
 @import "./components/CanvasReading.css";
 @import "./design-system/typography-surfaces.css";
 @import "./design-system/collection-page.css";
+@import "./design-system/editors.css";
 @import "../runtime/design-system/cursors.css";
 
 /* Multi-selection has one screen-space drag surface and resize boundary;
@@ -169,9 +170,9 @@
   --color-accent-strong: #5A4BD6;/* accent hover                   */
   --color-action: #6251D8;       /* filled buttons, white foreground */
   --color-action-strong: #5141BF;
-  --color-material-note: #FFFCF5;
-  --color-material-note-line: #DBCEAE;
-  --color-material-note-ink: #866424;
+  --color-material-markdown: #FFFCF5;
+  --color-material-markdown-line: #DBCEAE;
+  --color-material-markdown-ink: #866424;
   --color-material-file-line: #B7C8DC;
   --color-material-file-ink: #456986;
   --color-material-file-wash: #EBF1F7;
@@ -215,9 +216,9 @@
   --color-ink: #E9EDF4;
   --color-ink-muted: #BAC3D2;
   --color-ink-faint: #A1AFC1;
-  --color-material-note: #2C2922;
-  --color-material-note-line: #655A40;
-  --color-material-note-ink: #D5BB83;
+  --color-material-markdown: #2C2922;
+  --color-material-markdown-line: #655A40;
+  --color-material-markdown-ink: #D5BB83;
   --color-material-file-line: #485E76;
   --color-material-file-ink: #A9C7E3;
   --color-material-file-wash: #2A3748;
@@ -328,6 +329,11 @@ code, pre {
   position: absolute;
   grid-area: 1 / 2 / 2 / 3;
   inset: 0;
+}
+/* React Flow sets overflow: hidden inline. Clip its camera surface so a newly
+   covered, focused button cannot scroll the graph underneath the camera. */
+[data-canvas-pane] > .react-flow {
+  overflow: clip !important;
 }
 [data-canvas-workspace] > :is([data-reader-docked], [data-reader-strip]) {
   position: relative;
@@ -499,6 +505,12 @@ code, pre {
   overscroll-behavior: contain;
   box-shadow: var(--shadow-lg);
 }
+[data-condense-dialog] {
+  --condense-width: 400px;
+  width: min(var(--condense-width), calc(100% - 2 * var(--spacing-canvas-inset)));
+  left: clamp(var(--spacing-canvas-inset), calc(100% - var(--condense-width) - var(--spacing-canvas-inset)), 80px);
+  bottom: var(--spacing-canvas-inset);
+}
 /* Narrow workspaces keep canvas tools available and collapse the reading panel. */
 @media (max-width: 719px) {
   [data-focus-panel] { display: none; }
@@ -616,28 +628,25 @@ code, pre {
 input, textarea, [contenteditable='true'] { caret-color: var(--color-accent); }
 .shape-circle { border-radius: 50%; }
 
-/* Consistent keyboard-focus ring on buttons and disclosure controls.
-   Text inputs are embedded borderless fields — their containers carry the
-   focus styling and the caret itself marks focus, so no ring (it would
-   hug the text with no padding). */
+/* Shared keyboard focus for actions and disclosures. Registered text fields
+   get their single focus boundary from design-system/editors.css. */
 button:focus-visible,
 summary:focus-visible,
 a:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:where(:not([data-editor-border='none'])):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-input:focus-visible,
-textarea:focus-visible {
+input:where(:not([data-editor])):focus-visible,
+textarea:where(:not([data-editor])):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
 /* Borderless composer fields borrow the full padded container's focus cue. */
-input[class*='outline-none']:focus-visible,
-textarea[class*='outline-none']:focus-visible { outline: none; }
-:is(div, form):has(> :is(input, textarea)[class*='outline-none'][class*='bg-transparent']:focus-visible) {
+:is(input, textarea):where(:not([data-editor]))[class*='outline-none']:focus-visible { outline: none; }
+:is(div, form):has(> :is(input, textarea):where(:not([data-editor]))[class*='outline-none'][class*='bg-transparent']:focus-visible) {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -685,52 +694,12 @@ textarea[class*='outline-none']:focus-visible { outline: none; }
 .thought-node[data-awaiting-ask] [data-thought-body] { display: flex; flex-direction: column; }
 .thought-node[data-awaiting-ask] [data-thought-body] > [data-node-name] { flex-shrink: 0; }
 .node-question-composer {
-  display: flex;
-  flex-direction: column;
   flex: 1 0 auto;
-  gap: var(--spacing-related);
-  padding: var(--spacing-section-gap);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-content);
-  background: var(--color-wash);
-  transition: border-color 0.16s ease;
 }
-.node-question-composer:focus-within { border-color: var(--color-accent); }
 .node-ask-textarea {
-  display: block;
   flex: 1;
-  width: 100%;
   min-height: 1lh;
-  padding: 0;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--color-ink);
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
 }
-.node-ask-textarea::placeholder { color: var(--color-ink-faint); }
-.node-question-composer .node-ask-textarea:focus-visible { outline: none; box-shadow: none; }
-.node-ask-actions { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--spacing-related); }
-.node-question-composer [aria-pressed]:not(:disabled) { opacity: 1; box-shadow: none; }
-.node-question-composer [aria-pressed='false'] { color: var(--color-ink-muted); }
-.node-ask-send {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--spacing-control-size);
-  height: var(--spacing-control-size);
-  border: 0;
-  border-radius: var(--radius-control);
-  color: white;
-  background: var(--color-action);
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.node-ask-send:hover:not(:disabled) { background: var(--color-action-strong); }
-.node-ask-send:disabled { background: var(--color-line); color: var(--color-ink-faint); }
-.node-ask-send:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 /* Measure the visible card when a reduced view or a growing question draft
    uses a different height from the saved dimensions. Ports follow its edges. */
@@ -770,7 +739,7 @@ textarea[class*='outline-none']:focus-visible { outline: none; }
 }
 [data-material-tight] .material-edit-hint { display: none; }
 [data-material-tight] .material-file-header button { padding-block: 0; }
-[data-material-tight] .material-editor textarea { padding-block: 2px; }
+[data-material-tight] [data-extraction-editor] textarea { padding-block: 2px; }
 .node-start-label { font-size: var(--text-meta); line-height: var(--text-meta--line-height); font-weight: 500; color: var(--color-accent-strong); }
 .node-selected, .thought-node.node-selected, .content-card.node-selected {
   border-color: var(--color-accent);

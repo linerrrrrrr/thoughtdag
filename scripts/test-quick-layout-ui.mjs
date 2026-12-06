@@ -92,10 +92,10 @@ const fixture = async (framed = false) => {
     let nodes, edges;
     if (framed) {
       nodes = [make('region', -300, -300, { stepKind: 'frame', displayName: '材料与讨论', frameColor: 'blue' }, 2700, 2500),
-        make('file', 1700, 1500, { stepKind: 'note' }), make('a', 700, 800), make('b', 300, 300), make('outside', 4500, 200)];
+        make('file', 1700, 1500, { stepKind: 'markdown' }), make('a', 700, 800), make('b', 300, 300), make('outside', 4500, 200)];
       edges = [['file', 'a'], ['a', 'b']];
     } else {
-      nodes = [make('file', 1600, 1000, { stepKind: 'note' }), make('a', 500, 900, { canvasGroupId: 'g' }),
+      nodes = [make('file', 1600, 1000, { stepKind: 'markdown' }), make('a', 500, 900, { canvasGroupId: 'g' }),
         make('b', 300, 100, { canvasGroupId: 'g' }), make('branch', 1500, -300), make('branch-next', -100, 600), make('merge', 900, -600)];
       edges = [['file', 'a'], ['a', 'b'], ['a', 'branch', true], ['branch', 'branch-next'], ['b', 'merge'], ['branch-next', 'merge']];
     }

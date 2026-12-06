@@ -150,9 +150,9 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
           </a>
         </div>
         <div className="flex items-center gap-2">
-          <input id={searchKeyId} type="password" value={anysearchDraft} onChange={event => setAnysearchDraft(event.target.value)}
+          <input data-editor="field" id={searchKeyId} type="password" value={anysearchDraft} onChange={event => setAnysearchDraft(event.target.value)}
             onKeyDown={event => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); void saveSearchKey(); } }}
-            placeholder={t('caps.anysearchKeyPlaceholder')} data-anysearch-key className={fieldStyle} />
+            placeholder={t('caps.anysearchKeyPlaceholder')} data-anysearch-key className="settings-field-control" />
           <button type="button" disabled={anysearchDraft.trim() === anysearchKey} onClick={() => void saveSearchKey()}
             className="min-h-8 shrink-0 rounded-control px-2 py-1 text-accent hover:bg-wash disabled:opacity-40" data-anysearch-save>{t('common.save')}</button>
         </div>

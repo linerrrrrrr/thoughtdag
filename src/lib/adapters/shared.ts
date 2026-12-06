@@ -5,6 +5,7 @@ import { autoLayout } from '../layout';
 import { generateId } from '../../utils';
 import { conclusionOf } from '../turn-insight';
 import { codexVisualCaption } from '../codex-visuals';
+import { validDurationMs } from '../answer-duration';
 
 // Shared projection pieces for runner session adapters. Every runner's
 // collector reduces its native format to this Turn shape; everything
@@ -62,6 +63,7 @@ export interface RunnerTurn {
   tools: RunnerTool[];
   /** ISO timestamp of the turn's opening message, when the runner wrote one */
   at?: string;
+  durationMs?: number;
   /** the runs this turn delegated, in call order */
   subagents?: SubagentRun[];
   /** the thinking the turn spent, counted (estimated from its text, or the
@@ -135,11 +137,19 @@ export function toolAttachments(turn: Pick<RunnerTurn, 'tools'>): Attachment[] {
  *  downstream context until the person turns them on (an agent's tool
  *  traffic runs many times its answer; the files it touched still travel
  *  as one pointer line), and the thinking it spent, as a count. */
-export function seatTurnWork(node: ThoughtNode, turn: Pick<RunnerTurn, 'tools' | 'reasoningTokens' | 'activity'>): void {
+export function seatTurnWork(node: ThoughtNode, turn: Pick<RunnerTurn, 'tools' | 'reasoningTokens' | 'activity' | 'at' | 'durationMs'>): void {
   node.data.attachments = toolAttachments(turn);
   node.data.excludedAttachmentIds = node.data.attachments.map((a) => a.id);
   if (turn.reasoningTokens) node.data.reasoningTokens = [turn.reasoningTokens];
   if (turn.activity?.length) node.data.agentActivities = [turn.activity];
+  let duration = validDurationMs(turn.durationMs);
+  if (duration === undefined && turn.at) {
+    const answer = turn.activity?.filter(entry => entry.kind === 'message' && entry.status === 'completed'
+      && (!entry.phase || entry.phase === 'final' || entry.phase === 'final_answer')).at(-1);
+    const end = answer?.endedAt ?? answer?.startedAt;
+    if (end && end > 0) duration = validDurationMs(end - Date.parse(turn.at));
+  }
+  if (duration !== undefined) node.data.responseDurationsMs = [duration];
 }
 
 /** The harvest half, runner-agnostic: a SHORT experiment session becomes a

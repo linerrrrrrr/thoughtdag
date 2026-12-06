@@ -11,7 +11,7 @@ import { useT, fmt } from '../../i18n';
 // conversation (one line per conversation says what it was about; the
 // turns unfold underneath). Two actions on a turn: Open follows its source
 // (a memory entry unfolds in place), Cite quotes it onto the
-// canvas as a note wired into the selected node.
+// canvas as a Markdown node wired into the selected node.
 
 const LIMIT = 60;
 const CARD_GROUPS = 8;

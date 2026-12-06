@@ -131,7 +131,7 @@ try {
       roleMode: 'inherit', ...extra });
     const nodes = [
       { id: 'detail-thought', type: 'thought', position: { x: 0, y: 0 }, data: data('如何独立调整缩放和信息详细程度？', { displayName: '研究问题' }) },
-      { id: 'detail-note', type: 'thought', position: { x: 650, y: 0 }, width: 440, data: data('# 材料笔记\n\n' + response, { stepKind: 'note', displayName: '分析材料' }) },
+      { id: 'detail-note', type: 'thought', position: { x: 650, y: 0 }, width: 440, data: data('# 材料笔记\n\n' + response, { stepKind: 'markdown', displayName: '分析材料' }) },
       { id: 'detail-file', type: 'thought', position: { x: 1250, y: 0 }, width: 440, data: data('', { stepKind: 'file', displayName: '数据文件', attachments: [{ id: 'text', name: 'sample.csv', size: 30, type: 'text/csv', content: 'month,value\n1,2', extractedText: 'month,value\n1,2' }] }) },
       { id: 'detail-link', type: 'thought', position: { x: 1800, y: 0 }, width: 440, data: data(response, { stepKind: 'link', displayName: '来源网页', linkUrl: 'https://example.com/source', linkTitle: '来源网页' }) },
     ];
@@ -262,7 +262,7 @@ try {
   check('Global detail uses four equal, centered options with an even track inset');
   for (const id of ['detail-thought', 'detail-note', 'detail-file', 'detail-link']) assert.equal(await detail(id), 'full');
   assert.ok((await node().textContent()).includes('第 20 条分析'), 'Full mode renders full answer, not its summary');
-  check('Global detail overrides zoom for thought, note, file and link nodes');
+  check('Global detail overrides zoom for thought, Markdown, file and link nodes');
 
   await assertDetailPanel('全局详细程度');
   await setSingleDetail('summary');
@@ -367,11 +367,11 @@ try {
   assert.equal(await levels.locator('input:checked').count(), 0, 'Different node locks have no shared radio value');
   assert.equal(await detailTrigger.getAttribute('data-tooltip'), '所选节点的详细程度 · 多个值');
   const originalRegion = await confirmedRegion();
-  const originalNoteHeight = await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height);
+  const originalMarkdownHeight = await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height);
   await radio('compact').click();
   assert.equal(await detail(), 'compact');
   assert.equal(await detail('detail-note'), 'compact');
-  await page.waitForFunction(height => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height < height, originalNoteHeight);
+  await page.waitForFunction(height => window.__store.getState().nodes.find(node => node.id === 'detail-note').measured.height < height, originalMarkdownHeight);
   assert.deepEqual(await confirmedRegion(), originalRegion, 'Remeasuring a compact node preserves the captured area and all candidate types');
   await assertDetailOwnsDock();
   assert.equal(await detail('detail-file'), 'full');

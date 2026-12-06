@@ -57,6 +57,24 @@ export function nativeDocxHighlights(paragraphs: Paragraph[], previous: Document
     byBlock.set(mark.anchor.blockId, local);
   }
 
+  // A new paragraph ID can recover an old handle only for a one-to-one
+  // replacement. Identical highlights in two replacement blocks are ambiguous.
+  const relocated = new Map<string, DocumentHighlight>();
+  for (const [excerpt, matches] of byText) {
+    if (matches.length === 1 && matches[0].anchor && !currentBlocks.has(matches[0].anchor.blockId)) {
+      relocated.set(excerpt, matches[0]);
+    }
+  }
+  if (relocated.size) {
+    const seen = new Set<string>();
+    for (const { text, bands } of paragraphs) for (const band of bands) {
+      const excerpt = text.slice(band.start, band.end);
+      if (!relocated.has(excerpt)) continue;
+      if (seen.has(excerpt)) relocated.delete(excerpt);
+      else seen.add(excerpt);
+    }
+  }
+
   let offset = 0;
   for (const { blockId, text, bands } of paragraphs) {
     const local = byBlock.get(blockId) ?? [];
@@ -102,7 +120,7 @@ export function nativeDocxHighlights(paragraphs: Paragraph[], previous: Document
           ?? available.find(mark => !used.has(mark.id) && mark.anchor?.start === start && mark.anchor.end === end)
           // External saves can replace paragraph IDs without changing the
           // highlighted text. Never borrow an identity from another live block.
-          ?? textMatches?.find(mark => !used.has(mark.id) && mark.anchor && !currentBlocks.has(mark.anchor.blockId));
+          ?? (start === band.start && end === band.end ? relocated.get(excerpt) : undefined);
         const match = identity && !used.has(identity.id) ? identity : existing;
         const id = match?.id ?? generateId();
         used.add(id);

@@ -1,6 +1,24 @@
 /* Process text uses the same renderer and rhythm as the final answer. Tool
    controls remain quiet disclosures between the original progress messages. */
 .agent-activity .activity-heading { font-weight: 500; }
+.agent-activity .activity-heading > svg:last-child { margin-left: auto; }
+.agent-activity[data-timed-answer] { margin-block: 0; }
+.answer-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  min-height: var(--spacing-control-size);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+button.answer-duration:hover { color: var(--color-ink); }
+button.answer-duration:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: var(--radius-control); }
 .agent-activity .activity-row { padding-block: 9px 12px; }
 .agent-activity .activity-commentary,
 .agent-activity .activity-text { white-space: normal; font-size: var(--text-body); line-height: var(--text-body--line-height); }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { checkProseEditor, readingColumn } from './fixtures/editor-presentation.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5175';
 const candidates = process.platform === 'win32'
@@ -32,13 +33,43 @@ await page.addInitScript(() => {
 });
 
 const originalQuestion = '如何在画布中编辑问题与回答，并独立调整节点的宽度和高度？';
-const originalResponse = `# 画布编辑\n\n${'正文用于验证完整答案始终可以从画布打开并编辑。调整宽度应改变文字换行，调整高度应控制内容的可见范围。'.repeat(12)}\n\n完整回答末尾标记。`;
+const originalResponse = ['# 画布编辑', ...Array.from({ length: 28 }, (_, i) =>
+  `第 ${i + 1} 段。**调整宽度**会改变文字换行，调整高度会改变这一段的可见范围。`), '完整回答末尾标记。'].join('\n\n');
 const summary = '摘要用于快速浏览；编辑入口仍应打开完整回答。';
 const node = () => page.locator('.react-flow__node[data-id="canvas-edit"]');
 const panel = () => page.locator('[data-focus-panel]');
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
 const screenshot = name => page.screenshot({ path: `${outputDir}/${name}.png` });
 const currentNode = () => page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'canvas-edit'));
+async function checkLongQuestion(input) {
+  const draft = await input.inputValue();
+  await input.fill(Array.from({ length: 60 }, (_, i) => `问题第 ${i + 1} 行。`).join('\n'));
+  await input.press('Control+Home');
+  await input.press('Control+End');
+  await input.pressSequentially('End');
+  const geometry = await input.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const field = el.getBoundingClientRect();
+    const frame = el.closest('.question-composer');
+    const viewport = frame.querySelector('.question-composer-viewport');
+    const actions = [frame.querySelector('[data-edit-cancel]'), frame.querySelector('[data-edit-submit]')];
+    const reachable = actions.every(button => {
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) * field.height / el.offsetHeight;
+    const lastLine = field.bottom - lineHeight / 2;
+    return {
+      scrolled: viewport.scrollTop > 0,
+      lastLineVisible: document.elementFromPoint(field.left + field.width / 2, lastLine) === el,
+      reachable,
+      lastLine, viewportTop: viewport.getBoundingClientRect().top, viewportBottom: viewport.getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(geometry.scrolled && geometry.lastLineVisible && geometry.reachable,
+    'Typing at the end of a long question keeps the last line, Cancel and Submit visible: ' + JSON.stringify(geometry));
+  await input.fill(draft);
+}
 const closePanel = () => page.evaluate(() => window.__ui.getState().setPanelOpen(false));
 const setViewport = async zoom => {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 100, y: 100, zoom }, { duration: 0 }), zoom);
@@ -47,14 +78,18 @@ const setViewport = async zoom => {
     return viewport && Math.abs(new DOMMatrix(getComputedStyle(viewport).transform).a - zoom) < 0.001;
   }, zoom);
 };
-const drag = async (selector, dx, dy) => {
-  const handle = node().locator(selector);
+const drag = async (edge, dx, dy) => {
+  const handle = node().locator(`[data-resize-edge="${edge}"]`);
   await handle.waitFor({ state: 'visible' });
   const box = await handle.boundingBox();
-  assert.ok(box, `Missing resize control ${selector}`);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  assert.ok(box, `Missing resize control ${edge}`);
+  // Drag the edge away from the connection port at its center.
+  const x = box.x + box.width * (edge === 'bottom' ? .75 : .5);
+  const y = box.y + box.height * (edge === 'right' ? .65 : .5);
+  assert.ok(await handle.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), { x, y }), `${edge} handle receives the drag`);
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 10 });
+  await page.mouse.move(x + dx, y + dy, { steps: 10 });
   await page.mouse.up();
   await page.waitForTimeout(100);
 };
@@ -103,6 +138,8 @@ try {
   assert.equal((await currentNode()).data.response, originalResponse);
   check('full cards show the complete response while title and summary stay collapsed');
 
+  const canvasColumn = await readingColumn(node().locator('[data-conversation-answer]'));
+  const panelColumn = await readingColumn(panel().locator('.focus-assistant-message'));
   await node().locator('[data-edit-response]').click();
   const canvasResponse = node().locator('[data-canvas-response-editor]');
   await canvasResponse.waitFor({ state: 'visible' });
@@ -111,12 +148,15 @@ try {
   assert.equal(await canvasResponse.inputValue(), originalResponse);
   await page.waitForTimeout(180);
   assert.ok(await canvasResponse.evaluate(el => el === document.activeElement));
+  const canvasPresentation = await checkProseEditor(canvasResponse, canvasColumn);
   assert.equal(await panel().locator('textarea[rows="10"]').count(), 0);
   const editedResponse = `${originalResponse}\n\n画布保存后的回答。`;
   await canvasResponse.fill(editedResponse);
   await panel().locator('[data-edit-response]').click();
   const movedResponse = panel().locator('textarea[rows="10"]');
   await movedResponse.waitFor({ state: 'visible' });
+  assert.deepEqual(await checkProseEditor(movedResponse, panelColumn), canvasPresentation);
+  check('answer editors retain reading type and indentation with the same focus treatment on both surfaces');
   assert.equal(await movedResponse.inputValue(), editedResponse);
   assert.equal(await canvasResponse.count(), 0);
   await node().locator('[data-edit-response]').click();
@@ -146,11 +186,10 @@ try {
   await node().locator('[data-edit-question]').click();
   const canvasQuestion = node().locator('[data-canvas-question-editor]');
   await canvasQuestion.waitFor({ state: 'visible' });
-  assert.equal(await node().locator('[data-edit-submit]').evaluate(
-    el => !!el.closest('[data-conversation-split-question]')), false, 'Question revision controls stay outside the question scroller');
+  await checkLongQuestion(canvasQuestion);
   await page.waitForTimeout(180);
   assert.ok(await canvasQuestion.evaluate(el => el === document.activeElement));
-  await canvasQuestion.press('End');
+  await canvasQuestion.evaluate(input => input.setSelectionRange(input.value.length, input.value.length));
   await canvasQuestion.press('Shift+Enter');
   await canvasQuestion.pressSequentially('Additional line');
   assert.match(await canvasQuestion.inputValue(), /\nAdditional line$/);
@@ -185,6 +224,7 @@ try {
   await panel().locator('[data-edit-cancel]').waitFor({ state: 'visible' });
   assert.equal(await canvasQuestion.count(), 0);
   assert.equal(await panelQuestion.inputValue(), originalQuestion);
+  await checkLongQuestion(panelQuestion);
   await panel().locator('[data-edit-cancel]').click();
   check('panel answer and question editors remain independent and never create duplicate canvas editors');
 
@@ -205,22 +245,20 @@ try {
   await setViewport(1);
   await node().locator('[data-thought-body]').waitFor({ state: 'visible' });
   const initialBox = await node().boundingBox();
-  const bottomGripBox = await node().locator('.thought-resize-bottom').boundingBox();
-  assert.ok(bottomGripBox.x + bottomGripBox.width / 2 > initialBox.x + initialBox.width * 0.65, 'Bottom resize grip stays clear of the central connection handle');
-  await drag('.thought-resize-side', 100, 0);
+  await drag('right', 100, 0);
   const horizontal = await currentNode();
   closeTo(horizontal.width, initialBox.width + 100, 'Side grip changes width');
   assert.equal(horizontal.height, undefined, 'Side grip preserves automatic height until explicitly resized');
   const horizontalBox = await node().boundingBox();
-  await drag('.thought-resize-bottom', 0, 120);
+  await drag('bottom', 0, 120);
   const bottomResized = await currentNode();
   closeTo(bottomResized.width, horizontal.width, 'Bottom grip preserves width');
   closeTo(bottomResized.height, horizontalBox.height + 120, 'Bottom grip changes height');
-  await drag('.thought-resize-side', -30, 0);
+  await drag('right', -30, 0);
   const vertical = await currentNode();
   closeTo(vertical.width, bottomResized.width - 30, 'Side grip can also narrow a node');
   closeTo(vertical.height, bottomResized.height, 'Side grip preserves an explicitly resized height');
-  await drag('.thought-resize-corner', 70, 80);
+  await drag('bottom-right', 70, 80);
   const diagonal = await currentNode();
   closeTo(diagonal.width, vertical.width + 70, 'Corner grip changes width');
   closeTo(diagonal.height, vertical.height + 80, 'Corner grip changes height independently');
@@ -268,11 +306,11 @@ try {
   check('dimensions, edited answer, and custom title survive IndexedDB persistence and reload');
 
   await page.evaluate(() => window.__store.getState().setSelectedNodeId('canvas-edit'));
-  await drag('.thought-resize-side', 360 - restored.width, 0);
-  await drag('.thought-resize-bottom', 240 - restored.height, 0);
+  await drag('right', 360 - restored.width, 0);
+  await drag('bottom', 240 - restored.height, 0);
   // The bottom grip moves vertically; the horizontal attempt must leave the height alone.
   closeTo((await currentNode()).height, restored.height, 'Bottom grip ignores horizontal movement');
-  await drag('.thought-resize-bottom', 0, 240 - restored.height);
+  await drag('bottom', 0, 240 - restored.height);
   const minimalBox = await node().boundingBox();
   closeTo(minimalBox.width, 360, 'Minimum width is respected');
   closeTo(minimalBox.height, 240, 'Minimum height is respected');
@@ -290,6 +328,83 @@ try {
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
   await screenshot('minimum-size-dark');
   check('360 by 240 nodes scroll full answers and editors, keep Save reachable, and retain their dimensions');
+
+  await page.evaluate(() => window.__store.getState().setSelectionGeometry(['canvas-edit'], { width: 700, height: 953 }));
+  const pane = node().locator('[data-conversation-split-answer]');
+  const save = node().getByRole('button', { name: '保存', exact: true });
+  await page.waitForFunction(() => document.querySelector('.conversation-node')?.offsetHeight === 953);
+  const readingHeight = await pane.evaluate(el => {
+    const para = [...el.querySelectorAll('p')].find(p => p.textContent.startsWith('第 12 段。'));
+    el.scrollTop += para.getBoundingClientRect().top - el.getBoundingClientRect().top - 5;
+    return el.clientHeight;
+  });
+  assert.ok(readingHeight > 500, 'The tall fixture has room for a full page of text');
+  const passageAtTop = () => pane.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    for (let inset = 10; inset <= 55; inset += 3) {
+      const hit = document.caretPositionFromPoint(box.left + 16, box.top + inset);
+      if (!hit) continue;
+      const text = hit.offsetNode instanceof HTMLTextAreaElement
+        ? hit.offsetNode.value.slice(0, hit.offset).split('\n').at(-1) + hit.offsetNode.value.slice(hit.offset).split('\n')[0]
+        : hit.offsetNode.parentElement?.closest('p')?.textContent;
+      const number = text?.match(/第 \d+ 段。/);
+      if (number) return { text: number[0], inset };
+    }
+    throw new Error('Expected a numbered passage at the reading inset');
+  });
+  const reference = await passageAtTop();
+  await node().locator('[data-edit-response]').click();
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-canvas-response-editor'));
+  const sourceLine = await passageAtTop();
+  assert.equal(sourceLine.text, reference.text, 'Switching to source retains the visible paragraph');
+  assert.ok(Math.abs(sourceLine.inset - reference.inset) < 20);
+  assert.ok(Math.abs(await pane.evaluate(el => el.clientHeight) - readingHeight) < 12, 'Editing uses the reading viewport');
+  assert.ok(await canvasResponse.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && el.selectionStart > 0), 'The source has a visible caret and no second scrollbar');
+  const saveBefore = await save.boundingBox();
+  const initialTop = await pane.evaluate(el => el.scrollTop);
+  await pane.hover();
+  await page.mouse.wheel(0, 250);
+  await page.waitForFunction(top => document.querySelector('.conversation-node [data-conversation-split-answer]').scrollTop > top + 10, initialTop);
+  closeTo((await save.boundingBox()).y, saveBefore.y, 'Scrolling the source leaves Save in place');
+  const paneBox = await pane.boundingBox();
+  await page.mouse.click(paneBox.x + paneBox.width - 2, paneBox.y + paneBox.height * .75);
+  assert.ok(await canvasResponse.isVisible(), 'Using the answer scrollbar stays inside the edit session');
+  // A scrollbar can also land at the lower clamp. Return to a named source
+  // line with room on both sides so its visual inset is physically reachable.
+  await canvasResponse.evaluate(el => {
+    const pane = el.closest('[data-conversation-split-answer]');
+    const offset = el.value.indexOf('第 16 段。');
+    const box = pane.getBoundingClientRect();
+    // The fixture's short source paragraphs each fit one line at this width.
+    const height = parseFloat(getComputedStyle(el).lineHeight);
+    pane.scrollTop += el.getBoundingClientRect().top - box.top + parseFloat(getComputedStyle(el).paddingTop)
+      + height * (el.value.slice(0, offset).split('\n').length - 1) - 5;
+  });
+  const editedPosition = await passageAtTop();
+  await page.keyboard.press('Escape');
+  await canvasResponse.waitFor({ state: 'detached' });
+  const readingPosition = await passageAtTop();
+  assert.equal(readingPosition.text, editedPosition.text, 'Returning to reading preserves the source paragraph');
+  assert.ok(await node().locator('[data-edit-response]').evaluate(el => el === document.activeElement), 'Escape returns focus to Edit answer');
+  await node().locator('[data-edit-response]').press('Enter');
+  await canvasResponse.fill('');
+  assert.ok((await canvasResponse.boundingBox()).height >= readingHeight - 12, 'Clearing a draft keeps the writing area available');
+  await screenshot('tall-empty-draft');
+  await canvasResponse.press('Escape');
+  assert.equal((await passageAtTop()).text, readingPosition.text, 'Cancelling an empty draft returns to the original passage');
+  closeTo((await node().boundingBox()).height, 953, 'Editing preserves the tall card footprint');
+  check('Long Markdown shares the reading viewport and scroll position, including keyboard entry and an empty draft');
+
+  await page.evaluate(question => window.__store.setState(state => ({
+    nodes: state.nodes.map(n => ({ ...n, data: { ...n.data, question, response: '一行回答。', responses: ['一行回答。'], responseIndex: 0 } })),
+  })), originalResponse);
+  await page.waitForFunction(() => document.querySelector('[data-conversation-split-answer]')?.clientHeight < 100);
+  const shortHeight = await pane.evaluate(el => el.clientHeight);
+  await node().locator('[data-edit-response]').click();
+  await canvasResponse.waitFor();
+  assert.ok(Math.abs(await pane.evaluate(el => el.clientHeight) - shortHeight) < 12, 'Editing a short answer keeps a long question visible');
+  await canvasResponse.press('Escape');
+  check('Short answers keep their share of a tall card when editing starts');
   assert.deepEqual(writes, [], 'No LLM or other API writes are triggered');
   assert.deepEqual(errors, [], 'No browser runtime errors');
   await writeFile(`${outputDir}/results.json`, JSON.stringify({ appUrl, checks, errors, writes }, null, 2));

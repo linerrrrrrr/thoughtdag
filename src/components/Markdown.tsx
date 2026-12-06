@@ -17,6 +17,7 @@ import { activeWebReferences } from '../lib/web-references';
 import { useT, fmt } from '../i18n';
 import { localPathOf, basenameOf } from '../lib/local-path';
 import { foldToolCalls } from '../lib/tool-markup';
+import { rehypeSourcePositions, type SourceChange } from '../lib/markdown-source-map';
 import { normalizeMath } from '../lib/markdown-math';
 import { renderMarkdownDiagram } from '../lib/markdown-diagram';
 import { useAppearance } from '../lib/appearance';
@@ -95,7 +96,7 @@ function mermaidSource(pre: Element | undefined): string | null {
   return textOf(code);
 }
 
-function MermaidBlock({ code, source }: { code: string; source: ReactNode }) {
+function MermaidBlock({ code, source, sourceBounds }: { code: string; source: ReactNode; sourceBounds?: string }) {
   const t = useT();
   const theme = useAppearance((s) => s.resolved);
   const [svg, setSvg] = useState<string | null>(null);
@@ -123,7 +124,7 @@ function MermaidBlock({ code, source }: { code: string; source: ReactNode }) {
     </button>
   );
   return (
-    <div className="relative group/diagram">
+    <div className="relative group/diagram" data-md-source={sourceBounds}>
       {svg && !showSource
         ? <div className="my-2 overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto" data-type-surface="native-document" data-diagram dangerouslySetInnerHTML={{ __html: svg }} />
         : source}
@@ -132,21 +133,26 @@ function MermaidBlock({ code, source }: { code: string; source: ReactNode }) {
   );
 }
 
-function DiagramPlaceholder() {
+function DiagramPlaceholder({ sourceBounds }: { sourceBounds?: string }) {
   const t = useT();
   return (
-    <div className="h-12 my-2 flex items-center justify-center gap-1.5 rounded-content border border-dashed border-line text-control text-ink-faint select-none" data-diagram-placeholder>
+    <div className="h-12 my-2 flex items-center justify-center gap-1.5 rounded-content border border-dashed border-line text-control text-ink-faint select-none" data-diagram-placeholder data-md-source={sourceBounds}>
       <Workflow size={13} strokeWidth={1.75} /> {t('md.diagramPlaceholder')}
     </div>
   );
+}
+
+function sourceBounds(node?: Element) {
+  const bounds = node?.properties.dataMdSource;
+  return typeof bounds === 'string' ? bounds : undefined;
 }
 
 function Pre({ node, ...props }: React.HTMLAttributes<HTMLPreElement> & ExtraProps) {
   const mode = useContext(DiagramContext);
   const code = mermaidSource(node);
   if (code === null) return <CodePre {...props} />;
-  if (mode === 'placeholder') return <DiagramPlaceholder />;
-  return <MermaidBlock code={code} source={<CodePre {...props} />} />;
+  return mode === 'placeholder' ? <DiagramPlaceholder sourceBounds={sourceBounds(node)} />
+    : <MermaidBlock code={code} source={<CodePre {...props} />} sourceBounds={sourceBounds(node)} />;
 }
 
 // Wide tables scroll inside their own container instead of blowing the card
@@ -209,7 +215,7 @@ const VisualBlocks = createContext<ReadonlyMap<number, VisualBlock> | undefined>
 
 // Retain a single Markdown tree so links, footnotes, and highlights can span
 // a preview. Positions bind only recognized references to their answer's files.
-function prepareVisualBlocks(source: string, visuals?: Visuals) {
+function prepareVisualBlocks(source: string, visuals: Visuals | undefined, changes: SourceChange[]) {
   const refs = visuals && parseCodexVisuals(source);
   if (!refs?.length) return { text: source, blocks: undefined };
   const blocks = new Map<number, VisualBlock>();
@@ -220,6 +226,7 @@ function prepareVisualBlocks(source: string, visuals?: Visuals) {
     const snapshot = visuals?.find(item => item?.path === ref.path && typeof item.html === 'string');
     blocks.set(text.length, { ...ref, html: snapshot?.html });
     text += '\uFFFC\n\n';
+    changes.push({ from: ref.start, to: ref.end, length: 5 });
     end = ref.end;
   }
   return { text: text + source.slice(end), blocks };
@@ -228,7 +235,7 @@ function prepareVisualBlocks(source: string, visuals?: Visuals) {
 function Paragraph({ node, children, ...props }: React.HTMLAttributes<HTMLParagraphElement> & ExtraProps) {
   const blocks = useContext(VisualBlocks);
   const block = blocks?.get(node?.position?.start.offset ?? -1);
-  return block ? <CodexVisual {...block} /> : <p {...props} data-cursor="text">{children}</p>;
+  return block ? <CodexVisual {...block} sourceBounds={sourceBounds(node)} /> : <p {...props} data-cursor="text">{children}</p>;
 }
 
 const COMPONENTS = { pre: Pre, table: Table, a: Anchor, img: Img };
@@ -243,17 +250,23 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
   digestPages?: boolean;
 }) {
   const t = useT();
+  const prepared = useMemo(() => {
+    const passes: SourceChange[][] = [];
+    const record = (changes: SourceChange[]) => passes.push(changes);
+    const text = foldToolCalls(normalizeMath(children, record), names => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`, record);
+    const visualsChanged: SourceChange[] = [];
+    const prepared = prepareVisualBlocks(text, visuals, visualsChanged);
+    if (visualsChanged.length) record(visualsChanged);
+    return { ...prepared, passes };
+  }, [children, t, visuals]);
   const plugins = useMemo<PluggableList>(() => {
-    const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA]];
+    const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
     if (references?.length) list.push([rehypeWebCitations, references]);
     if (digestPages) list.push(rehypeDigestPages);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.size) list.push([rehypeUserHighlights, [...highlights]]);
     return list;
-  }, [highlights, references, digestPages]);
-  // a tool call the model wrote as text did not run: say so in one line instead of showing the markup
-  const text = foldToolCalls(normalizeMath(children), (names) => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`);
-  const prepared = useMemo(() => prepareVisualBlocks(text, visuals), [text, visuals]);
+  }, [highlights, references, digestPages, prepared.passes]);
   return (
     <BaseContext.Provider value={base}>
       <DiagramContext.Provider value={diagrams}>

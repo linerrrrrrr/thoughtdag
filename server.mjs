@@ -241,7 +241,7 @@ function baseDirective() {
   return [
     `Current date: ${new Date().toISOString().slice(0, 10)}.`,
     'Respond in the language of the latest user message unless asked otherwise.',
-    'Bracketed markers such as [Note], [Reference: …], [Link snapshot: …], [Important]…[/Important] and [Stale: …] are provenance labels attached to your context by the canvas. Use them to judge where information came from and how much to trust it; never repeat the markers themselves in your answer.',
+    'Bracketed markers such as [Markdown], [Reference: …], [Link snapshot: …], [Important]…[/Important] and [Stale: …] are provenance labels attached to your context by the canvas. Use them to judge where information came from and how much to trust it; never repeat the markers themselves in your answer.',
   ].join(' ');
 }
 
@@ -1309,8 +1309,9 @@ app.post('/api/stream', async (req, res) => {
 // the PKCE verifier and the minted key never pass through this file.
 let orOauthCode = null;
 const statusPages = fileURLToPath(new URL('./runtime/status-pages/', import.meta.url));
-const cursorStylesheet = fileURLToPath(new URL('./runtime/design-system/cursors.css', import.meta.url));
-app.get('/design-system/cursors.css', (_req, res) => res.sendFile(cursorStylesheet));
+const designSystemDir = fileURLToPath(new URL('./runtime/design-system/', import.meta.url));
+app.get('/design-system/cursors.css', (_req, res) => res.sendFile('cursors.css', { root: designSystemDir }));
+app.get('/design-system/app-icon.png', (_req, res) => res.sendFile('app-icon.png', { root: designSystemDir }));
 app.get('/oauth/typography.css', (_req, res) => res.sendFile('typography.css', { root: statusPages }));
 app.get('/oauth/openrouter', (req, res) => {
   orOauthCode = typeof req.query.code === 'string' ? req.query.code : null;

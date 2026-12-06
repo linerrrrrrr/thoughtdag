@@ -81,8 +81,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-10-24',
     announce: false,
     lead: {
-      zh: '文件和链接在画布缩小时保持原来的卡片，和拖入的 md 文档一样，高度不再随缩放变化，内容在阅读器里看。便签缩小后仍显示摘要。识别过的 PDF 不会再在节点上露出页码标记。',
-      en: 'Files and links keep their card when you zoom out, as a dropped .md file always did, so their height no longer changes with the zoom; their text is read in the reader. Notes still turn into a summary when zoomed out. A recognized PDF no longer shows its page markers on the node.',
+      zh: '文件和链接在画布缩小时保持原来的卡片，和拖入的 md 文档一样，高度不再随缩放变化，内容在阅读器里看。Markdown 节点缩小后仍显示摘要。识别过的 PDF 不会再在节点上露出页码标记。',
+      en: 'Files and links keep their card when you zoom out, as a dropped .md file always did, so their height no longer changes with the zoom; their text is read in the reader. Markdown nodes still turn into a summary when zoomed out. A recognized PDF no longer shows its page markers on the node.',
     },
     items: [],
   },
@@ -114,8 +114,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-10-21',
     announce: false,
     lead: {
-      zh: '撤销和重做按步进行：撤销一步再重做，画布回到原样；输入框里的 Cmd/Ctrl+Z 只撤销刚打的字；拖动、调整大小、分区框和折叠各算一步；正在生成的节点不会被撤销删掉（#79）。关闭窗口不再中断正在生成的回答：Mac 上关窗口改为隐藏，Windows 和 Linux 可以在画布菜单里选择关闭时留在托盘（#77）。没有手动调过大小的长便签，正文到回答框的高度为止，超出部分滚动。已归档的节点不再进入摘要读到的上下文，也不再被重算（#51）。',
-      en: 'Undo and redo go step by step: undoing a step and redoing it returns the canvas as it was; Cmd/Ctrl+Z in a text field takes back only the typing; moves, resizes, frames and folds are steps of their own; a node still generating is never removed by an undo (#79). Closing the window no longer stops an answer in progress: on macOS the window hides, and on Windows and Linux the canvas menu can keep the app in the tray (#77). A long note that was never resized stops at the answer box\'s height and scrolls. Archived steps stay out of what the summariser reads and out of replay (#51).',
+      zh: '撤销和重做按步进行：撤销一步再重做，画布回到原样；输入框里的 Cmd/Ctrl+Z 只撤销刚打的字；拖动、调整大小、分区框和折叠各算一步；正在生成的节点不会被撤销删掉（#79）。关闭窗口不再中断正在生成的回答：Mac 上关窗口改为隐藏，Windows 和 Linux 可以在画布菜单里选择关闭时留在托盘（#77）。Markdown 节点未手动调整大小时，长正文到回答框的高度为止，超出部分滚动。已归档的节点不再进入摘要读到的上下文，也不再被重算（#51）。',
+      en: 'Undo and redo go step by step: undoing a step and redoing it returns the canvas as it was; Cmd/Ctrl+Z in a text field takes back only the typing; moves, resizes, frames and folds are steps of their own; a node still generating is never removed by an undo (#79). Closing the window no longer stops an answer in progress: on macOS the window hides, and on Windows and Linux the canvas menu can keep the app in the tray (#77). A long Markdown node that was never resized stops at the answer box\'s height and scrolls. Archived steps stay out of what the summariser reads and out of replay (#51).',
     },
     items: [],
   },
@@ -222,8 +222,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-10-03',
     announce: false,
     lead: {
-      zh: '问画布的三处修正：问题属于提问时的那张画布，回答只存在那里，切画布时对话框关闭（#59）；一轮回答记住自己请求时的编号，之后落到画布上芯片和连线一致（#60）；全新机器上的全量回忆计数直接得 0，不再一直显示刷新中（#57）。示例画布的欢迎便签和指南写全了平移画布的每种方式。',
-      en: 'Three corrections to ask-the-canvas: a question belongs to the canvas it was asked on, its answer is stored there alone, and switching canvases closes the dialog (#59); a turn keeps the numbers its request used, so chips and wires agree when it is dropped later (#60); the full-recall count on a fresh machine reads zero instead of refreshing forever (#57). The example canvas\'s welcome note and the guides name every way to pan.',
+      zh: '问画布的三处修正：问题属于提问时的那张画布，回答只存在那里，切画布时对话框关闭（#59）；一轮回答记住自己请求时的编号，之后落到画布上芯片和连线一致（#60）；全新机器上的全量回忆计数直接得 0，不再一直显示刷新中（#57）。示例画布的欢迎用的 Markdown 节点和指南写全了平移画布的每种方式。',
+      en: 'Three corrections to ask-the-canvas: a question belongs to the canvas it was asked on, its answer is stored there alone, and switching canvases closes the dialog (#59); a turn keeps the numbers its request used, so chips and wires agree when it is dropped later (#60); the full-recall count on a fresh machine reads zero instead of refreshing forever (#57). The example canvas\'s welcome Markdown node and the guides name every way to pan.',
     },
     items: [],
   },
@@ -353,8 +353,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-09-30',
     announce: false,
     lead: {
-      zh: '回忆改成安静的小标签，默认关：输入框旁一个「回忆」，点开是开关、搜索范围（轻量 40 条 / 深挖 2,000 条 / 全量）和带入上下文，改的只对这一次提问生效，「设为默认」写回全局；深挖和全量由判断模型分批看候选，全量先告诉你条数、秒数和费用。判断模型页的开关并进供应商下拉（最后一项「关闭，按规则」）；联网和学术搜索也默认关。每个节点都有可缩放的摘要：一句话的回答、笔记、文件都上梯子。双击卡片上的问题，侧栏编辑框带着原文打开。Harness 插件：思维图顶上是自己的标题带（不再压住红绿灯）；自己的模型接口回来了，添加、拉模型列表、调用都走插件；不再提示桌面版新版本，插件更新提示直接说在插件页重新添加哪个包；桌面版 0.2 写的 v4 会话文件进得了对话地图。',
-      en: 'Recall is a quiet chip, off by default: a "Recall" beside the composer opens the switch, the search reach (light 40 / deep 2,000 / full) and the context brought in; a change there holds for the next ask only, "set as default" writes it back. Deep and full have the decision model read candidates in batches; full first says how many turns, seconds and dollars. The decision model page folds its switch into the provider dropdown (last entry: off, rules decide); web and scholar search start off too. Every node zooms: one-line answers, notes and files get a ladder. Double-clicking a card\'s question opens the side panel editor with the text in place. Harness plugin: the map wears its own title band (clear of the traffic lights); its own model interfaces are back, added, listed and called through the plugin; no more desktop-app update nudge, and the plugin\'s own notice names the package to re-add on the Plugins page; the 0.2 desktop\'s v4 session files reach the atlas.',
+      zh: '回忆改成安静的小标签，默认关：输入框旁一个「回忆」，点开是开关、搜索范围（轻量 40 条 / 深挖 2,000 条 / 全量）和带入上下文，改的只对这一次提问生效，「设为默认」写回全局；深挖和全量由判断模型分批看候选，全量先告诉你条数、秒数和费用。判断模型页的开关并进供应商下拉（最后一项「关闭，按规则」）；联网和学术搜索也默认关。每个节点都有可缩放的摘要：一句话的回答、Markdown 节点、文件都上梯子。双击卡片上的问题，侧栏编辑框带着原文打开。Harness 插件：思维图顶上是自己的标题带（不再压住红绿灯）；自己的模型接口回来了，添加、拉模型列表、调用都走插件；不再提示桌面版新版本，插件更新提示直接说在插件页重新添加哪个包；桌面版 0.2 写的 v4 会话文件进得了对话地图。',
+      en: 'Recall is a quiet chip, off by default: a "Recall" beside the composer opens the switch, the search reach (light 40 / deep 2,000 / full) and the context brought in; a change there holds for the next ask only, "set as default" writes it back. Deep and full have the decision model read candidates in batches; full first says how many turns, seconds and dollars. The decision model page folds its switch into the provider dropdown (last entry: off, rules decide); web and scholar search start off too. Every node zooms: one-line answers, Markdown nodes and files get a ladder. Double-clicking a card\'s question opens the side panel editor with the text in place. Harness plugin: the map wears its own title band (clear of the traffic lights); its own model interfaces are back, added, listed and called through the plugin; no more desktop-app update nudge, and the plugin\'s own notice names the package to re-add on the Plugins page; the 0.2 desktop\'s v4 session files reach the atlas.',
     },
     items: [],
   },
@@ -386,8 +386,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-09-27',
     announce: false,
     lead: {
-      zh: '圈选多个节点后，工具栏多了「更新节点摘要」：用当前选中的模型为它们一次更新四层摘要，文件、便签和短回答自动跳过。进度在右下角，随时可停。旧画布想整体升级到新摘要，圈一下就行。右键单个节点也是同一个入口。',
-      en: 'With several nodes selected, the toolbar gains "Update node summaries": the picked model updates their four summary levels in one go, files, notes and short answers skipped. Progress shows bottom right and can be stopped any time. An older canvas upgrades to the new summaries with one lasso; the right-click item on a single node is the same door.',
+      zh: '圈选多个节点后，工具栏多了「更新节点摘要」：用当前选中的模型为它们一次更新四层摘要，文件、Markdown 节点和短回答自动跳过。进度在右下角，随时可停。旧画布想整体升级到新摘要，圈一下就行。右键单个节点也是同一个入口。',
+      en: 'With several nodes selected, the toolbar gains "Update node summaries": the picked model updates their four summary levels in one go, files, Markdown nodes and short answers skipped. Progress shows bottom right and can be stopped any time. An older canvas upgrades to the new summaries with one lasso; the right-click item on a single node is the same door.',
     },
     items: [
       {

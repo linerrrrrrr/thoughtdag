@@ -118,17 +118,29 @@ try {
     const ui = window.__ui.getState();
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false);
   });
-  await seed('note', { question: prose, recallSource: { runner: 'local', kind: 'memory', title: 'Source', file: 'source.md', turn: 1 } });
+  const original = `<!doctype html><html><head><style>
+    body { padding: 12px; background: #faf9f5 } h1 { color: #376951 } table { width: 560px }
+    </style></head><body><h1>两条路线的停留点</h1><table><thead><tr><th>路线</th><th>观察点</th><th>遮蔽物</th></tr></thead>
+    <tbody><tr><td>河岸</td><td>桥下长椅</td><td>行道树</td></tr></tbody></table>
+    <div style="height: 640px"></div><p>下次回访</p></body></html>`;
+  await page.locator('[data-landing-document] + input').setInputFiles({
+    name: 'Routes.htm', mimeType: 'application/octet-stream', buffer: Buffer.from(original),
+  });
+  await page.locator('.material-file').frameLocator('iframe').getByRole('columnheader', { name: '观察点' }).waitFor();
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), null);
+  await page.waitForFunction(() => window.__store.getState().nodes[0]?.data.attachments[0]?.extractedText?.includes('桥下长椅'));
+  const imported = await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0]);
+  await seed('markdown', { question: prose, recallSource: { runner: 'local', kind: 'memory', title: 'Source', file: 'source.md', turn: 1 } });
   // The first mounted node triggers the application's initial animated fit.
   await page.waitForFunction(() => window.__store.getState().nodes[0]?.measured?.height);
   await page.waitForTimeout(600);
   await checkScroll('Note and citation source', card.locator('.markdown-body p').first(), [...material(), card.locator('[data-recall-source]')]);
-  await seed('note', { question: prose }, { height: 120 });
-  await card.locator('[data-note-edit]').click();
-  const noteEditor = card.locator('[data-note-editor]');
-  await checkScroll('Note editor at minimum height', noteEditor.locator('textarea'),
-    [...material(), noteEditor.getByRole('button', { name: '保存' }), noteEditor.getByRole('button', { name: '取消' })]);
-  await noteEditor.getByRole('button', { name: '取消' }).click();
+  await seed('markdown', { question: prose }, { height: 120 });
+  await card.locator('[data-content-body]').dblclick();
+  const markdownEditor = card.locator('[data-markdown-editor]');
+  await checkScroll('Note editor at minimum height', markdownEditor.locator('textarea'),
+    [...material(), markdownEditor.getByRole('button', { name: '保存' }), markdownEditor.getByRole('button', { name: '取消' })]);
+  await markdownEditor.getByRole('button', { name: '取消' }).click();
 
   await seed('link', { question: prose, linkTitle: 'Snapshot title', linkUrl: 'https://example.org', linkFetchedAt: '2026-11-01' });
   await checkScroll('Link title and capture date', card.locator('[data-content-body]'),
@@ -136,6 +148,29 @@ try {
 
   await seed('file', { attachments: [attachment('Fixture.txt', 'text/plain', prose)] });
   await checkScroll('Plain text', card.locator('[data-file-text-preview]'), file());
+
+  await seed('file', { attachments: [imported] });
+  const frame = card.locator('[data-content-body] iframe');
+  const originalPage = frame.contentFrame();
+  const heading = originalPage.getByRole('heading', { name: '两条路线的停留点' });
+  await heading.waitFor();
+  assert.equal(await heading.evaluate(el => getComputedStyle(el).color), 'rgb(55, 105, 81)');
+  assert.deepEqual(await originalPage.getByRole('columnheader').allTextContents(), ['路线', '观察点', '遮蔽物']);
+  assert.ok(await originalPage.getByRole('table').evaluate(el => el.getBoundingClientRect().right <= el.ownerDocument.documentElement.clientWidth + 1));
+  await checkScroll('Imported HTML layout and file header', frame, file());
+  await card.locator('[data-content-body]').evaluate(el => { el.scrollTop = 0; });
+  await heading.dblclick();
+  await page.locator('[data-reader-body]').frameLocator('iframe').getByRole('cell', { name: '桥下长椅' }).waitFor();
+  await page.locator('[data-material-reader-close]').click();
+  await page.evaluate(() => {
+    const { id, data } = window.__store.getState().nodes[0];
+    window.__store.getState().setAttachmentData(id, data.attachments[0].id, { content: '<h1>Updated source</h1>' });
+  });
+  await originalPage.getByRole('heading', { name: 'Updated source' }).waitFor();
+  await seed('link', { question: 'Saved extraction', linkTitle: 'Routes', linkSnapshotHtml: original, linkUrl: 'https://example.org/routes' });
+  await heading.waitFor();
+  await checkScroll('Saved HTML snapshot', frame, [...material(), card.getByText('Routes', { exact: true })]);
+
   const pair = ['First.txt', 'Second.txt'].map(name => attachment(name, 'text/plain', prose));
   await seed('file', { attachments: pair }, { height: 180 });
   for (const item of pair) {
@@ -167,7 +202,7 @@ try {
     { height: 420 });
   await card.locator('[data-docx-preview]').click();
   await card.locator('[data-superdoc-ready="true"]').waitFor();
-  await checkScroll('Native DOCX', card.locator('[data-superdoc-scroll] .superdoc__sub-document'), [...file(), card.locator('[data-superdoc-export]')]);
+  await checkScroll('Native DOCX', card.locator('[data-superdoc-scroll] .superdoc__sub-document'), [...file(), card.locator('[data-docx-hide-tools]')]);
 
   for (const kind of ['prompt', 'human']) {
     await seed(kind, { question: 'Step title', instruction: prose }, { paradigm: true, height: 185 });
@@ -175,7 +210,7 @@ try {
     if (kind === 'prompt') controls.push(card.getByRole('button', { pressed: false }).last());
     await checkScroll(`Paradigm ${kind} step`, card.locator('textarea'), controls);
   }
-  await seed('note', { question: prose }, { height: null });
+  await seed('markdown', { question: prose }, { height: null });
   await checkScroll('Automatic note height', card.locator('.markdown-body p').first(), material());
   await checkNaturalHeight(400);
   await seed('file', { attachments: [pdfFile] }, { height: null });

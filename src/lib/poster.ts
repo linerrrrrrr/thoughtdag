@@ -256,7 +256,7 @@ export async function exportGedankengangPoster(
       journey = g.text;
     } catch { /* proceed without the paragraph */ }
   }
-  const root = nodes.find((n) => !['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '') && isConversationStart(n.id, edges));
+  const root = nodes.find((n) => !['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '') && isConversationStart(n.id, edges));
   const blob = await drawGedankengangPoster({
     title: (root?.data.question ?? 'ThoughtDAG').replace(/\s+/g, ' ').slice(0, 80),
     journey,

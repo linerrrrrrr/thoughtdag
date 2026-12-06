@@ -120,13 +120,13 @@ export default function RelatedSection({ question, answer }: { question: string;
               </span>
             ))}
             {adding ? (
-              <input
+              <input data-editor="field"
                 value={input}
                 autoFocus
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) { e.preventDefault(); e.stopPropagation(); finishAdding(); } }}
                 placeholder={t('panel.relatedTermPlaceholder')}
-                className="text-control bg-transparent border-b border-accent focus:outline-none px-1 py-0.5 w-[90px] text-ink placeholder:text-ink-faint"
+                className="w-[90px]"
                 data-related-input
               />
             ) : (

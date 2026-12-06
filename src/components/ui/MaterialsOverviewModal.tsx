@@ -1,23 +1,24 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useRef, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Paperclip, LocateFixed, X } from 'lucide-react';
+import { BookOpen, Clock3, Paperclip, Network, LocateFixed, X } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../../lib/content-icons';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useT, fmt } from '../../i18n';
 import { overviewEntryExcerpt } from '../../lib/overview-entry-name';
+import './OverviewDialog.css';
 
 // Every material on the canvas, in one place — the sibling of the
 // highlights overview. Attachments wherever they live (thought nodes and
-// file nodes alike) plus note and link materials, two lenses (by time /
+// file nodes alike) plus Markdown and link materials, two lenses (by time /
 // by node), each row pinpointing its node and opening straight into the
 // reader when there is something to read.
 
 interface Entry {
   key: string;
   name: string;
-  icon: 'pdf' | 'img' | 'txt' | 'note' | 'link';
+  icon: 'pdf' | 'img' | 'txt' | 'markdown' | 'link';
   mime?: string;
   sizeKB?: number;
   at?: string;
@@ -41,7 +42,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
     const out: Entry[] = [];
     for (const n of nodes) {
       const kind = n.data.stepKind;
-      if (kind === 'note' || kind === 'link') {
+      if (kind === 'markdown' || kind === 'link') {
         const title = kind === 'link'
           ? (n.data.linkTitle || n.data.linkUrl || '—')
           : (n.data.question.split('\n')[0].replace(/^#+\s*/, '').slice(0, 60) || '—');
@@ -80,22 +81,27 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
   const sortBtn = (v: 'time' | 'node', label: string) => (
     <button
       onClick={() => setSort(v)}
-      className={`text-control px-2.5 py-1 rounded-tag transition-colors ${sort === v ? 'bg-accent/10 text-accent' : 'text-ink-faint hover:bg-wash'}`}
+      aria-label={label} aria-pressed={sort === v}
+      className={`overview-dialog-sort text-control px-2.5 py-1 rounded-tag transition-colors ${sort === v ? 'bg-accent/10 text-accent' : 'text-ink-faint hover:bg-wash'}`}
     >
-      {label}
+      {v === 'time' ? <Clock3 size={15} aria-hidden /> : <Network size={15} aria-hidden />}
+      <span>{label}</span>
     </button>
   );
 
   return createPortal((
     <div data-materials-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('matov.title')} tabIndex={-1} className="bg-card rounded-panel shadow-lg border border-line w-[640px] max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-line shrink-0">
-          <Paperclip size={15} strokeWidth={1.75} className="text-warm" />
-          <span className="text-section font-semibold text-ink">{t('matov.title')}</span>
-          <span className="text-meta text-ink-faint">{fmt(t('matov.count'), { n: entries.length })}</span>
-          <div className="flex-1" />
-          {sortBtn('time', t('hlov.byTime'))}
-          {sortBtn('node', t('hlov.byNode'))}
+      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('matov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
+          <div className="overview-dialog-title">
+            <Paperclip size={15} strokeWidth={1.75} className="shrink-0 text-warm" />
+            <span className="text-section font-semibold text-ink" data-tooltip={t('matov.title')} data-tooltip-overflow>{t('matov.title')}</span>
+            <span className="text-meta text-ink-faint">{fmt(t('matov.count'), { n: entries.length })}</span>
+          </div>
+          <div className="overview-dialog-controls">
+            {sortBtn('time', t('hlov.byTime'))}
+            {sortBtn('node', t('hlov.byNode'))}
+          </div>
           <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('matov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
             <X size={15} strokeWidth={1.75} />
           </button>
@@ -106,7 +112,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
           {entries.map((e, i) => {
             const entry = fmt(t('matov.record'),{n:i + 1,name:overviewEntryExcerpt(e.name)});
             const locate = fmt(t('overview.locateRecord'),{entry});
-            const Icon = e.icon === 'note' || e.icon === 'link' ? nodeKindIcons[e.icon] : fileIconFor(e.name, e.mime);
+            const Icon = e.icon === 'markdown' || e.icon === 'link' ? nodeKindIcons[e.icon] : fileIconFor(e.name, e.mime);
             return (
               <div key={e.key}>
                 {e.showGroup && (
@@ -114,7 +120,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                 )}
                 <div role="listitem" aria-label={entry} className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
-                    e.icon === 'note' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
+                    e.icon === 'markdown' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
                   }`}>
                     <Icon size={14} strokeWidth={1.75} />
                   </span>

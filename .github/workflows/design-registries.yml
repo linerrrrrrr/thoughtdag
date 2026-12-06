@@ -34,6 +34,7 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$APP_URL" >/dev/null
+          npm run test:layout-visibility
           node scripts/test-node-input-region-ui.mjs
           node scripts/test-canvas-type-scale-ui.mjs
           npm run test:spacing-ui
@@ -42,3 +43,10 @@ jobs:
           node scripts/test-document-cursor-ui.mjs
           node scripts/test-reader-drag-cursors-ui.mjs
           node scripts/test-canvas-html-ui.mjs
+      - name: Upload failed control layout screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-layout
+          path: local-tests/layout-visibility/*.png
+          if-no-files-found: ignore

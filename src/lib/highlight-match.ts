@@ -2,8 +2,12 @@ import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import type { Highlight, ThoughtData } from '../types';
 
+export function conversationHighlights(highlights: Highlight[] | undefined, turn: 'question' | 'response'): Highlight[] {
+  return (highlights ?? []).filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn);
+}
+
 export function conversationHighlightTexts(highlights: Highlight[] | undefined, turn: 'question' | 'response'): Set<string> {
-  return new Set((highlights ?? []).filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn).map(mark => mark.text));
+  return new Set(conversationHighlights(highlights, turn).map(mark => mark.text));
 }
 
 // Highlights are captured from the rendered passage but must be located in
@@ -96,7 +100,7 @@ const attachmentCandidates = new WeakMap<ThoughtData, Highlight[]>();
 export function attachmentHighlights(data: ThoughtData, attachmentId: string): Highlight[] {
   let candidates = attachmentCandidates.get(data);
   if (!candidates) {
-    const material = ['file', 'note', 'link'].includes(data.stepKind ?? '');
+    const material = ['file', 'markdown', 'link'].includes(data.stepKind ?? '');
     let answer: ReturnType<typeof renderedHighlightText> | undefined;
     candidates = (data.highlights ?? []).filter(mark => {
       if (mark.source) return false;

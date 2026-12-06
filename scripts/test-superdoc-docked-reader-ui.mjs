@@ -28,6 +28,13 @@ const page = await context.newPage();
 page.setDefaultTimeout(30000);
 const checks = [], errors = [], writes = [];
 const check = message => { checks.push(message); console.log('PASS', message); };
+async function checkEditingViewport(surface) {
+  const chrome = await surface.locator('.docx-view-host').evaluate(host => {
+    const css = getComputedStyle(host);
+    return [host.matches(':focus-within'), css.borderWidth, css.outlineStyle, css.boxShadow];
+  });
+  assert.deepEqual(chrome, [true, '0px', 'none', 'none'], 'The active native document has no viewport frame');
+}
 page.on('pageerror', error => errors.push(error.message));
 await context.routeWebSocket('**', socket => socket.close());
 await context.route('**/api/**', route => {
@@ -44,23 +51,37 @@ try {
   await page.evaluate(nodes => {
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     const ui = window.__ui.getState();
-    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('dock');
+    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('dock'); ui.setCanvasDetail('full');
   }, nodes);
+  await page.locator('[data-docx-preview]').nth(1).waitFor();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 }));
   for (let index = 1; index <= 2; index++) {
     const card = page.locator(`[data-superdoc-editor="dock-att-${index}"]`);
     await card.locator('[data-docx-preview]').click();
     await card.locator('.superdoc-text-run').first().waitFor();
   }
-  await page.waitForTimeout(500);
   await page.evaluate(() => {
     window.__dockSessions = [1, 2].map(index => document.querySelector(`[data-superdoc-scroll="dock-att-${index}"]`).__docxSession);
     window.__dockInstances = window.__dockSessions.map(session => session.instance);
-    window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 });
   });
   await page.locator('[data-document-open="dock-att-1"]').click();
   await page.locator('[data-reader-docked] [data-superdoc-scroll="dock-att-1"]').waitFor();
   await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 }));
   check('Explicitly opening document A docks the same native editor beside the canvas');
+
+  for (const surface of ['.react-flow__node[data-id="dock-node-1"]', '[data-reader-docked]']) {
+    const resume = page.locator(surface).getByRole('button', { name: '在此继续编辑' });
+    const gap = await resume.evaluate(button => {
+      const view = button.closest('[data-superdoc-editor]').querySelector('.docx-view-host').getBoundingClientRect();
+      const state = button.getBoundingClientRect();
+      return Math.max(...['top', 'right', 'bottom', 'left'].map(edge => Math.abs(view[edge] - state[edge])));
+    });
+    assert.ok(gap < 1, `Resume action should fill the document viewport in ${surface}, offset ${gap}px`);
+    await resume.click();
+    await page.locator(surface).locator('[data-superdoc-scroll="dock-att-1"]').waitFor();
+  }
+  check('Resuming in the node and reader covers the full document viewport in both locations');
 
   const nodeB = page.locator('.react-flow__node[data-id="dock-node-2"]');
   await nodeB.locator('.material-header .material-label').click();
@@ -78,6 +99,7 @@ try {
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('CANVAS-EDIT ', { delay: 25 });
   await page.waitForFunction(() => window.__dockSessions[1].element.innerText.includes('CANVAS-EDIT'));
+  await checkEditingViewport(nodeB);
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'dock-node-1');
   assert.equal(await nodeB.locator('[data-superdoc-scroll="dock-att-2"]').count(), 1);
   assert.ok(await page.evaluate(() => !window.__dockSessions[0].element.innerText.includes('CANVAS-EDIT')));
@@ -96,6 +118,7 @@ try {
   await page.keyboard.type('DRAFT[]');
   await page.keyboard.press('ArrowLeft');
   await page.waitForFunction(() => window.__dockSessions[1].element.innerText.includes('DRAFT[]'));
+  await checkEditingViewport(page.locator('[data-reader-docked]'));
   await page.evaluate(() => {
     window.__ui.getState().setReaderWidth(1108);
     return window.__rf.setViewport({ x: -5000, y: 0, zoom: 0.85 }, { duration: 0 });
@@ -134,6 +157,8 @@ try {
     const original = instance.export;
     instance.export = async () => { instance.export = original; throw new Error('Test save failure'); };
   });
+  const closeProperties = page.locator('[data-selection-properties-close]');
+  if (await closeProperties.isVisible()) await closeProperties.click();
   await cardFreeze.click();
   await confirm.getByRole('button', { name: '保存并冻结' }).click();
   await page.waitForFunction(() => !document.querySelector('[data-document-freeze="dock-att-2"]').disabled
@@ -149,7 +174,10 @@ try {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   for (const surface of [reader, nodeB]) {
     await surface.locator('[data-document-freeze="dock-att-2"][aria-pressed="true"]').waitFor();
-    const preview = surface.locator('[data-docx-preview]');
+    const preview = surface.locator('[data-docx-preview][aria-busy="false"]');
+    // The draft was typed at Ctrl+Home. A virtualized preview can open at a
+    // later reading anchor, so navigate to the first paragraph before copying.
+    await preview.evaluate(view => { view.scrollTop = 0; });
     await preview.getByText(/DRAFT\[HERE\]/).first().waitFor();
     await preview.click({ position: { x: 30, y: 30 } });
     await preview.evaluate(el => {
@@ -188,7 +216,9 @@ try {
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('dock-node-2', { attachmentId: 'dock-att-2' }));
   await reader.locator('[data-document-freeze][aria-pressed="true"]').waitFor();
-  await reader.locator('[data-docx-preview]').getByText(/DRAFT\[HERE\]/).first().waitFor();
+  const reopenedPreview = reader.locator('[data-docx-preview][aria-busy="false"]');
+  await reopenedPreview.evaluate(view => { view.scrollTop = 0; });
+  await reopenedPreview.getByText(/DRAFT\[HERE\]/).first().waitFor();
   await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 0, zoom: 0.85 }, { duration: 0 }));
   const headerB = await nodeB.locator('.material-header .material-label').boundingBox();
   const beforeX = await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'dock-node-2').position.x);

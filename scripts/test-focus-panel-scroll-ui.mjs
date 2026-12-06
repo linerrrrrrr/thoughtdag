@@ -267,9 +267,18 @@ const nestedEditorRegression = async () => {
   await wheel(editor, 140);
   await wheel(editor, 140);
   const nested = await scrolls();
-  const textarea = await editor.evaluate(el => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
+  // At fractional UI zoom the rounded CSSOM heights can overstate the reachable end.
+  const measureBottom = el => {
+    const top = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    const max = el.scrollTop;
+    el.scrollTop = top;
+    return { top, max };
+  };
+  const textarea = await editor.evaluate(measureBottom);
+  const pane = await question().evaluate(measureBottom);
   near(textarea.top, textarea.max, 'The last textarea pixels are consumed');
-  near(nested.question.top, nested.question.max, 'The last pane pixels are consumed');
+  near(pane.top, pane.max, 'The last pane pixels are consumed');
   near(nested.page.top, 0, 'Nested textarea overflow stops at the question pane boundary');
   near(nested.answer.top, 0, 'Textarea overscroll does not enter the sibling answer');
   assert.equal(await editor.inputValue(), draft);

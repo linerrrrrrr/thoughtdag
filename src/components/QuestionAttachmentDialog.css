@@ -21,18 +21,15 @@
   box-shadow: var(--shadow-xl);
 }
 
-.question-attachment-dialog header,
-.question-attachment-dialog footer {
+.question-attachment-dialog header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex: none;
-  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
 }
-.question-attachment-dialog header { border-bottom: 1px solid var(--color-line); }
-.question-attachment-dialog footer { justify-content: flex-end; border-top: 1px solid var(--color-line); }
-.question-attachment-dialog footer button { border-radius: var(--radius-control); padding: 6px 16px; }
+.question-attachment-dialog :is(header, footer) { flex: none; padding: 10px 16px; }
+.question-attachment-dialog footer { border-top: 1px solid var(--color-line); }
 .question-attachment-icon {
   flex: none;
   display: grid;
@@ -82,25 +79,12 @@
 }
 
 .question-attachment-field { display: grid; gap: 5px; color: var(--color-ink-muted); }
-.question-attachment-name-field,
-.question-attachment-field textarea {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
 .question-attachment-name-field { display: flex; align-items: baseline; }
-.question-attachment-name-field input { flex: 1; min-width: 0; padding: 7px 10px; outline: none; }
+.question-attachment-name-field input { flex: 1; }
 .question-attachment-name-field > span {
   max-width: 35%;
   overflow: hidden;
-  padding-right: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-ink-muted);
 }
-.question-attachment-field textarea { padding: 7px 10px; resize: vertical; }
-.question-attachment-name-field:focus-within,
-.question-attachment-field textarea:focus { outline: 2px solid var(--color-accent); outline-offset: 1px; }

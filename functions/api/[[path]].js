@@ -59,7 +59,7 @@ function baseDirective() {
   return [
     `Current date: ${new Date().toISOString().slice(0, 10)}.`,
     'Respond in the language of the latest user message unless asked otherwise.',
-    'Bracketed markers such as [Note], [Reference: …], [Link snapshot: …], [Important]…[/Important] and [Stale: …] are provenance labels attached to your context by the canvas. Use them to judge where information came from and how much to trust it; never repeat the markers themselves in your answer.',
+    'Bracketed markers such as [Markdown], [Reference: …], [Link snapshot: …], [Important]…[/Important] and [Stale: …] are provenance labels attached to your context by the canvas. Use them to judge where information came from and how much to trust it; never repeat the markers themselves in your answer.',
   ].join(' ');
 }
 

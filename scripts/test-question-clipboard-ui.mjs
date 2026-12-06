@@ -79,6 +79,36 @@ async function verifyTrayAboveQuestion(surface, textarea) {
   assert.ok(above, 'Attachments appear above the question text');
 }
 
+async function checkQuestionFocus(textarea, outerFrame) {
+  await textarea.focus();
+  const result = await textarea.evaluate(async (el, selector) => {
+    const owner = el.closest(selector);
+    await Promise.all(owner.getAnimations().map(animation => animation.finished));
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-accent)';
+    el.parentElement.append(probe);
+    const expectedBorder = getComputedStyle(probe).color;
+    probe.remove();
+    const field = getComputedStyle(el);
+    const frame = getComputedStyle(owner);
+    const primary = owner.querySelector('.question-composer-primary');
+    return {
+      focused: el.matches(':focus'), expectedBorder, color: frame.borderTopColor, border: frame.borderTopStyle,
+      padding: frame.paddingTop, fieldBorder: field.borderTopWidth, fieldOutline: field.outlineStyle,
+      fieldShadow: field.boxShadow, ownerShadow: frame.boxShadow, primaryRadius: primary && getComputedStyle(primary).borderRadius,
+    };
+  }, outerFrame);
+  assert.ok(result.focused);
+  assert.equal(result.border, 'solid');
+  assert.equal(result.color, result.expectedBorder);
+  assert.equal(result.fieldOutline, 'none');
+  assert.equal(result.fieldBorder, '0px');
+  assert.equal(result.fieldShadow, 'none');
+  assert.equal(result.ownerShadow, 'none');
+  if (outerFrame === '.landing-composer') assert.equal(result.padding, '18px');
+  else assert.equal(result.primaryRadius, '50%', 'The round send button belongs to the same frame');
+}
+
 async function visibleAt(locator, edge) {
   return locator.evaluate((element, edge) => {
     const rect = element.getBoundingClientRect();
@@ -191,6 +221,7 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 120, y: 150, zoom: 1 }, { duration: 0 }));
   await page.waitForFunction(id => Math.abs(document.querySelector(`.react-flow__node[data-id="${id}"]`).getBoundingClientRect().width - 520) <= 1, id);
   await verifyTrayAboveQuestion(card, input);
+  await checkQuestionFocus(input, '.question-composer');
   await page.screenshot({ path: `${output}/node-light.png` });
   assert.ok(await visibleAt(card.locator('[data-question-attachment] img'), 'bottom'), 'The full first thumbnail fits in a 520 × 300 node');
   assert.ok(await visibleAt(input, 'line'), 'At least one question line remains visible after inserting the first image');
@@ -335,6 +366,7 @@ try {
   assert.equal(await paste(panelInput, [{ name: '资料.txt', type: 'text/plain', content: '这是粘贴的资料正文。' }], 'C:\\资料\\资料.txt'), true);
   await page.waitForFunction(id => window.__store.getState().nodes.find(item => item.id === id)?.data.attachments.length === 2, id);
   assert.equal(await panel.locator('[data-question-attachment]').count(), 2);
+  await checkQuestionFocus(panelInput, '.question-composer');
   assert.equal(await card.locator('[data-question-attachment]').count(), 2);
   assert.equal(await panelInput.inputValue(), '请结合附件回答');
   assert.equal(await paste(panelInput, [pdfFile]), true);
@@ -433,6 +465,7 @@ try {
   assert.equal(await paste(landingInput, [imageFile], 'C:\\图片\\截图.png'), true);
   await landing.locator('[data-question-attachment]').waitFor();
   await verifyTrayAboveQuestion(landing, landingInput);
+  await checkQuestionFocus(landingInput, '.landing-composer');
   await landing.locator('[data-attachment-open]').click();
   await textField.fill('首页图片说明');
   await save.click();

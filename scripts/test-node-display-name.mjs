@@ -75,7 +75,7 @@ try {
     assert.ok(result.length <= 48);
   });
   test('material names use headings, filenames, and link titles', () => {
-    assert.equal(name({ stepKind: 'note', question: '# 请假管理\n正文不进入名称' }, '便签'), '请假管理');
+    assert.equal(name({ stepKind: 'markdown', question: '# 请假管理\n正文不进入名称' }, 'Markdown 节点'), '请假管理');
     assert.equal(name({ stepKind: 'file', attachments: [{ name: 'D:\\reports\\预算.xlsx' }] }, '文件'), '预算.xlsx');
     const longFile = name({ stepKind: 'file', attachments: [{ name: '年度财务分析报告预算执行情况修订版.xlsx' }] }, '文件');
     assert.ok([...longFile].length <= 14);

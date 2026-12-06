@@ -5,7 +5,7 @@ import { t } from '../i18n';
 export const readonlyOmissions = {
   workspace: '[data-content-palette], [data-model-picker-trigger], [data-model-picker-panel], [data-project-menu], [data-settings-entry], [data-toolbar-more], [data-toolbar-more-panel], [data-chat-entry], [data-search-entry], [data-canvas-search], [data-layout-entry], [data-canvas-layout-panel], [data-canvas-detail-trigger], [data-canvas-detail-panel], [data-selection-target-control], [data-selection-toolbar], .canvas-toolbar-context, [data-settings-section]',
   geometry: '.react-flow__resize-control, .react-flow__controls-interactive, [data-frame-carry-toggle], [data-panel-resize], [data-reader-resize], [data-edge-inspector]',
-  edit: '[data-export-omit], .object-action-danger, [data-edit-question], [data-edit-response], [data-note-edit], [data-resume-note-draft], .node-metadata-actions, [data-edit-toggles], [data-edit-submit], [data-edit-cancel], [data-highlighter-toggle], [data-reader-clip-toggle], [data-clip-overlay], [data-attachment-remove], .question-attach-button, .material-upload',
+  edit: '[data-export-omit], .object-action-danger, [data-edit-question], [data-edit-response], .node-metadata-actions, [data-edit-toggles], [data-edit-submit], [data-edit-cancel], [data-highlighter-toggle], [data-reader-clip-toggle], [data-clip-overlay], [data-attachment-remove], .question-attach-button, .material-upload',
   execution: '.node-ask-actions, [data-question-send], [data-ask-submit], [data-ask-toggles], [data-agent-instruction], [data-agent-session-pin], [data-agent-stop], [data-open-in-terminal], [data-reader-askbar], [data-web-toggle], [data-scholar-toggle], [data-image-recognize], [data-chat-suggestions], [data-chat-input], [data-chat-send]',
   files: '[data-document-original], [data-superdoc-toolbar], [data-docx-reader-toolbar], [data-superdoc-save], [data-superdoc-export], [data-pdf-mode], [data-pdf-save], [data-pdf-delete-annotation], [data-pdf-region-layer], [data-v2-ime-host]',
 } as const;
@@ -26,7 +26,7 @@ const labels = [
   '[data-context-sources-trigger]', '[data-node-token-usage]', '[data-condensed-from]', '[data-stale-badge]', '[data-attachment-open]',
   '.input-source-heading', '.input-source-open', '[data-local-path]', '[data-export-reading-label]', '[data-reader-material-picker] > button',
 ].join(',');
-const savedFields = '[data-node-paradigm] input, [data-node-paradigm] textarea, [data-note-editor] textarea, [data-frame-title-editor], [data-node-title-input], [data-node-summary-input], [data-canvas-question-editor], [data-canvas-response-editor], [data-pdf-comment-editor] textarea, [data-extraction-editor] textarea';
+const savedFields = '[data-node-paradigm] input, [data-node-paradigm] textarea, [data-markdown-editor] textarea, [data-frame-title-editor], [data-node-title-input], [data-node-summary-input], [data-canvas-question-editor], [data-canvas-response-editor], [data-pdf-comment-editor] textarea, [data-extraction-editor] textarea';
 
 function asLabel(element: HTMLElement, text?: string) {
   const label = element.ownerDocument.createElement('span');
@@ -43,6 +43,10 @@ function asLabel(element: HTMLElement, text?: string) {
 export function applyReadonlyCanvas(root: ParentNode) {
   for (const template of root.querySelectorAll('template')) applyReadonlyCanvas(template.content);
   for (const hit of root.querySelectorAll(Object.values(readonlyOmissions).join(','))) hit.remove();
+  for (const surface of root.querySelectorAll('[data-markdown-edit-surface]')) {
+    for (const attribute of ['data-markdown-edit-surface', 'tabindex', 'role', 'aria-label', 'aria-keyshortcuts']) surface.removeAttribute(attribute);
+    surface.removeAttribute('data-cursor');
+  }
   for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(savedFields)) asLabel(field, field.value);
   for (const control of root.querySelectorAll<HTMLElement>('button, input, textarea, select, [role="button"], [role="menuitem"]')) {
     if (control.matches(navigation)) {

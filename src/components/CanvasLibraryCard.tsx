@@ -142,7 +142,7 @@ export default function CanvasLibraryCard({ project, active, busy, onOpen, onMov
         <div className="canvas-library-card-name" data-collection-part="item-title">
           {draftName === null ? project.name : (
             <div className="canvas-library-name-editor" ref={editorRef} onBlur={edit.onBlur}>
-              <input autoFocus aria-label={t('library.canvasName')} value={draftName}
+              <input data-editor="field" className="flex-1 text-title" autoFocus aria-label={t('library.canvasName')} value={draftName}
                 readOnly={saving} onFocus={event => event.currentTarget.select()} onChange={event => setDraftName(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Enter' && !isImeComposing(event)) {

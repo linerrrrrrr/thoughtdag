@@ -38,7 +38,7 @@ function revealConversationTurn(host: Element, turn: 'question' | 'response', ma
 function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark, tick: HTMLElement) {
   const ui = useUiStore.getState();
   const card = tick.closest<HTMLElement>('.react-flow__node');
-  const conversationTurn = !mark.attachmentId && !['file', 'link', 'note'].includes(data.stepKind ?? '')
+  const conversationTurn = !mark.attachmentId && !['file', 'link', 'markdown'].includes(data.stepKind ?? '')
     ? mark.source ?? 'response' : undefined;
   const openReader = () => ui.setReaderNodeId(id, { rulerMark: { ...mark }, attachmentId: mark.attachmentId, conversationTurn });
   if (ui.readerNodeId === id) { openReader(); return; }

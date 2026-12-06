@@ -178,9 +178,9 @@
   --thumbnail-line: var(--color-accent);
 }
 .canvas-library-map-node.is-material {
-  --thumbnail-fill: var(--color-material-note);
-  --thumbnail-line: var(--color-material-note-ink);
-  --thumbnail-ink: var(--color-material-note-ink);
+  --thumbnail-fill: var(--color-material-markdown);
+  --thumbnail-line: var(--color-material-markdown-ink);
+  --thumbnail-ink: var(--color-material-markdown-ink);
 }
 .canvas-library-map-shell { fill: var(--thumbnail-fill); stroke: var(--thumbnail-line); stroke-width: 1; }
 .canvas-library-map-title, .canvas-library-map-answer { fill: none; stroke: var(--thumbnail-ink); stroke-linecap: round; stroke-width: .9; }
@@ -222,11 +222,6 @@
 .canvas-library-card-actions button { pointer-events: auto; }
 .canvas-library-card-actions button, .canvas-library-name-editor { position: relative; }
 .canvas-library-card-actions button:disabled { opacity: .5; }
-.canvas-library-name-editor input {
-  min-width: 0; flex: 1; min-height: var(--spacing-control-size);
-  padding-inline: var(--spacing-related); border: 1px solid var(--color-accent);
-  border-radius: var(--radius-control); background: var(--color-surface);
-}
 @container canvas-library-card (max-width: 21rem) {
   .canvas-library-card-body[data-collection-part="item-copy"] { grid-template-columns: minmax(0, 1fr); }
   .canvas-library-card-actions { grid-area: 4 / 1; }

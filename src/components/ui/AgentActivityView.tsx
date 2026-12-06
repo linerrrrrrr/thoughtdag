@@ -4,13 +4,34 @@ import type { AgentActivityEntry, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
 import { AnswerMarkdown, Markdown } from '../Markdown';
 import { ConversationLink } from '../ConversationLink';
+import { activeAgentActivity } from '../../lib/agent-activity';
+import { formatAnswerDuration, recordedTurnDurationMs, validDurationMs } from '../../lib/answer-duration';
+import ReasoningDisclosure from './ReasoningDisclosure';
 import './AgentActivityView.css';
+
+/** The first line of a completed answer belongs to the selected version. */
+export function AnswerWorkSummary({ data, compact, editing, questionHighlights, penActive }: {
+  data: ThoughtData; compact?: boolean; editing?: boolean; questionHighlights?: Set<string>; penActive?: boolean;
+}) {
+  const t = useT();
+  const entries = activeAgentActivity(data);
+  const duration = validDurationMs(data.responseDurationsMs?.[data.responseIndex]) ?? recordedTurnDurationMs(entries);
+  const durationLabel = duration === undefined ? undefined : formatAnswerDuration(duration, t);
+  if (entries.some(entry => entry.kind !== 'message')) {
+    return <AgentActivityView entries={entries} compact={compact} durationLabel={durationLabel} failed={data.generationFailed}
+      base={data.agentSession?.cwd ?? data.importSource?.cwd} questionHighlights={questionHighlights} penActive={penActive} />;
+  }
+  if (editing) return null;
+  const reasoning = data.reasonings?.[data.responseIndex];
+  if (reasoning) return <ReasoningDisclosure text={reasoning} durationLabel={durationLabel} />;
+  return durationLabel ? <p className="answer-duration" data-answer-duration>{durationLabel}</p> : null;
+}
 
 // The ordered runtime transcript is a reading surface, separate from the
 // answer used as context. Finished runs keep their process behind a disclosure.
-export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, questionHighlights, penActive, answerData }: {
+export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, questionHighlights, penActive, answerData, durationLabel }: {
   entries: AgentActivityEntry[]; running?: boolean; compact?: boolean; base?: string; failed?: boolean;
-  questionHighlights?: Set<string>; penActive?: boolean; answerData?: ThoughtData;
+  questionHighlights?: Set<string>; penActive?: boolean; answerData?: ThoughtData; durationLabel?: string;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState<boolean | null>(null);
@@ -41,13 +62,18 @@ export function AgentActivityView({ entries, running = false, compact = false, b
 
   if (!shown.length) return null;
   return (
-    <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-running={running || undefined}>
-      <button type="button" className="activity-heading" aria-expanded={open} data-activity-history onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
-        {running ? <Loader2 size={14} className="activity-spinner text-accent shrink-0" /> : <Activity size={14} className="shrink-0" />}
-        <span>{label}</span>
-        {!running && elapsedMs > 0 && <span className="text-meta text-ink-faint font-normal tabular-nums">{(elapsedMs / 1000).toFixed(elapsedMs < 10000 ? 1 : 0)} s</span>}
-        <span className="text-meta text-ink-faint font-normal tabular-nums">{fmt(t('activity.events'), { count: shown.length })}</span>
-        {open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />}
+    <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined} data-running={running || undefined}>
+      <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
+        {durationLabel ? <>
+          <span data-answer-duration>{durationLabel}</span>
+          {(failed || interrupted) && <span className="text-meta">{label}</span>}
+        </> : <>
+          {running ? <Loader2 size={14} className="activity-spinner text-accent shrink-0" /> : <Activity size={14} className="shrink-0" />}
+          <span>{label}</span>
+          {!running && elapsedMs > 0 && <span className="text-meta text-ink-faint font-normal tabular-nums">{(elapsedMs / 1000).toFixed(elapsedMs < 10000 ? 1 : 0)} s</span>}
+          <span className="text-meta text-ink-faint font-normal tabular-nums">{fmt(t('activity.events'), { count: shown.length })}</span>
+        </>}
+        {open ? <ChevronDown size={13} aria-hidden className="shrink-0" /> : <ChevronRight size={13} aria-hidden className="shrink-0" />}
       </button>
       {!open && running && latestNote?.text && <p className="activity-preview">{preview(latestNote.text)}</p>}
       {!open && instructions.length > 0 && <ol className="activity-list" role="log" aria-live="off" data-activity-user-summary>

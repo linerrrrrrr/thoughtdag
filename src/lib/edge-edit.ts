@@ -41,7 +41,7 @@ export function applyBatchEdgeSettings(nodes: ThoughtNode[], edges: ThoughtEdge[
 export function edgeEditRestriction(edge: ThoughtEdge, nodes: ThoughtNode[]): EdgeEditRestriction | null {
   const endpoints = nodes.filter((node) => node.id === edge.source || node.id === edge.target);
   if (endpoints.some((node) => node.data.stepKind === 'frame')) return 'frame';
-  if (endpoints.some((node) => ['note', 'file', 'link'].includes(node.data.stepKind ?? ''))) return 'material';
+  if (endpoints.some((node) => ['markdown', 'file', 'link'].includes(node.data.stepKind ?? ''))) return 'material';
   return null;
 }
 

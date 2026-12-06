@@ -186,6 +186,35 @@ try {
   assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 0);
   pass('IME, outside clicks, and layered Escape preserve unsent drafts and never submit');
 
+  const bubble = surface => surface.locator('[data-conversation-user-message]');
+  const draftText = '保留在气泡里的首问草稿';
+  await canvasInput().fill(draftText);
+  await settle();
+  const questionSurfaces = [card(nodeId), panel];
+  await card(nodeId).getByRole('button', { name: '显示为聊天气泡' }).press('Space');
+  await settle();
+  assert.equal(await focused(card(nodeId).locator('[data-edit-question]')), true);
+  for (const surface of questionSurfaces) {
+    assert.equal(await bubble(surface).locator('p').innerText(), draftText);
+    assert.equal(await bubble(surface).locator('[data-question-draft-label]').innerText(), '未发送草稿');
+    assert.ok(await surface.locator('[data-edit-question]').isVisible());
+    assert.equal(await surface.locator('[data-show-question-bubble]').count(), 0);
+  }
+  assert.equal((await data()).question, '');
+  assert.equal(await canvasInput('draft-agent').count(), 1);
+  await panel.locator('[data-edit-question]').click();
+  assert.equal(await panelInput().inputValue(), draftText);
+  await panelInput().fill('');
+  await panel.getByRole('button', { name: '显示为聊天气泡' }).press('Enter');
+  await settle();
+  assert.equal(await focused(panel.locator('[data-edit-question]')), true);
+  assert.equal(await bubble(card(nodeId)).innerText(), '未发送草稿');
+  assert.equal(await draft(), '');
+  await card(nodeId).locator('[data-edit-question]').click();
+  assert.equal(await canvasInput().inputValue(), '');
+  assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 0);
+  pass('Canvas and panel return keyboard focus to the reading pencil and preserve written and empty drafts without sending');
+
   await panelInput().fill('凝练期间保留这个草稿');
   await page.evaluate(() => window.__ui.getState().setCondenseRun({
     status: 'building', current: 0, total: 1, streaming: '', originalIds: ['draft-api', 'draft-agent'], distillIds: [],
@@ -219,6 +248,12 @@ try {
   });
   await page.setViewportSize({ width: 1000, height: 800 });
   await setViewport(.72);
+  const composer = card(nodeId).locator('.node-question-composer');
+  const modelRight = await composer.locator('[data-model-picker-trigger]').evaluate(button =>
+    Math.max(button.getBoundingClientRect().right, ...Array.from(button.children, child => child.getBoundingClientRect().right)));
+  const sendButton = await composer.locator('[data-ask-submit]').boundingBox();
+  assert.ok(sendButton && modelRight <= sendButton.x,
+    'The model trigger leaves the send button accessible at narrow canvas zoom');
   await page.screenshot({ path: `${output}/dark-en-narrow.png`, animations: 'disabled' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert.equal(await canvasInput().count(), 1);
@@ -329,11 +364,59 @@ try {
   pass('The canvas and details show authored list numbers and reopening the editor restores the exact source');
   await card(nodeId).locator('[data-edit-question]').click();
   await canvasInput().fill('在画布修订问题');
+  await settle();
+  await card(nodeId).locator('[data-edit-toggles] [data-show-question-bubble]').click();
+  await settle();
+  assert.equal(await bubble(card(nodeId)).locator('p').innerText(), '在画布修订问题');
+  assert.equal((await data()).question, '只明确发送一次');
+  assert.equal((await data()).response, 'Fixture answer');
+  assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 3);
+  const exportedBubble = await bubble(card(nodeId)).evaluate(async element => {
+    const { clonePassiveElement } = await window.__importLive('/src/lib/canvas-html-surface.ts');
+    return (await clonePassiveElement(element)).textContent;
+  });
+  assert.equal(exportedBubble, '只明确发送一次');
+  await bubble(card(nodeId)).dblclick();
+  assert.equal(await canvasInput().inputValue(), '在画布修订问题');
   await canvasInput().press('Enter');
   await canvasInput().waitFor({ state: 'detached' });
   assert.equal((await data()).question, '在画布修订问题');
   assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 4);
   pass('Enter submits a revised question once from either surface');
+
+  await page.evaluate(id => {
+    window.__ui.getState().setPanelOpen(false);
+    const preview = document.createElement('canvas').toDataURL('image/png').split(',')[1];
+    const attachments = ['image_01.png', 'image_02.png'].map(name => ({
+      id: name, name, type: 'image/png', size: preview.length, content: preview,
+    }));
+    window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === id ? { ...node,
+      data: { ...node.data, attachments, detailLevel: 'compact', isCollapsed: true, interruptedResponses: [true] },
+    } : node) }));
+    window.getSelection().removeAllRanges();
+  }, nodeId);
+  await setViewport(.6);
+  await card(nodeId).locator('[data-node-overview-surface]').click({ button: 'right' });
+  await page.locator('[data-node-context-menu]').getByRole('button', { name: /聊天气泡|chat bubble/i }).click();
+  assert.equal(await bubble(card(nodeId)).innerText(), '在画布修订问题');
+  assert.equal(await card(nodeId).locator('[data-question-attachment] img').count(), 2);
+  assert.deepEqual((await data()).interruptedResponses, [true]);
+  assert.equal((await data()).response, 'Fixture answer');
+  assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 4);
+  pass('The node menu reveals a bubble even from compact detail with a stopped answer and two image attachments');
+
+  await page.evaluate(id => window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === id
+    ? { ...node, data: { ...node.data, stepKind: 'human', question: '', response: '', responses: [],
+      responseIndex: -1, questionBubbleVersion: undefined, detailLevel: 'summary', isEditing: true, questionEditor: 'canvas' } }
+    : node) })), nodeId);
+  await canvasInput().fill('人工步骤的草稿');
+  await card(nodeId).locator('[data-show-question-bubble]').click();
+  assert.equal(await bubble(card(nodeId)).locator('p').innerText(), '人工步骤的草稿');
+  await card(nodeId).locator('[data-edit-question]').click();
+  assert.equal(await canvasInput().inputValue(), '人工步骤的草稿');
+  assert.equal((await data()).question, '');
+  assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 4);
+  pass('An active human step can display its draft at overview zoom without completing the step');
   assert.deepEqual(errors, [], 'No page errors');
   assert.deepEqual(writes, [], 'No real API writes');
 } catch (error) {

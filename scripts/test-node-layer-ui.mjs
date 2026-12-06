@@ -52,7 +52,7 @@ async function fixture(ids = ['b']) {
   await page.evaluate(ids => {
     const nodes = ['a', 'b', 'c', 'd'].map((id, index) => ({ id, type: 'thought', dragHandle: '.drag-handle',
       position: { x: 100 + index * 40, y: 240 + index * 20 }, width: 360, height: 240, selected: ids.includes(id),
-      data: { stepKind: 'note', displayName: `研究材料 ${id.toUpperCase()}`, question: `研究材料 ${id.toUpperCase()}`, response: '',
+      data: { stepKind: 'markdown', displayName: `研究材料 ${id.toUpperCase()}`, question: `研究材料 ${id.toUpperCase()}`, response: '',
         responses: [''], responseIndex: 0, isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false,
         highlights: [], attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], tokenCount: 5, roleMode: 'inherit' } }));
     const edges = [{ id: 'ab', source: 'a', target: 'b', type: 'thought', data: {} }, { id: 'bc', source: 'b', target: 'c', type: 'thought', data: {} }];

@@ -42,27 +42,15 @@
   background: var(--conversation-user-bg);
   color: var(--conversation-user-ink);
 }
-[data-reader-kind='note']:has([data-reader-note-editor]),
-[data-reader-kind='note'] .reader-prose:has([data-reader-note-editor]) {
+[data-reader-kind='markdown']:has([data-reader-markdown-editor]),
+[data-reader-kind='markdown'] .reader-prose:has([data-reader-markdown-editor]) {
   display: flex;
   flex-direction: column;
 }
-[data-reader-kind='note'] .reader-prose:has([data-reader-note-editor]),
-[data-reader-note-editor], [data-reader-note-editor] textarea {
+[data-reader-kind='markdown'] .reader-prose:has([data-reader-markdown-editor]),
+[data-reader-markdown-editor], [data-reader-markdown-editor] textarea {
   flex: 1;
   min-height: 0;
-}
-[data-reader-note-editor] textarea {
-  padding: 0;
-  resize: none;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-[data-reader-note-editor] textarea:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: var(--spacing-control-gap);
 }
 
 .reader-prose > [data-page] + [data-page] { margin-block-start: calc(2 * var(--spacing-section-gap)); }

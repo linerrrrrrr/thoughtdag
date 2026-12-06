@@ -31,9 +31,9 @@ export default function MemoryManagerModal() {
         </div>
         {hasWhy() && (
           <div className="px-5 py-2 border-b border-line shrink-0">
-            <div className="flex items-center gap-1.5 border border-line rounded-content px-2.5 py-1 bg-card max-w-[520px]">
+            <div data-editor-frame="field" className="flex items-center gap-1.5 max-w-[520px]">
               <Search size={13} strokeWidth={1.75} className="text-ink-faint shrink-0" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('memory.searchPlaceholder')} aria-label={t('memory.searchPlaceholder')} className="text-control bg-transparent focus:outline-none w-full text-ink placeholder:text-ink-faint" />
+              <input data-editor="embedded" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('memory.searchPlaceholder')} aria-label={t('memory.searchPlaceholder')} className="w-full" />
             </div>
           </div>
         )}

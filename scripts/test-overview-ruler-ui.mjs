@@ -166,7 +166,7 @@ try {
         highlights: [], highlightMode: 'off', detailLevel: 'full', attachments: [], ...data },
     });
     const nodes = [
-      make('note', 100, 70, 480, 300, { stepKind: 'note', displayName: '沿河路段调查笔记', question: text }),
+      make('note', 100, 70, 480, 300, { stepKind: 'markdown', displayName: '沿河路段调查笔记', question: text }),
       make('file', 100, 460, 480, 470, { stepKind: 'file', attachments: [
         { id: 'original', type: 'application/pdf', name: '现场观测记录.pdf', size: content.length,
           content, extractedText: 'Trace this PDF passage.', numPages: 2 },
@@ -208,13 +208,13 @@ try {
   }
   await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
   await reader.waitFor({ state: 'detached' });
-  const noteMarks = await marks('note').evaluateAll(elements => elements.map(el => ({
+  const markdownMarks = await marks('note').evaluateAll(elements => elements.map(el => ({
     handle: el.dataset.overviewRulerMark, y: el.getBoundingClientRect().top,
   })).sort((a, b) => a.y - b.y));
-  assert.equal(noteMarks.length, 2);
+  assert.equal(markdownMarks.length, 2);
   assert.deepEqual(await card('note').locator('[data-content-body] mark.highlight-mark').allTextContents(), [firstLine, lastLine]);
-  assert.ok(noteMarks[1].y - noteMarks[0].y > 24, 'Beginning and end of the document are distinguishable');
-  const [early, late] = noteMarks.map(item => item.handle);
+  assert.ok(markdownMarks[1].y - markdownMarks[0].y > 24, 'Beginning and end of the document are distinguishable');
+  const [early, late] = markdownMarks.map(item => item.handle);
   const earlyHighlight = highlights[1];
   const target = await card('target').boundingBox();
   const destination = { x: target.x + target.width / 2, y: target.y + target.height * 0.4 };
@@ -344,7 +344,7 @@ try {
   assert.deepEqual((await graph()).ids, beforeCompactDrop.ids);
   await page.setViewportSize({ width: 1780, height: 1120 });
   await detailAndLighting('full', 'light', 'zh');
-  assert.match(await mark('note', late).getAttribute('aria-label'), /拖动连线/);
+  assert.match(await mark('note', late).getAttribute('aria-label'), /拖动可连线/);
   await camera(1);
   await assertWireAtMark(wires[1].id, 'note', late);
   console.log('PASS narrow dark canvas keeps compact highlight ports attached and draggable at 40% zoom');
@@ -409,6 +409,9 @@ try {
     for (const paper of ['grid', 'plain']) {
       await page.evaluate(async paper => (await import('/src/lib/appearance.ts')).useAppearance.getState().setPaper(paper), paper);
       await page.waitForFunction(paper => document.querySelectorAll('.react-flow__background').length === (paper === 'grid' ? 2 : 1), paper);
+      // Reduced motion still paints one transition frame when the track changes theme.
+      await card('note').locator('[data-overview-ruler-track]').evaluate(track =>
+        Promise.all(track.getAnimations().map(animation => animation.finished)));
       const palette = await marks('note').evaluateAll(measureRulerPalette);
       assert.deepEqual([palette.chapter.color, palette.section.color, palette.highlight.color], colors);
       for (const [kind, { contrast }] of Object.entries(palette)) {
@@ -416,10 +419,10 @@ try {
       }
       console.log(`${theme} ${paper} minimum tick contrast`, Math.min(...Object.values(palette).flatMap(mark => mark.contrast)).toFixed(2));
     }
-    const noteBox = await card('note').boundingBox(), rulerBox = await chapter.boundingBox();
+    const markdownBox = await card('note').boundingBox(), rulerBox = await chapter.boundingBox();
     await page.screenshot({ path: `${output}/ruler-kinds-${theme}.png`, clip: {
-      x: noteBox.x - 8, y: noteBox.y - 8,
-      width: rulerBox.x + rulerBox.width - noteBox.x + 16, height: noteBox.height + 16,
+      x: markdownBox.x - 8, y: markdownBox.y - 8,
+      width: rulerBox.x + rulerBox.width - markdownBox.x + 16, height: markdownBox.height + 16,
     } });
   }
   const scopedText = id => page.evaluate(async id => {

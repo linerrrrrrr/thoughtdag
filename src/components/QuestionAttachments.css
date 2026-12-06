@@ -14,33 +14,37 @@
   width: 100%;
   justify-content: flex-end;
 }
-.question-attachments--sent .question-attachment-face { padding-inline-end: var(--spacing-related); }
 .conversation-node .conversation-question:has(> .question-attachments--sent) { gap: var(--spacing-related); }
 .conversation-question-body > .conversation-question:has(> .question-attachments--sent) { overflow-y: auto; }
 .conversation-question-body .question-attachments--sent { flex-shrink: 0; }
 .conversation-question-body .question-attachments--sent + .conversation-user-message { flex-shrink: 0; }
 
 .question-attachment {
-  position: relative;
+  display: flex;
+  align-items: center;
   flex: 0 0 min(212px, max(144px, calc((100% - var(--spacing-related)) / 2)));
   min-width: 0;
   max-width: 100%;
-}
-.question-attachment-face {
-  display: grid;
-  grid-template-columns: var(--attachment-art) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--spacing-related);
-  width: 100%;
   height: var(--attachment-height);
-  padding-inline: var(--spacing-control-gap) 28px;
-  overflow: hidden;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-content);
   background: var(--color-card);
+}
+.question-attachment-face {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: var(--attachment-art) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacing-related);
+  height: 100%;
+  padding-inline: var(--spacing-control-gap) 0;
+  overflow: hidden;
+  border-radius: inherit;
   color: var(--color-ink);
   text-align: start;
 }
+.question-attachments--sent .question-attachment-face { padding-inline-end: var(--spacing-related); }
 .question-attachment-art {
   display: grid;
   place-items: center;
@@ -69,14 +73,12 @@
 }
 .question-attachment-detail { color: var(--color-ink-muted); }
 .question-attachment-remove {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 4px;
-  margin-block: auto;
   display: grid;
+  flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
+  margin-inline-end: var(--spacing-control-gap);
   border-radius: var(--radius-control);
   color: var(--color-ink-muted);
 }
@@ -84,7 +86,7 @@
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
-button.question-attachment-face:hover { border-color: var(--color-accent); }
+.question-attachment:has(button.question-attachment-face:hover) { border-color: var(--color-accent); }
 .question-attachment-remove:hover { background: var(--color-wash); color: var(--color-ink); }
 @media (hover: hover) and (pointer: fine) {
   .question-attachment:not(:hover, :focus-within) .question-attachment-remove { opacity: 0; }
@@ -106,23 +108,128 @@ button.question-attachment-face:hover { border-color: var(--color-accent); }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.node-question-composer .node-ask-actions {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.node-ask-execution {
+  container: ask-execution / inline-size;
+  display: flex;
+  flex: 1;
   align-items: center;
-  gap: var(--spacing-control-gap);
-}
-.node-ask-actions > [data-node-execution-picker] {
-  min-width: 0;
-  max-width: 100%;
-  justify-self: end;
   justify-content: flex-end;
-  flex-wrap: nowrap;
+  gap: var(--question-action-gap);
+  min-width: 0;
 }
-.node-ask-actions [data-node-execution-picker] > [role="group"] { flex: none; }
-.node-ask-actions [data-node-execution-picker] > .relative { min-width: 0; max-width: 200px; }
-.node-ask-actions [data-model-picker-trigger] { width: 100%; max-width: 100%; height: var(--spacing-control-size); padding-block: 0; }
-.node-ask-actions > .node-ask-send { grid-column: 3; }
+.node-ask-execution [data-node-execution-picker] {
+  flex-wrap: nowrap;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: var(--question-picker-gap);
+}
+.node-ask-execution [data-draft-source-picker] { flex: 0 1 auto; min-width: 0; gap: var(--question-action-gap); }
+.node-ask-execution[data-question-revision] [data-draft-source-picker] { flex: none; }
+.node-ask-execution [data-node-execution-option] { min-width: var(--spacing-control-size); }
+.node-ask-execution .draft-model-trigger-anchor { min-width: 5rem; }
+.node-ask-execution [data-model-picker-trigger] {
+  width: 100%;
+  max-width: 200px;
+  height: var(--spacing-control-size);
+  padding-block: 0;
+}
+
+/* Measure the space left after the attachment and search tools, at the
+   current reading scale. Keep the complete source and send hit areas. */
+@container ask-execution (max-width: 20rem) {
+  .node-ask-execution [data-draft-source-picker] { flex: none; }
+  .node-ask-execution [data-node-execution-option] {
+    justify-content: center;
+    flex: none;
+    width: var(--spacing-control-size);
+    padding: 0;
+  }
+  .node-ask-execution [data-node-execution-option] > svg:first-child { display: block; }
+  .node-ask-execution [data-node-execution-option] > :is(span, .draft-execution-chevron) { display: none; }
+  .node-ask-execution [data-model-picker-trigger] {
+    padding-inline: var(--spacing-control-gap);
+    column-gap: var(--spacing-control-gap);
+  }
+}
+/* Revision also has Cancel. Keep its two short source names legible while
+   reserving space for the model. Tighter rows use the source icons above. */
+@container ask-execution (17rem <= width <= 26rem) {
+  .node-ask-execution[data-question-revision] [data-node-execution-option] {
+    width: auto;
+    padding-inline: var(--spacing-control-gap);
+  }
+  .node-ask-execution[data-question-revision] [data-node-execution-option] > svg { display: none; }
+  .node-ask-execution[data-question-revision] [data-node-execution-option] > .draft-execution-label { display: inline-block; }
+}
+@container ask-execution (width < 17rem) {
+  .node-ask-execution[data-question-revision] .draft-model-trigger-anchor { min-width: var(--spacing-control-size); }
+  .node-ask-execution[data-question-revision] [data-model-picker-trigger] > .lucide-chevron-down { display: none; }
+}
+@container ask-execution (max-width: 12rem) {
+  .node-ask-execution .draft-model-trigger-anchor { min-width: 0; }
+  .node-ask-execution [data-model-picker-trigger] {
+    justify-content: center;
+    width: var(--spacing-control-size);
+    padding: 0;
+  }
+  .node-ask-execution [data-model-picker-trigger] > :not(:first-child) { display: none; }
+}
+
+@container question-bar (max-width: 27rem) {
+  .question-composer-tools [data-recall-toggle] {
+    width: var(--spacing-control-size);
+    padding: 0;
+    justify-content: center;
+  }
+  .question-composer-tools [data-recall-toggle] > span { display: none; }
+  .question-composer-tools [data-recall-toggle] > svg { display: block; }
+}
+/* At the narrowest panel width nine controls fit with half gaps. */
+@container question-bar (max-width: 21rem) {
+  .question-composer-tools, .node-ask-execution {
+    --question-action-gap: calc(var(--spacing-control-gap) / 2);
+    --question-picker-gap: var(--question-action-gap);
+  }
+  .question-composer-tools > span[aria-hidden="true"] { display: none; }
+  .question-composer-bar .question-composer-cancel { margin-inline-start: 0; }
+}
+/* Nine 32px buttons fit on a 306px bar with compact gaps. Below that
+   width the auxiliary tools move together into a single anchored strip. */
+@container question-bar (width < 306px) {
+  .question-composer-bar > .question-composer-tools { display: none; }
+  .question-composer-bar > .question-composer-more {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--spacing-control-size);
+    height: var(--spacing-control-size);
+    border-radius: var(--radius-control);
+    color: var(--color-ink-muted);
+  }
+  .question-composer-more:is(:hover, [aria-expanded="true"]) { color: var(--color-ink); background: var(--color-wash); }
+}
+/* Keep Send and revision Cancel in place even when the source and model
+   controls need to join the auxiliary tools. */
+@container question-bar (width < 13rem) {
+  .question-composer-bar[data-revising] .question-composer-more { --overflow-picker: 1; }
+  .question-composer-bar[data-revising] [data-node-execution-picker] { display: none; }
+}
+@container question-bar (width < 11rem) {
+  .question-composer-more { --overflow-picker: 1; }
+  .question-composer-bar [data-node-execution-picker] { display: none; }
+}
+.question-tools-popup .node-ask-execution {
+  flex: none;
+  width: calc(3 * var(--spacing-control-size) + var(--question-action-gap) + var(--question-picker-gap));
+}
+.question-tools-popup .question-composer-tools [data-recall-toggle] {
+  width: var(--spacing-control-size);
+  padding: 0;
+  justify-content: center;
+}
+.question-tools-popup [data-recall-toggle] > span,
+.question-tools-popup .question-composer-tools > span[aria-hidden="true"] { display: none; }
+.question-tools-popup [data-recall-toggle] > svg { display: block; }
 
 /* A manually sized card shares its remaining height between the thumbnail
    and the question. Keep additional files on a scrollable row. */
@@ -144,6 +251,9 @@ button.question-attachment-face:hover { border-color: var(--color-accent); }
   flex: none;
   flex-wrap: nowrap;
 }
+.conversation-node[data-thought-resized] .node-question-composer .question-attachment {
+  flex-basis: clamp(7rem, calc((100% - var(--spacing-related)) / 2), 212px);
+}
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer .question-attachments {
   --attachment-height: clamp(40px, calc(100cqh - var(--text-body) * var(--text-body--line-height) - var(--spacing-related) - 3px), 64px);
 }
@@ -153,24 +263,14 @@ button.question-attachment-face:hover { border-color: var(--color-accent); }
   .conversation-question-body .node-question-composer:has(.question-attachments) { padding-block: 6px; gap: var(--spacing-control-gap); }
   .node-question-composer .question-composer-content > .question-attachments { margin-block-end: var(--spacing-control-gap); }
 }
-@container (max-width: 435px) {
-  .node-ask-actions [data-node-execution-option] { display: grid; place-items: center; width: 28px; padding: 0; }
-  .node-ask-actions [data-node-execution-option] svg { display: block; }
-  .node-ask-actions [data-node-execution-option] span { display: none; }
-}
-.focus-message-editor .question-composer-content:has(.question-attachments),
-.conversation-question-editor .question-composer-content:has(.question-attachments) {
-  padding: var(--spacing-section-gap);
-  background: var(--color-wash);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-content);
-}
-.focus-message-editor .question-composer-content:has(.question-attachments):focus-within,
-.conversation-question-editor .question-composer-content:has(.question-attachments):focus-within { border-color: var(--color-accent); }
-.question-composer-content:has(.question-attachments) > textarea {
-  display: block;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
+/* Preserve an attachment and a complete input line in short fixed cards. */
+@container (max-height: 272px) {
+  .conversation-node:has(.node-question-composer .question-attachments) :is(.node-header-main, .node-metadata-toggle) {
+    min-height: var(--spacing-control-size);
+    padding-block: var(--spacing-control-gap);
+  }
+  .conversation-node .conversation-question-body:has(.node-question-composer .question-attachments),
+  .conversation-question-body .node-question-composer:has(.question-attachments) {
+    padding-block: var(--spacing-control-gap);
+  }
 }

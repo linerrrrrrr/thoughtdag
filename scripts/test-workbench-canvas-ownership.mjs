@@ -131,7 +131,7 @@ function inspectVisible({scope,grid,expectedFrame}) {
       nodeIds.add(graphNode.dataset.id);
       const part = graphNode.firstElementChild;
       const type = part?.getAttribute('data-runnable-node') ??
-        ['frame-node','material-note','material-file','material-link','human-node','root-node','conversation-step-node']
+        ['frame-node','material-markdown','material-file','material-link','human-node','root-node','conversation-step-node']
           .find(name=>part?.classList.contains(name) || part?.hasAttribute('data-'+name)) ??
         (part?.hasAttribute('data-node-paradigm') ? 'paradigm-step' : undefined);
       if (type) types.add(type);
@@ -504,7 +504,7 @@ try {
     }
     await resetCanvas();
   }
-  for (const [type,label] of [['note','新建便笺'],['file','新建文件节点'],['frame','新建分区'],['ask','新建提问节点']]) {
+  for (const [type,label] of [['markdown','新建 Markdown 节点'],['file','新建文件节点'],['frame','新建分区'],['ask','新建提问节点']]) {
     const name='palette:'+type;
     if (!wants(name)) continue;
     const rendered = await q('.react-flow__node[data-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.id));
@@ -548,7 +548,7 @@ try {
   assert.ok(totals.states>0,'No matching scenes');
   if (!filter) {
     for (const group of groups) for (const id of [...group.nodeIds,group.frameId]) assert.ok(seenNodes.has(id),'No physical hit in '+id);
-    for (const kind of ['frame-node','material-note','material-file','material-link','human-node','root-node','conversation-step-node','paradigm-step',...runKinds])
+    for (const kind of ['frame-node','material-markdown','material-file','material-link','human-node','root-node','conversation-step-node','paradigm-step',...runKinds])
       assert.ok(seenTypes.has(kind),'No physical hit on '+kind);
     assert.ok(totals.edgeHits && totals.frameHits && totals.chromeHits && totals.embeddedHits && totals.pointerMoves);
   }

@@ -3,6 +3,8 @@ import type { Attachment } from '../types';
 import { useProjects } from '../store/projects';
 import { useT } from '../i18n';
 import { previewTextParts, useFileEditPreview } from '../lib/document-edit-preview';
+import { isHtmlFile } from '../lib/attachments';
+import { HtmlMaterialView } from './HtmlMaterialView';
 
 const viewportClass = 'relative min-h-0 flex-auto overflow-auto overscroll-contain nowheel nopan';
 
@@ -32,8 +34,12 @@ export default function FileTextPreview({ nodeId, attachment, fill }: { nodeId: 
   const text = attachment.extractedText || (attachment.opaqueFile ? '' : attachment.content);
   const parts = previewTextParts(text, preview);
   if (parts) return <StreamingFileText parts={parts} canvas fill={fill} />;
-  return text ? <div className={`${viewportClass} ${fill ? '' : 'max-h-[380px]'}`} data-content-body>
-    <pre data-file-text-preview={attachment.id}
-      data-cursor="text" className="whitespace-pre-wrap break-words text-control text-ink-muted font-mono">{text.slice(0, 12000)}</pre>
-  </div> : null;
+  const html = isHtmlFile(attachment) ? attachment.content : '';
+  if (!html && !text) return null;
+  return <div className={`${viewportClass} ${fill ? '' : 'max-h-[380px]'}`} data-content-body>
+    {html ? <HtmlMaterialView source={html} canvas /> : (
+      <pre data-file-text-preview={attachment.id}
+        data-cursor="text" className="whitespace-pre-wrap break-words text-control text-ink-muted font-mono">{text.slice(0, 12000)}</pre>
+    )}
+  </div>;
 }

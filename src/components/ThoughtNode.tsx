@@ -2,26 +2,26 @@ import { useState, useRef, useEffect, useLayoutEffect, useContext, type CSSPrope
 import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Ellipsis, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Send, Square, Trash2, UserRound, X, Pencil } from 'lucide-react';
+import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Ellipsis, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Square, Trash2, UserRound, Pencil } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
 import { staleHiddenByJudge, currentStaleVerdict } from '../lib/stale-judge';
 import { setNodeDetail, useNodeDetail } from '../lib/node-detail';
-import { isImeComposing , activeSummary, awaitingInput, formatStamp } from '../utils';
+import { isImeComposing, activeSummary, formatStamp } from '../utils';
+import { questionPresentation } from '../lib/question-presentation';
 import { clipboardFilePaste } from '../lib/clipboard-files';
 import { importNodeFiles, nodeFilesPending, useNodeFilesPending } from '../lib/node-file-import';
 import { isRunLocked } from '../lib/paradigm';
 import { canHighlightConversation, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../lib/use-text-highlighter';
 import NodeHighlightsSection from './NodeHighlightsSection';
 import { useUiStore, toast } from '../lib/ui-store';
-import SearchToggles from './ui/SearchToggles';
+import QuestionComposerBar from './QuestionComposerBar';
 import ToolProgressLine from './ui/ToolProgressLine';
-import NodeExecutionPicker, { NodeExecutionBadge } from './ui/NodeExecutionPicker';
-import { AnswerMarkdown, Markdown } from './Markdown';
+import { NodeExecutionBadge } from './ui/NodeExecutionPicker';
+import { AnswerMarkdown } from './Markdown';
 import { activeWebReferences } from '../lib/web-references';
-import ReasoningDisclosure from './ui/ReasoningDisclosure';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
 import NodeDetailsButton from './NodeDetailsButton';
@@ -39,15 +39,18 @@ import NodeMetadataEditor from './NodeMetadataEditor';
 import NodeTokenUsage from './NodeTokenUsage';
 import NodeContextSources from './NodeContextSources';
 import NodeInputRegion from './NodeInputRegion';
-import QuestionAttachments, { QuestionFilePicker, SentQuestionAttachments } from './QuestionAttachments';
+import QuestionAttachments, { SentQuestionAttachments } from './QuestionAttachments';
+import { renderQuestionBubble } from './QuestionBubble';
+import { QuestionBubbleButton } from './QuestionBubbleButton';
 import { CanvasConnectionLayout } from '../lib/edge-routing-context';
 import './ConversationSurface.css';
 import './NodeConnectionLayout.css';
+import MarkdownViewportAnchor from './MarkdownViewportAnchor';
 import ConversationSplit from './ConversationSplit';
 import './ConversationNodeSplit.css';
 import { ApprovalCard } from './ui/ApprovalCard';
 import { AgentTrace } from './ui/AgentTrace';
-import { AgentActivityView } from './ui/AgentActivityView';
+import { AgentActivityView, AnswerWorkSummary } from './ui/AgentActivityView';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../lib/agent-activity';
 import { displayedAgentContinuation, isStoppedPlaceholder } from '../lib/node-execution';
 import { AgentRerunButton } from './ui/AgentRerunButton';
@@ -57,6 +60,7 @@ import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useSessionDraft } from '../lib/use-session-draft';
+import { useQuestionExecutionDraft } from '../lib/use-question-execution-draft';
 import { nodeDraftKey } from '../lib/node-draft-key';
 import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
@@ -111,8 +115,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
   const [draftCardHeight, setDraftCardHeight] = useState(0);
   const questionEditorRef = useRef<HTMLDivElement>(null);
+  const questionEditButtonRef = useRef<HTMLButtonElement>(null);
   const responseEditorRef = useRef<HTMLDivElement>(null);
-  const questionActionsRef = useRef<HTMLDivElement>(null);
+  const responseEditButtonRef = useRef<HTMLButtonElement>(null);
+  const [responseReadingHeight, setResponseReadingHeight] = useState(0);
   const responseActionsRef = useRef<HTMLDivElement>(null);
   const hasQuestionDraft = useUiStore(s => s.drafts[questionEditKey] !== undefined && s.drafts[questionEditKey] !== data.question);
   const hasResponseDraft = useUiStore(s => s.drafts[responseEditKey] !== undefined && s.drafts[responseEditKey] !== data.response);
@@ -123,9 +129,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
   // ── Paradigm run semantics (instantiated human/prompt steps) ──
   const isHuman = data.stepKind === 'human';
-  // Awaiting its own question (empty ask node / human turn): shared
-  // predicate — the focus panel derives the same state from it.
-  const awaiting = awaitingInput(data);
+  const { awaiting, editing: questionEditActive, showEditor: editingQuestionHere, draftBubble, bubbleText } =
+    questionPresentation(data, 'canvas', editValue, displayedQuestion);
   const isAwaitingHuman = awaiting === 'human';
   // A prompt step that hasn't started yet — the cascade runs it once all its
   // structural parents complete (triggerParadigmCascade in store/streaming).
@@ -134,13 +139,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const canvasConnectionLayout = useContext(CanvasConnectionLayout);
   const connectionLayout = isParadigmNode ? undefined : canvasConnectionLayout;
   const isAwaitingAsk = awaiting === 'ask';
-  const modelUnavailable = useDraftModelUnavailable(!isViewerMode && (isAwaitingAsk || awaiting === 'stopped') ? data : undefined);
+  const executionDraft = useQuestionExecutionDraft(id, data, !isHuman && !awaiting);
+  const checkedModel = executionDraft.pending ? executionDraft.effective : (isAwaitingAsk || awaiting === 'stopped' ? data : undefined);
+  const modelUnavailable = useDraftModelUnavailable(editingQuestionHere ? checkedModel : undefined);
   const canResend = awaiting === 'failed' || awaiting === 'stopped';
   const isQuestionComposer = isAwaitingAsk || canResend;
-  const questionEditActive = data.isEditing && data.questionEditor !== 'panel';
-  // Unsent, failed and stopped questions keep a composer on both surfaces. Editor ownership
-  // controls focus and zoom protection, not whether a draft looks sent.
-  const editingQuestionHere = !isViewerMode && (!!awaiting || questionEditActive);
   const editingResponseHere = data.isEditingResponse && data.responseEditor !== 'panel';
   // While any paradigm step is incomplete the run is in progress: structure
   // is fixed (no follow-ups, no deletion) until the performance finishes.
@@ -156,7 +159,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const overview = zoomedOut || isCollapsed;
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
   const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
-    [id, data.question, editingQuestionHere ? editValue : data.question, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
+    [id, data.question, editingQuestionHere ? editValue : bubbleText, !editingQuestionHere && draftBubble, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
       data.attachments?.length], configuredWidth,
     !!(metadataEditing || questionEditActive || editingResponseHere), fitContentHeight);
   // Glyph tier: the node collapses to one seal — the thinking's skeleton
@@ -168,7 +171,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   useLayoutEffect(() => {
     // Live tails and textareas intentionally bound their own content. Resume
     // the complete-reading limit when the turn or editing session settles.
-    const canLimit = !data.isLoading && !editingQuestionHere && !editingResponseHere && !metadataEditing;
+    const canLimit = !data.isLoading && !awaiting && !draftBubble && !editingQuestionHere && !editingResponseHere && !metadataEditing;
     const unregister = registerNodeContentHeightMeasure(id, width => canLimit
       ? measureConversationContentHeight(nodeRef.current, width) : undefined);
     const root = nodeRef.current;
@@ -207,7 +210,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       if (frame !== undefined) cancelAnimationFrame(frame);
       unregister();
     };
-  }, [id, data.question, data.response, data.responseIndex, data.isLoading, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, customStyleHeight, connectionLayout]);
+  }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, customStyleHeight, connectionLayout]);
   // Upstream changed since this answer was written (see recomputeStaleness)
   const isStale = useStore((s) => s.staleIds.includes(id) && !staleHiddenByJudge(s, id));
   const staleVerdict = useStore((s) => currentStaleVerdict(s, id));
@@ -224,7 +227,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (attachmentSource) return attachmentSource.id;
     const e = s.edges.find((e) =>
       e.target === id && isStructuralEdge(e) &&
-      s.nodes.some((n) => n.id === e.source && (n.data.stepKind === 'file' || n.data.stepKind === 'link' || n.data.stepKind === 'note')));
+      s.nodes.some((n) => n.id === e.source && (n.data.stepKind === 'file' || n.data.stepKind === 'link' || n.data.stepKind === 'markdown')));
     return e?.source ?? null;
   });
   const openReaderAtAnchor = (e: React.MouseEvent) => {
@@ -272,18 +275,17 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     setEditing(id, true);
   };
 
-  // Editing an answer is a BUTTON, not a double-click: double-click is the
-  // system's select-a-word gesture, and hijacking it made selecting text
-  // inside answers a trap. The button lives with regenerate/copy.
+  // The footer opens the editor. Double-click stays available for selecting a word in the answer.
   const startEditResponse = () => {
     if (isViewerMode) return;
+    setResponseReadingHeight(nodeRef.current?.querySelector('[data-conversation-split-answer]')?.clientHeight ?? 0);
     const draft = useUiStore.getState().drafts[responseEditKey] ?? data.response;
     setEditResponseValue(draft);
     setEditingResponse(id, true);
   };
-
   const cancelQuestionEdit = () => {
     useUiStore.getState().setDraft(questionEditKey, '');
+    executionDraft.clear();
     setEditing(id, false);
   };
   const cancelResponseEdit = () => {
@@ -293,7 +295,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const questionDismiss = useInlineEditDismiss({
     active: !!questionEditActive,
     ref: questionEditorRef,
-    actionsRef: questionActionsRef,
     onOutside: () => setEditing(id, false),
     onCancel: () => {
       if (!awaiting) { cancelQuestionEdit(); return; }
@@ -302,6 +303,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       if (document.activeElement instanceof HTMLElement && questionEditorRef.current?.contains(document.activeElement)) document.activeElement.blur();
     },
     restoreFocus: awaiting ? false : undefined,
+    restoreFocusRef: questionEditButtonRef,
     independentOutside: !!awaiting,
     ignoreOutside: event => isGeometryControl(event.target),
     ignoreFocusOutside: isGeometryControl,
@@ -312,19 +314,21 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     actionsRef: responseActionsRef,
     onOutside: () => setEditingResponse(id, false),
     onCancel: cancelResponseEdit,
+    restoreFocusRef: responseEditButtonRef,
     ignoreOutside: event => isGeometryControl(event.target),
     ignoreFocusOutside: isGeometryControl,
   });
   const handleEditSubmit = () => {
     if (!editValue.trim() || modelUnavailable || nodeFilesPending(id) || condenseGuard()) return;
     useUiStore.getState().setDraft(questionEditKey, '');
-    if (!canResend && editValue.trim() === data.question) { setEditing(id, false); return; }
+    if (!canResend && !executionDraft.pending && editValue.trim() === data.question) { setEditing(id, false); return; }
     if (isHuman) {
       // Human turn: record the question only — no generation on this node;
       // downstream prompt steps answer (and the cascade advances).
       submitHumanTurn(id, editValue.trim());
     } else {
-      editQuestion(id, editValue.trim());
+      editQuestion(id, editValue.trim(), executionDraft.pending);
+      executionDraft.clear();
     }
   };
 
@@ -373,7 +377,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // Version navigation changes the displayed author. A pin describes the next generation.
   const generatedModel = !data.isLoading ? data.generatedBy?.[data.responseIndex] : undefined;
   const references = activeWebReferences(data);
-  const headerModel = generatedModel ?? data.model;
+  const headerModel = data.isLoading || (!data.response && !data.responses.length) ? data.model : generatedModel;
   const authorLabel = headerModel && displayModelName(headerModel);
   const shortAuthorLabel = headerModel && displayModelName(headerModel, headerModel.split('/').pop());
   const modelHint = generatedModel && data.model && generatedModel !== data.model
@@ -382,8 +386,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const takeawayConfidence = data.summaryTypeConfidences?.[data.responseIndex] ?? undefined;
   const conclusive = data.summaryConclusiveness?.[data.responseIndex] ?? undefined;
   const conclusiveNote = conclusive !== undefined ? fmt(t('takeaway.conclusive'), { l: t(`takeaway.level${conclusive}` as Parameters<typeof t>[0]) }) : undefined;
-  // Reasoning of the ACTIVE version (models that emit it); display only
-  const versionReasoning = data.reasonings?.[data.responseIndex] ?? undefined;
   // Only the rare, high-signal moves wear a badge — a map where every node
   // has one is a map where none do. insight = the unmarked default.
   const TYPE_BADGE: Record<string, { glyph: string; cls: string; solid: string; key: string; nudge?: string }> = {
@@ -436,6 +438,32 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     ? draftCardHeight : undefined;
   const heldHeight = writingQuestion && !metadataEditing ? undefined : viewHeight.height;
   const fixedHeight = overview ? data.overviewResizeHeight : extendedHeight ?? configuredHeight ?? heldHeight;
+  const bubbleButton = editingQuestionHere && <QuestionBubbleButton nodeId={id} editButton={questionEditButtonRef}
+    label={t('question.showBubble')} revealFullCard={mapMode || (data.isCollapsed && !fullDetail)} />;
+  const questionInput = editingQuestionHere && (
+    <div className="question-composer-content nodrag nopan nowheel" data-editor-frame={isHuman ? 'composer' : undefined}>
+      <QuestionAttachments nodeId={id} />
+      <textarea
+        value={editValue}
+        onChange={(e) => setEditValue(e.target.value)}
+        onPaste={(event) => {
+          const { files, preventText } = clipboardFilePaste(event.clipboardData);
+          if (!files.length) return;
+          if (preventText) event.preventDefault();
+          void importNodeFiles(id, files);
+        }}
+        onKeyDown={handleEditKeyDown}
+        ref={questionTaRef}
+        placeholder={data.instruction || (isQuestionComposer ? t('node.askPlaceholder') : undefined)}
+        aria-label={t('panel.question')}
+        data-canvas-question-editor
+        data-editor={isHuman ? 'embedded' : undefined}
+        className={`nodrag nopan nowheel resize-none ${isHuman ? '' : 'node-ask-textarea question-composer-input'}`}
+        rows={1}
+        autoFocus={!!questionEditActive}
+      />
+    </div>
+  );
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
   const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
   const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -652,57 +680,32 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               p.{data.anchor.page}
             </button>
           )}
-          <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} question={<>
+          <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-user-message]" editor="[data-canvas-question-editor]"
+            editing={!!editingQuestionHere} source={editingQuestionHere || draftBubble ? editValue : displayedQuestion} />
+          <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
+            editing={!!editingResponseHere} source={editingResponseHere ? editResponseValue : data.response} />
+          <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere && !isHuman}
+            answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
+              readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
           {/* Question */}
           {editingQuestionHere ? (
             <div ref={questionEditorRef} onBlur={questionDismiss.onBlur}
               onFocusCapture={event => {
                 if (awaiting && !questionEditActive && !event.target.closest('[data-node-execution-picker], [data-node-model-picker]')) setEditing(id, true);
               }}
-              className={isQuestionComposer ? 'node-question-composer' : 'conversation-question-editor'}>
-              <div className="question-composer-content nodrag nopan nowheel">
-                <QuestionAttachments nodeId={id} />
-                <textarea
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  onPaste={(event) => {
-                    const { files, preventText } = clipboardFilePaste(event.clipboardData);
-                    if (!files.length) return;
-                    if (preventText) event.preventDefault();
-                    void importNodeFiles(id, files);
-                  }}
-                  onKeyDown={handleEditKeyDown}
-                  ref={questionTaRef}
-                  placeholder={data.instruction || (isQuestionComposer ? t('node.askPlaceholder') : undefined)}
-                  aria-label={t('panel.question')}
-                  data-canvas-question-editor
-                  className={isQuestionComposer ? 'node-ask-textarea nodrag nopan nowheel' : `w-full bg-wash border rounded-control p-3 text-body text-ink resize-none focus:outline-none focus:ring-2 ${
-                    isHuman ? 'border-warm focus:ring-warm/20' : 'border-accent focus:ring-accent/20'
-                  }`}
-                  rows={1}
-                  autoFocus={!!questionEditActive}
-                />
-              </div>
-              {/* A fresh node is a landing page in a card: the same per-ask
-                  switches (web, scholar, recall) sit under its question, so
-                  the first ask can open a door without leaving the card.
-                  The switches belong to this editor's interaction boundary. */}
-              {isQuestionComposer && (
-                <div className="node-ask-actions nodrag nopan" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
-                  <div className="flex min-w-0 flex-wrap items-center gap-1" data-ask-toggles>
-                    <QuestionFilePicker onAttach={files => void importNodeFiles(id, files)} />
-                    <SearchToggles nodeId={canResend ? id : undefined} executionNodeId={id} size={16} />
-                  </div>
-                  <NodeExecutionPicker nodeId={id} onOpenChange={setModelMenuOpen} />
-                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleEditSubmit}
-                    disabled={!editValue.trim() || filesPending || modelUnavailable} aria-label={t('common.send')}
-                    className="node-ask-send" data-ask-submit>
-                    <Send size={16} strokeWidth={1.75} />
-                  </button>
-                </div>
+              className={isHuman ? 'conversation-question-editor' : 'node-question-composer question-composer'}>
+              {splitEnabled ? <div className="question-composer-viewport nowheel">{questionInput}</div> : questionInput}
+              {!isHuman && (
+                <QuestionComposerBar nodeId={id} surface="canvas" canResend={canResend}
+                  bubble={bubbleButton}
+                  draftExecution={executionDraft.pending ? executionDraft.effective : undefined}
+                  onModelOpenChange={setModelMenuOpen} onSubmit={handleEditSubmit}
+                  onCancel={isQuestionComposer ? undefined : cancelQuestionEdit}
+                  disabled={!editValue.trim() || filesPending || modelUnavailable} />
               )}
               {isHuman && (
-                <div className="flex justify-end mt-1.5">
+                <div className="question-editor-actions flex items-center justify-end gap-2 mt-1.5">
+                  {bubbleButton}
                   <button
                     onClick={handleEditSubmit}
                     disabled={!editValue.trim() || filesPending}
@@ -718,54 +721,27 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             // their original bounded reading area.
             <div className="conversation-question" data-conversation-question>
               <SentQuestionAttachments nodeId={id} files={data.attachments} />
-              <div
-                onDoubleClick={event => { if (highlighter.active) event.stopPropagation(); else handleDoubleClickQuestion(event); }}
-                data-highlight-turn="question" data-highlighter-active={highlighter.active || undefined}
-                data-cursor="text" className={`conversation-user-message question-md markdown-body ${splitEnabled || (fitContentHeight && fixedHeight == null) ? '' : 'max-h-[180px] overflow-y-auto'} nowheel nopan`}
-              >
-                <Markdown base={data.agentSession?.cwd ?? data.importSource?.cwd} diagrams="placeholder" preserveListNumbers highlights={questionHighlights}>{displayedQuestion}</Markdown>
-              </div>
+              {renderQuestionBubble({
+                text: displayedQuestion, draft: draftBubble ? { text: editValue, label: t('question.unsentDraft') } : undefined,
+                canvas: true, highlights: questionHighlights, penActive: highlighter.active,
+                base: data.agentSession?.cwd ?? data.importSource?.cwd, onDoubleClick: handleDoubleClickQuestion,
+                className: `conversation-user-message question-md markdown-body ${splitEnabled || (fitContentHeight && fixedHeight == null) ? '' : 'max-h-[180px] overflow-y-auto'} nowheel nopan`,
+              })}
             </div>
           )}
 
           </>} questionActions={!editingQuestionHere && (
             <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end gap-0.5 text-ink-muted">
-              {!isViewerMode && <button type="button" onClick={handleDoubleClickQuestion}
-                aria-label={t(hasQuestionDraft ? 'edit.resumeDraft' : 'actions.editQuestion')}
-                disabled={data.isLoading} data-edit-question
+              {!isViewerMode && <button ref={questionEditButtonRef} type="button" onClick={handleDoubleClickQuestion}
+                aria-label={t(hasQuestionDraft || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')}
+                disabled={data.isLoading} data-edit-question data-export-omit="edit"
                 className="inline-flex size-7 items-center justify-center rounded-control hover:bg-wash hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-30">
-                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+                <Pencil size={14} strokeWidth={1.75} aria-hidden />
               </button>}
-              <MessageCopyButton kind="question" text={displayedQuestion} />
-            </div>
-          )} questionTools={editingQuestionHere && !isHuman && !isQuestionComposer && (
-            <div ref={questionActionsRef} onBlur={questionDismiss.onBlur} className="flex items-center justify-end gap-2 mt-1.5">
-              {/* the node's own switches (what a re-ask runs with), editable
-                  here; mousedown is defaulted away so the textarea keeps
-                  focus, and stopped so the click never selects the node */}
-              <div className="mr-auto flex items-center gap-1 nodrag nopan" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => e.stopPropagation()} data-edit-toggles>
-                <SearchToggles nodeId={id} size={15} />
-              </div>
-              <button
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={cancelQuestionEdit}
-                className="text-control text-ink-muted hover:text-red-500 hover:bg-wash px-3 py-1.5 rounded-control transition-colors flex items-center gap-1"
-                data-edit-cancel
-              >
-                <X size={12} strokeWidth={2} /> {t('question.editCancel')}
-              </button>
-              <button
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleEditSubmit}
-                disabled={!editValue.trim() || filesPending}
-                className="text-control bg-action hover:bg-action-strong disabled:opacity-30 when-unavailable text-white px-3.5 py-1.5 rounded-control transition-colors flex items-center gap-1.5"
-                data-edit-submit
-              >
-                <Check size={12} strokeWidth={2.25} /> {t('question.editSubmit')}
-              </button>
+              {bubbleText && <MessageCopyButton kind="question" text={bubbleText} />}
             </div>
           )} answer={<>
-          {!data.isLoading && activity.length > 0 && <AgentActivityView key={`${id}:${data.responseIndex}`} entries={activity} compact base={data.agentSession?.cwd ?? data.importSource?.cwd} failed={data.generationFailed}
+          {!data.isLoading && splitEnabled && <AnswerWorkSummary key={`${id}:${data.responseIndex}`} data={data} compact editing={editingResponseHere}
             questionHighlights={questionHighlights} penActive={highlighter.active} />}
           {data.isLoading && !!data.pendingApprovals?.length && (
             <div className="flex flex-col gap-1.5">
@@ -818,23 +794,16 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               </div>
             )
           ) : editingResponseHere ? (
-            <div ref={responseEditorRef} onBlur={responseDismiss.onBlur}>
-              <textarea
-                value={editResponseValue}
-                onChange={e => setEditResponseValue(e.target.value)}
-                onKeyDown={handleResponseEditKeyDown}
-                aria-label={t('panel.response')}
-                data-canvas-response-editor
-                className="w-full bg-wash border border-accent rounded-control p-3 text-body text-ink resize-y focus:outline-none focus:ring-2 focus:ring-accent/20 min-h-[100px]"
-                rows={6}
-                autoFocus
-              />
-            </div>
+            <textarea
+              value={editResponseValue}
+              onChange={e => setEditResponseValue(e.target.value)}
+              onKeyDown={handleResponseEditKeyDown}
+              aria-label={t('panel.response')}
+              data-canvas-response-editor data-editor="prose" data-editor-border="none"
+              rows={1}
+            />
           ) : (
             <>
-            {versionReasoning && !activity.length && (
-              <ReasoningDisclosure text={versionReasoning} />
-            )}
             <div
               data-highlight-turn="response"
               onClick={handleCitationClick}
@@ -867,9 +836,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           </>} />
 
           {editingResponseHere && (
-            <div ref={responseActionsRef} data-export-omit="edit" onBlur={responseDismiss.onBlur} className="shrink-0 flex justify-end gap-2 mt-2">
-              <button onClick={cancelResponseEdit} className="text-control text-ink-muted hover:text-ink px-3 py-1.5 rounded-control hover:bg-wash transition-colors">{t('common.cancel')}</button>
-              <button onClick={handleResponseEditSubmit} className="text-control bg-action hover:bg-action-strong text-white px-4 py-1.5 rounded-control transition-colors">{t('common.save')}</button>
+            <div ref={responseActionsRef} data-node-response-footer data-export-omit="edit" onBlur={responseDismiss.onBlur} className="editor-actions nowheel mt-2">
+              <span className="editor-hint">Markdown</span>
+              <button onClick={cancelResponseEdit} data-editor-action="cancel">{t('common.cancel')}</button>
+              <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
             </div>
           )}
 
@@ -891,6 +861,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               <MessageCopyButton kind="response" key={data.responseIndex} text={data.response} />
               {!isViewerMode && (
                 <button
+                  ref={responseEditButtonRef}
                   onClick={(e) => { e.stopPropagation(); startEditResponse(); }}
                   className="rounded-control w-6 h-6 flex items-center justify-center hover:text-accent hover:bg-wash transition-colors"
                   aria-label={t(hasResponseDraft ? 'edit.resumeDraft' : 'actions.editResponse')}

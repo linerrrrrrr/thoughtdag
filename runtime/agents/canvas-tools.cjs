@@ -12,7 +12,7 @@ const canvasTools = [
   tool('canvas_list_nodes', 'List the nodes available to this turn, including connected context, explicit # references and nodes created during the turn.', {}, []),
   tool('canvas_read_node', 'Read a node by number and get its current body and revision for editing.', { nodeNumber }, ['nodeNumber']),
   tool('canvas_create_node', 'Create a node on the active canvas. Returns its assigned number and revision. Saving code does not run it.', {
-    kind: { type: 'string', enum: ['note', 'python', 'notebook-cell', 'cli'] }, source, displayName,
+    kind: { type: 'string', enum: ['markdown', 'python', 'notebook-cell', 'cli'] }, source, displayName,
   }, ['kind', 'source']),
   tool('canvas_edit_node', 'Edit an existing node in place. Supply at least one of source and displayName. If the revision changed, read it again and incorporate the newer edits before retrying.', {
     nodeNumber, revision: { type: 'string', description: 'Revision returned by reading, creating or editing this node.' }, source, displayName,

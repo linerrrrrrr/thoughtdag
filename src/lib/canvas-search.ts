@@ -2,7 +2,7 @@ import type { ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
 
 // Canvas-wide exact search, entirely local: every field a user might
-// remember lives in node data already (questions, active answers, note
+// remember lives in node data already (questions, active answers, Markdown
 // bodies, highlight texts, link titles, attachment names, plaque
 // summaries). No index, no server, no cost — a substring scan over a few
 // hundred nodes is a millisecond job. Semantic recall is a later, separate,
@@ -23,7 +23,7 @@ export interface SearchHit {
 
 export function canvasNodeKind(n: ThoughtNode): SearchHit['kind'] {
   const k = n.data.stepKind;
-  if (isRunnableKind(k) || k === 'note' || k === 'file' || k === 'link' || k === 'frame') return k;
+  if (isRunnableKind(k) || k === 'markdown' || k === 'file' || k === 'link' || k === 'frame') return k;
   if (n.data.condensedFrom?.length) return 'distill';
   return k === 'human' || k === 'prompt' ? k : 'qa';
 }

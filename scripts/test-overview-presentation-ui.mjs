@@ -208,7 +208,7 @@ try {
     { id: 'collapsed', data: { isCollapsed: true } },
     { id: 'archived', data: { archived: true, model: 'research/model-long-name', condensedFrom: ['thought'] } },
     { id: 'panel-editor', data: { isEditing: true, questionEditor: 'panel' } },
-    { id: 'note', data: { stepKind: 'note' } },
+    { id: 'note', data: { stepKind: 'markdown' } },
     { id: 'file', data: { stepKind: 'file', attachments: [
       { id: 'csv', name: 'data.csv', type: 'text/csv', size: 3, content: 'a,b' },
       { id: 'pdf', name: '资料.pdf', type: 'application/pdf', size: 0, content: '' },
@@ -245,7 +245,9 @@ try {
               const action = card.querySelector('[data-node-details]');
               const actionBox = action?.getBoundingClientRect();
               const style = getComputedStyle(card);
-              const overflow = [...card.querySelectorAll('button, [data-node-name], [data-node-preview], .node-overview-identity, .node-token-usage')]
+              // Resize bands intentionally straddle the outline. Their pointer targets
+              // are checked separately in test-node-resize-ui; in-card actions must fit.
+              const overflow = [...card.querySelectorAll('button:not([data-resize-edge]), [data-node-name], [data-node-preview], .node-overview-identity, .node-token-usage')]
                 .filter(e => e.getBoundingClientRect().width && e.getBoundingClientRect().height)
                 .filter(e => { const r = e.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1; })
                 .map(e => e.className);
@@ -330,7 +332,7 @@ try {
     await seed([fixture], 'summary'); await expectDetail(fixture.id, 'full');
     await preference('compact'); await expectDetail(fixture.id, 'compact');
   }
-  await seed([{ id: 'empty-note', data: { stepKind: 'note', question: '' } }]);
+  await seed([{ id: 'empty-note', data: { stepKind: 'markdown', question: '' } }]);
   await expectDetail('empty-note', 'full');
   console.log('PASS active editors, approvals, workflow input, empty materials and link retry branches');
 

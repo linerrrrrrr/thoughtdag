@@ -54,7 +54,7 @@ const textAttachment = (id) => ({ id, name: `${id}.txt`, type: 'text/plain', con
 const imageAttachment = (id) => ({ id, name: `${id}.png`, type: 'image/png', content: `IMAGE_${id}_SENTINEL` });
 const edge = (source, target, data = {}) => ({ id: `${source}-${target}`, source, target, data });
 const fixture = () => ({
-  nodes: [node('material', { stepKind: 'note', attachments: [textAttachment('material')] }),
+  nodes: [node('material', { stepKind: 'markdown', attachments: [textAttachment('material')] }),
     node('ancestor', { rolePrompt: 'ANCESTOR_ROLE_SENTINEL', attachments: [textAttachment('ancestor')] }),
     node('source', { attachments: [textAttachment('source'), imageAttachment('source-image')] }),
     node('target', { response: '' })],
@@ -71,7 +71,7 @@ try {
       }));
     } }],
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
-  const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
+  const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, upstreamParts, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
     getContextPath, collectMapLines, ladderContextFor, contextChainMarkdown, setExportGraph, compileContextBundle,
     questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat } = await import(pathToFileURL(bundle).href);
 
@@ -138,6 +138,22 @@ try {
     }
     assert.ok(!text.includes('ANCESTOR_ROLE_SENTINEL'));
     assert.equal(result.images.length, 1);
+  });
+
+  test('Markdown context keeps existing staleness fingerprints and preserves user-written markers', () => {
+    const source = 'User typed [Note] and [Markdown].';
+    const nodes = [node('material', { stepKind: 'markdown', question: source }), node('target')];
+    const edges = [edge('material', 'target')];
+    const { messages } = buildContext('target', nodes, edges);
+    const current = '[Markdown]\n' + source;
+    assert.equal(messages[0].content, current);
+    // Values recorded by the compiler that used the [Note] material tag.
+    assert.equal(upstreamFingerprint('target', nodes, edges), 'tk01r0');
+    assert.deepEqual(upstreamParts('target', nodes, edges).material,
+      { h: '1wtpnf0', text: current, head: current.replace('\n', ' ') });
+    nodes[0].data.question += ' Changed.';
+    assert.notEqual(upstreamFingerprint('target', nodes, edges), 'tk01r0');
+    assert.notEqual(upstreamParts('target', nodes, edges).material.h, '1wtpnf0');
   });
 
   test('legacy own, inherited, reset and picked roles do not change generated context or fingerprints', () => {
@@ -223,7 +239,7 @@ try {
   });
 
   test('canvas chat reference text and its delivery record follow the selected heading and budget', () => {
-    const source = node('notes', { stepKind: 'note', question: '# One\nOmitted body\n# Two\nIncluded body' });
+    const source = node('notes', { stepKind: 'markdown', question: '# One\nOmitted body\n# Two\nIncluded body' });
     const nodes = [source, node('target')];
     const heading = overviewRulerMarks(source.data).find(mark => mark.text === 'Two').id;
     const edges = [edge('notes', 'target', { isCrossLink: true, chapterHandle: heading })];
@@ -249,7 +265,7 @@ try {
   test('direct material references keep the existing material intake behavior', () => {
     const graph = fixture(); graph.edges.push(edge('material', 'target', { isCrossLink: true }));
     const text = textOf(buildContext('target', graph.nodes, graph.edges));
-    assert.ok(text.includes('[Note]') && text.includes('QUESTION_material_SENTINEL') && text.includes('ATTACHMENT_material_SENTINEL'));
+    assert.ok(text.includes('[Markdown]') && text.includes('QUESTION_material_SENTINEL') && text.includes('ATTACHMENT_material_SENTINEL'));
   });
 
   test('a quoted question uses ordinary conversation context', () => {
@@ -363,6 +379,7 @@ try {
     .replace(/import \{[^\n]+\} from '\.\.\/streaming';/, 'const activeAbortControllers = new Map(); const triggerParadigmCascade = () => {}; const runNodeGeneration = async (_set: unknown, _get: unknown, _id: string, opts: unknown) => { globalThis.__capturedGeneration = opts; };')
     .replace(/import \{[^\n]+\} from '\.\.\/\.\.\/lib\/ui-store';/, 'const useUiStore = { getState: () => ({ webSearchEnabled: false, scholarSearchEnabled: false }) }; const toast = () => {}; const recallSnapshot = () => ({});')
     .replace("import { shownStaleIds } from '../../lib/stale-judge';", 'const shownStaleIds = () => [];')
+    .replace("import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';", 'const getCachedModels = () => ({ models: [{ id: "codex/codex/new", efforts: ["high"] }] }); const rememberDraftExecutionModel = model => { globalThis.__lastSubmittedModel = model; };')
     .replace(/import \{[^\n]+\} from '\.\.\/\.\.\/lib\/agents\/agent-runtime';/, 'const requestAgentStop = async () => {};')
     .replace("import { t, fmt } from '../../i18n';", 'const t = (key: string) => key; const fmt = (key: string) => key;')
     .replace("import { condenseGuard } from '../../lib/condense-guard';", 'const condenseGuard = () => false;');
@@ -376,6 +393,42 @@ try {
     state = { ...state, ...createAttachmentSlice(set, get), ...createLlmSlice(set, get) };
     return { get };
   };
+
+  await asyncTest('a same-text revision commits the next execution without relabeling the previous answer', async () => {
+    const thread = '11111111-2222-3333-4444-555555555555';
+    const history = { threadId: thread, question: 'Same question', response: 'Recorded answer' };
+    const turn = node('source', {
+      question: history.question, response: history.response, responses: [history.response], responseIndex: 0,
+      model: 'codex/codex/old', executionKind: 'codex', generatedBy: ['codex/codex/old'], agentOptions: { fast: true },
+      agentSession: { runtime: 'codex', sessionId: thread, nativeHistory: history },
+    });
+    const first = makeStore({ nodes: [turn], edges: [] });
+    await first.get().editQuestion(turn.id, history.question, { model: 'api-second', agentOptions: { fast: true } });
+    const apiTurn = first.get().nodes[0];
+    assert.equal(apiTurn.data.model, 'api-second');
+    assert.equal(globalThis.__lastSubmittedModel, 'api-second');
+    assert.equal(apiTurn.data.executionKind, 'api');
+    assert.equal(apiTurn.data.agentSession, undefined);
+    assert.equal(apiTurn.data.agentOptions, undefined);
+    assert.deepEqual(apiTurn.data.generatedBy, ['codex/codex/old']);
+    assert.deepEqual(apiTurn.data.codexThreadIds, [thread]);
+    assert.deepEqual(apiTurn.data.codexHistories, [history]);
+    assert.deepEqual(apiTurn.data.responses, ['Recorded answer']);
+    assert.equal(globalThis.__capturedGeneration.versionMode, 'append');
+    assert.deepEqual(globalThis.__capturedGeneration.messages.at(-1), { role: 'user', content: history.question });
+    assert.equal(turn.data.agentSession.sessionId, thread, 'The original history snapshot remains usable for undo');
+
+    const next = makeStore({ nodes: [{ ...apiTurn, data: { ...apiTurn.data, isLoading: false } }], edges: [] });
+    await next.get().editQuestion(turn.id, 'Updated question', { model: 'codex/codex/new', agentOptions: { effort: 'high', fast: true } });
+    const revised = next.get().nodes[0].data;
+    assert.equal(revised.executionKind, 'codex');
+    assert.equal(revised.model, 'codex/codex/new');
+    assert.equal(globalThis.__lastSubmittedModel, 'codex/codex/new');
+    assert.equal(revised.agentOptions.effort, 'high');
+    assert.equal(revised.agentOptions.fast, undefined);
+    assert.deepEqual(revised.questions, [history.question]);
+    assert.deepEqual(revised.codexThreadIds, [thread]);
+  });
 
   await asyncTest('associations exclude linked history, files and images from sends and downstream summaries', async () => {
     const graph = fixture();

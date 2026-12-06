@@ -363,7 +363,7 @@ try {
     await fixture();
     await page.evaluate((kind) => {
       window.__store.setState((s) => ({
-        nodes: kind === 'material' ? s.nodes.map((n) => n.id === 'a' ? { ...n, data: { ...n.data, stepKind: 'note' } } : n) : s.nodes,
+        nodes: kind === 'material' ? s.nodes.map((n) => n.id === 'a' ? { ...n, data: { ...n.data, stepKind: 'markdown' } } : n) : s.nodes,
         edges: s.edges,
       }));
       window.__store.setState(state => ({ edges: state.edges.map(edge => ({ ...edge, selected: edge.id === 'edge-a-b' })) }));

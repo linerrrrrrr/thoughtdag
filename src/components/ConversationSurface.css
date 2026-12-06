@@ -128,6 +128,21 @@
 }
 .conversation-user-message.markdown-body > :first-child { margin-top: 0; }
 .conversation-user-message.markdown-body > :last-child { margin-bottom: 0; }
+.question-presentation-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--spacing-control-size);
+  height: var(--spacing-control-size);
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.question-presentation-action:hover:enabled { background: var(--color-wash); color: var(--color-ink); }
+.question-presentation-action:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.question-presentation-action:disabled { opacity: .3; }
 .conversation-answer {
   min-width: 0;
   padding: 0;
@@ -143,13 +158,97 @@
 .conversation-actions { color: var(--conversation-muted); }
 .conversation-node .conversation-actions { gap: 3px; margin-top: 12px; }
 .conversation-actions > button { min-width: 28px; min-height: 28px; }
-.conversation-node .node-question-composer { background: var(--conversation-composer-bg); border: 1px solid var(--conversation-line); border-radius: var(--radius-content); box-shadow: none; }
-.conversation-node .node-question-composer:focus-within { border-color: var(--color-accent); }
-.conversation-node .node-ask-send { border-radius: 50%; }
-.conversation-node :is([data-canvas-question-editor], [data-canvas-response-editor]) { font-size: var(--text-body); line-height: var(--text-body--line-height); border-radius: var(--radius-content); }
+.question-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-related);
+  min-width: 0;
+  padding: var(--spacing-section-gap);
+  border: 1px solid var(--conversation-line);
+  border-radius: var(--radius-content);
+  background: var(--conversation-composer-bg);
+  transition: border-color .16s ease;
+}
+.question-composer:focus-within { border-color: var(--color-accent); }
+.question-composer-input {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  resize: none;
+}
+.question-composer-input::placeholder { color: var(--color-ink-faint); }
+.question-composer .question-composer-input:focus { outline: none; box-shadow: none; }
+.question-composer [aria-pressed]:not(:disabled) { opacity: 1; box-shadow: none; }
+.question-composer [aria-pressed='false'] { color: var(--color-ink-muted); }
+.question-composer-bar {
+  container: question-bar / inline-size;
+  --question-action-gap: var(--spacing-control-gap);
+  --question-picker-gap: var(--spacing-related);
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+}
+.question-composer-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+  gap: var(--question-action-gap);
+}
+.question-composer-more { display: none; }
+.question-tools-popup {
+  position: fixed;
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  --question-action-gap: var(--spacing-control-gap);
+  --question-picker-gap: var(--spacing-control-gap);
+  gap: var(--spacing-related);
+  max-width: calc(100 * var(--ui-vw) - 16px);
+  padding: var(--spacing-control-gap);
+  overflow-x: auto;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-overlay);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+}
+.question-composer-primary, .question-composer-cancel {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--spacing-control-size);
+  height: var(--spacing-control-size);
+  padding: 0;
+  border-radius: 50%;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+.question-composer-primary {
+  border: 0;
+  color: var(--color-white);
+  background: var(--color-action);
+}
+.question-composer-primary:hover:enabled { background: var(--color-action-strong); }
+.question-composer-primary:disabled { background: var(--color-line); color: var(--color-ink-faint); }
+.question-composer-primary:focus-visible, .question-composer-cancel:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.question-composer-cancel {
+  margin-inline-start: var(--question-action-gap);
+  border: 1px solid var(--conversation-line);
+  background: var(--conversation-surface);
+  color: var(--color-ink-muted);
+}
+.question-composer-cancel:hover:enabled { border-color: var(--color-line-strong); color: var(--color-ink); }
 .conversation-node [data-canvas-question-editor] { max-height: 400px; overflow-y: auto; }
-.conversation-node :is([data-canvas-question-editor], [data-canvas-response-editor]):not(.node-ask-textarea) { background: var(--conversation-composer-bg); }
-.conversation-node :is(.nowheel, [data-thought-body]), .node-metadata textarea { scrollbar-width: thin; scrollbar-color: var(--conversation-line) transparent; }
+.conversation-node :is(.nowheel, [data-thought-body]):not([data-editor]) { scrollbar-width: thin; scrollbar-color: var(--conversation-line) transparent; }
 .conversation-node ::selection, [data-focus-panel] ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
 
 /* Metadata is a full-width section between the status header and conversation. */
@@ -215,26 +314,14 @@
   color: var(--conversation-muted);
 }
 .node-metadata-field > span { padding-block: var(--spacing-related); }
-.node-metadata-field :is(input, textarea) {
-  width: 100%; min-width: 0; padding: var(--spacing-control-gap) var(--spacing-related);
-  background: color-mix(in srgb, var(--conversation-composer-bg) 45%, transparent);
-  border: 1px solid transparent; outline: none; box-shadow: none;
-  color: var(--color-ink); border-radius: var(--radius-control); caret-color: var(--color-ink);
-}
 .node-metadata-field input { font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
-.node-metadata-field textarea { font-size: var(--text-body); line-height: var(--text-body--line-height); resize: vertical; min-height: 66px; max-height: 240px; }
-.node-metadata-field :is(input, textarea)::placeholder { color: var(--conversation-muted); font-weight: 400; }
-.node-metadata-field :is(input, textarea):hover { border-color: var(--conversation-line); }
-/* Match the conversation composer's single focused boundary. */
-.node-metadata-field :is(input, textarea):focus { border-color: var(--color-accent); outline: none; box-shadow: none; }
-.node-metadata-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-related); padding-top: var(--spacing-control-gap); }
+.node-metadata-field textarea { resize: vertical; min-height: 66px; max-height: 240px; }
+.node-metadata-actions { padding-top: var(--spacing-control-gap); }
 .node-metadata-actions > div { display: flex; gap: var(--spacing-control-gap); margin-left: auto; }
 .node-metadata-action { display: inline-flex; justify-content: center; align-items: center; gap: var(--spacing-control-gap); min-height: var(--spacing-control-size); padding: var(--spacing-control-gap) var(--spacing-related); border: 1px solid transparent; border-radius: var(--radius-control); font-size: var(--text-control); line-height: var(--text-control--line-height); color: var(--conversation-muted); }
 .node-metadata-action:hover:not(:disabled) { background: var(--conversation-composer-bg); color: var(--color-ink); }
 .node-metadata-action:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .node-metadata-action:disabled { opacity: .45; }
-.node-metadata-save { border-color: var(--conversation-line); color: var(--color-ink); padding-inline: var(--spacing-section-gap); }
-.node-metadata-error { font-size: var(--text-control); line-height: var(--text-control--line-height); color: var(--color-danger); }
 .node-summary-preview { display: block; width: 100%; padding: var(--overview-inset); text-align: left; border-radius: 0 0 var(--node-inner-radius, calc(var(--radius-node) - 1px)) var(--node-inner-radius, calc(var(--radius-node) - 1px)); }
 .node-summary-preview:hover:not(:disabled) { background: color-mix(in srgb, var(--conversation-composer-bg) 50%, transparent); }
 .node-summary-heading { display: flex; align-items: flex-start; gap: var(--overview-gap); }

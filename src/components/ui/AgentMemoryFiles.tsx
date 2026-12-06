@@ -9,7 +9,7 @@ import { useT, fmt } from '../../i18n';
 
 // What the other agents on this machine wrote down for themselves, read-only:
 // the memory files the why index holds, grouped by runner, each unfolding
-// into its entries. An entry can be cited onto the canvas (a note with its
+// into its entries. An entry can be cited onto the canvas (a Markdown node with its
 // source) or imported into ThoughtDAG's own library (an 'imported' entry
 // naming where it came from) — the person picks; nothing syncs by itself.
 

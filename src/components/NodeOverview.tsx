@@ -12,7 +12,7 @@ interface OverviewProps {
   action?: ReactNode;
   meta?: string;
   compact?: boolean;
-  variant?: 'thought' | 'start' | 'note' | 'file' | 'link';
+  variant?: 'thought' | 'start' | 'markdown' | 'file' | 'link';
   typeLabel?: string;
   fileTypes?: string[];
 }

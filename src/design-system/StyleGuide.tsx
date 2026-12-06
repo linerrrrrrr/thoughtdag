@@ -34,8 +34,11 @@ const wording = {
   example: ['示例内容', 'Sample content'], executionSource: ['API 聊天', 'API chat'],
   read: ['阅读', 'Read'], copy: ['复制', 'Copy'], revise: ['修订', 'Revise'],
   sampleAction: ['已触发样张动作；没有写入画布。', 'Specimen action triggered; no canvas data was written.'],
-  textareaLabel: ['正文输入样本', 'Body input sample'], textareaPlaceholder: ['输入中英文或多行内容，观察自动换行与焦点边界。', 'Type mixed-language or multiline content to inspect wrapping and focus.'],
-  textareaHint: ['Enter 换行。输入仅保留在当前页面内存中。', 'Enter inserts a line break. Input lives only in this page’s memory.'],
+  editorKind: ['编辑用途', 'Editor role'], editorState: ['字段状态', 'Field state'],
+  field: ['短字段', 'Short field'], body: ['有描边正文', 'Outlined body'], prose: ['无描边原位正文', 'Borderless in-place prose'], composer: ['对话输入', 'Composer'],
+  writable: ['可编辑', 'Editable'], readonly: ['只读', 'Read only'],
+  textareaLabel: ['样本文本', 'Sample text'], textareaPlaceholder: ['输入示例文本', 'Enter sample text'],
+  textareaHint: ['预览前可继续修改草稿。', 'You can edit the draft before previewing it.'],
   render: ['预览输入', 'Preview input'], reset: ['清空样张', 'Clear sample'],
   empty: ['输入预览将在这里显示。', 'Your input preview will appear here.'],
   stateLabel: ['按钮状态', 'Button states'], normal: ['普通', 'Default'], active: ['选中', 'Selected'],
@@ -58,7 +61,7 @@ const typeRoles: { role: string; className: string; purpose: CopyPair; weight?: 
   { role: 'section', className: 'text-section', purpose: ['页面分区标题', 'Page section headings'], weight: 600 },
   { role: 'page', className: 'text-page', purpose: ['页面标题', 'Page title'], weight: 600 },
 ];
-const colors = ['surface', 'card', 'wash', 'line', 'ink', 'ink-muted', 'ink-faint', 'accent', 'action', 'material-note', 'material-file-wash', 'danger'];
+const colors = ['surface', 'card', 'wash', 'line', 'ink', 'ink-muted', 'ink-faint', 'accent', 'action', 'material-markdown', 'material-file-wash', 'danger'];
 const spaces = ['control-gap', 'related', 'toolbar-inset', 'section-gap', 'surface-inset', 'canvas-inset', 'control-size'];
 const radii = ['port', 'tag', 'control', 'content', 'node', 'overlay', 'panel', 'toolbar'];
 const plainAction = 'min-h-8 px-2.5 rounded-control text-control text-ink-muted hover:bg-wash flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
@@ -199,17 +202,39 @@ function ReaderSpecimen({ t }: { t: Translate }) {
 
 function EditingSpecimen({ t }: { t: Translate }) {
   const id = useId();
+  const [kind, setKind] = useState('body');
+  const [state, setState] = useState('writable');
   const [draft, setDraft] = useState('');
   const [preview, setPreview] = useState('');
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState(true);
   const [action, setAction] = useState(false);
+  const sample = {
+    id, 'data-sample-input': true, value: draft, placeholder: t('textareaPlaceholder'),
+    readOnly: state === 'readonly', disabled: state === 'disabled',
+    'aria-describedby': `${id}-hint${error ? ` ${id}-error` : ''}`, 'aria-invalid': error || undefined,
+  };
+  const changeDraft = (value: string) => { setDraft(value); setError(false); };
   return <div className="ds-editor" data-specimen="editing">
+    <div className="ds-editor-options">
+      <label>{t('editorKind')}<select value={kind} onChange={event => setKind(event.target.value)}>
+        {(['field', 'body', 'prose', 'composer'] as const).map(role => <option key={role} value={role}>{t(role)}</option>)}
+      </select></label>
+      <label>{t('editorState')}<select value={state} onChange={event => setState(event.target.value)}>
+        {(['writable', 'readonly', 'disabled'] as const).map(item => <option key={item} value={item}>{t(item)}</option>)}
+      </select></label>
+    </div>
     <label htmlFor={id} className="ds-field-label">{t('textareaLabel')}</label>
-    <div className="focus-message-editor"><textarea id={id} data-sample-input rows={4} value={draft} onChange={event => { setDraft(event.target.value); setError(false); }} placeholder={t('textareaPlaceholder')} aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`} aria-invalid={error || undefined} /></div>
-    <p className="ds-caption" id={`${id}-hint`}>{t('textareaHint')}</p>
-    {error && <p className="ds-error" role="alert" id={`${id}-error`}>{t('error')}</p>}
-    <div className="ds-action-row"><button type="button" className={primaryAction} data-sample-preview onClick={() => { setError(!draft.trim()); if (draft.trim()) setPreview(draft); }}>{t('render')}</button><button type="button" className={plainAction} onClick={() => { setDraft(''); setPreview(''); setError(false); }}><RotateCcw aria-hidden="true" />{t('reset')}</button></div>
+    <div data-editor-frame={kind === 'composer' ? 'composer' : undefined}>
+      {kind === 'field'
+        ? <input {...sample} data-editor="field" className="w-full" onChange={event => changeDraft(event.target.value)} />
+        : <textarea {...sample} data-editor={kind === 'composer' ? 'embedded' : kind}
+            data-editor-border={kind === 'body' ? 'line' : kind === 'prose' ? 'none' : undefined}
+            rows={4} onChange={event => changeDraft(event.target.value)} />}
+    </div>
+    <p className="editor-hint" id={`${id}-hint`}>{t('textareaHint')}</p>
+    {error && <p className="editor-error" role="alert" id={`${id}-error`}>{t('error')}</p>}
+    <div className="editor-actions"><button type="button" data-editor-action="save" data-sample-preview onClick={() => { setError(!draft.trim()); if (draft.trim()) setPreview(draft); }}>{t('render')}</button><button type="button" data-editor-action="cancel" onClick={() => { setDraft(''); setPreview(''); setError(false); }}><RotateCcw aria-hidden="true" />{t('reset')}</button></div>
     <div className="ds-input-preview" aria-live="polite">{preview ? <Prose text={preview} /> : <p className="ds-caption">{t('empty')}</p>}</div>
     <fieldset className="canvas-layout-field ds-state-field"><legend>{t('stateLabel')}</legend><div className="ds-action-row">
       <button type="button" className={plainAction} onClick={() => setAction(true)}>{t('normal')}</button>

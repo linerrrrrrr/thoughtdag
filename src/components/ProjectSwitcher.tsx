@@ -135,7 +135,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                 onClick={() => { if (renamingId !== p.id && p.id !== activeId) void doSwitch(p.id); }}
               >
                 {renamingId === p.id ? (
-                  <input
+                  <input data-editor="field"
                     ref={renameRef}
                     autoFocus
                     value={renameValue}
@@ -147,7 +147,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                       }
                     }}
                     onBlur={renameEdit.onBlur}
-                    className="min-w-0 flex-1 text-control text-ink border border-accent/40 rounded-control px-2 py-1 bg-surface focus:outline-none"
+                    className="min-w-0 flex-1"
                     data-project-name-editor
                   />
                 ) : (

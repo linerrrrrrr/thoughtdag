@@ -22,8 +22,8 @@ function ManualCopy({ text, instruction, trigger, onClose }: {
   return <label ref={label} onClick={event => event.stopPropagation()}
     className="response-manual-copy nodrag nopan order-last grid min-w-0 basis-full gap-1 pt-1 text-control text-ink-muted">
     {instruction}
-    <textarea ref={input} readOnly rows={2} value={text}
-      className="nowheel w-full min-w-0 resize-none select-text rounded-control border border-line bg-card px-2 py-1 text-body text-ink focus-visible:outline-2 focus-visible:outline-accent" />
+    <textarea data-editor="body" ref={input} readOnly rows={2} value={text}
+      className="nowheel w-full resize-none select-text" />
   </label>;
 }
 

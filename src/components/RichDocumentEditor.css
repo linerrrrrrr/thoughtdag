@@ -39,7 +39,6 @@
   min-height: 200px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
   /* Document paper keeps author-set colors readable in either UI theme. */
   background: #fff;
@@ -52,7 +51,6 @@
   overflow-wrap: anywhere;
   outline: none;
 }
-.rich-document-surface:focus-within { border-color: var(--color-accent); }
 .rich-document-surface .tiptap > :first-child { margin-top: 0; }
 .rich-document-surface .tiptap p { margin: 0 0 .75em; }
 .rich-document-surface .tiptap h1 { font-size: var(--text-page); line-height: var(--text-page--line-height); font-weight: 600; margin: 1em 0 .6em; }

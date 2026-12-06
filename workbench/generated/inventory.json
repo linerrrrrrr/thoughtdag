@@ -182,6 +182,15 @@
     "storyId": "parts-content--answer-markdown"
   },
   {
+    "key": "AnswerWorkSummary",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "AnswerWorkSummary",
+    "group": "controls",
+    "title": "AnswerWorkSummary",
+    "preview": "product-page",
+    "storyId": "parts-controls--answer-work-summary"
+  },
+  {
     "key": "ApiModelCatalog",
     "file": "src/components/ui/ModelPicker.tsx",
     "symbol": "DraftExecutionPicker",
@@ -627,7 +636,7 @@
     "group": "canvas",
     "title": "材料节点",
     "category": "画布节点",
-    "description": "在画布上拖动便签，或双击内容进入编辑。",
+    "description": "在画布上拖动 Markdown 节点，或双击内容进入编辑。",
     "storyId": "parts-canvas--content-node"
   },
   {
@@ -858,6 +867,26 @@
     "category": "文档与附件",
     "description": "点击切换荧光笔，悬停或使用键盘选择标注颜色。",
     "storyId": "parts-content--docx-highlighter-button"
+  },
+  {
+    "key": "DocxParagraphPanel",
+    "file": "src/components/DocxParagraphPanel.tsx",
+    "symbol": "DocxParagraphPanel",
+    "group": "content",
+    "title": "DOCX 段落设置",
+    "description": "在「段落」中打开段落设置，调整间距与缩进。",
+    "category": "文档与附件",
+    "storyId": "parts-content--docx-paragraph-panel"
+  },
+  {
+    "key": "DocxStyleSelect",
+    "file": "src/components/SuperDocToolbar.tsx",
+    "symbol": "DocxStyleSelect",
+    "group": "content",
+    "title": "DOCX 段落样式",
+    "description": "在「段落」中查看或应用文档已有的样式。",
+    "category": "文档与附件",
+    "storyId": "parts-content--docx-style-select"
   },
   {
     "key": "DossierDrawer",
@@ -1777,7 +1806,7 @@
     "group": "canvas",
     "title": "创建工具拖动预览",
     "category": "画布工具",
-    "description": "查看跟随指针的便签图标，按 Esc 收起示例，再从工具栏拖出便签体验实际放置。",
+    "description": "查看跟随指针的 Markdown 节点图标，按 Esc 收起示例，再从工具栏拖出 Markdown 节点体验实际放置。",
     "storyId": "parts-canvas--palette-drag-preview"
   },
   {
@@ -1932,6 +1961,24 @@
     "storyId": "parts-content--question-attachment-tray"
   },
   {
+    "key": "QuestionBubbleButton",
+    "file": "src/components/QuestionBubbleButton.tsx",
+    "symbol": "QuestionBubbleButton",
+    "group": "content",
+    "title": "QuestionBubbleButton",
+    "preview": "product-page",
+    "storyId": "parts-content--question-bubble-button"
+  },
+  {
+    "key": "QuestionComposerBar",
+    "file": "src/components/QuestionComposerBar.tsx",
+    "symbol": "QuestionComposerBar",
+    "group": "content",
+    "title": "QuestionComposerBar",
+    "preview": "product-page",
+    "storyId": "parts-content--question-composer-bar"
+  },
+  {
     "key": "QuestionFilePicker",
     "file": "src/components/QuestionAttachments.tsx",
     "symbol": "QuestionFilePicker",
@@ -1958,8 +2005,17 @@
     "group": "content",
     "title": "摘录飞向画布的动画",
     "category": "阅读与展示",
-    "description": "点击选区操作栏的便笺按钮，观察摘录飞向画布。再选一段文字可以重试。",
+    "description": "从选区操作栏摘录为 Markdown 节点，观察摘录飞向画布。再选一段文字可以重试。",
     "storyId": "parts-content--reader-clip-flight"
+  },
+  {
+    "key": "ReaderHighlightMenu",
+    "file": "src/components/ReaderHighlightMenu.tsx",
+    "symbol": "ReaderHighlightMenu",
+    "group": "content",
+    "title": "ReaderHighlightMenu",
+    "preview": "product-page",
+    "storyId": "parts-content--reader-highlight-menu"
   },
   {
     "key": "ReaderOverlay",
@@ -1978,7 +2034,7 @@
     "group": "content",
     "title": "选中文字后的提问栏",
     "category": "阅读与展示",
-    "description": "选区已就绪，可以输入追问，或点击便笺按钮把文字摘到画布。",
+    "description": "选区已就绪，可以输入追问，或将选中文字摘录为画布上的 Markdown 节点。",
     "storyId": "parts-content--reader-selection-actions"
   },
   {

@@ -1,6 +1,6 @@
 import { appSettings } from '../../lib/disk-storage';
 import { isConversationStart } from '../../lib/graph';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ClipboardCopy, ImageDown, Loader2, Sparkles, X } from 'lucide-react';
@@ -243,6 +243,7 @@ export default function ThoughtMapDialog() {
   const [drafting, setDrafting] = useState(false);
   const [busy, setBusy] = useState(false);
   const artRef = useRef<HTMLDivElement | null>(null);
+  const fullPreviewRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const capTouched = useRef(false);
   const close = () => {
@@ -250,6 +251,18 @@ export default function ThoughtMapDialog() {
     useUiStore.getState().setThoughtMapOpen(false);
   };
   useDismissableLayer({ open, refs: [layerRef], onDismiss: close, modal: true });
+
+  useLayoutEffect(() => {
+    const preview = fullPreviewRef.current;
+    const frame = preview?.parentElement;
+    if (!preview || !frame) return;
+    // Fit the preview to its layout column while keeping the PNG source at print size.
+    const fit = () => preview.style.setProperty('--artwork-preview-scale', String(frame.clientWidth / preview.offsetWidth));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [open, step]);
 
   const structure = useMemo(() => extractStructure(nodes, edges), [nodes, edges]);
   const stats = useMemo(() => computeStats(nodes), [nodes]);
@@ -430,20 +443,20 @@ export default function ThoughtMapDialog() {
                     {drafting ? t('tmap.drafting') : t('tmap.draft')}
                   </button>
                 </div>
-                <input id={`${formId}-title`} value={title} onChange={(e) => setTitle(clampWeight(e.target.value, TITLE_MAX))} data-tmap-title placeholder={t('tmap.subtitlePh')}
-                  className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
+                <input data-editor="field" id={`${formId}-title`} value={title} onChange={(e) => setTitle(clampWeight(e.target.value, TITLE_MAX))} data-tmap-title placeholder={t('tmap.subtitlePh')}
+                  className="w-full" />
                 <div className="text-meta text-ink-faint font-mono text-right mt-0.5">{textWeight(title)}/{TITLE_MAX}</div>
               </div>
               <div>
                 <label htmlFor={`${formId}-subtitle`} className="block text-control text-ink-faint mb-1">{t('tmap.subtitle')}</label>
-                <input id={`${formId}-subtitle`} value={subtitle} onChange={(e) => setSubtitle(clampWeight(e.target.value, SUB_MAX))} placeholder={t('tmap.subtitlePh')} data-tmap-subtitle
-                  className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
+                <input data-editor="field" id={`${formId}-subtitle`} value={subtitle} onChange={(e) => setSubtitle(clampWeight(e.target.value, SUB_MAX))} placeholder={t('tmap.subtitlePh')} data-tmap-subtitle
+                  className="w-full" />
               </div>
               <div>
                 <label htmlFor={`${formId}-signature`} className="block text-control text-ink-faint mb-1">{t('tmap.sig')}</label>
-                <input id={`${formId}-signature`} value={sig} placeholder={t('tmap.subtitlePh')} data-tmap-sig
+                <input data-editor="field" id={`${formId}-signature`} value={sig} placeholder={t('tmap.subtitlePh')} data-tmap-sig
                   onChange={(e) => { const v = clampWeight(e.target.value, 48); setSig(v); appSettings.setItem('thoughtdag.tmapSignature', v); }}
-                  className="w-full border border-line rounded-control px-3 py-1.5 text-control bg-card text-ink placeholder-ink-faint focus:outline-none focus:ring-1 focus:ring-accent/40" />
+                  className="w-full" />
               </div>
               <div role="group" aria-label={t('tmap.sigPos')} data-artwork-setting className="flex items-center gap-2">
                 <span className="text-control text-ink-faint w-[56px] shrink-0">{t('tmap.sigPos')}</span>
@@ -472,10 +485,9 @@ export default function ThoughtMapDialog() {
                 </div>
               ))}
             </div>
-            {/* centre: the artifact, displayed at 1.2× (the design and the
-                export stay 460×575 underneath — the wrapper only magnifies) */}
-            <div className="shrink-0 rounded-none overflow-hidden" style={{ width: 552, height: 690 }}>
-              <div data-type-surface="artwork-preview" data-artwork-preview="full">
+            {/* The print sheet keeps its own coordinates inside the responsive preview. */}
+            <div className="relative w-full max-w-[552px] aspect-[4/5] self-start overflow-hidden">
+              <div ref={fullPreviewRef} className="absolute top-0 left-0" data-type-surface="artwork-preview" data-artwork-preview="full">
                 <Artifact structure={structure} positions={positions} stats={stats}
                   title={title} subtitle={subtitle} mapLang={mapLang} paper={paper} rot={rot} tst={tst} tss={tss} tsx={tsx}
                   showStats={showStats} timeInk={timeInk} dateText={dateText} sig={sig} sigPos={sigPos} artRef={artRef} />
@@ -526,7 +538,7 @@ export default function ThoughtMapDialog() {
                 <ArrowLeft size={13} strokeWidth={1.75} /> {t('tmap.backToImage')}
               </button>
             </div>
-            <div className="flex-1 min-w-[320px] flex flex-col gap-3">
+            <div className="flex-1 min-w-[min(320px,100%)] flex flex-col gap-3">
               <div>
                 <div className="text-control text-ink-faint mb-1 flex items-center justify-between">
                   <span>{t('tmap.caption')}</span>
@@ -546,8 +558,8 @@ export default function ThoughtMapDialog() {
                     </button>
                   </span>
                 </div>
-                <textarea value={caption} onChange={(e) => { capTouched.current = true; setCaption(e.target.value); }} rows={7} data-tmap-caption
-                  className="w-full border border-line rounded-control px-3 py-2 text-body bg-card text-ink resize-none focus:outline-none focus:ring-1 focus:ring-accent/40" />
+                <textarea data-editor="body" value={caption} onChange={(e) => { capTouched.current = true; setCaption(e.target.value); }} rows={7} data-tmap-caption
+                  className="w-full resize-none" />
               </div>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => { void navigator.clipboard.writeText(caption); toast('success', t('tmap.captionCopied')); }}

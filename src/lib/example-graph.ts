@@ -129,14 +129,14 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       // ── ② materials & references ──
       {
         id: 'note',
-        q: '# My library, audited\n847 saves. 23 opened in the past year — 15 of those were links I needed right then, and only **3** were genuine "come back and learn" visits.\n\n*(I am a NOTE, canvas material. I only enter context through my outgoing wire. Unwired material is decoration, and says so.)*',
+        q: '# My library, audited\n847 saves. 23 opened in the past year — 15 of those were links I needed right then, and only **3** were genuine "come back and learn" visits.\n\n*(I am a Markdown node on the canvas. I only enter context through my outgoing wire. Unwired material is decoration, and says so.)*',
         a: '', x: 1450, y: 150, w: 460,
-        extra: { stepKind: 'note' },
+        extra: { stepKind: 'markdown' },
       },
       {
         id: 'ask',
         q: 'Combining the branch\'s conclusion with this audit: what should happen to these 847 saves?',
-        a: 'The data speaks first: a 3/847 learning-revisit rate means this library is **dead as a learning tool** — but 15 retrieval uses mean it\'s **alive as an index**, exactly the reviewer\'s distinction.\n\nDisposition:\n1. **Archive the backlog wholesale**: don\'t delete (keep the retrieval value), but move it out of the "to read" mental account. Declare reading bankruptcy.\n2. **New saves get a new protocol**: at save time, write one line on why it matters. Can\'t write the line — don\'t save.\n\n*Look at my two incoming wires: a **solid** one from the note (material) and a **purple dashed** one from the branch on the left, a REFERENCE. It quotes only that node\'s question and answer; the source node\'s ancestors do not flow through a reference.*',
+        a: 'The data speaks first: a 3/847 learning-revisit rate means this library is **dead as a learning tool** — but 15 retrieval uses mean it\'s **alive as an index**, exactly the reviewer\'s distinction.\n\nDisposition:\n1. **Archive the backlog wholesale**: don\'t delete (keep the retrieval value), but move it out of the "to read" mental account. Declare reading bankruptcy.\n2. **New saves get a new protocol**: at save time, write one line on why it matters. Can\'t write the line — don\'t save.\n\n*Look at my two incoming wires: a **solid** one from the Markdown node (material) and a **purple dashed** one from the branch on the left, a REFERENCE. It quotes only that node\'s question and answer; the source node\'s ancestors do not flow through a reference.*',
         x: 1450, y: 590,
         extra: { summaries: ['Decided: archive all 847, and new saves require one written line of why'], summaryTypes: ['decision'] },
       },
@@ -263,14 +263,14 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       // ── ② 材料与引用 ──
       {
         id: 'note',
-        q: '# 我的收藏夹体检\n847 条收藏。最近一年打开过 23 条，其中 15 条是当场要用的链接，真正「回头学习」的只有 **3 条**。\n\n*（我是一张便签，画布材料。只有我的出边连到哪里，我才进入哪里的上下文。没连线的材料只是装饰，卡片上会明说。）*',
+        q: '# 我的收藏夹体检\n847 条收藏。最近一年打开过 23 条，其中 15 条是当场要用的链接，真正「回头学习」的只有 **3 条**。\n\n*（我是一个 Markdown 节点，属于画布材料。只有我的出边连到哪里，我才进入哪里的上下文。没连线的材料只是装饰，卡片上会明说。）*',
         a: '', x: 1450, y: 150, w: 460,
-        extra: { stepKind: 'note' },
+        extra: { stepKind: 'markdown' },
       },
       {
         id: 'ask',
         q: '结合左边分支的结论和这份体检数据：这 847 条收藏该怎么处置？',
-        a: '数据先说话：3/847 的学习回访率意味着这个书库**作为学习工具已经死了**；但 15 次检索型使用说明它**作为索引还活着**——正好对应审稿人提出的区分。\n\n处置方案：\n1. **旧账整体归档**：不删除（保住检索价值），但移出「待读」心理账户，宣布阅读破产。\n2. **新收藏换协议**：存的那一刻写一句「为什么重要」；写不出来，就不配存。\n\n*看我的两条入边：便签过来的**实线**（材料），和左边分支过来的**紫色虚线**。那是一条**引用**：只带那个节点的问题和回答，不带它的祖先对话。*',
+        a: '数据先说话：3/847 的学习回访率意味着这个书库**作为学习工具已经死了**；但 15 次检索型使用说明它**作为索引还活着**——正好对应审稿人提出的区分。\n\n处置方案：\n1. **旧账整体归档**：不删除（保住检索价值），但移出「待读」心理账户，宣布阅读破产。\n2. **新收藏换协议**：存的那一刻写一句「为什么重要」；写不出来，就不配存。\n\n*看我的两条入边：来自 Markdown 节点的**实线**（材料），和左边分支过来的**紫色虚线**。那是一条**引用**：只带那个节点的问题和回答，不带它的祖先对话。*',
         x: 1450, y: 590,
         extra: { summaries: ['拍板：847 条旧收藏整体归档，新收藏当场写一句为什么'], summaryTypes: ['decision'] },
       },

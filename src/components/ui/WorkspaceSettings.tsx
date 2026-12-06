@@ -378,17 +378,17 @@ export default function WorkspaceSettings() {
                   {preset.id === 'custom' && (
                     <div>
                       <label htmlFor="settings-api-url" className="settings-field-caption settings-field-title">{t('provider.baseURL')}</label>
-                      <input id="settings-api-url" value={customURL} onChange={(e) => setCustomURL(e.target.value)} placeholder="https://…/v1"
+                      <input data-editor="field" id="settings-api-url" value={customURL} onChange={(e) => setCustomURL(e.target.value)} placeholder="https://…/v1"
                         aria-describedby="settings-api-url-hint"
-                        className="w-full bg-wash text-control text-ink font-mono rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint" data-provider-url />
+                        className="w-full font-mono" data-provider-url />
                       <p id="settings-api-url-hint" className="settings-field-hint">{t('provider.baseURLHint')}</p>
                     </div>
                   )}
                   <div>
                     <label htmlFor="settings-api-name" className="settings-field-caption settings-field-title">{t('provider.displayName')}</label>
-                    <input id="settings-api-name" value={customName} onChange={e => setCustomName(e.target.value)}
+                    <input data-editor="field" id="settings-api-name" value={customName} onChange={e => setCustomName(e.target.value)}
                       placeholder={preset.id === 'custom' ? t('provider.customName') : preset.name}
-                      className="w-full bg-wash text-control text-ink rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint" />
+                      className="w-full" />
                   </div>
 
                   {preset.id === 'openrouter' && !probed && (
@@ -403,8 +403,8 @@ export default function WorkspaceSettings() {
                   {!preset.noKey && (
                     <div>
                       <label htmlFor="settings-api-key" className="settings-field-caption settings-field-title">API key</label>
-                      <input id="settings-api-key" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-…"
-                        className="w-full bg-wash text-control text-ink font-mono rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint" data-provider-key />
+                      <input data-editor="field" id="settings-api-key" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-…"
+                        className="w-full font-mono" data-provider-key />
                       {preset.keyUrl && (
                         <p className="settings-field-hint">
                           {t('provider.keyHint')}{' '}
@@ -428,8 +428,8 @@ export default function WorkspaceSettings() {
                       <div className="settings-field-caption flex flex-wrap items-center gap-2">
                         <span className="text-control font-medium text-ink flex-1">{fmt(t('provider.pickModels'), { n: probed.length })}</span>
                         {probed.length > 15 && (
-                          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t('provider.filter')} aria-label={t('provider.filter')}
-                            className="bg-wash text-control text-ink rounded-control px-2 py-1 w-36 focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint" />
+                          <input data-editor="field" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t('provider.filter')} aria-label={t('provider.filter')}
+                            className="w-36" />
                         )}
                         {probed.some((m) => m.created) && (
                           <button

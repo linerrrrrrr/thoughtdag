@@ -25,6 +25,7 @@ export function useCanvasViewportStyles() {
       if (pendingReadingScale !== undefined) {
         canvas.style.setProperty(...pendingReadingScale);
         pendingReadingScale = undefined;
+        canvas.removeAttribute('data-reading-zoom-pending');
       }
     };
     const onWheel = (event: WheelEvent) => {
@@ -33,6 +34,9 @@ export function useCanvasViewportStyles() {
       wheelTimer = setTimeout(finishWheel, 140);
     };
     const publish = (zoom: number) => {
+      if ((wheelTimer !== undefined || pendingReadingScale !== undefined) && !canvas.hasAttribute('data-reading-zoom-pending')) {
+        canvas.setAttribute('data-reading-zoom-pending', '');
+      }
       canvas.style.setProperty('--tdag-zoom', String(zoom));
       for (const [name, value] of Object.entries(canvasTypeVariables(typography, zoom))) {
         // The camera scales the painted page throughout a wheel gesture. Reflow
@@ -50,6 +54,7 @@ export function useCanvasViewportStyles() {
       if (previous.paneDragging && !state.paneDragging && wheelTimer === undefined) finishWheel();
     });
     return () => {
+      canvas.removeAttribute('data-reading-zoom-pending');
       unsubscribe();
       clearTimeout(wheelTimer);
       document.removeEventListener('wheel', onWheel, true);

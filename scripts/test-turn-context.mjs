@@ -56,7 +56,7 @@ const check = (name, ok, detail = '') => {
 const feed = (c, lines) => { for (const l of lines) c.feedLine(JSON.stringify(l)); return c; };
 const THINK_A = 'First I should look at the parser, then check where the tokens are counted. '.repeat(20);
 const THINK_B = 'The read shows the counter; the answer is the estimate. '.repeat(10);
-const qaNodes = (built) => built.nodes.filter((n) => n.data.importSource && n.data.stepKind !== 'note');
+const qaNodes = (built) => built.nodes.filter((n) => n.data.importSource && n.data.stepKind !== 'markdown');
 
 // ── Claude Code: thinking counted from its text, tools arrive switched off ──
 const cc = feed(new ClaudeSessionCollector(), [

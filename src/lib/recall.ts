@@ -1,6 +1,6 @@
 // Recall: what the why layer found, brought onto the canvas. A hit is a
 // turn of some agent's session or an entry of a memory file; "cite" quotes
-// it as a note (provenance kept) and wires that note as a reference into the
+// it as a Markdown node (provenance kept) and wires it as a reference into the
 // node being asked, so the quote enters exactly that context, priced like
 // any other material. "open" follows the hit's link to its source.
 import { whyBridge } from './why-bridge';
@@ -25,7 +25,7 @@ const QUOTE_CAP = 6000;
 
 const clip = (s: string, cap: number): string => (s.length > cap ? s.slice(0, cap).trimEnd() + '\n\n…' : s);
 
-/** The quoted text of a recalled turn or entry, as a note's markdown. */
+/** The quoted text of a recalled turn or entry, as Markdown. */
 export function recalledMarkdown(r: WhyRecalledTurn): string {
   if (r.kind === 'memory') return clip(`**${r.question.trim()}**\n\n${r.response.trim()}`, QUOTE_CAP);
   const q = r.question.trim(); const a = r.response.trim();
@@ -39,8 +39,8 @@ export function recallSourceLine(s: NonNullable<ThoughtData['recallSource']> & {
   return `${s.runner} · ${s.title} · ${pos}${s.at ? ` · ${s.at.slice(0, 10)}` : ''}`;
 }
 
-/** Quote a hit onto the canvas as a note; wired as a reference into
- *  `targetNodeId` when given. Returns the note's id, or null when this build
+/** Quote a hit onto the canvas as a Markdown node; wired as a reference into
+ *  `targetNodeId` when given. Returns the node's id, or null when this build
  *  cannot recall. */
 export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>, targetNodeId?: string | null): Promise<string | null> {
   const bridge = whyBridge();
@@ -48,7 +48,7 @@ export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>
   const r = await bridge.recall(hit.session, hit.turn);
   const st = useStore.getState();
   const target = targetNodeId ? st.nodes.find((n) => n.id === targetNodeId) : undefined;
-  const node = buildContentNode('note', { x: 0, y: 0 }, { question: recalledMarkdown(r) }, st.nodes);
+  const node = buildContentNode('markdown', { x: 0, y: 0 }, { question: recalledMarkdown(r) }, st.nodes);
   if (target) {
     node.position = { x: target.position.x - node.width - 60, y: target.position.y };
   } else if (st.nodes.length) {

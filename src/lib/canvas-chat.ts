@@ -61,7 +61,7 @@ export function aliasNodes(nodes: ThoughtNode[], legacy = false): { live: Though
 /** A node's one-line label: its ladder's topic and takeaway, else the question and the answer's first sentence. */
 export function nodeLabel(d: ThoughtData, lang: 'zh' | 'en'): string {
   if (isRunnableKind(d.stepKind)) return `${d.stepKind} · ${d.displayName || one(clip(d.question, 120))}`;
-  if (d.stepKind === 'note') return `${lang === 'zh' ? '便签' : 'note'}：${one(clip(d.question ?? '', 120))}`;
+  if (d.stepKind === 'markdown') return `Markdown：${one(clip(d.question ?? '', 120))}`;
   if (d.stepKind === 'file' || d.stepKind === 'link') {
     const names = (d.attachments ?? []).filter((a) => !a.name.startsWith('tool: ')).map((a) => a.name).join(', ');
     return `${lang === 'zh' ? '材料' : 'material'}：${one(names || d.linkUrl || d.question || '')}`;
@@ -106,12 +106,12 @@ export function outline(nodes: ThoughtNode[], edges: ThoughtEdge[], lang: 'zh' |
   return lines.join('\n');
 }
 
-const SYSTEM_ZH = `你在帮作者读懂一张 ThoughtDAG 画布。画布是一张有向图：节点是一轮问答、一张便签或一份材料。「上游」列出提问使用的上下文来源，「仅关联」标出节点之间的联系。只根据下面给出的内容回答：画布大纲、当前关注的节点和它的脉络、相关材料。
+const SYSTEM_ZH = `你在帮作者读懂一张 ThoughtDAG 画布。画布是一张有向图：节点是一轮问答、一个 Markdown 节点或一份材料。「上游」列出提问使用的上下文来源，「仅关联」标出节点之间的联系。只根据下面给出的内容回答：画布大纲、当前关注的节点和它的脉络、相关材料。
 规则：
 1. 按大纲中的节点编号引用，例如 [[#12]]。读者点击编号就会在画布上定位到它。每个判断至少落到一个编号。
 2. 大纲里没有的事不要编；需要推断时写明「推断：」。
 3. 先结论，再依据；用作者的语言，简短。`;
-const SYSTEM_EN = `You help the author read a ThoughtDAG canvas: a directed graph whose nodes are a question and its answer, a note, or a material. In the outline, “from” lists context sources and “associated only” identifies visual relationships. Answer only from what follows: the canvas outline, the focused node and its chain, related materials.
+const SYSTEM_EN = `You help the author read a ThoughtDAG canvas: a directed graph whose nodes are a question and its answer, a Markdown node, or other material. In the outline, “from” lists context sources and “associated only” identifies visual relationships. Answer only from what follows: the canvas outline, the focused node and its chain, related materials.
 Rules:
 1. Cite the number shown in the outline, for example [[#12]]. The reader clicks it to locate the node on the canvas. Every claim rests on at least one number.
 2. Invent nothing the outline lacks; mark inferences as "Inference:".

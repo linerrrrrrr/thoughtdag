@@ -44,7 +44,7 @@ try {
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work', session: 'session-1' });
   graph.edges[1].target = 'first';
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' }, 'a converted ancestor must not survive via native history');
-  graph.nodes.push({ id: 'notes', data: { stepKind: 'note', question: '# Source\nOnly this chapter.' } });
+  graph.nodes.push({ id: 'notes', data: { stepKind: 'markdown', question: '# Source\nOnly this chapter.' } });
   graph.edges[1] = { source: 'notes', target: 'first', data: { isCrossLink: true, chapterHandle: 'ruler/chapter//question/source' } };
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
     'A chapter feeding an ancestor must reach the next question through freshly compiled context');

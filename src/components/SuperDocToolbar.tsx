@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { SuperDoc } from 'superdoc';
-import type { CommandId, SelectionCapture } from 'superdoc/ui';
+import type { CommandId, SelectionCapture, SelectionSlice } from 'superdoc/ui';
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Columns3,
   FileDown, Eraser, ImagePlus, IndentDecrease, IndentIncrease, Italic,
-  Link2, List, ListOrdered, Loader2, Merge, Minus, MoveHorizontal, Plus, Redo2, Rows3, Save, Split,
+  Link2, List, ListOrdered, Loader2, Merge, Minus, MoveHorizontal, Paintbrush, Pilcrow, Plus, Redo2, Rows3, Save, Split,
   Strikethrough, Table2, Trash2, Type, Underline, Undo2, X, type LucideIcon,
 } from 'lucide-react';
 import { useT, type MessageKey } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { attachDocxHighlighter } from '../lib/docx-highlighter';
+import { applyParagraphOperations, readDocxParagraphs } from '../lib/docx-paragraph';
 import type { createDocxViewport } from '../lib/docx-viewport';
 import DocxHighlighterButton from './DocxHighlighterButton';
+import DocxParagraphPanel from './DocxParagraphPanel';
 import './SuperDocToolbar.css';
 
 type Props = {
@@ -31,6 +33,7 @@ type Props = {
 const TOGGLE_COMMANDS = new Set(['bold', 'italic', 'underline', 'strikethrough', 'bullet-list', 'numbered-list']);
 const tabs = ['text', 'paragraph', 'insert'] as const;
 type Tab = typeof tabs[number];
+const lastPainterActivation = new WeakMap<SuperDoc, number>();
 
 function useFormatScroll(tab: Tab) {
   const ref = useRef<HTMLDivElement>(null);
@@ -98,14 +101,16 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     },
   }), [instance]);
   const fileRef = useRef<HTMLInputElement>(null);
-  const selection = useRef<{ instance: SuperDoc; capture: SelectionCapture | null } | null>(null);
-  const [panel, setPanel] = useState<'table' | 'link' | null>(null);
+  const selection = useRef<{ instance: SuperDoc; capture: SelectionCapture | null; slice: SelectionSlice } | null>(null);
+  const [panel, setPanel] = useState<'table' | 'link' | 'paragraph' | null>(null);
+  const [paragraphSelection, setParagraphSelection] = useState<SelectionSlice | null>(null);
   const [rows, setRows] = useState('3');
   const [columns, setColumns] = useState('3');
   const [url, setUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [penActive, setPenActive] = useState(false);
-  const [penColor, setPenColor] = useState('#ffff00');
+  const [penColor, setPenColor] = useState<string | null>('#ffff00');
+  const painterRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<Tab>('text');
   const tabsId = useId();
   const formatScroll = useFormatScroll(tab);
@@ -114,11 +119,56 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   useEffect(() => {
     if (penActive && penEnabled) return attachDocxHighlighter(instance, penColor, () => setPenActive(false));
   }, [instance, penActive, penColor, penEnabled]);
+  const cancelPainter = useCallback(() => {
+    painterRequest.current?.abort();
+    painterRequest.current = null;
+    ui.formatPainter.cancel();
+  }, [ui]);
+  useEffect(() => cancelPainter, [cancelPainter]);
+  useEffect(() => {
+    const root = instance.element;
+    if (!snapshot.copyFormatActive || !(root instanceof HTMLElement)) return;
+    const painter = ui.formatPainter;
+    if (!penEnabled) { painter.cancel(); return; }
+    let pointer: number | undefined;
+    const down = (event: PointerEvent) => {
+      if (event.isPrimary && event.button === 0 && event.target instanceof Element && event.target.closest('.superdoc-page')) {
+        pointer = event.pointerId;
+        painter.setPointerSelecting(true);
+      }
+    };
+    const up = (event: PointerEvent) => {
+      if (pointer !== event.pointerId) return;
+      pointer = undefined;
+      painter.setPointerSelecting(false);
+      if (event.type === 'pointerup' && root.contains(root.ownerDocument.elementFromPoint(event.clientX, event.clientY))) painter.notifyPointerUp();
+    };
+    const selects = (event: KeyboardEvent) => event.shiftKey && /^(Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/.test(event.key);
+    const keyDown = (event: KeyboardEvent) => { if (!event.isComposing && selects(event)) painter.setKeyboardSelecting(true); };
+    const keyUp = (event: KeyboardEvent) => {
+      if (!event.isComposing && (event.key === 'Shift' || selects(event))) painter.notifyKeyUp();
+    };
+    root.setAttribute('data-cursor', 'crosshair');
+    root.addEventListener('pointerdown', down, true);
+    root.ownerDocument.addEventListener('pointerup', up, true);
+    root.ownerDocument.addEventListener('pointercancel', up, true);
+    root.addEventListener('keydown', keyDown, true);
+    root.addEventListener('keyup', keyUp, true);
+    return () => {
+      root.removeAttribute('data-cursor');
+      root.removeEventListener('pointerdown', down, true);
+      root.ownerDocument.removeEventListener('pointerup', up, true);
+      root.ownerDocument.removeEventListener('pointercancel', up, true);
+      root.removeEventListener('keydown', keyDown, true);
+      root.removeEventListener('keyup', keyUp, true);
+    };
+  }, [instance, ui, penEnabled, snapshot.copyFormatActive]);
   useDismissableLayer({
     open: true, refs: [toolbarRef, editorRootRef],
     // Other non-modal canvas panels must not shield this document from outside clicks.
     independentOutside: !(instance.element instanceof HTMLElement && instance.element.closest('[aria-modal="true"]')),
     onDismiss: reason => {
+      if (reason === 'escape' && (painterRequest.current || ui.toolbar.getSnapshot().copyFormatActive)) { cancelPainter(); return; }
       if (reason === 'escape' && penActive) { setPenActive(false); return; }
       if (reason === 'outside' && instance.element instanceof HTMLElement
         && document.activeElement instanceof HTMLElement && instance.element.contains(document.activeElement)) {
@@ -130,32 +180,45 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   });
   useDismissableLayer({
     open: panel !== null, refs: [panelRef],
-    onDismiss: () => setPanel(null), restoreFocus: false,
+    onDismiss: reason => { setPanel(null); if (reason === 'escape') restore(); }, restoreFocus: false,
     ignoreOutside: event => event.target instanceof Element
       && !!event.target.closest(`[data-docx-panel-trigger="${panel}"]`),
   });
 
+  const saveSelection = () => {
+    const slice = ui.selection.getSnapshot();
+    selection.current = { instance, capture: ui.selection.capture(), slice };
+  };
   const capture = () => {
     // Subsequent clicks within the toolbar must not replace the saved document range.
     if (toolbarRef.current?.contains(document.activeElement) && selection.current?.instance === instance) return;
-    selection.current = { instance, capture: ui.selection.capture() };
+    saveSelection();
   };
-  const restore = (target = instance) => {
+  const restore = (target = instance, restoreCaret = true) => {
     target.focus({ preventScroll: true, restoreSelection: true });
     const saved = selection.current;
-    if (saved?.instance === target && saved.capture) target.ui.selection.restore(saved.capture);
+    if (saved?.instance !== target) return true;
+    if (saved.capture) return target.ui.selection.restore(saved.capture).success;
+    if (restoreCaret && saved.slice.empty && saved.slice.selectionTarget) return target.ui.selection.apply(saved.slice.selectionTarget).ok;
+    return true;
   };
-  const run = async (id: CommandId, payload?: unknown, target = instance) => {
+  const run = async (id: CommandId, payload?: unknown, target = instance, signal?: AbortSignal) => {
     try {
       if (!toolbarRef.current?.isConnected) return false;
-      restore(target);
+      const held = selection.current?.instance === target ? selection.current.slice : null;
+      if (id === 'copy-format' && held?.selectionTarget && held.tableSelection?.selectionMode !== 'cells') {
+        target.focus({ preventScroll: true, restoreSelection: true });
+        const result = await target.ui.selection.applyAndWait(held.selectionTarget);
+        if (!result.ok) throw new Error('Selection unavailable');
+      } else if (!restore(target, false)) throw new Error('Selection unavailable');
+      if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
       const result = await target.ui.commands.executeAsync(id, payload);
       if (result === false || (typeof result === 'object' && !result.success)) {
         toast('error', t('nativeDocument.commandFailed'));
         return false;
       }
       // An insertion panel may unmount next; keep typing in the initiating document.
-      if (toolbarRef.current?.isConnected) target.focus({ preventScroll: true, restoreSelection: true });
+      if (toolbarRef.current?.isConnected && id !== 'copy-format') target.focus({ preventScroll: true, restoreSelection: true });
       return true;
     } catch {
       toast('error', t('nativeDocument.commandFailed'));
@@ -183,6 +246,35 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const validTable = /^\d+$/.test(rows) && /^\d+$/.test(columns)
     && Number(rows) > 0 && Number(rows) <= 50 && Number(columns) > 0 && Number(columns) <= 20;
   const validLink = /^(https?:\/\/|mailto:|tel:|#)/i.test(url.trim());
+  const applyStyle = async (styleId: string | null) => {
+    const doc = instance.activeEditor?.doc;
+    if (!doc || !available('linked-style')) return;
+    capture();
+    try {
+      const { paragraphs } = await readDocxParagraphs(instance, selection.current?.slice ?? null);
+      if (!toolbarRef.current?.isConnected) return;
+      const success = await applyParagraphOperations(instance, paragraphs, [styleId === null
+        ? { operationId: 'styles.paragraph.clearStyle', input: {} }
+        : { operationId: 'styles.paragraph.setStyleRef', input: { styleId } }]);
+      if (!success) throw new Error('Could not apply the paragraph style');
+      if (toolbarRef.current?.isConnected) restore();
+    } catch { toast('error', t('nativeDocument.commandFailed')); }
+  };
+  const togglePainter = async () => {
+    if (painterRequest.current || ui.toolbar.getSnapshot().copyFormatActive) { cancelPainter(); return; }
+    const request = new AbortController();
+    painterRequest.current = request;
+    setPenActive(false);
+    try {
+      // A second native activation within its double-click interval would
+      // enter persistent mode, even after the previous stroke finished.
+      const wait = 501 - (performance.now() - (lastPainterActivation.get(instance) ?? -Infinity));
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      if (request.signal.aborted) return;
+      await run('copy-format', undefined, instance, request.signal);
+      lastPainterActivation.set(instance, performance.now());
+    } finally { if (painterRequest.current === request) painterRequest.current = null; }
+  };
 
   const insertImage = async (file: File) => {
     const target = instance;
@@ -209,7 +301,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     onFocusCapture={event => {
       if (toolbarRef.current?.contains(event.target) && !(event.relatedTarget instanceof Element
         && (toolbarRef.current.contains(event.relatedTarget) || event.relatedTarget.closest('[data-docx-pen-palette]')))) {
-        selection.current = { instance, capture: ui.selection.capture() };
+        if (ui.selection.getSnapshot().selectionTarget || !selection.current) saveSelection();
       }
     }}
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
@@ -240,7 +332,11 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       <div className="native-document-toolbar-actions">
         {readerStatus && <span className="text-meta text-ink-muted">{readerStatus}</span>}
         <DocxHighlighterButton active={penActive} disabled={!penEnabled} color={penColor}
-          onColorChange={setPenColor} onToggle={() => setPenActive(enabled => !enabled)} />
+          onColorChange={color => {
+            cancelPainter();
+            setPenColor(color);
+            if (color === null) setPenActive(true);
+          }} onToggle={() => { cancelPainter(); setPenActive(enabled => !enabled); }} />
         <button type="button" className="native-document-tool" disabled={!dirty || !canSave || saving || uploading}
           aria-label={t('document.saveNode')} onClick={onSave} data-docx-save>
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
@@ -281,6 +377,10 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       <div ref={formatScroll} className="native-document-format-scroll">
         <div className="native-document-tool-group">
           {tab === 'text' && <>
+            <button type="button" className="native-document-tool" data-docx-command="copy-format"
+              aria-label={t('nativeDocument.formatPainter')} data-tooltip={t('nativeDocument.painterHint')}
+              aria-pressed={snapshot.copyFormatActive} disabled={!penEnabled || !available('copy-format')}
+              onPointerDown={event => event.preventDefault()} onClick={() => void togglePainter()}><Paintbrush size={16} /></button>
             {tool('bold', 'richDocument.bold', Bold)}{tool('italic', 'richDocument.italic', Italic)}
             {tool('underline', 'richDocument.underline', Underline)}{tool('strikethrough', 'richDocument.strike', Strikethrough)}
             <label className="native-document-tool native-document-color" data-tooltip={t('richDocument.color')}>
@@ -294,6 +394,14 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
             {tool('undo', 'richDocument.undo', Undo2)}{tool('redo', 'richDocument.redo', Redo2)}
           </>}
           {tab === 'paragraph' && <>
+            <DocxStyleSelect instance={instance} disabled={!available('linked-style')} onApply={id => { void applyStyle(id); }} />
+            <button type="button" className="native-document-tool" data-docx-panel-trigger="paragraph"
+              aria-expanded={panel === 'paragraph'} aria-label={t('nativeDocument.paragraphSettings')} disabled={!available('text-align')}
+              onPointerDown={event => event.preventDefault()} onClick={() => {
+                setParagraphSelection(selection.current?.slice ?? ui.selection.getSnapshot());
+                setPanel(panel === 'paragraph' ? null : 'paragraph');
+              }}><Pilcrow size={16} /></button>
+            <span className="native-document-divider" aria-hidden="true" />
             {tool('text-align', 'richDocument.alignLeft', AlignLeft, 'left', alignment === 'left')}
             {tool('text-align', 'richDocument.alignCenter', AlignCenter, 'center', alignment === 'center')}
             {tool('text-align', 'richDocument.alignRight', AlignRight, 'right', alignment === 'right')}
@@ -335,7 +443,9 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
         if (file) void insertImage(file);
       }} />
     {panel && <div ref={panelRef} className="native-document-command-panel" data-docx-command-panel={panel}>
-      {panel === 'table' ? <>
+      {panel === 'paragraph' ? <DocxParagraphPanel instance={instance} selection={paragraphSelection}
+        disabled={saving || snapshot.context === 'viewing'} onApplied={() => { setPanel(null); restore(); }}
+        onCancel={() => { setPanel(null); restore(); }} /> : panel === 'table' ? <>
         <label>{t('nativeDocument.tableRows')}<input type="number" min={1} max={50} value={rows}
           onChange={event => setRows(event.target.value)} className="native-document-select" /></label>
         <label>{t('nativeDocument.tableColumns')}<input type="number" min={1} max={20} value={columns}
@@ -344,12 +454,39 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
           onClick={() => { void run('table-insert', { rows: Number(rows), columns: Number(columns) }).then(ok => { if (ok) setPanel(null); }); }}
           data-docx-confirm-table>{t('richDocument.insertTable')}</button>
       </> : <>
-        <input type="url" className="native-document-select native-document-url" value={url} onChange={event => setUrl(event.target.value)}
+        <input type="url" data-editor="field" aria-invalid={!!url.trim() && !validLink || undefined}
+          className="native-document-url" value={url} onChange={event => setUrl(event.target.value)}
           aria-label={t('richDocument.url')} placeholder="https://" />
         <button type="button" className="native-document-text-action native-document-save" disabled={!validLink || saving}
           onClick={() => { void run('link', { href: url.trim() }).then(ok => { if (ok) setPanel(null); }); }}>{t('richDocument.applyLink')}</button>
       </>}
-      <button type="button" className="native-document-text-action" onClick={() => setPanel(null)}>{t('common.cancel')}</button>
+      {panel !== 'paragraph' && <button type="button" className="native-document-text-action" onClick={() => setPanel(null)}>{t('common.cancel')}</button>}
     </div>}
   </div>;
+}
+
+function DocxStyleSelect({ instance, disabled, onApply }: { instance: SuperDoc; disabled: boolean; onApply: (id: string | null) => void }) {
+  const t = useT();
+  const styles = useSnapshot(instance.ui.styles);
+  const [options, setOptions] = useState<readonly { id: string; name: string; locked: boolean; provenance: string }[]>([]);
+  useEffect(() => {
+    let current = true;
+    const doc = instance.activeEditor?.doc;
+    if (!doc) return;
+    void Promise.resolve(doc.styles.getCatalog({ view: 'currentDocument', types: ['paragraph', 'linked'], includeHidden: true }))
+      .then(catalog => { if (current) setOptions(catalog.styles.filter(item =>
+        item.provenance === 'authored' || item.id === catalog.defaults.paragraphStyleId)); })
+      .catch(() => { if (current) setOptions([]); });
+    return () => { current = false; };
+  }, [instance]);
+  const id = styles.activeParagraphStyleId ?? '';
+  return <select className="native-document-select docx-style-select" data-docx-style
+    aria-label={t('nativeDocument.paragraphStyle')} value={id} disabled={disabled || !options.length}
+    onChange={event => {
+      const option = options.find(item => item.id === event.target.value);
+      if (option) onApply(option.provenance === 'authored' ? option.id : null);
+    }}>
+    {!options.some(item => item.id === id) && <option value={id} disabled>{styles.activeParagraphStyleName ?? (styles.mixedSelection ? t('nativeDocument.mixed') : t('nativeDocument.paragraphStyle'))}</option>}
+    {options.map(item => <option key={item.id} value={item.id} disabled={item.locked}>{item.name || item.id}</option>)}
+  </select>;
 }

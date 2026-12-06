@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore as useFlowStore } from '@xyflow/react';
+import { useStoreApi as useFlowStoreApi } from '@xyflow/react';
 import { FileDown, Loader2, Save, X } from 'lucide-react';
 import type { Attachment } from '../types';
 import { useProjects } from '../store/projects';
@@ -16,17 +16,31 @@ import DocxCardPreview, { type DocxPreviewCaret } from './DocxCardPreview';
 import {
   activateDocx, activeDocxSession, attachDocxHost, claimDocxHost, docxSnapshot,
   exportDocxSession, getDocxSession, saveDocxSession, startDocxSession,
-  subscribeDocx, updateDocxAttachment, updateDocxHostMode, docxReadingKey, rememberedDocxProgress, rememberDocxProgress,
+  subscribeDocx, updateDocxAttachment, updateDocxHostMode, docxReadingKey, rememberedDocxAnchor, rememberDocxAnchor, suspendCanvasDocx,
 } from '../lib/docx-session';
 import SuperDocToolbar from './SuperDocToolbar';
 import './SuperDocEditor.css';
 
-function CanvasDocxViewportSync({ viewport }: { viewport: ReturnType<typeof getDocxSession>['viewport'] }) {
-  const zoom = useFlowStore(state => state.transform[2]);
+function CanvasDocxMotion({ session }: { session: ReturnType<typeof getDocxSession> }) {
+  const flow = useFlowStoreApi();
   useLayoutEffect(() => {
-    // Sample after React Flow commits the zoom transform so hit testing follows the painted paper.
-    viewport.refresh();
-  }, [viewport, zoom]);
+    const canvas = flow.getState().domNode;
+    let touching = false;
+    const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
+    canvas?.addEventListener('touchstart', touch, { passive: true, capture: true });
+    canvas?.addEventListener('touchend', touch, true);
+    canvas?.addEventListener('touchcancel', touch, true);
+    const unsubscribe = flow.subscribe((state, previous) => {
+      if (state.transform === previous.transform) return;
+      if (state.transform[2] !== previous.transform[2] || state.paneDragging || touching) suspendCanvasDocx(session);
+    });
+    return () => {
+      unsubscribe();
+      canvas?.removeEventListener('touchstart', touch, true);
+      canvas?.removeEventListener('touchend', touch, true);
+      canvas?.removeEventListener('touchcancel', touch, true);
+    };
+  }, [flow, session]);
   return null;
 }
 
@@ -91,12 +105,13 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
   useLayoutEffect(() => {
     if (!readyInstance || !host) return;
     const key = docxReadingKey(projectId, nodeId, attachment.id);
-    const progress = rememberedDocxProgress(key);
-    if (!progress) return;
+    const anchor = rememberedDocxAnchor(key);
+    if (!anchor) return;
+    const openedAtCaret = !!previewCaret.current;
     const frame = requestAnimationFrame(() => {
       if (session.owner !== host) return;
-      if (!previewCaret.current) session.viewport.restoreReadingProgress(progress);
-      rememberDocxProgress(key, 0);
+      if (!openedAtCaret) session.viewport.restoreReadingAnchor(anchor);
+      rememberDocxAnchor(key);
     });
     return () => cancelAnimationFrame(frame);
   }, [readyInstance, host, session, projectId, nodeId, attachment.id]);
@@ -104,6 +119,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     if (!readyInstance || !host || document.activeElement !== host) return;
     let cancelled = false;
     const caret = previewCaret.current;
+    previewCaret.current = undefined;
     const stillWaiting = () => !cancelled && session.owner === host && document.activeElement === host;
     const enter = async () => {
       try {
@@ -129,7 +145,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
   const openPreview = (caret?: DocxPreviewCaret) => {
     if (!host) return;
     previewCaret.current = caret;
-    claimDocxHost(session, host);
+    claimDocxHost(session, host, !caret);
     if (!readOnly) activateDocx(session);
     host.focus({ preventScroll: true });
     void startDocxSession(session);
@@ -141,10 +157,9 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
       if (!mark.documentMarkId || session.attachment.id !== mark.attachmentId) return;
       request?.abort();
       request = new AbortController();
-      const { signal } = request;
+      const signal = AbortSignal.any([request.signal, session.viewport.beginNavigation()]);
       void docxHighlightAddress(readyInstance, session.attachment, mark.documentMarkId, signal).then(async target => {
         if (signal.aborted || !target || session.owner !== host) return;
-        session.viewport.beginNavigation();
         await readyInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
       }).catch(() => { /* The native session may be disposed while its query is running. */ });
     };
@@ -192,7 +207,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     } catch { toast('error', t('richDocument.exportFailed')); }
     finally { setExportingPrevious(false); }
   };
-  const openingInCard = compact && session.started && session.status === 'loading';
+  const openingInCard = compact && !session.suspended && session.started && session.status === 'loading';
   const status = <span data-superdoc-save-status data-type-surface="portal" role="status">{t(openingInCard ? 'richDocument.loading' :
     session.saving ? 'richDocument.saving' : needsSave ? 'docx.unsaved' : 'nativeDocument.saved')}</span>;
   const showToolbar = !!toolbarInstance && (compact || !!readerToolbar);
@@ -211,7 +226,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     onPointerDown={event => event.stopPropagation()}
     onFocus={event => event.stopPropagation()}
     onDoubleClick={event => event.stopPropagation()}>
-    {compact && ownsView && <CanvasDocxViewportSync viewport={session.viewport} />}
+    {compact && ownsView && <CanvasDocxMotion session={session} />}
     {compact ? <>
       {statusHost && createPortal(status, statusHost)}
       {actionsHost && createPortal(actions, actionsHost)}
@@ -223,19 +238,22 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
       data-superdoc-export-previous onClick={() => void exportPrevious()}>{t('docx.exportPreviousCopy')}</button></p>}
     {session.missingFonts.length > 0 && <p className="docx-notice">{fmt(t('docx.missingFonts'), { fonts: session.missingFonts.join('、') })}</p>}
     {session.conflict && <div className="docx-notice">{t('docx.conflict')} <button type="button" onClick={() => void startDocxSession(session, true)}>{t('docx.reloadSaved')}</button></div>}
-    <div data-type-surface="docx-viewport" data-docx-preview-host={compact && !readyInstance ? attachment.id : undefined}
-      className="docx-view-host" ref={setHost} tabIndex={-1}>
-      {compact && (!session.started || (ownsView && session.status === 'loading')) &&
-        <DocxCardPreview key={session.key + (attachment.editedDocxRevision ?? '')}
-          attachment={attachment} readOnly={readOnly} opening={session.started} onOpen={openPreview} />}
+    <div className="docx-view-area">
+      <div data-type-surface="docx-viewport" data-docx-preview-host={compact && !readyInstance ? attachment.id : undefined}
+        className="docx-view-host" data-editor-border="none" ref={setHost} tabIndex={-1}>
+        {compact && (!session.started || session.suspended || (ownsView && session.status === 'loading')) &&
+          <DocxCardPreview key={session.key + (attachment.editedDocxRevision ?? '')}
+            attachment={attachment} readingKey={session.key} readOnly={readOnly} opening={openingInCard}
+            draftText={session.suspended?.text} resumeAnchor={session.suspended?.anchor} onOpen={openPreview} />}
+      </div>
+      {!ownsView && (!session.suspended ? session.status === 'ready' : !compact) && <button type="button" className="docx-return-view text-control"
+        onClick={() => { if (host) { claimDocxHost(session, host); if (!readOnly) activateDocx(session); void startDocxSession(session); } }}>{t('docx.editHere')}</button>}
+      {preview && !session.dirty && !session.saving && <DocumentEditPreview attachment={attachment} preview={preview} />}
+      {session.started && !session.suspended && session.status === 'loading' && !(openingInCard && statusHost) &&
+        <div className="docx-load-state text-control"><Loader2 size={18} className="animate-spin" />{t('richDocument.loading')}</div>}
+      {session.status === 'error' && <div className="docx-load-state text-control" role="alert">{t('document.originalUnavailable')}
+        <button type="button" onClick={() => void startDocxSession(session, true)}>{t('docx.retry')}</button></div>}
     </div>
-    {!ownsView && session.status === 'ready' && <button type="button" className="docx-return-view text-control"
-      onClick={() => { if (host) claimDocxHost(session, host); activateDocx(session); }}>{t('docx.editHere')}</button>}
-    {preview && !session.dirty && !session.saving && <DocumentEditPreview attachment={attachment} preview={preview} />}
-    {session.started && session.status === 'loading' && !(openingInCard && statusHost) &&
-      <div className="docx-load-state text-control"><Loader2 size={18} className="animate-spin" />{t('richDocument.loading')}</div>}
-    {session.status === 'error' && <div className="docx-load-state text-control" role="alert">{t('document.originalUnavailable')}
-      <button type="button" onClick={() => void startDocxSession(session, true)}>{t('docx.retry')}</button></div>}
     {toolbarInstance && showToolbar && createPortal(<div ref={toolbarRef} className={`${compact ? 'docx-toolbar-dock' : 'docx-toolbar-inline'}${readerToolbar ? ' reader-column' : ''} nodrag nopan nowheel`} data-type-surface="portal" data-superdoc-toolbar>
       <SuperDocToolbar key={toolbarInstance.superdocId} instance={toolbarInstance} viewport={session.viewport} name={attachment.name} dirty={needsSave} saving={session.saving} canSave={!session.conflict}
         readerStatus={readerToolbar ? status : undefined}

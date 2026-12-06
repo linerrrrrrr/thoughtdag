@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, Pencil, RefreshCw, Square, StickyNote, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, MessageCircle, Pencil, RefreshCw, Square, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { useUiStore, confirmDialog, toast } from '../lib/ui-store';
-import { recapToNote } from '../lib/recap';
+import { nodeKindIcons } from '../lib/content-icons';
+import { recapToMarkdown } from '../lib/recap';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { useT, fmt, t as ti } from '../i18n';
 import { getNodeDisplayName } from '../lib/node-display-name';
@@ -22,14 +23,16 @@ import { FolderInput } from 'lucide-react';
 import { showFilePanel } from '../lib/canvas-files';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
 import { isFileMaterial } from '../lib/node-files';
+import { showQuestionBubble } from '../lib/question-presentation';
 
 // Right-click on a node: the app's own context menu (same visual language
 // as the toolbar's ⋯ menu). The browser menu stays available where it is
 // genuinely useful — right-clicking selected TEXT is not intercepted
 // (see the onNodeContextMenu guard in App).
 
-export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
+export default function NodeContextMenu({ x, y, nodeId, onClose, header, conversationCanvas = true }: {
   x: number; y: number; nodeId: string; onClose: () => void;
+  conversationCanvas?: boolean;
   header?: { trigger: RefObject<HTMLButtonElement | null>; card: RefObject<HTMLDivElement | null>; collapsed: boolean; toggleBody: () => void; canDelete: boolean };
 }) {
   const t = useT();
@@ -59,11 +62,11 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   if (!node) return null;
   const kind = node.data.stepKind;
   const threadId = displayedCodexThreadId(node.data);
-  const isContent = !!kind; // note / file / link / frame
+  const isContent = !!kind; // Markdown / file / link / frame
   const hasResponse = !isContent && !!node.data.response && !node.data.isLoading;
   const nodeCode = node.data.nodeNumber ? `#${node.data.nodeNumber}` : '';
   const contentToCopy = isContent
-    ? (kind === 'note' || kind === 'link' ? node.data.question : '')
+    ? (kind === 'markdown' || kind === 'link' ? node.data.question : '')
     : node.data.response;
   const CopyContentIcon = isContent ? ClipboardCopy : Copy;
 
@@ -127,18 +130,26 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
           commitRename();
         }}>
           <label htmlFor="node-display-name" className="block text-control font-medium text-ink">{t('ctx.rename')}</label>
-          <input id="node-display-name" data-node-rename value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)}
+          <input data-editor="field" id="node-display-name" data-node-rename value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && isImeComposing(e)) e.preventDefault(); }}
             placeholder={getNodeDisplayName({ ...node.data, displayName: undefined }, t('ctx.unnamedNode'))}
-            autoFocus maxLength={80} className="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-control text-ink focus:outline-none focus:ring-2 focus:ring-accent/30" />
-          <p className="text-control text-ink-muted">{t('ctx.renameHint')}</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1.5 text-control text-ink-muted hover:bg-wash rounded-control">{t('common.cancel')}</button>
-            <button type="submit" disabled={node.data.isLoading} className="px-3 py-1.5 text-control text-white bg-accent hover:bg-accent-strong rounded-control disabled:opacity-50">{t('common.save')}</button>
+            autoFocus maxLength={80} className="w-full" />
+          <p className="editor-hint">{t('ctx.renameHint')}</p>
+          <div className="editor-actions justify-end">
+            <button type="button" data-editor-action="cancel" onClick={onClose}>{t('common.cancel')}</button>
+            <button type="submit" data-editor-action="save" disabled={node.data.isLoading}>{t('common.save')}</button>
           </div>
         </form>
       ) : <>
       {kind !== 'frame' && <div className="px-3 py-2 border-b border-line mb-1"><NodeDetailControls nodeId={nodeId} /></div>}
+      {conversationCanvas && (!kind || kind === 'human' || kind === 'prompt') && (
+        <button type="button" className={item} onClick={run(() => {
+          const card = document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"] [data-node-overview-surface]`);
+          showQuestionBubble(nodeId, !!card);
+        })}>
+          <MessageCircle size={14} strokeWidth={1.75} className={icon} /> {t('question.showBubble')}
+        </button>
+      )}
       {fileActions}
       {kind !== 'frame' && (
         <button className={`${item} disabled:opacity-50 when-unavailable`} disabled={node.data.isLoading}
@@ -174,8 +185,8 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
         </button>
       )}
       {hasResponse && (
-        <button className={item} onClick={run(() => { void recapToNote(nodeId); })}>
-          <StickyNote size={14} strokeWidth={1.75} className={icon} /> {t('continue.summarize')}
+        <button className={item} onClick={run(() => { void recapToMarkdown(nodeId); })}>
+          <nodeKindIcons.markdown size={14} strokeWidth={1.75} className={icon} /> {t('continue.summarize')}
         </button>
       )}
       {nodeCode && (

@@ -211,7 +211,7 @@ try {
   const clampCheck = await page.evaluate(async () => {
     const { resizeSelectionBy } = await import('/src/lib/node-geometry.ts');
     const nodes = window.__store.getState().nodes.map((node, index) => ({ ...node, width: 600, height: 300,
-      data: { ...node.data, lockAspectRatio: index === 0, stepKind: index === 1 ? 'note' : undefined } }));
+      data: { ...node.data, lockAspectRatio: index === 0, stepKind: index === 1 ? 'markdown' : undefined } }));
     const live = nodes.map(node => ({ ...node, data: { ...node.data, response: 'live streamed answer' } }));
     const next = resizeSelectionBy(live, nodes.slice(0, 2), 600, undefined);
     const min = resizeSelectionBy(live, nodes.slice(0, 2), -2000, undefined);

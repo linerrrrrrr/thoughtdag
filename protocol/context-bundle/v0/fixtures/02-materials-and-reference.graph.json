@@ -1,5 +1,5 @@
 {
-  "description": "The layer order in one graph: a note material and a text-file attachment feed the chain, a side conversation arrives as a dashed quote reference. Tests material identity prefixes, the materials inventory, reference blocks and layer provenance.",
+  "description": "The layer order in one graph: a Markdown node and a text-file attachment feed the chain, a side conversation arrives as a dashed quote reference. Tests material identity prefixes, the materials inventory, reference blocks and layer provenance.",
   "target": "node-main-2",
   "options": { "now": "2026-01-01T00:00:00Z" },
   "nodes": [
@@ -7,7 +7,7 @@
       "id": "node-note",
       "position": { "x": -300, "y": 0 },
       "data": {
-        "stepKind": "note",
+        "stepKind": "markdown",
         "question": "Field note: participants skim in the first pass and only anchor on figures.",
         "response": "",
         "responses": [],

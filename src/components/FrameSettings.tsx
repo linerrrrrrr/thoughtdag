@@ -29,12 +29,12 @@ function FrameName({ frame }: { frame: ThoughtNode }) {
   return <div ref={editor} onBlur={dismiss.onBlur} className="space-y-2">
     <label className="block space-y-1.5">
       <span className="text-control text-ink-muted">{t('frame.settingsName')}</span>
-      <input data-frame-name aria-label={t('frame.settingsName')} type="text" maxLength={120}
+      <input data-editor="field" data-frame-name aria-label={t('frame.settingsName')} type="text" maxLength={120}
         value={editing ? draft : frame.data.question} placeholder={t('frame.titlePlaceholder')}
         onFocus={() => { setDraft(frame.data.question); setEditing(true); }}
         onChange={event => { setDraft(event.target.value); setEditing(true); }}
         onKeyDown={event => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); event.stopPropagation(); commit(); } }}
-        className="h-9 w-full rounded-control border border-line bg-card px-2.5 text-control text-ink placeholder:text-ink-faint outline-none focus:border-accent focus:ring-1 focus:ring-accent" />
+        className="h-9 w-full" />
     </label>
   </div>;
 }

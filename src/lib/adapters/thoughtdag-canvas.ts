@@ -91,7 +91,7 @@ export function canvasToEvents(backup: CanvasBackup, opts: { file: string; sourc
     const at = d.createdAt ?? d.lastGeneratedAt;
     const base = { sessionId: sid, turnId: tid, turnIndex: i, ...(at ? { at } : {}) };
     const isMaterial = d.stepKind === 'file' || d.stepKind === 'link' || d.stepKind === 'frame';
-    const isNote = d.stepKind === 'note';
+    const isMarkdown = d.stepKind === 'markdown';
 
     const ts: TurnStarted = {
       id: `${tid}/turn`, kind: 'turn.started', ...base, source: src(n.id), ...OBS_FULL,
@@ -109,11 +109,11 @@ export function canvasToEvents(backup: CanvasBackup, opts: { file: string; sourc
       if (d.question?.trim()) {
         const m: MessageRecorded = {
           id: `${tid}/q`, kind: 'message.recorded', ...base, source: src(`${n.id}:question`), ...OBS_FULL,
-          role: isNote ? 'custom' : 'user', actor: 'human', modelVisible: true, excerpt: clip(d.question), length: d.question.length,
+          role: isMarkdown ? 'custom' : 'user', actor: 'human', modelVisible: true, excerpt: clip(d.question), length: d.question.length,
         };
         out.push(m);
       }
-      if (d.response?.trim() && !isNote) {
+      if (d.response?.trim() && !isMarkdown) {
         const model = d.generatedBy?.[d.responseIndex ?? 0] ?? undefined;
         const a: MessageRecorded = {
           id: `${tid}/a`, kind: 'message.recorded', ...base, source: src(`${n.id}:response`), ...OBS_FULL,

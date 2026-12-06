@@ -160,6 +160,7 @@ try {
     return literalAnswer;
   });
   assert.deepEqual(completedSearch().responses, [literalAnswer], 'an answer resembling an old status line stays verbatim');
+  assert.ok(Number.isFinite(completedSearch().responseDurationsMs[0]) && completedSearch().responseDurationsMs[0] >= 0);
   assert.equal(completedSearch().toolProgress, undefined);
   const rerun = stateFor();
   Object.assign(rerun.nodes[0].data, { response: 'old answer', responses: ['old answer'], responseIndex: 0 });
@@ -167,10 +168,12 @@ try {
   assert.deepEqual(rerunStopped().responses, ['old answer', 'node.stoppedPlaceholder'], 'a cancelled rerun preserves the prior version without claiming it as new output');
   const history = stateFor();
   Object.assign(history.nodes[0].data, { response: 'earlier', responses: ['earlier'], responseIndex: 0, agentActivities: [[item('earlier', { status: 'completed' })]] });
+  history.nodes[0].data.responseDurationsMs = [1368000];
   const liveRerun = { ...history.nodes[0].data, restreaming: true, agentActivity: [item('rerun-note', { kind: 'commentary', text: 'Checking' })] };
   const recovered = recoverInterruptedAgentRun(liveRerun, 'stopped', 300);
   assert.deepEqual(recovered.responses, ['earlier', 'stopped']);
   assert.equal(recovered.responseIndex, 1);
+  assert.deepEqual(recovered.responseDurationsMs, [1368000, undefined], 'a missing turn clock never borrows the previous version');
   assert.equal(activeAgentActivity(recovered)[0].id, 'rerun-note');
   assert.equal(activeAgentActivity(recovered)[0].status, 'interrupted');
   assert.equal(activeAgentActivity({ ...recovered, responseIndex: 0 })[0].id, 'earlier');
@@ -181,6 +184,8 @@ try {
   assert.equal(recoveredPartial.responses[1], 'actual partial');
   const complete = await generate(async (_messages, _chunk, _signal, _images, callbacks) => { callbacks.onAgentActivity(item('new')); return 'new answer'; }, history, { versionMode: 'append' });
   assert.deepEqual(complete().agentActivities.map(entries => entries[0].id), ['earlier', 'new']);
+  assert.equal(complete().responseDurationsMs[0], 1368000);
+  assert.ok(Number.isFinite(complete().responseDurationsMs[1]) && complete().responseDurationsMs[1] >= 0);
   assert.equal(activeAgentActivity(complete())[0].status, 'completed');
   const empty = await generate(async (_messages, _chunk, _signal, _images, callbacks) => { callbacks.onAgentActivity(item('only-tool', { status: 'completed' })); return ''; });
   assert.equal(empty().agentActivities[0][0].id, 'only-tool', 'tool-only runs retain their activity');

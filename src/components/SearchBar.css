@@ -13,19 +13,7 @@
   gap: 8px;
   padding: 0 12px;
 }
-.canvas-search-input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-ink);
-  font-size: var(--text-control);
-  font-weight: 400;
-  line-height: var(--text-control--line-height);
-}
-.canvas-search-input::placeholder { color: var(--color-ink-faint); opacity: 1; }
-.canvas-search-input:focus-visible { outline: none; box-shadow: none; }
+.canvas-search-input { flex: 1; }
 .canvas-search-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 28px; border-radius: var(--radius-control); }
 .canvas-search-close:focus-visible { outline-offset: -2px; }
 .canvas-search-hint {

@@ -10,7 +10,7 @@ function nodeIdentity(node: ThoughtNode, paradigm:boolean):GraphObject {
   if (isFrameNode(node)) {
     return {id:node.id,kind:'frame',typeLabel:'画布分区',title:'画布分区 · ' + (data.question || '未命名'),cardKey:'FrameNode'};
   }
-  const labels = { file:'文件节点', link:'链接节点', note:'笔记节点', human:'人工步骤', prompt:'提示词步骤',
+  const labels = { file:'文件节点', link:'链接节点', markdown:'Markdown 节点', human:'人工步骤', prompt:'提示词步骤',
     python:'Python 脚本', 'notebook-cell':'Notebook 单元格', cli:'CLI 命令' };
   const typeLabel = data.stepKind && data.stepKind !== 'frame' ? labels[data.stepKind] : paradigm ? '编排步骤' : '问答节点';
   const title = typeLabel + ' · ' + getNodeNameSource(data,'未命名');

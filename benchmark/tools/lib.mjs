@@ -3,6 +3,7 @@
 // graph transformations; message lists are derived, never hand-picked.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 // browser shims for the product bundle
 globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
@@ -15,7 +16,7 @@ export { buildContext, hashContext, countTokens };
 
 export const COMPILER_VERSION = '2.0.0';
 export const SCORER_VERSION = '2.0.0';
-export const B = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+export const B = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 
 export function loadCase(track, name) {
   const c = JSON.parse(readFileSync(`${B}/cases/${track}/${name}.case.json`, 'utf8'));

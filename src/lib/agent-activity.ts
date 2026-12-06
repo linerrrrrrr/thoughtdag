@@ -2,6 +2,7 @@ import type { AgentActivityEntry, ThoughtData } from '../types';
 import { codexVersionThreadIds } from './codex-thread-link';
 import { isInterruptedResponse } from './node-execution';
 import { webReferenceVersions } from './web-references';
+import { recordedTurnDurationMs } from './answer-duration';
 
 /** Live (including a recovered interrupted run), otherwise the selected version. */
 export function activeAgentActivity(data: Pick<ThoughtData, 'agentActivity' | 'agentActivities' | 'responseIndex'>): AgentActivityEntry[] {
@@ -44,6 +45,7 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     [...Array.from({ length: count }, (_, index) => values?.[index]), value];
   const response = (!data.restreaming && data.response) || stoppedText;
   const threadIds = codexVersionThreadIds(data);
+  const activity = settleAgentActivity(data.agentActivity, 'interrupted', now);
   return {
     ...data,
     response,
@@ -56,7 +58,8 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     liveCodexThreadId: undefined,
     responseIndex: count,
     questions: [...Array.from({ length: count }, (_, index) => data.questions?.[index] ?? data.question), data.question],
-    agentActivities: append(data.agentActivities, settleAgentActivity(data.agentActivity, 'interrupted', now)),
+    agentActivities: append(data.agentActivities, activity),
+    responseDurationsMs: append(data.responseDurationsMs, recordedTurnDurationMs(activity ?? [])),
     agentActivity: undefined,
     reasonings: append(data.reasonings, data.reasoning),
     reasoning: undefined,

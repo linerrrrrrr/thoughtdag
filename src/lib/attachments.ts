@@ -31,6 +31,10 @@ export const TEXT_EXTENSIONS = /\.(md|txt|js|ts|tsx|jsx|py|json|csv|yaml|yml|tom
 // HTML gets its own lane (extraction + rendered reader), not the text lane
 export const HTML_EXTENSIONS = /\.x?html?$/i;
 
+export function isHtmlFile(file: Pick<Attachment, 'name' | 'type' | 'opaqueFile'>): boolean {
+  return !file.opaqueFile && (/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(file.type) || HTML_EXTENSIONS.test(file.name));
+}
+
 // Formats we do not parse but whose own apps export PDF in one click — met
 // with guidance instead of silence (readFileToAttachment returns null)
 const OFFICE_EXPORT_HINT = /\.(pptx?|key|odp|doc|rtf|odt|xlsx?|numbers|ods)$/i;
@@ -51,7 +55,7 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
     const addedAt = new Date().toISOString();
     const isImage = file.type.startsWith('image/');
     const isPDF = file.type === 'application/pdf' || file.name.endsWith('.pdf');
-    const isHTML = file.type === 'text/html' || HTML_EXTENSIONS.test(file.name);
+    const isHTML = isHtmlFile(file);
     const isNotebookFile = NOTEBOOK_EXTENSION.test(file.name);
     const isText = file.type.startsWith('text/') || TEXT_EXTENSIONS.test(file.name);
     const isDocx = file.name.toLowerCase().endsWith('.docx');
@@ -101,7 +105,7 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
         }
       }).catch(() => resolve(null));
     } else if (isHTML) {
-      // raw source only serves the reader's original view; the readable
+      // Raw source serves the node and reader previews; the readable
       // Markdown (extractedText) is produced async in processFile
       file.text().then((text) => {
         resolve({ id, name: file.name, type: 'text/html', size: file.size, addedAt, content: text });

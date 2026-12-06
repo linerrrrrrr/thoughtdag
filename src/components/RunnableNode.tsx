@@ -100,7 +100,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
               aria-label={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')}>
               {data.question || <span className="text-ink-faint">{t(kind === 'cli' ? 'runnable.emptyCommand' : 'runnable.emptyCode')}</span>}
             </pre>
-            {editing && <textarea className="runnable-code text-body nopan w-full" aria-label={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')}
+            {editing && <textarea data-editor="body" data-editor-border="line" className="runnable-code nopan w-full" aria-label={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')}
               data-runnable-source data-export-omit="edit" value={source} rows={Math.min(12, Math.max(3, source.split('\n').length))}
               spellCheck={false} autoFocus autoCapitalize="off" autoComplete="off"
               onKeyDown={event => {
@@ -111,8 +111,8 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
             {editable && <>
               <div className="runnable-actions flex flex-wrap items-center gap-2" data-export-omit="edit">
                 {editing ? <>
-                  <button type="button" onClick={close} className="runnable-button">{t('common.cancel')}</button>
-                  <button type="button" data-runnable-save onClick={save} className="runnable-button">{t('common.save')}</button>
+                  <button type="button" data-editor-action="cancel" onClick={close}>{t('common.cancel')}</button>
+                  <button type="button" data-editor-action="save" data-runnable-save onClick={save}>{t('common.save')}</button>
                 </> : <button type="button" ref={editButton} data-runnable-edit disabled={!!task}
                   onClick={() => setEditing(true)} className="runnable-button">
                   <Pencil size={14} />{t(draft !== undefined ? 'edit.resumeDraft' : 'runnable.edit')}

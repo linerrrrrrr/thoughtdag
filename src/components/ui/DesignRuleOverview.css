@@ -4,7 +4,8 @@
   align-items: center;
   gap: var(--spacing-related) var(--spacing-section-gap);
 }
-.rule-detail-heading + .canvas-type-workspace { margin-block-start: var(--settings-space-heading); }
+.rule-detail-heading + .settings-field-hint { margin-block-start: var(--settings-space-hint); }
+.rule-detail-heading + .settings-field-hint + .canvas-type-workspace { margin-block-start: var(--settings-space-heading); }
 .rule-detail-back, .rule-map-callout {
   display: inline-flex;
   justify-content: center;

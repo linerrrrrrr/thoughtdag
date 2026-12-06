@@ -122,7 +122,7 @@ try {
       const disk = await import('/src/lib/disk-storage.ts');
       const { buildContentNode } = await import('/src/lib/content.ts');
       const node = buildContentNode('file', { x: 30, y: 30 });
-      const note = buildContentNode('note', { x: 30, y: 600 });
+      const note = buildContentNode('markdown', { x: 30, y: 600 });
       window.__store.getState().setNodes([node, note]);
       window.__store.getState().setEdges([]);
       return { id: node.id, noteId: note.id, binary: disk.supportsVaultBinaryIO() };

@@ -37,7 +37,7 @@ export async function generateGedankengang(nodes: ThoughtNode[], edges: ThoughtE
   const hit = cache.get(`${lang}:${fp}`);
   if (hit) return hit;
 
-  const root = nodes.find((n) => !['note', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '') && isConversationStart(n.id, edges));
+  const root = nodes.find((n) => !['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '') && isConversationStart(n.id, edges));
   const entries = collectTimeline(nodes.filter((n) => !(n.data as ThoughtData).archived), 0);
   // On very large maps, feed the narrator the turns, not the full log: keep
   // every badged line plus the first/last stretches, collapse the rest.

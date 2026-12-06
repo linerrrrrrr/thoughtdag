@@ -136,6 +136,15 @@ try {
   await panel.locator('[data-node-details-close]').click();
   await openPanel();
   assert.equal(await panelInput().inputValue(), '');
+  await panel.getByRole('button', { name: '显示为聊天气泡' }).click();
+  assert.equal(await card().locator('[data-conversation-user-message]').innerText(), '未发送草稿');
+  assert.equal(await panel.locator('[data-conversation-user-message]').innerText(), '未发送草稿');
+  assert.equal((await data()).generationFailed, true);
+  assert.equal((await data()).question, question);
+  assert.equal(sends.length, 1);
+  await card().locator('[data-edit-question]').click();
+  assert.equal(await panelInput().inputValue(), '');
+  pass('A failed question with an empty retry draft can always return to a bubble and resume editing');
   await panelInput().fill(question);
   await panelInput().evaluate(el => {
     for (const key of ['Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', {

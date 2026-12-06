@@ -94,6 +94,13 @@ try {
   assert.equal(await node.locator('a').filter({ hasText: 'Design' }).getAttribute('href'), 'https://example.com/design');
   assert.equal(await node.locator('[data-codex-visual]').evaluate(el =>
     el.previousElementSibling?.textContent === 'Design' && el.nextElementSibling?.textContent === 'Change the value.'), true);
+  const raw = await node.locator('[data-codex-visual]').evaluate(frame => {
+    const source = window.__store.getState().nodes.find(n => n.id === 'visual-fixture').data.response;
+    const original = el => source.slice(...el.dataset.mdSource.split(' ').map(Number));
+    return { visual: original(frame), following: original(frame.nextElementSibling) };
+  });
+  assert.ok(raw.visual.startsWith('\uE200visualize') && raw.visual.endsWith('\uE201'), 'The preview maps to its complete original source reference');
+  assert.equal(raw.following, 'Change the value.');
   assert.ok(await node.locator('[data-codex-visual]').evaluate(el => el.clientHeight >= 64 && el.clientHeight < 120));
   await page.evaluate(() => window.visualUi.getState().setPanelOpen(true, 'visual-fixture'));
   await exercise(details);
@@ -138,8 +145,25 @@ try {
   })));
   await node.locator('[data-codex-visual-missing]').waitFor({ state: 'detached' });
   assert.equal(await node.locator('[data-codex-visual]').count(), 0);
-  assert.deepEqual(errors, []);
   console.log('PASS missing originals and plain API answers');
+  await page.evaluate(() => {
+    window.visualUi.getState().setPanelOpen(false);
+    const previews = [96, 184, 115, 207].map(height => ({
+      path: 'D:/example/preview-' + height + '.html',
+      html: '<html><body style="margin:0;height:' + height + 'px"></body></html>',
+    }));
+    const response = previews.map(({ path }) => '\uE200visualize\uE202' + JSON.stringify({ path }) + '\uE201').join('\n\n');
+    window.__store.setState(state => ({
+      nodes: state.nodes.map(node => ({ ...node, data: { ...node.data, response, responses: [response],
+        generatedBy: ['codex/fixture'], codexVisuals: [previews] } })),
+    }));
+  });
+  await page.waitForFunction(() => {
+    const frames = [...document.querySelectorAll('.react-flow__node iframe[data-codex-visual]')];
+    return frames.map(frame => frame.style.height).join(',') === '96px,184px,115px,207px';
+  });
+  assert.deepEqual(errors, []);
+  console.log('PASS concurrently mounted previews each receive their own measured height');
 } catch (error) {
   await mkdir('local-tests/codex-visual', { recursive: true });
   await page.screenshot({ path: 'local-tests/codex-visual/failure.png' });

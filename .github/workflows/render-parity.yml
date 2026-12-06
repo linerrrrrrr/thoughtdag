@@ -33,12 +33,18 @@ jobs:
             desktop/package-lock.json
       - run: npm ci
       - run: npm ci --prefix desktop
+      - name: Verify application icons against the source SVG
+        if: runner.os == 'Windows'
+        run: npm --prefix desktop run icons:check
       - run: node node_modules/playwright-core/cli.js install chromium
       - name: Verify that product edits update the open workbench
         if: runner.os == 'Linux'
         run: npm run test:storybook-live-sync
       - run: npm run test:source-build
       - run: npm run build
+      - name: Verify Windows taskbar identity and relaunch target
+        if: runner.os == 'Windows'
+        run: node scripts/test-windows-taskbar.mjs
       - name: Compare the same product scene in all four renderers
         shell: bash
         run: |

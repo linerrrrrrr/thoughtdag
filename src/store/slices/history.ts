@@ -21,7 +21,7 @@ import { intendedContentHeight, pixelDimension } from '../../lib/node-content-he
 // was, and each undo takes back one thing the person did. So the history
 // compares what the person made (text, wiring, arrangement) and nothing
 // else: the snapshot at the cursor is checked against the live canvas
-// before every move, and a change no call site recorded (a drag, a note
+// before every move, and a change no call site recorded (a drag, an edit
 // committed after its snapshot) becomes its own step instead of riding
 // along with the one before it. What the app writes while it works is not
 // a step: transient fields always come from the live canvas, derived ones
@@ -29,8 +29,8 @@ import { intendedContentHeight, pixelDimension } from '../../lib/node-content-he
 
 /** Set while the app works, never by the person: a snapshot never brings them back. */
 const TRANSIENT: (keyof ThoughtData)[] = ['isLoading', 'isEditing', 'isEditingResponse', 'questionEditor', 'responseEditor', 'restreaming', 'pendingApprovals', 'agentTrace', 'agentActivity', 'liveCodexThreadId', 'reasoning', 'recallProgress'];
-/** Choices for the next ask (its model, search, recall): settings, not steps; they stay as the person last set them. */
-const SETTINGS: (keyof ThoughtData)[] = ['model', 'webSearch', 'scholarSearch', 'recall', 'recallReach', 'recallScale'];
+/** Question display and next-ask settings stay as the person last set them. */
+const SETTINGS: (keyof ThoughtData)[] = ['model', 'webSearch', 'scholarSearch', 'recall', 'recallReach', 'recallScale', 'questionBubbleVersion'];
 /** Written from a node's content (plaques, ladders, counts): they follow that content. */
 const DERIVED: (keyof ThoughtData)[] = ['summary', 'summaries', 'summaryTypes', 'summaryTypeConfidences', 'summaryConclusiveness', 'summaryTopics', 'summaryLadders', 'tokenCount'];
 /** What identifies an answer version while it is still streaming. */

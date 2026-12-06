@@ -78,6 +78,52 @@ try {
   assert.equal(payload.edges[0].data.isAssociation, true);
   await dialog.locator('[data-share-thought-map]').click();
   await page.locator('[data-artwork-preview="full"] [stroke-dasharray="0.5 3"]').waitFor({ state: 'attached' });
+  const mapDialog = page.locator('[data-thought-map] [role="dialog"]');
+  const fullPreview = mapDialog.locator('[data-artwork-preview="full"]');
+  let desktopPng;
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await fullPreview.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const preview = document.querySelector('[data-artwork-preview="full"]');
+      if (!preview) return false;
+      const art = preview.querySelector('[data-tmap-art]').getBoundingClientRect();
+      const frame = preview.parentElement.getBoundingClientRect();
+      return Math.abs(art.width - frame.width) < 1 && Math.abs(art.height - frame.height) < 1;
+    });
+    const geometry = await fullPreview.evaluate(preview => {
+      const dialog = preview.closest('[role="dialog"]');
+      const art = preview.querySelector('[data-tmap-art]');
+      const frame = preview.parentElement.getBoundingClientRect();
+      const bounds = dialog.getBoundingClientRect();
+      return { scroll: dialog.scrollWidth, available: dialog.clientWidth, frameWidth: frame.width,
+        contained: frame.left >= bounds.left && frame.right <= bounds.right,
+        source: [art.offsetWidth, art.offsetHeight] };
+    });
+    assert.ok(geometry.scroll <= geometry.available + 1 && geometry.contained, JSON.stringify({ width, ...geometry }));
+    assert.deepEqual(geometry.source, [460, 575]);
+    if (width === 1440) assert.equal(geometry.frameWidth, 414);
+    if (width === 390) continue;
+    const [pngDownload] = await Promise.all([page.waitForEvent('download'), mapDialog.locator('[data-tmap-download]').click()]);
+    const png = await readFile(await pngDownload.path());
+    assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 1500]);
+    if (desktopPng) assert.ok(png.equals(desktopPng), 'Resizing the preview preserves the exported PNG pixels');
+    else desktopPng = png;
+    await mapDialog.locator('[data-tmap-share-step]').waitFor();
+    assert.ok(await mapDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Caption and sharing controls fit');
+    if (width === 320) {
+      await page.setViewportSize({ width: 280, height: 844 });
+      const captionColumn = mapDialog.locator('[data-tmap-caption]');
+      assert.ok(await captionColumn.evaluate(el => {
+        const body = el.closest('[data-tmap-share-step]').getBoundingClientRect();
+        const field = el.getBoundingClientRect();
+        return field.left >= body.left && field.right <= body.right + 1;
+      }), 'The caption fits the remaining content width in compact dialogs');
+    }
+    await mapDialog.locator('[data-tmap-back]').click();
+  }
+  console.log('PASS fitted thought-map previews at 1440, 390 and 320px export the same 1200 × 1500 PNG');
   await page.keyboard.press('Escape');
   await page.locator('[data-thought-map]').waitFor({ state: 'hidden' });
 

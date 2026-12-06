@@ -114,7 +114,7 @@ export function walkUpAncestors(
   return { ordered, visitedEdgeIds };
 }
 
-const CONTENT_KINDS = new Set(['note', 'file', 'link']);
+const CONTENT_KINDS = new Set(['markdown', 'file', 'link']);
 
 /** A conversation starts wherever the current graph has no structural input. */
 export function isConversationStart(nodeId: string, edges: ThoughtEdge[]): boolean {
@@ -158,7 +158,7 @@ export interface ContextReference {
 export interface ContextPartition {
   /** Structural routes used to assemble the context, including archived bridges. */
   structural: { ordered: ThoughtNode[]; visitedEdgeIds: Set<string> };
-  /** Content nodes (notes / files / links) feeding this context. */
+  /** Content nodes (Markdown / files / links) feeding this context. */
   materials: ThoughtNode[];
   /** Cross-links that supply material nodes, in the same order as intake. */
   materialReferences: ContextReference[];
@@ -174,7 +174,7 @@ export interface ContextPartition {
  * what the model reads and what the user sees never drift apart.
  *
  * Layers by HOW content enters (the One Rule, ordered):
- *   materials  — content nodes: background blocks with [Note]/[File] identity
+ *   materials  — content nodes: background blocks with [Markdown]/[File] identity
  *   references — dashed edges: fenced [Reference] blocks of one turn
  *   mainline   — solid edges: the live conversation, strict chain order
  * A reference never forwards its own references (one level of indirection).

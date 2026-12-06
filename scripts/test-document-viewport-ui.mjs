@@ -22,7 +22,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(30000);
 const errors = [], consoleErrors = [], writes = [];
 await mkdir('local-tests/document-viewport', { recursive: true });
-page.on('pageerror', error => errors.push(error.message));
+page.on('pageerror', error => errors.push(error.stack ?? error.message));
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 await context.routeWebSocket('**', socket => socket.close());
 await context.route('**/__thoughtdag_storage', route => route.fulfill({ status: 404, body: '' }));
@@ -59,7 +59,7 @@ const nodes = [
   { id: 'viewport-pdf', type: 'thought', position: { x: 100, y: 80 }, width: 570, height: 720, dragHandle: '.drag-handle',
     data: { ...baseData, attachments: [{ id: 'viewport-pdf-att', name: '边缘.pdf', type: 'application/pdf', content: pdfFixture(), size: 800 }] } },
   { id: 'far-note', type: 'thought', hidden: true, position: { x: 9000, y: 0 }, width: 480, height: 240,
-    data: { ...baseData, stepKind: 'note', question: 'Distant note', attachments: [] } },
+    data: { ...baseData, stepKind: 'markdown', question: 'Distant note', attachments: [] } },
   { id: 'viewport-docx', type: 'thought', position: { x: 800, y: 80 }, width: 570, height: 720, dragHandle: '.drag-handle',
     data: { ...baseData, attachments: [{ id: 'viewport-docx-att', name: '边缘.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', content: docx.buffer.toString('base64'), size: docx.buffer.length }] } },
 ];
@@ -118,6 +118,124 @@ try {
   });
   // Fix the reference at the requested zoom after its ResizeObserver has run.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const docxAnchor = await page.evaluate(async () => {
+    const instance = window.__docxInstance;
+    const matches = await instance.activeEditor.doc.query.match({ select: { type: 'text', pattern: 'Continuous reading paragraph 6.' } });
+    const [block] = matches.items[0].blocks;
+    const target = { kind: 'text', blockId: block.blockId, range: { start: block.range.start, end: block.range.start + 1 } };
+    window.__docxSession.viewport.beginNavigation();
+    await instance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
+    return target;
+  });
+  const readingLine = () => page.evaluate(target => {
+    const view = window.__docxSession.element.querySelector('.superdoc__sub-document').getBoundingClientRect();
+    const rect = window.__docxInstance.ui.viewport.getRect({ target }).rect;
+    return rect && { inset: (rect.top - view.top) / view.height, height: view.height };
+  }, docxAnchor);
+  await page.waitForFunction(target => window.__docxInstance.ui.viewport.getRect({ target }).found, docxAnchor);
+  const initialLine = await readingLine();
+  assert.ok(initialLine.inset > 0 && initialLine.inset < 1, JSON.stringify(initialLine));
+  const reopenCanvasDocx = async () => {
+    const preview = page.locator('[data-superdoc-editor="viewport-docx-att"] [data-docx-preview]');
+    await preview.waitFor();
+    assert.equal(await page.locator('[data-superdoc-scroll="viewport-docx-att"]').count(), 0);
+    await preview.getByRole('button').evaluate(button => button.click());
+    await page.locator('[data-superdoc-scroll="viewport-docx-att"] .superdoc-text-run').first().waitFor();
+    assert.ok(await page.evaluate(() => window.__docxSession.instance === window.__docxInstance));
+  };
+  for (const zoom of [.8, 1.23, .93, 1]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }, { duration: 0 }), zoom);
+    await page.waitForTimeout(650);
+    await reopenCanvasDocx();
+    await page.waitForTimeout(500);
+    const line = await readingLine();
+    const error = line ? (line.inset - initialLine.inset) * line.height : Infinity;
+    console.log('DOCX reading anchor at zoom', zoom, 'error (screen px)', error);
+    assert.ok(Math.abs(error) < 6, 'DOCX block ' + docxAnchor.blockId + ' moved ' + error + ' px');
+  }
+  const wheelLayouts = await page.evaluate(async () => {
+    const instance = window.__docxInstance, pane = document.querySelector('.react-flow__pane');
+    const setZoom = instance.setZoom;
+    let writes = 0;
+    instance.setZoom = function (...args) { writes++; return setZoom.apply(this, args); };
+    try {
+      for (let i = 0; i < 8; i++) {
+        pane.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -14, bubbles: true, cancelable: true }));
+        await new Promise(requestAnimationFrame);
+      }
+      const during = writes;
+      await new Promise(resolve => setTimeout(resolve, 650));
+      return { during, total: writes };
+    } finally { instance.setZoom = setZoom; }
+  });
+  assert.deepEqual(wheelLayouts, { during: 0, total: 0 }, 'A lightweight canvas preview does not reflow the detached editor');
+  await reopenCanvasDocx();
+  await page.waitForTimeout(500);
+  const wheelLine = await readingLine();
+  assert.ok(Math.abs(wheelLine.inset - initialLine.inset) * wheelLine.height < 6);
+  const interrupted = await page.evaluate(async () => {
+    const { viewport, instance, element } = window.__docxSession;
+    const pending = viewport.beginNavigation();
+    const port = element.querySelector('.superdoc__sub-document');
+    const match = await instance.activeEditor.doc.query.match({ select: { type: 'text', pattern: 'Continuous reading paragraph 10.' } });
+    const { blockId, range } = match.items[0].blocks[0];
+    const target = { kind: 'text', blockId, range };
+    port.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
+    await instance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
+    const y = () => instance.ui.viewport.getRect({ target }).rect?.top;
+    const top = y();
+    await new Promise(resolve => setTimeout(resolve, 700));
+    return { aborted: pending.aborted, top, after: y() };
+  });
+  assert.ok(interrupted.aborted && Math.abs(interrupted.top - interrupted.after) < 6, 'Manual reading supersedes pending navigation: ' + JSON.stringify(interrupted));
+  await page.evaluate(async target => {
+    window.__docxSession.viewport.beginNavigation();
+    await window.__docxInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, docxAnchor);
+  await page.evaluate(() => {
+    window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+    window.__ui.getState().setReaderMode('dock');
+    window.__ui.getState().setReaderWidth(420);
+    window.__ui.getState().setReaderNodeId('viewport-docx', { attachmentId: 'viewport-docx-att' });
+  });
+  const dock = page.locator('[data-reader-docked]');
+  await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
+  const atReadingLine = () => page.waitForFunction(({ target, inset }) => {
+    const host = document.querySelector('[data-superdoc-scroll="viewport-docx-att"]');
+    const session = host?.__docxSession;
+    const box = host?.querySelector('.superdoc__sub-document')?.getBoundingClientRect();
+    if (!box || !session?.instance) return false;
+    const rect = session.instance.ui.viewport.getRect({ target }).rect;
+    return rect && Math.abs(rect.top - box.top - inset * box.height) < 12;
+  }, { target: docxAnchor, inset: initialLine.inset }, { timeout: 6000 });
+  await atReadingLine();
+  await dock.locator('[data-document-freeze]').click();
+  await dock.locator('.docx-frozen-reading').getByText(/Continuous reading paragraph 6/).first().waitFor();
+  await dock.locator('[data-docx-preview][aria-busy="false"] .docx-frozen-reading').waitFor();
+  const frozenError = await dock.locator('.docx-frozen-reading').evaluate((article, inset) => {
+    const view = article.parentElement.getBoundingClientRect();
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const start = text.data.indexOf('Continuous reading paragraph 6.');
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(text, start); range.setEnd(text, start + 1);
+      return range.getBoundingClientRect().top - view.top - view.height * inset;
+    }
+  }, initialLine.inset);
+  assert.ok(Math.abs(frozenError) < 26, 'Frozen projection displaced the named paragraph by ' + frozenError + ' px');
+  await dock.locator('[data-document-freeze]').click();
+  await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
+  await atReadingLine();
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+  await page.locator('.react-flow__node[data-id="viewport-docx"] [data-superdoc-scroll]').waitFor();
+  await atReadingLine();
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  const hideTools = page.locator('[data-docx-hide-tools]');
+  if (await hideTools.count()) await hideTools.click();
+  await page.evaluate(() => window.__ui.getState().setReaderMode('full'));
+  console.log('PASS canvas gestures release the native view and the same paragraph survives reopening, host and freeze transitions', wheelLayouts, frozenError);
   await page.waitForFunction(() => {
     const cached = window.__pdfResource.pages.get(1);
     return cached?.text?.hasText && cached.width === window.__pdfResource.widths.get('compact');
@@ -244,6 +362,7 @@ try {
   assert.equal(await page.evaluate(() => window.__pdfCache.peekPdfDocument(window.__pdfKey, window.__pdfAttachment)?.document === window.__pdfDocument), true);
 
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  await reopenCanvasDocx();
   await page.locator('[data-superdoc-scroll="viewport-docx-att"]').click({ position: { x: 180, y: 120 } });
   await page.evaluate(() => window.__docxSession.instance.focus({ preventScroll: true }));
   await page.keyboard.press('Control+Home');

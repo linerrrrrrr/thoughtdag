@@ -47,7 +47,7 @@ async function assertInvisibleEdges(scope) {
     assert.equal(info.children, 0);
     assert.equal(info.fill, 'rgba(0, 0, 0, 0)');
     assert.equal(info.border, '0px');
-    assert.equal(info.tooltip, undefined);
+    assert.equal(info.tooltip, '', 'The transparent resize band suppresses the enclosing tooltip');
     assert.ok(info.width > 0 && info.height > 0);
     if (!edge.includes('-')) near(['left', 'right'].includes(edge) ? info.width : info.height, 10, 'Continuous edge band');
   }
@@ -119,7 +119,7 @@ const seed = async () => {
       question: material ? '材料节点与对话节点共享尺寸控件，保持不同的内容身份。\n\n调整宽度只改变换行；手动调整高度后，正文在卡片内部滚动。' : '节点的宽度与高度应该怎样协调？',
       response: material ? '' : response,
       responses: material ? [''] : [response],
-      responseIndex: 0, displayName: name, detailLevel: 'full', ...(material ? { stepKind: 'note' } : {}),
+      responseIndex: 0, displayName: name, detailLevel: 'full', ...(material ? { stepKind: 'markdown' } : {}),
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false,
       tokenCount: 60, highlights: [], highlightMode: 'tag', attachments: [],
       excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit'});
@@ -506,18 +506,18 @@ try {
   const materialParagraph = materialBody.locator('.markdown-body p').first();
   await materialParagraph.scrollIntoViewIfNeeded();
   await materialParagraph.dblclick();
-  const noteEditor = node('b').locator('[data-note-editor]');
-  const editedNote = `${(await read('b')).data.question}\n\n${Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 段。滚动正文时，标题和编辑按钮保持原位。调大高度后，卡片提供更大的阅读空间。`).join('\n\n')}`;
-  await noteEditor.locator('textarea').fill(editedNote);
-  const saveNote = noteEditor.getByRole('button', { name: '保存', exact: true });
-  await saveNote.scrollIntoViewIfNeeded();
-  assert.equal(await saveNote.evaluate(element => {
+  const markdownEditor = node('b').locator('[data-markdown-editor]');
+  const editedMarkdown = `${(await read('b')).data.question}\n\n${Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 段。滚动正文时，标题和编辑按钮保持原位。调大高度后，卡片提供更大的阅读空间。`).join('\n\n')}`;
+  await markdownEditor.locator('textarea').fill(editedMarkdown);
+  const saveMarkdown = markdownEditor.getByRole('button', { name: '保存', exact: true });
+  await saveMarkdown.scrollIntoViewIfNeeded();
+  assert.equal(await saveMarkdown.evaluate(element => {
     const box = element.getBoundingClientRect();
     const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     return hit === element || element.contains(hit);
   }), true, 'The save action remains reachable inside a 120px material card');
-  await saveNote.click();
-  assert.equal((await read('b')).data.question, editedNote);
+  await saveMarkdown.click();
+  assert.equal((await read('b')).data.question, editedMarkdown);
   near((await read('b')).height, 120, 'Editing content preserves fixed height');
   await expandFormat();
   await page.locator('[data-node-format-field="height"]').fill('360');
@@ -525,7 +525,7 @@ try {
   assert.equal((await read('b')).height, 360);
   await page.waitForFunction(() => document.querySelector('.react-flow__node[data-id="resize-b"]').getBoundingClientRect().height > 300);
   assert.ok((await node('b').boundingBox()).height > shortCard.height + 180, 'Typed height changes the rendered card, not just its stored value');
-  assert.equal((await read('b')).data.question, editedNote, 'Changing height preserves the complete edited material');
+  assert.equal((await read('b')).data.question, editedMarkdown, 'Changing height preserves the complete edited material');
   await screenshot('dark-material-resized-height');
   check('Short materials contain and scroll their content, keep Save reachable, and visibly resize when height is entered');
   await select(['a']);

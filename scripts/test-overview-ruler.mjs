@@ -90,7 +90,7 @@ const same = { ...base, stepKind: 'file', attachments: [
 assert.deepEqual(overviewRulerMarks(same).map(item => item.fraction), [.25, .75]);
 assert.deepEqual(overviewRulerMarks({ ...same, highlights: [{ ...mark, attachmentId: 'file:/2' }] })
   .map(item => item.attachmentId), ['file:/2']);
-assert.ok(overviewRulerMarks({ ...base, stepKind: 'note', question: passage, highlights: [mark] }).length === 2);
+assert.ok(overviewRulerMarks({ ...base, stepKind: 'markdown', question: passage, highlights: [mark] }).length === 2);
 
 const rect = { id: 'area', page: 2, rects: [[.1, .2, .6, .2]], color: '#acb123', text: '' };
 const pdf = { id: 'pdf:/1', type: 'application/pdf', numPages: 4, pdfAnnotations: [

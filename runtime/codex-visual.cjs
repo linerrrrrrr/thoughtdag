@@ -5,7 +5,8 @@ const { createInterface } = require('node:readline');
 const os = require('node:os');
 const path = require('node:path');
 
-const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+const uuidPattern = '[a-f\\d]{8}(?:-[a-f\\d]{4}){3}-[a-f\\d]{12}';
+const UUID = new RegExp('^' + uuidPattern + '$', 'i');
 const MAX_FRAGMENT = 1_000_000;
 const SLOT = '<!--__INLINE_VISUALIZATION_FRAGMENT__-->';
 const cachedFiles = new Map();
@@ -58,41 +59,44 @@ async function entries(dir) {
   try { return await fs.readdir(dir, { withFileTypes: true }); } catch { return []; }
 }
 
-async function findRollout(home, id) {
-  const key = path.join(home, id);
-  const cached = cachedFiles.get(key);
-  if (cached && await fs.stat(cached).then(s => s.isFile()).catch(() => false)) return cached;
+// A resumed thread can write a new <thread>_<segment>.jsonl on a later day.
+// Start with the last successful file, then look for the specific answer in its siblings.
+async function* rolloutFiles(home, id) {
+  const cached = cachedFiles.get(path.join(home, id));
+  if (cached) yield cached;
   const sessions = path.join(home, 'sessions');
-  const matches = new RegExp('^rollout-.*-' + id + '\\.jsonl$', 'i');
+  const matches = new RegExp('^rollout-.*-' + id + '(?:_' + uuidPattern + ')?\\.jsonl$', 'i');
   const visited = new Set();
-  async function check(dir) {
-    if (visited.has(dir)) return null;
+  async function* check(dir) {
+    if (visited.has(dir)) return;
     visited.add(dir);
-    const file = (await entries(dir)).find(e => e.isFile() && matches.test(e.name));
-    return file ? remember(cachedFiles, key, path.join(dir, file.name)) : null;
+    for (const entry of await entries(dir)) {
+      if (!entry.isFile() || !matches.test(entry.name)) continue;
+      const file = path.join(dir, entry.name);
+      if (file !== cached) yield file;
+    }
   }
   // Most threads use UUIDv7. Account for local date boundaries in the rollout path.
   if (id[14] === '7') {
     const timestamp = parseInt(id.replaceAll('-', '').slice(0, 12), 16);
     for (const day of [0, -1, 1]) {
       const date = new Date(timestamp + day * 86_400_000).toISOString().slice(0, 10);
-      const file = await check(path.join(sessions, ...date.split('-')));
-      if (file) return file;
+      yield* check(path.join(sessions, ...date.split('-')));
     }
   }
-  const archived = await check(path.join(home, 'archived_sessions'));
-  if (archived) return archived;
-  async function walk(dir, level) {
-    if (level === 3) return check(dir);
+  yield* check(path.join(home, 'archived_sessions'));
+  async function* walk(dir, level) {
+    if (level === 3) {
+      yield* check(dir);
+      return;
+    }
     const pattern = level === 0 ? /^\d{4}$/ : /^\d{2}$/;
     for (const entry of await entries(dir)) {
       if (!entry.isDirectory() || !pattern.test(entry.name)) continue;
-      const found = await walk(path.join(dir, entry.name), level + 1);
-      if (found) return found;
+      yield* walk(path.join(dir, entry.name), level + 1);
     }
-    return null;
   }
-  return walk(sessions, 0);
+  yield* walk(sessions, 0);
 }
 
 async function recordedRefs(home, file, id) {
@@ -163,24 +167,33 @@ function inlineScript(code) {
   return code ? '<script>' + code.replace(/<\/script/gi, '<\\/script') + '</script>' : '';
 }
 
+async function recordedVisualRoot(home, id, source) {
+  const visuals = path.join(home, 'visualizations');
+  const official = inside(visuals, source);
+  if (official) {
+    const relative = path.relative(visuals, source).split(path.sep);
+    const folder = relative.length >= 5 && /^\d{4}$/.test(relative[0]) && relative.slice(1, 3).every(n => /^\d{2}$/.test(n)) ? 3 : 0;
+    if (relative[folder]?.toLowerCase() !== id) return null;
+  }
+  for await (const file of rolloutFiles(home, id)) {
+    // A missing or moved segment does not invalidate an answer recorded in another.
+    const refs = await recordedRefs(home, file, id).catch(() => null);
+    if (!refs?.has(source)) continue;
+    const cwd = refs.get(source);
+    if (!official && (!cwd || !inside(cwd, source) || (inside(home, source) && !inside(home, cwd)))) continue;
+    remember(cachedFiles, path.join(home, id), file);
+    return official ? home : cwd;
+  }
+  return null;
+}
+
 async function readCodexVisual(request, home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')) {
   const id = request?.threadId;
   const source = localPath(request?.path);
   if (typeof id !== 'string' || !UUID.test(id) || !source || path.extname(source).toLowerCase() !== '.html') return null;
   try {
-    const thread = id.toLowerCase();
-    const file = await findRollout(home, thread);
-    if (!file) return null;
-    const refs = await recordedRefs(home, file, thread);
-    if (!refs.has(source)) return null;
-    const visuals = path.join(home, 'visualizations');
-    const relative = path.relative(visuals, source).split(path.sep);
-    let root = refs.get(source);
-    if (inside(visuals, source)) {
-      const folder = relative.length >= 5 && /^\d{4}$/.test(relative[0]) && relative.slice(1, 3).every(n => /^\d{2}$/.test(n)) ? 3 : 0;
-      if (relative[folder]?.toLowerCase() !== thread) return null;
-      root = home;
-    } else if (!root || (inside(home, source) && !inside(home, root))) return null;
+    const root = await recordedVisualRoot(home, id.toLowerCase(), source);
+    if (!root) return null;
     const { handle, stat } = await openInside(root, source, MAX_FRAGMENT);
     let fragment;
     try {

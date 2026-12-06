@@ -59,7 +59,7 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
   const cards: PreviewCard[] = [];
   const frames: PreviewCard[] = [];
   for (const node of byId.values()) {
-    const box = nodeRect(node), material = ['note','file','link'].includes(node.data.stepKind ?? '');
+    const box = nodeRect(node), material = ['markdown','file','link'].includes(node.data.stepKind ?? '');
     const card: PreviewCard = {
       id: node.id, x: x(box.x), y: y(box.y),
       width: Math.max(.65, round(box.width * scale)), height: Math.max(.55, round(box.height * scale)),

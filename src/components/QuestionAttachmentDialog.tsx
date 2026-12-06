@@ -95,22 +95,21 @@ export default function QuestionAttachmentDialog({ attachment, scopeKey = '', on
         </div>}
         <label className="question-attachment-field text-control">
           <span>{t('attach.fileName')}</span>
-          <span className="question-attachment-name-field">
-            <input data-attachment-name value={name} aria-label={t('attach.fileName')} onChange={event => setName(event.target.value)} />
+          <span data-editor-frame="field" className="question-attachment-name-field">
+            <input data-editor="embedded" data-attachment-name value={name} aria-label={t('attach.fileName')} onChange={event => setName(event.target.value)} />
             {extension && <span aria-hidden="true">{extension}</span>}
           </span>
         </label>
         <label className="question-attachment-field text-control">
           <span>{t(textLabel)}</span>
-          <textarea rows={isImage ? 2 : 9} value={text} data-attachment-text className="text-body"
+          <textarea rows={isImage ? 2 : 9} value={text} data-attachment-text data-editor="body" data-editor-border="line" className="resize-y"
             disabled={!!attachment.isExtracting} placeholder={attachment.isExtracting ? t('attach.extracting') : undefined}
             onChange={event => setText(event.target.value)} />
         </label>
       </div>
-      <footer className="text-control">
-        <button type="button" onClick={discardAndClose} className="hover:bg-wash text-ink-muted">{t('common.cancel')}</button>
-        <button type="button" data-attachment-save disabled={!canSave} onClick={save}
-          className="bg-action text-white hover:bg-action-strong disabled:opacity-40">{t('common.save')}</button>
+      <footer className="editor-actions">
+        <button type="button" onClick={discardAndClose} data-editor-action="cancel">{t('common.cancel')}</button>
+        <button type="button" data-attachment-save disabled={!canSave} onClick={save} data-editor-action="save">{t('common.save')}</button>
       </footer>
     </div>
   </div>, document.body);

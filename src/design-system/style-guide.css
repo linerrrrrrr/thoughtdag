@@ -10,9 +10,8 @@ body.design-system-page { height: auto; min-height: calc(100*var(--ui-vh)); over
   line-height: var(--text-control--line-height);
 }
 .ds-page ::selection { background: color-mix(in srgb, var(--color-accent) 28%, transparent); }
-.ds-page :is(input, textarea) { caret-color: var(--color-accent); }
 .ds-plain-prose { white-space: pre-wrap; }
-.ds-page :is(button, input, textarea):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.ds-page :is(button, select, input:not([data-editor])):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .ds-page svg { width: var(--text-title); height: var(--text-title); flex-shrink: 0; stroke-width: 1.75; }
 .ds-page-header { max-width: 75ch; }
 .ds-page-header h1 { font-size: var(--text-page); line-height: var(--text-page--line-height); font-weight: 600; text-wrap: balance; }
@@ -47,11 +46,10 @@ body.design-system-page { height: auto; min-height: calc(100*var(--ui-vh)); over
 .ds-reader-heading .ds-caption { display: block; margin-top: var(--spacing-control-gap); }
 .ds-editor { padding: var(--spacing-surface-inset); border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-card); }
 .ds-field-label { display: block; margin-bottom: var(--spacing-related); font-size: var(--text-control); font-weight: 500; }
-.ds-editor textarea { display: block; width: 100%; min-width: 0; resize: vertical; padding: var(--spacing-section-gap); border: 1px solid var(--conversation-line); }
-.ds-editor textarea::placeholder { color: var(--color-ink-faint); }
-.ds-editor > .ds-caption { margin-top: var(--spacing-related); }
-.ds-editor > .ds-action-row { margin-top: var(--spacing-section-gap); }
-.ds-error { margin-top: var(--spacing-related); font-size: var(--text-control); color: var(--color-danger); }
+.ds-editor-options { display: flex; flex-wrap: wrap; gap: var(--spacing-related); margin-bottom: var(--spacing-section-gap); }
+.ds-editor-options label { display: grid; gap: var(--spacing-control-gap); }
+.ds-editor > :is(.editor-hint, .editor-error) { margin-top: var(--spacing-related); }
+.ds-editor > .editor-actions { margin-top: var(--spacing-section-gap); }
 .ds-input-preview { margin-top: var(--spacing-surface-inset); padding-block: var(--spacing-section-gap); border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line); overflow-wrap: anywhere; font-size: var(--text-body); }
 .ds-state-field { margin-top: var(--spacing-surface-inset); }
 .ds-table-scroll { overflow-x: auto; }

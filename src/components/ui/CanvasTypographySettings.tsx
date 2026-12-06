@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { fmt, useI18n, useT } from '../../i18n';
-import { defaultRulePreview, designRuleById, designRules, edgePlateau, notePairGeometry, projectionFactor, readDesignRuleTokens, type DesignRule, type DesignRuleTokens, type NodePairInputs, type RuleContext } from '../../lib/design-rule-catalog';
+import { defaultRulePreview, designRuleById, designRules, edgePlateau, markdownPairGeometry, projectionFactor, readDesignRuleTokens, type DesignRule, type DesignRuleTokens, type NodePairInputs, type RuleContext } from '../../lib/design-rule-catalog';
 import { ruleFamilies, ruleScene, type RuleFamily, type RuleScene } from '../../lib/design-rule-families';
 import { typeRoles } from '../../lib/design-rule-tokens';
 import { readCanvasLayoutOptions } from '../../lib/canvas-layout-preferences';
@@ -124,7 +124,7 @@ export default function CanvasTypographySettings() {
   const plateau = rule && context && edgePlateau(rule, context);
   const axis = rule?.sample === 'rowGap' ? 'y' : rule?.sample === 'columnGap' ? 'x' : undefined;
   const coordinate = axis === 'x' ? 'nextX' : 'nextY';
-  const pairGeometry = context && axis ? notePairGeometry(axis, context) : null;
+  const pairGeometry = context && axis ? markdownPairGeometry(axis, context) : null;
   const dirty = !sameCurve(draft, settings);
   const canReset = dirty || !sameCurve(settings, DEFAULT_CANVAS_TYPOGRAPHY);
   const scope = rule?.typographySource ?? 'preview';
@@ -190,6 +190,7 @@ export default function CanvasTypographySettings() {
         <ArrowLeft size={15} aria-hidden="true" />{fmt(t('canvasType.backToScene'), { scene: t(`canvasType.scene.${ruleScene(rule.family)}`) })}
       </button>
       <button type="button" data-rule-reset={rule.id} disabled={!canResetRule} aria-describedby={titleId + '-reset'}
+        aria-label={t('canvasType.resetProperty')} data-tooltip={t('canvasType.resetProperty')} data-tooltip-icon-only
         className="ms-auto flex min-h-8 items-center gap-1.5 rounded-control border border-line px-2 py-1 text-control text-ink-muted enabled:hover:bg-wash focus-visible:outline-accent disabled:opacity-70"
         onClick={restoreRule}>
         <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /><span>{t('canvasType.resetProperty')}</span>

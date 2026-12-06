@@ -7,18 +7,19 @@
   "scripts": {
     "start": "electron .",
     "icons": "node scripts/generate-icons.cjs",
+    "icons:check": "node scripts/generate-icons.cjs --check",
     "payload": "node scripts/prepare-payload.mjs",
     "dist:mac": "npm run payload && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:win": "npm run payload && electron-builder --win nsis --x64 --publish never",
     "dist:linux": "npm run payload && electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "electron": "^43.3.0",
     "electron-builder": "^26.15.3"
   },
   "build": {
-    "appId": "io.github.chenxiachan.thoughtdag",
-    "productName": "ThoughtDAG",
+    "extends": "./app-identity.json",
     "protocols": [
       {
         "name": "ThoughtDAG",
@@ -34,6 +35,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "windows-taskbar.cjs",
+      "app-identity.json",
       "package.json",
       "tray.png",
       "tray@2x.png",

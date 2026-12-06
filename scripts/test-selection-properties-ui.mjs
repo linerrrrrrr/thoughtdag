@@ -120,7 +120,7 @@ async function shapeFixture({ touchCorner = false, summaryId } = {}) {
       const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
         ? { ...node, position: node.id === 'b' ? { ...node.position, x: 1155 } : node.position,
             width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
-            data: { ...node.data, stepKind: 'note', detailLevel: node.id === summaryId ? 'summary' : 'full' } } : node);
+            data: { ...node.data, stepKind: 'markdown', detailLevel: node.id === summaryId ? 'summary' : 'full' } } : node);
       return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
     });
   }, summaryId);
@@ -146,7 +146,7 @@ async function limitFixture(bothAtLimit = false) {
       if (!['a', 'b'].includes(item.id)) return item;
       const material = item.id === 'a' || bothAtLimit;
       return { ...item, width: bothAtLimit ? 860 : material ? 850 : 500, height: 290,
-        data: { ...item.data, stepKind: material ? 'note' : undefined, detailLevel: 'full' } };
+        data: { ...item.data, stepKind: material ? 'markdown' : undefined, detailLevel: 'full' } };
     });
     return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
   }), bothAtLimit);

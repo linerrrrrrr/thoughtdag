@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { History } from 'lucide-react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { createPortal } from 'react-dom';
 import { useUiStore, confirmDialog, toast } from '../../lib/ui-store';
@@ -46,6 +47,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
     if (open && trigger.current && menu.current) return followAnchoredMenu(trigger.current, menu.current, 'end', 8);
   }, [open]);
   const reachLabel = (r: RecallReach) => t(r === 'light' ? 'recall.reachLight' : r === 'deep' ? 'recall.reachDeep' : 'recall.reachFullShort');
+  const label = on ? fmt(t('recall.chipOn'), { r: reachLabel(reach) }) : t('recall.chip');
   const scaleLabel = (s: RecallScale) => t(s === 'lean' ? 'recall.scaleLean' : s === 'standard' ? 'recall.scaleStandard' : 'recall.scaleGenerous');
   const pickReach = async (r: RecallReach) => {
     if (r === 'full') {
@@ -81,7 +83,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
           e.stopPropagation();
           setOpen(value => !value);
         }}
-        aria-expanded={open}
+        aria-expanded={open} aria-label={label}
 
         className={`h-8 px-2.5 rounded-control flex items-center gap-1.5 text-control font-medium transition-colors ${on ? 'text-accent bg-accent/15 ring-1 ring-accent/40 hover:bg-accent/25' : 'text-ink-muted opacity-60 hover:opacity-100 hover:bg-line'}`}
         data-recall-toggle
@@ -89,7 +91,8 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
         data-recall-reach={on ? reach : undefined}
       >
         {on && <span className="w-1.5 h-1.5 shape-circle bg-accent" aria-hidden />}
-        <span>{on ? fmt(t('recall.chipOn'), { r: reachLabel(reach) }) : t('recall.chip')}</span>
+        <History className="hidden" size={16} strokeWidth={1.75} aria-hidden />
+        <span>{label}</span>
       </button>
       {open && createPortal(
         // mousedown is swallowed AND defaulted away: inside a question editor the textarea must keep its focus (its blur closes the editor)

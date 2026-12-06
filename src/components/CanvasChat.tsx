@@ -203,7 +203,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) { e.preventDefault(); void send(); } }}
             placeholder={t('chat.placeholder')}
             rows={1}
-            className="flex-1 bg-wash text-body text-ink rounded-control px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-accent/40 resize-none placeholder-ink-faint max-h-[120px]"
+            data-editor="body" className="flex-1 resize-none max-h-[120px]"
             onInput={(e) => { const ta = e.currentTarget; ta.style.height = 'auto'; ta.style.height = `${Math.min(120, ta.scrollHeight)}px`; }}
             data-chat-input
           />

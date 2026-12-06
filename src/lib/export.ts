@@ -332,12 +332,16 @@ export function exportEventLogCsv(): void {
 
 // ─── Markdown export ────────────────────────────────────────────
 function nodeToMd(n: ThoughtNode): string {
+  const atts = n.data.attachments || [];
+  const attachmentLine = atts.length ? `> ${t('export.attachmentsLabel')} ${atts.map(a => a.name).join(', ')}` : '';
+  if (n.data.stepKind === 'markdown') {
+    return attachmentLine ? `${n.data.question}\n\n${attachmentLine}` : n.data.question;
+  }
   if (isRunnableKind(n.data.stepKind)) {
     return [`## ${t(`palette.${n.data.stepKind}`)}`, '', fence(runnableRecord(n.data)), ''].join('\n');
   }
   const parts = [`## Q: ${n.data.question}`, ''];
-  const atts = n.data.attachments || [];
-  if (atts.length > 0) parts.push(`> ${t('export.attachmentsLabel')} ${atts.map((a) => a.name).join(', ')}`, '');
+  if (attachmentLine) parts.push(attachmentLine, '');
   parts.push(n.data.response || '_(no response)_', '');
   return parts.join('\n');
 }
@@ -350,7 +354,7 @@ function markdownForEntries(entries: { node: ThoughtNode; excerpt?: string }[], 
     '',
     `> ${subtitle} · exported ${new Date().toISOString().slice(0, 10)} · ${nodeCount} nodes · ~${totalTok} tokens`,
     '',
-    entries.map(({ node, excerpt }) => excerpt ?? nodeToMd(node)).join('\n---\n\n'),
+    entries.map(({ node, excerpt }) => excerpt ?? nodeToMd(node)).join('\n\n---\n\n'),
   ].join('\n');
 }
 

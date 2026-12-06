@@ -3,7 +3,7 @@
 # change to src/store/context-builder.ts, src/utils.ts or their imports —
 # a stale bundle silently compiles with old product logic.
 cd "$(dirname "$0")/../.."
-./node_modules/.bin/esbuild benchmark/tools/entry.ts --bundle --format=esm --platform=node \
+./node_modules/.bin/esbuild benchmark/tools/entry.ts --bundle --packages=external --loader:.css=text --format=esm --platform=node \
   --outfile=benchmark/tools/ctx-builder.bundle.mjs \
   "--define:import.meta.env.VITE_API_BASE=\"\"" --define:import.meta.env.DEV=false
 echo "bundle rebuilt from current product source"

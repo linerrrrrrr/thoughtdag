@@ -74,6 +74,9 @@ export interface Attachment {
 export interface DocumentHighlight {
   /** Adjacent paragraphs selected by one native highlighter gesture share one canvas endpoint. */
   strokeId?: string;
+  /** Neighboring saved text disambiguates repeated highlights in a frozen projection. */
+  prefix?: string;
+  suffix?: string;
   /** Body paragraph and UTF-16 range for a native editing session. Older files use text and fraction. */
   anchor?: { blockId: string; start: number; end: number };
   id: string;
@@ -321,6 +324,8 @@ export interface ThoughtData extends Record<string, unknown> {
   detailLevel?: NodeDetailLevel;
   /** Question's share of reading height, shared by the card and reading panel. */
   questionHeightRatio?: number;
+  /** Explicit question-bubble view. Only this answer version may preview the session draft. */
+  questionBubbleVersion?: number;
   /** Canvas-only preferences; never change the content carried by an edge. */
   layoutDirection?: 'vertical' | 'horizontal';
   edgeRouteDefault?: 'auto' | 'curve' | 'orthogonal';
@@ -400,8 +405,7 @@ export interface ThoughtData extends Record<string, unknown> {
   agentActivity?: AgentActivityEntry[];
   /** Completed activity records, aligned with responses. Display only. */
   agentActivities?: (AgentActivityEntry[] | undefined | null)[];
-  /** A note cited from the why layer: which agent's turn or memory entry
-      it quotes. Provenance for the reader; the note's text is the quote. */
+  /** The agent turn or memory entry cited by a Markdown node created from recall. */
   recallSource?: { kind: 'turn' | 'memory'; runner: string; session: string; turn: number; title: string; file: string; at?: string; open: string; cwd: string };
   /** Transient: an agent runtime is waiting for the person's decision on one action. */
   /** Transient: approvals the agent is waiting on, oldest first. A model can
@@ -426,18 +430,20 @@ export interface ThoughtData extends Record<string, unknown> {
   createdAt?: string; // when the node entered the canvas
   askedAt?: string; // when its question was (last) committed
   generatedAts?: (string | undefined)[]; // per-version answer completion times, parallel to responses[]
+  /** Measured generation time for each answer version, in milliseconds. Display only. */
+  responseDurationsMs?: (number | null | undefined)[];
   editedAts?: (string | undefined)[]; // per-version manual-revision times (the human intervened) — generation stamps stay untouched
   // ── node kind (beyond the default Q&A node) ──
   // 'human' = a dialogue turn (the human asks here); 'prompt' = a machine
   // processing step (fixed prompt, context only from upstream);
-  // 'note' / 'file' / 'link' = CONTENT nodes (canvas material: markdown
+  // 'markdown' / 'file' / 'link' = CONTENT nodes (canvas material: Markdown
   // text, attachments, or a stamped web snapshot) — they never generate,
   // feed context only via OUTGOING edges. Legacy autoLayout leaves them in
   // place; explicit canvas layout includes selected material cards.
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
   // arranged contents, while legacy autoLayout leaves them in place.
-  stepKind?: 'human' | 'prompt' | 'note' | 'file' | 'link' | 'frame' | RunnableKind;
+  stepKind?: 'human' | 'prompt' | 'markdown' | 'file' | 'link' | 'frame' | RunnableKind;
   runResult?: RunResult;
   /** Provenance of a node imported from an external runner session (the
       continuity layer's read direction). Source sessions stay read-only;
@@ -519,7 +525,7 @@ export interface ThoughtData extends Record<string, unknown> {
     /** Further pages of the same selection, each in its own page coordinates. */
     additionalPages?: Pick<PdfAnnotation, 'page' | 'rects'>[];
     /** The attachment this anchor points into. Lets edge-less clip nodes
-        (notes/images extracted from a document) keep their provenance —
+        (Markdown or images extracted from a document) keep their provenance —
         the reader shows their marks and the p.N chip finds its way back
         without wiring the heavy material into their context. */
     attId?: string;

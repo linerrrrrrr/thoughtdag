@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
@@ -12,7 +12,8 @@ import { useSessionDraft } from '../lib/use-session-draft';
 import { hasNodeFileHost, openNodeFile } from '../lib/node-files';
 import { revealLocalPath } from '../lib/local-path';
 import { extractImage, fetchLinkIntoNode, ingestFiles } from '../lib/content';
-import { useNoteDraft } from '../lib/use-note-draft';
+import MarkdownViewportAnchor from './MarkdownViewportAnchor';
+import { useMarkdownDraft, useMarkdownEditSurface } from '../lib/use-markdown-draft';
 import { attachmentFileAccept } from '../lib/attachments';
 import { HighlightedMarkdown } from './Markdown';
 import NodeOverview from './NodeOverview';
@@ -21,6 +22,7 @@ import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import FileTextPreview from './FileTextPreview';
+import { HtmlMaterialView } from './HtmlMaterialView';
 import DocumentOriginalButton from './DocumentOriginalButton';
 import { fileIdentity } from '../lib/file-identity';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
@@ -35,15 +37,15 @@ import { pixelDimension } from '../lib/node-content-height';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { usePdfImportProgress } from '../lib/pdf-import-progress';
 
-// Content nodes: canvas material, not turns. A note (markdown), a file
+// Content nodes: canvas material, not turns. An editable Markdown source, a file
 // (attachments) or a link (stamped web snapshot) that never generates — it
 // feeds downstream context ONLY via its outgoing edge (the One Rule), so it
 // has no target handle: nothing flows INTO material. autoLayout never moves
 // them. In a paradigm, an empty content node is a MATERIAL SLOT: the
 // cascade waits until the human fills it, like a human turn.
 
-/** Where an unresized note stops growing: the answer box's cap. */
-const NOTE_BODY_MAX = 400;
+/** Where an unresized Markdown node stops growing: the answer box's cap. */
+const MARKDOWN_BODY_MAX = 400;
 const DOCUMENT_BODY_MAX = 520;
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('.react-flow__resize-control, .react-flow__controls');
@@ -76,19 +78,20 @@ function ExtractionEditor({ nodeId, attachment, draftKey, onClose }: { nodeId: s
         onChange={event => setDraft(event.target.value)}
         rows={7}
         autoFocus
-        className="w-full min-h-0 text-body text-ink bg-surface border border-line rounded-control px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 resize-y nopan nowheel"
+        data-editor="body" data-editor-border="line"
+        className="min-h-0 nopan nowheel"
       />
-      <div data-export-omit="edit" className="flex shrink-0 items-center gap-2 flex-wrap">
+      <div data-export-omit="edit" className="editor-actions">
         <button aria-describedby={hasUnsavedEdits ? `extraction-replace-${attachment.id}` : undefined}
           onClick={() => { discard(); void extractImage(nodeId, attachment.id); }} className="text-control text-ink-muted hover:text-ink px-2 py-1.5 rounded-control flex items-center gap-1">
           <RefreshCw size={12} strokeWidth={1.75} /> {t(attachment.extractedText ? 'content.replaceExtraction' : 'content.reExtractAgain')}
         </button>
         <div className="flex-1" />
-        <button onClick={discard} className="text-control text-ink-muted hover:bg-wash px-3 py-1.5 rounded-control">{t('common.cancel')}</button>
-        <button onClick={save} className="text-control bg-accent text-white hover:bg-accent/90 px-3 py-1.5 rounded-control">{t('common.save')}</button>
+        <button onClick={discard} data-editor-action="cancel">{t('common.cancel')}</button>
+        <button onClick={save} data-editor-action="save">{t('common.save')}</button>
       </div>
       {hasUnsavedEdits && <p id={`extraction-replace-${attachment.id}`} data-export-omit="edit" className="text-control text-ink-muted">{t('content.reExtractDiscardsEdits')}</p>}
-      <p id={`extraction-hint-${attachment.id}`} className="material-edit-hint text-control text-ink-faint">{t('content.draftExitHint')}</p>
+      <p id={`extraction-hint-${attachment.id}`} className="material-edit-hint editor-hint">{t('content.draftExitHint')}</p>
     </div>
   );
 }
@@ -110,15 +113,17 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => { updateNodeInternals(id); }, [zoomTier, id, updateNodeInternals]);
 
-  const kind = data.stepKind === 'file' ? 'file' : data.stepKind === 'link' ? 'link' : 'note';
+  const kind = data.stepKind === 'file' ? 'file' : data.stepKind === 'link' ? 'link' : 'markdown';
   // a height of the card's own (the corner handle) vs. the measured one React Flow passes in props
   const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
   const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
   const customStyleHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.height);
   const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
   const nodeRef = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState(!isViewerMode && kind === 'note' && !data.question);
-  const noteDraft = useNoteDraft(id, data.question);
+  const [editing, setEditing] = useState(!isViewerMode && kind === 'markdown' && !data.question);
+  const markdownDraft = useMarkdownDraft(id, data.question);
+  const readingInPanel = useUiStore(state => kind === 'markdown' && state.readerNodeId === id);
+  const markdownSurfaceRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLDivElement>(null);
   const [openExtract, setOpenExtract] = useState<string | null>(null); // attId whose extraction panel is open
   const [commentingDocumentId, setCommentingDocumentId] = useState<string | null>(null);
@@ -132,24 +137,23 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   }, []);
   const fileRef = useRef<HTMLInputElement>(null);
   const commit = () => {
-    if (noteDraft.save()) setEditing(false);
+    if (markdownDraft.save()) setEditing(false);
   };
   const cancel = () => {
-    noteDraft.clear();
+    markdownDraft.clear();
     setEditing(false);
   };
   const edit = useInlineEditDismiss({ active: editing, ref: editRef, onOutside: () => setEditing(false), onCancel: cancel,
-    ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl });
-  const startEditing = () => {
-    if (isViewerMode) return;
-    setEditing(true);
-  };
+    restoreFocusRef: markdownSurfaceRef, ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl });
+  const canStartMarkdownEdit = kind === 'markdown' && !editing && !isViewerMode;
+  const { previewProps: markdownPreviewProps, point: markdownPoint } = useMarkdownEditSurface(
+    t(markdownDraft.hasDraft ? 'reader.resumeMarkdown' : 'content.editMarkdown'), 'doubleClick', () => setEditing(true));
 
   const attachments = data.attachments || [];
   const singleNativeDocument = kind === 'file' && attachments.length === 1 && hasNativeDocxSource(attachments[0]);
   const fileTypes = [...new Set(attachments.map(att => fileIdentity(att.name).extension).filter(Boolean))];
-  const materialLabel = t(kind === 'note' ? 'content.textMaterial' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
-  const linkLoading = kind === 'link' && !data.question && !data.linkTitle?.startsWith('⚠');
+  const materialLabel = t(kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
+  const linkLoading = kind === 'link' && !data.question && !data.linkSnapshotHtml && !data.linkTitle?.startsWith('⚠');
   const linkFailed = data.linkTitle?.startsWith('⚠');
 
   // Clip provenance: an edge-less clip finds its source through anchor.attId
@@ -175,15 +179,15 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
 
   const KindIcon = nodeKindIcons[kind];
   const headerIcon = <KindIcon size={14} strokeWidth={1.75}
-    className={`shrink-0 ${kind === 'note' ? 'text-amber-600' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
+    className={`shrink-0 ${kind === 'markdown' ? 'text-amber-600' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
 
-  const nodeName = getNodeDisplayName(data, t(kind === 'file' ? 'glyph.file' : kind === 'link' ? 'glyph.link' : 'glyph.note'));
+  const nodeName = getNodeDisplayName(data, t(kind === 'file' ? 'glyph.file' : kind === 'link' ? 'glyph.link' : 'glyph.markdown'));
   const nodeNameSource = getNodeNameSource(data, nodeName);
-  const noteBody = kind === 'note' ? data.question.replace(/^\s*#+\s*[^\n]+\n?/, '') : '';
+  const markdownBody = kind === 'markdown' ? data.question.replace(/^\s*#+\s*[^\n]+\n?/, '') : '';
   // Keep active input, empty slots and retry controls in their working form.
   const editingMaterial = !!(editing || openExtract || activeNativeDocumentId || commentingDocumentId);
   const overviewAllowed = !editingMaterial;
-  const showPlaque = zoomedOut && overviewAllowed && (kind === 'note'
+  const showPlaque = zoomedOut && overviewAllowed && (kind === 'markdown'
     ? !editing && !!data.question
     : kind === 'file' ? attachments.length > 0 : !linkLoading && !data.linkTitle?.startsWith('⚠'));
   const overview = (glyphTier && overviewAllowed) || showPlaque;
@@ -193,12 +197,12 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     editingMaterial, fitContentHeight);
   const resized = configuredHeight != null || viewHeight.height != null;
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
-  // File identity and document tools need more vertical room than a note or link.
+  // File identity and document tools need more vertical room than a Markdown node or link.
   const shortCard = availableHeight <= (kind === 'file' ? 340 : 220);
   // The page viewport has a canvas-space height even when the file header
   // and surrounding reading controls follow the conversation curve.
   const documentHeight = `calc(${DOCUMENT_BODY_MAX}px / var(--canvas-conversation-scale, 1))`;
-  const bodyLimit = kind === 'note' && !fitContentHeight ? NOTE_BODY_MAX : attachments.some(isEditableDocument) ? documentHeight : undefined;
+  const bodyLimit = kind === 'markdown' && !fitContentHeight ? MARKDOWN_BODY_MAX : attachments.some(isEditableDocument) ? documentHeight : undefined;
   const nameLabel = data.displayName && <div className="material-node-name text-title font-semibold text-ink"
     data-tooltip={nodeNameSource} data-tooltip-overflow={nodeNameSource === nodeName || undefined} data-node-name>{nodeName}</div>;
 
@@ -212,7 +216,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }} data-glyph-node
         onDoubleClick={(e) => {
           e.stopPropagation();
-          // documents open where they are read; notes zoom to working scale
+          // documents open where they are read; Markdown nodes zoom to working scale
           if (kind === 'file' || kind === 'link' || fixedDetail) useUiStore.getState().setReaderNodeId(id);
           else rf.setCenter((nodePos?.x ?? 0) + 200, (nodePos?.y ?? 0) + 120, { zoom: 1, duration: 300 });
         }}>
@@ -251,7 +255,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           <NodeOverview
             name={nodeName}
             source={nodeNameSource}
-            preview={kind === 'note' ? noteBody : kind === 'link' ? data.question : undefined}
+            preview={kind === 'markdown' ? markdownBody : kind === 'link' ? data.question : undefined}
             previewAlways={!!fixedDetail}
             icon={headerIcon}
             variant={kind}
@@ -280,10 +284,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       onClickCapture={viewHeight.capture}
       onDoubleClickCapture={viewHeight.capture}
       onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
-      onDoubleClick={() => {
-        // notes keep dblclick=edit (on the body); files and links open the reader
-        if (kind !== 'note') useUiStore.getState().setReaderNodeId(id);
-      }}
+      onDoubleClick={kind === 'markdown' ? undefined : () => useUiStore.getState().setReaderNodeId(id)}
       onDrop={async (e) => {
         if (kind !== 'file' || isViewerMode) return;
         e.preventDefault();
@@ -292,7 +293,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       }}
       onDragOver={(e) => { if (kind === 'file') { e.preventDefault(); e.stopPropagation(); } }}
     >
-      <div className="node-reading-frame">
+      <div ref={markdownSurfaceRef} className="node-reading-frame" data-cursor="inherit"
+        {...(canStartMarkdownEdit && markdownPreviewProps)}>
       {/* Header: drag handle, material identity and actions. */}
       <div className="material-header flex items-center justify-between px-surface-inset py-section-gap border-b drag-handle shrink-0" data-type-surface="canvas-object">
         <div className="flex items-center gap-2 min-w-0">
@@ -301,7 +303,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           {shortCard && nameLabel}
           {kind === 'link'
             ? <span className="text-control text-ink-muted truncate">{linkDomain}</span>
-            : kind === 'note' && <span className="text-meta text-ink-faint font-mono">{data.tokenCount} tokens</span>}
+            : kind === 'markdown' && <span className="text-meta text-ink-faint font-mono">{data.tokenCount} tokens</span>}
           {clipSourceName && (
             <button
               onClick={openClipSource}
@@ -328,15 +330,6 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:text-accent">
               <FolderOpen size={14} strokeWidth={1.75} />
             </button>}
-          {kind === 'note' && !editing && !isViewerMode && <button
-            type="button"
-            onClick={(event) => { event.stopPropagation(); startEditing(); }}
-            aria-label={t('content.editNote')}
-            data-note-edit
-            className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
-          >
-            <Pencil size={13} strokeWidth={1.75} />
-          </button>}
           <button
             onClick={(e) => { e.stopPropagation(); useUiStore.getState().setReaderNodeId(id, kind === 'file' && attachments[0] ? { attachmentId: attachments[0].id } : undefined); }}
             data-open-export-reader={id} aria-label={t('reader.open')}
@@ -373,42 +366,47 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           height: singleNativeDocument ? documentHeight : undefined,
           flex: singleNativeDocument ? `0 0 ${documentHeight}` : undefined,
         }}>
+        {kind === 'markdown' && <MarkdownViewportAnchor root={markdownSurfaceRef} point={markdownPoint} memoryKey={markdownDraft.key} covered={readingInPanel}
+          reading=".material-preview .markdown-body" editor="[data-markdown-editor] textarea" editing={editing}
+          source={editing ? markdownDraft.value : data.question} />}
         {!shortCard && nameLabel}
         {/* a quote from the why layer says where it came from, above its text */}
-        {kind === 'note' && data.recallSource && (
+        {kind === 'markdown' && data.recallSource && (
           <div className="text-meta text-ink-faint font-mono truncate shrink-0 mb-1.5" data-tooltip={data.recallSource.file} data-recall-source>
             {fmt(t('node.recallSource'), { s: recallSourceLine(data.recallSource) })}
           </div>
         )}
-        {kind === 'note' && (
+        {kind === 'markdown' && (
           editing ? (
-            <div ref={editRef} onBlur={edit.onBlur} className="material-editor" data-note-editor>
+            <div ref={editRef} onBlur={edit.onBlur} className="material-editor" data-markdown-editor>
               <textarea
-                value={noteDraft.value}
-                onChange={(event) => noteDraft.change(event.target.value)}
-                placeholder={t('content.notePlaceholder')}
-                aria-describedby={`note-edit-hint-${id}`}
+                value={markdownDraft.value}
+                onChange={(event) => markdownDraft.change(event.target.value)}
+                placeholder={t('content.markdownPlaceholder')}
+                aria-label={t('content.editMarkdown')}
+                aria-describedby={`markdown-edit-hint-${id}`}
                 rows={5}
                 autoFocus
                 data-content-body
-                className="w-full min-h-0 bg-surface border border-line rounded-control px-3 py-2 text-body text-ink resize-y focus:outline-none focus:ring-1 focus:ring-accent/40 placeholder-ink-faint nopan nowheel"
+                data-editor="prose" data-editor-border="none"
+                className="min-h-0 nopan nowheel"
               />
-              <div data-export-omit="edit" className="flex shrink-0 items-center justify-end gap-2">
-                <p id={`note-edit-hint-${id}`} className="material-edit-hint mr-auto text-control text-ink-faint">{t(noteDraft.canContinueWorkflow ? 'content.materialSaveHint' : 'content.draftExitHint')}</p>
-                <button onClick={cancel} className="text-control text-ink-muted hover:bg-wash px-3 py-1.5 rounded-control">{t('common.cancel')}</button>
-                <button onClick={commit} className="text-control bg-accent text-white hover:bg-accent/90 px-3 py-1.5 rounded-control">{t('common.save')}</button>
+              <div data-export-omit="edit" className="editor-actions">
+                <p id={`markdown-edit-hint-${id}`} className="material-edit-hint editor-hint">{t(markdownDraft.canContinueWorkflow ? 'content.materialSaveHint' : 'content.draftExitHint')}</p>
+                <button onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
+                <button onClick={commit} data-editor-action="save">{t('common.save')}</button>
               </div>
             </div>
           ) : (
             <>
               <div className="material-preview nowheel" data-content-body>
-                <div onDoubleClick={startEditing} data-cursor="text" className="markdown-body text-body text-ink nopan">
+                <div data-cursor="text" className="markdown-body text-body text-ink nopan">
                   {data.question
                     ? <HighlightedMarkdown content={data.question} highlights={new Set(data.highlights?.filter(mark => !mark.attachmentId).map(mark => mark.text))} />
-                    : <span className="text-ink-faint italic text-body">{t('content.notePlaceholder')}</span>}
+                    : <span className="text-ink-faint italic text-body">{t('content.markdownPlaceholder')}</span>}
                 </div>
               </div>
-              {noteDraft.hasDraft && <button onClick={startEditing} className="mt-2 self-start shrink-0 text-control text-accent hover:underline" data-resume-note-draft>{t('content.resumeDraft')}</button>}
+              {canStartMarkdownEdit && markdownDraft.hasDraft && <p data-export-omit="edit" className="mt-2 shrink-0 text-control text-ink-muted">{t('reader.markdownDraftStatus')}</p>}
             </>
           )
         )}
@@ -431,9 +429,11 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                   )}
                 </div>
               )}
-              {data.question && (
-                <div data-content-body data-cursor="text" className={`material-preview text-body text-ink-muted nowheel whitespace-pre-wrap ${resized || fitContentHeight ? '' : 'max-h-[200px]'}`}>
-                  {data.question.slice(0, 1200)}{data.question.length > 1200 ? '…' : ''}
+              {(data.linkSnapshotHtml || data.question) && (
+                <div data-content-body className={`material-preview nowheel ${resized || fitContentHeight ? '' : 'max-h-[200px]'}`}>
+                  {data.linkSnapshotHtml
+                    ? <HtmlMaterialView source={data.linkSnapshotHtml} baseUrl={data.linkUrl} canvas />
+                    : <div data-cursor="text" className="text-body text-ink-muted whitespace-pre-wrap">{data.question.slice(0, 1200)}{data.question.length > 1200 ? '…' : ''}</div>}
                 </div>
               )}
               {data.linkFetchedAt && (
@@ -535,7 +535,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </div>
       {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} />}
 
-      <OverviewRuler id={id} data={data} textSurface={kind === 'note' ? 'note' : undefined} />
+      <OverviewRuler id={id} data={data} textSurface={kind === 'markdown' ? 'markdown' : undefined} />
       <NodeConnectionHandles id={id} isTargetAllowed={false} muted />
     </div>
   );

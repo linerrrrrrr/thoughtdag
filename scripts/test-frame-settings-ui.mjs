@@ -63,7 +63,7 @@ const fixture = async (ids = [], extraFrame = false) => {
       tokenCount: 25, highlights: [], highlightMode: 'tag', attachments: [],
       excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit'});
     const card = (id, x, y, group) => ({ id: `frame-test-${id}`, type: 'thought', position: { x, y }, width: 360, height: 180,
-      dragHandle: '.drag-handle', data: { ...data(`研究材料 ${id.toUpperCase()}`), stepKind: 'note', canvasGroupId: group } });
+      dragHandle: '.drag-handle', data: { ...data(`研究材料 ${id.toUpperCase()}`), stepKind: 'markdown', canvasGroupId: group } });
     const frame = (id, x, y, width, height, carry) => ({ id: `frame-test-${id}`, type: 'thought', position: { x, y }, width, height,
       zIndex: -1, dragHandle: '.drag-handle', data: { ...data(id === 'f1' ? '研究分区' : '交叉分区'), stepKind: 'frame', frameCarry: carry, frameColor: 'violet' } });
     const nodes = [frame('f1', 60, 160, 1000, 660, true),

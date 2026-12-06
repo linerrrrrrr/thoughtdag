@@ -2,7 +2,7 @@
 // update installer with a receipt and exercise native close and quit events.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -21,7 +21,8 @@ let shell;
 let server;
 const waitForExit = process => once(process, 'exit', { signal: AbortSignal.timeout(15_000) });
 try {
-  await mkdir(payload);
+  await mkdir(path.join(payload, 'dist'), { recursive: true });
+  await copyFile(path.resolve('public/favicon.ico'), path.join(payload, 'dist', 'favicon.ico'));
   await symlink(path.resolve('runtime'), path.join(payload, 'runtime'), process.platform === 'win32' ? 'junction' : 'dir');
   await writeFile(path.join(payload, 'server.mjs'), `
     import http from 'node:http';

@@ -22,7 +22,8 @@ function hasClippedContent(element: HTMLElement): boolean {
   return [element, ...element.querySelectorAll<HTMLElement>('*')].some(candidate => {
     if (candidate.closest('.sr-only, svg, [aria-hidden="true"]') || !candidate.getClientRects().length) return false;
     const style = getComputedStyle(candidate);
-    const clipsX = /hidden|clip/.test(style.overflowX);
+    const clipsX = /hidden|clip/.test(style.overflowX)
+      || (element.hasAttribute('data-tooltip-overflow') && /auto|scroll/.test(style.overflowX));
     const clipsY = /hidden|clip/.test(style.overflowY);
     return (clipsX && candidate.scrollWidth > candidate.clientWidth + 1)
       || (clipsY && candidate.scrollHeight > candidate.clientHeight + 1);

@@ -11,14 +11,14 @@
 
 .content-card { border-radius: var(--radius-node); box-shadow: none; }
 .content-card:hover { border-color: var(--color-line-strong); }
-.content-card.material-note { background: var(--color-material-note); border-color: var(--color-material-note-line); }
+.content-card.material-markdown { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }
 .content-card.material-file { background: var(--color-card); border-color: var(--color-material-file-line); }
 .content-card.material-link { background: var(--color-card); border-color: var(--color-line); }
 .material-header { border-color: var(--color-line); }
-.material-note .material-header { border-color: var(--color-material-note-line); }
-.material-note .material-label { color: var(--color-material-note-ink); }
+.material-markdown .material-header { border-color: var(--color-material-markdown-line); }
+.material-markdown .material-label { color: var(--color-material-markdown-ink); }
 .material-file .material-label { color: var(--color-material-file-ink); }
-.material-note .markdown-body > :first-child { margin-top: 0; }
+.material-markdown .markdown-body > :first-child { margin-top: 0; }
 .material-node-name, .material-link-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;

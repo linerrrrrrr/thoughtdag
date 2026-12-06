@@ -259,19 +259,19 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-note'));
-    const editNote = heading.locator('[data-reader-note-edit]');
-    await editNote.click();
-    const noteInput = body.locator('[data-reader-note-editor] textarea');
-    const initialText = await noteInput.inputValue();
-    const noteFooter = page.locator('[data-reader-note-footer]');
-    await noteInput.fill('');
+    const markdownSurface = page.locator('[data-reader-body][data-markdown-edit-surface]');
+    await markdownSurface.click();
+    const markdownInput = body.locator('[data-reader-markdown-editor] textarea');
+    const initialText = await markdownInput.inputValue();
+    const markdownFooter = page.locator('[data-reader-markdown-footer]');
+    await markdownInput.fill('');
     assert.equal(await footer.count(), 0, 'Editing has a dedicated footer');
     await page.keyboard.press('Escape');
-    await editNote.click();
-    assert.equal(await noteInput.inputValue(), '', 'Resume an intentionally empty draft');
-    await noteInput.fill(initialText + '\n\n✓');
-    await noteFooter.getByRole('button', { name: lang === 'zh' ? '保存' : 'Save', exact: true }).click();
-    await editNote.waitFor();
+    await markdownSurface.click();
+    assert.equal(await markdownInput.inputValue(), '', 'Resume an intentionally empty draft');
+    await markdownInput.fill(initialText + '\n\n✓');
+    await markdownFooter.getByRole('button', { name: lang === 'zh' ? '保存' : 'Save', exact: true }).click();
+    await markdownSurface.waitFor();
     assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'ex-note').data.question), initialText + '\n\n✓');
     await page.locator('[data-material-reader-close]').click();
   }
@@ -325,7 +325,7 @@ try {
   await offline.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
-  console.log('PASS Aligned reading docks, independent resizing, short windows, material views, narrow threads, note editing, drafts and online/offline image zoom.');
+  console.log('PASS Aligned reading docks, independent resizing, short windows, material views, narrow threads, Markdown node editing, drafts and online/offline image zoom.');
 } finally {
   await close();
 }

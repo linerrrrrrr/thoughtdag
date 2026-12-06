@@ -53,7 +53,7 @@ Both regular models and Agent mode can create canvas nodes. Whether a turn enter
 
 ### What reaches the next turn
 
-Upstream nodes, enabled materials, and notes wired into the question become its context. Disconnecting an edge excludes that branch from downstream model context along that path. The nodes remain active on the canvas and can grow or reconnect.
+Upstream nodes, enabled materials, and Markdown nodes wired into the question become its context. Disconnecting an edge excludes that branch from downstream model context along that path. The nodes remain active on the canvas and can grow or reconnect.
 
 PDF import, text extraction, and material wiring work as in the standalone app. See [Material nodes and reader](./materials) and [Control context](./context-control).
 

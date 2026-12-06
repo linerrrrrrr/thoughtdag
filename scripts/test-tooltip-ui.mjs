@@ -203,15 +203,14 @@ try {
   assert.equal(await name.getAttribute('title'), null, 'clicking never restores a native title');
   await page.evaluate(() => document.querySelector('#tooltip-content-fixture').remove());
 
-  // The new note affordance uses the existing content editor and draft route.
+  // The note surface remains keyboard-editable without a header action.
   await page.evaluate(() => window.__store.setState(state => ({ nodes: [...state.nodes, {
     id: 'note', type: 'thought', position: { x: 1080, y: 220 }, width: 380,
-    data: { stepKind: 'note', question: '便笺正文', response: '', attachments: [], tokenCount: 4 },
+    data: { stepKind: 'markdown', question: 'Markdown 节点正文', response: '', attachments: [], tokenCount: 4 },
   }] })));
-  const editNote = page.locator('[data-note-edit]');
-  await editNote.click();
   const note = page.locator('.react-flow__node[data-id="note"]');
-  assert.equal(await note.locator('textarea').inputValue(), '便笺正文');
+  await note.locator('[data-markdown-edit-surface]').press('Enter');
+  assert.equal(await note.locator('textarea').inputValue(), 'Markdown 节点正文');
   await page.keyboard.press('Escape');
   await reset();
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }));

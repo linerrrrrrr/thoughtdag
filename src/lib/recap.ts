@@ -13,11 +13,11 @@ export const recapCamera: {
   current: { setCenter: (x: number, y: number, o?: object) => void } | null;
 } = { current: null };
 
-// Recap as a sticky note: one model call describing what the user was doing
-// and what comes next. The note lands UNWIRED near the target node, in the
+// Recap as Markdown: one model call describing what the user was doing
+// and what comes next. The Markdown node lands UNWIRED near the target node, in the
 // first spot that collides with nothing, and the camera nudges over so it
 // is actually seen. By the One Rule it never enters context unless wired.
-export async function recapToNote(nodeId: string): Promise<void> {
+export async function recapToMarkdown(nodeId: string): Promise<void> {
   const st = useStore.getState();
   const n = st.nodes.find((x) => x.id === nodeId);
   if (!n) return;
@@ -47,16 +47,16 @@ export async function recapToNote(nodeId: string): Promise<void> {
     }]);
     const day = formatStamp(new Date().toISOString()).slice(0, 10);
     const origin = nodeRect(n);
-    const noteId = spawnContentNode('note', { x: origin.x + origin.width + 60, y: origin.y }, {
+    const markdownId = spawnContentNode('markdown', { x: origin.x + origin.width + 60, y: origin.y }, {
       findRoom: true,
       question: `**📌 ${day} · ${ti('continue.recapTag')}**\n\n${text.trim()}`,
     });
-    const note = useStore.getState().nodes.find(item => item.id === noteId)!;
+    const markdown = useStore.getState().nodes.find(item => item.id === markdownId)!;
     recapCamera.current?.setCenter(
-      (origin.x + note.position.x + nodeRect(note).width) / 2, (origin.y + note.position.y) / 2 + 140,
+      (origin.x + markdown.position.x + nodeRect(markdown).width) / 2, (origin.y + markdown.position.y) / 2 + 140,
       { zoom: 0.75, duration: 600 },
     );
-    toast('success', ti('continue.noteDropped'));
+    toast('success', ti('continue.markdownDropped'));
   } catch (err) {
     toast('error', err instanceof Error ? err.message : String(err));
   }

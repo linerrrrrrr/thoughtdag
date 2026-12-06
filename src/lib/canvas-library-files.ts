@@ -3,6 +3,7 @@ import { projectStorageKey, refreshProjectIndex, useProjects, type ProjectMeta }
 import type { PersistedState } from '../store/types';
 import { t, fmt } from '../i18n';
 import { get } from './disk-storage';
+import { normalizeConversationGraph } from './normalize-graph';
 import { buildCanvasBackup, downloadFile, importNativeCanvas, type CanvasImportResult } from './export';
 import { confirmSensitiveHits, scanNodes, type SensitiveHit } from './sensitive-scan';
 import { toast } from './ui-store';
@@ -27,7 +28,7 @@ export async function readStoredCanvas(projectId: string): Promise<PersistedStat
   const decoded = typeof stored === 'string' ? JSON.parse(stored) : stored;
   const graph = decoded?.state ?? decoded;
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges)) throw new Error('Invalid saved canvas');
-  return graph as PersistedState;
+  return normalizeConversationGraph(graph as PersistedState);
 }
 
 const utf8 = new TextEncoder();

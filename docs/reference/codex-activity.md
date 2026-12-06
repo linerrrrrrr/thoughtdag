@@ -38,15 +38,18 @@ context compiled for subsequent questions.
 ## Interactive previews and original chats
 
 When a Codex answer contains a Visualize file reference on its own line, the
-local host checks that the native conversation recorded it and reads the HTML
-from that conversation's workspace or visualization folder. Generation and
-session import save the available document with the answer version. An older
-canvas can recover a missing document when reopened on the source machine.
+local host looks for the reference in the thread's recorded assistant answers,
+including resumed segments on other dates and archived records. It reads the
+HTML from the workspace of the matching answer or the thread's visualization
+folder. Generation and session import save each available document with the
+answer version. An older canvas can recover a missing document when reopened
+on the source machine.
 Each recovered preview reflects the file at capture time. An unavailable
 original leaves a labeled placeholder in the answer.
 
 The canvas node, details panel, and full answer reader present the saved
 preview in an isolated frame. HTML controls can run their local interactions.
+Reopening the reader starts from the view in the saved HTML.
 The main Markdown renderer keeps its usual sanitization. The node context
 menu and the details panel's More menu can open the selected answer's
 original local chat through the registered desktop protocol.

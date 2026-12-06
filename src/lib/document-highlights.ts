@@ -21,7 +21,7 @@ function collectHighlights(previous: readonly DocumentHighlight[]) {
       }
       offset += text.length;
     },
-    finish(): DocumentHighlight[] {
+    finish(addressAt?: (offset: number, length: number) => DocumentHighlight['anchor']): DocumentHighlight[] {
       // Formatting and text before a passage can change on every save.
       // Reconcile by excerpt, using position to disambiguate repeated excerpts.
       const prior = new Map<string, DocumentHighlight[]>();
@@ -42,7 +42,8 @@ function collectHighlights(previous: readonly DocumentHighlight[]) {
         const nearest = matches.length === count ? 0 : matches.reduce((best, item, i) =>
           Math.abs(item.fraction - fraction) < Math.abs(matches[best].fraction - fraction) ? i : best, 0);
         const id = matches.splice(nearest, 1)[0]?.id ?? generateId();
-        return { id, text: span.text, color: span.color, fraction };
+        const anchor = addressAt?.(span.start, span.text.length);
+        return { id, text: span.text, color: span.color, fraction, ...(anchor && { anchor }) };
       });
     },
   };
@@ -63,9 +64,10 @@ export function wordHighlightColor(highlight?: string | null, fill?: string | nu
 
 // Character formatting in DOCX can merge two adjacent strokes. Node metadata retains
 // their individual anchors when the saved bytes still contain both excerpts.
-function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly DocumentHighlight[], length: number) {
+function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly DocumentHighlight[], length: number, blockIds: Set<string>) {
   if (!previous.some(mark => mark.anchor)) return saved;
   const used = new Set<string>();
+  const previousById = new Map(previous.map(mark => [mark.id, mark]));
   return saved.flatMap(span => {
     let best: DocumentHighlight[] = [];
     let sameId: DocumentHighlight | undefined;
@@ -74,6 +76,7 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
     for (let i = 0; i < previous.length; i++) {
       const first = previous[i];
       if (!first.anchor || used.has(first.id) || !span.text.startsWith(first.text)) continue;
+      if (span.anchor && (first.anchor.blockId !== span.anchor.blockId || first.anchor.start !== span.anchor.start)) continue;
       let end = first.anchor.start, covered = 0;
       const group: DocumentHighlight[] = [];
       for (let j = i; j < previous.length && covered < span.text.length; j++) {
@@ -93,7 +96,12 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
     }
     if (!hasSplit && sameId) best = [sameId];
     if (!best.length) {
-      const id = used.has(span.id) ? generateId() : span.id;
+      const old = previousById.get(span.id)?.anchor;
+      const target = span.anchor;
+      const ambiguous = target && old && (target.blockId !== old.blockId || target.start !== old.start) && (
+        (target.blockId !== old.blockId && blockIds.has(old.blockId)) || saved.some(other => other !== span && other.text === span.text) ||
+        previous.some(other => other.id !== span.id && other.text === span.text));
+      const id = used.has(span.id) || ambiguous ? generateId() : span.id;
       used.add(id);
       return [{ ...span, id }];
     }
@@ -117,7 +125,11 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const ns = doc.documentElement.namespaceURI;
   const collected = collectHighlights(previous);
+  const pieces: string[] = [];
+  const paragraphs: { blockId: string; start: number; end: number }[] = [];
+  const append = (text: string, color?: string) => { pieces.push(text); collected.append(text, color); };
   const visit = (el: Element, color?: string) => {
+    const start = collected.length;
     if (el.namespaceURI === ns) {
       if (['del', 'moveFrom', 'rPr', 'pPr', 'drawing', 'pict'].includes(el.localName)) return;
       if (el.localName === 'r') {
@@ -128,14 +140,35 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
         const fill = value('shd', 'fill');
         color = wordHighlightColor(highlight, fill);
       }
-      if (el.localName === 't') { collected.append(el.textContent ?? '', color); return; }
-      if (el.localName === 'tab' || el.localName === 'br') { collected.append(' ', color); return; }
+      if (el.localName === 't') { append(el.textContent ?? '', color); return; }
+      if (el.localName === 'tab' || el.localName === 'br') { append(' ', color); return; }
     }
     for (const child of el.children) visit(child, color);
-    if (el.namespaceURI === ns && el.localName === 'p') collected.append('\n');
+    if (el.namespaceURI === ns && el.localName === 'p') {
+      const blockId = el.getAttributeNS('http://schemas.microsoft.com/office/word/2010/wordml', 'paraId');
+      if (blockId) paragraphs.push({ blockId, start, end: collected.length });
+      append('\n');
+    }
   };
   visit(doc.documentElement);
-  return { documentHighlights: preserveDocxAnchors(collected.finish(), previous, collected.length), docxPaper: readDocxPaper(doc) };
+  let p = 0;
+  const spans = collected.finish((start, length) => {
+    while (p < paragraphs.length && start >= paragraphs[p].end) p++;
+    const para = paragraphs[p];
+    if (para && start >= para.start && start + length <= para.end) {
+      return { blockId: para.blockId, start: start - para.start, end: start - para.start + length };
+    }
+  });
+  const documentHighlights = preserveDocxAnchors(spans, previous, collected.length, new Set(paragraphs.map(para => para.blockId)));
+  if (documentHighlights.length) {
+    const body = pieces.join('');
+    for (const mark of documentHighlights) {
+      const from = Math.round(mark.fraction * body.length - mark.text.length / 2), to = from + mark.text.length;
+      mark.prefix = body.slice(Math.max(0, from - 40), from);
+      mark.suffix = body.slice(to, to + 40);
+    }
+  }
+  return { documentHighlights, docxPaper: readDocxPaper(doc) };
 }
 
 export async function docxHighlights(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
@@ -170,7 +203,23 @@ export function richTextHighlights(html: string, previous: readonly DocumentHigh
 
 /** A rich document's saved fraction belongs to that document alone. It identifies
  * the right repeated excerpt even when only one occurrence carries formatting. */
-export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighlight): Range | null {
+export function projectedHighlightOffset(body: string, mark: DocumentHighlight) {
+  const normalize = (value: string) => value.replace(/\s+/g, ' ');
+  const prefix = normalize(mark.prefix ?? ''), suffix = normalize(mark.suffix ?? '');
+  let candidate = -1, count = 0, only = -1, occurrences = 0;
+  if (!mark.text) return;
+  for (let at = body.indexOf(mark.text); at >= 0; at = body.indexOf(mark.text, at + mark.text.length)) {
+    only = at; occurrences++;
+    const end = at + mark.text.length;
+    if (normalize(body.slice(Math.max(0, at - 120), at)).endsWith(prefix) && normalize(body.slice(end, end + 120)).startsWith(suffix)) {
+      candidate = at; count++;
+    }
+  }
+  if (occurrences === 1) return only;
+  if (count === 1) return candidate;
+}
+
+export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighlight, projection = false): Range | null {
   if (!mark.text) return null;
   let length = 0;
   const chunks: { node: Text; start: number; end: number }[] = [];
@@ -183,7 +232,11 @@ export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighligh
   const body = pieces.join('');
   const expected = mark.fraction * length - mark.text.length / 2;
   let closest = -1;
-  for (let at = body.indexOf(mark.text); at !== -1; at = body.indexOf(mark.text, at + mark.text.length)) {
+  if (projection) {
+    const offset = projectedHighlightOffset(body, mark);
+    if (offset === undefined) return null;
+    closest = offset;
+  } else for (let at = body.indexOf(mark.text); at !== -1; at = body.indexOf(mark.text, at + mark.text.length)) {
     if (closest < 0 || Math.abs(at - expected) < Math.abs(closest - expected)) closest = at;
   }
   if (closest < 0) return findHighlightedPassage([root], mark.text);

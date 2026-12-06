@@ -29,14 +29,14 @@ const regions = {
   controls: '.react-flow__controls', minimap: '.react-flow__minimap', pan: '.react-flow__controls-pan',
   zoomIn: '.react-flow__controls-zoomin', zoomOut: '.react-flow__controls-zoomout', fit: '.react-flow__controls-fitview',
   conversation: '.react-flow__node[data-id="visits"] [data-thought-body]',
-  details: '[data-node-details="visits"]', note: '.react-flow__node[data-id="record"] .material-note',
-  openNote: '.react-flow__node[data-id="record"] [data-open-export-reader]', frame: '[data-frame-header]',
+  details: '[data-node-details="visits"]', note: '.react-flow__node[data-id="record"] .material-markdown',
+  openMarkdown: '.react-flow__node[data-id="record"] [data-open-export-reader]', frame: '[data-frame-header]',
   edge: '.react-flow__edge[data-id="observations"] .react-flow__edge-path',
 };
 // These are native editor commands, checked independently of the exporter's removal list.
 const authoring = {
   add: '[data-content-palette]', settings: '[data-settings-entry]', more: '[data-toolbar-more]',
-  layout: '[data-layout-entry]', lock: '.react-flow__controls-interactive', noteEdit: '[data-note-edit]',
+  layout: '[data-layout-entry]', lock: '.react-flow__controls-interactive', markdownEdit: '[data-markdown-edit-surface]',
   search: '[data-search-entry]', chat: '[data-chat-entry]', model: '[data-model-picker-trigger]',
   switchProject: 'button.canvas-project-button',
   questionSend: '[data-question-send]', editResponse: '[data-edit-response]',
@@ -111,13 +111,13 @@ async function seed(editor, options) {
       node('visits', 72, 105, 468, 355, { detailLevel: 'full', displayName: '入口处的等待', question: '周末到馆读者较多，应该先观察哪个环节？',
         response: answer, responses: [answer], model: 'writing-model', tokenCount: 172,
         highlights: [{ id: 'waiting', text: '最常出现的等待环节' }], highlightMode: 'tag' }),
-      node('record', 663, 160, 408, 254, { stepKind: 'note', displayName: '现场记录',
+      node('record', 663, 160, 408, 254, { stepKind: 'markdown', displayName: '现场记录',
         question: '同一队列里，有人归还图书，也有人询问自习座位。\n\n**下次观察**\n\n- 记录两类读者各自的等待时间。\n- 标明临时增加服务台的时刻。' }),
-      node('outside', 2920, 180, 435, 250, { stepKind: 'note', displayName: '二层阅览区',
+      node('outside', 2920, 180, 435, 250, { stepKind: 'markdown', displayName: '二层阅览区',
         question: '开放自习室之前，先把剩余座位数写在入口标牌上。' }),
       node('summary', 72, 540, 380, 88, { detailLevel: 'summary', displayName: '客流', displaySummary: '周六上午较忙。' }),
       node('compact', 510, 540, 310, 64, { detailLevel: 'compact', displayName: '入馆人数' }),
-      node('same origin %/笔记', 510, 540, 246, 124, { stepKind: 'note', detailLevel: 'full', displayName: '同坐标笔记', question: '按日期记录。' }),
+      node('same origin %/笔记', 510, 540, 246, 124, { stepKind: 'markdown', detailLevel: 'full', displayName: '同坐标笔记', question: '按日期记录。' }),
       node('next-row', 510, 735, 310, 64, { detailLevel: 'compact', displayName: '离馆人数' }),
     ];
     const edges = [
@@ -264,7 +264,7 @@ async function check(browser, url, options) {
     editor.on('pageerror', error => console.error('Live editor:', error.message));
     await editor.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await seed(editor, options);
-    await assertPresent(editor, ['add', 'settings', 'more', 'layout', 'lock', 'noteEdit', 'search', 'chat', 'switchProject',
+    await assertPresent(editor, ['add', 'settings', 'more', 'layout', 'lock', 'markdownEdit', 'search', 'chat', 'switchProject',
       ...(panel ? ['editResponse'] : [])]);
     const camera = await editor.locator('.react-flow__viewport').evaluate(el => getComputedStyle(el).transform);
     const reference = await captureReference(editor, selectors, theme);
@@ -279,7 +279,7 @@ async function check(browser, url, options) {
     let readerReference;
     if (!panel) {
       // The click uses the same book button in the editor and its offline copy.
-      await editor.locator(regions.openNote).click();
+      await editor.locator(regions.openMarkdown).click();
       await editor.locator(readerSelectors.body).waitFor();
       await editor.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
       await editor.mouse.move(15, viewport.height - 10);
@@ -289,7 +289,7 @@ async function check(browser, url, options) {
       await editor.keyboard.press('Escape');
       await editor.locator('[data-reader-wholeask]').waitFor({ state: 'detached' });
       // Escape restores focus to Ask. Capture the resting reader after leaving that tooltip.
-      await editor.locator(readerSelectors.body).click({ position: { x: 4, y: 4 } });
+      await editor.locator('.reader-heading-art').click();
       await editor.getByRole('tooltip').waitFor({ state: 'hidden' });
       readerReference = await captureReference(editor, readerSelectors, 'reader');
     }
@@ -304,12 +304,12 @@ async function check(browser, url, options) {
     await assertVisualMatch(page, selectors, reference, theme);
     assert.equal(await page.locator('.react-flow__viewport').evaluate(el => getComputedStyle(el).transform), camera);
     assert.equal(await page.locator('span.canvas-project-button').innerText(), '阅览室观察笔记');
-    assert.equal(await page.locator('template[data-reading-node="outside"]').count(), 1, 'The offscreen note must travel in the file');
-    assert.equal(await page.locator('.react-flow__node[data-id="outside"]').count(), 1, 'Panning must reveal the offscreen note');
+    assert.equal(await page.locator('template[data-reading-node="outside"]').count(), 1, 'The offscreen Markdown node must travel in the file');
+    assert.equal(await page.locator('.react-flow__node[data-id="outside"]').count(), 1, 'Panning must reveal the offscreen Markdown node');
     assert.equal(await page.locator('[data-toolbar-more-panel]').count(), 0);
     assert.ok(await page.evaluate(() => !window.__store && !window.__rf), 'The graph editor must not run in the shared file');
     if (readerReference) {
-      await page.locator(regions.openNote).click();
+      await page.locator(regions.openMarkdown).click();
       await page.locator(readerSelectors.body).waitFor();
       await page.mouse.move(15, viewport.height - 10);
       await settle(page);
@@ -401,8 +401,8 @@ async function check(browser, url, options) {
     await page.waitForFunction(previous => {
       const frame = document.querySelector('.react-flow__node[data-id="group"]').getBoundingClientRect();
       const matrix = getComputedStyle(document.querySelector('.react-flow__viewport')).transform;
-      const distantNote = document.querySelector('.react-flow__node[data-id="outside"]').getBoundingClientRect();
-      return matrix !== previous && distantNote.left > innerWidth && frame.left >= 0 && frame.top >= 0
+      const distantMarkdown = document.querySelector('.react-flow__node[data-id="outside"]').getBoundingClientRect();
+      return matrix !== previous && distantMarkdown.left > innerWidth && frame.left >= 0 && frame.top >= 0
         && frame.right <= innerWidth + 1 && frame.bottom <= innerHeight + 1;
     }, zoomedOut);
     assert.deepEqual(requests, []);

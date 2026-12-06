@@ -50,7 +50,7 @@ function graph() {
   Object.assign(next.data, { highlights: [{ id: 'passage', text: '按使用情境整理笔记。' }], summaryLadders: [ladder],
     reasonings: ['比较了两种检索方式。'], displaySummary: '把材料和提问放在同一个情境里。' });
   const material = node('note', '访谈笔记', '回看收藏时，更容易记起当时在解决的问题。', 0, 212, 240, 120);
-  material.data.stepKind = 'note';
+  material.data.stepKind = 'markdown';
   const frame = node('frame', '阅读与检索', '', -34, -50, 570, 230);
   Object.assign(frame.data, { stepKind: 'frame', frameColor: 'violet' });
   frame.zIndex = -1;
@@ -100,7 +100,7 @@ type GraphView = 'diagram' | 'thought' | 'content' | 'frame' | 'paradigm' | 'run
 const View = createContext<GraphView>('diagram');
 function DiagramNode(props: NodeProps<ThoughtNode>) {
   const view = useContext(View);
-  if (view === 'sizing') return props.data.stepKind === 'note' ? <ContentNode {...props} /> : <ThoughtNodeView {...props} />;
+  if (view === 'sizing') return props.data.stepKind === 'markdown' ? <ContentNode {...props} /> : <ThoughtNodeView {...props} />;
   if (view === 'thought') return <ThoughtNodeView {...props} />;
   if (view === 'frame') return <FrameNode {...props} />;
   if (view === 'paradigm') return <ParadigmNode {...props} />;

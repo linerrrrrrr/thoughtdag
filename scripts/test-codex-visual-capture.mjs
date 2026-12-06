@@ -48,6 +48,24 @@ try {
   assert.equal(await visuals.readCodexVisual({ path: official, threadId: '../escape' }, home), null);
   console.log('PASS only local assistant references in the correct thread and authorized directories can load');
 
+  const later = path.join(path.dirname(official), 'later.html');
+  const resumedDir = path.join(home, 'sessions', '2026', '12', '06');
+  const segment = suffix => path.join(resumedDir, `rollout-2026-12-06T02-00-00-${id}_${suffix}.jsonl`);
+  await mkdir(resumedDir, { recursive: true });
+  await writeFile(later, fragment);
+  // A filename alone cannot link an answer to the thread, even in its official output folder.
+  await writeFile(segment(randomUUID()), [JSON.stringify({ type: 'session_meta', payload: { id: randomUUID(), cwd: workspace } }),
+    JSON.stringify(message(reference(later)))].join('\n'));
+  const continuation = segment(randomUUID());
+  const resumedRecords = [header, message(reference(later), 'user'), message(reference(later), 'assistant', 'commentary')];
+  await writeFile(continuation, resumedRecords.map(m => JSON.stringify(m)).join('\n'));
+  assert.equal(await capture(later), null);
+  resumedRecords.push(message(reference(later)));
+  await writeFile(continuation, resumedRecords.map(m => JSON.stringify(m)).join('\n'));
+  assert.ok((await capture(later))?.includes(fragment), 'A final answer in a resumed segment on another day can load its visual');
+  assert.ok((await capture(official))?.includes(fragment), 'Visiting the resumed file keeps earlier answers available');
+  console.log('PASS late recorded answers in resumed segments load after a miss and preserve the original thread boundary');
+
   const previousHome = process.env.CODEX_HOME;
   try {
     process.env.CODEX_HOME = home;

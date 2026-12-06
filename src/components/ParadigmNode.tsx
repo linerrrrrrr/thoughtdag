@@ -102,22 +102,22 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
 
       <div className="paradigm-content px-5 py-3 gap-2.5 nodrag flex flex-col min-h-0 flex-auto" data-type-surface="canvas-object">
         {/* step title */}
-        <input
+        <input data-editor="prose"
           type="text"
           value={data.question}
           onChange={(e) => patch({ question: e.target.value })}
           placeholder={t('paradigm.titlePlaceholder')}
-          className="w-full shrink-0 text-title font-semibold text-ink bg-transparent focus:outline-none placeholder-ink-faint"
+          className="w-full shrink-0 text-title font-semibold"
         />
 
         {/* body: the prompt (machine) or operator guidance (human) */}
-        <textarea
+        <textarea data-editor={kind === 'human' ? 'body' : undefined}
           value={data.instruction ?? ''}
           onChange={(e) => patch({ instruction: e.target.value })}
           placeholder={t(kind === 'human' ? 'paradigm.humanHintPlaceholder' : 'paradigm.promptPlaceholder')}
           rows={kind === 'human' ? 3 : 4}
-          className={`w-full min-h-0 text-body text-ink bg-surface border border-line rounded-control px-2.5 py-2 focus:outline-none focus:ring-1 nowheel nopan overscroll-contain ${configuredHeight != null ? 'flex-auto resize-none' : 'resize-y'} ${
-            kind === 'human' ? 'focus:ring-warm/40' : 'focus:ring-accent/40'
+          className={`w-full min-h-0 nowheel nopan ${configuredHeight != null ? 'flex-auto resize-none' : 'resize-y'} ${
+            kind === 'prompt' ? 'text-body text-ink bg-surface border border-line rounded-control px-2.5 py-2 focus:outline-none focus:ring-1 focus:ring-accent/40 overscroll-contain' : ''
           }`}
         />
 

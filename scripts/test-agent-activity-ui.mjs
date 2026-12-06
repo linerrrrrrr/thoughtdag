@@ -132,6 +132,7 @@ try {
   await patch({ isLoading: false, agentActivity: null, agentActivities: [completed], response: '构建已通过，修复完成。', responses: ['构建已通过，修复完成。'], responseIndex: 0 });
   const history = node().locator('[data-activity-history]');
   await history.waitFor({ state: 'visible' });
+  assert.equal(await node().locator('[data-answer-duration]').textContent(), '用时 3秒');
   assert.equal(await history.getAttribute('aria-expanded'), 'false');
   await openHistory(node());
   assert.match(await outputText(node(), 'command-1'), /Build passed/);
@@ -147,16 +148,21 @@ try {
   check('completed activity survives IndexedDB persistence and reload');
 
   const previous = [{ id: 'previous-comment', kind: 'commentary', status: 'completed', text: '上一版本独有的活动记录。', startedAt: now - 5000, endedAt: now - 4000 }];
-  await patch({ response: '第二版回答', responses: ['第一版回答', '第二版回答'], responseIndex: 1, agentActivities: [previous, completed] });
+  await patch({ response: '第二版回答', responses: ['第一版回答', '第二版回答'], responseIndex: 1, agentActivities: [previous, completed], responseDurationsMs: [1368000, 800] });
   await page.evaluate(() => window.__store.getState().navigateVersion('agent-ui', 'prev'));
+  assert.equal(await node().locator('[data-answer-duration]').textContent(), '用时 22分钟 48秒');
   await openHistory(node());
   await row(node(), 'previous-comment').waitFor({ state: 'visible' });
   assert.equal(await row(node(), 'command-1').count(), 0);
   await page.evaluate(() => window.__store.getState().navigateVersion('agent-ui', 'next'));
+  assert.equal(await node().locator('[data-answer-duration]').textContent(), '用时 不到1秒');
   await openHistory(node());
   await row(node(), 'command-1').waitFor({ state: 'visible' });
   assert.equal(await row(node(), 'previous-comment').count(), 0);
   check('changing answer versions changes the associated activity history');
+  await page.evaluate(() => window.__store.getState().deleteVersion('agent-ui', 0));
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes[0].data.responseDurationsMs), [800]);
+  await patch({ responseDurationsMs: undefined });
 
   const structured = [
     { id: 'plan-1', kind: 'plan', status: 'running', sourceType: 'turn/plan/updated', startedAt: now, details: { plan: [
@@ -288,6 +294,26 @@ try {
   await longRow.locator('button[aria-expanded]').click();
   assert.equal(await longRow.locator('.activity-command-text').textContent(), longCommand);
   check('folded commands lay out only a preview and expand to the full original command');
+  await patch({ response: '有计时的普通回答。', responses: ['有计时的普通回答。'], responseIndex: 0, agentActivity: null,
+    agentActivities: [], reasonings: [], responseDurationsMs: [1368000], generationFailed: false });
+  await page.evaluate(async () => (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(true, 'agent-ui'));
+  for (const surface of [node(), panel]) {
+    const time = surface.locator('[data-answer-duration]');
+    await time.waitFor();
+    assert.equal(await time.textContent(), '用时 22分钟 48秒');
+    assert.equal(await time.evaluate(el => {
+      const pane = el.closest('[data-conversation-split-answer]');
+      const answer = pane?.querySelector('[data-highlight-turn="response"]');
+      return !el.closest('button') && pane?.previousElementSibling?.hasAttribute('data-conversation-divider')
+        && !!(answer && (el.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING));
+    }), true);
+  }
+  await patch({ reasonings: ['这条回答有已保存的思考摘要。'] });
+  await panel.getByRole('button', { name: '用时 22分钟 48秒' }).press('Enter');
+  assert.equal(await panel.locator('[data-reasoning-body]').textContent(), '这条回答有已保存的思考摘要。');
+  await patch({ responseDurationsMs: undefined, reasonings: [] });
+  assert.equal(await panel.locator('[data-answer-duration]').count(), 0);
+  check('duration follows the divider on both surfaces, expands recorded details, and skips unknown clocks');
   assert.deepEqual(errors, [], 'No browser runtime errors');
   await writeFile(`${outputDir}/results.json`, JSON.stringify({ appUrl, checks, errors }, null, 2));
   console.log(`ACTIVITY UI PASS (${checks.length} checks)`);

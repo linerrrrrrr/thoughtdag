@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Highlighter, Pipette } from 'lucide-react';
+import { Eraser, Highlighter, Pipette } from 'lucide-react';
 import { useT, type MessageKey } from '../i18n';
 import { followAnchoredMenu } from '../lib/anchored-menu';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -22,7 +22,7 @@ function inkThickness(color: string) {
 }
 
 export default function DocxHighlighterButton({ active, disabled, color, onToggle, onColorChange }: {
-  active: boolean; disabled: boolean; color: string; onToggle: () => void; onColorChange: (color: string) => void;
+  active: boolean; disabled: boolean; color: string | null; onToggle: () => void; onColorChange: (color: string | null) => void;
 }) {
   const t = useT();
   const id = useId();
@@ -67,8 +67,8 @@ export default function DocxHighlighterButton({ active, disabled, color, onToggl
 
   return <>
     <button ref={trigger} type="button" className="native-document-tool native-document-pen"
-      style={{ '--docx-pen-color': color } as CSSProperties} data-docx-highlighter data-highlighter-toggle data-tooltip=""
-      aria-label={t('highlight.pen')} aria-pressed={active} aria-expanded={open} aria-haspopup="dialog"
+      style={{ '--docx-pen-color': color ?? 'var(--color-ink-muted)' } as CSSProperties} data-docx-highlighter data-highlighter-toggle data-tooltip=""
+      aria-label={t(color === null ? 'highlight.erase' : 'highlight.pen')} aria-pressed={active} aria-expanded={open} aria-haspopup="dialog"
       aria-controls={open ? id : undefined} aria-keyshortcuts="ArrowDown" disabled={disabled}
       onPointerEnter={event => {
         if (event.pointerType !== 'touch' && event.buttons === 0 && !disabled) { cancelLeave(); setOpen(true); }
@@ -84,8 +84,10 @@ export default function DocxHighlighterButton({ active, disabled, color, onToggl
         else { focusOnOpen.current = true; setOpen(true); }
       }}
       onClick={onToggle}>
-      <Highlighter size={16} strokeWidth={1.75} aria-hidden="true" />
-      <span className="native-document-ink-line" style={{ backgroundColor: color, height: inkThickness(color) }} />
+      {color === null ? <Eraser size={16} strokeWidth={1.75} aria-hidden="true" /> : <>
+        <Highlighter size={16} strokeWidth={1.75} aria-hidden="true" />
+        <span className="native-document-ink-line" style={{ backgroundColor: color, height: inkThickness(color) }} />
+      </>}
     </button>
     {open && createPortal(<div ref={palette} id={id} role="dialog" aria-label={t('richDocument.highlightColor')}
       data-docx-pen-palette data-export-omit="files" data-type-surface="portal" className="native-document-pen-palette nodrag nopan nowheel"
@@ -100,8 +102,12 @@ export default function DocxHighlighterButton({ active, disabled, color, onToggl
       <label className="native-document-custom-ink">
         <Pipette size={14} aria-hidden="true" />{t('nativeDocument.customColor')}
         <input type="color" data-cursor="action" data-docx-highlighter-color aria-label={t('nativeDocument.customColor')}
-          value={color} onChange={event => onColorChange(event.target.value)} />
+          value={color ?? '#ffff00'} onChange={event => onColorChange(event.target.value)} />
       </label>
+      <button type="button" className="native-document-custom-ink w-full" data-docx-erase-highlight
+        aria-pressed={color === null} onPointerDown={event => event.preventDefault()} onClick={() => { onColorChange(null); close(); }}>
+        <Eraser size={14} aria-hidden="true" />{t('highlight.erase')}
+      </button>
     </div>, document.body)}
   </>;
 }

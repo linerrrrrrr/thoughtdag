@@ -200,13 +200,13 @@ async function checkNodePairSpacing() {
   await settingsPanel.locator('[data-rule-layout-density]').selectOption('standard');
   for (const zoom of [4, 11, 22, 44, 50, 100, 200]) {
     await previewZoom.fill(String(zoom));
-    near(await measuredGap('y'), await ruleValue(), 'Visible gap between two compact note outlines at ' + zoom + '%');
+    near(await measuredGap('y'), await ruleValue(), 'Visible gap between two compact Markdown node outlines at ' + zoom + '%');
   }
   await settingsPanel.locator('[data-rule-placement]').selectOption('manual');
   await previewZoom.fill('11');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('40');
   const overlap = await ruleValue();
-  assert.ok(overlap < 0, 'A compact note can overlap its neighbor at a close manual pitch');
+  assert.ok(overlap < 0, 'A compact Markdown node can overlap its neighbor at a close manual pitch');
   near(await measuredGap('y'), overlap, 'Negative gap matches the overlapping borders');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('-40');
   near(await measuredGap('y'), overlap, 'Moving B across the origin preserves the signed edge clearance');
@@ -851,7 +851,7 @@ try {
     const source = window.__store.getState().nodes[0];
     const file = { id: 'original', name: 'original.docx', type: 'text/plain', content: 'Original',
       documentHtml: '<p style="font-size:20px">Author text</p>' };
-    const nodes = ['note', 'link', 'file', 'python'].map((stepKind, index) => ({
+    const nodes = ['markdown', 'link', 'file', 'python'].map((stepKind, index) => ({
       ...source, id: stepKind, width: 440, height: 420, position: { x: index * 15, y: index * 10 },
       data: { ...source.data, stepKind, detailLevel: 'full', question: 'Source', response: 'Result',
         linkTitle: 'Snapshot', attachments: stepKind === 'file' ? [file] : [] },
@@ -862,12 +862,12 @@ try {
   await originalText.waitFor();
   for (const zoom of [.5, 1, 2]) {
     await setZoom(zoom);
-    for (const [node, selector] of [['note', '.markdown-body'], ['link', '.material-link-title'],
+    for (const [node, selector] of [['markdown', '.markdown-body'], ['link', '.material-link-title'],
       ['file', '.material-file-name'], ['python', '.runnable-source-view'], ['python', '.runnable-stdout']]) {
       near(await screenFont(card(node).locator(selector)), 16 * Math.min(1, zoom), node + ' reading role at ' + zoom);
     }
     near(await screenFont(originalText), 20 * zoom, 'Authored document size at ' + zoom);
-    near((await card('note').boundingBox()).width, 440 * zoom, 'Stored material width at ' + zoom);
+    near((await card('markdown').boundingBox()).width, 440 * zoom, 'Stored material width at ' + zoom);
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(apiWrites, []);

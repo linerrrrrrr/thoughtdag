@@ -15,7 +15,8 @@ import { t, fmt } from '../../i18n';
 import type { StoreState, LlmSlice, AddQuestionOptions } from '../types';
 import { condenseGuard } from '../../lib/condense-guard';
 import { requestAgentStop } from '../../lib/agents/agent-runtime';
-import { inheritedNodeExecution } from '../../lib/node-execution';
+import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-execution';
+import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
 import { resolveNodeNumberReferences } from '../../lib/node-numbers';
 import { pruneHighlights } from '../../lib/highlight-match';
 
@@ -143,7 +144,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     triggerParadigmCascade(get, nodeId);
   },
 
-  editQuestion: async (nodeId: string, question: string) => {
+  editQuestion: async (nodeId, question, execution) => {
     if (condenseGuard()) return;
     get().pushHistory();
     get().logEvent('edit-question', nodeId, { chars: question.length });
@@ -166,7 +167,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       edges: withMentionEdges(nodeId, question, state.nodes, state.edges),
       nodes: state.nodes.map((n) =>
         n.id === nodeId ? { ...n, data: {
-          ...n.data,
+          ...(execution ? withQuestionExecution(n.data, execution, useUiStore.getState().selectedModel, getCachedModels()?.models) : n.data),
           // Turn versions: the wording is changing — pin the OLD wording to
           // every existing version first (absent array = they all shared it),
           // so the (question, answer) pairs stay truthful after the edit.
@@ -181,6 +182,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     }));
     // Rebuild context with this node's own Q&A blanked out
     const editNode = get().nodes.find((n) => n.id === nodeId);
+    if (editNode && execution?.model) rememberDraftExecutionModel(execution.model);
     const editCtx = buildContext(nodeId, get().nodes.map(n =>
       n.id === nodeId ? { ...n, data: { ...n.data, question: '', response: '' } } : n
     ), get().edges, editNode?.data.excludedAttachmentIds, editNode?.data.includedAttachmentIds, shownStaleIds(get()));

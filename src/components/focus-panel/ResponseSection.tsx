@@ -1,4 +1,5 @@
 import { useRef, useEffect } from 'react';
+import MarkdownViewportAnchor from '../MarkdownViewportAnchor';
 import { useProjects } from '../../store/projects';
 import { nodeDraftKey } from '../../lib/node-draft-key';
 import { useSessionDraft } from '../../lib/use-session-draft';
@@ -12,11 +13,10 @@ import { activeWebReferences } from '../../lib/web-references';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import type { useTextHighlighter } from '../../lib/use-text-highlighter';
-import ReasoningDisclosure from '../ui/ReasoningDisclosure';
 import { ApprovalCard, DecisionsDisclosure } from '../ui/ApprovalCard';
 import { AgentTrace } from '../ui/AgentTrace';
 import ToolProgressLine from '../ui/ToolProgressLine';
-import { AgentActivityView } from '../ui/AgentActivityView';
+import { AgentActivityView, AnswerWorkSummary } from '../ui/AgentActivityView';
 import { activeAgentActivity } from '../../lib/agent-activity';
 import { isInterruptedResponse, isStoppedPlaceholder } from '../../lib/node-execution';
 import { AgentRerunButton } from '../ui/AgentRerunButton';
@@ -64,6 +64,7 @@ export default function ResponseSection({
   const projectId = useProjects(state => state.activeId);
   const draftKey = nodeDraftKey('response-edit', projectId, nodeId);
   const [editResponseValue, setEditResponseValue] = useSessionDraft(draftKey, data.response);
+  const sectionRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const cancelEdit = () => { useUiStore.getState().setDraft(draftKey, ''); setEditingResponse(nodeId, false); };
   const dismiss = useInlineEditDismiss({
@@ -154,12 +155,14 @@ export default function ResponseSection({
   }
 
   return (
-    <section className="focus-response-section" aria-label={t('panel.response')} data-conversation-answer>
+    <section ref={sectionRef} className="focus-response-section" aria-label={t('panel.response')} data-conversation-answer>
+      <MarkdownViewportAnchor root={sectionRef} reading={'[data-highlight-turn="response"]'} editor=".focus-message-editor textarea"
+        editing={!!editingHere} source={editingHere ? editResponseValue : data.response} />
 
       {data.isLoading && !!data.pendingApprovals?.length && (
         <div className="py-1 flex flex-col gap-1.5">{data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={nodeId} request={req} />)}</div>
       )}
-      {!data.isLoading && activity.length > 0 && <AgentActivityView key={`${nodeId}:${data.responseIndex}`} entries={activity} base={data.agentSession?.cwd ?? data.importSource?.cwd} failed={data.generationFailed}
+      {!data.isLoading && <AnswerWorkSummary key={`${nodeId}:${data.responseIndex}`} data={data} editing={editingHere}
         questionHighlights={questionHighlights} penActive={highlighter.active} />}
       {data.isLoading && activity.length > 0 ? (
         <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
@@ -192,21 +195,18 @@ export default function ResponseSection({
             value={editResponseValue}
             onChange={e => setEditResponseValue(e.target.value)}
             onKeyDown={handleResponseEditKeyDown}
-            className="w-full bg-wash border border-accent rounded-control p-3 text-body text-ink resize-y focus:outline-none focus:ring-2 focus:ring-accent/20 min-h-[150px]"
+            data-editor="prose" data-editor-border="none" className="resize-y min-h-[150px]" aria-label={t('panel.response')}
             rows={10}
-            autoFocus
           />
-          <div data-export-omit="edit" className="flex justify-end gap-2 mt-2">
-            <button onClick={cancelEdit} className="text-control text-ink-muted hover:text-ink px-3 py-1.5 rounded-control hover:bg-wash transition-colors">{t('common.cancel')}</button>
-            <button onClick={handleResponseEditSubmit} className="text-control bg-action hover:bg-action-strong text-white px-4 py-1.5 rounded-control transition-colors">{t('common.save')}</button>
+          <div data-export-omit="edit" className="editor-actions mt-2">
+            <span className="editor-hint mr-auto">Markdown</span>
+            <button onClick={cancelEdit} data-editor-action="cancel">{t('common.cancel')}</button>
+            <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
           </div>
         </div>
       ) : (
         <div>
           {data.approvals && data.approvals.length > 0 && <DecisionsDisclosure records={data.approvals} />}
-          {data.reasonings?.[data.responseIndex] && !activity.length && (
-            <ReasoningDisclosure text={data.reasonings[data.responseIndex]!} />
-          )}
           <div data-highlight-turn="response" data-cursor="text" className="focus-assistant-message markdown-body text-body text-ink" onClick={handleCitationClick} data-highlighter-active={highlighter.active || undefined}>
             <AnswerMarkdown data={data} highlights={highlightedTexts} />
           </div>

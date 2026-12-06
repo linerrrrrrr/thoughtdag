@@ -156,7 +156,7 @@ try {
         assert.equal(surfaces.cardBackground, surfaces.readerBackground, `${label}: reading surfaces share the card palette`);
         assert.equal(surfaces.cardBackground, surfaces.referenceBackground, `${label}: reading surface follows the shared card role`);
         assert.equal(surfaces.cardRadius, '14px', `${label}: node corner baseline`);
-        assert.equal(surfaces.readerRadius, '14px', `${label}: reader corner baseline`);
+        assert.equal(surfaces.readerRadius, '0px', `${label}: docked readers have square corners`);
         const inset = width === '520' ? '16px' : '12px';
         assert.deepEqual(surfaces.bodyPadding, ['16px', inset, '16px', inset], `${label}: reading rhythm and responsive inline insets`);
         assert.deepEqual(surfaces.readingInset, ['16px', '16px'], `${label}: reader inline inset`);
@@ -180,6 +180,66 @@ try {
   await screenshot('desktop-dark');
 
   const input = page.locator('[data-sample-input]');
+  const kind = specimen('editing').getByLabel('编辑用途');
+  const state = specimen('editing').getByLabel('字段状态');
+  for (const theme of ['light', 'dark']) {
+    await choose('theme', theme);
+    for (const role of ['field', 'body', 'prose', 'composer']) {
+      await kind.selectOption(role);
+      const owner = role === 'composer' ? specimen('editing').locator('[data-editor-frame]') : input;
+      const boundary = () => owner.evaluate(el => {
+        const css = getComputedStyle(el);
+        return { color: css.borderColor, width: css.borderWidth, outline: css.outlineStyle, shadow: css.boxShadow };
+      });
+      await kind.hover();
+      await settle();
+      const resting = await boundary();
+      await input.hover();
+      await settle();
+      const hovered = await boundary();
+      if (role === 'prose') assert.deepEqual(hovered, resting);
+      else assert.notEqual(hovered.color, resting.color, `${theme}/${role}: visible hover`);
+      await input.focus();
+      const focused = await boundary();
+      assert.equal(focused.shadow, 'none');
+      assert.equal(focused.outline, 'none');
+      assert.equal(focused.width, resting.width, 'Focusing keeps the same border box at the current interface scale');
+      if (role === 'prose') assert.equal(focused.width, '0px');
+      else assert.ok(parseFloat(focused.width) > 0 && parseFloat(focused.width) < 2);
+      if (role === 'prose') assert.deepEqual(focused, resting);
+      else assert.notEqual(focused.color, resting.color);
+      if (role === 'body') assert.equal(focused.color, hovered.color);
+      if (role === 'composer') {
+        assert.deepEqual(await input.evaluate(el => {
+          const css = getComputedStyle(el);
+          return [css.borderWidth, css.outlineStyle, css.boxShadow, css.padding, css.fontSize];
+        }), ['0px', 'none', 'none', '0px', '16px'], 'The compound field has only its outer focus boundary');
+      }
+      await state.selectOption('readonly');
+      await input.focus();
+      await input.press('x');
+      assert.equal(await input.inputValue(), '', 'Read-only content supports focus and rejects edits');
+      await state.selectOption('disabled');
+      assert.ok(await input.isDisabled());
+      await input.evaluate(el => el.focus());
+      assert.equal(await input.evaluate(el => el === document.activeElement), false);
+      await state.selectOption('writable');
+    }
+  }
+  await page.emulateMedia({ forcedColors: 'active' });
+  for (const role of ['prose', 'body']) {
+    await kind.selectOption(role);
+    await input.focus();
+    const chrome = await input.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.outlineStyle, css.boxShadow, parseFloat(css.borderWidth) > 0, css.caretColor];
+    });
+    assert.deepEqual(chrome.slice(0, 3), ['none', 'none', role === 'body']);
+    assert.notEqual(chrome[3], 'rgba(0, 0, 0, 0)');
+  }
+  await page.emulateMedia({ forcedColors: 'none' });
+  await kind.selectOption('body');
+  check('Inline prose stays borderless. Body fields strengthen one neutral line. All four roles preserve read-only and disabled states in both themes');
   const preview = page.locator('.ds-input-preview');
   const firstDraft = '保留会话草稿 / Preserve this draft\n\nSecond paragraph.';
   const secondDraft = `${firstDraft}\n\nOnly explicit preview updates this text.`;

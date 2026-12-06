@@ -13,7 +13,7 @@ import { useT, fmt } from '../i18n';
 import './SearchBar.css';
 
 // The canvas searchlight (Cmd+F, or the toolbar icon). Exact search over
-// everything a node remembers — questions, active answers, note bodies,
+// everything a node remembers — questions, active answers, Markdown node bodies,
 // highlights, link titles, attachment names, plaque summaries — rendered as
 // BOTH a result list and a canvas filter: hits stay lit, the rest dims out,
 // so the search sharpens the map instead of teleporting past it. Picking a
@@ -99,9 +99,9 @@ export default function SearchBar({
   return (
     <div ref={layerRef} id="canvas-search-panel" className="canvas-tool-panel canvas-search-panel flex flex-col" style={position} data-canvas-search>
       <div className="min-h-0 flex flex-col">
-        <div className="canvas-search-row">
+        <div className="canvas-search-row text-control">
           <Search size={15} strokeWidth={1.75} className="text-ink-faint shrink-0" />
-          <input
+          <input data-editor="embedded"
             ref={inputRef}
             type="text"
             value={query}

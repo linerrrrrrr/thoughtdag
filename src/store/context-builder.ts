@@ -176,6 +176,10 @@ export function hashContext(messages: ContextMessage[], images: ImageAttachment[
  * against upstream content that no longer exists.
  */
 export function upstreamFingerprint(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]): string {
+  return hashContext(fingerprintContext(nodeId, nodes, edges).hashMessages);
+}
+
+function fingerprintContext(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]) {
   // Fingerprints track CONTENT and STRUCTURE, never the compression view:
   // collapse state and auto-generated summaries are normalized away, so a
   // background summary arriving (or a card being folded) never fakes an
@@ -195,8 +199,18 @@ export function upstreamFingerprint(nodeId: string, nodes: ThoughtNode[], edges:
   // tool steps hash in the shape they had before the execution record:
   // a fingerprint tracks content, and a new rendering of the same steps
   // must not mark every answer below an imported turn as stale
-  const { messages } = compileContext(nodeId, normalized, edges, 'raw');
-  return hashContext(messages);
+  const { messages, sources } = compileContext(nodeId, normalized, edges, 'raw');
+  const markdownIds = new Set(nodes.filter(n => n.data.stepKind === 'markdown').map(n => n.id));
+  // Historical fingerprints include this material tag. Change only the
+  // compiler's tag for the hash, keeping author text and display copies intact.
+  const hashMessages = messages.map((message, index) => {
+    const source = sources[index];
+    if (source.layer === 'material' && source.part === 'question' && source.nodeId && markdownIds.has(source.nodeId)) {
+      return { ...message, content: '[Note]\n' + message.content.slice('[Markdown]\n'.length) };
+    }
+    return message;
+  });
+  return { messages, sources, hashMessages };
 }
 
 export interface UpstreamPart { h: string; head: string; text: string }
@@ -205,21 +219,20 @@ const djb2 = (s: string): string => { let h = 5381; for (let i = 0; i < s.length
  *  an opening excerpt and the full text: recorded (without the text) at
  *  generation time, compared later so a judge can weigh the change. */
 export function upstreamParts(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]): Record<string, UpstreamPart> {
-  const normalized = nodes.map((n) => ({
-    ...n,
-    data: { ...n.data, isCollapsed: false, summary: undefined, summaries: undefined, summaryTypes: undefined, generatedBy: undefined, ...(n.id === nodeId ? { question: '', response: '', attachments: [] } : {}) },
-  }));
-  const { messages, sources } = compileContext(nodeId, normalized, edges, 'raw');
-  const byNode = new Map<string, string[]>();
-  messages.forEach((m, i) => {
-    const uid = sources[i].nodeId ?? sources[i].refSourceId;
+  const { messages, sources, hashMessages } = fingerprintContext(nodeId, nodes, edges);
+  const byNode = new Map<string, number[]>();
+  sources.forEach((source, i) => {
+    const uid = source.nodeId ?? source.refSourceId;
     if (!uid || uid === nodeId) return;
-    const txt = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
     const list = byNode.get(uid) ?? [];
-    list.push(txt); byNode.set(uid, list);
+    list.push(i); byNode.set(uid, list);
   });
   const out: Record<string, UpstreamPart> = {};
-  for (const [uid, parts] of byNode) { const text = parts.join('\n'); out[uid] = { h: djb2(text), head: text.replace(/\s+/g, ' ').slice(0, 240), text }; }
+  for (const [uid, indices] of byNode) {
+    const text = indices.map(i => messages[i].content).join('\n');
+    const h = djb2(indices.map(i => hashMessages[i].content).join('\n'));
+    out[uid] = { h, head: text.replace(/\s+/g, ' ').slice(0, 240), text };
+  }
   return out;
 }
 export const recordParts = (parts: Record<string, UpstreamPart>): Record<string, { h: string; head: string }> => Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, { h: v.h, head: v.head }]));
@@ -395,8 +408,8 @@ function compileContext(
     if (node.data.archived) continue;
     pushAttachments(node, 'material');
     if (node.data.question) {
-      const content = node.data.stepKind === 'note'
-        ? `[Note]\n${node.data.question}`
+      const content = node.data.stepKind === 'markdown'
+        ? `[Markdown]\n${node.data.question}`
         : node.data.stepKind === 'link'
           ? `[Link snapshot: ${node.data.linkUrl ?? ''} @ ${(node.data.linkFetchedAt ?? '').slice(0, 10)}]\n${node.data.question}`
           : node.data.question;

@@ -1,4 +1,5 @@
 import type { AgentTurnOptions, ThoughtNode, ThoughtEdge, Highlight, Attachment, CanvasEvent, CanvasOp, Ladder } from '../types';
+import type { QuestionExecutionSelection } from '../lib/node-execution';
 
 export interface StaleVerdict { fp: string; p: number; changed: string[] }
 export interface Snapshot {
@@ -110,7 +111,7 @@ export interface AddQuestionOptions {
 
 export interface LlmSlice {
   addQuestion: (question: string, opts?: AddQuestionOptions) => void;
-  editQuestion: (nodeId: string, question: string) => void;
+  editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection) => void;
   /** A paradigm human turn: record the question WITHOUT generating (the
    *  answers belong to downstream prompt nodes), then advance the cascade. */
   submitHumanTurn: (nodeId: string, question: string) => void;

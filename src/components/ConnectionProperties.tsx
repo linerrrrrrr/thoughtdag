@@ -115,7 +115,7 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
       </fieldset>
       <div ref={labelEditor} onBlur={dismissLabel.onBlur} className="edge-inspector-note-section">
         <label className="edge-inspector-note"><span><Tag size={13} aria-hidden="true" />{t('edgeEditor.label')}{mixedLabels && mixed}</span>
-          <input data-connection-label data-edge-label={!multiple ? '' : undefined} data-batch-edge-label={multiple ? '' : undefined}
+          <input data-editor="field" data-connection-label data-edge-label={!multiple ? '' : undefined} data-batch-edge-label={multiple ? '' : undefined}
             value={labelInput?.saved === storedLabel ? labelInput.text : storedLabel} maxLength={120}
             placeholder={t(mixedLabels ? 'selection.keepEach' : 'edgeEditor.labelPlaceholder')}
             onFocus={() => setLabelInput({ text: storedLabel, saved: storedLabel })}

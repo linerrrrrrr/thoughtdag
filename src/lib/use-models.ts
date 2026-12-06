@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { API_BASE } from './constants';
 import { storedProviders, pushProviders, refreshStoredProviders } from './runtime-providers';
 import { agentCatalog, AGENT_PROVIDER, AGENT_RUNTIMES, agentTarget, isAgentModel, runtimeOf, type RuntimeStatus } from './agents/agent-runtime';
-import { catalogModel, displayModelName } from './model-sources';
+import { catalogModel, displayModelName, groupBySource } from './model-sources';
 import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
 import { modelMatchesExecution, nodeExecutionKind, resolveNodeModel, type NodeExecutionKind } from './node-execution';
 import type { AgentRuntime, ThoughtData } from '../types';
@@ -265,6 +265,26 @@ function subscribeModels(notify: () => void) {
 
 const skipSubscription = () => () => {};
 export const getCachedModels = () => cache;
+
+const SOURCE_MODEL_KEY = 'thoughtdag.lastDraftModelBySource';
+
+export function storedSourceModels(): Record<string, string> {
+  try {
+    const saved = JSON.parse(appSettings.getItem(SOURCE_MODEL_KEY) ?? '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
+  } catch { /* A fresh catalog still has source defaults. */ }
+  return {};
+}
+
+export function rememberDraftExecutionModel(picked: ModelInfo | string) {
+  const model = typeof picked === 'string' ? catalogModel(getCachedModels()?.models ?? [], picked) : picked;
+  if (!model) return;
+  const [source] = groupBySource([model]);
+  const saved = storedSourceModels();
+  if (saved[source.key] === model.id) return;
+  try { appSettings.setItem(SOURCE_MODEL_KEY, JSON.stringify({ ...saved, [source.key]: model.id })); }
+  catch { /* The explicit model selection still applies to the question. */ }
+}
 const noModels = () => null;
 
 export function useModels(enabled = true): ModelData | null {

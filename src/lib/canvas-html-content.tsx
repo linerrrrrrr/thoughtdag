@@ -307,7 +307,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
         body += `<pre data-reading-answer>${escapeHtml(data.response || t('runnable.emptyOutput'))}</pre>`;
       }
       break;
-    case 'note':
+    case 'markdown':
       if (data.question?.trim()) body = `<div data-reading-primary>${markdown(data.question, highlights)}</div>`;
       break;
     case 'link':
@@ -346,7 +346,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
     if (mark.chapter) {
       const selector = mark.attachmentId ? `[data-reading-file="${CSS.escape(mark.attachmentId)}"]`
         : data.stepKind === 'link' ? '[data-reading-markdown]'
-        : data.stepKind === 'note' ? '[data-reading-primary]'
+        : data.stepKind === 'markdown' ? '[data-reading-primary]'
         : mark.source === 'question' ? '[data-reading-question]' : '[data-reading-answer]';
       let find = headingScopes.get(selector);
       if (!find) {

@@ -55,7 +55,7 @@ Hover **Continue last thread** to reveal the most recently active conversation n
 
 <img src="../continue-last-thread-en.gif" alt="Clicking Continue last thread on a zoomed-out map, flying back to the most recently active node, and opening its panel" width="100%" loading="lazy"/>
 
-After arriving, continue the conversation directly or choose **Summarize to a note**. The recap lands as an unwired note: it is editable and deletable, but does not enter model context automatically.
+After arriving, continue the conversation directly or choose **Summarize to a Markdown node**. The recap lands as an unconnected Markdown node: it is editable and deletable, but does not enter model context automatically.
 
 Use search and keyboard navigation below when you know the target. Use **Continue last thread** when you are returning after a break and want to resume where the work last changed.
 
@@ -69,7 +69,7 @@ Choose **Python script**, **Notebook cell**, or **CLI command** on an empty canv
 
 ## Find a node
 
-- Choose **Search** at the top right, or press `Cmd+F` / `Ctrl+F`, to find questions, answers, notes, highlights, links, or material names.
+- Choose **Search** at the top right, or press `Cmd+F` / `Ctrl+F`, to find questions, answers, Markdown nodes, highlights, links, or material names.
 - As you type, non-matching nodes fade. Use `↑` / `↓` to choose a result and press `Enter` to fly there, open its panel, and reveal the matching passage.
 - Select a node to reveal its structural path toward the root.
 - Use the arrow keys to move along structural wires and press `Esc` to step out. See [Keyboard shortcuts](/reference/shortcuts) for the complete list.

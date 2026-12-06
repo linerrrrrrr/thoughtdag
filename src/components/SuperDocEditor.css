@@ -8,8 +8,9 @@
 .docx-document-actions button:hover:not(:disabled) { background: var(--color-wash); color: var(--color-ink); }
 .docx-document-actions button:disabled { opacity: .4; }
 .docx-document-actions button:focus-visible, .docx-return-view:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.docx-view-area { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .docx-view-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--color-wash); }
-.docx-card-preview { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.docx-card-preview { position: absolute; inset: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .docx-frozen-host { position: relative; flex: 1; min-height: 0; min-width: 0; }
 .docx-frozen-reading { width: 100%; max-width: var(--reader-page-width, 100%); margin-inline: auto; padding: var(--spacing-surface-inset); overflow-wrap: anywhere; user-select: text; }
 [data-reader-body] .docx-frozen-reading { padding: var(--spacing-related) 0; }
@@ -30,6 +31,8 @@
 .docx-preview-body table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .docx-preview-body :is(td, th) { border: 1px solid #ccd1d8; padding: .2em .4em; text-align: start; }
 .docx-preview-plain, .docx-preview-body pre { white-space: pre-wrap; }
+.docx-preview-block { display: flow-root; }
+.docx-preview-spacer { transition-property: none; }
 .docx-engine { position: absolute; inset: 0; height: 100%; width: 100%; min-height: 0; min-width: 0; color: #000; color-scheme: light; }
 .docx-engine .superdoc { height: 100%; }
 /* Only the paper can place a document caret; outer gutters and page gaps
@@ -38,11 +41,10 @@
 /* The native editor paints its own caret and keeps it after blur. Retain the
    document selection, but only show its insertion point while it has focus. */
 .docx-engine:not(:focus-within) [data-v2-local-selection-caret="true"] { visibility: hidden; }
-.docx-load-state, .docx-return-view { position: absolute; inset: 40px 0 0; display: flex; gap: var(--spacing-related); justify-content: center; align-items: center; background: var(--color-card); color: var(--color-ink-muted); }
+.docx-load-state, .docx-return-view { position: absolute; inset: 0; display: flex; gap: var(--spacing-related); justify-content: center; align-items: center; background: var(--color-card); color: var(--color-ink-muted); }
 .docx-notice { flex-shrink: 0; padding: 6px 0; color: var(--color-ink-muted); font-size: var(--text-control); line-height: var(--text-control--line-height); }
 .docx-notice button, .docx-load-state button { text-decoration: underline; text-underline-offset: 3px; }
-.docx-edit-preview { position: absolute; inset: var(--spacing-control-size) 0 0; display: flex; flex-direction: column; gap: var(--spacing-related); background: var(--color-card); padding: var(--spacing-inset); }
-.docx-workspace--compact .docx-edit-preview { top: 0; }
+.docx-edit-preview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--spacing-related); background: var(--color-card); padding: var(--spacing-inset); }
 .docx-edit-preview-body { position: relative; overflow: auto; min-height: 0; }
 .docx-edit-preview-body mark { background: var(--color-material-file-wash); color: var(--color-material-file-ink); white-space: pre-wrap; }
 .docx-toolbar-dock {

@@ -62,12 +62,13 @@ function LinkEditor({ editor, onClose }: { editor: Editor; onClose: () => void }
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState(String(editor.getAttributes('link').href ?? ''));
+  const invalid = !!url.trim() && !/^(https?:\/\/|mailto:|tel:|#)/i.test(url.trim());
   const isToggle = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-rich-action="link"]');
   const boundary = useInlineEditDismiss({ active: true, ref, onOutside: onClose, onCancel: onClose,
     ignoreOutside: event => isToggle(event.target), ignoreFocusOutside: isToggle });
   const apply = () => {
     const value = url.trim();
-    if (value && !/^(https?:\/\/|mailto:|tel:|#)/i.test(value)) return;
+    if (invalid) return;
     const insert = editor.state.selection.empty && !editor.isActive('link');
     const chain = editor.chain().focus().extendMarkRange('link');
     if (value && insert) chain.insertContent({ type: 'text', text: value, marks: [{ type: 'link', attrs: { href: value } }] }).run();
@@ -81,11 +82,11 @@ function LinkEditor({ editor, onClose }: { editor: Editor; onClose: () => void }
       if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); apply(); }
     }}>
     <input type="url" value={url} autoFocus onChange={event => setUrl(event.target.value)} aria-label={t('richDocument.url')}
-      placeholder="https://" className="min-w-0 flex-1 text-control bg-card text-ink border border-line rounded-control px-3 py-1.5" />
-    <button type="button" onClick={apply} disabled={!!url.trim() && !/^(https?:\/\/|mailto:|tel:|#)/i.test(url.trim())}
-      className="px-3 py-1.5 text-control bg-action text-white rounded-control disabled:opacity-40">{t('richDocument.applyLink')}</button>
+      placeholder="https://" aria-invalid={invalid || undefined} data-editor="field" className="min-w-0 flex-1" />
+    <button type="button" onClick={apply} disabled={invalid}
+      data-editor-action="save">{t('richDocument.applyLink')}</button>
     <Tool icon={Unlink} label={t('richDocument.removeLink')} name="remove-link" action={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); onClose(); }} />
-    <button type="button" onClick={onClose} className="px-3 py-1.5 text-control text-ink-muted hover:bg-wash rounded-control">{t('common.cancel')}</button>
+    <button type="button" onClick={onClose} data-editor-action="cancel">{t('common.cancel')}</button>
   </div>;
 }
 
@@ -295,18 +296,18 @@ function RichDocumentBody({ nodeId, attachment, onClose, compact = false, initia
     </label>}
     <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-rich-image-input
       onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void insertFiles(files, editor); }} />
-    <EditorContent editor={editor} data-type-surface="native-document" className="rich-document-surface text-body" />
-    <div className="flex items-center gap-2 flex-wrap">
+    <EditorContent editor={editor} data-type-surface="native-document" data-editor-border="none" className="rich-document-surface text-body" />
+    <div className="editor-actions">
       <button type="button" onClick={() => void exportDocx()} disabled={exporting || saving}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-control text-control text-ink-muted hover:bg-wash disabled:opacity-40" data-rich-export>
         {exporting ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} strokeWidth={1.75} />}
         {t(exporting ? 'richDocument.exporting' : 'richDocument.exportDocx')}
       </button>
       <div className="flex-1" />
-      <button type="button" disabled={saving} onClick={cancel} className="px-3 py-1.5 text-control text-ink-muted hover:bg-wash rounded-control disabled:opacity-40">{t('common.cancel')}</button>
-      <button type="button" disabled={saving} onClick={() => void save()} data-rich-save className="px-3 py-1.5 text-control text-white bg-action hover:bg-action-strong rounded-control disabled:opacity-40">{t(saving ? 'richDocument.saving' : 'common.save')}</button>
+      <button type="button" disabled={saving} onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
+      <button type="button" disabled={saving} onClick={() => void save()} data-rich-save data-editor-action="save">{t(saving ? 'richDocument.saving' : 'common.save')}</button>
     </div>
-    <p className="text-control text-ink-faint">{t('richDocument.hint')}</p>
+    <p className="editor-hint">{t('richDocument.hint')}</p>
   </div>;
 }
 
@@ -327,7 +328,7 @@ export default function RichDocumentEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
   if (isViewerMode || !isDocxDocument(props.attachment)) return null;
-  if (error) return <p className="text-control text-red-600">{t('richDocument.loadFailed')}</p>;
+  if (error) return <p className="editor-error">{t('richDocument.loadFailed')}</p>;
   if (!loaded || loaded.key !== draftKey) return <p className="flex items-center gap-2 text-control text-ink-muted"><Loader2 size={15} className="animate-spin" />{t('richDocument.loading')}</p>;
   return <RichDocumentBody key={draftKey} {...props} initialHtml={loaded.html} draftKey={draftKey} />;
 }

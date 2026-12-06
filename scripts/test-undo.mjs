@@ -62,7 +62,7 @@ const q = (id, question, response = '', x = 0, y = 0, extra = {}) => ({
   id, type: 'thought', position: { x, y },
   data: { question, response, responses: response ? [response] : [], responseIndex: response ? 0 : -1, isLoading: false, isEditing: false, isEditingResponse: false, isCollapsed: false, tokenCount: 0, highlights: [], highlightMode: 'off', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit', ...extra },
 });
-const note = (id, text, x = 600, y = 0) => q(id, text, '', x, y, { stepKind: 'note' });
+const markdownNode = (id, text, x = 600, y = 0) => q(id, text, '', x, y, { stepKind: 'markdown' });
 const edge = (s, t) => ({ id: `e-${s}-${t}`, source: s, target: t, type: 'smoothstep', data: {} });
 
 // What the person made, as one comparable string: no selection, no
@@ -106,7 +106,7 @@ function check(name, ok, detail = '') {
 // ── 1 + 2: each recording pattern takes back exactly its own step ───────
 for (const [pattern, label] of [['both', 'recorded before and after'], ['before', 'recorded before only (a note committed on blur)'], ['after', 'recorded after only (a node dropped on the canvas)'], ['none', 'not recorded (a drag, a version switch)']]) {
   const c = start([q('a', 'question A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'an earlier note')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'an earlier note')]));
   const s0 = c.a();
   c.ops[pattern](() => { c.patch('n1', { question: 'the note, rewritten by hand' }); c.move('a', 40, 80); });
   const s1 = c.a();
@@ -121,11 +121,11 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 // ── typed text survives a redo after the node it sits in is undone ──────
 {
   const c = start([q('a', 'question A', 'answer A')]);
-  c.ops.after(() => c.mutate((ns) => [...ns, note('n1', '')]));
+  c.ops.after(() => c.mutate((ns) => [...ns, markdownNode('n1', '')]));
   c.ops.before(() => c.patch('n1', { question: 'words that exist nowhere else' }));
   c.s().undo(); c.s().undo();
   c.s().redo(); c.s().redo();
-  check('a note body written after its card was dropped comes back with redo', c.s().nodes.find((n) => n.id === 'n1')?.data.question === 'words that exist nowhere else');
+  check('a Markdown node body written after its card was dropped comes back with redo', c.s().nodes.find((n) => n.id === 'n1')?.data.question === 'words that exist nowhere else');
 }
 
 // ── an unrecorded change, then a step recorded before and after ─────────
@@ -135,7 +135,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   const c = start([q('a', 'A', 'answer A')]);
   c.ops.before(() => c.patch('a', { question: 'A, typed and committed' }));
   const mid = c.a();
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'dropped next')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'dropped next')]));
   c.s().undo();
   check('a change left unrecorded, then the next step: undo takes back only the next step', c.a() === mid, c.a());
 }
@@ -154,9 +154,9 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 // ── a change made after an undo is kept; there is nothing left to redo ──
 {
   const c = start([q('a', 'A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'first')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'first')]));
   c.s().undo();
-  c.ops.before(() => c.mutate((ns) => [...ns, note('n2', 'typed after the undo')]));
+  c.ops.before(() => c.mutate((ns) => [...ns, markdownNode('n2', 'typed after the undo')]));
   const kept = c.a();
   c.s().redo();
   check('redo after a new change keeps the new change', c.a() === kept, c.a());
@@ -165,10 +165,10 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 // ── selection and measurement are not steps ─────────────────────────────
 {
   const c = start([q('a', 'A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'the step to undo')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'the step to undo')]));
   c.mutate((ns) => ns.map((n) => ({ ...n, selected: n.id === 'a', measured: { width: 520, height: 300 } })));
   c.s().undo();
-  check('selecting or measuring nodes adds no step: one undo removes the note', !c.s().nodes.some((n) => n.id === 'n1'));
+  check('selecting or measuring nodes adds no step: one undo removes the Markdown node', !c.s().nodes.some((n) => n.id === 'n1'));
 }
 
 // ── what the app writes after a step does not become a step ─────────────
@@ -183,7 +183,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 }
 {
   const c = start([q('a', 'A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'note')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'note')]));
   c.patch('a', { summaries: ['plaque A, written late'] });
   c.s().undo();
   check('undoing a later step keeps the plaque of an untouched node', c.s().nodes.find((n) => n.id === 'a')?.data.summaries?.[0] === 'plaque A, written late');
@@ -204,7 +204,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 // ── choices for the next ask are settings, not steps ────────────────────
 {
   const c = start([q('a', 'A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'the step to undo')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'the step to undo')]));
   c.patch('a', { model: 'some-model', webSearch: true });
   c.s().undo();
   const a = c.s().nodes.find((n) => n.id === 'a');
@@ -215,7 +215,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 {
   const c = start([q('a', 'A', 'answer A')]);
   const pending = (d) => !d.question && !d.linkTitle;
-  c.ops.both(() => c.mutate((ns) => [...ns, { ...note('l1', ''), data: { ...note('l1', '').data, stepKind: 'link', linkUrl: 'https://example.org' } }]));
+  c.ops.both(() => c.mutate((ns) => [...ns, { ...markdownNode('l1', ''), data: { ...markdownNode('l1', '').data, stepKind: 'link', linkUrl: 'https://example.org' } }]));
   c.patch('l1', { question: 'the page, as markdown', linkTitle: 'Example' });
   c.settle('l1', pending);
   c.s().undo();
@@ -228,7 +228,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 {
   const original = { ...q('a', 'A', 'answer A'), width: 600, height: 800, style: { height: 800 } };
   const c = start([original]);
-  c.ops.both(() => c.mutate(ns => [...ns, note('n1', 'the earlier user step')]));
+  c.ops.both(() => c.mutate(ns => [...ns, markdownNode('n1', 'the earlier user step')]));
   const earlier = c.s().history[0];
   c.s().normalizeNodeContentHeight('a', 500);
   check('automatic height normalization updates live and active geometry without adding a step', c.s().historyIndex === 1 && c.s().history.length === 2 && c.s().nodes[0].height === 500 && c.s().history[1].nodes[0].height === 500 && sameGraph(c.s().history[1], c.s()));
@@ -303,7 +303,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   const c = start([q('a', 'A', 'answer A')]);
   c.ops.both(() => c.mutate((ns) => [...ns, q('b', 'B', '', 0, 400, { isLoading: true })]));
   c.patch('b', { isLoading: false, response: 'answer B', responses: ['answer B'], responseIndex: 0 }); // a stream that ended without settling
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'note')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'note')]));
   c.s().undo(); c.s().undo();
   c.s().redo();
   check('a snapshot taken mid-stream never brings back a spinner', c.s().nodes.find((n) => n.id === 'b')?.data.isLoading === false);
@@ -381,7 +381,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 // ── a streaming answer is never removed or rewritten by undo ────────────
 {
   const c = start([q('a', 'A', 'answer A')]);
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'an earlier note')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'an earlier note')]));
   c.mutate((ns) => [...ns, q('b', 'question B', '', 0, 400, { isLoading: true })]); // addQuestion: recorded when the answer lands
   c.patch('b', { response: 'half an ans' });
   c.s().undo();
@@ -401,7 +401,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   const done = c.a();
   check('no snapshot keeps the half-written answer once it lands', c.s().history.every((h) => h.nodes.every((n) => n.id !== 'b' || !n.data.isLoading)));
   c.s().undo();
-  check('after it lands, undo takes back the note edit and keeps the answer', c.s().nodes.find((n) => n.id === 'n1')?.data.question === 'an earlier note' && c.s().nodes.find((n) => n.id === 'b')?.data.response === 'the whole answer');
+  check('after it lands, undo takes back the Markdown node edit and keeps the answer', c.s().nodes.find((n) => n.id === 'n1')?.data.question === 'an earlier note' && c.s().nodes.find((n) => n.id === 'b')?.data.response === 'the whole answer');
   c.s().undo();
   check('the next undo removes the question with its answer', !c.s().nodes.some((n) => n.id === 'b'));
   c.s().redo(); c.s().redo();
@@ -436,7 +436,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
       trail.push(`${pattern}:${kind}`);
       const id = `x${run}-${step}`;
       c.ops[pattern](() => {
-        if (kind === 0) c.mutate((ns) => [...ns, note(id, `note ${id}`, rnd(900), rnd(900))]);
+        if (kind === 0) c.mutate((ns) => [...ns, markdownNode(id, `note ${id}`, rnd(900), rnd(900))]);
         else if (kind === 1) c.move(c.s().nodes[rnd(c.s().nodes.length)].id, rnd(900), rnd(900));
         else if (kind === 2) c.patch(c.s().nodes[rnd(c.s().nodes.length)].id, { question: `text ${id}` });
         else c.store.setState((st) => ({ edges: [...st.edges, edge('a', c.s().nodes[rnd(c.s().nodes.length)].id + id)] }));
@@ -455,7 +455,7 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   const c = start([q('a', 'A', 'answer A')]);
   c.ops.both(() => c.mutate((ns) => [...ns, q('b', 'question B', 'an answer that exists only here', 0, 400)]));
   c.s().undo();
-  c.ops.both(() => c.mutate((ns) => [...ns, note('n1', 'any later step')]));
+  c.ops.both(() => c.mutate((ns) => [...ns, markdownNode('n1', 'any later step')]));
   const findable = JSON.stringify(c.s()).includes('an answer that exists only here');
   pending.push(`undo, then any new step: the answer it pushed off is ${findable ? 'still in memory' : 'gone (linear undo, accepted)'}`);
 }

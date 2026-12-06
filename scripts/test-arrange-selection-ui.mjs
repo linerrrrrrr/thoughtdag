@@ -57,7 +57,7 @@ const fixture = async (ids = ['arrange-a', 'arrange-b', 'arrange-c']) => {
   await closeMenus();
   await page.evaluate((ids) => {
     const data = (label) => ({
-      stepKind: 'note', question: `这是用于验证排列操作的示例节点。${label}`, displayName: label,
+      stepKind: 'markdown', question: `这是用于验证排列操作的示例节点。${label}`, displayName: label,
       response: '', responses: [''], responseIndex: 0, isCollapsed: false,
       isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 20,
       highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],

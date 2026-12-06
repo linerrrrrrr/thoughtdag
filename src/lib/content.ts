@@ -19,11 +19,11 @@ import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
 import { useProjects } from '../store/projects';
 
-// Content nodes: canvas material (note / file / link). Shared creation and
+// Content nodes: canvas material (Markdown / file / link). Shared creation and
 // ingestion used by the palette, canvas paste, and canvas drop.
 
 export function isContentKind(kind?: ThoughtData['stepKind']): boolean {
-  return kind === 'note' || kind === 'file' || kind === 'link';
+  return kind === 'markdown' || kind === 'file' || kind === 'link';
 }
 
 const runnableExamples: Record<RunnableKind, string> = {
@@ -33,7 +33,7 @@ const runnableExamples: Record<RunnableKind, string> = {
 };
 
 export function buildContentNode(
-  kind: 'note' | 'file' | 'link' | RunnableKind,
+  kind: 'markdown' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string; displayName?: string },
   existingNodes: readonly ThoughtNode[] = [],
@@ -45,7 +45,7 @@ export function buildContentNode(
     type: 'thought',
     position,
     width: newNodeWidth(existingNodes, kind),
-    // big pastes start capped (body scrolls); small notes grow naturally
+    // big pastes start capped (body scrolls); short documents grow naturally
     ...(init?.question && init.question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
     data: {
@@ -64,7 +64,7 @@ export function buildContentNode(
 }
 
 export function spawnContentNode(
-  kind: 'note' | 'file' | 'link' | RunnableKind,
+  kind: 'markdown' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean },
 ): string {
@@ -80,7 +80,7 @@ export function spawnContentNode(
 
 /** Save the editable fields together. A runnable's recorded output stays
  * associated with the exact source that produced it until the next run. */
-export function saveContentNodeSource(id: string, kind: 'note' | RunnableKind, source: string, displayName?: string): boolean {
+export function saveContentNodeSource(id: string, kind: 'markdown' | RunnableKind, source: string, displayName?: string): boolean {
   const store = useStore.getState();
   const node = store.nodes.find(item => item.id === id);
   if (isViewerMode || useProjects.getState().switching || node?.data.stepKind !== kind || condenseGuard()) return false;
@@ -98,7 +98,7 @@ export function saveContentNodeSource(id: string, kind: 'note' | RunnableKind, s
 
 /**
  * Word / Excel selections arrive as TAB-separated text — turn them into a
- * real markdown table (the note renderer does the rest). Anything else
+ * real markdown table (the Markdown renderer does the rest). Anything else
  * passes through untouched.
  */
 export function clipboardTextToMarkdown(text: string): string {

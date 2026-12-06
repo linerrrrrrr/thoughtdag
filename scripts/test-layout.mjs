@@ -33,7 +33,7 @@ function test(name, fn) {
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 const NODE_W = 520;
-const CONTENT = new Set(['note', 'file', 'link', 'frame']);
+const CONTENT = new Set(['markdown', 'file', 'link', 'frame']);
 const th = (id, over = {}) => ({
   id, type: 'thought', position: { x: 0, y: 0 },
   data: {

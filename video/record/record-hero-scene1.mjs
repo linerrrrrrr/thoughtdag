@@ -276,11 +276,11 @@ await page.evaluate(([needle]) => {
     }
   }
 }, [target.needle]);
-await page.waitForSelector('[data-reader-clip-note]', { state: 'visible', timeout: 5000 });
+await page.waitForSelector('[data-reader-clip-markdown]', { state: 'visible', timeout: 5000 });
 await page.waitForTimeout(100);
 
 // ── clip the selected passage into an edge-less, page-linked note ────────
-const clipButton = page.locator('[data-reader-clip-note]');
+const clipButton = page.locator('[data-reader-clip-markdown]');
 await clipButton.waitFor({ state: 'visible' });
 const clipBox = await clipButton.boundingBox();
 if (clipBox) await glide(clipBox.x + clipBox.width / 2, clipBox.y + clipBox.height / 2, 5, 20);
@@ -289,7 +289,7 @@ await page.waitForTimeout(280); // selection flies toward the canvas
 
 const clipId = await page.evaluate(() => {
   const nodes = window.__store.getState().nodes;
-  return nodes.findLast((n) => n.data.stepKind === 'note' && n.data.anchor?.attId)?.id ?? null;
+  return nodes.findLast((n) => n.data.stepKind === 'markdown' && n.data.anchor?.attId)?.id ?? null;
 });
 if (!clipId) throw new Error('clipped note did not land on the canvas');
 
