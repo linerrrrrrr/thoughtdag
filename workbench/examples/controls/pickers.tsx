@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import AgentConnectionSectionView from '../../../src/components/ui/AgentConnectionSection';
 import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
@@ -23,28 +23,35 @@ import GlobalTooltip from '../../../src/components/ui/GlobalTooltip';
 import RecallChip from '../../../src/components/ui/RecallChip';
 import ConfirmDialog from '../../../src/components/ui/ConfirmDialog';
 import { apiModel, agentModel, draftId, modelData } from './fixtures';
+import '../../../src/design-system/settings-spacing.css';
 
 export { ModelPicker, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
 
-// Isolated settings examples retain the product form's container queries.
+// Inherit the settings tokens without adding the modal's frame geometry.
+function AgentSettingsExample({ children }: { children: ReactNode }) {
+  return <div className="workspace-settings" style={{ display: 'contents' }}>
+    <div style={{ container: 'settings-fields / inline-size' }}>{children}</div>
+  </div>;
+}
+
 export function AgentConnectionSection() {
-  return <div style={{ container: 'settings-fields / inline-size' }}><AgentConnectionSectionView /></div>;
+  return <AgentSettingsExample><AgentConnectionSectionView /></AgentSettingsExample>;
 }
 export function AgentEffortSettings() {
-  return <div style={{ container: 'settings-fields / inline-size' }}><AgentEffortSettingsView /></div>;
+  return <AgentSettingsExample><AgentEffortSettingsView /></AgentSettingsExample>;
 }
 
 export function Cwd() {
   const [open, setOpen] = useState(false);
-  return <div className="agent-connection agent-connection-fields" style={{ container: 'settings-fields / inline-size' }}>
+  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
     <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
-  </div>;
+  </div></AgentSettingsExample>;
 }
 export function Permission() {
   const [open, setOpen] = useState(false);
-  return <div className="agent-connection agent-connection-fields" style={{ container: 'settings-fields / inline-size' }}>
+  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
     <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
-  </div>;
+  </div></AgentSettingsExample>;
 }
 export function Models() {
   const [active, setActive] = useState(apiModel);
