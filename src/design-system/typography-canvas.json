@@ -1,5 +1,18 @@
 {
   "boundaries": {
+    "src/components/prompt-queue/CanvasPromptQueues.tsx": {
+      "[data-prompt-queue-layer]": "canvas-geometry"
+    },
+    "src/components/prompt-queue/PromptQueue.tsx": {
+      "[data-prompt-queue]": "canvas-geometry",
+      "[data-prompt-status]": "conversation"
+    },
+    "src/components/prompt-queue/PromptQueueRow.tsx": {
+      "[data-prompt-row]": "conversation"
+    },
+    "src/components/prompt-queue/GuidanceBubbles.tsx": {
+      "[data-prompt-guidance-turn]": "conversation"
+    },
     "src/App.tsx": {
       "ReactFlow": "canvas-viewport",
       "[data-map-dock]": "canvas-screen-tools"

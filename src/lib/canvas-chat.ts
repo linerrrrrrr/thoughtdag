@@ -13,8 +13,8 @@ import { chapterReferenceHandle, edgeRelation, partitionContext } from './graph'
 import { rulerChapterExcerpt } from './overview-ruler';
 import { levelText, sentencesOf } from './ladder-core';
 import type { ContextMessage } from './api';
-import { backgroundCall } from './background-model';
-import { activeSummary, activeTopic } from '../utils';
+import { streamApiAnswer } from './background-model';
+import { activeSummary, activeTopic, generateId } from '../utils';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { resolveNodeNumberReferences } from './node-numbers';
 
@@ -204,21 +204,33 @@ export function citations(text: string, byAlias: Map<string, string>): CitePart[
   return parts;
 }
 
-/** Ask once: the model reads the canvas and answers with citations. The returned turn carries what was sent. */
-export async function askCanvas(nodes: ThoughtNode[], edges: ThoughtEdge[], focusId: string | null, question: string, history: CanvasChatTurn[], lang: 'zh' | 'en', model?: string): Promise<{ turn: CanvasChatTurn; byAlias: Map<string, string> }> {
+/** Stream an answer with the request's node-number map. The finished turn carries its context and citations. */
+export async function askCanvas(
+  nodes: ThoughtNode[], edges: ThoughtEdge[], focusId: string | null, question: string, history: CanvasChatTurn[], lang: 'zh' | 'en',
+  { model, onUpdate }: { model?: string; onUpdate: (turn: CanvasChatTurn) => void },
+): Promise<CanvasChatTurn> {
   const { messages, context, byAlias } = buildCanvasChat(nodes, edges, focusId, question, history, lang);
-  const at = new Date().toISOString();
+  const liveAliases = Object.fromEntries(byAlias);
+  const turn: CanvasChatTurn = { id: generateId(), role: 'assistant', text: '', at: new Date().toISOString(), focus: focusId, model, context };
+  onUpdate({ ...turn });
   try {
-    // the picked model answers; an agent pick, or a model that fails, passes to the background order, and the turn names who answered
-    const { text, model: answeredBy } = await backgroundCall(messages, { prefer: [model] });
-    const parts = citations(text, byAlias);
-    const cites = [...new Set(parts.flatMap((p) => (p.kind === 'node' ? [p.id] : [])))];
-    const aliases: Record<string, string> = {};
-    for (const p of parts) if (p.kind === 'node') aliases[p.alias] = p.id;
-    return { turn: { id: `${Date.now()}-a`, role: 'assistant', text, at, focus: focusId, model: answeredBy, context, cites, aliases }, byAlias };
+    const answer = await streamApiAnswer(messages, model, text => {
+      turn.text = text;
+      onUpdate({ ...turn, aliases: liveAliases });
+    });
+    turn.text = answer.text;
+    turn.model = answer.model;
   } catch (e) {
-    return { turn: { id: `${Date.now()}-a`, role: 'assistant', text: '', at, focus: focusId, model, context, error: e instanceof Error ? e.message : String(e) }, byAlias };
+    turn.error = e instanceof Error ? e.message : String(e);
   }
+  const cites = new Set<string>();
+  const aliases: Record<string, string> = {};
+  for (const part of citations(turn.text, byAlias)) {
+    if (part.kind !== 'node') continue;
+    cites.add(part.id);
+    aliases[part.alias] = part.id;
+  }
+  return { ...turn, cites: [...cites], aliases };
 }
 
 /** The answer as markdown with explicit node citation chips: the dialog

@@ -44,6 +44,7 @@ await context.addInitScript(() => {
 const check = label => { checks.push(label); console.log('PASS', label); };
 const near = (a, b, label, tolerance = 1) => assert.ok(Math.abs(a - b) <= tolerance, `${label}: ${a} versus ${b}`);
 const panel = () => page.locator(`[data-focus-panel][data-focus-node-id="${id}"]`);
+const tab = name => panel().locator(`[data-focus-tab="${name}"]`);
 const outer = () => panel().locator('[data-conversation-scroll-page]');
 const split = () => panel().locator('[data-conversation-split="panel"]');
 const question = () => split().locator('[data-conversation-split-question]');
@@ -110,23 +111,25 @@ const layout = () => panel().evaluate(el => {
     a: { content: a.querySelector('.conversation-split-content').offsetHeight, client: a.clientHeight, scroll: a.scrollHeight } };
 });
 const waitLayout = async () => { await settle(); await page.waitForTimeout(120); await settle(); };
-const checkDockedInspection = async label => {
+const checkTabLayout = async label => {
   const bounds = await panel().evaluate(el => {
     const content = el.querySelector('.focus-panel-content');
     const prelude = el.querySelector('.focus-panel-prelude').getBoundingClientRect();
     const conversation = el.querySelector('.focus-panel-conversation').getBoundingClientRect();
     const inspect = el.querySelector('.focus-panel-inspect').getBoundingClientRect();
     const split = el.querySelector('[data-conversation-split="panel"]')?.getBoundingClientRect();
-    return { preludeBottom: prelude.bottom, conversationTop: conversation.top, conversationBottom: conversation.bottom,
+    return { tabsBottom: el.querySelector('[role="tablist"]').getBoundingClientRect().bottom, panelBottom: el.getBoundingClientRect().bottom,
+      preludeBottom: prelude.bottom, conversationTop: conversation.top, conversationBottom: conversation.bottom,
       inspectTop: inspect.top, inspectBottom: inspect.bottom, splitBottom: split?.bottom,
       bodyBottom: content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom) * content.currentCSSZoom };
   });
-  near(bounds.inspectBottom, bounds.bodyBottom, `${label}: inspection stays at the body bottom`);
+  near(bounds.inspectTop, bounds.tabsBottom, `${label}: materials start below the tabs`);
+  near(bounds.inspectBottom, bounds.panelBottom, `${label}: materials fill the page`);
   near(bounds.conversationTop, bounds.preludeBottom, `${label}: conversation starts below metadata`);
-  near(bounds.conversationBottom, bounds.inspectTop, `${label}: conversation fills the space above inspection`);
-  if (bounds.splitBottom !== undefined) assert.ok(bounds.splitBottom <= bounds.inspectTop + 1, `${label}: reading cannot overlap inspection`);
+  near(bounds.conversationBottom, bounds.bodyBottom, `${label}: conversation fills the space below metadata`);
+  if (bounds.splitBottom !== undefined) assert.ok(bounds.splitBottom <= bounds.bodyBottom + 1, `${label}: the split fits its page`);
   measurements.push({ label, ...bounds });
-  check(`${label}: tokens and attachments stay docked at the bottom`);
+  check(`${label}: both pages fit below the fixed tabs`);
 };
 const seed = async (questionText, responseText, ratio = .35) => {
   await page.evaluate(({ id, questionText, responseText, ratio }) => {
@@ -255,32 +258,20 @@ const nestedEditorRegression = async () => {
   const draft = '这是一段需要在文本框内部滚动的未提交问题草稿。\n'.repeat(100);
   await editor.fill(draft);
   await waitLayout();
-  assert.ok(await editor.evaluate(el => el.scrollHeight > el.clientHeight + 100), 'The nested textarea must have its own scroll range');
+  const scrollport = panel().locator('.question-composer-viewport');
+  assert.ok(await scrollport.evaluate(el => el.scrollHeight > el.clientHeight + 100));
   await setScrolls({ page: 0, question: 0, answer: 0 });
-  await editor.evaluate(el => { el.scrollTop = 100; });
-  await wheel(editor, 80);
-  assert.ok((await editor.evaluate(el => el.scrollTop)) > 150, 'The textarea consumes wheel input before its pane');
-  near((await scrolls()).question.top, 0, 'The question pane stays still while the textarea has room');
-  near((await scrolls()).page.top, 0, 'The outer page stays still while the textarea has room');
-  await editor.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 2; });
-  await question().evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 2; });
-  await wheel(editor, 140);
-  await wheel(editor, 140);
+  await scrollport.evaluate(el => { el.scrollTop = 100; });
+  await wheel(scrollport, 80);
+  assert.ok(await scrollport.evaluate(el => el.scrollTop > 150), 'The composer scrolls its text before the question pane');
+  near((await scrolls()).question.top, 0, 'The toolbar and question pane stay still while editing');
+  await scrollport.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 2; });
+  await wheel(scrollport, 140);
+  await wheel(scrollport, 140);
   const nested = await scrolls();
-  // At fractional UI zoom the rounded CSSOM heights can overstate the reachable end.
-  const measureBottom = el => {
-    const top = el.scrollTop;
-    el.scrollTop = el.scrollHeight;
-    const max = el.scrollTop;
-    el.scrollTop = top;
-    return { top, max };
-  };
-  const textarea = await editor.evaluate(measureBottom);
-  const pane = await question().evaluate(measureBottom);
-  near(textarea.top, textarea.max, 'The last textarea pixels are consumed');
-  near(pane.top, pane.max, 'The last pane pixels are consumed');
-  near(nested.page.top, 0, 'Nested textarea overflow stops at the question pane boundary');
-  near(nested.answer.top, 0, 'Textarea overscroll does not enter the sibling answer');
+  assert.ok(await scrollport.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) < 2));
+  near(nested.page.top, 0, 'Scrolling at the end of the draft leaves the outer page fixed');
+  near(nested.answer.top, 0, 'Draft scrolling does not enter the sibling answer');
   assert.equal(await editor.inputValue(), draft);
   await panel().locator('[data-edit-cancel]').click();
   check('Nested textarea scrolling stays within the question pane and preserves its draft');
@@ -311,7 +302,33 @@ try {
   assert.equal(await panel().locator('.focus-panel-inspect').evaluate(el => !!el.closest('[data-conversation-split-answer]')), false);
   measurements.push({ label: 'short', ...compact });
   check('The details frame extends to the viewport bottom while short panes fit their content');
-  await checkDockedInspection('Short content');
+  await checkTabLayout('Short content');
+
+  const pen = panel().locator('[data-highlighter-toggle]');
+  await pen.click();
+  assert.equal(await pen.getAttribute('aria-pressed'), 'true');
+  await tab('conversation').press('ArrowRight');
+  const materials = panel().getByRole('tabpanel', { name: '资料' });
+  await materials.waitFor();
+  assert.equal(await panel().getByRole('tabpanel').count(), 1);
+  assert.equal(await tab('materials').evaluate(el => el === document.activeElement && el.tabIndex === 0), true);
+  assert.equal(await tab('conversation').evaluate(el => el.tabIndex), -1);
+  assert.equal(await materials.locator('input[type="file"]').count(), 0);
+  await materials.getByText('暂无附件。', { exact: true }).waitFor();
+  await tab('materials').press('Home');
+  await pen.waitFor();
+  assert.equal(await pen.getAttribute('aria-pressed'), 'false');
+  await panel().locator('[data-edit-question]').click();
+  const questionDraft = panel().locator('.focus-question-section textarea');
+  await questionDraft.fill('');
+  await tab('materials').click();
+  await materials.waitFor();
+  await tab('materials').press('ArrowLeft');
+  await panel().locator('[data-edit-question]').click();
+  assert.equal(await questionDraft.inputValue(), '');
+  assert.equal((await state()).question, shortQuestion);
+  await panel().locator('[data-edit-cancel]').click();
+  check('Keyboard tab changes expose just the selected page, put the pen away and preserve an empty draft');
 
   await page.evaluate(id => window.__store.getState().setQuestionHeightRatio(id, .85), id);
   await waitLayout();
@@ -325,7 +342,7 @@ try {
   near(bounded.panelHeight, bounded.viewportHeight, 'Long content preserves the full-height frame');
   assert.ok((await split().boundingBox()).height < bounded.viewportHeight);
   assert.ok((await scrolls()).page.max <= 1, JSON.stringify(await scrolls()));
-  await checkDockedInspection('Long content');
+  await checkTabLayout('Long content');
   check('Ratio and content changes fit the fixed panel without creating an outer scroll range');
 
   await seed(longQuestion, longAnswer);
@@ -477,19 +494,26 @@ try {
   await waitLayout();
   const streamBefore = (await scrolls()).answer.top;
   assert.ok(streamBefore > 0);
+  await tab('materials').click();
+  await materials.waitFor();
   await patch({ response: `${longAnswer}\n\n${longAnswer}` });
   await waitLayout();
   assert.ok((await scrolls()).answer.top > streamBefore + 100);
+  await tab('conversation').click();
+  await answer().waitFor();
   await setScrolls({ answer: 0 });
+  await tab('materials').click();
   await patch({ response: `${longAnswer}\n\n${longAnswer}\n\n${longAnswer}` });
   await waitLayout();
+  await tab('conversation').click();
+  await answer().waitFor();
   near((await scrolls()).answer.top, 0, 'Manual scrollback suspends live following');
   await setScrolls({ answer: 'end' });
   const resumedBefore = (await scrolls()).answer.top;
   await patch({ response: `${longAnswer}\n\n${longAnswer}\n\n${longAnswer}\n\n${longAnswer}` });
   await waitLayout();
   assert.ok((await scrolls()).answer.top > resumedBefore + 100);
-  check('Streaming follows the live tail, respects scrollback, and resumes at the bottom');
+  check('Streaming across tabs follows the live tail, respects scrollback, and resumes at the bottom');
 
   await patch({ isLoading: false, question: '请说明这组指标的数据来源、计算方法和适用条件。'.repeat(3), response: shortAnswer, responses: [shortAnswer] });
   await page.evaluate(() => window.__ui.getState().setPanelWidth(650));
@@ -500,11 +524,17 @@ try {
   const narrow = await layout();
   assert.ok(narrow.q.content > wide.q.content, JSON.stringify({ wide, narrow }));
   near(narrow.panelHeight, narrow.viewportHeight, 'A narrow panel preserves the full-height frame');
-  await checkDockedInspection('Narrow panel');
-  await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await checkTabLayout('Narrow panel');
+  await page.evaluate(async () => {
+    (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
+    (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en');
+  });
   await setScrolls({ page: 0, question: 0, answer: 0 });
   await page.mouse.move(800, 1050);
   await page.screenshot({ path: `${output}/narrow-dark-panel.png` });
+  await panel().getByRole('tab', { name: 'Materials' }).click();
+  await panel().getByRole('tabpanel', { name: 'Materials' }).getByText('No attachments.', { exact: true }).waitFor();
+  await panel().getByRole('tab', { name: 'Conversation' }).click();
   check('Changing panel width refreshes wrapped-content height without exceeding the viewport');
 
   await page.setViewportSize({ width: 1200, height: 420 });
@@ -519,27 +549,61 @@ try {
   });
   assert.ok(smallMetadata.scroll > 0 && smallMetadata.saveTop >= smallMetadata.top - 1 && smallMetadata.saveBottom <= smallMetadata.bottom + 1, JSON.stringify(smallMetadata));
   near((await scrolls()).page.top, 0, 'Revealing metadata Save cannot scroll the fixed outer container');
-  await checkDockedInspection('Expanded metadata in a low viewport');
+  await checkTabLayout('Expanded metadata in a low viewport');
   await panel().locator('[data-node-metadata-cancel]').click();
   const inspectAttachments = Array.from({ length: 8 }, (_, i) => ({
     id: `inspect-${i}`, name: `inspection-${i}.txt`, type: 'text/plain', size: 12, content: `Evidence ${i}`,
   }));
   await patch({ attachments: inspectAttachments });
-  await panel().locator('.focus-panel-inspect summary').first().click();
+  await page.evaluate(id => {
+    const store = window.__store.getState();
+    const source = store.nodes.find(node => node.id === id);
+    const attachment = { id: 'upstream-file', name: 'upstream.txt', type: 'text/plain', size: 10, content: 'Upstream' };
+    const parent = { ...source, id: 'upstream', position: { x: -800, y: 0 },
+      data: { ...source.data, question: 'Source', attachments: [attachment] } };
+    window.__store.setState({ nodes: [...store.nodes, parent], edges: [{ id: 'upstream-edge', source: parent.id, target: id }] });
+  }, id);
+  await tab('materials').click();
+  assert.equal(await panel().locator('.focus-panel-inspect input[type=file]').count(), 0);
   const lastAttachment = panel().locator('.focus-panel-inspect').getByText('inspection-7.txt', { exact: true });
   await lastAttachment.scrollIntoViewIfNeeded();
   const smallInspect = await lastAttachment.evaluate(el => {
     const region = el.closest('.focus-panel-inspect'), rect = region.getBoundingClientRect(), item = el.getBoundingClientRect();
     return { top: rect.top, bottom: rect.bottom, itemTop: item.top, itemBottom: item.bottom, scroll: region.scrollTop };
   });
+  const flash = await panel().evaluate(async el => {
+    const materials = el.querySelector('.focus-panel-inspect');
+    const row = materials.querySelector('details button[aria-pressed]').parentElement;
+    await new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(materials, { attributes: true, attributeFilter: ['inert'] });
+      el.querySelector('[data-focus-tab="conversation"]').click();
+    });
+    await new Promise(requestAnimationFrame);
+    return getComputedStyle(materials).opacity !== '0' && getComputedStyle(row).visibility === 'visible';
+  });
+  assert.equal(flash, false, 'An inherited attachment must disappear on the first conversation frame');
+  await tab('materials').click();
+  near(await panel().locator('.focus-panel-inspect').evaluate(el => el.scrollTop), smallInspect.scroll, 'Materials keeps its reading position');
+  await panel().screenshot({ path: `${output}/materials-english-dark.png` });
   assert.ok(smallInspect.scroll > 0 && smallInspect.itemTop >= smallInspect.top - 1 && smallInspect.itemBottom <= smallInspect.bottom + 1, JSON.stringify(smallInspect));
   near((await scrolls()).page.top, 0, 'Revealing the last attachment only scrolls the inspection region');
   assert.deepEqual((await state()).attachments, inspectAttachments, 'Scrolling cannot change the inspected attachments');
+  const include = panel().locator('.focus-panel-inspect details button[aria-pressed]');
+  await include.click();
+  assert.deepEqual((await state()).excludedAttachmentIds, ['upstream-file']);
+  await include.click();
+  assert.deepEqual((await state()).excludedAttachmentIds, []);
+  check('The materials page uses the existing upstream attachment inclusion state');
   await waitLayout();
-  await checkDockedInspection('Expanded attachments in a low viewport');
+  await checkTabLayout('Expanded attachments in a low viewport');
   await panel().locator('.focus-panel-inspect summary').first().click();
   await waitLayout();
-  await checkDockedInspection('Collapsed attachments in a low viewport');
+  await checkTabLayout('Collapsed attachments in a low viewport');
+  await tab('conversation').click();
   const smallFrame = await layout();
   near(smallFrame.panelTop, 0, 'Low viewport keeps the frame at the top edge');
   near(smallFrame.panelBottom, 420, 'Low viewport keeps the frame at the bottom edge');
@@ -558,11 +622,11 @@ try {
   await wheel(unsplit, 180);
   assert.ok(await unsplit.evaluate(el => el.scrollTop > 100));
   near(await outer().evaluate(el => el.scrollTop), 0, 'A question without an answer scrolls only its own reading region');
-  await checkDockedInspection('Long unanswered question');
+  await checkTabLayout('Long unanswered question');
   check('A long unanswered question remains readable inside the fixed panel');
   await patch({ question: shortQuestion });
   await waitLayout();
-  await checkDockedInspection('Short unanswered question');
+  await checkTabLayout('Short unanswered question');
   await page.setViewportSize({ width: 1550, height: 1100 });
 
   await seed(shortQuestion, shortAnswer);

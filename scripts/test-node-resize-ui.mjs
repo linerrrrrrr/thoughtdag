@@ -112,6 +112,7 @@ const screenshot = async name => { await page.mouse.move(10, 110); await settle(
 const appearance = mode => page.evaluate(async mode => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(mode), mode);
 const seed = async () => {
   await page.evaluate(() => {
+    window.__canvasEditing.getState().reset();
     // Keep the general resize gestures below the separately tested content
     // height ceiling; short conversations now intentionally stop growing.
     const response = Array.from({ length: 12 }, () => '拖动边缘进行快速调整，在对象格式中输入精确数值。自动高度跟随内容，固定高度保留阅读窗口。').join('\n\n');
@@ -294,7 +295,7 @@ try {
   await seed();
   await select(['a', 'b']);
   await page.locator('[data-selection-resizer]').waitFor();
-  assert.equal(await page.locator('[data-selection-resize]').count(), 8, 'The group boundary exposes four sides and four corners');
+  assert.equal(await page.locator('[data-selection-region-edge]').count(), 8, 'The group range exposes four sides and four corners');
   for (const id of ['a', 'b']) for (const direction of ['width', 'height', 'both']) assert.equal(await handle(id, direction).isVisible(), false, 'Multi-selection has one active resize boundary');
   const groupPort = node('a').locator('[data-connection-role="source"][data-connection-side="bottom"]');
   const multiHit = await groupPort.evaluate(port => {
@@ -316,16 +317,13 @@ try {
   await seed();
   await select(['a', 'b']);
   const beforeGroup = await Promise.all(['a', 'b'].map(read));
-  await drag(page.locator('[data-selection-resize="width"]'), 35, 0);
-  for (let index = 0; index < beforeGroup.length; index++) {
-    const after = await read(['a', 'b'][index]);
-    near(after.width, beforeGroup[index].width + 35, 'Group handles change each selected width');
-    assert.deepEqual(after.position, beforeGroup[index].position, 'Group sizing preserves node positions');
-    assert.equal(after.height, undefined, 'Group width changes preserve automatic height');
-  }
+  const initialRange = await page.locator('[data-selection-resizer]').boundingBox();
+  await drag(page.locator('[data-selection-region-edge="left"]'), -35, 0);
+  near((await page.locator('[data-selection-region]').boundingBox()).width, initialRange.width + 35, 'Group range follows its right edge');
+  assert.deepEqual(await Promise.all(['a', 'b'].map(read)), beforeGroup);
   await appearance('dark');
   await screenshot('dark-multiselection');
-  check('Multi-selection uses one shared boundary and changes sizes without moving the nodes');
+  check('The multi-selection boundary adjusts the range and preserves node geometry');
 
   await seed();
   const source = node('a').locator('[data-connection-role="source"][data-connection-side="bottom"]');

@@ -254,9 +254,19 @@ async function handleStream(body) {
   const { entry, id: actualModelId, reroutedFrom } = resolved;
 
   const enc = new TextEncoder();
+  const upstream = new AbortController();
+  const abortSignal = upstream.signal;
+  let flushTimer;
   const stream = new ReadableStream({
     async start(controller) {
-      const write = (obj) => controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      const write = (obj) => {
+        if (!abortSignal.aborted) controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      };
+      const finish = () => {
+        if (abortSignal.aborted) return;
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        controller.close();
+      };
       // Batched delta forwarding. Workers get a small per-request CPU
       // allowance; heavy thinking models (Kimi, GLM) emit thousands of tiny
       // reasoning deltas and a per-delta stringify+enqueue burns through it —
@@ -266,15 +276,21 @@ async function handleStream(body) {
       let pending = '';
       let lastFlush = 0;
       const flushBuf = () => {
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
         if (!pending) return;
         write(pendingKind === 'text' ? { text: pending } : { reasoning: pending });
         pending = '';
+        lastFlush = Date.now();
       };
       const push = (kind, chunk) => {
-        if (pendingKind !== kind) { flushBuf(); pendingKind = kind; }
+        if (abortSignal.aborted) return;
+        const channelChanged = pendingKind !== kind;
+        if (channelChanged) { flushBuf(); pendingKind = kind; }
         pending += chunk;
-        const now = Date.now();
-        if (now - lastFlush >= 250 || pending.length >= 4096) { lastFlush = now; flushBuf(); }
+        const delay = 250 - (Date.now() - lastFlush);
+        if (channelChanged || delay <= 0 || pending.length >= 4096) flushBuf();
+        else flushTimer ??= setTimeout(flushBuf, delay);
       };
       const sources = [];
       let emittedChars = 0;
@@ -305,6 +321,7 @@ async function handleStream(body) {
       try {
         const result = streamText({
           model: useOnline ? entry.online() : entry.model(),
+          abortSignal,
           system: prompt.system,
           messages: prompt.messages,
           providerOptions: entry.providerOptions,
@@ -345,6 +362,7 @@ async function handleStream(body) {
           else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
           else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
         }
+        if (abortSignal.aborted) return;
         if (holdback && !holdback.startsWith('<tool_call')) { emittedChars += holdback.length; push('text', holdback); }
         flushBuf();
 
@@ -354,7 +372,7 @@ async function handleStream(body) {
         if (useOnline && emittedChars === 0) {
           const retry = streamText({
             model: entry.model(), system: prompt.system, messages: prompt.messages,
-            providerOptions: entry.providerOptions,
+            providerOptions: entry.providerOptions, abortSignal,
           });
           for await (const part of retry.fullStream) {
             if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
@@ -372,6 +390,7 @@ async function handleStream(body) {
           const lastUser = [...messages].reverse().find((m) => m.role === 'user');
           const synth = streamText({
             model: entry.model(),
+            abortSignal,
             system: prompt.system,
             messages: [
               ...prompt.messages,
@@ -387,12 +406,14 @@ async function handleStream(body) {
             providerOptions: entry.providerOptions,
           });
           for await (const part of synth.fullStream) {
-            if (part.type === 'text-delta') push('text', part.text);
+            if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
             else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
+            else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
           }
           flushBuf();
         }
 
+        if (abortSignal.aborted) return;
         if (emittedChars === 0) {
           // Still nothing after the fallback: surface WHY (finish reason is
           // the diagnosis: 'length' = token budget, 'content-filter', ...)
@@ -401,12 +422,12 @@ async function handleStream(body) {
         }
         if (sources.length > 0) write({ sources });
         const usage = await result.totalUsage;
-        if (usage) write({ usage });
-        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        write({ model: actualModelId, usage });
       } catch (err) {
+        if (abortSignal.aborted) return;
         flushBuf(); // deliver whatever was buffered before the failure
         let failure = err;
-        if (reroutedFrom) {
+        if (reroutedFrom && emittedChars === 0) {
           // the vision stand-in failed (usually a far smaller window):
           // one rescue pass with the original model, companion text only
           try {
@@ -416,6 +437,7 @@ async function handleStream(body) {
               const plainPrompt = toSdkPrompt(messages);
               const rescue = streamText({
                 model: original.entry.model(),
+                abortSignal,
                 system: plainPrompt.system,
                 messages: plainPrompt.messages,
                 providerOptions: original.entry.providerOptions,
@@ -427,12 +449,13 @@ async function handleStream(body) {
               }
               flushBuf();
               const usage = await rescue.totalUsage.catch(() => null);
-              if (usage) write({ usage });
-              controller.enqueue(enc.encode('data: [DONE]\n\n'));
-              controller.close();
+              write({ model: reroutedFrom, usage });
+              finish();
               return;
             }
           } catch (rescueErr) {
+            if (abortSignal.aborted) return;
+            flushBuf();
             failure = rescueErr;
           }
         }
@@ -443,9 +466,12 @@ async function handleStream(body) {
           message = `[${actualModelId}] ${message}`;
         }
         write({ error: message });
-        controller.enqueue(enc.encode('data: [DONE]\n\n'));
       }
-      controller.close();
+      finish();
+    },
+    cancel(reason) {
+      clearTimeout(flushTimer);
+      upstream.abort(reason);
     },
   });
   return new Response(stream, {

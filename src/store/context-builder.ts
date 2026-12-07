@@ -10,6 +10,7 @@ import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
 import { countTokens } from '../utils';
 import { conversationHighlightTexts, fuzzyHighlightRegex, highlightFoundIn } from '../lib/highlight-match';
 import type { ContextMessage, ImageAttachment } from '../lib/api';
+import { shownGuidance } from '../lib/prompt-queue/canvas-data';
 
 // Build the prompt from the layered context partition (lib/graph.ts).
 // The order rule, in one sentence: materials → reference blocks → the live
@@ -79,6 +80,10 @@ function renderTurnPart(node: ThoughtNode, part: 'question' | 'response'): strin
 function transcriptLines(node: ThoughtNode): string[] {
   const lines: string[] = [];
   if (node.data.question) lines.push(`Q: ${renderTurnPart(node, 'question')}`);
+  for (const guidance of shownGuidance(node.data)) {
+    for (const file of guidance.attachments) lines.push(`[File: ${file.name}]`);
+    if (guidance.text) lines.push(`Q: ${guidance.text}`);
+  }
   const a = renderTurnPart(node, 'response');
   if (a) lines.push(`A: ${a}`);
   return lines;
@@ -303,7 +308,7 @@ function compileContext(
   }
   const seenAttachmentFingerprints = new Set<string>();
 
-  const pushAttachments = (node: ThoughtNode, layer: 'material' | 'chain') => {
+  const pushAttachments = (node: ThoughtNode, layer: 'material' | 'chain', files = node.data.attachments ?? []) => {
     const attSource = (att: { id: string }): MessageSource => ({ layer, nodeId: node.id, attachmentId: att.id, part: 'attachment' });
     // an agent turn's tool outputs left out of context still leave their
     // footprint: which files the turn touched, so the model can ask for
@@ -311,7 +316,7 @@ function compileContext(
     const pointers = new Map<string, Set<string>>();
     let pointerSource: { id: string } | null = null;
     const records: Attachment[] = [];
-    for (const att of node.data.attachments || []) {
+    for (const att of files) {
       if (excludeSet.has(att.id)) {
         if (att.op && att.paths?.length) {
           pointerSource ??= att;
@@ -450,6 +455,13 @@ function compileContext(
     if (node.data.question) {
       messages.push({ role: 'user', content: renderTurnPart(node, 'question') });
       sources.push({ layer: 'chain', nodeId: node.id, part: 'question' });
+    }
+    if (node.id !== nodeId && node.data.promptGuidance?.length) for (const guidance of shownGuidance(node.data)) {
+      pushAttachments(node, 'chain', guidance.attachments);
+      if (guidance.text) {
+        messages.push({ role: 'user', content: guidance.text });
+        sources.push({ layer: 'chain', nodeId: node.id, part: 'question' });
+      }
     }
     if (node.data.response) {
       const rendered = renderTurnPart(node, 'response');

@@ -11,7 +11,7 @@ import { useT, type MessageKey } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { attachDocxHighlighter } from '../lib/docx-highlighter';
-import { applyParagraphOperations, readDocxParagraphs } from '../lib/docx-paragraph';
+import { applyParagraphOperations, readDocxParagraphs, readDocxStyleCatalog } from '../lib/docx-paragraph';
 import type { createDocxViewport } from '../lib/docx-viewport';
 import DocxHighlighterButton from './DocxHighlighterButton';
 import DocxParagraphPanel from './DocxParagraphPanel';
@@ -122,12 +122,12 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const cancelPainter = useCallback(() => {
     painterRequest.current?.abort();
     painterRequest.current = null;
-    ui.formatPainter.cancel();
+    ui.formatPainter?.cancel();
   }, [ui]);
   useEffect(() => cancelPainter, [cancelPainter]);
   useEffect(() => {
     const root = instance.element;
-    if (!snapshot.copyFormatActive || !(root instanceof HTMLElement)) return;
+    if (!ui.formatPainter?.setPointerSelecting || !snapshot.copyFormatActive || !(root instanceof HTMLElement)) return;
     const painter = ui.formatPainter;
     if (!penEnabled) { painter.cancel(); return; }
     let pointer: number | undefined;
@@ -471,10 +471,8 @@ function DocxStyleSelect({ instance, disabled, onApply }: { instance: SuperDoc; 
   const [options, setOptions] = useState<readonly { id: string; name: string; locked: boolean; provenance: string }[]>([]);
   useEffect(() => {
     let current = true;
-    const doc = instance.activeEditor?.doc;
-    if (!doc) return;
-    void Promise.resolve(doc.styles.getCatalog({ view: 'currentDocument', types: ['paragraph', 'linked'], includeHidden: true }))
-      .then(catalog => { if (current) setOptions(catalog.styles.filter(item =>
+    void readDocxStyleCatalog(instance)
+      .then(catalog => { if (current && catalog) setOptions(catalog.styles.filter(item =>
         item.provenance === 'authored' || item.id === catalog.defaults.paragraphStyleId)); })
       .catch(() => { if (current) setOptions([]); });
     return () => { current = false; };

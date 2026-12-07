@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen } from 'lucide-react';
 import { fmt, useI18n, useT } from '../../i18n';
-import { designRuleValue, markdownPairGeometry, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
+import { designRuleValue, markdownPairGeometry, projectionFactor, type DesignRule, type RuleContext } from '../../lib/design-rule-catalog';
 import { nodeShellMetrics } from '../../lib/node-shell-metrics';
 import { canvasTypeVariables } from '../../lib/canvas-typography';
 import { NodeOverviewBody } from '../NodeOverview';
@@ -26,7 +26,7 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
     return () => observer.disconnect();
   }, []);
   const { sample, id } = rule;
-  const value = rule.evaluate(context);
+  const value = designRuleValue(rule.id, context);
   const density = context.tokens.density;
   const isNodeDimension = id === 'width' || id === 'height';
   const isRuler = id.startsWith('ruler');
@@ -50,7 +50,8 @@ export default function DesignRuleEffect({ rule, context, pan }: Props) {
     Math.min(detailMagnification, Math.max(1, area.width - 40) / boxWidth) : isNodeDimension && area.width > 0 ? Math.min(1,
     Math.max(1, area.width - 64) * density / Math.max(1, designRuleValue('width', largest)),
     Math.max(1, area.height - 84) * density / Math.max(1, designRuleValue('height', largest))) : 1;
-  const cameraStyle = pair || compactInterior ? { ...canvasTypeVariables(context.settings, context.zoom),
+  const cameraStyle = pair || compactInterior ? { ...canvasTypeVariables(context.settings, context.zoom,
+    projectionFactor('compact', context) / (context.zoom * density)),
     '--pair-scale': context.zoom * fit } as CSSProperties : undefined;
   const style = {
     '--sample-value': value / density + 'px',

@@ -1,4 +1,4 @@
-import type { SelectionRegion, SelectionTarget } from './canvas-selection';
+import { selectionMoveRoots, type SelectionRegion, type SelectionTarget } from './canvas-selection';
 
 export function selectionHits(region: SelectionRegion, target: SelectionTarget) {
   return target === 'edges' ? region.edgeIds : target === 'frames' ? region.frameIds : region.nodeIds;
@@ -15,12 +15,15 @@ export function selectionPreview(root: Element, target: SelectionTarget, zoom: n
   let frame = 0;
   const clear = () => {
     cancelAnimationFrame(frame);
+    root.removeAttribute('data-previewing-selection');
     for (const element of marked.values()) unmark(element);
     marked.clear();
   };
   return {
     update(region: SelectionRegion) {
-      const hits = new Set(selectionHits(region, target));
+      root.toggleAttribute('data-previewing-selection', true);
+      const hits = new Set(target === 'edges' ? region.edgeIds
+        : selectionMoveRoots({ nodes: region.nodeIds, frames: region.frameIds }, target));
       for (const [id, element] of marked) {
         if (hits.has(id) && element.isConnected) continue;
         unmark(element);

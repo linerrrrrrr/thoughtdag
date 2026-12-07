@@ -16,15 +16,14 @@ export function NodePreferences() {
   const detail = useUiStore(state => state.canvasDetail);
   const setDetail = useUiStore(state => state.setCanvasDetail);
   return <div className="min-w-0" data-node-preferences>
-    <div className="settings-field-section">
+    <CanvasTypographySettings><div className="settings-field-section">
       <div className="settings-node-detail settings-inline-choices">
         <CanvasLayoutChoices label={t('detail.global')} value={detail} optionMarker="data-canvas-detail"
           choices={(['auto', ...DETAIL_LEVELS] as const).map(value => ({ value, label: t(`detail.${value}`) }))}
           onChange={setDetail} />
       </div>
-      <ConnectionLayoutControls />
-    </div>
-    <CanvasTypographySettings />
+      <ConnectionLayoutControls compact />
+    </div></CanvasTypographySettings>
   </div>;
 }
 

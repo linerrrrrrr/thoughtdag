@@ -155,6 +155,8 @@ const transportEvents = [];
 let client;
 let requestedSummary;
 let requestedThread, requestedSandbox;
+let holdForGuidance = false;
+let guidanceInput;
 let directoryScans = 0;
 const existingRoot = path.join(fixtureDir, 'external-project');
 const internalRoot = path.join(fixtureDir, 'internal-document');
@@ -170,13 +172,16 @@ const spawn = () => {
     if (request.method === 'initialize') answer({});
     if (request.method === 'model/list') answer({ data: [{ id: 'fixture-model', model: 'fixture-model' }] });
     if (request.method === 'thread/start') {
-      requestedThread = request.params;
+      if (!holdForGuidance) requestedThread = request.params;
       answer({ thread: { id: 'transport-thread', path: null }, sandbox: { type: 'workspaceWrite', writableRoots: [existingRoot], networkAccess: false } });
     }
     if (request.method === 'turn/start') {
-      requestedSummary = request.params.summary;
-      requestedSandbox = request.params.sandboxPolicy;
+      if (!holdForGuidance) {
+        requestedSummary = request.params.summary;
+        requestedSandbox = request.params.sandboxPolicy;
+      }
       answer({ turn: { id: 'transport-turn' } });
+      if (holdForGuidance) return true;
       setImmediate(() => {
         notify('turn/started', { turn: { id: 'transport-turn', status: 'inProgress' } });
         notify('item/started', { item: { id: 'transport-message', type: 'agentMessage', phase: 'final_answer', text: '' } });
@@ -187,6 +192,10 @@ const spawn = () => {
         notify('item/completed', { item: { id: 'transport-message', type: 'agentMessage', phase: 'final_answer', text: '中文输出' } });
         notify('turn/completed', { turn: { id: 'transport-turn', status: 'completed' } });
       });
+    }
+    if (request.method === 'turn/steer') {
+      guidanceInput = request.params;
+      answer({ turnId: 'transport-turn' });
     }
     return true;
   } };
@@ -221,6 +230,30 @@ try {
   assert.equal(requestedThread.sandbox, 'workspace-write');
   transportEvents.push(...await runWithMode('native'));
   assert.equal(directoryScans, 0, 'files changed outside the canvas are never scanned for attachments');
+  holdForGuidance = true;
+  const target = { projectId: 'original', nodeId: 'node', runId: 'canvas-run', versionKey: 'answer' };
+  const scope = { canvasId: target.projectId, namespace: 'fixture' };
+  let ready;
+  const readyToGuide = new Promise(resolve => { ready = resolve; });
+  const received = [];
+  const runId = await runtime.run({ cwd: fixtureDir, prompt: 'before guidance', model: { id: 'fixture-model' },
+    queueRun: target, canvasFileScope: scope }, ({ event }) => {
+    received.push(event);
+    if (event.type === 'session' && event.turnId) ready();
+  });
+  await readyToGuide;
+  assert.equal(runtime.guidanceScope(runId, { ...target, versionKey: 'other-answer' }), null);
+  assert.deepEqual(runtime.guidanceScope(runId, target), scope);
+  const start = runtime.prepareGuidance(runId, target, 'queue-request', '', [{ name: 'paper.pdf', path: internalRoot }]);
+  const publish = await start();
+  assert.equal(guidanceInput.expectedTurnId, 'transport-turn');
+  assert.equal(guidanceInput.threadId, 'transport-thread');
+  assert.match(guidanceInput.input[0].text, /paper\.pdf/);
+  assert.ok(guidanceInput.input[0].text.includes(JSON.stringify(internalRoot)));
+  assert.equal(received.filter(event => event.item?.requestId === 'queue-request').length, 0);
+  publish();
+  assert.equal(received.filter(event => event.item?.requestId === 'queue-request').length, 1);
+  notify('turn/completed', { turn: { id: 'transport-turn', status: 'completed' } });
 } finally {
   runtime.shutdown();
 }

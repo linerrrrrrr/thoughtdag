@@ -89,6 +89,7 @@ interface UiState {
   canvasDetail: 'auto' | NodeDetailLevel;
   setCanvasDetail: (detail: 'auto' | NodeDetailLevel) => void;
   /** Reading target is independent of the canvas selection. */
+  attachmentTarget: import('./attachment-open-target').AttachmentOpenTarget | null;
   panelOpen: boolean;
   panelNodeId: string | null;
   /** Half-typed inputs keyed by surface (e.g. follow:<nodeId>) — survive
@@ -272,6 +273,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     try { appSettings.setItem(CANVAS_DETAIL_KEY, canvasDetail); } catch { /* Keep the choice for this session. */ }
     set({ canvasDetail });
   },
+  attachmentTarget: null,
   panelOpen: false,
   panelNodeId: null,
   panelWidth: (() => { const raw = appSettings.getItem('thoughtdag.panelWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : 520; })(),
@@ -303,7 +305,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     appSettings.setItem(MCP_KEY, enabled ? 'on' : 'off');
     set({ mcpEnabled: enabled });
   },
-  setPanelOpen: (open, nodeId) => set((state) => ({ panelOpen: open, panelNodeId: open ? nodeId ?? state.panelNodeId : null })),
+  setPanelOpen: (open, nodeId) => set((state) => ({ attachmentTarget: null, panelOpen: open, panelNodeId: open ? nodeId ?? state.panelNodeId : null })),
   setPanelWidth: (w) => set({ panelWidth: w }),
   visionModelPref: appSettings.getItem('thoughtdag.visionModel') || 'auto',
   setVisionModelPref: (id) => {
@@ -400,7 +402,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   readerAttachmentId: null,
   readerJump: null,
   readerConversationTurn: undefined,
-  setReaderNodeId: (id, jump) => set(state => ({ readerNodeId: id, readerJump: id ? (jump ?? null) : null,
+  setReaderNodeId: (id, jump) => set(state => ({ ...(id && { attachmentTarget: null }), readerNodeId: id, readerJump: id ? (jump ?? null) : null,
     readerConversationTurn: id ? jump?.conversationTurn : undefined,
     // An explicitly addressed node-body mark must not inherit a previous file selection.
     readerAttachmentId: id && !jump?.conversationTurn ? (jump?.attachmentId ?? (jump?.rulerMark ? '' : id === state.readerNodeId ? state.readerAttachmentId : null)) : null })),

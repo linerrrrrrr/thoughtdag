@@ -67,7 +67,10 @@ const nodes = [
 try {
   await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated());
-  await page.evaluate(nodes => {
+  await page.evaluate(async nodes => {
+    const { docxReadingMetadata } = await import('/src/lib/document-highlights.ts');
+    const attachment = nodes.find(node => node.id === 'viewport-docx').data.attachments[0];
+    Object.assign(attachment, await docxReadingMetadata(attachment.content));
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     const ui = window.__ui.getState(); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
@@ -95,6 +98,16 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await page.locator('[data-docx-preview]').click();
   await page.locator('[data-superdoc-editor="viewport-docx-att"][data-superdoc-ready="true"]').waitFor();
+  // Saved paper dimensions can give the zoom state its final value before
+  // the renderer has scaled the page. Check the actual page on first open.
+  await page.waitForFunction(() => {
+    const engine = document.querySelector('[data-superdoc-scroll="viewport-docx-att"]');
+    const sheet = engine?.querySelector('.superdoc-page[data-v2-page-content="filled"]');
+    if (!sheet) return false;
+    const viewport = engine.parentElement.getBoundingClientRect();
+    const paper = sheet.getBoundingClientRect();
+    return paper.width > 0 && paper.left >= viewport.left - 1 && paper.right <= viewport.right + 1;
+  }, null, { timeout: 5000 });
   await page.locator('[data-docx-hide-tools]').click();
   await page.waitForTimeout(900);
   await page.evaluate(async () => {
@@ -128,29 +141,32 @@ try {
     return target;
   });
   const readingLine = () => page.evaluate(target => {
-    const view = window.__docxSession.element.querySelector('.superdoc__sub-document').getBoundingClientRect();
+    const session = window.__docxSession;
+    const port = session.element.querySelector('.superdoc__sub-document');
+    const view = port.getBoundingClientRect();
     const rect = window.__docxInstance.ui.viewport.getRect({ target }).rect;
-    return rect && { inset: (rect.top - view.top) / view.height, height: view.height };
+    return rect && { inset: (rect.top - view.top) / view.height, offset: rect.top - view.top, zoom: window.__rf.getZoom(),
+      height: view.height, scrollTop: port.scrollTop, engine: session.instance.getZoom(), logical: session.viewport.getSnapshot(),
+      paperWidth: session.instance.getViewportMetrics()?.documentWidth, width: getComputedStyle(session.owner).width };
   }, docxAnchor);
   await page.waitForFunction(target => window.__docxInstance.ui.viewport.getRect({ target }).found, docxAnchor);
   const initialLine = await readingLine();
   assert.ok(initialLine.inset > 0 && initialLine.inset < 1, JSON.stringify(initialLine));
-  const reopenCanvasDocx = async () => {
+  const retainCanvasDocx = async () => {
     const preview = page.locator('[data-superdoc-editor="viewport-docx-att"] [data-docx-preview]');
-    await preview.waitFor();
-    assert.equal(await page.locator('[data-superdoc-scroll="viewport-docx-att"]').count(), 0);
-    await preview.getByRole('button').evaluate(button => button.click());
+    assert.equal(await preview.count(), 0, 'A visible native document must not turn into a plain preview.');
     await page.locator('[data-superdoc-scroll="viewport-docx-att"] .superdoc-text-run').first().waitFor();
     assert.ok(await page.evaluate(() => window.__docxSession.instance === window.__docxInstance));
   };
   for (const zoom of [.8, 1.23, .93, 1]) {
     await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }, { duration: 0 }), zoom);
     await page.waitForTimeout(650);
-    await reopenCanvasDocx();
+    await retainCanvasDocx();
     await page.waitForTimeout(500);
     const line = await readingLine();
-    const error = line ? (line.inset - initialLine.inset) * line.height : Infinity;
+    const error = line ? line.offset - initialLine.offset * line.zoom / initialLine.zoom : Infinity;
     console.log('DOCX reading anchor at zoom', zoom, 'error (screen px)', error);
+    if (Math.abs(error) >= 6) console.error({ initialLine, line });
     assert.ok(Math.abs(error) < 6, 'DOCX block ' + docxAnchor.blockId + ' moved ' + error + ' px');
   }
   const wheelLayouts = await page.evaluate(async () => {
@@ -168,11 +184,12 @@ try {
       return { during, total: writes };
     } finally { instance.setZoom = setZoom; }
   });
-  assert.deepEqual(wheelLayouts, { during: 0, total: 0 }, 'A lightweight canvas preview does not reflow the detached editor');
-  await reopenCanvasDocx();
+  assert.equal(wheelLayouts.during, 0, 'A wheel gesture must keep the currently painted native pages.');
+  assert.ok(wheelLayouts.total <= 3, 'The native view should reflow only after the gesture settles: ' + JSON.stringify(wheelLayouts));
+  await retainCanvasDocx();
   await page.waitForTimeout(500);
   const wheelLine = await readingLine();
-  assert.ok(Math.abs(wheelLine.inset - initialLine.inset) * wheelLine.height < 6);
+  assert.ok(Math.abs(wheelLine.offset - initialLine.offset * wheelLine.zoom / initialLine.zoom) < 6);
   const interrupted = await page.evaluate(async () => {
     const { viewport, instance, element } = window.__docxSession;
     const pending = viewport.beginNavigation();
@@ -188,54 +205,82 @@ try {
     return { aborted: pending.aborted, top, after: y() };
   });
   assert.ok(interrupted.aborted && Math.abs(interrupted.top - interrupted.after) < 6, 'Manual reading supersedes pending navigation: ' + JSON.stringify(interrupted));
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  await page.waitForFunction(() => {
+    const { instance, element, owner, viewport } = window.__docxSession;
+    const port = element.querySelector('.superdoc__sub-document');
+    const bounds = owner.getBoundingClientRect();
+    const scale = bounds.width / parseFloat(getComputedStyle(owner).width);
+    return !document.querySelector('[data-reading-zoom-pending], .docx-zoom-frame')
+      && Math.abs(viewport.getSnapshot().value * scale - instance.activeEditor.pageMetrics.getSnapshot().zoom.percent) < .01
+      && Math.abs(bounds.height - port.getBoundingClientRect().height) < 1;
+  });
   await page.evaluate(async target => {
     window.__docxSession.viewport.beginNavigation();
     await window.__docxInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, docxAnchor);
+  const captureReading = () => page.evaluate(async () => {
+    const anchor = await window.__docxSession.viewport.readingAnchor();
+    return { target: anchor?.target.address, head: anchor?.target.passage?.head, offset: anchor?.target.passage?.offset, inset: anchor?.y };
+  });
+  const beforeDock = await captureReading();
+  assert.ok(beforeDock.target, 'A visible native passage must be available before opening the reader');
   await page.evaluate(() => {
-    window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
     window.__ui.getState().setReaderMode('dock');
     window.__ui.getState().setReaderWidth(420);
     window.__ui.getState().setReaderNodeId('viewport-docx', { attachmentId: 'viewport-docx-att' });
   });
   const dock = page.locator('[data-reader-docked]');
   await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
-  const atReadingLine = () => page.waitForFunction(({ target, inset }) => {
+  const atReadingLine = ({ target, inset }) => page.waitForFunction(({ target, inset }) => {
     const host = document.querySelector('[data-superdoc-scroll="viewport-docx-att"]');
     const session = host?.__docxSession;
     const box = host?.querySelector('.superdoc__sub-document')?.getBoundingClientRect();
     if (!box || !session?.instance) return false;
     const rect = session.instance.ui.viewport.getRect({ target }).rect;
-    return rect && Math.abs(rect.top - box.top - inset * box.height) < 12;
-  }, { target: docxAnchor, inset: initialLine.inset }, { timeout: 6000 });
-  await atReadingLine();
+    return rect && Math.abs(rect.top + rect.height / 2 - box.top - inset * box.height) < 12;
+  }, { target, inset }, { timeout: 6000 });
+  await atReadingLine(beforeDock);
+  // Finish the simulated reading action in the dock before measuring a
+  // separate freeze/thaw. Its body wraps differently from the canvas card.
+  await page.evaluate(target => {
+    const { instance, element, viewport } = window.__docxSession;
+    viewport.beginNavigation();
+    const port = element.querySelector('.superdoc__sub-document');
+    const box = port.getBoundingClientRect();
+    const line = instance.ui.viewport.getRect({ target }).rect;
+    port.scrollTop += (line.top + line.height / 2 - box.top - box.height / 2) * port.offsetHeight / box.height;
+  }, docxAnchor);
+  const beforeFreeze = await captureReading();
+  assert.ok(beforeFreeze.target && beforeFreeze.head && Number.isInteger(beforeFreeze.offset), 'The native character must be locatable in the frozen reading copy');
   await dock.locator('[data-document-freeze]').click();
-  await dock.locator('.docx-frozen-reading').getByText(/Continuous reading paragraph 6/).first().waitFor();
+  await dock.locator('.docx-frozen-reading').getByText(beforeFreeze.head).first().waitFor();
   await dock.locator('[data-docx-preview][aria-busy="false"] .docx-frozen-reading').waitFor();
-  const frozenError = await dock.locator('.docx-frozen-reading').evaluate((article, inset) => {
+  const frozenError = await dock.locator('.docx-frozen-reading').evaluate((article, { head, inset, offset }) => {
     const view = article.parentElement.getBoundingClientRect();
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-      const start = text.data.indexOf('Continuous reading paragraph 6.');
+      const start = text.data.indexOf(head);
       if (start < 0) continue;
       const range = document.createRange();
-      range.setStart(text, start); range.setEnd(text, start + 1);
-      return range.getBoundingClientRect().top - view.top - view.height * inset;
+      range.setStart(text, start + offset); range.setEnd(text, start + offset + 1);
+      const line = range.getBoundingClientRect();
+      return line.top + line.height / 2 - view.top - view.height * inset;
     }
-  }, initialLine.inset);
-  assert.ok(Math.abs(frozenError) < 26, 'Frozen projection displaced the named paragraph by ' + frozenError + ' px');
+  }, beforeFreeze);
+  assert.ok(Math.abs(frozenError) < 26, 'Frozen projection displaced the reading character by ' + frozenError + ' px');
   await dock.locator('[data-document-freeze]').click();
   await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
-  await atReadingLine();
+  await atReadingLine(beforeFreeze);
   await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
   await page.locator('.react-flow__node[data-id="viewport-docx"] [data-superdoc-scroll]').waitFor();
-  await atReadingLine();
+  await atReadingLine(beforeFreeze);
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   const hideTools = page.locator('[data-docx-hide-tools]');
   if (await hideTools.count()) await hideTools.click();
   await page.evaluate(() => window.__ui.getState().setReaderMode('full'));
-  console.log('PASS canvas gestures release the native view and the same paragraph survives reopening, host and freeze transitions', wheelLayouts, frozenError);
+  console.log('PASS canvas gestures retain the native view and the same paragraph survives zoom, host and freeze transitions', wheelLayouts, frozenError);
   await page.waitForFunction(() => {
     const cached = window.__pdfResource.pages.get(1);
     return cached?.text?.hasText && cached.width === window.__pdfResource.widths.get('compact');
@@ -362,7 +407,7 @@ try {
   assert.equal(await page.evaluate(() => window.__pdfCache.peekPdfDocument(window.__pdfKey, window.__pdfAttachment)?.document === window.__pdfDocument), true);
 
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-  await reopenCanvasDocx();
+  await retainCanvasDocx();
   await page.locator('[data-superdoc-scroll="viewport-docx-att"]').click({ position: { x: 180, y: 120 } });
   await page.evaluate(() => window.__docxSession.instance.focus({ preventScroll: true }));
   await page.keyboard.press('Control+Home');

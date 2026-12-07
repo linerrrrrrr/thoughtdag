@@ -74,3 +74,19 @@ export function readDesignRuleTokens(element: HTMLElement): DesignRuleTokens {
     probe.remove();
   }
 }
+
+/** Root font transitions can finish after the style mutation that started them. */
+export function observeDesignRuleTokens(root: HTMLElement, refresh: () => void) {
+  const observer = new MutationObserver(refresh);
+  observer.observe(root, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
+  const onFontTransition = (event: TransitionEvent) => {
+    if (event.target === root && event.propertyName === 'font-size') refresh();
+  };
+  root.addEventListener('transitionend', onFontTransition);
+  root.addEventListener('transitioncancel', onFontTransition);
+  return () => {
+    observer.disconnect();
+    root.removeEventListener('transitionend', onFontTransition);
+    root.removeEventListener('transitioncancel', onFontTransition);
+  };
+}

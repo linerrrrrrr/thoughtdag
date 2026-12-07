@@ -78,7 +78,7 @@ export const SHAPE_CORNER_HIT = 16;
 export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';
-const strokeScale = css.edgeStroke(camera);
+const strokeScale = `var(--function-edge-stroke, ${css.edgeStroke(camera)})`;
 const interior = 'var(--node-interior-scale, 1)';
 export const shellDimensionStyles = {
   '--node-inset': css.inset('var(--node-layout-width)', 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)'),
@@ -91,8 +91,8 @@ export const dockDimensionStyles = {
 };
 export const edgeDimensionStyles = {
   '--edge-stroke-scale': strokeScale,
-  '--edge-label-scale': css.edgeLabel(camera),
-  '--edge-order-scale': css.edgeOrder(camera),
+  '--edge-label-scale': `var(--function-edge-label, ${css.edgeLabel(camera)})`,
+  '--edge-order-scale': `var(--function-edge-order, ${css.edgeOrder(camera)})`,
 };
 export const rulerDimensionStyles = {
   '--ruler-tick-height': `${rulerGeometry.tickHeight}px`,

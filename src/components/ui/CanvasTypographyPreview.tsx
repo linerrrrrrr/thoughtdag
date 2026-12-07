@@ -18,12 +18,14 @@ interface Props {
   onPan: (position: typeof defaultRulePreview.pan) => void;
   playing: boolean;
   onPlayingChange: (value: boolean) => void;
+  embedded?: boolean;
 }
 
 const minZoom = 4;
 const maxZoom = 200;
 
-export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, onSelectRule, pan, onPan, playing, onPlayingChange }: Props) {
+export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, onSelectRule, pan, onPan, playing, onPlayingChange,
+  embedded = false }: Props) {
   const t = useT();
   const lang = useI18n(state => state.lang);
   const edge = isEdgeRule(rule.id) ? rule.id : null;
@@ -76,16 +78,19 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, o
   }, [playing]);
 
   const playbackLabel = t(playing ? 'canvasType.pause' : 'canvasType.play');
-  return <section className="type-demo" aria-labelledby={titleId} data-canvas-typography-preview>
-    {edge ? <header className="edge-rule-heading">
+  const previewTitle = t(nodeType ? 'canvasType.previewTitle' : 'canvasType.effectTitle');
+  return <section className="type-demo" aria-labelledby={embedded ? undefined : titleId}
+    aria-label={embedded ? previewTitle : undefined} data-canvas-typography-preview data-embedded={embedded || undefined}>
+    {!embedded && (edge ? <header className="edge-rule-heading">
       <h5 id={titleId} className="text-control font-medium">{rule.label[lang]}</h5>
       <output className="text-title font-semibold" data-edge-reading aria-labelledby={titleId} htmlFor={zoomId} aria-live="off">
-        {Number(rule.evaluate(context).toFixed(2))} px
+        {Number(designRuleValue(rule.id, context).toFixed(2))} px
       </output>
-    </header> : <h5 id={titleId} className="text-control font-medium">{t(nodeType ? 'canvasType.previewTitle' : 'canvasType.effectTitle')}</h5>}
+    </header> : <h5 id={titleId} className="text-control font-medium">{previewTitle}</h5>)}
     <div className="type-demo-frame">
       <div ref={stage} className="type-demo-stage" data-canvas-typography-stage data-edge-stage={edge || undefined} data-screen-sample={!canvasSpace || undefined} role="group" tabIndex={0}
-        aria-labelledby={titleId} aria-description={t('canvasType.previewPanHint')}
+        aria-labelledby={embedded ? undefined : titleId} aria-label={embedded ? previewTitle : undefined}
+        aria-description={t('canvasType.previewPanHint')}
         style={{ backgroundPosition: `calc(50% + ${pan.x}px) calc(50% + ${pan.y}px)`,
           backgroundSize: `${gridStep}px ${gridStep}px`, '--preview-dot-radius': factor / (2 * context.tokens.density) + 'px' } as CSSProperties}
         onPointerDown={event => {
@@ -126,7 +131,7 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, o
           </div>)}
         </div> : <DesignRuleEffect rule={rule} context={context} pan={pan} />}
       </div>
-      <div className="type-demo-controls">
+      {!embedded && <div className="type-demo-controls">
         <button type="button" aria-label={playbackLabel}
           aria-pressed={playing} data-canvas-type-play onClick={() => onPlayingChange(!playing)}>
           {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
@@ -139,7 +144,7 @@ export default function CanvasTypographyPreview({ rule, context, zoom, onZoom, o
           onClick={() => onPan(defaultRulePreview.pan)}>
           <LocateFixed size={16} aria-hidden="true" />
         </button>
-      </div>
+      </div>}
     </div>
   </section>;
 }

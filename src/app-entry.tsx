@@ -7,13 +7,19 @@ import { initAppearance } from './lib/appearance'
 import { installDshSessionsBridge } from './lib/agents/harness-bridge'
 import { ensureAgentHost } from './lib/agents/host'
 import { onDiskStorageError } from './lib/disk-storage'
-import { toast } from './lib/ui-store'
+import { toast, useUiStore } from './lib/ui-store'
 import { bindDocumentLanguage, t } from './i18n'
 
 initAppearance()
 const stopLanguageSync = bindDocumentLanguage()
 import.meta.hot?.dispose(stopLanguageSync)
-onDiskStorageError(conflict => toast('error', t(conflict ? 'storage.canvasConflict' : 'storage.writeFailed'), 0))
+const stopStorageAlerts = onDiskStorageError(conflict => {
+  const message = t(conflict ? 'storage.canvasConflict' : 'storage.writeFailed')
+  if (!useUiStore.getState().toasts.some(item => item.kind === 'error' && item.message === message)) {
+    toast('error', message, 0)
+  }
+})
+import.meta.hot?.dispose(stopStorageAlerts)
 
 // Embedded hosts expose their own session bridge and update check.
 const dshApi = import.meta.env.VITE_DSH_BRIDGE as string | undefined

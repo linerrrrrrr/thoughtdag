@@ -149,9 +149,11 @@ try {
   await panel.locator('[data-edit-question]').click();
   const panelQuestion = panel.locator('[data-conversation-question] textarea');
   await panelQuestion.fill('详情中的临时问题草稿');
-  await panel.locator('[data-node-info]').click();
+  await panel.locator('[data-focus-tab="materials"]').click();
+  await panel.locator('[data-node-info]').waitFor();
   await panelQuestion.waitFor({ state: 'detached' });
   assert.equal(await draft('question-edit'), '详情中的临时问题草稿');
+  await panel.locator('[data-focus-tab="conversation"]').click();
   await panel.locator('[data-edit-question]').click();
   assert.equal(await panelQuestion.inputValue(), '详情中的临时问题草稿');
   await panelQuestion.press('Escape');

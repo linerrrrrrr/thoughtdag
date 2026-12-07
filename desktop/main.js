@@ -638,8 +638,14 @@ const runOwners = new Map(); // runId → runtime name
 const agentWorkspaceRoot = path.join(process.env.THOUGHTDAG_HOME || app.getPath('userData'), 'workspaces');
 const workspaceFor = (canvasId) => agentOps.workspaceFor(agentWorkspaceRoot, canvasId);
 const documentFile = require(path.join(RUNTIME_DIR, 'managed-documents.cjs')).createManagedDocuments(agentWorkspaceRoot);
+const { createGuidanceService, guidanceCapabilities } = require(path.join(RUNTIME_DIR, 'agents', 'guidance.cjs'));
+const guidance = createGuidanceService(agentWorkspaceRoot, documentFile, runId =>
+  runOwners.get(runId) === 'codex' ? agentsRuntime('codex') : null);
 
 function setupAgents() {
+  ipcMain.handle('agents:guidance-capabilities', () => guidanceCapabilities);
+  ipcMain.handle('agents:guidance-receipt', (_event, request) => guidance.query(request));
+  ipcMain.handle('agents:guidance-send', (_event, request) => guidance.dispatch(request));
   ipcMain.handle('agents:document', (_event, request) => documentFile(request));
   ipcMain.handle('agents:available', async () => {
     const out = {};

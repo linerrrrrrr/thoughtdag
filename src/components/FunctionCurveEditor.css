@@ -1,0 +1,316 @@
+/* Screen-space settings content. Inherit the host's registered interface
+   surface/density; do not add another ui-scale transform or color table. */
+.function-curve-editor {
+  container-type: inline-size;
+  container-name: function-curve-editor;
+  min-width: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.function-curve-editor :is(h3, h4, p) { margin: 0; }
+.function-curve-editor :is(button, input, textarea) { font: inherit; }
+.function-curve-editor [hidden] { display: none !important; }
+.function-curve-editor__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-related) var(--spacing-section-gap);
+  margin-block-end: var(--settings-space-heading);
+}
+.function-curve-editor__heading h3 {
+  min-width: 0;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.function-curve-editor__quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-control-gap);
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.function-curve-editor__quiet:enabled:hover {
+  background: var(--color-wash);
+  color: var(--color-ink);
+}
+.function-curve-editor__quiet svg,
+.function-curve-editor__formula-toggle > svg {
+  flex: 0 0 1em;
+  width: 1em;
+  height: 1em;
+}
+.function-curve-editor__workbench {
+  display: grid;
+  grid-template-columns: minmax(0, .44fr) minmax(0, .56fr);
+  grid-template-areas:
+    'preview-heading chart-heading'
+    'preview chart'
+    'zoom formula-toggle'
+    'formula formula';
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  overflow: hidden;
+}
+.function-curve-editor__workbench[data-has-preview='false'] {
+  grid-template-areas:
+    'chart-heading chart-heading'
+    'chart chart'
+    'zoom formula-toggle'
+    'formula formula';
+}
+.function-curve-editor__preview-heading,
+.function-curve-editor__chart-heading {
+  min-width: 0;
+  padding: var(--spacing-section-gap) var(--spacing-surface-inset) var(--spacing-control-gap);
+}
+.function-curve-editor__preview-heading {
+  grid-area: preview-heading;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-related);
+  border-inline-end: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.function-curve-editor__chart-heading { grid-area: chart-heading; }
+.function-curve-editor__chart-heading,
+.function-curve-editor__chart-heading h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-control-gap) var(--spacing-related);
+}
+.function-curve-editor__chart-heading { justify-content: space-between; }
+.function-curve-editor__preview-heading,
+.function-curve-editor__chart-heading h4 {
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: 500;
+}
+.function-curve-editor__chart-heading p {
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+.function-curve-editor__preview {
+  grid-area: preview;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.function-curve-editor__plot {
+  grid-area: chart;
+  position: relative;
+  min-width: 0;
+  height: calc(var(--spacing-control-size) * 8);
+  user-select: none;
+  touch-action: none;
+  isolation: isolate;
+}
+.function-curve-editor__plot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.function-curve-editor__grid line { stroke: var(--color-line); stroke-width: 1; }
+.function-curve-editor__grid text {
+  fill: var(--color-ink-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+}
+.function-curve-editor__line {
+  fill: none;
+  stroke: var(--color-accent-strong);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.function-curve-editor__guide {
+  stroke: var(--color-line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.function-curve-editor__point-group { display: contents; }
+.function-curve-editor__point {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--spacing-control-size);
+  height: var(--spacing-control-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  color: var(--color-accent-strong);
+}
+.function-curve-editor__point::before {
+  content: '';
+  width: calc(var(--spacing-control-size) * .3);
+  height: calc(var(--spacing-control-size) * .3);
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: var(--color-card);
+}
+.function-curve-editor__point:is(:hover, [data-active])::before {
+  box-shadow: 0 0 0 var(--spacing-control-gap) color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.function-curve-editor__point[aria-disabled='true'] { color: var(--color-ink-faint); }
+.function-curve-editor__point-value {
+  position: absolute;
+  z-index: 3;
+  max-width: calc(100% - var(--spacing-related) * 2);
+  transform: translateX(-50%);
+  padding-inline: var(--spacing-control-gap);
+  border-radius: var(--radius-tag);
+  background: var(--color-card);
+  color: var(--color-ink);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.function-curve-editor__zoom {
+  grid-area: zoom;
+  display: grid;
+  gap: var(--settings-space-hint);
+  min-width: 0;
+  padding: var(--spacing-section-gap) var(--spacing-surface-inset);
+  border-block-start: 1px solid var(--color-line);
+  border-inline-end: 1px solid var(--color-line);
+}
+.function-curve-editor__zoom label { color: var(--color-ink-muted); }
+.function-curve-editor__zoom > div { display: flex; align-items: center; gap: var(--spacing-related); }
+.function-curve-editor__zoom input { flex: 1 1 auto; width: 100%; min-width: 0; accent-color: var(--color-accent); }
+.function-curve-editor__zoom output { flex: 0 0 auto; min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+.function-curve-editor__icon { flex: 0 0 var(--spacing-control-size); width: var(--spacing-control-size); padding: 0; }
+.function-curve-editor__formula-toggle {
+  grid-area: formula-toggle;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-related);
+  min-width: 0;
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-section-gap) var(--spacing-surface-inset);
+  border: 0;
+  border-block-start: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink);
+  text-align: start;
+}
+.function-curve-editor__formula-toggle > span { min-width: 0; }
+.function-curve-editor__formula-toggle strong { display: block; font-weight: 500; }
+.function-curve-editor__formula-toggle code {
+  display: block;
+  max-width: 100%;
+  margin-block-start: var(--settings-space-hint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.function-curve-editor__formula-toggle:enabled:hover { background: var(--color-surface); }
+.function-curve-editor__formula-toggle[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.function-curve-editor__formula-panel {
+  grid-area: formula;
+  display: grid;
+  gap: var(--settings-space-hint);
+  min-width: 0;
+  padding: var(--spacing-section-gap) var(--spacing-surface-inset);
+  border-block-start: 1px solid var(--color-line);
+}
+.function-curve-editor__formula-panel textarea {
+  width: 100%;
+  min-width: 0;
+  max-height: calc(var(--spacing-control-size) * 8);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  tab-size: 2;
+  resize: vertical;
+}
+.function-curve-editor__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-related) var(--spacing-section-gap);
+  margin-block-start: var(--settings-space-row);
+}
+.function-curve-editor__feedback { flex: 1 1 18ch; min-width: 0; }
+.function-curve-editor__feedback .editor-error + .editor-hint { margin-block-start: var(--settings-space-hint); }
+.function-curve-editor__feedback .editor-error[hidden] + .editor-hint { margin-block-start: 0; }
+.function-curve-editor .editor-actions { margin-inline-start: auto; max-width: 100%; flex-shrink: 1; }
+.function-curve-editor .editor-actions button { min-height: var(--spacing-control-size); }
+.function-curve-editor button:disabled { opacity: .5; }
+.function-curve-editor button:focus-visible,
+.function-curve-editor input:focus-visible,
+.function-curve-editor__plot:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.function-curve-editor__visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@container function-curve-editor (max-width: 40rem) {
+  .function-curve-editor__workbench,
+  .function-curve-editor__workbench[data-has-preview='false'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'chart-heading' 'chart' 'formula-toggle' 'formula' 'preview-heading' 'preview' 'zoom';
+  }
+  .function-curve-editor__preview-heading,
+  .function-curve-editor__preview,
+  .function-curve-editor__zoom { border-inline-end: 0; }
+  .function-curve-editor__preview-heading { border-block-start: 1px solid var(--color-line); }
+  .function-curve-editor__preview { min-height: calc(var(--spacing-control-size) * 6); }
+  .function-curve-editor__heading { align-items: flex-start; }
+  .function-curve-editor__heading .function-curve-editor__quiet { margin-inline-start: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .function-curve-editor * { scroll-behavior: auto; }
+}
+@media (forced-colors: active) {
+  .function-curve-editor__line,
+  .function-curve-editor__point { color: Highlight; stroke: Highlight; }
+  .function-curve-editor__point::before { background: Canvas; }
+  .function-curve-editor__point-value { color: CanvasText; background: Canvas; }
+}
+
+.function-curve-editor__preview { position: relative; min-width: 0; }
+.function-preview-value { color: var(--color-accent-strong); font-variant-numeric: tabular-nums; }
+
+.function-curve-editor__heading .rule-settings-fields { margin: 0; min-width: 0; max-width: 100%; }

@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useReactFlow, useViewport, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
-import { isFrameNode, nodeRect, nodesRect, resolveCarriedNodeIds } from '../lib/frames';
+import { isFrameNode, nodeRect, nodesRect, resolveCarriedNodeIds, type Rect } from '../lib/frames';
 import { useNodeDetail } from '../lib/node-detail';
 import { beginSelectionMove, translatedNodes, type GroupOffset } from '../lib/selection-move';
 import { deferCanvasAutosave } from '../lib/persistence';
@@ -14,12 +14,15 @@ import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { leaveRegionForObjectPick, useCanvasEditing, type SelectionRegionMode } from '../lib/canvas-editing';
-import { isCanvasPanTarget, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
+import { isCanvasPanTarget, resolveSelectionGeometry, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
 import { fmt, useT } from '../i18n';
 import type { ThoughtNode } from '../types';
 import SelectionSpringPad from './SelectionSpringPad';
+import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
 import './NodeResizeControls.css';
 import './SelectionResizeControls.css';
+
+const NODE_SELECTION_PADDING_PX = 8;
 
 type Direction = 'move' | ResizeEdge;
 type Snapshot = {
@@ -96,7 +99,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const retained = useCanvasEditing(state => state.selectionRegion);
   const mode = useCanvasEditing(state => state.selectionRegionMode);
   const target = useCanvasEditing(state => state.selectionTarget);
-  const handleTarget = useCanvasEditing(state => state.selectionHandleTarget);
+  const [rangePreview, setRangePreview] = useState<Rect | null>(null);
   // An independently picked node or multi-selection owns its own geometry,
   // while clicking the parked marquee can resume the earlier range.
   const region = mode === 'inactive' && (ids.length || hasSelectedEdges) ? null : retained;
@@ -122,12 +125,18 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const contextOrigin = useRef<{ x: number; y: number } | null>(null);
   const [active, setActive] = useState<Gesture['direction'] | null>(null);
   const t = useT();
-  const geometryIds = new Set(region ? target === 'nodes' ? region.nodeIds : target === 'frames' ? region.frameIds : [] : ids);
-  const selected = nodes.filter(node => geometryIds.has(node.id) && !node.hidden && node.selectable !== false);
-  const sizeObjects = !region || handleTarget === 'objects';
-  const bounds = region && !sizeObjects ? region.rect : nodesRect(selected);
-  const movable = region ? mode === 'editing' && selected.length > 0 : selected.length > 1;
-  const multiple = selected.length > 1;
+  const { move: moveRoots, resize: resizeTargets } = useMemo(() => resolveSelectionGeometry(nodes, ids, region, target),
+    [nodes, ids, region, target]);
+  const multiple = moveRoots.length > 1;
+  let bounds = region?.rect ?? rangePreview ?? nodesRect(moveRoots);
+  if (bounds && !region && !rangePreview && multiple && !moveRoots.some(isFrameNode)) {
+    const padding = NODE_SELECTION_PADDING_PX / zoom;
+    bounds = {
+      x: bounds.x - padding, y: bounds.y - padding,
+      width: bounds.width + 2 * padding, height: bounds.height + 2 * padding,
+    };
+  }
+  const movable = region ? mode === 'editing' && moveRoots.length > 0 : multiple;
   const clips = useSelectionPortClips(ids, movable && !multiple && !drawing && !active && !connecting, bounds, zoom, true);
   useLayoutEffect(() => {
     // Removing a captured handle need not deliver lostpointercapture to it.
@@ -190,7 +199,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     } else useStore.getState().pushHistory();
   };
   useDismissableLayer({
-    open: !drawing && selected.length > 1 && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
+    open: !drawing && multiple && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
     onDismiss: () => {
       useStore.getState().setSelectedNodeIds([]);
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
@@ -198,10 +207,10 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     // The selection's own editing controls form one interaction boundary.
     // Additive gestures must retain the old selection until React Flow reads it.
     ignoreOutside: event => !!gesture.current || event.ctrlKey || event.metaKey || event.shiftKey || isCanvasPanTarget(event.target)
-      || event.target instanceof Element && !!event.target.closest('[data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
+      || event.target instanceof Element && !!event.target.closest('[data-selection-region-grips], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
   });
   useDismissableLayer({ open: active !== null && active !== 'pad', refs: [ref], priority: 10, dismissOnOutside: false, restoreFocus: false, onDismiss: () => finish(true) });
-  if (drawing || selected.length < (region ? 1 : 2) || !bounds || !pane) return null;
+  if (drawing || moveRoots.length < (region ? 1 : 2) || !bounds || !pane) return null;
   const viewportPortal = root?.querySelector('.react-flow__viewport-portal');
   if (!viewportPortal) return null;
   const screen = projectedBounds(bounds, x, y, zoom);
@@ -209,8 +218,9 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     const editing = useCanvasEditing.getState();
     return { originals, changed: false, region: editing.selectionRegion, target: editing.selectionTarget, regionMode: editing.selectionRegionMode };
   };
+  const movingIds = (graphNodes: ThoughtNode[]) => new Set(resolveCarriedNodeIds(graphNodes, moveRoots.map(node => node.id)));
   const beginResize = (edge: ResizeEdge) => {
-    const { originals, overviewIds } = resizeBasis(pane, selected, zoom, detail);
+    const { originals, overviewIds } = resizeBasis(pane, resizeTargets, zoom, detail);
     return { ...snapshot(originals), resize: createResizeGesture(originals, edge, overviewIds) };
   };
   const start = (event: PointerEvent<HTMLButtonElement>, direction: Direction) => {
@@ -249,7 +259,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     event.currentTarget.setPointerCapture(event.pointerId);
     const pointer = { x: event.clientX, y: event.clientY, zoom, pointerId: event.pointerId, lastX: 0, lastY: 0, engaged: false, clickedId };
     if (direction === 'move') {
-      const moving = new Set(resolveCarriedNodeIds(state.nodes, state.selectedNodeIds));
+      const moving = movingIds(state.nodes);
       gesture.current = { ...pointer, direction, ...snapshot(state.nodes.filter(node => moving.has(node.id))),
         resumeAutosave: deferCanvasAutosave() };
     } else gesture.current = { ...pointer, direction, ...beginResize(direction) };
@@ -328,22 +338,18 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   };
   // The marquee keeps its own whitespace. Each member's visible contour also
   // accepts a resize gesture for the captured set. Skip offscreen contours.
-  const memberSurfaces = selected.flatMap(node => {
+  const memberSurfaces = resizeTargets.flatMap(node => {
     const rect = nodeRect(node);
     const box = projectedBounds(rect, x, y, zoom);
     if (!active && (box.left + box.width < 0 || box.top + box.height < 0 || box.left > paneWidth || box.top > paneHeight)) return [];
     return [{ id: node.id, box, style: { left: rect.x - bounds.x, top: rect.y - bounds.y, width: rect.width, height: rect.height } }];
   });
-  const boundaries = sizeObjects ? [
-    { id: '', style: { left: 0, top: 0, width: '100%', height: '100%' } },
-    ...(selected.length > 1 ? memberSurfaces : []),
-  ] : memberSurfaces;
   const onScreen = screen.left < paneWidth && screen.left + screen.width > 0 && screen.top < paneHeight && screen.top + screen.height > 0;
-  const showPad = !!region && mode === 'editing' && !connecting && (onScreen || active === 'pad');
+  const showPad = resizeTargets.length > 0 && (!region || mode === 'editing') && !connecting && (onScreen || active === 'pad');
   let padStatus = '';
   if (showPad && active !== 'pad') {
     let minWidth = Infinity, maxWidth = 0, minHeight = Infinity, maxHeight = 0;
-    for (const node of selected) {
+    for (const node of resizeTargets) {
       const rect = nodeRect(node);
       minWidth = Math.min(minWidth, rect.width);
       maxWidth = Math.max(maxWidth, rect.width);
@@ -352,11 +358,12 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     }
     padStatus = fmt(t('selection.padDimensions'), { width: dimensionRange(minWidth, maxWidth), height: dimensionRange(minHeight, maxHeight) });
   }
-  return createPortal(<div ref={ref} data-type-surface="canvas-geometry" data-selection-resizer data-selection-region-surface={!region || undefined}
+  return createPortal(<><div ref={ref} data-type-surface="canvas-geometry" data-selection-resizer data-selection-region-surface={!region || undefined}
+    data-zero-width={bounds.width === 0 || undefined} data-zero-height={bounds.height === 0 || undefined}
     onPointerCancelCapture={() => { headerPress.current = null; }}
     role="group" aria-label={t('selection.region')} data-selection-gesture={active || undefined}
     data-selection-multiple={multiple || undefined}
-    data-single-selection-move={movable && selected.length === 1 || undefined} className="selection-resizer nodrag"
+    data-single-selection-move={movable && !multiple || undefined} className="selection-resizer nodrag"
     style={canvasBoundsStyle(bounds)}>
     {movable && !connecting && <button type="button" data-selection-move data-tooltip="" style={{ clipPath: clips.surface }}
       className={`selection-move-surface nodrag${active === 'move' ? ' is-moving' : ''}`}
@@ -384,19 +391,18 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         if (condenseGuard()) return;
         if (!region && retained) useCanvasEditing.getState().setSelectionRegion(null);
         const state = useStore.getState();
-        const moving = new Set(resolveCarriedNodeIds(state.nodes, state.selectedNodeIds));
         const step = event.shiftKey ? 10 : 1;
         state.pushHistory();
-        state.setNodes(state.nodes.map(node => moving.has(node.id) ? { ...node, position: { x: node.position.x + horizontal * step, y: node.position.y + vertical * step } } : node));
+        state.setNodes(translatedNodes(state.nodes, { moving: movingIds(state.nodes), x: horizontal * step, y: vertical * step }));
         state.pushHistory();
       }} />}
-    {!connecting && (!region || mode === 'editing' || sizeObjects && mode !== 'inactive') && boundaries.map(({ id, style }, index) =>
-      <div key={id} data-selection-shape-edges data-shape-node-id={id || undefined}
-        style={{ ...resizeControlStyle(zoom, true), ...style, clipPath: id ? clips.byMember.get(id) : clips.surface }}>
+    {!connecting && (!region || mode === 'editing') && memberSurfaces.map(({ id, style }, index) =>
+      <div key={id} data-selection-shape-edges data-shape-node-id={id}
+        style={{ ...resizeControlStyle(zoom, true), ...style, clipPath: clips.byMember.get(id) }}>
         {resizeEdges.map(edge => {
           const axis = edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : edge;
           return <button key={edge} type="button" tabIndex={index ? -1 : 0}
-            className="shape-resize-handle react-flow__resize-control nodrag nopan" data-resize-edge={edge} data-selection-resize={!sizeObjects || !id ? axis : undefined}
+            className="shape-resize-handle react-flow__resize-control nodrag nopan" data-resize-edge={edge} data-selection-resize={axis}
             data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
               : edge === 'top-right' || edge === 'bottom-left' ? 'resize-antidiagonal' : 'resize-diagonal'}
             aria-label={t(`resizeEdge.${edge}`)} data-tooltip="" data-resize-active={active === edge || undefined}
@@ -406,7 +412,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
             onKeyDown={event => resizeWithKeys(event, edge)} />;
         })}
       </div>)}
-    {showPad && <SelectionSpringPad key={JSON.stringify([target, ...selected.map(node => node.id)])}
+    {showPad && <SelectionSpringPad key={JSON.stringify([target, ...resizeTargets.map(node => node.id)])}
       pane={pane} screen={screen} zoom={zoom} members={memberSurfaces.map(member => member.box)}
       paneWidth={paneWidth} paneHeight={paneHeight} status={padStatus}
       onStart={() => {
@@ -421,5 +427,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       }}
       onFinish={cancel => { if (gesture.current?.direction === 'pad') finish(cancel); }}
       onNudge={(dx, dy) => nudge('bottom-right', dx, dy)} />}
-  </div>, viewportPortal);
+  </div>
+    {!region && <SelectionRegionResizeHandle region={{ rect: bounds }} fittedTarget={moveRoots.every(isFrameNode) ? 'frames' : 'nodes'}
+      style={canvasBoundsStyle(bounds)} onPreviewRect={setRangePreview} />}
+  </>, viewportPortal);
 }

@@ -1,67 +1,36 @@
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize, Minimize, X } from 'lucide-react';
-import type { Attachment } from '../types';
-import { useProjects } from '../store/projects';
 import { useT } from '../i18n';
-import { isImeComposing } from '../utils';
-import { questionAttachmentPatch, questionAttachmentText } from '../lib/question-attachment-edit';
-import { isEditableDocument } from '../lib/document-copy';
-import { isNotebook } from '../lib/notebook';
-import { useSessionDraft } from '../lib/use-session-draft';
-import { useUiStore } from '../lib/ui-store';
+import { attachmentOpenSurface } from '../lib/attachment-open-target';
+import { discardAttachmentDraft, useAttachmentContent } from '../lib/open-attachment';
+import AttachmentEditFields, { type FileViewProps } from './AttachmentEditFields';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import './QuestionAttachmentDialog.css';
 
-interface Props {
-  attachment: Attachment;
-  scopeKey?: string;
-  onClose: () => void;
-  onSave: (patch: Partial<Attachment>) => void;
+export default function QuestionAttachmentDialog(props: FileViewProps) {
+  if (attachmentOpenSurface(props.attachment) !== 'image-dialog') return null;
+  return <ImageDialog {...props} />;
 }
 
-export default function QuestionAttachmentDialog({ attachment, scopeKey = '', onClose, onSave }: Props) {
+function ImageDialog({ attachment, draftKey, onClose, onSave }: FileViewProps) {
   const t = useT();
   const heading = useId();
   const backdrop = useRef<HTMLDivElement>(null);
   const pressedBackdrop = useRef(false);
   const image = useRef<HTMLImageElement>(null);
   const [originalWidth, setOriginalWidth] = useState(0);
-  const [imageFailed, setImageFailed] = useState(false);
-  const isImage = attachment.type.startsWith('image/');
-  const textLabel = isImage ? 'attach.imageDescription'
-    : isEditableDocument(attachment) || isNotebook(attachment) || attachment.type === 'text/html'
-      ? 'attach.modelText' : 'attach.fileText';
-  const imageUrl = isImage && (attachment.content ? `data:${attachment.type};base64,${attachment.content}` : attachment.thumbnailUrl);
-  const lastDot = attachment.name.lastIndexOf('.');
-  const extension = lastDot > 0 ? attachment.name.slice(lastDot) : '';
-  const stem = extension ? attachment.name.slice(0, lastDot) : attachment.name;
-  const projectId = useProjects(state => state.activeId);
-  const draftKey = JSON.stringify([projectId, scopeKey, attachment.id]);
-  const nameKey = `question-attachment-name:${draftKey}`;
-  const textKey = `question-attachment-text:${draftKey}`;
-  const [name, setName] = useSessionDraft(nameKey, stem);
-  const savedText = questionAttachmentText(attachment);
-  const [text, setText] = useSessionDraft(textKey, savedText);
-  const canSave = !!name.trim() && (name.trim() !== stem || text !== savedText);
-  const discardAndClose = () => {
-    useUiStore.getState().setDraft(nameKey, '');
-    useUiStore.getState().setDraft(textKey, '');
-    onClose();
-  };
-  const save = () => {
-    if (!canSave) return;
-    onSave(questionAttachmentPatch(attachment, name.trim() + extension, text));
-    discardAndClose();
-  };
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const original = useAttachmentContent(attachment);
+  const imageUrl = original ? `data:${attachment.type.trim().toLowerCase()};base64,${original}` : attachment.thumbnailUrl;
 
   // The backdrop belongs to the modal too. Dismissing it must not dismiss
   // a question editor underneath or send the click through to the canvas.
   useDismissableLayer({ open: true, refs: [backdrop], modal: true, priority: 50,
-    onDismiss: reason => { if (reason === 'escape') discardAndClose(); else onClose(); } });
+    onDismiss: reason => { if (reason === 'escape') discardAttachmentDraft(draftKey); onClose(); } });
 
   return createPortal(<div ref={backdrop} className="question-attachment-backdrop nodrag nopan nowheel"
-    data-type-surface="portal" data-cursor="neutral"
+    data-type-surface="portal" data-cursor="neutral" data-export-omit="attachment"
     onPointerDown={event => { pressedBackdrop.current = event.target === event.currentTarget; event.stopPropagation(); }}
     onClick={event => {
       event.stopPropagation();
@@ -69,22 +38,16 @@ export default function QuestionAttachmentDialog({ attachment, scopeKey = '', on
     }}
     onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
     <div role="dialog" aria-modal="true" aria-labelledby={heading} data-question-attachment-dialog
-      className="question-attachment-dialog" onKeyDown={event => {
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !isImeComposing(event)) {
-          event.preventDefault();
-          event.stopPropagation();
-          save();
-        }
-      }}>
+      className="question-attachment-dialog">
       <header>
         <h2 id={heading} className="text-title font-semibold truncate" data-tooltip={attachment.name} data-tooltip-overflow>{attachment.name}</h2>
         <button type="button" aria-label={t('common.close')} onClick={onClose} className="question-attachment-icon"><X size={18} aria-hidden /></button>
       </header>
       <div className="question-attachment-fields">
-        {isImage && <div className="question-attachment-image-frame">
-          {imageUrl && !imageFailed ? <>
+        <div className="question-attachment-image-frame">
+          {imageUrl && imageUrl !== failedUrl ? <>
             <div className="question-attachment-image-scroll" data-actual-size={!!originalWidth || undefined}>
-              <img ref={image} src={imageUrl} alt={attachment.name} data-attachment-original onError={() => setImageFailed(true)}
+              <img ref={image} src={imageUrl} alt={attachment.name} data-attachment-original onError={() => setFailedUrl(imageUrl)}
                 style={originalWidth ? { width: `calc(${originalWidth}px / var(--ui-scale))` } : undefined} />
             </div>
             <button type="button" aria-label={t(originalWidth ? 'attach.fitImage' : 'attach.actualSize')}
@@ -92,25 +55,10 @@ export default function QuestionAttachmentDialog({ attachment, scopeKey = '', on
               {originalWidth ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
             </button>
           </> : <p className="p-4 text-control text-ink-muted" role="status">{t('attach.imageUnavailable')}</p>}
-        </div>}
-        <label className="question-attachment-field text-control">
-          <span>{t('attach.fileName')}</span>
-          <span data-editor-frame="field" className="question-attachment-name-field">
-            <input data-editor="embedded" data-attachment-name value={name} aria-label={t('attach.fileName')} onChange={event => setName(event.target.value)} />
-            {extension && <span aria-hidden="true">{extension}</span>}
-          </span>
-        </label>
-        <label className="question-attachment-field text-control">
-          <span>{t(textLabel)}</span>
-          <textarea rows={isImage ? 2 : 9} value={text} data-attachment-text data-editor="body" data-editor-border="line" className="resize-y"
-            disabled={!!attachment.isExtracting} placeholder={attachment.isExtracting ? t('attach.extracting') : undefined}
-            onChange={event => setText(event.target.value)} />
-        </label>
+        </div>
+        {draftKey !== null ? <AttachmentEditFields {...{ attachment, draftKey, onClose, onSave }} />
+          : attachment.extractedText && <p className="text-body whitespace-pre-wrap">{attachment.extractedText}</p>}
       </div>
-      <footer className="editor-actions">
-        <button type="button" onClick={discardAndClose} data-editor-action="cancel">{t('common.cancel')}</button>
-        <button type="button" data-attachment-save disabled={!canSave} onClick={save} data-editor-action="save">{t('common.save')}</button>
-      </footer>
     </div>
   </div>, document.body);
 }

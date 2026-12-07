@@ -34,6 +34,7 @@
 .docx-preview-block { display: flow-root; }
 .docx-preview-spacer { transition-property: none; }
 .docx-engine { position: absolute; inset: 0; height: 100%; width: 100%; min-height: 0; min-width: 0; color: #000; color-scheme: light; }
+.docx-zoom-frame { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: var(--color-wash); pointer-events: none; }
 .docx-engine .superdoc { height: 100%; }
 /* Only the paper can place a document caret; outer gutters and page gaps
    belong to the viewer. Native links and resize controls keep their cursors. */

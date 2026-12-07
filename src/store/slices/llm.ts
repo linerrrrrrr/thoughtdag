@@ -19,6 +19,7 @@ import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-ex
 import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
 import { resolveNodeNumberReferences } from '../../lib/node-numbers';
 import { pruneHighlights } from '../../lib/highlight-match';
+import { pauseOwnerQueues } from '../prompt-queues';
 
 /** A picker mention or typed number adds the same visible reference wire. */
 function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode[], edges: ThoughtEdge[], picked: string[] = []): ThoughtEdge[] {
@@ -144,7 +145,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     triggerParadigmCascade(get, nodeId);
   },
 
-  editQuestion: async (nodeId, question, execution) => {
+  editQuestion: async (nodeId, question, execution, queued) => {
     if (condenseGuard()) return;
     get().pushHistory();
     get().logEvent('edit-question', nodeId, { chars: question.length });
@@ -175,7 +176,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
             ? { questions: n.data.responses.map((_, i) => n.data.questions?.[i] ?? prevQuestion) }
             : {}),
           ...firstAsk,
-          question, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
+          question, initialDraftText: undefined, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
           highlights: pruneHighlights(n.data.highlights, undefined, question),
         } } : n
       ),
@@ -187,12 +188,12 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       n.id === nodeId ? { ...n, data: { ...n.data, question: '', response: '' } } : n
     ), get().edges, editNode?.data.excludedAttachmentIds, editNode?.data.includedAttachmentIds, shownStaleIds(get()));
     const contextMessages = editCtx.messages;
-    contextMessages.push({ role: 'user', content: question });
+    contextMessages.push({ role: 'user', content: question || (editNode?.data.attachments?.length ? t('promptQueue.filesOnly') : question) });
 
     // Append, never replace: the old (question, answer) pairs stay switchable
     // — an edited question must not orphan or erase the versions written
     // against the old wording.
-    await runNodeGeneration(set, get, nodeId, { question, messages: contextMessages, images: editCtx.images, versionMode: 'append', sources: editCtx.sources });
+    await runNodeGeneration(set, get, nodeId, { question, messages: contextMessages, images: editCtx.images, versionMode: 'append', sources: editCtx.sources, queued });
   },
 
   regenerate: async (nodeId: string) => {
@@ -464,6 +465,7 @@ ${intent.trim()}` : ''}` },
   },
 
   stopGeneration: (nodeId: string) => {
+    pauseOwnerQueues(nodeId);
     if (requestAgentStop(nodeId)) return;
     const controller = activeAbortControllers.get(nodeId);
     if (controller) {

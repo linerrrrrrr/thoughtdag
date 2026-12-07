@@ -298,8 +298,8 @@ export async function updateStoredValue<T>(key: string, apply: (current: T | und
 export async function get<T = unknown>(key: IDBValidKey): Promise<T | undefined> {
   if (!locator || (typeof key === 'string' && BROWSER_ONLY_KEYS.has(key))) return browserGet<T>(key);
   if (typeof key !== 'string') throw new Error('Unsupported storage key');
-  try { return await diskRead('kv', key) as T | undefined; }
-  catch (error) { reportFailure(); throw error; }
+  // Attachment readers handle read errors locally. Only write failures can leave edits unsaved.
+  return diskRead('kv', key) as Promise<T | undefined>;
 }
 
 export async function set(key: IDBValidKey, value: unknown): Promise<void> {

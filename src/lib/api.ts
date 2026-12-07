@@ -221,6 +221,12 @@ export async function llmCallAnswered(contextMessages: ContextMessage[], images?
 }
 
 export interface StreamCallbacks {
+  queueRun?: import('./prompt-queue/types').RunIdentity;
+  onRunStarted?: () => void;
+  onRunCompleted?: () => void;
+  onGuidanceReady?: (files: boolean) => void;
+  /** The model selected by the proxy, including its default for an unknown selection. */
+  onModelResolved?: (model: string) => void;
   /** An authoritative public runtime item snapshot, including progress and command output. */
   onAgentActivity?: (item: import('../types').AgentActivityEntry) => void;
   /** The model started a tool call (web_search / arxiv_search / semantic_scholar). */
@@ -387,6 +393,7 @@ export async function llmCallStream(
       throw new Error(errorText(err, `HTTP ${res.status}`));
     }
 
+    cbs.onRunStarted?.();
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -405,10 +412,11 @@ export async function llmCallStream(
         const trimmed = line.trim();
         if (!trimmed || !trimmed.startsWith('data: ')) continue;
         const data = trimmed.slice(6);
-        if (data === '[DONE]') continue;
+        if (data === '[DONE]') { cbs.onRunCompleted?.(); continue; }
         try {
           const parsed = JSON.parse(data);
           if (parsed.error) throw new Error(errorText(parsed.error, 'Upstream stream error'));
+          if (typeof parsed.model === 'string') cbs.onModelResolved?.(parsed.model);
           if (parsed.text) {
             full += parsed.text;
             chunkCb(parsed.text, full);

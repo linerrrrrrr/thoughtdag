@@ -1,10 +1,19 @@
 import type { AgentTurnOptions, ThoughtNode, ThoughtEdge, Highlight, Attachment, CanvasEvent, CanvasOp, Ladder } from '../types';
 import type { QuestionExecutionSelection } from '../lib/node-execution';
+import type { PromptQueueEntries, PromptQueueResources, PromptQueueSave } from '../lib/prompt-queue/canvas-data';
+import type { RunObservation } from '../lib/prompt-queue/types';
+
+export interface QueuedAsk {
+  requestId: string;
+  projectId: string;
+  onStarted: (run: RunObservation) => void;
+}
 
 export interface StaleVerdict { fp: string; p: number; changed: string[] }
 export interface Snapshot {
   nodes: ThoughtNode[];
   edges: ThoughtEdge[];
+  queueEntries?: PromptQueueEntries;
 }
 
 export interface EventSlice {
@@ -61,6 +70,7 @@ export interface NodeSlice {
   batchDelete: (nodeIds: string[], edgeIds?: string[]) => void;
   /** Duplicate the multi-selection as a detached copy: inner edges kept, boundary edges cut, attachments shared by reference under new ids (undoable). */
   duplicateSelection: (nodeIds: string[]) => void;
+  insertSelectionCopy: (fragment: import('../lib/canvas-selection').CanvasFragment, position?: { x: number; y: number }) => boolean;
   /** Re-run the column-tree layout over the whole graph (undoable). */
   relayout: () => void;
   /** Stack the selected nodes into one vertical column, in conversation order (undoable). */
@@ -111,7 +121,7 @@ export interface AddQuestionOptions {
 
 export interface LlmSlice {
   addQuestion: (question: string, opts?: AddQuestionOptions) => void;
-  editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection) => void;
+  editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection, queued?: QueuedAsk) => void | Promise<void>;
   /** A paradigm human turn: record the question WITHOUT generating (the
    *  answers belong to downstream prompt nodes), then advance the cascade. */
   submitHumanTurn: (nodeId: string, question: string) => void;
@@ -152,8 +162,10 @@ export interface AttachmentSlice {
 }
 
 export type StoreState = HistorySlice & NodeSlice & LlmSlice & HighlightSlice & AttachmentSlice & ReplaySlice & EventSlice & {
+  queueEntries: PromptQueueEntries;
+  queueResources: PromptQueueResources;
   setMeasuredNodes: (nodes: ThoughtNode[]) => void;
   measurementRevision: number;
 };
 
-export type PersistedState = { nodes: ThoughtNode[]; edges: ThoughtEdge[]; events?: CanvasEvent[]; lastNodeNumber?: number };
+export type PersistedState = { nodes: ThoughtNode[]; edges: ThoughtEdge[]; events?: CanvasEvent[]; lastNodeNumber?: number; promptQueues?: PromptQueueSave };

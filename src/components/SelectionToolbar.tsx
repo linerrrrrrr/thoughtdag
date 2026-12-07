@@ -6,7 +6,6 @@ import type { ThoughtNode } from '../types';
 import { confirmDialog, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { effectiveNodeGeometry, nodeGeometryMinimum, nodeGeometryMaximum } from '../lib/node-geometry';
-import { useCanvasEditing } from '../lib/canvas-editing';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
 import { isImeComposing } from '../utils';
@@ -32,9 +31,6 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const editor = useRef<HTMLDivElement>(null);
   const lock = useRef<HTMLInputElement>(null);
   const kind = selectedNodes[0]?.data.stepKind === 'frame' ? 'frames' : 'nodes';
-  const editingMarquee = useCanvasEditing(state => state.selectionRegionMode === 'editing' && state.selectionTarget === kind && !state.layoutPreview);
-  const sizingObjects = useCanvasEditing(state => state.selectionHandleTarget === 'objects');
-  const sizingLocked = useUiStore(state => state.condenseRun.status === 'building');
   const draftKey = `selection-geometry:${project}:${kind}:${JSON.stringify(selectedNodes.map(node => node.id).sort())}`;
   const [draftText, setDraftText] = useSessionDraft(draftKey, '{}');
   const draft = useMemo<GeometryDraft>(() => {
@@ -184,19 +180,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
 
   return <div ref={editor} onBlur={dismiss.onBlur} data-node-format-geometry>
     <section className="px-4 py-3 space-y-3" aria-label={t('format.size')}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-title font-semibold text-ink">{t('format.size')}</h3>
-        {editingMarquee && <button type="button" data-selection-handle-toggle aria-pressed={sizingObjects}
-          disabled={sizingLocked} aria-description={sizingLocked ? t('condense.editLocked') : undefined}
-          data-tooltip={t(sizingLocked ? 'condense.editLocked' : sizingObjects ? 'selection.backToRange' : 'selection.showObjectHandles')}
-          className={`${buttonClass} border border-line aria-pressed:bg-accent/10 aria-pressed:text-accent`}
-          onKeyDown={event => {
-            if (isImeComposing(event) && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
-          }}
-          onClick={() => useCanvasEditing.getState().setSelectionHandleTarget(sizingObjects ? 'range' : 'objects')}>
-          {t('selection.sizeOnCanvas')}
-        </button>}
-      </div>
+      <h3 className="text-title font-semibold text-ink">{t('format.size')}</h3>
       <div className="grid gap-3">{field('width')}{field('height')}</div>
       {error && (error.field === 'width' || error.field === 'height') &&
         <p id={errorId} className="text-control text-danger" role="alert">{error.message}</p>}

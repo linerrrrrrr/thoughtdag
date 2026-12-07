@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const stubs = {
-  api: 'export const llmCallAnswered = (messages, images, model, opts) => globalThis.__metadataCall(messages, model, opts);',
+  api: `export const llmCallAnswered = (messages, images, model, opts) => globalThis.__metadataCall(messages, model, opts);
+        export function llmCallStream() { throw new Error("Unexpected streaming request"); }`,
   'use-models': 'export const getModelsOnce = async () => ({ default: "api/one", models: [{ id: "api/one" }, { id: "api/two" }] });',
   'agent-runtime': 'export const isAgentModel = (id) => id?.startsWith("agent/");',
   'harness-bridge': 'export const isHarnessAgentModel = (id) => id?.startsWith("harness/");',

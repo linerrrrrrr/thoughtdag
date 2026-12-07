@@ -150,6 +150,8 @@ try {
   assert.deepEqual(await selected(), []); assert.equal(await reading(), 'b');
   await node('a').locator('[data-conversation-answer]').dblclick();
   assert.equal(await reading(), 'b', 'answer double-click does not change the reading target');
+  // Opening the reading column can pan part of A's header past the canvas edge.
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 0, zoom: 0.9 }, { duration: 0 }));
   await node('a').locator('.thought-node-header button').first().dblclick();
   assert.equal(await reading(), 'b', 'header controls retain their own actions');
   await page.evaluate(async () => (await import('/src/lib/node-detail.ts')).setNodeDetail('a'));
@@ -214,6 +216,7 @@ try {
   await format.waitFor();
   assert.equal(await format.getByRole('button', { name: 'View details', exact: true }).count(), 0);
   await assertPanelsFit();
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 0, zoom: 0.9 }, { duration: 0 }));
   await node('a').locator('[data-node-details]').click(); assert.equal(await reading(), 'a');
   assert.deepEqual(await selected(), ['b']);
   await screenshot('overview-dark-english');

@@ -1,9 +1,9 @@
-import { useState, useRef, useCallback } from 'react';
-import { AlertTriangle, BookOpen, Check, ChevronRight, Loader2, Minus, Paperclip, X } from 'lucide-react';
-import { fileIconFor } from '../../lib/content-icons';
-import { useUiStore } from '../../lib/ui-store';
-import { attachmentFileAccept } from '../../lib/attachments';
-import { importNodeFiles } from '../../lib/node-file-import';
+import { AlertTriangle, Check, ChevronRight, Loader2, Minus, X } from 'lucide-react';
+import { fileIdentity } from '../../lib/file-identity';
+import { fileKindIcons } from '../../lib/content-icons';
+import { isFileMaterial } from '../../lib/node-files';
+import { nodeAttachmentSource, openAttachment } from '../../lib/open-attachment';
+import { attachmentOpenSurface } from '../../lib/attachment-open-target';
 import { isNotebook } from '../../lib/notebook';
 import { useT, fmt } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
@@ -11,7 +11,7 @@ import type { Attachment } from '../../types';
 
 export default function AttachmentsSection({
   nodeId,
-  attachments,
+  attachments: allAttachments,
   excludedAttachmentIds,
   includedAttachmentIds,
   removeAttachment,
@@ -29,37 +29,15 @@ export default function AttachmentsSection({
   getInheritedAttachments: (nodeId: string) => { attachment: Attachment; sourceNodeId: string; sourceQuestion: string; excludedByAncestor: boolean }[];
 }) {
   const t = useT();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const inherited = getInheritedAttachments(nodeId);
+  const attachments = allAttachments.filter(isFileMaterial);
+  const inherited = getInheritedAttachments(nodeId).filter(item => isFileMaterial(item.attachment));
   const excludeSet = new Set(excludedAttachmentIds);
-
-  const handleFile = useCallback((file: File) => {
-    void importNodeFiles(nodeId, [file]);
-  }, [nodeId]);
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    for (const file of Array.from(e.dataTransfer.files)) {
-      handleFile(file);
-    }
-  }, [handleFile]);
-
-  const handlePaste = useCallback((e: React.ClipboardEvent) => {
-    for (const item of Array.from(e.clipboardData.items)) {
-      if (item.kind === 'file') {
-        const file = item.getAsFile();
-        if (file) handleFile(file);
-      }
-    }
-  }, [handleFile]);
 
   const hasContent = attachments.length > 0 || inherited.length > 0;
 
   return (
     <div className="panel-card px-4 py-3">
-      <details className="group">
+      <details open className="group">
         <summary className="text-control font-semibold text-warm hover:text-warm/80 transition-colors flex items-center gap-1.5 select-none">
           <ChevronRight size={12} strokeWidth={1.75} className="transition-transform group-open:rotate-90" />
           {t('attach.title')}
@@ -70,58 +48,21 @@ export default function AttachmentsSection({
           )}
         </summary>
         <div className="mt-2 space-y-3">
-          {/* Upload area */}
-          {!isViewerMode && <div data-export-omit="files"
-            onDrop={handleDrop}
-            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-            onDragLeave={() => setIsDragging(false)}
-            onPaste={handlePaste}
-            onClick={() => fileInputRef.current?.click()}
-            data-cursor="action" className={`border-2 border-dashed rounded-content px-4 py-3 text-center transition-all ${
-              isDragging
-                ? 'border-accent bg-accent/5'
-                : 'border-line hover:border-accent/40 hover:bg-surface'
-            }`}
-          >
-            <p className="text-control text-ink-faint">
-              {isDragging ? t('attach.dropHere') : <><Paperclip size={14} strokeWidth={1.75} className="inline" /> {t('attach.upload')}</>}
-            </p>
-            <p className="text-control text-ink-faint/60 mt-0.5">{t('attach.types')}</p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept={attachmentFileAccept()}
-              className="hidden"
-              onChange={(e) => {
-                for (const file of Array.from(e.target.files || [])) {
-                  handleFile(file);
-                }
-                e.target.value = '';
-              }}
-            />
-          </div>}
-
           {/* Local attachments */}
           {attachments.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-control text-ink-faint font-medium">{t('attach.thisNode')}</span>
               {attachments.map((att) => {
-                const Icon = fileIconFor(att.name, att.type);
                 return <div key={att.id} className="flex items-center gap-2 bg-wash rounded-content px-3 py-2 group">
-                  {att.thumbnailUrl ? (
-                    <img src={att.thumbnailUrl} className="w-8 h-8 rounded-content object-cover shrink-0" alt={att.name} />
-                  ) : (
-                    <span className="w-8 h-8 rounded-tag bg-line flex items-center justify-center text-control text-ink-muted shrink-0"><Icon size={16} strokeWidth={1.75} /></span>
-                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-control text-ink truncate" data-tooltip={att.name} data-tooltip-overflow>{att.name}</p>
-                    <p className="text-meta text-ink-faint">
+                    <AttachmentRowButton attachment={att} owner={nodeId} origin={nodeId}>
+                    <span className="text-meta text-ink-faint">
                       {(att.size / 1024).toFixed(1)} KB
                       {att.isExtracting && <span className="ml-1 text-accent"><Loader2 className="animate-spin inline" size={12} strokeWidth={1.75} /> {t('attach.extracting')}</span>}
                       {att.numPages != null && <span className="ml-1 text-ink-muted">• {fmt(t('attach.pages'), { n: att.numPages })}</span>}
                       {att.renderMode && <span className="ml-1 text-ink-muted">• {att.renderMode === 'full' ? t('attach.textVision') : t('attach.textOnly')}</span>}
-                    </p>
+                    </span>
+                    </AttachmentRowButton>
                     {/* Render mode toggle for PDFs with >10 pages */}
                     {att.type === 'application/pdf' && att.numPages != null && att.numPages > 10 && !att.isExtracting && (
                       <div className="mt-1 flex items-center gap-1.5">
@@ -155,15 +96,6 @@ export default function AttachmentsSection({
                       </div>
                     )}
                   </div>
-                  {att.type === 'application/pdf' && !att.isExtracting && (
-                    <button
-                      data-open-export-reader={nodeId} data-document-open={att.id} onClick={() => useUiStore.getState().setReaderNodeId(nodeId)}
-                      aria-label={t('attach.openReader')}
-                      className="text-ink-faint hover:text-accent transition-colors shrink-0"
-                    >
-                      <BookOpen size={14} strokeWidth={1.75} />
-                    </button>
-                  )}
                   {!isViewerMode && <button
                     data-export-omit="edit" onClick={() => removeAttachment(nodeId, att.id)}
                     aria-label={t('actions.removeAttachment')}
@@ -185,32 +117,15 @@ export default function AttachmentsSection({
                 const includeSet = new Set(includedAttachmentIds);
                 const isOverridden = includeSet.has(att.id); // re-included despite ancestor exclusion
                 const isEffectivelyExcluded = isExcludedSelf || (excludedByAncestor && !isOverridden);
-                const Icon = fileIconFor(att.name, att.type);
                 return (
-                  <div key={att.id} className={`flex items-center gap-2 rounded-content px-3 py-2 transition-all ${isEffectivelyExcluded ? 'bg-red-50/50 opacity-50' : 'bg-wash'}`}>
-                    {att.thumbnailUrl ? (
-                      <img src={att.thumbnailUrl} className="w-8 h-8 rounded-content object-cover shrink-0" alt={att.name} />
-                    ) : (
-                      <span className="w-8 h-8 rounded-tag bg-line flex items-center justify-center text-control text-ink-muted shrink-0"><Icon size={16} strokeWidth={1.75} /></span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-control truncate ${isEffectivelyExcluded ? 'text-ink-faint line-through' : 'text-ink'}`}
-                        data-tooltip={att.name} data-tooltip-overflow>{att.name}</p>
-                      <p className="flex items-center gap-1 text-meta text-ink-faint">
+                  <div key={JSON.stringify([sourceNodeId, att.id])} className={`flex items-center gap-2 rounded-content px-3 py-2 transition-all ${isEffectivelyExcluded ? 'bg-red-50/50 opacity-50' : 'bg-wash'}`}>
+                    <AttachmentRowButton attachment={att} owner={sourceNodeId} origin={nodeId} excluded={isEffectivelyExcluded}>
+                      <span className="flex items-center gap-1 text-meta text-ink-faint">
                         <span className="truncate" data-tooltip={sourceQuestion} data-tooltip-overflow>← {sourceQuestion}</span>
                         {excludedByAncestor && !isOverridden && !isExcludedSelf && <span className="shrink-0 text-amber-500">• {t('attach.excludedUpstream')}</span>}
                         {isOverridden && <span className="shrink-0 text-green-500">• {t('attach.reIncluded')}</span>}
-                      </p>
-                    </div>
-                    {att.type === 'application/pdf' && (
-                      <button
-                        data-open-export-reader={sourceNodeId} data-document-open={att.id} onClick={() => useUiStore.getState().setReaderNodeId(sourceNodeId)}
-                        aria-label={t('attach.openReader')}
-                        className="text-ink-faint hover:text-accent transition-colors shrink-0"
-                      >
-                        <BookOpen size={14} strokeWidth={1.75} />
-                      </button>
-                    )}
+                      </span>
+                    </AttachmentRowButton>
                     <button
                       data-export-omit="edit" onClick={() => toggleExcludeAttachment(nodeId, att.id, excludedByAncestor)}
                       aria-pressed={!isEffectivelyExcluded}
@@ -239,4 +154,25 @@ export default function AttachmentsSection({
       </details>
     </div>
   );
+}
+
+function AttachmentRowButton({ attachment, owner, origin, excluded, children }: {
+  attachment: Attachment; owner: string; origin: string; excluded?: boolean; children: React.ReactNode;
+}) {
+  const t = useT();
+  const Icon = fileKindIcons[fileIdentity(attachment.name, attachment.type).kind];
+  const pdf = attachment.type === 'application/pdf';
+  return <button type="button" data-attachment-open={attachment.id} data-export-reading-label
+    data-open-export-reader={pdf ? owner : undefined} data-document-open={pdf ? attachment.id : undefined}
+    aria-haspopup={attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined}
+    aria-label={fmt(t('inputRegion.open'), { name: attachment.name })} data-tooltip={attachment.name} data-tooltip-overflow
+    className="flex items-center gap-2 min-w-0 w-full flex-1 text-left rounded-control hover:text-accent"
+    onClick={() => openAttachment(nodeAttachmentSource(owner, origin), attachment)}>
+    {attachment.thumbnailUrl ? <img src={attachment.thumbnailUrl} className="w-8 h-8 rounded-content object-cover shrink-0" alt="" /> :
+      <span className="w-8 h-8 rounded-tag bg-line flex items-center justify-center text-ink-muted shrink-0"><Icon size={16} strokeWidth={1.75} /></span>}
+    <span className="min-w-0 flex-1">
+      <span className={`block text-control truncate ${excluded ? 'text-ink-faint line-through' : ''}`}>{attachment.name}</span>
+      {children}
+    </span>
+  </button>;
 }

@@ -1,5 +1,8 @@
 {
   "boundaries": {
+    "src/components/prompt-queue/PromptQueueDragPreview.tsx": {
+      "[data-prompt-drag-preview]": "prompt-queue-drag"
+    },
     "src/components/DocxCardPreview.tsx": {
       ".docx-frozen-reading": "reading",
       ".docx-preview-body": "native-document"
@@ -112,7 +115,7 @@
     "src/components/focus-panel/AgentInstructionInput.tsx": {
       "[data-agent-instruction]": "portal"
     },
-    "src/components/focus-panel/index.tsx": {
+    "src/components/focus-panel/ReadingPanelShell.tsx": {
       "[data-focus-panel]": "reading"
     },
     "src/components/ui/BackupDialog.tsx": {

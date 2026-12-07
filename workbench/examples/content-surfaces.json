@@ -226,5 +226,35 @@
     "file": "src/components/MaterialReader.tsx",
     "symbol": "flyToCanvas",
     "group": "content"
+  },
+  {
+    "key": "AttachmentBody",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "AttachmentBody",
+    "group": "content"
+  },
+  {
+    "key": "AttachmentDetails",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "AttachmentDetails",
+    "group": "content"
+  },
+  {
+    "key": "FileContent",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "FileContent",
+    "group": "content"
+  },
+  {
+    "key": "ImageDialog",
+    "file": "src/components/QuestionAttachmentDialog.tsx",
+    "symbol": "ImageDialog",
+    "group": "content"
+  },
+  {
+    "key": "AttachmentRowButton",
+    "file": "src/components/focus-panel/AttachmentsSection.tsx",
+    "symbol": "AttachmentRowButton",
+    "group": "content"
   }
 ]

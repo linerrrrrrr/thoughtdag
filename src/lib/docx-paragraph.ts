@@ -7,6 +7,24 @@ type Indentation = Omit<OperationInput<'format.paragraph.setIndentation'>, 'targ
 type LineRule = 'auto' | 'exact' | 'atLeast';
 type SpecialIndent = 'none' | 'firstLine' | 'hanging';
 
+interface DocxStyleCatalog {
+  styles: readonly { id: string; name: string; locked: boolean; provenance: string }[];
+  defaults: { paragraphStyleId?: string | null };
+}
+
+export interface DocxParagraphAdapter {
+  styleCatalog(): DocxStyleCatalog;
+  applyBatches(batches: Batch[]): boolean;
+}
+
+export const docxParagraphAdapters = new WeakMap<SuperDoc, DocxParagraphAdapter>();
+
+export async function readDocxStyleCatalog(instance: SuperDoc): Promise<DocxStyleCatalog | undefined> {
+  const adapter = docxParagraphAdapters.get(instance);
+  if (adapter) return adapter.styleCatalog();
+  return instance.activeEditor?.doc?.styles.getCatalog({ view: 'currentDocument', types: ['paragraph', 'linked'], includeHidden: true });
+}
+
 export interface ParagraphFields {
   before: string;
   after: string;
@@ -130,6 +148,8 @@ export async function applyParagraphOperations(instance: SuperDoc, paragraphs: P
       batches.push({ targets: targets.slice(i, i + 1000), operations });
     }
   }
+  const adapter = docxParagraphAdapters.get(instance);
+  if (adapter) return adapter.applyBatches(batches);
   if (batches.length === 1) {
     const result = await doc.format.paragraph.applyBatch(batches[0]);
     return result.success || result.failure.code === 'NO_OP';

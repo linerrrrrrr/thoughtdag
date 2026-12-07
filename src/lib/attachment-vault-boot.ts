@@ -2,7 +2,8 @@ import { diskStorageNamespace, get as idbGet } from './disk-storage';
 import { useStore } from '../store';
 import { useProjects, projectStorageKey } from '../store/projects';
 import { internNodes, gcVault } from './attachment-vault';
-import type { ThoughtNode } from '../types';
+import type { Attachment, ThoughtNode } from '../types';
+import type { PromptQueueSave } from './prompt-queue/canvas-data';
 import { DOCX_MIME_TYPE } from './document-copy';
 
 // Store-aware vault plumbing lives in its own module: attachment-vault.ts
@@ -32,12 +33,22 @@ export async function gcVaultAtBoot(): Promise<void> {
     // graph save. A sweep based on one window cannot establish ownership.
     if (diskStorageNamespace() !== 'browser') return;
     const ids = new Set<string>();
-    for (const n of useStore.getState().nodes) for (const a of n.data.attachments ?? []) ids.add(a.contentVaultId ?? a.id);
+    const keep = (a: Attachment) => ids.add(a.contentVaultId ?? a.id);
+    const keepNode = (n: ThoughtNode) => {
+      for (const a of n.data.attachments ?? []) keep(a);
+      for (const record of n.data.promptGuidance ?? []) for (const a of record.attachments) keep(a);
+    };
+    const canvas = useStore.getState();
+    canvas.nodes.forEach(keepNode);
+    Object.values(canvas.queueResources).forEach(keep);
+    for (const snapshot of canvas.history) snapshot.nodes.forEach(keepNode);
     for (const p of useProjects.getState().projects) {
       const raw = await idbGet(projectStorageKey(p.id));
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const nodes = (parsed?.state?.nodes ?? []) as ThoughtNode[];
-      for (const n of nodes) for (const a of n.data.attachments ?? []) ids.add(a.contentVaultId ?? a.id);
+      nodes.forEach(keepNode);
+      const queues = parsed?.state?.promptQueues as PromptQueueSave | undefined;
+      if (queues) Object.values(queues.resources).forEach(keep);
     }
     const swept = await gcVault(ids);
     if (swept > 0) console.info(`[thoughtdag] vault GC: swept ${swept} orphaned payload(s)`);

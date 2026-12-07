@@ -52,7 +52,7 @@ function encodeText(text: string) {
   for (let i = 0; i < bytes.length; i += 32768) chars += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(chars);
 }
-async function bytesOf(att: Attachment) {
+export async function nodeAttachmentBytes(att: Attachment) {
   if (hasNativeDocxSource(att)) return loadDocumentContent(att);
   if (att.type === 'application/pdf') return loadNodePdfFile(att);
   const content = await loadAttachmentContent(att);
@@ -110,7 +110,7 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
     const vaultKey = nodeFileVaultKey(att);
     if (vaultKey && supportsVaultFileEnsure()) return managedDocumentFile(key, { op: 'ensureVault', vaultKey,
       ...(att.size >= LARGE_PDF_BYTES && { background: true }) });
-    const bytes = await bytesOf(att);
+    const bytes = await nodeAttachmentBytes(att);
     if (!bytes && (att.contentInVault || (binary(att) && att.size > 0))) throw new Error(t('document.openFailed'));
     return managedDocumentFile(key, { op: 'ensure', base64: bytes });
   };
@@ -121,14 +121,14 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
     if (file && file.base64 === undefined && att.extractedBy === 'manual' && !binary(att) && !att.contentInVault) {
       // A text edit may have been persisted just before reload, while the
       // managed file still has the last synchronized bytes.
-      file = await managedDocumentFile(key, { op: 'write', expectedRevision: file.revision, base64: await bytesOf(att) });
+      file = await managedDocumentFile(key, { op: 'write', expectedRevision: file.revision, base64: await nodeAttachmentBytes(att) });
       if (file?.conflict) file = await managedDocumentFile(key, { op: 'read' });
     }
     file ??= await ensure();
   } else if (!sameBytes(prior.attachment, att)) {
     // An undo, redo or canvas edit restored different bytes. A concurrent
     // disk save must not be overwritten by this change.
-    const bytes = await bytesOf(att);
+    const bytes = await nodeAttachmentBytes(att);
     const live = current(key);
     if (!live || !sameBytes(live, att)) throw new Error(t('document.editChanged'));
     file = await managedDocumentFile(key, { op: 'write', expectedRevision: prior.file.revision, base64: bytes });

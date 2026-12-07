@@ -158,7 +158,8 @@ upstream.close();
 // keyed by module name: the test and the code under test must share one instance of each
 const STUBS = {
   api: `export async function llmCallAnswered(messages, images, model, opts) { return globalThis.__llm(model, messages, opts); }
-            export async function llmCall(messages, images, model, opts) { return (await globalThis.__llm(model, messages, opts)).text; }`,
+            export async function llmCall(messages, images, model, opts) { return (await globalThis.__llm(model, messages, opts)).text; }
+            export function llmCallStream() { throw new Error("Unexpected streaming request"); }`,
   'use-models': 'export async function getModelsOnce() { return globalThis.__models; }',
   'agent-runtime': "export const isAgentModel = (id) => /^(pi|codex|claude)\\//.test(id ?? '');",
   'harness-bridge': "export const isHarnessAgentModel = (id) => !!id && (id === 'harness/agent' || id.startsWith('harness/agent/'));",

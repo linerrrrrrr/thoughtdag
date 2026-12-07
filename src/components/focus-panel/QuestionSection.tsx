@@ -48,7 +48,7 @@ export default function QuestionSection({
   const isHuman = data.stepKind === 'human';
   const projectId = useProjects(state => state.activeId);
   const draftKey = nodeDraftKey('question-edit', projectId, nodeId);
-  const [editValue, setEditValue] = useSessionDraft(draftKey, question);
+  const [editValue, setEditValue] = useSessionDraft(draftKey, data.initialDraftText ?? question);
   const { awaiting, editing: isEditing, showEditor, draftBubble } =
     questionPresentation(data, 'panel', editValue, displayQuestion);
   const executionDraft = useQuestionExecutionDraft(nodeId, data, !isHuman && !awaiting);
@@ -86,7 +86,7 @@ export default function QuestionSection({
       toast('info', t('question.lockedWhileGenerating'));
       return;
     }
-    const draft = useUiStore.getState().drafts[draftKey] ?? question;
+    const draft = useUiStore.getState().drafts[draftKey] ?? data.initialDraftText ?? question;
     setEditValue(draft);
     setEditing(nodeId, true, 'panel');
   };

@@ -39,10 +39,16 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
   const open = expanded ?? running;
-  const shown = running ? entries : entries.filter((entry) => entry.kind !== 'message');
+  const shown = entries.filter(entry => !(entry.kind === 'user' && entry.requestId) && (running || entry.kind !== 'message'));
   const instructions = shown.filter(entry => entry.kind === 'user');
   const current = [...entries].reverse().find((entry) => entry.status === 'running');
   const latestNote = [...entries].reverse().find((entry) => (entry.kind === 'commentary' || entry.kind === 'reasoning') && entry.text);
+  const hasVisibleMessage = open && shown.some(entry => entry.kind === 'message' && entry.text);
+  const liveAnswer = running && answerData?.response && !answerData.restreaming && !hasVisibleMessage ? (
+    <div className="activity-answer markdown-body text-body break-words" data-live-agent-answer>
+      <AnswerMarkdown data={answerData} diagrams={compact ? 'placeholder' : undefined} />
+    </div>
+  ) : null;
   const turn = entries.find((entry) => entry.sourceType === 'turn');
   const hasAnswer = entries.some((entry) => entry.kind === 'message' && entry.status === 'completed' && entry.text);
   // A recovered command failure is not a failed conversation. Older imported
@@ -60,7 +66,7 @@ export function AgentActivityView({ entries, running = false, compact = false, b
     if (el && running && open && followRef.current) el.scrollTop = el.scrollHeight;
   }, [entries, running, open]);
 
-  if (!shown.length) return null;
+  if (!shown.length) return liveAnswer;
   return (
     <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined} data-running={running || undefined}>
       <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
@@ -100,6 +106,7 @@ export function AgentActivityView({ entries, running = false, compact = false, b
         const el = scrollRef.current;
         if (el) el.scrollTop = el.scrollHeight;
       }}><ChevronDown size={12} />{t('activity.follow')}</button>}
+      {liveAnswer}
     </section>
   );
 }

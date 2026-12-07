@@ -13,7 +13,7 @@ import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const dark = process.argv.includes('--dark');
-const output = resolve(dark ? 'local-tests/canvas-html-dark' : 'local-tests/canvas-html');
+const output = resolve(process.env.THOUGHTDAG_NODE_DISPLAY_EXPORT_REPORT ?? (dark ? 'local-tests/canvas-html-dark' : 'local-tests/canvas-html'));
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -124,12 +124,72 @@ try {
           { id: 'prompt-mark', text: 'finding', source: 'question' }], highlightMode: 'tag',
         references: [{ title: 'Source document', url: 'https://example.org/source' }] }),
       node('docs', 220, -110, 480, 390, { stepKind: 'file', displayName: 'Evidence', attachments }),
+      node('compact-display', -270, 330, 260, 100, { stepKind: 'markdown', displayName: 'Compact note', detailLevel: 'compact', question: 'Sample' }),
     ]);
     window.__store.getState().setNodes(nodes);
     window.__store.getState().setEdges([{ id: 'connection', source: 'docs', sourceHandle: 'ruler/mark/pdf/passage', target: 'qa',
       style: { stroke: '#258373', strokeWidth: 3, strokeDasharray: '7 3' }, data: { label: 'Source', isCrossLink: true } }]);
     await window.__rf.setViewport({ x: 425, y: 280, zoom: 1 });
   }, attachments);
+  // Run the same resolver and projection checks on the rendered app and its offline file.
+  const customFunctions = dark || process.argv.includes('--built');
+  if (customFunctions) await app.evaluate(async () => {
+    const { useCanvasTypographyPreferences } = await import('/src/lib/canvas-typography-preferences.ts');
+    useCanvasTypographyPreferences.getState().commitDocument(current => ({ ...current, overrides: {
+      edgeStroke: { kind: 'floor', base: 3, threshold: .5 }, edgeHit: { kind: 'expression', source: '42' },
+      edgeLabel: { kind: 'expression', source: '17' }, edgeOrder: { kind: 'expression', source: '11' },
+      body: { kind: 'expression', source: '16*min(z,1)^0.6' }, summary: { kind: 'expression', source: '12' },
+      compact: { kind: 'expression', source: '8 + 3 * z' },
+    } }));
+  });
+  async function checkFunctions(surface, zoom, selected = false) {
+    const actual = await surface.locator('[data-graph-edge=connection]').evaluate(group => {
+      const path = group.querySelector('.react-flow__edge-path');
+      const scale = path.getScreenCTM().a;
+      const screen = element => {
+        const computed = getComputedStyle(element).strokeWidth;
+        const typed = element.computedStyleMap().get('stroke-width');
+        const value = typed?.to ? typed.to('px').value : parseFloat(computed);
+        if (!Number.isFinite(value)) throw new Error('Unresolved stroke ' + computed + ' on ' + element.outerHTML.slice(0, 240));
+        return value * scale;
+      };
+      const flow = group.closest('.react-flow'), style = getComputedStyle(flow);
+      const compact = flow.querySelector('[data-id="compact-display"] .node-overview-name');
+      return { stroke: screen(path), hit: screen(group.querySelector('.react-flow__edge-interaction')),
+        ruler: flow.querySelector('[data-ruler-kind=highlight]').getBoundingClientRect().height,
+        reading: Number(style.getPropertyValue('--canvas-conversation-scale')) * scale * 16,
+        ...(compact && { compact: parseFloat(getComputedStyle(compact).fontSize) * compact.currentCSSZoom * scale }) };
+    });
+    const stroke = (customFunctions ? 3 : 2.5) * Math.max(customFunctions ? .5 : .32, zoom);
+    const expected = { stroke: stroke * (selected ? 1 : 3 / 2.5), hit: customFunctions ? 42 : Math.max(20 * zoom, 14),
+      ruler: stroke, reading: 16 * Math.min(1, zoom) ** (customFunctions ? .6 : 1),
+      compact: customFunctions ? 8 + 3 * zoom : 10.5 * Math.min(1, zoom / .22) };
+    for (const key of Object.keys(actual)) assert.ok(Math.abs(actual[key] - expected[key]) < .09,
+      `${key} at ${zoom}×: ${actual[key]} vs ${expected[key]}`);
+  }
+  for (const z of [.04, .22, .32, .499, .5, .501, .6, .7, 1, 2, 1]) {
+    await app.evaluate(z => window.__rf.setViewport({ x: 425, y: 280, zoom: z }, { duration: 0 }), z);
+    await app.waitForFunction(z => Number(getComputedStyle(document.querySelector('.react-flow')).getPropertyValue('--tdag-zoom')) === z
+      && !document.querySelector('[data-reading-zoom-pending]'), z);
+    await checkFunctions(app, z);
+  }
+  await app.evaluate(() => {
+    const store = window.__store.getState();
+    store.setEdges(store.edges.map(edge => ({ ...edge, selected: true, interactionWidth: 36 })));
+  });
+  await app.waitForFunction(() => document.querySelector('[data-edge-hit-base="36"]'));
+  const explicit = await app.locator('[data-graph-edge=connection]').evaluate(group => [
+    group.querySelector('.react-flow__edge-path'), group.querySelector('.react-flow__edge-interaction'),
+  ].map(path => path.computedStyleMap().get('stroke-width').to('px').value * path.getScreenCTM().a));
+  assert.deepEqual(explicit, [customFunctions ? 3 : 2.5, 36]);
+  await app.evaluate(() => {
+    const store = window.__store.getState();
+    store.setEdges(store.edges.map(edge => ({ ...edge, selected: false, interactionWidth: undefined })));
+  });
+  await app.evaluate(() => window.__contextInspection.getState().trace('qa', 'connection'));
+  await app.locator('[data-context-edge-active=true]').waitFor();
+  await checkFunctions(app, 1, true);
+  await app.evaluate(() => window.__contextInspection.getState().close());
   async function downloadFromMenu(exporter, archive) {
     await exporter.locator('[data-toolbar-more]').click();
     const exportButton = exporter.locator('[data-menu-export-html]');
@@ -211,7 +271,7 @@ try {
     const legacy = node('offscreen-document', 4900, 40, { stepKind: 'file', detailLevel: 'full', attachments: [
       { id: 'legacy-text', name: 'Legacy.docx', type: 'text/plain', size: 15, content: '', editedText: 'Saved legacy document text' },
     ] });
-    const distantReview = node('offscreen-review', 5400, 40, { stepKind: 'human', question: '复核远处的笔记' });
+    const distantReview = node('offscreen-review', 5400, 40, { stepKind: 'human', question: '复核远处的笔记', detailLevel: 'compact' });
     useConnectionLayoutPreferences.getState().setSettings({ enabled: false });
     await createProject('阅读示例', 'paradigm');
     // The canvas centers the newest node. Keep that target in the visible group
@@ -245,6 +305,7 @@ try {
   await app.evaluate(() => window.__rf.setViewport({ x: 36, y: 36, zoom: 1 }));
   await app.locator('.react-flow__node[data-id="offscreen-note"]').waitFor({ state: 'detached' });
   await app.locator('.react-flow__node[data-id="offscreen-document"]').waitFor({ state: 'detached' });
+  await app.locator('.react-flow__node[data-id="offscreen-review"]').waitFor({ state: 'detached' });
   await app.locator('.react-flow__edge[data-id="distant-source"]').waitFor({ state: 'detached' });
   await app.locator('[data-toolbar-more]').click();
   await app.evaluate(() => window.__contextInspection.getState().trace('human', 'review'));
@@ -261,6 +322,7 @@ try {
   page.on('request', request => { if (/^https?:/i.test(request.url())) externalRequests.push(request.url()); });
   await page.goto(pathToFileURL(archive).href);
   await page.evaluate(() => document.fonts.ready);
+  await checkFunctions(page, 1);
   await page.screenshot({ path: resolve(output, 'canvas.png') });
   const card = id => page.locator('.react-flow__node[data-id="' + id + '"]');
   const panel = page.locator('[data-offline-reader]');
@@ -284,7 +346,7 @@ try {
   const discussion = card('qa'), files = card('docs');
   assert.equal(await page.locator(authoring).count(), 0);
   assert.deepEqual(await templatesWithAuthoring(), []);
-  assert.equal(await page.locator('.react-flow__node[data-id]').count(), 3);
+  assert.equal(await page.locator('.react-flow__node[data-id]').count(), 4);
   assert.equal(await card('frame').locator('[data-frame-node]').count(), 1);
   assert.ok(await discussion.locator('[data-conversation-answer]').getByText(/End of the complete answer/).count());
   const edge = page.locator('.react-flow__edge[data-id="connection"] .react-flow__edge-path');
@@ -299,6 +361,16 @@ try {
     await focus.waitFor();
     assert.equal(await focus.locator('[data-reading-node-name]').textContent(), 'Discussion');
     assert.match(await focus.textContent(), /First paragraph about the finding/);
+    const conversation = focus.locator('[data-focus-tab="conversation"]');
+    const materials = focus.locator('[data-focus-tab="materials"]');
+    assert.equal(await conversation.evaluate(el => el.tabIndex), 0);
+    assert.equal(await materials.evaluate(el => el.tabIndex), -1);
+    await conversation.press('End');
+    assert.equal(await materials.getAttribute('aria-selected'), 'true');
+    assert.ok(await focus.locator('[data-node-info]').isVisible());
+    assert.equal(await focus.getByRole('tabpanel').count(), 1);
+    await conversation.click();
+    assert.ok(await focus.locator('[data-conversation-split-answer]').isVisible());
     await page.keyboard.press('Escape');
     await focus.waitFor({ state: 'detached' });
     assert.ok(await details.evaluate(el => document.activeElement === el));
@@ -327,6 +399,7 @@ try {
       clientX: fittedTick.x + fittedTick.width / 2, clientY: fittedTick.y + fittedTick.height / 2,
       deltaY: -Math.log2(targetZoom / await exportZoom()) / .002 });
     assert.ok(Math.abs(await exportZoom() - targetZoom) < .001);
+    await checkFunctions(page, targetZoom);
     const ruler = await pdfTick.evaluate(el => {
       const tick = el.getBoundingClientRect(), host = el.closest('[data-overview-ruler]');
       const card = host.parentElement.getBoundingClientRect();
@@ -338,7 +411,7 @@ try {
         edgeGap: Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y) };
     });
     for (const [dimension, expected] of Object.entries({ left: 10 * targetZoom, right: 10 * targetZoom,
-      height: 2.5 * Math.max(.32, targetZoom), trackWidth: 2 * targetZoom, offset: 18 * targetZoom })) {
+      height: (customFunctions ? 3 : 2.5) * Math.max(customFunctions ? .5 : .32, targetZoom), trackWidth: 2 * targetZoom, offset: 18 * targetZoom })) {
       assert.ok(Math.abs(ruler[dimension] - expected) < .1,
         `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
     }
@@ -507,7 +580,7 @@ try {
     await offlineFlow.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0, deltaY: -Math.log2(target / await zoom()) / .002 });
     assert.ok(Math.abs(await zoom() - target) < .001);
     const label = await remoteLabel.boundingBox();
-    const labelScale = Math.min(target, 1) / initialLabelScale;
+    const labelScale = customFunctions ? 1 : Math.min(target, 1) / initialLabelScale;
     for (const dimension of ['width', 'height']) {
       assert.ok(Math.abs(label[dimension] - initialLabel[dimension] * labelScale) < .1,
         `A virtualized edge label follows the canvas up to its working ${dimension} at ${target * 100}%`);
@@ -523,7 +596,7 @@ try {
       }
       return { width: rect.width, distance };
     });
-    const factor = Math.min(1, target / .6);
+    const factor = customFunctions ? 11 / 12 : Math.min(1, target / .6);
     assert.ok(Math.abs(measurements.width - 22 * factor) < .2, 'Offline inspection badge follows its bounded scale');
     assert.ok(Math.abs(measurements.distance - 16 * factor) < 1, 'Offline inspection badge offset follows the same scale');
   }
@@ -535,6 +608,14 @@ try {
   assert.match(await card('offscreen-document').locator('[data-document-card]').textContent(), /Saved legacy document text/);
   assert.equal(await prompt.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'full');
   assert.equal(await human.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'summary');
+  const remoteCompact = card('offscreen-review').locator('.node-overview-name');
+  for (const target of [1, .22, 1]) {
+    await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0, clientX: 300, clientY: 250,
+      deltaY: -Math.log2(target / await exportZoom()) / .002 });
+    const font = await remoteCompact.evaluate(el => parseFloat(getComputedStyle(el).fontSize) * el.currentCSSZoom);
+    assert.ok(Math.abs(font * target - (customFunctions ? 8 + 3 * target : 10.5)) < .15,
+      'The statically rendered compact title follows export zoom');
+  }
   await read(prompt);
   assert.equal(await reader.locator('strong').textContent(), '关键证据');
   await closeReader();
@@ -552,6 +633,7 @@ try {
   if (process.argv.includes('--built')) {
     await page.goto(pathToFileURL(productionArchive).href);
     await page.evaluate(() => document.fonts.ready);
+    await checkFunctions(page, await zoom());
     await page.screenshot({ path: resolve(output, 'canvas-production.png'), animations: 'disabled' });
     assert.equal(await page.locator(authoring).count(), 0);
     assert.deepEqual(await templatesWithAuthoring(), []);

@@ -11,6 +11,7 @@ import { positionNodeAtConnectionEnd, rulerSourceHandle } from './edge-anchors';
 import { liveDocxRulerNode } from './docx-ruler-data';
 import { isChapterRulerHandle, resolveRulerHandle } from './overview-ruler';
 import type { ConnectionLayout } from './connection-layout-preferences';
+import type { StoreState } from '../store/types';
 
 export interface QuestionDraftOptions {
   parentId?: string;
@@ -26,12 +27,28 @@ export interface QuestionDraftOptions {
 export function createQuestionDraft(options: QuestionDraftOptions = {}): string | null {
   if (condenseGuard()) return null;
   const state = useStore.getState();
+  const draft = buildQuestionDraft(state, options, generateId());
+  if (!draft) return null;
+  const { node, edge } = draft;
+  const parent = !!options.parentId;
+  const deselectedEdges = state.edges.map((existing) => existing.selected ? { ...existing, selected: false } : existing);
+  const edges = edge ? [...deselectedEdges, edge] : deselectedEdges;
+  const nodes = [...state.nodes.map((existing) => existing.selected ? { ...existing, selected: false } : existing), node];
+  state.pushHistory();
+  useStore.setState({
+    nodes: options.position || (parent && options.connectionEnd) ? nodes : placeNewNodes(nodes, edges, [node.id]), edges,
+    selectedNodeId: node.id, selectedNodeIds: [node.id],
+  });
+  useStore.getState().pushHistory();
+  return node.id;
+}
+
+export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: QuestionDraftOptions, id: string) {
   const parent = options.parentId ? state.nodes.find((node) => node.id === options.parentId) : undefined;
   if (options.parentId && (!parent || parent.data.stepKind === 'frame')) return null;
   const rulerParent = parent && liveDocxRulerNode(parent);
   const mark = rulerSourceHandle(options.sourceHandle);
   if (mark && (!rulerParent || resolveRulerHandle(rulerParent.data, mark) !== mark)) return null;
-  const id = generateId();
   const node: ThoughtNode = {
     id, type: 'thought', position: options.position ?? { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
     width: newNodeWidth(state.nodes),
@@ -55,14 +72,5 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
     data: isChapterRulerHandle(mark) ? { isCrossLink: true, chapterHandle: mark } : {},
   } : undefined;
   if (rulerParent && options.connectionEnd) node.position = positionNodeAtConnectionEnd(rulerParent, node, options.connectionEnd, undefined, options.connectionLayout, options.sourceHandle);
-  const deselectedEdges = state.edges.map((existing) => existing.selected ? { ...existing, selected: false } : existing);
-  const edges = edge ? [...deselectedEdges, edge] : deselectedEdges;
-  const nodes = [...state.nodes.map((existing) => existing.selected ? { ...existing, selected: false } : existing), node];
-  state.pushHistory();
-  useStore.setState({
-    nodes: options.position || (parent && options.connectionEnd) ? nodes : placeNewNodes(nodes, edges, [id]), edges,
-    selectedNodeId: id, selectedNodeIds: [id],
-  });
-  useStore.getState().pushHistory();
-  return id;
+  return { node, edge };
 }

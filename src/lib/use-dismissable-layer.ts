@@ -35,7 +35,7 @@ function rememberFocus(event: FocusEvent) {
   focusHistory.push(event.target);
   if (focusHistory.length > 20) focusHistory.shift();
 }
-const roots = (layer: Layer) => layer.options().refs.flatMap(ref => ref.current ? [ref.current] : []);
+const roots = (layer: Layer) => layer.options().refs.flatMap(ref => ref.current && !ref.current.closest('[inert]') ? [ref.current] : []);
 const contains = (layer: Layer, target: Node | null) => !!target && roots(layer).some(root => root.contains(target));
 
 function orderedLayers(): Layer[] {
@@ -50,6 +50,9 @@ function orderedLayers(): Layer[] {
 function topLayer(): Layer | undefined { return orderedLayers().at(-1); }
 
 export function hasDismissableLayer(): boolean { return !!topLayer(); }
+export function hasModalDismissableLayer(): boolean {
+  return [...layers].some(layer => layer.options().modal && roots(layer).length > 0);
+}
 
 /** Explicit navigation to a document may originate above settings or the
  * canvas library. Use their outside-dismiss behavior to preserve drafts. */

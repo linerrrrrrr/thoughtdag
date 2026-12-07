@@ -1,6 +1,23 @@
 {
   "roles": ["meta", "control", "body", "title", "heading", "section", "page"],
   "modules": {
+    "src/components/prompt-queue/CanvasPromptQueues.tsx": ["CanvasPromptQueues", "CanvasPromptQueue"],
+    "src/components/prompt-queue/PromptQueue.tsx": [
+      "PromptQueue"
+    ],
+    "src/components/prompt-queue/PromptQueueRow.tsx": [
+      "PromptQueueRow"
+    ],
+    "src/components/prompt-queue/GuidanceBubbles.tsx": [
+      "GuidanceBubbles"
+    ],
+    "src/components/prompt-queue/PromptQueueDragPreview.tsx": [
+      "PromptQueueDragPreview"
+    ],
+    "src/components/ui/CanvasFunctionDetail.tsx": ["CanvasFunctionDetail"],
+    "src/components/FunctionCurveEditor.tsx": ["FunctionCurveEditor"],
+    "src/components/FunctionEditorController.tsx": ["FunctionEditorController"],
+    "src/components/PropertyOverviewMap.tsx": ["PropertyOverviewMap"],
     "src/App.tsx": ["App", "Canvas", "NodeDispatch", "ThoughtMapPill"],
     "src/app-entry.tsx": ["(module)"],
     "src/components/CanvasChat.tsx": ["CanvasChat"],
@@ -45,7 +62,7 @@
     "src/components/MarkdownViewportAnchor.tsx": [],
     "src/components/Markdown.tsx": ["Anchor", "AnswerMarkdown", "CodePre", "DiagramPlaceholder", "HighlightedMarkdown", "Img", "LocalImage", "Markdown", "MermaidBlock", "Paragraph", "Pre", "Table"],
     "src/components/MaterialReader.tsx": ["CanvasExportReader", "DigestBody", "ImageFigure", "MaterialReader", "ReaderOverlay"],
-    "src/components/NodeConnectionHandles.tsx": ["NodeConnectionHandles"],
+    "src/components/NodeConnectionHandles.tsx": ["NodeConnectionHandles", "PromptQueueSourceHandle"],
     "src/components/NodeContextMenu.tsx": ["NodeContextMenu"],
     "src/components/NodeContextSources.tsx": ["NodeContextSources"],
     "src/components/NodeDetailsButton.tsx": ["NodeDetailsButton"],
@@ -62,7 +79,9 @@
     "src/components/PdfDocumentView.tsx": ["PdfComment", "PdfDocumentView", "PdfOriginalPage", "PdfPageSurface"],
     "src/components/ProjectSwitcher.tsx": ["ProjectSwitcher"],
     "src/components/ProjectUuid.tsx": ["ProjectUuid"],
-    "src/components/QuestionAttachmentDialog.tsx": ["QuestionAttachmentDialog"],
+    "src/components/AttachmentEditFields.tsx": ["AttachmentEditFields"],
+    "src/components/AttachmentHost.tsx": ["AttachmentBody", "AttachmentDetails", "AttachmentHost", "FileContent"],
+    "src/components/QuestionAttachmentDialog.tsx": ["ImageDialog", "QuestionAttachmentDialog"],
     "src/components/QuestionAttachments.tsx": ["QuestionAttachmentTile", "QuestionAttachmentTray", "QuestionAttachments", "QuestionFilePicker", "SentQuestionAttachments"],
     "src/components/QuestionBubble.tsx": ["renderQuestionBubble"],
     "src/components/QuestionBubbleButton.tsx": ["QuestionBubbleButton"],
@@ -87,7 +106,7 @@
     "src/components/ZoomText.tsx": ["LadderMorph", "ZoomText"],
     "src/components/focus-panel/AgentInstructionInput.tsx": ["AgentInstructionInput"],
     "src/components/focus-panel/AgentSessionLine.tsx": ["AgentSessionLine"],
-    "src/components/focus-panel/AttachmentsSection.tsx": ["AttachmentsSection"],
+    "src/components/focus-panel/AttachmentsSection.tsx": ["AttachmentRowButton", "AttachmentsSection"],
     "src/components/focus-panel/ContextOrderSection.tsx": ["ContextOrderSection"],
     "src/components/focus-panel/HandoffLine.tsx": ["HandoffLine"],
     "src/components/focus-panel/HeaderActions.tsx": ["HeaderActions"],
@@ -96,6 +115,7 @@
     "src/components/focus-panel/RecallSection.tsx": ["RecallSection"],
     "src/components/focus-panel/RelatedSection.tsx": ["RelatedSection"],
     "src/components/focus-panel/ResponseSection.tsx": ["ResponseSection"],
+    "src/components/focus-panel/ReadingPanelShell.tsx": ["ReadingPanelShell"],
     "src/components/focus-panel/index.tsx": ["FocusPanel"],
     "src/components/ui/AgentActivityView.tsx": ["ActivityRow", "AgentActivityView", "AnswerWorkSummary", "StructuredDetails", "TerminalOutput"],
     "src/components/ui/AgentConnectionSection.tsx": ["AgentConnectionSection"],
@@ -114,7 +134,7 @@
     "src/components/ui/CanvasTypographySettings.tsx": ["CanvasTypographySettings", "RuleProjectionReadout", "RulePropertyFields"],
     "src/components/ui/DesignRuleEffect.tsx": ["DesignRuleEffect"],
     "src/components/ui/EdgeRuleDiagram.tsx": ["EdgeRuleDiagram"],
-    "src/components/ui/DesignRuleOverview.tsx": ["DesignRuleOverview", "RuleSpecimen"],
+    "src/components/ui/DesignRuleOverview.tsx": ["DesignRuleOverview"],
     "src/components/ui/CodexApprovalCard.tsx": ["CodexApprovalCard"],
     "src/components/ui/CondenseDialog.tsx": ["CondenseDialog"],
     "src/components/ui/ConfirmDialog.tsx": ["ConfirmDialog"],
@@ -166,6 +186,8 @@
     "src/lib/content.ts": ["normalizeImageForVision"],
     "src/lib/design-rule-tokens.ts": ["readDesignRuleTokens"],
     "src/lib/document-highlights.ts": ["richTextHighlights"],
+    "src/lib/docx-canvas-zoom.ts": ["holdPages"],
+    "src/lib/docx-cjk-editor.ts": ["attachStyles"],
     "src/lib/docx-export.ts": ["exportDocumentDocx", "exportableHtml"],
     "src/lib/docx-session.ts": ["exportDocxSession", "getDocxSession"],
     "src/lib/edge-adornments.ts": ["edgeAdornments"],

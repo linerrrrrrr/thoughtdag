@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { normalizePath, type Plugin } from 'vite';
+import { docxLineBreaks } from './vite-docx-line-breaks';
 
 /** The downloaded HTML embeds one script, including the live canvas scale functions. */
 function offlineCanvasScript(): Plugin {
@@ -35,9 +36,9 @@ function offlineCanvasScript(): Plugin {
 }
 
 export function renderingPlugins(reactOptions?: Parameters<typeof react>[0]) {
-  return [react(reactOptions), tailwindcss(), offlineCanvasScript()];
+  return [react(reactOptions), tailwindcss(), docxLineBreaks(), offlineCanvasScript()];
 }
 
 // The document package resolves its ZIP worker relative to the module.
 // Prebundling relocates that module without its adjacent assets directory.
-export const renderingOptimizeDeps = { exclude: ['superdoc', '@superdoc/docx-engine'] };
+export const renderingOptimizeDeps = { exclude: ['superdoc', '@superdoc/docx-engine', 'superdoc-legacy', 'superdoc-legacy/ui'] };

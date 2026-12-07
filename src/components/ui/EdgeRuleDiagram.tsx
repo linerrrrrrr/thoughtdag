@@ -12,7 +12,7 @@ const callouts = [
 ] as const;
 
 export default function EdgeRuleDiagram({ selected, context, pan, onSelect }: {
-  selected: EdgeRuleId; context: RuleContext; pan: { x: number; y: number }; onSelect: (id: string) => void;
+  selected: EdgeRuleId; context: RuleContext; pan: { x: number; y: number }; onSelect?: (id: string) => void;
 }) {
   const t = useT();
   const lang = useI18n(state => state.lang);
@@ -67,7 +67,7 @@ export default function EdgeRuleDiagram({ selected, context, pan, onSelect }: {
             </g>;
           })}
         </g>
-        {callouts.map(part => {
+        {onSelect && callouts.map(part => {
           const point = diagram.points[part.id];
           const x = point.x + pan.x, y = point.y + pan.y + (part.id === 'edgeHit' ? hit / 2 : 0);
           const begin = part.top ? 38 : height - 38;
@@ -82,6 +82,9 @@ export default function EdgeRuleDiagram({ selected, context, pan, onSelect }: {
         const point = diagram.points[part.id];
         const position = { left: point.x + pan.x, top: point.y + pan.y + (part.id === 'edgeHit' ? hit / 2 : 0) };
         const caption = part.id === 'edgeLabel' || part.id === 'edgeOrder';
+        if (!onSelect) return caption && selected === part.id ? <span key={part.id} style={position}
+          className="edge-rule-caption" data-caption={part.id} data-rule-sample={part.id}>
+          {part.id === 'edgeLabel' ? t('canvasType.sampleConnection') : '2'}</span> : null;
         return <label key={part.id} htmlFor={id + part.id} aria-hidden="true" data-cursor="action" style={position}
           className={caption ? 'edge-rule-caption' : 'rule-map-point'} data-caption={caption ? part.id : undefined}
           data-emphasized={selected === part.id || undefined} data-rule-sample={caption && selected === part.id ? selected : undefined}>
@@ -89,7 +92,7 @@ export default function EdgeRuleDiagram({ selected, context, pan, onSelect }: {
         </label>;
       })}
     </>}
-    {callouts.map(part => <button type="button" key={part.id} id={id + part.id} className="edge-rule-callout"
+    {onSelect && callouts.map(part => <button type="button" key={part.id} id={id + part.id} className="edge-rule-callout"
       data-edge-rule={part.id} data-top={part.top || undefined} style={{ left: part.x * 100 + '%' }}
       aria-label={designRuleById(part.id).label[lang]} aria-pressed={selected === part.id} onClick={() => onSelect(part.id)}>
       {t(`canvasType.part.${part.id}`)}

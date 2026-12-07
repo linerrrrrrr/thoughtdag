@@ -145,52 +145,55 @@ export async function loadDocumentContent(att: Attachment): Promise<string> {
   return loadAttachmentContent(att);
 }
 
-/** Exports and backups carry the FULL payload: a .thoughtdag.json must stay
-    a complete, self-contained copy of the canvas. */
-export async function inlineVaultedContent(nodes: ThoughtNode[]): Promise<ThoughtNode[]> {
+export async function inlineVaultedAttachment(file: Attachment): Promise<Attachment> {
+  if (!file.contentInVault && !file.editedDocxRevision && !file.pdfFileRevision) return file;
+  const snapshot = { ...file };
+  if (file.contentInVault) {
+    snapshot.content = await loadAttachmentContent(file);
+    if (!snapshot.content) throw new Error(`Original attachment is missing: ${file.name}`);
+    delete snapshot.contentInVault;
+    delete snapshot.contentVaultId;
+  }
+  if (file.editedDocxRevision && file.editedDocxContent === undefined) {
+    snapshot.editedDocxContent = await loadDocumentContent(file);
+    if (!snapshot.editedDocxContent) throw new Error(`Saved DOCX revision is missing: ${file.name}`);
+  }
+  if (file.pdfFileRevision && file.pdfFileContent === undefined) {
+    snapshot.pdfFileContent = await loadNodePdfFile(file);
+    if (!snapshot.pdfFileContent) throw new Error(`Saved PDF revision is missing: ${file.name}`);
+  }
+  return snapshot;
+}
+
+async function mapNodeAttachments(nodes: ThoughtNode[], map: (file: Attachment) => Promise<Attachment>) {
   const out: ThoughtNode[] = [];
-  for (const n of nodes) {
-    const atts = n.data.attachments;
-    if (!atts?.some((a) => a.contentInVault || a.editedDocxRevision || a.pdfFileRevision)) { out.push(n); continue; }
-    const inlined: Attachment[] = [];
-    for (const a of atts) {
-      const rest = { ...a };
-      if (a.contentInVault) {
-        rest.content = await loadAttachmentContent(a);
-        if (!rest.content) throw new Error(`Original attachment is missing: ${a.name}`);
-        delete rest.contentInVault;
-        delete rest.contentVaultId;
-      }
-      if (a.editedDocxRevision && a.editedDocxContent === undefined) {
-        const content = await loadDocumentContent(a);
-        if (!content) throw new Error(`Saved DOCX revision is missing: ${a.name}`);
-        rest.editedDocxContent = content;
-      }
-      if (a.pdfFileRevision && a.pdfFileContent === undefined) {
-        const content = await loadNodePdfFile(a);
-        if (!content) throw new Error(`Saved PDF revision is missing: ${a.name}`);
-        rest.pdfFileContent = content;
-      }
-      inlined.push(rest);
+  const mapFiles = async (files: Attachment[]) => {
+    const result: Attachment[] = [];
+    for (const file of files) result.push(await map(file));
+    return result;
+  };
+  for (const node of nodes) {
+    const attachments = node.data.attachments;
+    const guidance = node.data.promptGuidance;
+    if (!attachments?.length && !guidance?.some(record => record.attachments.length)) {
+      out.push(node);
+      continue;
     }
-    out.push({ ...n, data: { ...n.data, attachments: inlined } });
+    const next = attachments && await mapFiles(attachments);
+    const promptGuidance = [];
+    for (const record of guidance ?? []) {
+      const files = await mapFiles(record.attachments);
+      promptGuidance.push(files.every((file, index) => file === record.attachments[index]) ? record : { ...record, attachments: files });
+    }
+    out.push(next?.some((file, index) => file !== attachments?.[index]) || promptGuidance?.some((record, index) => record !== guidance?.[index])
+      ? { ...node, data: { ...node.data, attachments: next, promptGuidance } } : node);
   }
   return out;
 }
 
-/** Imports strip bulky payloads back INTO the vault before the graph is
-    stored; returns the lightened nodes. */
-export async function internNodes(nodes: ThoughtNode[]): Promise<ThoughtNode[]> {
-  const out: ThoughtNode[] = [];
-  for (const n of nodes) {
-    const atts = n.data.attachments;
-    if (!atts?.some((a) => shouldVault(a) || shouldVaultRevision(a) || a.pdfFileContent !== undefined)) { out.push(n); continue; }
-    const interned: Attachment[] = [];
-    for (const a of atts) interned.push(await internAttachment(a));
-    out.push({ ...n, data: { ...n.data, attachments: interned } });
-  }
-  return out;
-}
+/** Complete, portable payloads for native exports and backups. */
+export const inlineVaultedContent = (nodes: ThoughtNode[]) => mapNodeAttachments(nodes, inlineVaultedAttachment);
+export const internNodes = (nodes: ThoughtNode[]) => mapNodeAttachments(nodes, internAttachment);
 
 /** Sweep vault entries no canvas references anymore. `referencedIds` must
  * cover EVERY project's attachments. Native revisions are retained unless the

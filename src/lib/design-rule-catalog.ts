@@ -41,6 +41,7 @@ export interface RuleContext {
   settings: CanvasTypography;
   tokens: DesignRuleTokens;
   pair?: NodePairInputs;
+  resolve?: (id: string, zoom: number) => number;
 }
 export interface DesignRule {
   id: string;
@@ -77,6 +78,9 @@ function project(space: RuleProjection['space'], base: RuleProjection['base']): 
 
 /** Screen pixels per source unit. Only lengths in the same space share this factor. */
 export function projectionFactor(space: RuleProjection['space'], c: RuleContext) {
+  if (c.resolve && space === 'reading') return c.resolve('body', c.zoom) / c.tokens.type.body.size;
+  if (c.resolve && space === 'summary') return c.resolve('summary', c.zoom) / c.tokens.type.control.size;
+  if (c.resolve && space === 'compact') return c.resolve('compact', c.zoom) / c.tokens.type.control.size;
   if (space === 'canvas') return c.zoom;
   if (space === 'interface') return c.tokens.density;
   const scale = canvasTypeScale(c.settings, c.zoom);
@@ -95,7 +99,7 @@ function rule(id: string, family: RuleFamily, sample: RuleSample, label: Copy, f
 }
 
 function readingScale(c: RuleContext) {
-  return canvasTypeScale(c.settings, c.zoom).conversation;
+  return projectionFactor('reading', c) / c.zoom;
 }
 function logicalInset(c: RuleContext) {
   const t = c.tokens.length;
@@ -104,9 +108,9 @@ function logicalInset(c: RuleContext) {
 function radius(c: RuleContext) {
   return nodeOuterRadius(Math.min(c.width, c.height), c.tokens.length.nodeRadius);
 }
-function compactGeometry(c: RuleContext) {
+export function compactGeometry(c: RuleContext) {
   const { length, borderStep } = c.tokens;
-  const scale = c.tokens.density * canvasTypeScale(c.settings, c.zoom).compactCompensation;
+  const scale = projectionFactor('compact', c) / c.zoom;
   const layout = overviewLayoutScale(c.zoom);
   const stroke = Math.max(1, Math.floor(scale / borderStep + 1e-8)) * borderStep;
   const inset = nodeHorizontalInset(c.width / scale, length.toolbarInset, length.controlGap, length.surfaceInset);
@@ -295,7 +299,7 @@ export const designRules: readonly DesignRule[] = [
       '角落区域在屏幕上最多占 16 px；极小节点为相邻侧边留出空间。',
       'Each corner spans up to 16 screen pixels and shrinks on very small nodes.',
     ),
-    c => Math.min(SHAPE_CORNER_HIT, 7 + Math.min(c.width, c.height) * c.zoom * 0.24)),
+    c => Math.min(SHAPE_CORNER_HIT, 7 + Math.min(c.width, c.height) * c.zoom * 0.24), 'size'),
   rule('handleHit', 'handles', 'hit', wording('节点侧边命中宽度', 'Node side hit width'),
     wording(
       '保持固定的屏幕命中宽度。',
@@ -356,7 +360,7 @@ export const designRules: readonly DesignRule[] = [
   rule('rulerHighlightThickness', 'ruler', 'stroke', wording('高亮刻度厚度', 'Highlight tick thickness'),
     wording('高亮刻度与选中的续接上文连线等粗。100% 时为 2.5 px，32% 及以下保持 0.8 px。',
       'Highlights match the selected continuation stroke, measuring 2.5 px at 100% zoom and 0.8 px at or below 32%.'),
-    project('canvas', c => rulerGeometry.highlightHeight * edgeStrokeScale(c.zoom))),
+    project('canvas', c => c.resolve ? c.resolve('edgeStroke', c.zoom) / c.zoom : rulerGeometry.highlightHeight * edgeStrokeScale(c.zoom))),
   rule('rulerTrack', 'ruler', 'width', wording('标尺轴线宽度', 'Ruler track width'),
     wording('轴线宽 2 个画布单位，是章、节刻度厚度的两倍。', 'The track is two canvas units wide, twice the thickness of a chapter or section tick.'),
     project('canvas', () => rulerGeometry.trackWidth)),
@@ -404,7 +408,7 @@ export function designRuleById(id: string): DesignRule {
 }
 
 export function designRuleValue(id: string, context: RuleContext) {
-  return designRuleById(id).evaluate(context);
+  return context.resolve?.(id, context.zoom) ?? designRuleById(id).evaluate(context);
 }
 
 /** Include both sides of inset changes so a line chart draws the step. Locate

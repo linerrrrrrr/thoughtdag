@@ -62,6 +62,9 @@ try {
         const ui = window.__ui.getState();
         ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
       }, (scenario.content === 'chinese' ? chineseSource : source).buffer.toString('base64'));
+      // The fixture's initial camera animation should finish before opening
+      // the document. A zoom gesture can cancel a cold engine import.
+      await page.waitForTimeout(500);
       await page.locator('[data-docx-preview]').click();
       await page.locator('[data-superdoc-ready="true"]').waitFor();
       await page.waitForTimeout(700);
@@ -108,7 +111,7 @@ try {
         ? '请从这里开始拖动选中这一段正文，跨越第二行后高亮应始终与实际文字重合。'
         : scenario.content === 'table' ? 'Independent cell'
           : scenario.page === 2 ? 'Continuous reading paragraph 1.' : 'editable opening paragraph.';
-      if (scenario.page || scenario.content === 'table') {
+      if (scenario.nativeZoom || scenario.page || scenario.content === 'table') {
         const anchor = page.locator('[data-superdoc-scroll="pointer-att"] .superdoc-text-run').filter({ hasText: phrase }).first();
         const engine = page.locator('[data-superdoc-scroll="pointer-att"]');
         for (let attempt = 0; attempt < 10; attempt++) {

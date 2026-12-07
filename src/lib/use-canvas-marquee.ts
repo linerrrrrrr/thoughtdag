@@ -2,10 +2,9 @@ import { useEffect, useRef, useState, type PointerEvent, type RefObject } from '
 import type { ReactFlowInstance } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
-import { applyRegionSelection, useCanvasEditing } from './canvas-editing';
+import { commitSelectionRegion, useCanvasEditing } from './canvas-editing';
 import { measureSelectionRegion, partitionSpatialSelection, snapshotEdgeSelectionPaths } from './canvas-selection';
-import { useCanvasToolCards } from './canvas-tool-card-store';
-import { selectionHits, selectionPreview } from './selection-preview';
+import { selectionPreview } from './selection-preview';
 import { useDismissableLayer } from './use-dismissable-layer';
 
 type Flow = ReactFlowInstance<ThoughtNode, ThoughtEdge>;
@@ -53,13 +52,7 @@ function beginMarquee(flow: Flow, pane: HTMLElement, root: HTMLElement, start: P
     commit(point: Point) {
       const { region } = measure(point);
       clear();
-      const ids = selectionHits(region, target);
-      applyRegionSelection(target, ids);
-      useCanvasEditing.setState(state => ({
-        selectionRegion: region, selectionRegionMode: 'editing', selectionTarget: target, selectionHandleTarget: 'range',
-        propertiesRequest: state.propertiesRequest + (ids.length ? 1 : 0),
-      }));
-      if (!ids.length && (region.nodeIds.length || region.frameIds.length || region.edgeIds.length)) useCanvasToolCards.getState().active?.suspend();
+      commitSelectionRegion(region, target);
     },
     clear,
   };

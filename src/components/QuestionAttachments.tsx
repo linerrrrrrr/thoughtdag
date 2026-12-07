@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Loader2, Paperclip, X } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import type { Attachment } from '../types';
 import { attachmentFileAccept } from '../lib/attachments';
 import { isFileMaterial } from '../lib/node-files';
-import { useUiStore } from '../lib/ui-store';
+import { attachmentOpenSurface, type AttachmentOpenSource } from '../lib/attachment-open-target';
+import { nodeAttachmentSource, openAttachment } from '../lib/open-attachment';
 import { fileSizeLabel } from '../lib/file-identity';
 import FileIdentity from './FileIdentity';
 import { nodeImportScope, removePendingAttachmentFile, usePendingAttachmentFiles, type PendingAttachmentFile } from '../lib/node-file-import';
 import { useStore } from '../store';
-import QuestionAttachmentDialog from './QuestionAttachmentDialog';
 import './QuestionAttachments.css';
 
 export function QuestionFilePicker({ onAttach }: { onAttach: (files: File[]) => void }) {
@@ -24,23 +24,22 @@ export function QuestionFilePicker({ onAttach }: { onAttach: (files: File[]) => 
 }
 
 interface TrayProps {
-  scopeKey: string;
+  source: AttachmentOpenSource;
   files?: Attachment[];
   pendingFiles: PendingAttachmentFile[];
   onRemove: (id: string) => void;
-  onSave: (id: string, patch: Partial<Attachment>) => void;
 }
 
 function QuestionAttachmentTile({ file, onOpen, onRemove }: {
   file: Attachment | PendingAttachmentFile;
-  onOpen: (id: string) => void;
+  onOpen: (attachment: Attachment) => void;
   onRemove?: (id: string) => void;
 }) {
   const t = useT();
   const attachment = 'content' in file ? file : undefined;
   const busy = !attachment || !!attachment.isExtracting;
-  const image = attachment?.type.startsWith('image/') &&
-    (attachment.thumbnailUrl || (attachment.content && `data:${attachment.type};base64,${attachment.content}`));
+  const image = attachment && attachmentOpenSurface(attachment) === 'image-dialog' &&
+    (attachment.thumbnailUrl || (attachment.content && `data:${attachment.type.trim().toLowerCase()};base64,${attachment.content}`));
   const progress = !attachment && 'progress' in file ? file.progress : undefined;
   const progressDetail = !progress ? t('attach.readingFile') : progress.phase === 'queued' ? t('content.pdfQueued')
     : progress.phase === 'saving' ? t('content.pdfSaving')
@@ -61,8 +60,9 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
   return <div className="question-attachment" data-question-attachment={attachment?.id}
     data-pending-attachment={attachment ? undefined : file.id}>
     {attachment ? <button type="button" className="question-attachment-face" data-attachment-open data-export-reading-label
-      aria-haspopup={onRemove ? 'dialog' : undefined} aria-label={fmt(t('inputRegion.open'), { name: file.name })}
-      data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow onClick={() => onOpen(file.id)}>{contents}</button>
+      aria-haspopup={attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined} aria-label={fmt(t('inputRegion.open'), { name: file.name })}
+      data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow onPointerDown={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); onOpen(attachment); }}>{contents}</button>
       : <div className="question-attachment-face" data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow>{contents}</div>}
     {onRemove && <button type="button" data-attachment-remove className="question-attachment-remove"
       aria-label={`${t('actions.removeAttachment')} · ${file.name}`} data-tooltip={t('actions.removeAttachment')}
@@ -70,32 +70,27 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
   </div>;
 }
 
-export function QuestionAttachmentTray({ scopeKey, files, pendingFiles = [], onRemove, onSave }: TrayProps) {
+export function QuestionAttachmentTray({ source, files, pendingFiles = [], onRemove }: TrayProps) {
   const t = useT();
-  const [openId, setOpenId] = useState<string | null>(null);
-  const opened = files?.find(file => file.id === openId);
   // The read queue and the owning composer publish their updates separately.
   const unread = pendingFiles.filter(pending => !files?.some(file => file.id === pending.id));
-  const items = [...(files ?? []), ...unread];
+  const items = [...(files?.filter(isFileMaterial) ?? []), ...unread];
   if (!items.length) return null;
-  return <>
-    <div className="question-attachments nodrag nopan nowheel" data-question-attachments role="group" aria-label={t('attach.title')}>
-      {items.map(file =>
-        <QuestionAttachmentTile key={file.id} file={file} onOpen={setOpenId} onRemove={onRemove} />)}
-    </div>
-    {opened && <QuestionAttachmentDialog key={opened.id} scopeKey={scopeKey} attachment={opened}
-      onClose={() => setOpenId(null)} onSave={patch => onSave(opened.id, patch)} />}
-  </>;
+  return <div className="question-attachments nodrag nopan nowheel" data-question-attachments role="group" aria-label={t('attach.title')}>
+    {items.map(file =>
+      <QuestionAttachmentTile key={file.id} file={file} onOpen={attachment => openAttachment(source, attachment, 'edit')} onRemove={onRemove} />)}
+  </div>;
 }
 
-export function SentQuestionAttachments({ nodeId, files }: { nodeId: string; files?: Attachment[] }) {
+export function SentQuestionAttachments({ nodeId, files, snapshotKey }: { nodeId: string; files?: Attachment[]; snapshotKey?: string }) {
   const t = useT();
   const materials = files?.filter(isFileMaterial);
   if (!materials?.length) return null;
   return <div className="question-attachments question-attachments--sent nodrag nopan nowheel"
     data-question-attachments role="group" aria-label={t('attach.title')}>
     {materials.map(file => <QuestionAttachmentTile key={file.id} file={file}
-      onOpen={attachmentId => useUiStore.getState().setReaderNodeId(nodeId, { attachmentId })} />)}
+      onOpen={attachment => openAttachment(snapshotKey
+        ? { kind: 'snapshot', snapshotKey, ownerNodeId: nodeId, originNodeId: nodeId } : nodeAttachmentSource(nodeId), attachment)} />)}
   </div>;
 }
 
@@ -104,12 +99,6 @@ export default function QuestionAttachments({ nodeId }: { nodeId: string }) {
   const files = useStore(state => state.nodes.find(node => node.id === nodeId)?.data.attachments);
   const scope = nodeImportScope(nodeId);
   const pendingFiles = usePendingAttachmentFiles(scope);
-  return <QuestionAttachmentTray scopeKey={nodeId} files={files} pendingFiles={pendingFiles}
-    onRemove={id => { if (!removePendingAttachmentFile(scope, id)) useStore.getState().removeAttachment(nodeId, id); }}
-    onSave={(id, patch) => {
-      const store = useStore.getState();
-      store.pushHistory();
-      store.setAttachmentData(nodeId, id, patch);
-      store.pushHistory();
-    }} />;
+  return <QuestionAttachmentTray source={nodeAttachmentSource(nodeId)} files={files} pendingFiles={pendingFiles}
+    onRemove={id => { if (!removePendingAttachmentFile(scope, id)) useStore.getState().removeAttachment(nodeId, id); }} />;
 }

@@ -34,3 +34,11 @@ button[data-edge-annotation] {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
+
+/* Keep explicit per-edge targets while the viewport supplies a custom global band. */
+[data-graph-edge] > .react-flow__edge-interaction {
+  stroke-width: var(--function-edge-hit, var(--edge-default-hit));
+}
+[data-graph-edge][data-edge-hit-base] > .react-flow__edge-interaction {
+  stroke-width: var(--edge-default-hit);
+}

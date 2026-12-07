@@ -418,8 +418,8 @@ try {
   await page.mouse.move(selectionBounds.right,selectionBounds.bottom,{steps:8});
   await page.mouse.up();
   const region = product.locator('[data-selection-region-surface]');
-  const groupEdges = product.locator('[data-selection-shape-edges]:not([data-shape-node-id])');
-  const corner = groupEdges.locator('[data-resize-edge="bottom-right"]');
+  const memberEdges = product.locator('[data-shape-node-id="survey-question"]');
+  const corner = memberEdges.locator('[data-resize-edge="bottom-right"]');
   const rangeGrip = product.locator('[data-selection-region-resize]');
   await rangeGrip.waitFor();
   assert.equal(await product.locator('.react-flow__node.selected').count(),3);
@@ -441,7 +441,7 @@ try {
   await openCard(selectionResult,'画布框选区域');
   assert.match(await selectionResult.getByRole('link',{name:'查看「画布框选区域」的说明卡'}).getAttribute('href'),/parts-canvas--selection-region/);
   await selectionResult.getByRole('button',{name:'收起卡片',exact:true}).click();
-  assert.equal(await corner.count(),0,'The retained range has no group-bounds handles');
+  assert.equal(await corner.count(),0,'The parked range hides its member handles');
   assert.equal(await results.getByRole('button',{name:'定位到继续编辑框选范围',exact:true}).count(),0);
   await draw(union([await rangeGrip.boundingBox()],1));
   assert.equal(await regionRow.count(),0);
@@ -458,20 +458,17 @@ try {
   await checkOutline(region);
   await operate.click();
   await page.mouse.click(surfaceBox.x+surfaceBox.width/2,surfaceBox.y+1);
-  await product.locator('[data-selection-handle-toggle]').click();
   await corner.waitFor();
-  assert.equal(await groupEdges.locator('[data-resize-edge]').count(),8);
-  assert.equal(await groupEdges.locator('.resize-grip').count(),0);
-  assert.equal(await rangeGrip.count(),0);
+  assert.equal(await memberEdges.locator('[data-resize-edge]').count(),8);
+  assert.equal(await memberEdges.locator('.resize-grip').count(),0);
+  await rangeGrip.waitFor();
   await mode.click();
   await shield.waitFor();
-  const objectBounds = product.locator('[data-selection-object-bounds]');
-  await draw(union([await objectBounds.boundingBox()],2));
-  const boundsRow = results.getByRole('button',{name:'定位到所选对象包围框',exact:true});
-  await boundsRow.click();
-  await checkOutline(objectBounds);
+  await draw(union([await region.boundingBox()],2));
+  await regionRow.click();
+  await checkOutline(region);
   await draw(union([await corner.boundingBox()],1));
-  assert.equal(await boundsRow.count(),0);
+  assert.equal(await regionRow.count(),0);
   const cornerTitle = '批量调整节点边缘 · 拖动右下角调整宽高';
   await results.getByRole('button',{name:new RegExp('^定位到'+cornerTitle+'(?:（.*）)?$')}).click();
   await checkOutline(corner);
@@ -485,7 +482,6 @@ try {
 
   // The selected connection crosses the center of this active range. Its
   // perimeter handles still identify the whole marquee during area inspection.
-  await product.locator('[data-selection-handle-toggle]').click();
   await product.locator('[data-selection-target="edges"]').click();
   await product.locator('[data-node-format-close]').click();
   await region.and(product.locator('[data-selection-region-target="edges"]')).waitFor();

@@ -54,30 +54,30 @@ async function drag(selector, dx) {
   await frames();
 }
 
-// Sample actual rendered nodes through opens, intermediate drag frames and closes.
-// Compare every frame with the original positions, including the final round trip.
-async function stationary(label, action, viewer = page) {
+// Sample the rendered camera relative to the visible canvas center on every frame.
+async function centered(label, action, viewer = page) {
   await frames(viewer);
   await viewer.evaluate(() => {
-    const nodes = ['target', 'witness'].map(id => document.querySelector(`.react-flow__node[data-id="${id}"]`));
-    const origins = nodes.map(node => node.getBoundingClientRect());
-    const world = document.querySelector('.react-flow__viewport');
+    const canvas = document.querySelector('.react-flow');
+    const world = canvas.querySelector('.react-flow__viewport');
+    const offset = bounds => {
+      const rect = world.getBoundingClientRect();
+      return { x: rect.left - bounds.left - bounds.width / 2, y: rect.top - bounds.top - bounds.height / 2 };
+    };
     const scale = () => new DOMMatrixReadOnly(getComputedStyle(world).transform).a;
+    const origin = offset(canvas.getBoundingClientRect());
     const zoom = scale();
     let max = 0, peak;
     function sample() {
       if (scale() !== zoom) throw new Error('Panel operation changed the zoom');
-      nodes.forEach((node, i) => {
-        const rect = node.getBoundingClientRect();
-        const dx = rect.x - origins[i].x, dy = rect.y - origins[i].y;
-        const distance = Math.hypot(dx, dy);
-        if (distance > max) {
-          max = distance;
-          peak = { id: node.dataset.id, dx, dy, transform: getComputedStyle(world).transform,
-            canvas: document.querySelector('.react-flow').getBoundingClientRect().toJSON(),
-            focus: document.activeElement.outerHTML.slice(0, 160) };
-        }
-      });
+      const bounds = canvas.getBoundingClientRect();
+      const current = offset(bounds);
+      const dx = current.x - origin.x, dy = current.y - origin.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > max) {
+        max = distance;
+        peak = { dx, dy, canvas: bounds.toJSON() };
+      }
       return { max, peak };
     }
     let frame;
@@ -104,7 +104,7 @@ try {
         tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [],
         includedAttachmentIds: [], ...data },
     });
-    window.__store.setState({ nodes: [base('target', 0, 0, 440, { displayName: 'Title', detailLevel: 'summary', response: cite('distant') }),
+    window.__store.setState({ nodes: [base('target', 0, 0, 440, { displayName: 'Title', detailLevel: 'summary', response: cite('distant') + cite('witness') }),
       base('witness', 0, 180, 920, { detailLevel: 'full' }),
       base('distant', 5200, 0, 440, { displayName: 'Distant', detailLevel: 'summary', response: cite('target') }),
       base('material', -160, -100, 400, { stepKind: 'markdown', detailLevel: 'full' })], edges: [] });
@@ -126,49 +126,47 @@ try {
     });
     await position(620.25, zoom);
     const offsets = [];
-    offsets.push(await stationary('Left reader at ' + zoom, async () => {
+    offsets.push(await centered('Left reader at ' + zoom, async () => {
       await openReader();
       const before = await dock.boundingBox();
       await drag('[data-reader-resize]', 67);
       near((await dock.boundingBox()).width - before.width, 67, 'Left drag follows the pointer');
+      await page.locator('[data-reader-resize]').dblclick();
+      near((await dock.boundingBox()).width, before.width, 'Left width resets on double-click');
       await closeReader();
     }));
     await page.evaluate(() => window.__store.getState().setSelectedNodeId('witness'));
     const closeProperties = page.locator('[data-selection-properties-close]');
     if (await closeProperties.isVisible()) await closeProperties.click();
-    offsets.push(await stationary('Right details at ' + zoom, async () => {
+    offsets.push(await centered('Right details at ' + zoom, async () => {
       await openDetails();
       assert.equal(await details.getAttribute('data-focus-node-id'), 'target');
       assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'witness');
       const before = await details.boundingBox();
       await drag('[data-panel-resize]', -71);
       near((await details.boundingBox()).width - before.width, 71, 'Right drag follows the pointer');
-      // A deferred recenter would still move the camera after the panel had settled.
+      // Keep sampling after the drag to catch any deferred camera movement.
       await page.waitForTimeout(420);
+      await page.locator('[data-panel-resize]').dblclick();
+      near((await details.boundingBox()).width, before.width, 'Right width resets on double-click');
       await closeDetails();
     }));
-    await page.evaluate(() => window.__ui.getState().setPanelWidth(520));
 
-    // The short title fits even when the rest of the card extends under the panel.
-    // Move only its last 37.5 screen pixels across the new right edge.
+    // Opening details preserves the center even when the panel will cover the target title.
     await openDetails();
-    const edge = (await details.boundingBox()).x;
+    const { x: edge, width: panelWidth } = await details.boundingBox();
     await closeDetails();
     await frames();
-    await position((await viewport()).x + edge + 37.5 - (await textBounds()).right, zoom);
-    await frames();
-    const clipped = await textBounds();
-    // Request details independently of the selection, including when the button is off screen.
-    await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'target'));
-    await details.waitFor();
-    await frames();
-    const revealed = await textBounds();
-    near(revealed.right, edge, 'Just the clipped title becomes visible');
-    near(revealed.y, clipped.y, 'Horizontal occlusion preserves y');
-    await closeDetails();
-    await frames();
-    near((await textBounds()).x, revealed.x, 'Close preserves the revealed position');
+    await position((await viewport()).x + edge + panelWidth / 2 + 37.5 - (await textBounds()).right, zoom);
+    offsets.push(await centered('Opening details at the canvas edge at ' + zoom, async () => {
+      await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'target'));
+      await details.waitFor();
+      await frames();
+      await closeDetails();
+    }));
     assert.equal(await page.locator('.react-flow__node[data-id="distant"]').count(), 0);
+
+    // Following a link in open details still reveals the referenced node.
     await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'target'));
     await details.waitFor();
     await details.locator('[data-node-cite="distant"]').click();
@@ -182,12 +180,12 @@ try {
     await closeDetails();
 
     await position(620.25, zoom);
+    await openDetails();
     await frames();
     const identity = page.locator('.react-flow__node[data-id="witness"] .node-header-author');
     const full = await identity.boundingBox();
-    await position(620.25 + edge + 23 - (full.x + full.width), zoom);
-    await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'witness'));
-    await details.waitFor();
+    await position((await viewport()).x + edge + 23 - (full.x + full.width), zoom);
+    await details.locator('[data-node-cite="witness"]').click();
     await frames();
     const fullRevealed = await identity.boundingBox();
     near(fullRevealed.x + fullRevealed.width, edge, 'Full card header moves just into view');
@@ -202,7 +200,7 @@ try {
       window.__ui.getState().setPanelOpen(true, 'target');
     });
     await dock.waitFor();
-    offsets.push(await stationary('Equal center widths at ' + zoom, async () => {
+    offsets.push(await centered('Equal center widths at ' + zoom, async () => {
       const before = await canvas.boundingBox();
       await drag('[data-panel-resize]', -24);
       const after = await canvas.boundingBox();
@@ -215,8 +213,7 @@ try {
     await page.setViewportSize({ width: 900, height: 900 });
     await position(414.25, zoom);
     await page.evaluate(() => window.__ui.getState().setReaderWidth(480));
-    // Both the expanded column and the strip leave the leading points of both nodes visible.
-    offsets.push(await stationary('Reader folds and reopens at ' + zoom, async () => {
+    offsets.push(await centered('Reader folds and reopens at ' + zoom, async () => {
       for (let i = 0; i < 6; i++) {
         await page.evaluate(() => window.__ui.getState().setReaderNodeId('material'));
         await dock.waitFor();
@@ -230,7 +227,7 @@ try {
     near((await viewport()).x, 414.25, 'Round trip camera', .01);
     assert.equal((await viewport()).zoom, zoom);
     assert.deepEqual(await geometry(), originalGeometry);
-    console.log(`${zoom * 100}% | max stationary displacement ${Math.max(...offsets).toFixed(3)} CSS px | title correction ${(revealed.x - clipped.x).toFixed(3)} CSS px`);
+    console.log(`${zoom * 100}% | max center drift ${Math.max(...offsets).toFixed(3)} CSS px`);
   }
   await page.setViewportSize({ width: 1600, height: 900 });
   await position(620.25, 1);
@@ -242,7 +239,7 @@ try {
   const offline = await context.newPage();
   offline.on('pageerror', error => errors.push(error.message));
   await offline.setContent(html);
-  await stationary('Exported reading columns', async () => {
+  await centered('Exported reading columns', async () => {
     await offline.locator('[data-open-export-reader="material"]').click();
     await offline.locator('[data-reader-docked]').waitFor();
     await offline.locator('[data-node-details="target"]').click();

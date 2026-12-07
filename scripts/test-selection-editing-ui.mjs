@@ -43,11 +43,11 @@ const fixture = async (zoom = 0.6) => {
   });
   await page.waitForTimeout(600);
   await page.evaluate(zoom => window.__rf.setViewport({ x: 80, y: 50, zoom }, { duration: 0 }), zoom);
-  await page.locator('[data-selection-resize="width"]').waitFor();
+  await page.locator('[data-shape-node-id="b"] [data-selection-resize="width"]').waitFor();
   await page.waitForTimeout(250);
 };
 const drag = async (axis, dx, dy, cancel = false) => {
-  const box = await page.locator(`[data-selection-resize="${axis}"]`).boundingBox();
+  const box = await page.locator(`[data-shape-node-id="b"] [data-selection-resize="${axis}"]`).boundingBox();
   assert.ok(box);
   const x = box.x + box.width * (axis === 'height' ? .25 : .5), y = box.y + box.height * (axis === 'width' ? .35 : .5);
   await page.mouse.move(x, y);
@@ -94,7 +94,7 @@ try {
   const afterOverviewHeights = await page.locator('.react-flow__node').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
   afterOverviewHeights.forEach((height, index) => near(height, overviewHeights[index] + (index < 3 ? 60 : 0)));
   check('vertical overview resizing changes the visible height and keeps full-card heights; Escape cancels the drag');
-  await page.locator('[data-selection-resize="width"]').focus();
+  await page.locator('[data-shape-node-id="b"] [data-selection-resize="width"]').focus();
   await page.keyboard.press('Shift+ArrowRight');
   sized = await geometry(); for (let i = 0; i < 3; i++) near(sized[i].width, tall[i].width + 10);
   await undo(); assert.deepEqual(await geometry(), tall);
@@ -139,7 +139,7 @@ try {
   await page.evaluate(() => window.__store.setState(state => ({ edges: state.edges.map(edge => ({ ...edge, selected: ['ab', 'bc'].includes(edge.id) })) })));
 
   await page.locator('[data-batch-edge-label]').fill('');
-  await page.locator('[data-batch-edge-inspector]').getByRole('button', { name: '关闭', exact: true }).click();
+  await page.locator('[data-selection-properties-close]').click();
   assert.deepEqual(await selectedEdges(), ['ab', 'bc']);
   assert.equal(await page.locator('[data-selection-properties]').count(), 0);
   assert.equal(await page.locator('[data-selection-target-control]').count(), 0);

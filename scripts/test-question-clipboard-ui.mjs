@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
+import { checkAttachmentReading } from './fixtures/attachment-reading.mjs';
 import { initNodePickerFixture } from './fixtures/node-picker.mjs';
 
 const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5198');
@@ -63,9 +64,11 @@ const output = 'local-tests/question-clipboard';
 await mkdir(output, { recursive: true });
 
 const dialog = page.locator('[role="dialog"][data-question-attachment-dialog]');
-const nameField = dialog.locator('[data-attachment-name]');
-const textField = dialog.locator('[data-attachment-text]');
-const save = dialog.locator('[data-attachment-save]');
+const details = page.locator('[data-attachment-details]');
+const attachmentView = dialog.or(details);
+const nameField = attachmentView.locator('[data-attachment-name]');
+const textField = attachmentView.locator('[data-attachment-text]');
+const save = attachmentView.locator('[data-attachment-save]');
 const caption = '请核对最后一列。';
 const revision = '修订后的资料正文。';
 
@@ -120,9 +123,12 @@ async function visibleAt(locator, edge) {
   }, edge);
 }
 
-async function openFile(surface, id) {
-  await surface.locator(`[data-question-attachment="${id}"] [data-attachment-open]`).click();
-  await dialog.waitFor();
+async function openFile(surface, id, image = false) {
+  const button = surface.locator(`[data-question-attachment="${id}"] [data-attachment-open]`);
+  assert.equal(await button.getAttribute('aria-haspopup'), image ? 'dialog' : null);
+  await button.click();
+  await (image ? dialog : details).waitFor();
+  assert.equal(await (image ? details : dialog).count(), 0);
 }
 
 async function sizeCard(width, height) {
@@ -258,6 +264,13 @@ try {
   assert.equal(await card.locator('[data-ask-submit]').isDisabled(), true);
   const processingBoxes = await checkMixedRow(card);
   await card.screenshot({ path: `${output}/mixed-pdf-processing-dark.png`, animations: 'disabled' });
+  const extractingId = (await node()).attachments.find(file => file.isExtracting).id;
+  await openFile(card, extractingId);
+  assert.ok(await textField.isDisabled());
+  await nameField.fill('Pending rename');
+  assert.ok(await save.isDisabled());
+  await nameField.press('Escape');
+  await details.waitFor({ state: 'detached' });
   finishPdf();
   pdfExtractionGate = undefined;
   await pdfStatus.waitFor({ state: 'detached' });
@@ -289,7 +302,7 @@ try {
   await openFile(card, mixedPdfId);
   assert.equal(await textField.inputValue(), 'PDF 附件的正文');
   await textField.press('Escape');
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   await card.getByRole('button', { name: `移除附件 · ${pdfFile.name}` }).click();
   await sizeCard(520, 300);
   assert.equal((await node()).attachments.length, 1);
@@ -324,7 +337,7 @@ try {
   console.log('PASS removing an unread PDF immediately unblocks the next selected file');
   const thumb = await card.locator('[data-question-attachment] img').boundingBox();
   assert.ok(thumb && Math.min(thumb.width, thumb.height) >= 48, 'Image has a recognizable thumbnail');
-  await openFile(card, imageId);
+  await openFile(card, imageId, true);
   const original = dialog.locator('[data-attachment-original]');
   await original.evaluate(image => image.decode());
   assert.deepEqual(await original.evaluate(image => [image.naturalWidth, image.naturalHeight]), [1280, 480]);
@@ -338,7 +351,7 @@ try {
   await nameField.fill('图表');
   await textField.fill(caption);
   await page.mouse.click(2, 2);
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   assert.equal((await node()).attachments[0].name, '截图.png');
 
   await page.evaluate(id => window.__ui.getState().setPanelOpen(true, id), id);
@@ -346,11 +359,11 @@ try {
   assert.equal(await panelInput.inputValue(), '请结合附件回答');
   assert.equal(await panel.locator('[data-question-attachment]').count(), 1);
   await verifyTrayAboveQuestion(panel, panelInput);
-  await openFile(panel, imageId);
+  await openFile(panel, imageId, true);
   assert.equal(await nameField.inputValue(), '图表');
   assert.equal(await textField.inputValue(), caption);
   await save.click();
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   assert.equal((await node()).attachments[0].name, '图表.png');
   assert.equal((await node()).attachments[0].content, png);
   assert.equal(requests.length, 0);
@@ -387,28 +400,28 @@ try {
   assert.equal(await textField.inputValue(), 'PDF 附件的正文');
   await textField.fill('修订的报告摘录');
   await textField.press('Control+Enter');
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   assert.equal((await node()).attachments.find(file => file.id === pdfId).editedText, '修订的报告摘录');
 
   const textId = (await node()).attachments.find(file => file.name === '资料.txt').id;
   await openFile(panel, textId);
   assert.equal(await textField.inputValue(), '这是粘贴的资料正文。');
   await textField.fill('');
-  await page.mouse.click(2, 2);
-  await dialog.waitFor({ state: 'detached' });
+  await details.locator('[data-attachment-back]').click();
+  await attachmentView.waitFor({ state: 'detached' });
   await openFile(card, textId);
   assert.equal(await textField.inputValue(), '', 'An empty draft survives dismissal');
   await textField.press('Escape');
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   await openFile(panel, textId);
   assert.equal(await textField.inputValue(), '这是粘贴的资料正文。', 'Escape discards the pending edit');
   await textField.fill(revision);
   await save.click();
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   await openFile(card, textId);
   assert.equal(await textField.inputValue(), revision);
   await textField.press('Escape');
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   assert.equal(requests.length, 0);
   console.log('PASS editing file text, dismissing empty drafts, cancelling and saving across surfaces');
 
@@ -469,21 +482,38 @@ try {
   await landing.locator('[data-attachment-open]').click();
   await textField.fill('首页图片说明');
   await save.click();
-  await dialog.waitFor({ state: 'detached' });
+  await attachmentView.waitFor({ state: 'detached' });
   await paste(landingInput, [pdfFile]);
   await landing.locator('[data-question-attachment]').nth(1).waitFor();
   await page.waitForFunction(() => !document.querySelector('.landing-send').disabled);
   await checkMixedRow(landing);
+  const landingPdf = await landing.locator('[data-question-attachment]').nth(1).getAttribute('data-question-attachment');
+  await openFile(landing, landingPdf);
+  assert.equal(await textField.inputValue(), 'PDF 附件的正文');
+  await details.locator('[data-attachment-back]').click();
+  await paste(landingInput, [{ name: 'landing.txt', type: 'text/plain', base64: Buffer.from('Landing text').toString('base64') }]);
+  const landingTxt = await landing.locator('[data-question-attachment]').nth(2).getAttribute('data-question-attachment');
+  await openFile(landing, landingTxt);
+  assert.equal(await textField.inputValue(), 'Landing text');
+  await textField.fill('edited landing text');
+  await save.click();
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 0);
+  assert.equal(requests.length, 1);
   await page.screenshot({ path: `${output}/landing-dark.png` });
   assert.equal(await landingInput.inputValue(), '首页问题');
   await landing.locator('.landing-send').click();
   await page.waitForFunction(() => window.__store.getState().nodes[0]?.data.response === '已收到');
   assert.equal(requests.length, 2);
+  assert.ok(requests[1].messages.some(message => message.content.includes('edited landing text')));
   assert.equal(requests[1].images[0].data, png);
   assert.equal(extractions, 3, 'The three accepted PDFs use extraction; the cancelled PDF never starts it');
   assert.ok(requests[1].messages.some(message => message.content.includes('首页图片说明')));
   assert.deepEqual(errors, []);
   console.log('PASS landing file-path paste and explicit send');
+  await checkAttachmentReading(page, { png, pdf: pdfFile.base64, output });
+  assert.equal(requests.length, 2, 'Only the two explicit sends requested generation');
+  assert.equal(extractions, 3, 'Reading never starts extraction');
+  assert.deepEqual(errors, []);
 } catch (error) {
   console.error('Browser regression failed:', error.message, errors);
   await page.screenshot({ path: `${output}/failure.png`, timeout: 5000 }).catch(() => {});

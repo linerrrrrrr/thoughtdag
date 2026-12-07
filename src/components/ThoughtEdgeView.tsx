@@ -107,8 +107,10 @@ export default function ThoughtEdgeView({
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g ref={bindEdge} data-graph-edge={id} data-edge-purpose={relation} data-context-edge-active={active || undefined}
-      style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'] } as CSSProperties}>
+    <g ref={bindEdge} data-graph-edge={id} data-edge-hit-base={interactionWidth} data-edge-purpose={relation} data-context-edge-active={active || undefined}
+      style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'],
+        '--edge-default-hit': `max(var(--edge-hit-base, ${edgeHitWidth(1)}px), calc(${edgeHitWidth(.04) * .04}px / var(--tdag-zoom, 1)))`,
+        '--edge-hit-base': interactionWidth === undefined ? undefined : interactionWidth + 'px' } as CSSProperties}>
       <BaseEdge
         path={path}
         style={visibleEdgeStyle}

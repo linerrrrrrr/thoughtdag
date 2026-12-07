@@ -10,7 +10,8 @@ import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationEdge } from './normalize-graph';
 import { countTokens } from '../utils';
 import { confirmDialog, toast, useUiStore } from './ui-store';
-import { decodeBytes, encodeBytes, inlineVaultedContent, internNodes } from './attachment-vault';
+import { decodeBytes, encodeBytes, inlineVaultedAttachment, inlineVaultedContent, internAttachment, internNodes } from './attachment-vault';
+import { importPromptQueues, mapPromptResources, savePromptQueues, type PromptQueueEntries, type PromptQueueResources } from './prompt-queue/canvas-data';
 import { hasCanvasFileHost, portableCanvasFiles, validCanvasPath } from './canvas-file-layout';
 import { canvasFiles } from './managed-document-file';
 import { captureImportedCodexVisuals } from './codex-visual-host';
@@ -76,10 +77,12 @@ export async function exportActiveProjectHtml(): Promise<void> {
 }
 
 // ─── Whole-canvas JSON backup ───────────────────────────────────
-export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'instantiatedFrom' | 'fileFolders'> & { id: string | null }, graph: PersistedState,
+export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'instantiatedFrom' | 'fileFolders'> & { id: string | null },
+  graph: PersistedState & { queueEntries?: PromptQueueEntries; queueResources?: PromptQueueResources },
   opts?: { sharedReadonly?: boolean; paradigm?: boolean }) {
   const { nodes: rawNodes, edges, events, lastNodeNumber } = graph;
   const { nodes, fileFolders } = await portableCanvasFiles(project.id, await inlineVaultedContent(rawNodes), project.fileFolders);
+  const promptQueues = await mapPromptResources(graph.promptQueues ?? savePromptQueues(graph.queueEntries ?? {}, graph.queueResources ?? {}), inlineVaultedAttachment);
   return {
     version: EXPORT_FORMAT_VERSION,
     ...(opts?.paradigm && { kind: 'thoughtdag-paradigm' }),
@@ -97,6 +100,7 @@ export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'ins
     lastNodeNumber,
     edges: savedDocxRulerEdges(rawNodes, edges).map(normalizeConversationEdge),
     events,
+    ...(promptQueues && { promptQueues }),
   };
 }
 
@@ -296,10 +300,20 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
     if (!ok) return 'cancelled';
   }
   const id = crypto.randomUUID();
-  const reconciled = await internNodes(await reconcileImportedModels(parsed.nodes, !options?.quiet));
+  let promptQueues: PersistedState['promptQueues'];
+  try {
+    promptQueues = await mapPromptResources(importPromptQueues(parsed.promptQueues, id), internAttachment);
+  } catch {
+    return invalid(t('library.invalidCanvasFile'));
+  }
+  const importedNodes = parsed.nodes.map(node => node.data.promptGuidance || node.data.queuedGeneration || node.data.promptLatestRun
+    ? { ...node, data: { ...node.data, queuedGeneration: undefined, promptLatestRun: undefined,
+      promptGuidance: node.data.promptGuidance?.map(record => ({ ...record, target: { ...record.target, projectId: id } })) } } : node);
+  const reconciled = await internNodes(await reconcileImportedModels(importedNodes, !options?.quiet));
   // Write in the zustand-persist envelope format so rehydration accepts it.
   await idbSet(projectStorageKey(id), JSON.stringify({
-    state: { nodes: stripTransient(reconciled), lastNodeNumber: parsed.lastNodeNumber, edges: parsed.edges.map(normalizeConversationEdge), ...(Array.isArray(parsed.events) ? { events: parsed.events } : {}) },
+    state: { nodes: stripTransient(reconciled), lastNodeNumber: parsed.lastNodeNumber, edges: parsed.edges.map(normalizeConversationEdge),
+      ...(Array.isArray(parsed.events) ? { events: parsed.events } : {}), ...(promptQueues && { promptQueues }) },
     version: PERSIST_VERSION,
   }));
   const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.(?:thoughtdag|paradigm))?\.json$/i, '') || 'Imported canvas';

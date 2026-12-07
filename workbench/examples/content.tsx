@@ -10,7 +10,8 @@ import LandingPage from '../../src/components/LandingPage';
 import { AnswerMarkdown, HighlightedMarkdown, Markdown } from '../../src/components/Markdown';
 import MaterialReader, { CanvasExportReader } from '../../src/components/MaterialReader';
 import ProjectSwitcher from '../../src/components/ProjectSwitcher';
-import QuestionAttachmentDialog from '../../src/components/QuestionAttachmentDialog';
+import AttachmentHost from '../../src/components/AttachmentHost';
+import { openAttachment, useAttachmentNavigation } from '../../src/lib/open-attachment';
 import QuestionAttachments, { QuestionAttachmentTray, QuestionFilePicker, SentQuestionAttachments } from '../../src/components/QuestionAttachments';
 import SearchBar from '../../src/components/SearchBar';
 import Tutorial from '../../src/components/Tutorial';
@@ -37,14 +38,18 @@ function useFiles() {
   const save = (id: string, patch: Partial<Attachment>) => setFiles(items => items.map(file => file.id === id ? { ...file, ...patch } : file));
   return { files, add, remove, save };
 }
+function ExampleFileHost({ files, save }: Pick<ReturnType<typeof useFiles>, 'files' | 'save'>) {
+  const navigation = useAttachmentNavigation(files);
+  return <AttachmentHost navigation={navigation} landingFiles={() => files} updateLanding={save} />;
+}
 function Landing() {
   const files = useFiles();
   const [draft, setDraft] = useState('');
   const [result, setResult] = useState('');
   return <><LandingPage question={draft} onQuestionChange={setDraft} attachments={files.files} pendingFiles={[]}
-    onAttach={files.add} onRemoveAttachment={files.remove} onUpdateAttachment={files.save}
+    onAttach={files.add} onRemoveAttachment={files.remove}
     onSubmit={() => setResult('已在样例中提交「' + draft + '」')} onOpenDocuments={async input => { await files.add(input); setResult('已添加 ' + input.length + ' 份材料'); }}
-    onOpenExample={() => setResult('已选择示例画布')} draggingFiles={false} /><Tutorial />
+    onOpenExample={() => setResult('已选择示例画布')} draggingFiles={false} /><ExampleFileHost {...files} /><Tutorial />
     {result && <output className="fixed bottom-4 left-4 bg-card border border-line rounded-content p-2 text-control">{result}</output>}</>;
 }
 function Reader() {
@@ -101,7 +106,7 @@ function SelectedPassage() {
   return <OpenChild selector="button[aria-pressed]" label="提取文本"><Reader /></OpenChild>;
 }
 function Split() {
-  return <div className="conversation-surface"><ConversationSplit nodeId={nodeId} enabled surface="panel" availableHeight={250}
+  return <div className="conversation-surface" style={{ height: 250 }}><ConversationSplit nodeId={nodeId} enabled surface="panel"
     question={<div className="p-4 text-body">{[question, paragraph, question].map((s,i) => <p key={i}>{s}</p>)}</div>}
     answer={<div className="markdown-body p-4 text-body"><Markdown>{answer + '\n\n' + answer}</Markdown></div>} /></div>;
 }
@@ -123,18 +128,24 @@ function Search() {
 }
 function FilePicker() {
   const {files, add, remove, save} = useFiles();
-  return <><QuestionFilePicker onAttach={add} /><QuestionAttachmentTray scopeKey={nodeId} files={files} pendingFiles={[]} onRemove={remove} onSave={save} /></>;
+  return <><QuestionFilePicker onAttach={add} /><QuestionAttachmentTray source={{ kind: 'landing' }} files={files} pendingFiles={[]} onRemove={remove} /><ExampleFileHost files={files} save={save} /></>;
 }
 function FileTray() {
   const {files, add, remove, save} = useFiles();
-  return <><QuestionAttachmentTray scopeKey={nodeId} files={files} pendingFiles={[]} onRemove={remove} onSave={save} /><QuestionFilePicker onAttach={add} /></>;
+  return <><QuestionAttachmentTray source={{ kind: 'landing' }} files={files} pendingFiles={[]} onRemove={remove} /><ExampleFileHost files={files} save={save} /><QuestionFilePicker onAttach={add} /></>;
 }
 function FileDialog() {
-  const [file, setFile] = useState(plain);
-  return <Again>{close => <QuestionAttachmentDialog attachment={file} onClose={close} onSave={patch => {setFile(f => ({ ...f, ...patch })); close();}} />}</Again>;
+  const [initial] = useState<Attachment>({ ...plain, name: 'sample.svg', type: 'image/svg+xml',
+    content: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><circle cx="100" cy="50" r="36" fill="steelblue"/></svg>') });
+  const [file, setFile] = useState(initial);
+  const open = () => openAttachment({ kind: 'landing' }, file, 'edit');
+  useEffect(() => { openAttachment({ kind: 'landing' }, initial, 'edit'); }, [initial]);
+  return <><button type="button" onClick={open}>打开图片</button><ExampleFileHost files={[file]} save={(_, patch) => setFile(f => ({ ...f, ...patch }))} /></>;
 }
 function SentFiles() {
-  return <><SentQuestionAttachments nodeId={nodeId} files={[plain]} /><MaterialReader onLocate={id => useStore.setState({selectedNodeId: id})} /></>;
+  useLayoutEffect(() => { useStore.setState(state => ({ nodes: state.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data, attachments: [plain] } } : n) })); }, []);
+  const node = useNode();
+  return <><SentQuestionAttachments nodeId={nodeId} files={node.data.attachments} /><ExampleFileHost files={[]} save={() => {}} /></>;
 }
 function Project() {
   const [message, setMessage] = useState('');
@@ -167,8 +178,8 @@ const primary: Record<string, Example> = {
   MaterialReader: entry('材料阅读器', reading, '在示例材料的原文与文本视图之间切换，体验阅读器工具。', Reader),
   CanvasExportReader: entry('导出画布阅读器', reading, '阅读导出画布中的节点正文，操作阅读器的显示控件。', ExportReader),
   ProjectSwitcher: entry('画布项目切换器', start, '打开项目菜单，浏览两份样例画布及其管理操作。', Project),
-  QuestionAttachments: entry('节点提问附件', attachments, '打开节点中的样例附件，编辑或移除文件。', () => <QuestionAttachments nodeId={nodeId} />),
-  QuestionAttachmentDialog: entry('提问附件详情', attachments, '查看附件内容，更改可编辑文本或关闭详情。', FileDialog),
+  QuestionAttachments: entry('节点提问附件', attachments, '打开节点中的样例附件，编辑或移除文件。', () => <><QuestionAttachments nodeId={nodeId} /><ExampleFileHost files={[]} save={() => {}} /></>),
+  QuestionAttachmentDialog: entry('图片附件预览', attachments, '查看原图，编辑名称或图片说明。', FileDialog),
   QuestionAttachmentTray: entry('草稿附件列表', attachments, '打开、移除或重新添加草稿附件。', FileTray),
   QuestionFilePicker: entry('提问文件选择器', attachments, '点回形针选择本机文件，所选附件显示在样例草稿中。', FilePicker),
   SentQuestionAttachments: entry('已发送的附件', attachments, '打开提问时附带的文件进行阅读。', SentFiles),
@@ -256,6 +267,14 @@ export const contentExamples: Record<string, Example> = {
   PdfOriginalPage: part('PdfDocumentView', 'PDF 原始页面', '阅读原生分页文本，并点开现有批注。'),
   PdfPageSurface: part('PdfDocumentView', 'PDF 页面图像与文本层', '选取页面文字，或使用高亮工具标记原文。'),
   ProjectUuid: part('ProjectSwitcher', '画布唯一标识', '点项目名称下方的 UUID，复制画布标识。', '[data-project-switcher] button'),
+  AttachmentHost: part('SentQuestionAttachments', '打开附件', '从已发送的问题查看附件。', '[data-attachment-open]'),
+  AttachmentBody: part('SentQuestionAttachments', '附件阅读正文', '阅读已保存的文件内容。', '[data-attachment-open]'),
+  FileContent: part('SentQuestionAttachments', '文本附件', '在右栏阅读原始文本。', '[data-attachment-open]'),
+  AttachmentDetails: part('SentQuestionAttachments', '附件详情', '返回原页或关闭右侧文件详情。', '[data-attachment-open]'),
+  AttachmentEditFields: part('QuestionAttachmentTray', '附件名称和文本', '编辑文件名和模型可读文本并保存。', '[data-attachment-open]'),
+  ReadingPanelShell: part('FocusPanel', '右侧阅读栏', '拖动左边缘调整阅读宽度。'),
+  AttachmentRowButton: part('AttachmentsSection', '资料页附件入口', '从文件名或缩略图进入附件。'),
+  ImageDialog: part('QuestionAttachmentDialog', '图片原图预览', '在适合窗口与原始尺寸之间切换。'),
   QuestionAttachmentTile: part('QuestionAttachmentTray', '提问附件标签', '点附件标签查看详情，或使用移除按钮。'),
   LinkEditor: part('RichDocumentEditor', '富文本链接编辑框', '填写链接并应用到文档，或移除现有链接。', '[data-rich-action="link"]'),
   RichDocumentBody: part('RichDocumentEditor', '富文本编辑正文', '输入文字、选择段落并使用顶部工具修改格式。'),

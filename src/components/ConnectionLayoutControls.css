@@ -24,3 +24,7 @@
   font-weight: 400;
   line-height: var(--text-meta--line-height);
 }
+.connection-layout-compact {
+  display: grid;
+  gap: var(--settings-space-hint);
+}

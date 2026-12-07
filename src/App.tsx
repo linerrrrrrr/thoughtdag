@@ -23,6 +23,10 @@ import ThoughtNode from './components/ThoughtNode';
 import CanvasWheelZoom from './components/CanvasWheelZoom';
 import CanvasControls from './components/CanvasControls';
 import CanvasDetailControl from './components/CanvasDetailControl';
+import { CanvasPromptQueues, type QueueReveal } from './components/prompt-queue/CanvasPromptQueues';
+import { ensurePromptQueue, supportsPromptQueue } from './store/prompt-queues';
+import { decideQueueInvocation, type QueueInvocationOrigin } from './lib/prompt-queue/invocation';
+import { sideAnchorOffset } from './lib/canvas-dimensions';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
@@ -56,6 +60,8 @@ import { liveDocxRulerNode } from './lib/docx-ruler-data';
 import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-context';
 import { useConnectionLayoutPreferences } from './lib/connection-layout-preferences';
 import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
+import AttachmentHost from './components/AttachmentHost';
+import { useAttachmentNavigation } from './lib/open-attachment';
 import FocusPanel from './components/focus-panel';
 import { translatedNodes, type GroupOffset } from './lib/selection-move';
 import SelectionResizeControls from './components/SelectionResizeControls';
@@ -70,13 +76,13 @@ import DiagnosticsPanel from './components/DiagnosticsPanel';
 import MaterialReader from './components/MaterialReader';
 import { NativeGraphSource } from './lib/canvas-html-native-source';
 import ProjectSwitcher from './components/ProjectSwitcher';
-import { useStore } from './store';
+import { stripTransient, useStore } from './store';
 import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
-import { resolveCanvasSelection, type SelectionTarget } from './lib/canvas-selection';
+import { canvasSelectionFragment, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionTarget } from './lib/canvas-selection';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
 import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
@@ -102,7 +108,7 @@ import { EDGE_ARROW_GEOMETRY } from './lib/constants';
 import { newNodeWidth, repeatsNodeMeasurements } from './lib/node-geometry';
 import { panelShift } from './lib/panel-shift';
 import { screenToUi, uiToScreen } from './lib/ui-scale';
-import { handleDismissableLayerKeyDown, useDismissableLayer } from './lib/use-dismissable-layer';
+import { handleDismissableLayerKeyDown, hasModalDismissableLayer, useDismissableLayer } from './lib/use-dismissable-layer';
 import { migrateActiveCanvasToVault, gcVaultAtBoot } from './lib/attachment-vault-boot';
 import { watchNodeFiles } from './lib/node-files';
 import { consumeOpenRouterCallback, handMintedKeyToModal } from './lib/openrouter-oauth';
@@ -150,6 +156,7 @@ const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof Thought
   return isParadigm ? <ParadigmNode key={projectId} {...props} /> : <ThoughtNode key={projectId} {...props} />;
 });
 const nodeTypes = { thought: NodeDispatch };
+const canvasClipboardType = 'application/x-thoughtdag-canvas-selection';
 function hasReadingPanel(node: ThoughtNodeType) {
   const kind = node.data.stepKind;
   return kind !== 'frame' && !isContentKind(kind) && !isRunnableKind(kind);
@@ -243,9 +250,10 @@ export default function App() {
 
 function Canvas() {
   const [pdfScheduler] = useState(() => new CanvasPdfScheduler());
-  const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, history, historyIndex } = useStore();
+  const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, history, historyIndex, queueEntries } = useStore();
   const { propertiesRequest, layoutOpen, layoutPreview, selectionRegion, selectionTarget, selectionRegionMode } = useCanvasEditing();
   const activeTarget = selectionRegionMode === 'inactive' ? null : selectionTarget;
+  const marqueeFrameIds = activeTarget === 'nodes' ? selectionRegion?.frameIds : undefined;
   const canvasSelection = useMemo(() => resolveCanvasSelection(nodes, edges, selectedNodeIds, activeTarget),
     [nodes, edges, selectedNodeIds, activeTarget]);
   const detailScope = nodeDetailScope(canvasSelection);
@@ -278,7 +286,7 @@ function Canvas() {
     useStore.setState((state) => ({ edges: state.edges.map((edge) => ({ ...edge, selected: edge.id === id })) }));
     useCanvasEditing.getState().requestProperties();
   }, []);
-  const undoable = useMemo(() => undoState({ nodes, edges, history, historyIndex }), [nodes, edges, history, historyIndex]);
+  const undoable = useMemo(() => undoState({ nodes, edges, history, historyIndex, queueEntries }), [nodes, edges, history, historyIndex, queueEntries]);
   const t = useT();
   const undoHint = fmt(t('canvas.shortcutHint'), { action: t('canvas.undo'), shortcut: canvasShortcuts.undo.display });
   const redoHint = fmt(t('canvas.shortcutHint'), { action: t('canvas.redo'), shortcut: canvasShortcuts.redo.display });
@@ -305,6 +313,8 @@ function Canvas() {
     sum + (n.data.attachments?.length ?? 0) + (['markdown', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
   const rfInstance = useRef<ReactFlowInstance<ThoughtNodeType, ThoughtEdge> | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const queueGesture = useRef<QueueInvocationOrigin | null>(null);
+  const [queueReveal, setQueueReveal] = useState<QueueReveal | null>(null);
   useLayoutEffect(() => {
     if (!canvasRef.current) return;
     return observeCanvasSidebarCamera(canvasRef.current, (dx, dy) => {
@@ -383,6 +393,7 @@ function Canvas() {
   const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
 
   const showLanding = !hasNodes && !isParadigm && !isViewerMode;
+  const [hasCopiedNodes, setHasCopiedNodes] = useState(false);
   const fixedLayout = useConnectionLayoutPreferences(({ settings }) =>
     settings.enabled && !isParadigm ? settings.layout : undefined);
 
@@ -434,12 +445,16 @@ function Canvas() {
 
   // After a project switch (from the switcher or the landing shortcuts):
   // reset the recenter baseline and refit the viewport.
+  const projectFitTimer = useRef<number | undefined>(undefined);
   const afterProjectSwitch = useCallback(() => {
     anchorResolver.current.clear();
     useCanvasEditing.getState().reset();
     useUiStore.getState().setPanelOpen(false);
     prevNodeCount.current = useStore.getState().nodes.length;
-    setTimeout(() => rfInstance.current?.fitView({ duration: 300, padding: 0.2 }), 50);
+    window.clearTimeout(projectFitTimer.current);
+    if (prevNodeCount.current) {
+      projectFitTimer.current = window.setTimeout(() => rfInstance.current?.fitView({ duration: 300, padding: 0.2 }), 50);
+    }
   }, []);
   // the memory page (rendered outside this component) switches canvases too
   useEffect(() => {
@@ -555,18 +570,55 @@ function Canvas() {
   }, []);
 
   useEffect(() => {
+    // A private clipboard marker refers to a snapshot in this tab. Document
+    // payloads and file bindings never have to travel through the OS clipboard.
+    let copied: (CanvasFragment & { token: string }) | undefined;
+    const ownsTextClipboard = (target: EventTarget | null) => target instanceof Element
+      && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-superdoc-editor]'));
+    const acceptsClipboard = (event: ClipboardEvent) =>
+      !isViewerMode && !event.defaultPrevented && !hasModalDismissableLayer()
+      && useStore.persist.hasHydrated() && !useProjects.getState().switching
+      && !ownsTextClipboard(document.activeElement) && !ownsTextClipboard(event.target);
+    const onCopy = (e: ClipboardEvent) => {
+      const { clipboardData } = e;
+      if (!clipboardData || !acceptsClipboard(e) || window.getSelection()?.isCollapsed === false) return;
+      const { nodes, edges, selectedNodeIds } = useStore.getState();
+      if (!selectedNodeIds.length) return;
+      const selection = resolveCanvasSelection(nodes, edges, selectedNodeIds, null);
+      const fragment = canvasSelectionFragment(nodes, edges, selection.nodes.map(node => node.id));
+      if (!fragment.nodes.length) return;
+      const token = crypto.randomUUID();
+      clipboardData.setData(canvasClipboardType, token);
+      e.preventDefault();
+      copied = { ...fragment, nodes: stripTransient(fragment.nodes), token };
+      setHasCopiedNodes(true);
+    };
     const onMove = (e: MouseEvent) => { lastMouse.current = { x: e.clientX, y: e.clientY }; };
-    // Canvas paste: text → Markdown node, a lone URL → link snapshot, files → file
-    // node with the image/document itself. Inputs keep their own paste.
     const onPaste = (e: ClipboardEvent) => {
-      if (isViewerMode) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const dt = e.clipboardData;
+      if (!dt || !acceptsClipboard(e)) return;
+      const store = useStore.getState();
+      if (copied && dt.getData(canvasClipboardType) === copied.token) {
+        const flow = rfInstance.current;
+        const bounds = canvasRef.current?.getBoundingClientRect();
+        if (!flow || !bounds) return;
+        const pointer = lastMouse.current;
+        const point = pointer && pointer.x >= bounds.left && pointer.x < bounds.right && pointer.y >= bounds.top && pointer.y < bounds.bottom
+          ? pointer : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+        e.preventDefault();
+        if (store.insertSelectionCopy(copied, flow.screenToFlowPosition(point, { snapToGrid: false }))) {
+          window.clearTimeout(projectFitTimer.current);
+          prevNodeCount.current = useStore.getState().nodes.length;
+          const editing = useCanvasEditing.getState();
+          editing.setSelectionRegion(null);
+          editing.requestProperties();
+        }
+        return;
+      }
+      setHasCopiedNodes(false);
       const meta = useProjects.getState();
       const isPara = meta.projects.find((p) => p.id === meta.activeId)?.kind === 'paradigm';
-      if (useStore.getState().nodes.length === 0 && !isPara) return; // the landing owns paste
-      const dt = e.clipboardData;
-      if (!dt) return;
+      if (store.nodes.length === 0 && !isPara) return; // the landing owns external paste
       const pos = flowPosAt(lastMouse.current);
       const text = dt.getData('text/plain').trim();
       const files = Array.from(dt.files);
@@ -579,7 +631,7 @@ function Canvas() {
       const hasDocFile = files.some((f) => !f.type.startsWith('image/'));
       if (files.length > 0 && (hasDocFile || !text)) {
         e.preventDefault();
-        const id = spawnContentNode('file', pos);
+        const id = spawnContentNode('file', pos, { findRoom: true });
         void ingestFiles(id, files);
         return;
       }
@@ -594,8 +646,14 @@ function Canvas() {
       }
     };
     window.addEventListener('mousemove', onMove);
+    window.addEventListener('copy', onCopy);
     window.addEventListener('paste', onPaste);
-    return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('paste', onPaste); };
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('paste', onPaste);
+      window.clearTimeout(projectFitTimer.current);
+    };
   }, [flowPosAt]);
 
   const instantiate = useCallback(async () => {
@@ -626,7 +684,7 @@ function Canvas() {
   useEffect(() => {
     if (nodes.length > prevNodeCount.current && rfInstance.current) {
       const newest = nodes[nodes.length - 1];
-      if (newest) {
+      if (newest && !newest.data.promptReservation && newest.data.initialDraftText === undefined) {
         setTimeout(() => centerNode(newest, { zoom: 1, duration: 400, offX: 220 }), 100);
       }
     }
@@ -692,15 +750,15 @@ function Canvas() {
     notifyCanvasDocumentMotion();
     const editing = useCanvasEditing.getState();
     const region = editing.selectionRegion;
-    const membersOfType = editing.selectionTarget === 'frames' ? region?.frameIds : region?.nodeIds;
-    if (region && (editing.selectionRegionMode !== 'editing' || editing.selectionTarget === 'edges' || !membersOfType?.includes(anchor.id))) {
-      editing.setSelectionRegion(null);
-    }
-    useStore.getState().pushHistory();
     const st = useStore.getState();
+    const regionRoots = region && editing.selectionRegionMode === 'editing'
+      ? resolveSelectionGeometry(st.nodes, st.selectedNodeIds, region, editing.selectionTarget).move : [];
+    const draggingRegion = regionRoots.some(node => node.id === anchor.id);
+    if (region && !draggingRegion) editing.setSelectionRegion(null);
+    st.pushHistory();
     const direct = new Set(dragged.length ? dragged.map((n) => n.id) : [anchor.id]);
-    // Dragging and alignment share the same complete spatial objects.
-    const carried = new Set(resolveCarriedNodeIds(st.nodes, [...direct]));
+    const roots = draggingRegion ? regionRoots.map(node => node.id) : [...direct];
+    const carried = new Set(resolveCarriedNodeIds(st.nodes, roots));
     const members = st.nodes.filter((n) => carried.has(n.id) && !direct.has(n.id))
       .map((n) => ({ id: n.id, start: n.position }));
     carriedDrag.current = members.length ? { anchorId: anchor.id, start: anchor.position, members } : null;
@@ -796,10 +854,25 @@ function Canvas() {
   );
 
   // Wire-drag must never start a text selection in the cards it crosses
-  const onConnectStart = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectStart']>>((event) => {
+  const onConnectStart = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectStart']>>((event, start) => {
     // A touch release can synthesize a click on the original tick after wiring.
     const tick = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-overview-ruler-mark]') : null;
     if (tick) tick.dataset.rulerDragged = 'true';
+    queueGesture.current = null;
+    if (!isViewerMode && !tick && start.nodeId && start.handleType === 'source') {
+      const node = useStore.getState().nodes.find(item => item.id === start.nodeId);
+      const project = useProjects.getState();
+      if (!project.switching && project.activeId && supportsPromptQueue(node) && node.data.isLoading) {
+        const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-connection-role="source"]') : null;
+        const side = target?.dataset.connectionSide;
+        const offsetY = target?.dataset.promptProxyOffset;
+        const height = rfInstance.current?.getNodesBounds([node.id]).height ?? node.height ?? 240;
+        queueGesture.current = { projectId: project.activeId, nodeId: node.id, runningAtStart: true, eligibleConversation: true,
+          sourceKind: 'graph-handle', sourceHandle: start.handleId, anchor: { nodeId: node.id,
+            side: side === 'left' || side === 'right' ? side : 'bottom',
+            offsetY: offsetY === undefined ? sideAnchorOffset(height) : Number(offsetY) } };
+      }
+    }
     window.getSelection()?.removeAllRanges();
     document.body.classList.add('tdag-connecting');
   }, []);
@@ -807,12 +880,16 @@ function Canvas() {
   // section into that draft; an ordinary source starts a follow-up.
   const onConnectEnd = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectEnd']>>((event, connectionState) => {
     document.body.classList.remove('tdag-connecting');
+    const queueOrigin = queueGesture.current;
+    queueGesture.current = null;
     if (isParadigm) return;
     if (connectionState.isValid) return; // landed on a handle — onConnect owns it
     if (connectionState.fromHandle?.type !== 'source' || !connectionState.fromNode) return;
     const parentId = connectionState.fromNode.id;
     const sourceHandle = connectionState.fromHandle.id;
-    const { clientX, clientY } = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+    if (!point) return;
+    const { clientX, clientY } = point;
     // Touch events retain the original target throughout a gesture.
     const hit = 'changedTouches' in event ? document.elementFromPoint(clientX, clientY) : event.target;
     const surface = hit instanceof Element ? hit : null;
@@ -834,6 +911,25 @@ function Canvas() {
     if (!end) return;
     const st = useStore.getState();
     if (st.nodes.find((n) => n.id === parentId)?.data.stepKind === 'frame') return;
+    if (queueOrigin?.nodeId === parentId) {
+      const bounds = rfInstance.current?.getNodesBounds([parentId]);
+      const project = useProjects.getState();
+      const originalAnchor = queueOrigin.anchor;
+      if (!bounds || !project.activeId) return;
+      const below = end.y > bounds.y + bounds.height && end.x >= bounds.x && end.x <= bounds.x + bounds.width;
+      const anchor = originalAnchor.side === 'bottom' && !below ? { ...originalAnchor,
+        side: end.x < bounds.x + bounds.width / 2 ? 'left' as const : 'right' as const } : originalAnchor;
+      const invocation = decideQueueInvocation({
+        origin: { ...queueOrigin, anchor }, activeProjectId: project.activeId,
+        target: surface?.matches('.react-flow__pane') && canvasRef.current?.contains(surface) ? { kind: 'blank', position: end } : { kind: 'blocked-ui' },
+        sourceExists: st.nodes.some(node => node.id === parentId), writable: !isViewerMode && !project.switching,
+      });
+      if (invocation.kind === 'queue') {
+        const queueId = ensurePromptQueue(project.activeId, parentId, invocation.anchor, bounds, invocation.position);
+        if (queueId) setQueueReveal(previous => ({ queueId, sequence: (previous?.sequence ?? 0) + 1 }));
+      }
+      return;
+    }
     const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle });
     const node = useStore.getState().nodes.find(item => item.id === id);
     if (node) {
@@ -844,6 +940,8 @@ function Canvas() {
   }, [isParadigm, fixedLayout]);
 
   // Reading and formatting have independent targets. Single clicks only select.
+  const attachmentNavigation = useAttachmentNavigation(pendingAttachments);
+  const attachmentDetailsOpen = attachmentNavigation.resolved?.surface === 'right-details';
   const panelMode = useUiStore((s) => s.panelOpen);
   const panelFits = useFocusPanelSpace();
   const panelNodeId = useUiStore((s) => s.panelNodeId);
@@ -853,7 +951,7 @@ function Canvas() {
   const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && hasReadingPanel(readingNode);
   useEffect(() => {
     // Closing leaves session drafts intact and never reopens on a wider window.
-    if (panelMode && !panelFits) useUiStore.getState().setPanelOpen(false);
+    if (panelMode && !panelFits) useUiStore.setState({ panelOpen: false, panelNodeId: null });
   }, [panelMode, panelFits]);
   const selectionKey = canvasSelection.nodes.length || canvasSelection.frames.length || selectedEdges.length
     ? JSON.stringify([activeProjectId, canvasSelection.nodes.map(node => node.id).sort(),
@@ -880,7 +978,7 @@ function Canvas() {
     if (selectedNodeId && !selectedNode) useStore.getState().setSelectedNodeId(null);
   }, [selectedNodeId, selectedNode]);
   useEffect(() => {
-    if (panelNodeId && !readingNode) useUiStore.getState().setPanelOpen(false);
+    if (panelNodeId && !readingNode) useUiStore.setState({ panelOpen: false, panelNodeId: null });
   }, [panelNodeId, readingNode]);
   const batchDelete = useStore((s) => s.batchDelete);
 
@@ -1193,10 +1291,16 @@ function Canvas() {
     if (inspectedTarget) out = out.map(node => node.id === inspectedTarget || node.id === inspectedSource
       ? { ...node, className: [node.className, node.id === inspectedTarget ? 'context-target-active' : 'context-source-active'].filter(Boolean).join(' ') }
       : node);
+    if (marqueeFrameIds?.length) {
+      const frames = new Set(marqueeFrameIds);
+      out = out.map(node => frames.has(node.id) && isFrameNode(node) && !node.hidden && node.selectable !== false
+        ? { ...node, className: [node.className, 'frame-in-marquee'].filter(Boolean).join(' ') }
+        : node);
+    }
     // Per-node flags override React Flow's global setting. The rendered graph
     // must honor temporary locks even for an imported explicit draggable=true.
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
-  }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource]);
+  }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
 
   const scene = useMemo(() => documentScene(displayNodes, edges.length, activeProjectId), [displayNodes, edges.length, activeProjectId]);
   const [retainedScene, setRetainedScene] = useState<string | null>(null);
@@ -1475,6 +1579,8 @@ function Canvas() {
         <ZoomTierTag scene={scene} retained={retainedScene} onRetentionChange={setRetainedScene} />
         <NativeGraphSource />
         <CanvasWheelZoom />
+        {!isParadigm && !isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
+          reveal={queueReveal} disabled={!!layoutPreview} />}
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
         {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
         <ThoughtMapPill />
@@ -1557,6 +1663,7 @@ function Canvas() {
       {showLanding && (
         <LandingPage
           key={activeProjectId}
+          autoFocusQuestion={!hasCopiedNodes}
           question={inputValue}
           onQuestionChange={setInputValue}
           attachments={pendingAttachments}
@@ -1565,7 +1672,6 @@ function Canvas() {
           onRemoveAttachment={id => {
             if (!removePendingAttachmentFile('landing', id)) changeLandingAttachments(landingAttachmentsRef.current.filter(item => item.id !== id));
           }}
-          onUpdateAttachment={updatePendingAttachment}
           onSubmit={handleSubmit}
           onOpenDocuments={startFromDocuments}
           onOpenExample={loadExample}
@@ -2093,17 +2199,18 @@ function Canvas() {
         // widen rightwards: the condense panel covers the right edge
         rf.fitBounds({ x, y, width: w + 700, height: h }, { duration: 350, padding: 0.15 });
       }} />
-      {panelOpen && panelNodeId && <FocusPanel key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
+      {panelOpen && panelNodeId && <FocusPanel inactive={attachmentDetailsOpen} key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
         const node = nodes.find(n => n.id === id);
         if (node) {
           if (hasReadingPanel(node) && id !== panelNodeId) useUiStore.getState().setPanelOpen(true, id);
           else centerNode(node, { duration: 300 });
         }
       }} />}
+      <AttachmentHost navigation={attachmentNavigation} landingFiles={() => landingAttachmentsRef.current} updateLanding={updatePendingAttachment} />
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
       {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={() => flowPosAt(null)} />}
       {showProperties && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
-        <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen} visible={formatPanelReady}
+        <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen || attachmentDetailsOpen} visible={formatPanelReady}
         onClose={closeProperties}
         onLocateNode={(id) => {
           const node = nodes.find((item) => item.id === id);
@@ -2123,7 +2230,7 @@ function Canvas() {
 
       {/* Material reading overlay: select a passage, ask, the node lands on
           the canvas immediately (a view onto the material, not a container) */}
-      <MaterialReader detailsOpen={panelOpen} onLocate={(id) => {
+      <MaterialReader detailsOpen={panelOpen || attachmentDetailsOpen} onLocate={(id) => {
         const n = useStore.getState().nodes.find((x) => x.id === id);
         if (n) {
           setSelectedNodeId(id);

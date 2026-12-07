@@ -11,10 +11,11 @@ import { docxRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
 import { handleDismissableLayerKeyDown } from './use-dismissable-layer';
 import { withDocxPassage, type DocxReadingAnchor } from './docx-reading-anchor';
-import { onNextCanvasDocumentMotion } from './canvas-document-motion';
+import { onCanvasDocumentMotion } from './canvas-document-motion';
 import { createDocxViewport } from './docx-viewport';
 import { validDocxPaper } from './docx-paper';
 import { blockWindowUnload } from './window-exit';
+import { needsDocxCjkLayout } from './docx-cjk-layout';
 
 export interface DocxSession {
   key: string;
@@ -179,7 +180,7 @@ export function claimDocxHost(session: DocxSession, host: HTMLElement, restoreSe
   session.viewport.attach(host);
   applyOwnerMode(session);
   if (host.closest('.react-flow__node')) {
-    session.stopCanvasMotion = onNextCanvasDocumentMotion(() => suspendCanvasDocx(session));
+    session.stopCanvasMotion = onCanvasDocumentMotion(() => endCanvasDocxInteraction(session));
   }
   requestAnimationFrame(() => {
     if (!restoreSelection || session.owner !== host || session.generation !== generation || session.instance !== instance) return;
@@ -189,8 +190,22 @@ export function claimDocxHost(session: DocxSession, host: HTMLElement, restoreSe
   emit();
 }
 
-export function suspendCanvasDocx(session: DocxSession) {
+/** Stop editing on a canvas gesture without replacing the painted document.
+ * The native renderer already windows pages; keep it attached while the card
+ * is visible so authored formatting and an unsaved draft remain on screen. */
+export function endCanvasDocxInteraction(session: DocxSession) {
   if (!session.owner?.closest('.react-flow__node')) return;
+  if (session.status !== 'ready' || !session.instance) {
+    suspendCanvasDocx(session);
+    return;
+  }
+  if (active === session) activateDocx(null);
+  const focused = session.element.ownerDocument.activeElement;
+  if (focused instanceof HTMLElement && session.element.contains(focused)) focused.blur();
+}
+
+function suspendCanvasDocx(session: DocxSession, detachingCanvasHost = false) {
+  if (!session.owner || (!detachingCanvasHost && !session.owner.closest('.react-flow__node'))) return;
   session.stopCanvasMotion?.();
   session.stopCanvasMotion = undefined;
   const instance = session.instance;
@@ -232,21 +247,24 @@ export function attachDocxHost(session: DocxSession, host: HTMLElement, compact:
   cancelRelease(session);
   session.hosts.add(host);
   session.hostReadOnly.set(host, readOnly);
-  // A cold canvas host shows its own preview. The reader opens the native
-  // session directly. A returning card can reclaim a detached draft.
-  if (!compact || (session.started && !session.owner && !session.suspended)) {
+  // A cold canvas host shows its own preview. A previously opened card
+  // reclaims its native view when it returns, including a detached draft.
+  if (!compact || (!session.owner && (session.started || session.suspended))) {
     claimDocxHost(session, host);
     void startDocxSession(session);
   }
   return () => {
     session.hosts.delete(host);
-    session.hostReadOnly.delete(host);
     if (session.owner === host) {
       const remaining = [...session.hosts].at(-1);
       // Both views switch to reading together. Do not move a native editor
       // into the other view while React is detaching it in the same commit.
       if (remaining && !currentAttachment(session.projectId, session.nodeId, session.attachment.id)?.documentFrozen) claimDocxHost(session, remaining);
-      else {
+      else if (compact && !currentAttachment(session.projectId, session.nodeId, session.attachment.id)?.documentFrozen) {
+        // Culling a whole card is different from moving a visible card. Save
+        // its selection and reading position before detaching the engine.
+        suspendCanvasDocx(session, true);
+      } else {
         session.stopCanvasMotion?.();
         session.stopCanvasMotion = undefined;
         session.viewport.attach(null);
@@ -256,6 +274,7 @@ export function attachDocxHost(session: DocxSession, host: HTMLElement, compact:
         emit();
       }
     }
+    session.hostReadOnly.delete(host);
     scheduleRelease(session);
   };
 }
@@ -277,6 +296,7 @@ export async function startDocxSession(session: DocxSession, reload = false) {
   session.highlights = undefined;
   session.instance?.destroy();
   session.instance = null;
+  session.element.classList.remove('docx-cjk-editor');
   session.element.replaceChildren();
   session.status = 'loading';
   session.dirty = false;
@@ -284,16 +304,19 @@ export async function startDocxSession(session: DocxSession, reload = false) {
   session.missingFonts = [];
   emit();
   try {
-    const [content, { SuperDoc }] = await Promise.all([
-      loadDocumentContent(session.attachment), import('superdoc'), import('superdoc/style.layered.css'),
-    ]);
+    const content = await loadDocumentContent(session.attachment);
     if (generation !== session.generation) return;
     if (!content) throw new Error('Document bytes are unavailable');
     const bytes = decodeBytes(content);
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Invalid DOCX');
+    const cjk = await needsDocxCjkLayout(bytes);
+    const open = cjk ? (await import('./docx-cjk-editor')).openDocxCjkEditor
+      : await Promise.all([import('superdoc'), import('superdoc/style.layered.css')]).then(([{ SuperDoc }]) =>
+        (_element: HTMLElement, options: ConstructorParameters<typeof SuperDoc>[0]) => new SuperDoc(options));
+    if (generation !== session.generation) return;
     const paper = session.attachment.docxPaper;
     const initialZoom = session.viewport.initialZoom(validDocxPaper(paper) ? paper.width : undefined);
-    session.instance = new SuperDoc({
+    session.instance = open(session.element, {
       selector: session.element,
       document: new File([bytes], session.attachment.name, { type: DOCX_MIME_TYPE }),
       documentMode: ownerIsReadOnly(session) ? 'viewing' : 'editing',
@@ -468,7 +491,9 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
 
 export async function exportDocxSession(session: DocxSession) {
   let blob: Blob;
-  if (!session.started) {
+  if (!hasDocxDraft(session)) {
+    // The saved package already includes all authored parts. Return it
+    // directly when the user has no native edits to serialize.
     const content = await loadDocumentContent(session.attachment);
     if (!content) throw new Error('Document bytes are unavailable');
     blob = new Blob([decodeBytes(content)], { type: DOCX_MIME_TYPE });

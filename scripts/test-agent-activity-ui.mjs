@@ -7,6 +7,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5175';
+const storage = await fetch(new URL('/__thoughtdag_storage', appUrl), { headers: { 'x-thoughtdag-storage': '1' } });
+if (storage.headers.get('content-type')?.includes('application/json')) {
+  assert.notEqual((await storage.json()).service, 'thoughtdag-local-storage', 'Use a test server with THOUGHTDAG_DISK_STORAGE=0.');
+}
 const candidates = process.platform === 'win32'
   ? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe']
   : ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome'];
@@ -105,6 +109,19 @@ try {
   assert.match(await outputText(panel, 'command-1'), /Checking types[\s\S]*Types passed[\s\S]*Bundling assets/);
   await screenshot('live-focus-panel');
   check('focus panel shows the same activity alongside the answer');
+
+  for (const surface of [node(), panel]) {
+    await surface.locator('[data-activity-history]').click();
+    assert.equal(await surface.locator('[data-activity-history]').getAttribute('aria-expanded'), 'false');
+  }
+  const liveText = '已定位问题，正在核对修复结果。增量确认边界用例。';
+  await patch({ response: liveText, agentActivity: withAnswer.map(entry => entry.kind === 'message' ? { ...entry, text: liveText } : entry) });
+  for (const surface of [node(), panel]) {
+    await surface.locator('[data-live-agent-answer]').getByText(liveText, { exact: true }).waitFor();
+    await openHistory(surface);
+    assert.equal(await surface.locator('[data-live-agent-answer]').count(), 0);
+  }
+  check('answer deltas remain visible on both surfaces with activity collapsed');
 
   // The work panel intentionally closes when the entire viewport is too
   // narrow to coexist with the canvas. Exercise its supported minimum width.

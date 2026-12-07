@@ -3,6 +3,9 @@ import { useRef, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Clock3, Paperclip, Network, LocateFixed, X } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../../lib/content-icons';
+import { isFileMaterial } from '../../lib/node-files';
+import { nodeAttachmentSource, openAttachment } from '../../lib/open-attachment';
+import { attachmentOpenSurface } from '../../lib/attachment-open-target';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useT, fmt } from '../../i18n';
@@ -24,7 +27,7 @@ interface Entry {
   at?: string;
   nodeId: string;
   nodeTitle: string;
-  canOpen: boolean;
+  attachmentId?: string;
   showGroup?: boolean;
 }
 
@@ -46,17 +49,16 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
         const title = kind === 'link'
           ? (n.data.linkTitle || n.data.linkUrl || '—')
           : (n.data.question.split('\n')[0].replace(/^#+\s*/, '').slice(0, 60) || '—');
-        out.push({ key: n.id, name: title, icon: kind, at: n.data.createdAt, nodeId: n.id, nodeTitle: title, canOpen: true });
+        out.push({ key: n.id, name: title, icon: kind, at: n.data.createdAt, nodeId: n.id, nodeTitle: title });
         continue;
       }
       const holder = n.data.question.slice(0, 200).replace(/\s+/g, ' ').trim().slice(0, 60) || (kind === 'file' ? t('glyph.file') : '—');
-      for (const a of n.data.attachments || []) {
-        const icon = a.type === 'application/pdf' ? 'pdf' : a.type.startsWith('image/') ? 'img' : 'txt';
+      for (const a of n.data.attachments?.filter(isFileMaterial) ?? []) {
+        const icon = a.type === 'application/pdf' ? 'pdf' : attachmentOpenSurface(a) === 'image-dialog' ? 'img' : 'txt';
         out.push({
-          key: a.id, name: a.name, icon, mime: a.type,
+          key: JSON.stringify([n.id, a.id]), attachmentId: a.id, name: a.name, icon, mime: a.type,
           sizeKB: a.size / 1024, at: a.addedAt,
           nodeId: n.id, nodeTitle: holder,
-          canOpen: icon === 'pdf',
         });
       }
     }
@@ -72,9 +74,11 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
   if (!open) return null;
 
   const close = () => setOpen(false);
-  const openReader = (nodeId: string) => {
+  const openReader = ({ nodeId, attachmentId }: Entry) => {
     close();
-    useUiStore.getState().setReaderNodeId(nodeId);
+    if (attachmentId) {
+      openAttachment(nodeAttachmentSource(nodeId), nodes.find(node => node.id === nodeId)?.data.attachments?.find(file => file.id === attachmentId));
+    } else useUiStore.getState().setReaderNodeId(nodeId);
   };
 
   const chip = 'shrink-0 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors';
@@ -119,18 +123,23 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                   <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate" data-tooltip={e.nodeTitle} data-tooltip-overflow>{e.nodeTitle}</div>
                 )}
                 <div role="listitem" aria-label={entry} className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
-                  <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
-                    e.icon === 'markdown' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
-                  }`}>
-                    <Icon size={14} strokeWidth={1.75} />
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-control text-ink truncate" data-tooltip={e.name} data-tooltip-overflow>{e.name}</p>
-                    <p className="text-meta text-ink-faint">
-                      {e.sizeKB != null ? `${e.sizeKB.toFixed(1)} KB` : t(`matov.kind.${e.icon}` as Parameters<typeof t>[0])}
-                      {e.at ? ` · ${e.at.slice(0, 10)}` : ''}
-                    </p>
-                  </div>
+                  <button type="button" className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-control hover:bg-wash"
+                    onClick={() => openReader(e)} aria-label={fmt(t('matov.readRecord'), { entry })}
+                    aria-haspopup={e.icon === 'img' ? 'dialog' : undefined} data-overview-file={e.attachmentId}>
+                    <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
+                      e.icon === 'markdown' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
+                    }`}>
+                      <Icon size={14} strokeWidth={1.75} />
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-control text-ink truncate" data-tooltip={e.name} data-tooltip-overflow>{e.name}</span>
+                      <span className="block text-meta text-ink-faint">
+                        {e.sizeKB != null ? `${e.sizeKB.toFixed(1)} KB` : t(`matov.kind.${e.icon}` as Parameters<typeof t>[0])}
+                        {e.at ? ` · ${e.at.slice(0, 10)}` : ''}
+                      </span>
+                    </span>
+                    <BookOpen size={14} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
+                  </button>
                   {sort === 'time' && (
                     <button className={`${chip} max-w-[min(14em,35%)] truncate`} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={e.nodeTitle} data-tooltip-overflow aria-label={locate}>
                       {e.nodeTitle}
@@ -139,15 +148,6 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                   {sort === 'node' && (
                     <button className={chip} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={t('hlov.locateTitle')} data-tooltip-icon-only aria-label={locate}>
                       <LocateFixed size={14} strokeWidth={1.75} aria-hidden="true" />
-                    </button>
-                  )}
-                  {e.canOpen && (
-                    <button
-                      onClick={() => openReader(e.nodeId)}
-                      data-tooltip={t('attach.openReader')} data-tooltip-icon-only aria-label={fmt(t('matov.readRecord'),{entry})}
-                      className="w-7 h-7 rounded-control text-ink-faint hover:text-accent hover:bg-wash flex items-center justify-center transition-colors shrink-0"
-                    >
-                      <BookOpen size={14} strokeWidth={1.75} />
                     </button>
                   )}
                 </div>

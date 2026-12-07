@@ -77,6 +77,7 @@ interface DesktopAgentModel {
 }
 
 interface DesktopAgentRunRequest {
+  queueRun?: import('./lib/prompt-queue/types').RunIdentity;
   /** Inherit the installed runtime's permissions unless the canvas selects an override. */
   nativePermissions?: boolean;
   /** Canvas Codex runs pass their permission mode directly, leaving their external folder unmanaged. */
@@ -121,6 +122,9 @@ interface DesktopAgentsBridge {
   run(request: DesktopAgentRunRequest): Promise<string>;
   abort(runId: string): Promise<boolean>;
   steer?(runId: string, prompt: string): Promise<boolean>;
+  guidanceCapabilities?(): Promise<{ version: number; managedAttachments: boolean }>;
+  guidanceSend?(request: import('./lib/prompt-queue/types').GuidanceRequest): Promise<import('./lib/prompt-queue/types').GuidanceReceipt>;
+  guidanceReceipt?(request: import('./lib/prompt-queue/types').GuidanceLookup): Promise<import('./lib/prompt-queue/types').GuidanceReceipt>;
   /** the shell-managed working directory of a canvas, created on demand */
   workspace(canvasId: string): Promise<string>;
   canvasWorkspace?(canvasId: string, namespace: string, canvasName?: string, purpose?: 'agent' | 'rename'): Promise<string>;

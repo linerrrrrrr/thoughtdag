@@ -103,9 +103,8 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
   return (
     <div
       data-frame-node data-cursor="inherit" data-type-surface="canvas-geometry"
-      className={`relative w-full h-full pointer-events-none rounded-content border border-dashed flex flex-col transition-colors ${color.border} ${color.bg} ${
-        selected ? 'node-selected' : ''
-      }`}
+      className={`relative w-full h-full pointer-events-none rounded-content border border-dashed flex flex-col transition-[background-color,border-color] ${color.border} ${color.bg}`}
+      style={{ '--frame-selection-pixel': `${1 / zoom}px` } as CSSProperties}
       onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
     >
       <span ref={measureRef} aria-hidden="true" data-frame-label-measure data-type-surface="canvas-object" className="absolute invisible pointer-events-none whitespace-nowrap font-semibold text-control">{label}</span>

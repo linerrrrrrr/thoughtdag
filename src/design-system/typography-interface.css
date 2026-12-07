@@ -7,6 +7,10 @@ body[data-type-surface="screen"] { zoom: var(--ui-scale); font-size: var(--text-
 :where([data-type-surface="portal"], [data-type-surface="reading"], [data-type-surface="native-document"]) {
   zoom: 1;
 }
+[data-type-surface="prompt-queue-drag"] > .prompt-queue-preview-body {
+  transform: scale(var(--prompt-queue-preview-scale, 1));
+  transform-origin: top left;
+}
 /* Preview type uses the fitted sheet width as its reference, including at
    reduced node widths. The camera scales that sheet and its text together. */
 .docx-preview-body[data-type-surface="native-document"] { font-size: var(--docx-body-size); }
@@ -14,7 +18,8 @@ body[data-type-surface="screen"] { zoom: var(--ui-scale); font-size: var(--text-
 .docx-preview-body[data-type-surface="native-document"] h2 { font-size: 1.35em; }
 .docx-preview-body[data-type-surface="native-document"] :is(h3, h4, h5, h6) { font-size: 1.1em; }
 /* The native engine handles author zoom and hit testing in screen pixels. */
-[data-type-surface="docx-viewport"] > .docx-engine {
+[data-type-surface="docx-viewport"] > .docx-engine,
+[data-type-surface="docx-viewport"] > .docx-zoom-frame > .docx-engine {
   transform: scale(var(--docx-viewport-compensation, 1));
   transform-origin: top left;
 }

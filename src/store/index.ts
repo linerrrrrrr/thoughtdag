@@ -20,6 +20,8 @@ import { savedDocxRulerEdges } from '../lib/docx-ruler-data';
 import { splitLegacyFileNodes } from '../lib/single-file-nodes';
 import { numberCanvasNodes } from '../lib/node-numbers';
 import { createNodeMeasurements, editedNodesChanged } from './node-measurements';
+import { loadPromptQueues, savePromptQueues } from '../lib/prompt-queue/canvas-data';
+import { translateQueueWithOwner } from '../lib/prompt-queue/geometry';
 
 // Reset transient UI flags — applied both when persisting and when rehydrating,
 // so a refresh mid-stream/mid-edit never restores a node stuck in loading state.
@@ -40,6 +42,7 @@ export function stripTransient(nodes: ThoughtNode[]): ThoughtNode[] {
         restreaming: undefined,
         toolProgress: undefined,
         liveCodexThreadId: undefined,
+        ...(data.livePromptVersion !== undefined && { livePromptVersion: undefined }),
         pendingApprovals: undefined,
         agentTrace: undefined,
         agentActivity: settleAgentActivity(data.agentActivity, 'interrupted'),
@@ -60,6 +63,19 @@ function withNodeNumbers(createState: StateCreator<StoreState>): StateCreator<St
       let patch = typeof update === 'function' ? update(current) : update;
       const incoming = patch.nodes;
       if (incoming && incoming !== current.nodes) {
+        if (!patch.queueEntries && Object.keys(current.queueEntries).length) {
+          const prior = new Map(current.nodes.map(node => [node.id, node.position]));
+          const next = new Map(incoming.map(node => [node.id, node.position]));
+          let moved = false;
+          const queueEntries = Object.fromEntries(Object.entries(current.queueEntries).map(([id, entry]) => {
+            const owner = entry.state.document.ownerNodeId;
+            const before = prior.get(owner), after = next.get(owner);
+            if (!before || !after || before.x === after.x && before.y === after.y) return [id, entry];
+            moved = true;
+            return [id, { ...entry, dock: { ...entry.dock, rowOrigin: translateQueueWithOwner(entry.dock.rowOrigin, before, after) } }];
+          }));
+          if (moved) patch = { ...patch, queueEntries };
+        }
         const restoring = patch.historyIndex !== undefined && (patch.historyIndex !== current.historyIndex
           || patch.history?.[patch.historyIndex]?.nodes === incoming);
         const numbered = numberCanvasNodes(incoming, current.lastNodeNumber, restoring ? undefined : current.nodes);
@@ -85,6 +101,8 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
   ...createReplaySlice(...a),
   ...createEventSlice(...a),
   ...createNodeMeasurements(setLive),
+  queueEntries: {},
+  queueResources: {},
 })), {
   // Placeholder name — bootProjects() (src/store/projects.ts) points this at
   // the active project's key via persist.setOptions() before rehydrating.
@@ -103,12 +121,20 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
     lastNodeNumber: state.lastNodeNumber,
     edges: savedDocxRulerEdges(state.nodes, state.edges).map(normalizeConversationEdge).map((e) => (e.selected ? { ...e, selected: false } : e)),
     events: state.events,
+    promptQueues: savePromptQueues(state.queueEntries, state.queueResources),
   }),
   merge: (persisted, current) => {
     const p = (persisted ?? { nodes: [], edges: [] }) as PersistedState;
+    const queueData = loadPromptQueues(p.promptQueues);
+    const cancelledReservations = new Map(Object.values(queueData.queueEntries).flatMap(entry =>
+      Object.values(entry.state.document.attempts).flatMap(attempt => attempt.phase === 'cancelled' && attempt.childNodeId
+        ? [[attempt.childNodeId, attempt.attemptId] as const] : [])));
+    const removed = new Set((p.nodes ?? []).filter(node => node.data.promptReservation
+      && cancelledReservations.get(node.id) === node.data.promptReservation).map(node => node.id));
     const graph = splitLegacyFileNodes({
-      nodes: stripTransient(p.nodes ?? []),
-      edges: (p.edges ?? []).map(normalizeConversationEdge).map((e) => (e.selected ? { ...e, selected: false } : e)),
+      nodes: stripTransient((p.nodes ?? []).filter(node => !removed.has(node.id))),
+      edges: (p.edges ?? []).filter(edge => !removed.has(edge.source) && !removed.has(edge.target))
+        .map(normalizeConversationEdge).map((e) => (e.selected ? { ...e, selected: false } : e)),
     });
     const { nodes, lastNodeNumber } = numberCanvasNodes(graph.nodes, p.lastNodeNumber);
     const { edges } = graph;
@@ -118,8 +144,9 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
       lastNodeNumber,
       edges,
       events: p.events ?? [],
+      ...queueData,
       // The restored graph becomes the base snapshot of the undo stack.
-      history: [{ nodes, edges }], // shallow baseline — updates never mutate
+      history: [{ nodes, edges, queueEntries: queueData.queueEntries }], // shallow baseline — updates never mutate
       historyIndex: 0,
     };
   },

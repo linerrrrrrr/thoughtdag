@@ -44,12 +44,15 @@
     "test:layout-visibility": "node scripts/test-layout-visibility-ui.mjs",
     "test:startup-theme": "node scripts/test-startup-theme.mjs",
     "test:render-parity": "node scripts/test-render-parity.mjs",
+    "test:node-display": "node --test scripts/function-commit.test.ts scripts/function-editor-model.test.ts scripts/function-expression.test.ts scripts/function-integration.test.ts",
     "perf:canvas": "node scripts/benchmark-canvas-pan-edit.mjs",
     "test:source-build": "node scripts/test-source-build.mjs",
     "test:layout": "node scripts/test-layout.mjs",
     "test:backup": "node scripts/test-backup-write.mjs",
     "test:inject-source": "node scripts/test-inject-source.mjs",
     "test:undo": "node scripts/test-undo.mjs",
+    "test:prompt-queue": "node --test scripts/test-prompt-queue-runtime.mjs && node scripts/test-prompt-queue-ui.mjs",
+    "test:canvas-clipboard": "node scripts/test-canvas-clipboard-ui.mjs",
     "test:notebook": "node scripts/test-notebook.mjs",
     "test:runnable-nodes": "node scripts/test-node-runner.mjs && node scripts/test-runnable-nodes-ui.mjs",
     "test:agent-canvas-nodes": "node scripts/test-agent-canvas-nodes.mjs",
@@ -112,6 +115,7 @@
     "jszip": "^3.10.2",
     "katex": "^0.16.28",
     "lucide-react": "^1.23.0",
+    "linebreak": "1.1.0",
     "mammoth": "^1.12.0",
     "mdast-util-to-string": "^4.0.0",
     "mermaid": "^11.17.2",
@@ -130,6 +134,7 @@
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "superdoc": "2.30.0",
+    "superdoc-legacy": "npm:superdoc@1.47.6",
     "tailwindcss": "^4.1.18",
     "turndown": "^7.2.4",
     "unified": "^11.0.5",
@@ -137,6 +142,11 @@
     "zhipu-ai-provider": "^0.3.1",
     "zod": "^4.6.7",
     "zustand": "^5.0.11"
+  },
+  "overrides": {
+    "superdoc-legacy": {
+      "pdfjs-dist": "$pdfjs-dist"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

@@ -9,7 +9,8 @@ import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metada
 import { isViewerMode } from './viewer';
 import { IN_HARNESS, IN_HARNESS_FRAME } from './embedded';
 import { ensureAgentHost } from './agents/host';
-import { inlineVaultedContent } from './attachment-vault';
+import { inlineVaultedAttachment, inlineVaultedContent } from './attachment-vault';
+import { mapPromptResources, savePromptQueues } from './prompt-queue/canvas-data';
 import { portableCanvasFiles } from './canvas-file-layout';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationGraph } from './normalize-graph';
@@ -67,11 +68,12 @@ let dirty = false;
 
 /** What the file should contain and be called — shared by both modes. */
 async function backupPayload(): Promise<{ name: string; json: string } | null> {
-  const { nodes: rawNodes, edges, events, lastNodeNumber } = useStore.getState();
-  if (rawNodes.length === 0) return null;
+  const { nodes: rawNodes, edges, events, lastNodeNumber, queueEntries, queueResources } = useStore.getState();
+  if (rawNodes.length === 0 && !Object.keys(queueEntries).length) return null;
   const { projects, activeId } = useProjects.getState();
   const activeMeta = projects.find((p) => p.id === activeId);
   const { nodes, fileFolders } = await portableCanvasFiles(activeId, await inlineVaultedContent(rawNodes), activeMeta?.fileFolders);
+  const promptQueues = await mapPromptResources(savePromptQueues(queueEntries, queueResources), inlineVaultedAttachment);
   const base = (activeProjectName().replace(/[\\/:*?"<>|]/g, '_') || 'canvas').slice(0, 48);
   // A stable suffix prevents two canvases with the same name from overwriting
   // one another, including canvases created by older versions.
@@ -89,6 +91,7 @@ async function backupPayload(): Promise<{ name: string; json: string } | null> {
     lastNodeNumber,
     edges: savedDocxRulerEdges(rawNodes, edges),
     events,
+    ...(promptQueues && { promptQueues }),
   }));
   return { name, json };
 }
@@ -133,7 +136,7 @@ function schedule(): void {
 function watch(): void {
   window.addEventListener('thoughtdag:canvas-files-changed', schedule);
   useStore.subscribe((state, prev) => {
-    if (editedNodesChanged(state, prev) || state.edges !== prev.edges) schedule();
+    if (editedNodesChanged(state, prev) || state.edges !== prev.edges || state.queueEntries !== prev.queueEntries) schedule();
   });
 }
 

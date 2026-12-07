@@ -54,9 +54,9 @@ export function canvasHtmlAssets(dark: boolean) {
     return asset?.kind === 'image' ? asset.text : undefined;
   };
   // Resolve styles against their own URL before the authored page is rendered
-  // in isolation. Skip comments, literal CSS strings and document fragment IDs.
+  // in isolation. Escaped quotes in selectors do not open CSS strings.
   async function inlineCss(css: string, base?: string, parents = new Set<string>()): Promise<string> {
-    const pattern = /\/\*[\s\S]*?\*\/|(@import\s+)(?:"([^"]*)"|'([^']*)')|(@import\s+)?url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi;
+    const pattern = /\\[\s\S]|\/\*[\s\S]*?\*\/|(@import\s+)(?:"([^"]*)"|'([^']*)')|(@import\s+)?url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi;
     const parts: (string | Promise<string>)[] = [];
     let last = 0;
     for (const match of css.matchAll(pattern)) {

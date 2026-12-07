@@ -9,7 +9,6 @@ interface Props {
   nodeId: string;
   surface: 'node' | 'panel';
   enabled: boolean;
-  availableHeight?: number;
   question: ReactNode;
   questionActions?: ReactNode;
   questionEditing?: boolean;
@@ -38,7 +37,7 @@ export default function ConversationSplit({ enabled, ...props }: Props) {
     : <>{props.question}{props.questionActions}{props.answer}</>;
 }
 
-function ResizableConversation({ nodeId, surface, availableHeight, question, questionActions, questionEditing, answer, answerEditor }: Omit<Props, 'enabled'>) {
+function ResizableConversation({ nodeId, surface, question, questionActions, questionEditing, answer, answerEditor }: Omit<Props, 'enabled'>) {
   const t = useT();
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -56,9 +55,8 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
   const setRatio = useStore(s => s.setQuestionHeightRatio);
   const ratio = preview?.nodeId === nodeId ? preview.ratio : questionHeightRatio(savedRatio);
   const fullHeight = contentHeight.question + contentHeight.answer + contentHeight.tools + 13;
-  const panelHeight = surface === 'panel'
-    ? preview?.height ?? Math.min(availableHeight ?? 420, fullHeight)
-    : undefined;
+  // CSS caps the split at the space below the prelude. Static exports have no observer.
+  const panelHeight = surface === 'panel' ? preview?.height ?? (contentHeight.total ? fullHeight : '100%') : undefined;
   // Keep the reading allocation available for writing, including when the draft is cleared.
   // An editor already fills its pane, so adding rounding slack here would grow it on every resize observation.
   const readingHeight = answerEditor?.readingHeight;
@@ -181,7 +179,7 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
       data-conversation-split={surface} data-conversation-node-id={nodeId}>
       <div id={`${id}-question`} className="conversation-split-question nodrag nopan nowheel"
         data-conversation-split-question data-question-editing={questionEditing || undefined}
-        style={{ flexGrow: questionGrow, maxHeight: awaitingNodeSize ? undefined : contentHeight.question + 1 }}>
+        style={{ flexGrow: questionGrow, maxHeight: contentHeight.total ? contentHeight.question + 1 : undefined }}>
         <div ref={questionRef} className="conversation-split-content">{question}{!dockQuestionActions && questionActions}</div>
       </div>
       {surface === 'node' && <div ref={toolsRef} className="shrink-0" data-split-question-tools>
@@ -202,7 +200,7 @@ function ResizableConversation({ nodeId, surface, availableHeight, question, que
       <div id={`${id}-answer`} className="conversation-split-answer nodrag nopan nowheel"
         ref={answerEditor?.ref} onBlur={answerEditor?.onBlur} tabIndex={answerEditor ? -1 : undefined}
         data-conversation-split-answer data-fill-answer={readingHeight !== undefined || undefined}
-        style={{ flexGrow: answerGrow, maxHeight: awaitingNodeSize ? undefined : answerLimit }}>
+        style={{ flexGrow: answerGrow, maxHeight: contentHeight.total ? answerLimit : undefined }}>
         <div ref={answerRef} className="conversation-split-content">{answer}</div>
       </div>
     </div>

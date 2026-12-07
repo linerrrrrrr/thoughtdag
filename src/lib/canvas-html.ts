@@ -9,6 +9,8 @@ import { isRunnableKind } from '../types';
 import { canvasHtmlAssets, mathStyles } from './canvas-html-assets';
 import { escapeHtml, renderNodeReadingHtml } from './canvas-html-content';
 import { captureNativeGraph } from './canvas-html-native-graph';
+import { readDesignRuleTokens } from './design-rule-tokens';
+import { canvasFunctionStyles } from './canvas-function-styles';
 import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { captureCanvasSurface, clonePassiveElement } from './canvas-html-surface';
 import { applyReadonlyCanvas } from './canvas-html-readonly';
@@ -32,12 +34,21 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const { readerMode, readerWidth, readerNodeId, wheelPans } = useUiStore.getState();
   const overlay: ReaderDock = { docked: false, collapsed: false, width: 0, maxWidth: 0 };
   const dock = { ...overlay, docked: true, width: readerWidth, maxWidth: readerWidth };
-  const typography = useCanvasTypographyPreferences.getState().settings;
+  const typography = useCanvasTypographyPreferences.getState().document;
+  const source = document.querySelector<HTMLElement>('[data-canvas-workspace] .react-flow') ?? document.body;
+  const context = Object.keys(typography.overrides).length ? {
+    tokens: readDesignRuleTokens(source), width: source.clientWidth, height: source.clientHeight,
+  } : undefined;
   const [surface, graph] = await Promise.all([captureCanvasSurface(assets), captureNativeGraph(nodes, edges, kind, assets)]);
   if (!surface) throw new Error('The canvas is not mounted');
   const flow = surface.root.querySelector<HTMLElement>('.react-flow')!;
   flow.dataset.exportCamera = JSON.stringify(surface.camera);
   flow.dataset.exportTypography = JSON.stringify(typography);
+  if (context) flow.dataset.exportFunctionContext = JSON.stringify(context);
+  flow.style.setProperty('--tdag-zoom', String(surface.camera.zoom));
+  for (const [key, value] of Object.entries(canvasFunctionStyles(typography, context)(surface.camera.zoom))) {
+    flow.style.setProperty(key, String(value));
+  }
   flow.dataset.readerMode = readerMode;
   if (wheelPans) flow.dataset.wheelPans = '';
   if (readerNodeId) flow.dataset.openReader = readerNodeId;

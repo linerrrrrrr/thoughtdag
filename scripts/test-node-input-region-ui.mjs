@@ -148,8 +148,10 @@ try {
   await inherited.locator('.input-source-action').click();
   assert.match(await inherited.innerText(), /已纳入/);
   await local.locator('.input-source-open').click();
-  await page.waitForFunction(() => window.__ui.getState().readerNodeId === 'a' && window.__ui.getState().readerAttachmentId === 'local');
-  await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+  const fileDetails = page.locator('[data-attachment-details="local"]');
+  await fileDetails.waitFor();
+  assert.match(await fileDetails.innerText(), /本轮记录/);
+  await fileDetails.locator('[data-attachment-back]').click();
   await shared.locator('.input-source-action').click();
   assert.equal(await shared.count(), 0);
   assert.equal(await row('b','material','file').count(), 1);

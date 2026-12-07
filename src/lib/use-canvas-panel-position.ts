@@ -3,7 +3,7 @@ import { PANEL_MIN_WINDOW_WIDTH } from './constants';
 import { useCanvasEditing } from './canvas-editing';
 import { uiRect, uiViewport, uiToScreen, UI_SCALE } from './ui-scale';
 
-const hasFocusPanelSpace = () => uiViewport().width >= PANEL_MIN_WINDOW_WIDTH;
+export const hasFocusPanelSpace = () => uiViewport().width >= PANEL_MIN_WINDOW_WIDTH;
 const subscribeToFocusPanelSpace = (onChange: () => void) => {
   const media = window.matchMedia(`(min-width: ${PANEL_MIN_WINDOW_WIDTH * UI_SCALE}px)`);
   media.addEventListener('change', onChange);

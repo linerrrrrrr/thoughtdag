@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { createTestServer } from './fixtures/vite-test-server.mjs';
+
+await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-prompt-queue-ui-'));
+process.env.THOUGHTDAG_HOME = directory.path;
+process.env.THOUGHTDAG_DISK_STORAGE = '0';
+const executablePath = process.env.CHROME_PATH || [
+  chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome',
+].find(existsSync);
+const server = await createTestServer({ logLevel: 'error', server: { hmr: false } });
+let browser;
+const apiCalls = [];
+try {
+  await server.listen();
+  browser = await chromium.launch({ executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1700, height: 940 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.route('**/api/**', route => {
+    if (route.request().url().endsWith('/api/pdf-extract')) {
+      return route.fulfill({ json: { text: 'Queue PDF vault fixture', numPages: 1 } });
+    }
+    if (!route.request().url().endsWith('/api/stream')) {
+      return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
+    }
+    return new Promise(resolve => apiCalls.push({ route, settle: resolve, body: route.request().postDataJSON() }));
+  });
+  const finish = async (index, output, complete = true) => {
+    const request = apiCalls[index];
+    assert.ok(request, 'Expected a model request');
+    try {
+      await request.route.fulfill({ headers: { 'content-type': 'text/event-stream' }, body:
+        'data: ' + JSON.stringify({ text: output }) + '\n\n' + (complete ? 'data: [DONE]\n\n' : '') });
+    } finally { request.settle(); }
+  };
+  await page.addInitScript(() => {
+    localStorage.setItem('thoughtdag.seeded', 'yes');
+    localStorage.setItem('thoughtdag.lang', 'zh');
+    localStorage.setItem('thoughtdag.tutorialDone', '1');
+  });
+  const url = server.resolvedUrls.local[0];
+  const hydrated = () => page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId,
+    undefined, { timeout: 90000 });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await hydrated();
+  const project = await page.evaluate(() => window.__projects.getState().activeId);
+  const hostId = await page.evaluate(() => {
+    const store = window.__store, ui = window.__ui.getState();
+    ui.setTutorialOpen(false);
+    ui.setReleaseNotesOpen(false);
+    ui.setCanvasDetail('full');
+    store.setState({ nodes: [], edges: [], history: [{ nodes: [], edges: [] }], historyIndex: 0 });
+    void store.getState().addQuestion('主问题');
+    const node = store.getState().nodes.find(item => item.data.question === '主问题');
+    store.setState({ nodes: [{ ...node, width: 560, height: 360, position: { x: 0, y: 0 } }] });
+    return node.id;
+  });
+  await waitFor(() => apiCalls.length === 1, 'The parent did not start');
+  await page.waitForTimeout(600); // The ordinary new-node camera settles before the pointer gesture.
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: -115, zoom: 1 }));
+  const host = page.locator(`.react-flow__node[data-id="${hostId}"]`);
+  const port = host.locator('[data-connection-side="right"][data-connection-role="source"]');
+  await port.waitFor();
+  await host.locator('[data-connection-side="right"][data-prompt-proxy-offset]').waitFor();
+  const drag = async (locator, x, y, beforeRelease) => {
+    await locator.scrollIntoViewIfNeeded();
+    const rect = await locator.boundingBox();
+    assert.ok(rect);
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 14 });
+    try { await beforeRelease?.(x, y); }
+    finally { await page.mouse.up(); }
+  };
+  const wireHits = await page.evaluate(() => {
+    const hits = [];
+    window.__queueWireHits = hits;
+    for (const type of ['mousedown', 'mouseup']) document.addEventListener(type, event => hits.push({
+      type, x: event.clientX, y: event.clientY,
+      hit: event.target instanceof Element ? event.target.getAttribute('class') : null,
+      connecting: document.body.classList.contains('tdag-connecting'),
+    }), { capture: true, once: true });
+    return hits;
+  });
+  assert.deepEqual(wireHits, []);
+  await drag(port, 760, 108);
+  const queue = page.locator('[data-prompt-queue]');
+  const rows = queue.locator('[data-prompt-row]');
+  const body = rows.locator('textarea');
+  await queue.waitFor({ timeout: 7000 }).catch(async error => {
+    const diagnostic = await page.evaluate(() => ({
+      events: window.__queueWireHits, viewport: window.__rf.getViewport(),
+      queues: Object.keys(window.__store.getState().queueEntries), nodes: window.__store.getState().nodes.map(node => [node.id, node.data.question]),
+    }));
+    throw new Error(`Queue gesture did not render: ${JSON.stringify(diagnostic)}. ${error.message}`);
+  });
+  const queueLocation = () => page.evaluate(() => {
+    const [entry] = Object.values(window.__store.getState().queueEntries);
+    return [entry.state.document.id, entry.dock.anchor.offsetY, Object.keys(window.__store.getState().queueEntries).length];
+  });
+  const initialQueue = await queueLocation();
+  assert.ok(initialQueue[1] > 56, 'The visible side entry should freeze its offset');
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 170, zoom: 1 }));
+  assert.deepEqual(await queueLocation(), initialQueue);
+  await drag(port, 760, 240);
+  assert.deepEqual(await queueLocation(), [initialQueue[0], 56, 1]);
+  await body.fill('第一项\n第二行用来核对长正文与按钮换行。\n' + '长度核对。'.repeat(45));
+  await body.press('End');
+  await body.press('Enter');
+  assert.match(await body.inputValue(), /\n$/);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '拼音', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '中文' });
+  assert.match(await body.inputValue(), /中文$/);
+  assert.equal(apiCalls.length, 1);
+  await rows.locator('input[type=file]').setInputFiles([
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('immutable input') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('another revision') },
+  ]);
+  await queue.locator('[data-prompt-attachment]').nth(1).waitFor();
+  const run = queue.getByRole('button', { name: '执行提示词列表' });
+  const modes = queue.locator('.prompt-queue-mode');
+  await modes.click();
+  await run.click();
+  await page.waitForFunction(() => Object.values(window.__store.getState().queueEntries)[0].state.runtime.reason === 'steer-unsupported');
+  assert.equal(apiCalls.length, 1);
+  await modes.click();
+  for (const [width, zoom] of [[360, .6], [560, 1], [800, 1.5], [560, 1]]) {
+    await page.evaluate(({ hostId, width, zoom }) => {
+      window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === hostId ? { ...node, width } : node) }));
+      return window.__rf.setViewport({ x: 80, y: 120, zoom });
+    }, { hostId, width, zoom });
+    await page.waitForFunction(({ hostId, width, zoom }) => {
+      const node = document.querySelector(`.react-flow__node[data-id="${hostId}"]`);
+      const row = document.querySelector('[data-prompt-row]');
+      const queue = document.querySelector('[data-prompt-queue]');
+      return node && row && queue && Math.abs(row.getBoundingClientRect().width - width * zoom) < 2
+        && Math.abs(row.getBoundingClientRect().width - node.getBoundingClientRect().width) < 2
+        && queue.getBoundingClientRect().width > row.getBoundingClientRect().width;
+    }, { hostId, width, zoom });
+  }
+  if (process.env.TD_PROMPT_QUEUE_SCREENSHOT) await page.screenshot({ path: process.env.TD_PROMPT_QUEUE_SCREENSHOT });
+  await queue.getByRole('button', { name: '添加提示词' }).click();
+  await body.nth(1).fill('最终待发问题');
+  await queue.getByRole('button', { name: '添加提示词' }).click();
+  await body.nth(2).fill('拖出后仍未发送');
+  await rows.nth(2).locator('.prompt-queue-grip').press('ArrowUp');
+  assert.equal(await body.nth(1).inputValue(), '拖出后仍未发送');
+  const blank = await page.evaluate(() => {
+    const list = document.querySelector('.prompt-queue-list').getBoundingClientRect();
+    const candidates = [[1570, 700], [1430, 740], [140, 730], [1050, 720], [400, 750]];
+    return candidates.find(([x, y]) => (x > list.right + 58 || x < list.left - 58 || y > list.bottom + 58)
+      && document.elementFromPoint(x, y)?.matches('.react-flow__pane'));
+  });
+  assert.ok(blank, 'The fixture needs a blank point beyond the queue');
+  await page.evaluate(() => {
+    window.__promptDetachPointer = [];
+    for (const name of ['pointerdown', 'gotpointercapture', 'lostpointercapture', 'pointerup', 'pointercancel']) {
+      document.addEventListener(name, event => {
+        window.__promptDetachPointer.push({ name, target: event.target.className, x: event.clientX, y: event.clientY,
+          hit: document.elementFromPoint(event.clientX, event.clientY)?.getAttribute('class') });
+      }, true);
+    }
+  });
+  const detachDiagnostic = () => page.evaluate(() => ({ pointer: window.__promptDetachPointer,
+    status: document.querySelector('[data-prompt-status]')?.textContent, pageCursor: document.body.className,
+    queues: Object.values(window.__store.getState().queueEntries).map(entry => entry.state.document.detached),
+    drafts: window.__store.getState().nodes.map(node => node.data.initialDraftText) }));
+  await drag(rows.nth(1).locator('.prompt-queue-grip'), ...blank, async () => {
+    await page.locator('[data-prompt-drag-preview]').waitFor({ timeout: 3500 }).catch(async error => {
+      throw new Error(`Drag preview did not render: ${JSON.stringify(await detachDiagnostic())}. ${error.message}`);
+    });
+  });
+  await page.waitForFunction(() => window.__store.getState().nodes.some(node => node.data.initialDraftText === '拖出后仍未发送' && !node.data.isLoading),
+    undefined, { timeout: 7000 }).catch(async error => {
+    const diagnostic = await detachDiagnostic();
+    throw new Error(`Detach did not create an unsent node: ${JSON.stringify(diagnostic)}. ${error.message}`);
+  });
+  assert.equal(await rows.count(), 2);
+  await page.evaluate(() => window.__store.getState().undo());
+  await body.nth(2).waitFor();
+  assert.equal(await body.nth(1).inputValue(), '拖出后仍未发送');
+  await rows.nth(1).locator('.prompt-queue-grip').press('Delete');
+  assert.equal(await rows.count(), 2);
+  assert.equal(apiCalls.length, 1);
+
+  await run.click();
+  await finish(0, '原轮正常结束。');
+  await waitFor(() => apiCalls.length === 2, 'The first queued prompt did not start');
+  const sent = apiCalls[1].body.messages.map(item => item.content).join('\n');
+  assert.match(sent, /immutable input/);
+  assert.match(sent, /another revision/);
+  await finish(1, '第一条正常结束。');
+  await waitFor(() => apiCalls.length === 3, 'The second queued prompt did not start');
+  await finish(2, '连接结束前收到的回答片段。', false);
+  await page.waitForFunction(() => {
+    const state = window.__store.getState();
+    const [{ state: queue }] = Object.values(state.queueEntries);
+    return Object.values(queue.document.attempts).filter(attempt => attempt.phase === 'accepted').length === 2
+      && queue.runtime.enabled === false && queue.runtime.run?.status === 'failed';
+  });
+  await page.evaluate(() => window.__store.getState().undo());
+  await page.evaluate(() => window.__store.getState().redo());
+  assert.equal(apiCalls.length, 3);
+  await page.evaluate(async () => {
+    const { flushPendingWrites } = await import('/src/lib/persistence.ts');
+    await flushPendingWrites();
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await hydrated();
+  const saved = await page.evaluate(() => {
+    const state = window.__store.getState();
+    const [entry] = Object.values(state.queueEntries);
+    return { paused: !entry.state.runtime.enabled, project: entry.state.document.projectId, attempts: Object.values(entry.state.document.attempts).length };
+  });
+  assert.deepEqual(saved, { paused: true, project, attempts: 2 });
+  assert.equal(apiCalls.length, 3);
+  await page.evaluate(() => window.__rf.setViewport({ x: 50, y: 60, zoom: .5 }));
+  await queue.getByRole('button', { name: '添加提示词' }).click();
+  const pdf = pdfFixture();
+  await rows.last().locator('input[type=file]').setInputFiles({ name: 'queue-only.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await queue.locator('[data-prompt-attachment]').waitFor();
+  await page.waitForFunction(() => Object.values(window.__store.getState().queueEntries)
+    .some(entry => entry.state.document.order.some(id => entry.state.document.items[id].attachments.some(file => file.name === 'queue-only.pdf' && !file.isExtracting))));
+  const restoredFile = await page.evaluate(async () => {
+    const store = window.__store, projects = window.__projects;
+    const { buildCanvasBackup, importNativeCanvas } = await import('/src/lib/export.ts');
+    const { gcVaultAtBoot } = await import('/src/lib/attachment-vault-boot.ts');
+    const { flushPendingWrites } = await import('/src/lib/persistence.ts');
+    const { switchProject } = await import('/src/store/projects.ts');
+    const { loadAttachmentContent } = await import('/src/lib/attachment-vault.ts');
+    const owner = projects.getState().activeId;
+    await flushPendingWrites();
+    await gcVaultAtBoot();
+    const payload = await buildCanvasBackup({ name: 'PDF 队列备份', id: owner }, store.getState());
+    const backedUp = Object.values(payload.promptQueues.resources).find(file => file.name === 'queue-only.pdf');
+    const ids = projects.getState().projects.map(item => item.id);
+    const result = await importNativeCanvas(new File([JSON.stringify(payload)], 'queue.thoughtdag.json'), { quiet: true, activate: false });
+    const copy = projects.getState().projects.find(item => !ids.includes(item.id))?.id;
+    if (result !== 'imported' || !copy) throw new Error('Queue backup did not import');
+    await switchProject(copy);
+    const current = store.getState();
+    const resource = Object.values(current.queueResources).find(file => file.name === 'queue-only.pdf');
+    const entry = Object.values(current.queueEntries)[0];
+    return { copied: copy !== owner && entry.state.document.projectId === copy, paused: !entry.state.runtime.enabled,
+      backupBytes: backedUp.content, restoredBytes: await loadAttachmentContent(resource), vaulted: resource.contentInVault };
+  });
+  assert.deepEqual(restoredFile, { copied: true, paused: true, backupBytes: pdf.toString('base64'),
+    restoredBytes: pdf.toString('base64'), vaulted: true });
+  assert.equal(apiCalls.length, 3);
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS canvas gesture, widths and zoom, IME, drag and undo, serial generation, interrupted stream, paused restore, queue-only PDF vault and backup');
+  await checkLateGuidance(browser, url, directory.path);
+} finally {
+  for (const { settle } of apiCalls) settle();
+  await browser?.close();
+  await server.close();
+}
+
+async function checkLateGuidance(browser, url, cwd) {
+  const page = await browser.newPage({ viewport: { width: 1700, height: 940 } });
+  let nativeRequest, request, receipt, acknowledge;
+  let queryCount = 0;
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
+  await page.exposeFunction('fixtureRun', value => { nativeRequest = value; return 'native-fixture-run'; });
+  await page.exposeFunction('fixtureGuide', value => {
+    request = value;
+    return new Promise(resolve => { acknowledge = resolve; });
+  });
+  await page.exposeFunction('fixtureReceipt', value => {
+    queryCount++;
+    return receipt?.requestId === value.requestId ? receipt : { ...value, version: 1, outcome: 'unknown' };
+  });
+  await page.addInitScript(cwd => {
+    localStorage.setItem('thoughtdag.seeded', 'yes');
+    localStorage.setItem('thoughtdag.lang', 'zh');
+    localStorage.setItem('thoughtdag.tutorialDone', '1');
+    window.desktopAgents = {
+      available: async () => ({ codex: 'fixture' }),
+      models: async which => which === 'codex'
+        ? { installed: true, default: 'codex/test', models: [{ provider: 'codex', id: 'test', name: 'Test' }] }
+        : { installed: false, models: [] },
+      workspace: async () => cwd, canvasWorkspace: async () => cwd,
+      writeMaterials: async () => ({ dir: null, written: [] }),
+      onEvent: callback => { window.fixtureAgentEvent = callback; },
+      run: request => window.fixtureRun(request), abort: async () => true,
+      guidanceCapabilities: async () => ({ version: 1, managedAttachments: false }),
+      guidanceSend: request => window.fixtureGuide(request), guidanceReceipt: request => window.fixtureReceipt(request),
+    };
+  }, cwd);
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId);
+    const initial = await page.evaluate(() => {
+      const store = window.__store;
+      const ui = window.__ui.getState();
+      ui.setTutorialOpen(false);
+      ui.setReleaseNotesOpen(false);
+      ui.setCanvasDetail('full');
+      void store.getState().addQuestion('原轮问题', { execution: { executionKind: 'codex', model: 'codex/codex/test' } });
+      return { projectId: window.__projects.getState().activeId,
+        nodeId: store.getState().nodes.find(node => node.data.question === '原轮问题').id };
+    });
+    await waitFor(() => !!nativeRequest, 'Native guidance fixture did not start');
+    assert.equal(nativeRequest.queueRun.projectId, initial.projectId);
+    assert.equal(nativeRequest.queueRun.nodeId, initial.nodeId);
+    await page.waitForTimeout(600);
+    const queueId = await page.evaluate(async ({ projectId, nodeId }) => {
+      window.fixtureAgentEvent({ runId: 'native-fixture-run', event: { type: 'session', turnId: 'fixture-turn', sessionId: 'fixture-thread' } });
+      window.fixtureAgentEvent({ runId: 'native-fixture-run', event: { type: 'activity',
+        item: { id: 'turn-activity', kind: 'status', status: 'running', sourceType: 'turn', startedAt: Date.now() } } });
+      const { ensurePromptQueue } = await import('/src/store/prompt-queues.ts');
+      const node = window.__store.getState().nodes.find(item => item.id === nodeId);
+      const bounds = { ...node.position, width: node.width, height: 300 };
+      await window.__rf.setViewport({ x: 65 - bounds.x, y: 135 - bounds.y, zoom: 1 });
+      return ensurePromptQueue(projectId, nodeId, { nodeId, side: 'right', offsetY: 56 }, bounds, { x: bounds.x + bounds.width + 36, y: bounds.y + 56 });
+    }, initial);
+    const queue = page.locator('[data-prompt-queue]'), field = queue.locator('textarea');
+    await field.fill('已发送的引导');
+    await queue.locator('.prompt-queue-mode').click();
+    await page.waitForFunction(id => window.__store.getState().queueEntries[id].state.runtime.run?.canSteer, queueId);
+    await queue.getByRole('button', { name: '执行提示词列表' }).click();
+    await waitFor(() => !!request && !!acknowledge, 'Guidance dispatch did not receive a structured request');
+    assert.deepEqual(request.target, nativeRequest.queueRun);
+    await field.fill('等待期间写入的新草稿');
+    const otherId = await page.evaluate(async ({ nodeId }) => {
+      const { createProject } = await import('/src/store/projects.ts');
+      const existing = window.__store.getState().nodes.find(node => node.id === nodeId);
+      const id = await createProject('另一张画布');
+      window.__store.setState({ nodes: [{ ...existing, data: { ...existing.data, question: '同节点编号的新画布', isLoading: false } }], edges: [] });
+      return id;
+    }, initial);
+    receipt = { requestId: request.requestId, target: request.target, version: 1, outcome: 'accepted', receivedAt: new Date().toISOString() };
+    acknowledge(receipt);
+    assert.equal(await page.evaluate(({ nodeId, otherId }) => window.__projects.getState().activeId === otherId
+      && !window.__store.getState().nodes.find(node => node.id === nodeId).data.promptGuidance, { ...initial, otherId }), true);
+    await page.evaluate(async projectId => (await import('/src/store/projects.ts')).switchProject(projectId), initial.projectId);
+    await page.waitForFunction(({ nodeId, requestId }) => {
+      const node = window.__store.getState().nodes.find(item => item.id === nodeId);
+      return node?.data.promptGuidance?.some(record => record.id === requestId);
+    }, { nodeId: initial.nodeId, requestId: receipt.requestId });
+    assert.ok(queryCount > 0, 'Reopening the canvas should query the original request');
+    assert.equal(await field.inputValue(), '等待期间写入的新草稿');
+    assert.equal(await page.locator('[data-prompt-guidance-turn]').count(), 1);
+    assert.match(await page.locator('[data-prompt-guidance-turn]').textContent(), /已发送的引导/);
+    assert.deepEqual(pageErrors, []);
+    console.log('PASS guidance receipt after project switch, stable run identity, newer draft retained, one original-turn bubble');
+  } finally {
+    await page.close();
+  }
+}
+
+function pdfFixture() {
+  const content = 'BT /F1 14 Tf 20 70 Td (Queue PDF vault fixture) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 120] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let text = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(text.length);
+    text += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = text.length;
+  text += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) text += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  return Buffer.from(text + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+async function waitFor(predicate, message) {
+  for (let count = 0; count < 250; count++) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  assert.fail(message);
+}

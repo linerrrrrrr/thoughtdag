@@ -47,6 +47,9 @@ import './ConversationSurface.css';
 import './NodeConnectionLayout.css';
 import MarkdownViewportAnchor from './MarkdownViewportAnchor';
 import ConversationSplit from './ConversationSplit';
+import { GuidanceBubbles } from './prompt-queue/GuidanceBubbles';
+import { shownGuidance } from '../lib/prompt-queue/canvas-data';
+import { animateQueuedNodeOpening, takeQueueOpening } from '../lib/prompt-queue/motion';
 import './ConversationNodeSplit.css';
 import { ApprovalCard } from './ui/ApprovalCard';
 import { AgentTrace } from './ui/AgentTrace';
@@ -99,7 +102,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const projectId = useProjects(state => state.activeId);
   const questionEditKey = nodeDraftKey('question-edit', projectId, id);
   const responseEditKey = nodeDraftKey('response-edit', projectId, id);
-  const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.question);
+  const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.initialDraftText ?? data.question);
   const [editResponseValue, setEditResponseValue] = useSessionDraft(responseEditKey, data.response);
   const [metadataEditing, setMetadataEditing] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -123,6 +126,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const hasQuestionDraft = useUiStore(s => s.drafts[questionEditKey] !== undefined && s.drafts[questionEditKey] !== data.question);
   const hasResponseDraft = useUiStore(s => s.drafts[responseEditKey] !== undefined && s.drafts[responseEditKey] !== data.response);
   const rf = useReactFlow();
+  useLayoutEffect(() => {
+    const from = takeQueueOpening(id);
+    if (!from) return;
+    const shell = nodeRef.current?.querySelector<HTMLElement>('.conversation-node-content');
+    if (!shell) return;
+    const motion = animateQueuedNodeOpening(shell, from, rf.getZoom(), shell.querySelector<HTMLElement>('[data-conversation-split-answer]') ?? undefined);
+    return () => motion.cancel();
+  }, [id, rf]);
   const { tier: zoomTier, fixed: fixedDetail } = useNodeDetail(data.detailLevel);
   const fullDetail = fixedDetail === 'full';
   const mapMode = zoomTier !== 'work';
@@ -271,7 +282,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (isViewerMode) return;
     // Editing mid-generation is ambiguous by design: stop first, then edit.
     if (data.isLoading) { toast('info', t('question.lockedWhileGenerating')); return; }
-    setEditValue(useUiStore.getState().drafts[questionEditKey] ?? data.question);
+    setEditValue(useUiStore.getState().drafts[questionEditKey] ?? data.initialDraftText ?? data.question);
     setEditing(id, true);
   };
 
@@ -530,7 +541,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {t('focus.downstream')}
         </span>
       )}
-      <NodeConnectionHandles id={id} large={overview} />
+      <NodeConnectionHandles id={id} large={overview} queueEntry={data.isLoading && !data.stepKind && !data.digestOf} />
       {headerMenu && <NodeContextMenu {...headerMenu} nodeId={id} onClose={() => setHeaderMenu(null)}
         header={{ trigger: headerMenuButton, card: nodeRef, collapsed: !!(zoomedOut || isCollapsed), toggleBody, canDelete }} />}
       <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
@@ -729,6 +740,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               })}
             </div>
           )}
+          {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={id} records={shownGuidance(data)} base={data.agentSession?.cwd ?? data.importSource?.cwd} />}
 
           </>} questionActions={!editingQuestionHere && (
             <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end gap-0.5 text-ink-muted">

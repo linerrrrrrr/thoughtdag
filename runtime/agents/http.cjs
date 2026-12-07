@@ -8,6 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const ops = require('./ops.cjs');
 const terminal = require('../terminal.cjs');
+const { createGuidanceService, guidanceCapabilities } = require('./guidance.cjs');
 
 const RUNTIME_FACTORIES = {
   pi: (log) => require('./pi.cjs').createPiRuntime({ log }),
@@ -29,6 +30,8 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
     const line = `data: ${JSON.stringify(payload)}\n\n`;
     for (const res of clients) { try { res.write(line); } catch { clients.delete(res); } }
   };
+  const guidance = createGuidanceService(workspaceRoot, documentFile, runId =>
+    owners.get(runId) === 'codex' ? runtime('codex') : null);
   const heartbeat = setInterval(() => { for (const res of clients) { try { res.write(': hb\n\n'); } catch { clients.delete(res); } } }, 20000);
   heartbeat.unref?.();
 
@@ -75,6 +78,9 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
         const id = String(body?.runId ?? '');
         return json(res, 200, { ok: runtime(owners.get(id)).abort(id) }), true;
       }
+      if (p === '/agents/guidance/capabilities' && method === 'POST') return json(res, 200, guidanceCapabilities), true;
+      if (p === '/agents/guidance/receipt' && method === 'POST') return json(res, 200, await guidance.query(body)), true;
+      if (p === '/agents/guidance/send' && method === 'POST') return json(res, 200, await guidance.dispatch(body)), true;
       if (p === '/agents/steer' && method === 'POST') {
         const id = String(body?.runId ?? '');
         if (!owners.has(id)) throw new Error('This agent run is no longer active.');

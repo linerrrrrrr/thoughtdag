@@ -16,8 +16,9 @@ function test(name, run) {
   catch (error) { failed++; console.error(`FAIL ${name}\n${error.stack}`); }
 }
 try {
-  await build({ entryPoints: [join(root, 'src/lib/canvas-selection.ts')], bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
-  const { enclosedSelection: enclosed, partitionSpatialSelection, resolveCanvasSelection, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
+  await build({ entryPoints: [join(root, 'src/lib/canvas-selection.ts')], bundle: true, platform: 'node', format: 'esm', outfile: output,
+    logLevel: 'silent', loader: { '.css': 'empty' }, define: { 'import.meta.env': '{}' } });
+  const { enclosedSelection: enclosed, partitionSpatialSelection, resolveCanvasSelection, resolveSelectionGeometry, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
   const node = (id, x, y, extra = {}) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {}, ...extra });
   const rect = (x, y, width, height) => ({ x, y, width, height });
   test('a marquee follows a shared translation and releases on unrelated geometry edits', () => {
@@ -116,6 +117,21 @@ try {
   });
   const nodeMarquee = (nodes, bounds) => ({
     rect: bounds, ...partitionSpatialSelection(nodes, enclosed(nodes, bounds)), edgeIds: [],
+  });
+  test('marquee movement uses complete captured spatial objects, while sizing and manual picks keep their own scope', () => {
+    const outer = frame('outer', 0, 0, 700, 500), inner = frame('inner', 30, 40, 350, 200);
+    const partial = frame('partial', 600, 60, 400, 300), card = node('card', 45, 65);
+    const nodes = [outer, inner, partial, card];
+    const region = nodeMarquee(nodes, rect(0, 0, 740, 520));
+    const move = [card, outer, inner];
+    assert.deepEqual(resolveSelectionGeometry(nodes, ['card'], region, 'nodes'), { move, resize: [card] });
+    assert.deepEqual(resolveSelectionGeometry(nodes, region.frameIds, region, 'frames'), { move: [outer, inner], resize: [outer, inner] });
+    assert.deepEqual(resolveSelectionGeometry(nodes, [], region, 'edges'), { move: [], resize: [] });
+    assert.deepEqual(resolveSelectionGeometry(nodes, ['card'], null, 'nodes'), { move: [card], resize: [card] });
+    const insideOnly = nodeMarquee(nodes, rect(40, 60, 210, 110));
+    assert.deepEqual(resolveSelectionGeometry(nodes, ['card'], insideOnly, 'nodes'), { move: [card], resize: [card] });
+    const changed = [card, node('outer', 0, 0), { ...inner, selectable: false }, partial];
+    assert.deepEqual(resolveSelectionGeometry(changed, ['card'], region, 'nodes'), { move: [card], resize: [card] });
   });
   test('a retained marquee only offers surviving candidates of the original type', () => {
     const region = { rect: rect(0, 0, 500, 400), nodeIds: ['a', 'removed'], frameIds: ['changed'], edgeIds: ['one', 'hidden'] };

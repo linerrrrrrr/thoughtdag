@@ -21,6 +21,14 @@
   pointer-events: none !important;
 }
 
+/* During a live range gesture the provisional hits own the frame outline. */
+.react-flow__node[data-selection-preview] > [data-frame-node],
+.react-flow:not([data-previewing-selection]) .react-flow__node:is(.selected, .frame-in-marquee) > [data-frame-node] {
+  border-color: transparent;
+  outline: calc(2 * var(--frame-selection-pixel)) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--frame-selection-pixel));
+}
+
 /* Runtime activity stays readable on the canvas and in both reading views. */
 .agent-activity { margin-block: 8px; color: var(--color-ink-muted); font-size: var(--text-control); line-height: var(--text-control--line-height); }
 .activity-heading { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 0; font-weight: 600; text-align: left; }
@@ -339,7 +347,8 @@ code, pre {
   position: relative;
   grid-area: 1 / 1;
 }
-[data-canvas-workspace] > [data-focus-panel] {
+[data-hidden-reading-panel] { visibility: hidden; pointer-events: none; }
+[data-canvas-workspace] > :is([data-focus-panel], [data-hidden-reading-panel]) {
   position: relative;
   grid-area: 1 / 3;
 }
@@ -504,6 +513,9 @@ code, pre {
   overflow-y: auto;
   overscroll-behavior: contain;
   box-shadow: var(--shadow-lg);
+}
+.canvas-tool-panel[data-project-menu] {
+  width: 400px;
 }
 [data-condense-dialog] {
   --condense-width: 400px;

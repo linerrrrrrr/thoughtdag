@@ -44,23 +44,31 @@ export function observeCanvasSidebarCamera(canvas: HTMLElement, panBy: (dx: numb
   const workspace = canvas.closest<HTMLElement>('[data-canvas-workspace]');
   if (!workspace) return;
   const detailsSelector = ':scope > [data-focus-panel]';
+  const readerSelector = ':scope > :is([data-reader-docked], [data-reader-strip])';
   let details = workspace.querySelector<HTMLElement>(detailsSelector);
+  let reader = workspace.querySelector(readerSelector);
   let lastTarget = details?.dataset.focusNodeId;
-  let previous = canvas.getBoundingClientRect();
+  let hadSidebar = Boolean(reader || details);
+  let previousWidth = canvas.getBoundingClientRect().width;
   const measure = (afterMount = false) => {
     const bounds = canvas.getBoundingClientRect();
-    let dx = previous.left - bounds.left, dy = previous.top - bounds.top;
-    previous = bounds;
+    const hasSidebar = Boolean(reader || details);
+    // The pane tracks its own screen origin. Move the viewport by the change in its local center.
+    let dx = hasSidebar || hadSidebar ? (bounds.width - previousWidth) / 2 : 0;
+    let dy = 0;
+    previousWidth = bounds.width;
+    hadSidebar = hasSidebar;
     const target = details?.dataset.focusNodeId;
     const changedTarget = target !== lastTarget;
+    const switchingDetails = Boolean(lastTarget) && changedTarget;
     if (changedTarget) mounts.disconnect();
-    if (target && (changedTarget || afterMount)) {
+    if (target && (switchingDetails || afterMount)) {
       const card = canvas.querySelector(`.react-flow__node[data-id="${CSS.escape(target)}"]`);
       const title = card && nodeTitleBounds(card);
       if (card && afterMount) mounts.disconnect();
-      const rect = card ? title : changedTarget && culledBounds?.(target);
+      const rect = card ? title : switchingDetails && culledBounds?.(target);
       if (rect) {
-        // Test where the title will be after compensating for the new column origin.
+        // Check the title in the viewport with the new center.
         const delta = title ? revealDelta : mountDelta;
         dx += delta(rect.left + dx, rect.right + dx, bounds.left, bounds.right);
         dy += delta(rect.top + dy, rect.bottom + dy, bounds.top, bounds.bottom);
@@ -80,19 +88,15 @@ export function observeCanvasSidebarCamera(canvas: HTMLElement, panBy: (dx: numb
     measure();
   });
   const watchColumns = () => {
-    sizes.disconnect();
     changes.disconnect();
-    sizes.observe(canvas);
     changes.observe(workspace, { childList: true });
     details = workspace.querySelector<HTMLElement>(detailsSelector);
-    const reader = workspace.querySelector(':scope > [data-material-reader]');
-    // At minimum canvas width, one column can grow by exactly what the other loses.
+    reader = workspace.querySelector(readerSelector);
     for (const column of [reader, details]) {
-      if (!column) continue;
-      sizes.observe(column);
-      changes.observe(column, { attributeFilter: ['style', 'data-focus-node-id'] });
+      if (column) changes.observe(column, { attributeFilter: ['style', 'data-focus-node-id'] });
     }
   };
   watchColumns();
+  sizes.observe(canvas);
   return () => { sizes.disconnect(); changes.disconnect(); mounts.disconnect(); };
 }

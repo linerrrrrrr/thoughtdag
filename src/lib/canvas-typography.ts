@@ -52,13 +52,13 @@ export function canvasTypeScale(settings: CanvasTypography, zoom: number) {
 }
 
 /** Both the canvas and its settings preview feed the registered surface styles. */
-export function canvasTypeVariables(settings: CanvasTypography, zoom: number) {
+export function canvasTypeVariables(settings: CanvasTypography, zoom: number, compactCompensation?: number) {
   const scale = canvasTypeScale(settings, zoom);
   return {
     '--canvas-conversation-scale': scale.conversation,
     '--canvas-summary-type-scale': scale.summary,
     '--canvas-summary-compensation': scale.summaryCompensation,
-    '--canvas-compact-compensation': scale.compactCompensation,
+    '--canvas-compact-compensation': compactCompensation ?? scale.compactCompensation,
     '--canvas-overview-layout-scale': overviewLayoutScale(zoom),
     '--canvas-overview-tight': zoom <= OVERVIEW_TIGHT_ZOOM ? 1 : 0,
   };

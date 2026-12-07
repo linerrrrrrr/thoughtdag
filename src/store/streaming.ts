@@ -27,7 +27,10 @@ import { notifyWaiting } from '../lib/agents/waiting';
 import { isViewerMode } from '../lib/viewer';
 import type { Reference } from '../types';
 import { webReferenceVersions } from '../lib/web-references';
-import type { StoreState } from './types';
+import type { QueuedAsk, StoreState } from './types';
+import { useProjects } from './projects';
+import { publishQueueRun } from '../lib/prompt-queue/run-events';
+import type { RunObservation } from '../lib/prompt-queue/types';
 import { settleAgentActivity, upsertAgentActivity } from '../lib/agent-activity';
 import { isInterruptedResponse, nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../lib/node-execution';
 import { toolAttachmentsFingerprint, type CodexNativeHistory } from '../lib/agents/codex-history';
@@ -169,6 +172,7 @@ export async function runNodeGeneration(
     onSuccess?: (response: string) => void;
     /** where each context message came from — the members of this request */
     sources?: MessageSource[];
+    queued?: QueuedAsk;
   },
 ): Promise<void> {
   // Read-only viewer: no generation whatsoever — belt-and-braces behind the
@@ -181,12 +185,19 @@ export async function runNodeGeneration(
   activeAbortControllers.get(nodeId)?.abort();
   const myGen = (generationSeq.get(nodeId) ?? 0) + 1;
   generationSeq.set(nodeId, myGen);
-  const isCurrent = () => generationSeq.get(nodeId) === myGen;
+  const projectId = useProjects.getState().activeId;
+  const isCurrent = () => generationSeq.get(nodeId) === myGen && useProjects.getState().activeId === projectId && !useProjects.getState().switching;
+  const identity = projectId && { projectId, nodeId, runId: crypto.randomUUID(), versionKey: crypto.randomUUID() };
+  let observed: RunObservation | null = identity ? { ...identity, status: 'running', canSteer: false, canSteerAttachments: false } : null;
+  let terminal: RunObservation['status'] = 'failed';
+  let transportCompleted = false;
+  let admitted = false;
   const abortController = new AbortController();
   activeAbortControllers.set(nodeId, abortController);
   const startedAt = performance.now();
   let responseDurationMs: number | undefined;
 
+  try {
   // A retry is starting — clear any previous failure flag and reasoning
   // buffer, and mark the old response as awaiting replacement (the canvas
   // shows the live thinking instead of the stale text while it streams).
@@ -194,11 +205,12 @@ export async function runNodeGeneration(
     nodes: state.nodes.map((n) =>
       n.id === nodeId
         ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], liveCodexThreadId: undefined,
-            codexThreadIds: codexVersionThreadIds(n.data),
+            codexThreadIds: codexVersionThreadIds(n.data), livePromptVersion: observed?.versionKey,
             restreaming: n.data.response ? true : undefined } }
         : n
     ),
   }));
+  if (observed) publishQueueRun(observed, true);
 
   let references: Reference[] | undefined;
   let capturedForRun: CodexNativeHistory | undefined;
@@ -285,6 +297,7 @@ export async function runNodeGeneration(
         // counts stay on the versions that had them; the new one, if an agent's, gets its count on adoption
         const reasoningTokens = kept.some(({ rt }) => rt) ? [...kept.map(({ rt }) => rt), undefined] : undefined;
         const generatedAts = [...kept.map(({ at }) => at), now];
+        const promptVersions = [...kept.map(({ i }) => n.data.promptVersions?.[i] ?? null), observed?.versionKey ?? null];
         const responseDurationsMs = [...kept.map(({ i }) => n.data.responseDurationsMs?.[i]),
           responseDurationMs ?? Math.round(performance.now() - startedAt)];
         const editedAts = [...kept.map(({ ed }) => ed), undefined];
@@ -295,7 +308,7 @@ export async function runNodeGeneration(
           ? [...kept.map(v => codexThreadId(v.threadId)), runThreadId] : undefined;
         const codexVisuals = visualSnapshots || kept.some(v => v.visuals?.length)
           ? [...kept.map(v => v.visuals), visualSnapshots] : undefined;
-        return { ...n, data: { ...n.data, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        return { ...n, data: { ...n.data, promptVersions, livePromptVersion: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };
@@ -460,6 +473,21 @@ export async function runNodeGeneration(
           : n)) }));
       }
     }, abortController.signal, images, {
+      queueRun: identity || undefined,
+      onRunStarted: () => {
+        if (!isCurrent() || admitted || !observed || opts.queued?.projectId !== projectId) return;
+        admitted = true;
+        const admission = { requestId: opts.queued.requestId, run: observed };
+        set(state => ({ nodes: state.nodes.map(node => node.id === nodeId
+          ? { ...node, data: { ...node.data, queuedGeneration: admission } } : node) }));
+        opts.queued.onStarted(observed);
+      },
+      onRunCompleted: () => { transportCompleted = true; },
+      onGuidanceReady: (files) => {
+        if (!isCurrent() || !observed || observed.canSteer) return;
+        observed = { ...observed, canSteer: true, canSteerAttachments: files };
+        publishQueueRun(observed);
+      },
       onDispatch: (p) => { void commitDispatch(p).catch(() => undefined); },
       onToolCall: (name, query) => {
         if (!isCurrent()) return;
@@ -579,14 +607,16 @@ export async function runNodeGeneration(
       // hiccup, tool-only turn) — silent emptiness reads as a hang, so
       // surface it as a retryable failure instead.
       writeFinal(t('node.emptyResponse'), true);
+      get().settleNode(nodeId);
       return;
     }
     // an agent turn is adopted from its session file BEFORE the node is marked
     // done: footprints and provenance land in the same step as the
     // answer, so a follow-up asked right away already continues the session
+    let adopted = true;
     if (agentRoute) {
       const currentNode = get().nodes.find((n) => n.id === nodeId)?.data;
-      if (currentNode?.agentSession) await adoptAgentTurn(nodeId, currentNode.agentSession, currentNode.question).catch(() => false);
+      if (currentNode?.agentSession) adopted = await adoptAgentTurn(nodeId, currentNode.agentSession, currentNode.question, isCurrent).catch(() => false);
     }
     if (capturedForRun) {
       capturedForRun = { ...capturedForRun, toolAttachmentsFingerprint: await toolAttachmentsFingerprint(get().nodes.find((n) => n.id === nodeId)) };
@@ -600,6 +630,7 @@ export async function runNodeGeneration(
     }
     onSuccess?.(response);
     get().settleNode(nodeId);
+    if (transportCompleted && adopted && !abortController.signal.aborted) terminal = 'completed';
     // The ladder sees the thread as its own plaques (lib/ladder-context.ts), not the compiled conversation: in the
     // 09-27 comparison the two read alike, and resending the conversation cost several times the plaque lines. Every
     // route (API model, agent, harness) and every later update (right-click, lasso) thus writes from the same view.
@@ -621,6 +652,7 @@ export async function runNodeGeneration(
     const partial = current?.restreaming ? '' : current?.response || '';
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
     if (isAbort) {
+      terminal = 'stopped';
       // User pressed Stop — keep whatever streamed, no error surfacing
       writeFinal(partial || t('node.stoppedPlaceholder'), false, 'interrupted');
     } else {
@@ -643,8 +675,20 @@ export async function runNodeGeneration(
     }
     get().settleNode(nodeId);
   } finally {
-    if (activeAbortControllers.get(nodeId) === abortController) activeAbortControllers.delete(nodeId);
     flushStream();
+  }
+  } finally {
+    if (activeAbortControllers.get(nodeId) === abortController) activeAbortControllers.delete(nodeId);
+    if (observed) {
+      const run = { ...observed, status: abortController.signal.aborted ? 'stopped' as const : terminal,
+        canSteer: false, canSteerAttachments: false };
+      if (isCurrent()) set(state => ({ nodes: state.nodes.map(node => node.id === nodeId
+        ? { ...node, data: { ...node.data, promptLatestRun: run, livePromptVersion: undefined,
+          ...(opts.queued && node.data.queuedGeneration?.requestId === opts.queued.requestId && {
+            queuedGeneration: { requestId: opts.queued.requestId, run },
+          }) } } : node) }));
+      publishQueueRun(run);
+    }
   }
 }
 

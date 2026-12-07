@@ -38,13 +38,14 @@ export function NotebookView({ att }: { att: Attachment }) {
       .catch(() => { if (!dead) setFailed(true); });
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [att.id, att.nodeFileRevision]);
+  }, [att.id, att.nodeFileRevision, att.content, att.contentInVault, att.contentVaultId]);
 
   // no original to hand (a shared viewer, a cleared vault): the converted copy still reads
   if (failed) {
     return (
       <div className="reader-prose markdown-body text-body text-ink">
-        {att.extractedText?.trim() ? <Markdown>{att.extractedText}</Markdown> : <p className="text-ink-muted">{t('reader.empty')}</p>}
+        <p role="status" className="text-ink-muted">{t('attach.originalUnreadable')}</p>
+        {att.extractedText?.trim() && <Markdown>{att.extractedText}</Markdown>}
       </div>
     );
   }

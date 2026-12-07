@@ -114,22 +114,12 @@ try {
   }, names);
   await select(0, 3, 8);
   const range = await selection();
-  // Exercise the clean engine's normal idle release without a minute-long wait.
-  await page.evaluate(() => {
-    const schedule = window.setTimeout;
-    window.setTimeout = function (fn, delay, ...args) {
-      return schedule.call(window, fn, delay === 60_000 ? 120 : delay, ...args);
-    };
-    window.restoreIdleDelay = () => { window.setTimeout = schedule; };
-    return window.__rf.setViewport({ x: 0, y: 0, zoom: .98 }, { duration: 0 });
-  });
-  await page.waitForFunction(() => !window.testSession.instance);
-  await page.evaluate(() => window.restoreIdleDelay());
-  await preview.getByRole('button').evaluate(button => button.click());
-  await dock.waitFor();
-  await page.waitForFunction(() => window.testSession.instance?.ui.selection.getSnapshot().selectionTarget?.start.offset === 3);
-  await page.evaluate(() => { window.testDoc = window.testSession.instance; });
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: .98 }, { duration: 0 }));
+  await dock.waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(() => window.testSession.instance === window.testDoc && window.testSession.element.isConnected));
   assert.deepEqual(await selection(), range);
+  await page.evaluate(() => window.testDoc.focus({ preventScroll: true, restoreSelection: true }));
+  await dock.waitFor();
   await openParagraph();
   assert.equal(await field('before').inputValue(), '4');
   await field('before').fill('7.25'); await field('after').fill('13.5');
@@ -230,28 +220,31 @@ try {
   await select(2, 4); await page.keyboard.type('DRAFT'); await select(2, 9);
   await page.mouse.move(1150, 740); await page.mouse.down({ button: 'middle' });
   await page.mouse.move(1090, 740, { steps: 8 }); await page.mouse.up({ button: 'middle' });
-  await preview.waitFor(); assert.equal(await page.locator('.docx-engine, [data-docx-toolbar]').count(), 0);
-  assert.ok(await page.evaluate(() => window.testSession.dirty && !window.testSession.owner));
-  await preview.getByText(/ParaDRAFTgraph target/).waitFor();
+  await dock.waitFor({ state: 'detached' });
+  assert.equal(await preview.count(), 0);
+  assert.ok(await page.evaluate(() => window.testSession.dirty && window.testSession.owner && window.testSession.element.isConnected));
+  assert.ok(await page.evaluate(() => window.testSession.element.innerText.includes('ParaDRAFTgraph target')));
   const resumeStart = performance.now();
-  await preview.getByRole('button').focus(); await page.keyboard.press('Enter'); await dock.waitFor();
+  await page.evaluate(() => window.testDoc.focus({ preventScroll: true, restoreSelection: true })); await dock.waitFor();
   assert.ok(await page.evaluate(() => window.testSession.instance === window.testDoc));
   assert.equal((await selection()).start.offset, 9);
   await page.keyboard.type('!');
   await page.waitForFunction(() => window.testSession.element.innerText.includes('ParaDRAFT!graph'));
-  console.log('Warm DOCX preview to resumed input (ms)', Math.round(performance.now() - resumeStart));
+  console.log('Visible DOCX to resumed input (ms)', Math.round(performance.now() - resumeStart));
   await page.mouse.move(1140, 720); await page.keyboard.down('Control');
   await page.mouse.wheel(0, -58); await page.keyboard.up('Control');
-  await preview.waitFor(); assert.equal(await page.locator('.docx-engine, [data-docx-toolbar]').count(), 0);
-  await preview.getByRole('button').evaluate(button => button.click()); await dock.waitFor();
+  await dock.waitFor({ state: 'detached' }); assert.equal(await preview.count(), 0);
+  assert.ok(await page.evaluate(() => window.testSession.element.isConnected));
+  await page.evaluate(() => window.testDoc.focus({ preventScroll: true, restoreSelection: true })); await dock.waitFor();
   const header = page.locator('.react-flow__node[data-id="tools-node"] .drag-handle').first();
   const rect = await header.boundingBox();
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
   await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2 + 55, rect.y + rect.height / 2 + 40, { steps: 7 });
-  await preview.waitFor(); await page.mouse.up();
-  assert.equal(await page.locator('.docx-engine, [data-docx-toolbar]').count(), 0);
+  await dock.waitFor({ state: 'detached' }); await page.mouse.up();
+  assert.equal(await preview.count(), 0);
+  assert.ok(await page.evaluate(() => window.testSession.element.isConnected && window.testSession.dirty));
   assert.deepEqual(writes, []); assert.deepEqual(errors, []);
-  console.log('PASS cold loading, visible preview blocks, pan and zoom exit, draft and caret after re-entry');
+  console.log('PASS cold preview windowing, visible native content, pan and zoom, draft and caret after refocusing');
 } catch (error) {
   await page.screenshot({ path: output + '/failure.png' });
   console.error(await page.evaluate(async () => {

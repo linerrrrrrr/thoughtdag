@@ -1,20 +1,26 @@
 .landing-page {
+  --landing-toolbar-clearance: 72px;
+  --landing-edge-padding: 20px;
+  --landing-section-gap: 24px;
   position: absolute;
-  inset: 72px 0 0;
-  display: flex;
-  flex-direction: column;
+  inset: var(--landing-toolbar-clearance) 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1120px);
+  /* The bottom track shares the free space above the main row and can grow to fit the footer. */
+  grid-template-rows: minmax(0, 1fr) auto 1fr;
+  justify-content: center;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px clamp(28px, 6%, 112px) 84px;
+  padding-block: var(--landing-edge-padding) calc(var(--landing-edge-padding) + var(--landing-toolbar-clearance));
+  padding-inline: clamp(28px, 6%, 112px);
   pointer-events: none;
 }
 
 .landing-layout {
+  grid-row: 2;
   display: grid;
-  width: min(100%, 1320px);
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr);
-  gap: 36px clamp(40px, 5.5%, 84px);
-  margin: auto;
+  column-gap: clamp(24px, 4%, 40px);
   align-items: center;
 }
 
@@ -121,14 +127,17 @@
 .landing-document-arrow { margin-left: auto; flex: none; }
 .landing-document:hover .landing-document-arrow { color: var(--color-accent-strong); }
 .landing-footer {
-  grid-column: 1 / -1;
+  grid-row: 3;
+  align-self: start;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
+  margin-block-start: var(--landing-section-gap);
   padding-top: 14px;
   border-top: 1px solid var(--color-line);
+  pointer-events: auto;
 }
 .landing-models, .landing-models-label, .landing-tutorial { display: flex; align-items: center; }
 .landing-models { flex-wrap: wrap; gap: 2px 6px; }
@@ -139,8 +148,13 @@
 .landing-page button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 @media (max-width: 760px) {
-  .landing-page { padding: 10px 24px 76px; pointer-events: auto; }
-  .landing-layout { max-width: 650px; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .landing-page {
+    --landing-edge-padding: 10px;
+    grid-template-columns: minmax(0, 600px);
+    padding-inline: 24px;
+    pointer-events: auto;
+  }
+  .landing-layout { grid-template-columns: minmax(0, 1fr); row-gap: var(--landing-section-gap); }
   .landing-intro { margin-bottom: 22px; }
   .landing-footer { gap: 4px 12px; }
 }

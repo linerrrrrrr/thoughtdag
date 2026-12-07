@@ -47,9 +47,11 @@ async function isolateRequests(context, origins) {
     if (!lighting) return;
     const preferences = {
       'thoughtdag.lighting': lighting, 'thoughtdag.lang': 'zh', 'thoughtdag.paper': 'plain',
-      'thoughtdag.tutorialDone': '1', 'thoughtdag.canvasTypography': JSON.stringify({
-        bodySize: lighting === 'dark' ? 18 : 16, bodyExponent: 1, summaryExponent: 0,
-      }),
+      'thoughtdag.tutorialDone': '1', 'thoughtdag.canvasTypography': JSON.stringify(lighting === 'dark' ? {
+        version: 1, settings: { bodySize: 16, bodyExponent: 1, summaryExponent: 0 }, overrides: {
+          body: { kind: 'expression', source: '18 * min(z, 1)' }, edgeStroke: { kind: 'floor', base: 3, threshold: .5 },
+        },
+      } : { bodySize: 16, bodyExponent: 1, summaryExponent: 0 }),
     };
     const workbench = new URLSearchParams(location.search).get('wb-example') === 'PageInspector';
     for (const [name, value] of Object.entries(preferences)) {
@@ -205,6 +207,20 @@ try {
   const electronUrl = new URL(window.url());
   assert.ok(await window.evaluate(() => /Electron\//.test(navigator.userAgent) && typeof window.desktop?.getPathForFile === 'function'),
     'The real desktop renderer and product preload must be active');
+  const guidance = await window.evaluate(async () => {
+    const bridge = window.desktopAgents;
+    const lookup = { requestId: crypto.randomUUID(),
+      target: { projectId: 'parity-fixture', nodeId: 'fixture-node', runId: 'fixture-run', versionKey: 'fixture-version' } };
+    const capabilities = await bridge.guidanceCapabilities();
+    const before = await bridge.guidanceReceipt(lookup);
+    const rejected = await bridge.guidanceSend({ ...lookup, nativeRunId: 'missing-fixture-run', prompt: 'Fixture', files: [] });
+    return { capabilities, before, rejected, after: await bridge.guidanceReceipt(lookup) };
+  });
+  assert.deepEqual(guidance.capabilities, { version: 1, managedAttachments: true });
+  assert.equal(guidance.before.outcome, 'unknown');
+  assert.equal(guidance.rejected.outcome, 'not-accepted');
+  assert.equal(guidance.rejected.reason, 'run-unavailable');
+  assert.deepEqual(guidance.after, guidance.rejected);
   const viewport = await window.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   const origins = new Set([storyUrl.origin, devUrl.origin, previewUrl.origin, electronUrl.origin]);
   await isolateRequests(desktop.context(), origins);
@@ -255,7 +271,7 @@ try {
       }
       for (const zoom of [1, .215]) {
         const ref = await snapshot(story, lighting, zoom);
-        const tickHeight = 2.5 * Math.max(.32, zoom);
+        const tickHeight = lighting === 'dark' ? 3 * Math.max(.5, zoom) : 2.5 * Math.max(.32, zoom);
         for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * zoom })) {
           assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }

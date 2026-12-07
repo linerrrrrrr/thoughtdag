@@ -23,7 +23,7 @@ import { appSettings } from './disk-storage';
 // first interface for agent answers; and one failure was final and silent.
 // On 2026-10-22 every Claude Code answer on a canvas went without a plaque
 // because the first interface model refused the fast call's reasoning switch.
-import { llmCallAnswered, type ContextMessage, type ImageAttachment } from './api';
+import { llmCallAnswered, llmCallStream, type ContextMessage, type ImageAttachment } from './api';
 import { getModelsOnce } from './use-models';
 import { isAgentModel } from './agents/agent-runtime';
 import { isHarnessAgentModel } from './agents/harness-bridge';
@@ -86,22 +86,49 @@ export async function backgroundCall(
   messages: ContextMessage[],
   opts: { prefer?: (string | null | undefined)[]; fast?: boolean; images?: ImageAttachment[]; /** per model tried */ timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ text: string; model: string }> {
-  opts.signal?.throwIfAborted();
-  const models = (await backgroundModels(opts.prefer)).slice(0, MAX_MODELS_PER_CALL);
-  opts.signal?.throwIfAborted();
+  return tryApiModels(model => llmCallAnswered(messages, opts.images, model, {
+    fast: opts.fast, timeoutMs: opts.timeoutMs ?? BACKGROUND_TIMEOUT_MS, signal: opts.signal,
+  }), opts);
+}
+
+/** Ask about the canvas with the same API model preferences and fallback order. */
+export async function streamApiAnswer(messages: ContextMessage[], prefer: string | undefined, onText: (text: string) => void): Promise<{ text: string; model: string }> {
+  // Once the answer is visible, keep its text if the connection fails.
+  let hasVisibleText = false;
+  return tryApiModels(async model => {
+    let answeredBy = model;
+    const text = await llmCallStream(messages, (_chunk, full) => {
+      if (!hasVisibleText && !full.trim()) return;
+      hasVisibleText = true;
+      onText(full);
+    }, AbortSignal.timeout(BACKGROUND_TIMEOUT_MS), undefined, {
+      onModelResolved: id => { answeredBy = id; },
+    }, { web: false, scholar: false, mcp: false }, model);
+    return { text, model: answeredBy };
+  }, { prefer: [prefer], canRetry: () => !hasVisibleText });
+}
+
+async function tryApiModels(
+  ask: (model: string) => Promise<{ text: string; model: string | undefined }>,
+  { prefer, signal, canRetry }: { prefer?: (string | null | undefined)[]; signal?: AbortSignal; canRetry?: () => boolean },
+): Promise<{ text: string; model: string }> {
+  signal?.throwIfAborted();
+  const models = (await backgroundModels(prefer)).slice(0, MAX_MODELS_PER_CALL);
+  signal?.throwIfAborted();
   const tried: { model: string; error: string }[] = [];
   for (const model of models) {
     try {
-      const r = await llmCallAnswered(messages, opts.images, model, { fast: opts.fast, timeoutMs: opts.timeoutMs ?? BACKGROUND_TIMEOUT_MS, signal: opts.signal });
-      opts.signal?.throwIfAborted();
+      const r = await ask(model);
+      signal?.throwIfAborted();
       if (!r.text?.trim()) throw new Error('empty answer');
       failedAt.delete(model);
       return { text: r.text, model: r.model ?? model };
     } catch (e) {
       // A dismissed editor must not retry another model or penalize the one it cancelled.
-      opts.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       failedAt.set(model, Date.now());
       tried.push({ model, error: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
+      if (canRetry?.() === false) break;
     }
   }
   throw new BackgroundCallError(tried);

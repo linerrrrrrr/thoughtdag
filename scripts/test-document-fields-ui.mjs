@@ -103,7 +103,7 @@ async function checkFields(context, theme) {
   for (const attachment of attachments) {
     const card = await install('ask-' + attachment.id, { attachments: [attachment], executionKind: 'api', isEditing: true, questionEditor: 'canvas' });
     await card.locator('[data-attachment-open]').click();
-    const dialog = page.locator('[data-question-attachment-dialog]');
+    const dialog = page.locator(attachment.type.startsWith('image/') ? '[data-question-attachment-dialog]' : '[data-attachment-details]');
     await checkLine(dialog.locator('[data-attachment-text]'), attachment.name);
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   }

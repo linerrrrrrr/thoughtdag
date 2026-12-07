@@ -16,7 +16,7 @@ import DocxCardPreview, { type DocxPreviewCaret } from './DocxCardPreview';
 import {
   activateDocx, activeDocxSession, attachDocxHost, claimDocxHost, docxSnapshot,
   exportDocxSession, getDocxSession, saveDocxSession, startDocxSession,
-  subscribeDocx, updateDocxAttachment, updateDocxHostMode, docxReadingKey, rememberedDocxAnchor, rememberDocxAnchor, suspendCanvasDocx,
+  subscribeDocx, updateDocxAttachment, updateDocxHostMode, docxReadingKey, rememberedDocxAnchor, rememberDocxAnchor, endCanvasDocxInteraction,
 } from '../lib/docx-session';
 import SuperDocToolbar from './SuperDocToolbar';
 import './SuperDocEditor.css';
@@ -32,7 +32,7 @@ function CanvasDocxMotion({ session }: { session: ReturnType<typeof getDocxSessi
     canvas?.addEventListener('touchcancel', touch, true);
     const unsubscribe = flow.subscribe((state, previous) => {
       if (state.transform === previous.transform) return;
-      if (state.transform[2] !== previous.transform[2] || state.paneDragging || touching) suspendCanvasDocx(session);
+      if (state.transform[2] !== previous.transform[2] || state.paneDragging || touching) endCanvasDocxInteraction(session);
     });
     return () => {
       unsubscribe();

@@ -13,7 +13,7 @@ export const readonlyOmissions = {
 // These controls use the original markup and have a local reading action.
 const navigation = [
   '.react-flow__controls-zoomin', '.react-flow__controls-zoomout', '.react-flow__controls-fitview', '.react-flow__controls-pan',
-  '[data-frame-nav-trigger]', '[data-frame-nav-id]', '[data-node-details]', '[data-node-details-close]',
+  '[data-frame-nav-trigger]', '[data-frame-nav-id]', '[data-node-details]', '[data-node-details-close]', '[data-focus-tab]',
   '[data-open-export-reader]', '[data-document-open]', '[data-overview-ruler-mark]', '[data-material-reader-close]',
   '[data-reader-expand]', '[data-reader-dock]', '[data-reader-strip-expand]', '[data-image-zoom] button',
   '[data-pdf-annotation]', '[data-pdf-comment-pin]', '[data-highlight-disclosure]',
@@ -50,7 +50,7 @@ export function applyReadonlyCanvas(root: ParentNode) {
   for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(savedFields)) asLabel(field, field.value);
   for (const control of root.querySelectorAll<HTMLElement>('button, input, textarea, select, [role="button"], [role="menuitem"]')) {
     if (control.matches(navigation)) {
-      control.tabIndex = 0;
+      control.tabIndex = control.matches('[data-focus-tab][aria-selected="false"]') ? -1 : 0;
       if (control.matches('[data-open-export-reader], [data-document-open]')) {
         control.setAttribute('aria-label', t('attach.openReader'));
         control.setAttribute('data-tooltip', t('attach.openReader'));

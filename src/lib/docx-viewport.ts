@@ -2,6 +2,7 @@ import type { SuperDoc } from 'superdoc';
 import { captureDocxReading, resolveDocxReading, withDocxPassage, type DocxReadingAnchor } from './docx-reading-anchor';
 import { alignViewportAnchor } from './viewport-anchor';
 import { DOCX_FIT_GUTTER } from './docx-paper';
+import { prepareDocxCanvasZoom } from './docx-canvas-zoom';
 
 export interface DocxZoomSnapshot {
   mode: 'fit-width' | 'manual';
@@ -25,16 +26,17 @@ export interface DocxViewport {
   dispose(): void;
 }
 
-const MIN_FIT_ZOOM = 15;
 const MAX_FIT_ZOOM = 100;
 const fitWidth = (viewWidth: number, paperWidth: number) =>
-  Math.min(MAX_FIT_ZOOM, Math.max(MIN_FIT_ZOOM, (viewWidth - DOCX_FIT_GUTTER) / paperWidth * 100));
+  Math.min(MAX_FIT_ZOOM, (viewWidth - Math.min(DOCX_FIT_GUTTER, viewWidth / 2)) / paperWidth * 100);
 const nearlyEqual = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
 /** Keep native hit testing in screen pixels; the document's own zoom supplies
  * the visual scaling previously inherited from the canvas or reader shell. */
 export function createDocxViewport(element: HTMLElement, getInstance: () => SuperDoc | null): DocxViewport {
   let host: HTMLElement | null = null;
+  let canvas: HTMLElement | null = null;
+  let canvasNode: HTMLElement | null = null;
   let readyInstance: SuperDoc | null = null;
   let disposed = false;
   let frame = 0;
@@ -47,6 +49,10 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   let outerScale = 1;
   let width = 0;
   let height = 0;
+  let cameraScale = 0;
+  let containerWidthAtFit = 0;
+  let paperWidthAtFit = 0;
+  let stopZoomPaint: (() => void) | undefined;
   let applyingZoom = false;
   let expectedZoom: number | null = null;
   let bookmark: DocxReadingAnchor | undefined;
@@ -58,6 +64,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   let pageRequestedFor: DocxReadingAnchor | undefined;
   let reveal: AbortController | undefined;
   let sampledTop = 0, sampledLeft = 0;
+  let sampledWidth = 0, sampledHeight = 0;
   let sampledVersion: ReturnType<SuperDoc['ui']['document']['getVersion']> | undefined;
   let restoreDeadline = 0;
   const listeners = new Set<() => void>();
@@ -75,6 +82,9 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   };
 
   const scrollport = (): HTMLElement | null => {
+    const viewport = getInstance()?.ui?.viewport as { getScrollContainer?(): HTMLElement | null } | undefined;
+    const nativePort = viewport?.getScrollContainer?.();
+    if (nativePort && element.contains(nativePort)) return nativePort;
     // The contained editor scrolls its sub-document. Resolve its current mount
     // on each lookup since the engine can replace it when a file is reloaded.
     const documentPort = element.querySelector<HTMLElement>('.superdoc__sub-document');
@@ -87,15 +97,17 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     lastReading = anchor;
     sampledTop = view.scrollTop;
     sampledLeft = view.scrollLeft;
+    sampledWidth = view.clientWidth;
+    sampledHeight = view.clientHeight;
     sampledVersion = instance.ui.document.getVersion();
   };
 
   const sampleReading = () => {
-    if (sampleFrame || bookmark || !host || !readyInstance) return;
+    if (sampleFrame || bookmark || stopZoomPaint || !host || !readyInstance) return;
     sampleFrame = requestAnimationFrame(() => {
       sampleFrame = 0;
       const view = scrollport(), instance = readyInstance;
-      if (!view || !instance || !host?.isConnected || bookmark || canvasZooming()) return;
+      if (!view || !instance || !host?.isConnected || bookmark || stopZoomPaint || canvasZooming()) return;
       sample?.abort();
       const request = new AbortController();
       sample = request;
@@ -105,7 +117,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     });
   };
 
-  const canvasZooming = () => !!host?.closest('[data-reading-zoom-pending]');
+  const canvasZooming = () => !!canvas?.hasAttribute('data-reading-zoom-pending');
   const rememberScroll = () => {
     if (!movingToPage && bookmark && restoreDeadline > 0 && performance.now() > restoreDeadline) stopPendingRestore();
     bookmark ??= lastReading;
@@ -163,8 +175,13 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     restoreFrame = 0;
   };
 
+  const discardZoomPaint = () => {
+    stopZoomPaint?.();
+    stopZoomPaint = undefined;
+  };
+
   const measureViewport = () => {
-    if (disposed || !host?.isConnected || canvasZooming()) return;
+    if (disposed || !host?.isConnected || canvasZooming() || stopZoomPaint) return;
     if (!movingToPage && bookmark && restoreDeadline && performance.now() > restoreDeadline) stopPendingRestore();
     const rect = host.getBoundingClientRect();
     const style = getComputedStyle(host);
@@ -172,10 +189,54 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     if (!(rect.width > 0 && rect.height > 0 && layoutWidth > 0)) return;
     const scale = rect.width / layoutWidth;
     const geometryChanged = !nearlyEqual(outerScale, scale) || !nearlyEqual(width, rect.width) || !nearlyEqual(height, rect.height);
+    const nextCameraScale = Number(canvas?.style.getPropertyValue('--tdag-zoom')) || 0;
+    const cameraChanged = !!(cameraScale && nextCameraScale && cameraScale !== nextCameraScale);
+    cameraScale = nextCameraScale;
+    const instance = getInstance();
+    const ready = instance && instance === readyInstance;
+    let logicalZoom = snapshot.value;
+    const documentWidth = ready ? instance.getViewportMetrics()?.documentWidth : undefined;
+    if (snapshot.mode === 'fit-width' && documentWidth && documentWidth > 0) {
+      // Preserve the document scale during camera zoom while the sheet still
+      // fits. A smaller viewport can also use up the space for edge rounding.
+      const containerWidth = canvasNode?.offsetWidth ?? layoutWidth;
+      const paperNeedsSpace = logicalZoom / 100 * documentWidth > layoutWidth - 1;
+      if (paperWidthAtFit !== documentWidth || containerWidthAtFit !== containerWidth || paperNeedsSpace) {
+        logicalZoom = fitWidth(layoutWidth, documentWidth);
+      }
+      containerWidthAtFit = containerWidth;
+      paperWidthAtFit = documentWidth;
+    }
+    const actualZoom = logicalZoom * scale;
+    const nativeState = ready ? instance.getZoomState() : undefined;
+    const updateZoomState = !!nativeState && (nativeState.mode !== 'manual' || !nearlyEqual(nativeState.value, actualZoom));
+    const pageMetrics = ready ? instance.activeEditor?.pageMetrics : undefined;
+    // The first native paint can still be at 100% when the configured zoom
+    // already equals the fit target. Reapplying that state skips its watcher.
+    const paintedZoom = updateZoomState ? undefined : pageMetrics?.getSnapshot().zoom.percent;
+    const zoomChanged = updateZoomState || (paintedZoom !== undefined && !nearlyEqual(paintedZoom, actualZoom));
+    if (cameraChanged && width && height && zoomChanged && pageMetrics) {
+      const view = scrollport();
+      if (view) {
+        stopZoomPaint = prepareDocxCanvasZoom(element, view, pageMetrics, actualZoom, () => {
+          stopZoomPaint = undefined;
+          lastReading = undefined;
+          sampleReading();
+          refresh();
+        });
+        if (stopZoomPaint) {
+          // Camera motion preserves document coordinates directly. A later
+          // text-address restore would move the same content a second time.
+          stopPendingRestore();
+        }
+      }
+    }
     if (geometryChanged) {
       // Confirm two stable frames after a change, including animated zoom.
       remainingSamples = Math.max(remainingSamples, 2);
-      rememberScroll();
+      // Resizing the canvas card's clip alone keeps its scroll origin. A
+      // real document zoom below, or a reader resize, may need a text anchor.
+      if (!canvas) rememberScroll();
       outerScale = scale;
       width = rect.width;
       height = rect.height;
@@ -183,21 +244,16 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       element.style.height = `${height}px`;
       element.style.setProperty('--docx-viewport-compensation', String(1 / outerScale));
     }
-    const instance = getInstance();
-    if (!instance || instance !== readyInstance) return;
-    let logicalZoom = snapshot.value;
-    const documentWidth = instance.getViewportMetrics()?.documentWidth;
-    if (snapshot.mode === 'fit-width' && documentWidth && documentWidth > 0) {
-      logicalZoom = fitWidth(layoutWidth, documentWidth);
-    }
-    const actualZoom = logicalZoom * outerScale;
-    const nativeState = instance.getZoomState();
-    const zoomChanged = nativeState.mode !== 'manual' || !nearlyEqual(nativeState.value, actualZoom);
+    if (!ready) return;
     if (zoomChanged) {
-      rememberScroll();
+      if (!stopZoomPaint) rememberScroll();
       expectedZoom = actualZoom;
       applyingZoom = true;
-      try { instance.setZoom(actualZoom); }
+      try {
+        if (updateZoomState) instance.setZoom(actualZoom);
+        else pageMetrics?.setZoom(actualZoom);
+      }
+      catch (error) { discardZoomPaint(); throw error; }
       finally { applyingZoom = false; }
     }
     publish({ mode: snapshot.mode, value: logicalZoom });
@@ -241,7 +297,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     remainingSamples = 0;
   };
 
-  const userNavigation = () => { reveal?.abort(); stopPendingRestore(); lastReading = undefined; sampleReading(); };
+  const userNavigation = () => { discardZoomPaint(); reveal?.abort(); stopPendingRestore(); lastReading = undefined; sampleReading(); };
   const onScroll = () => { if (!movingToPage && (!bookmark || performance.now() > restoreDeadline)) { stopPendingRestore(); sampleReading(); } };
   element.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
@@ -253,12 +309,17 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
   return {
     attach(nextHost) {
       if (disposed) return;
+      discardZoomPaint();
       rememberScroll();
       reveal?.abort();
       navigation++;
       sample?.abort();
       disconnectHost();
       host = nextHost;
+      canvasNode = host?.closest<HTMLElement>('.react-flow__node') ?? null;
+      canvas = canvasNode?.closest<HTMLElement>('.react-flow') ?? null;
+      cameraScale = 0;
+      containerWidthAtFit = 0;
       if (!host) {
         // A detached session retains its last reading position until reattached;
         // only active post-layout restoration has a short expiry window.
@@ -274,9 +335,9 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       resizeObserver.observe(host);
       mutationObserver = new MutationObserver(records => {
         // React Flow changes this transform on every pan frame. Translation
-        // cannot change the document's size or scale. Canvas zoom suspends
-        // its live hosts before painting. Other ancestor changes can still
-        // affect the scale inherited by a reader or canvas host.
+        // cannot change the document's size or scale. Canvas zoom keeps the
+        // current pages painted and publishes its final scale separately.
+        // Other ancestor changes can affect a reader or canvas host's scale.
         if (records.some(record => !(record.attributeName === 'style'
           && record.target instanceof Element && record.target.classList.contains('react-flow__viewport')))) refresh();
       });
@@ -302,6 +363,7 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       return epoch === navigation && readyInstance === instance ? located : undefined;
     },
     restoreReadingAnchor(anchor) {
+      discardZoomPaint();
       stopPendingRestore();
       const epoch = navigation, instance = readyInstance;
       if (!instance) return;
@@ -326,18 +388,20 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
       return snapshot.value * outerScale;
     },
     engineReady() {
+      discardZoomPaint();
       stopGeometry?.();
       readyInstance = getInstance();
       lastReading = undefined;
       expectedZoom = null;
       stopGeometry = readyInstance?.ui.viewport.observe(() => {
-        if (movingToPage || canvasZooming()) return;
+        if (movingToPage || canvasZooming() || stopZoomPaint) return;
         if (bookmark && performance.now() <= restoreDeadline) scheduleRestore();
         else if (restoreDeadline) { stopPendingRestore(); sampleReading(); }
         else {
           const view = scrollport(), instance = readyInstance;
           if (!lastReading || !view || !instance || sampledVersion !== instance.ui.document.getVersion()
-            || sampledTop !== view.scrollTop || sampledLeft !== view.scrollLeft) { sampleReading(); return; }
+            || sampledTop !== view.scrollTop || sampledLeft !== view.scrollLeft
+            || sampledWidth !== view.clientWidth || sampledHeight !== view.clientHeight) { sampleReading(); return; }
           // A font or pagination pass can settle after the resize frame. Only
           // correct a stationary viewport on the same document revision.
           const address = lastReading.target.address;
@@ -362,12 +426,15 @@ export function createDocxViewport(element: HTMLElement, getInstance: () => Supe
     setZoom(value) {
       if (disposed) return;
       if (value !== 'fit-width' && !(value > 0 && Number.isFinite(value))) return;
+      discardZoomPaint();
+      containerWidthAtFit = 0;
       rememberScroll();
       publish(value === 'fit-width' ? { ...snapshot, mode: 'fit-width' } : { mode: 'manual', value });
       refresh();
     },
     dispose() {
       disposed = true;
+      discardZoomPaint();
       reveal?.abort();
       disconnectHost();
       stopPendingRestore();

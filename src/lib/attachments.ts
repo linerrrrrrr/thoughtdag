@@ -213,8 +213,8 @@ async function processLargePdf(file: File, cb: ProcessFileCallbacks, id?: string
 }
 
 /**
- * Full upload pipeline shared by the landing input, node drop zone and
- * FocusPanel attachments section: read the file, hand it to `add`, and for
+ * Full upload pipeline shared by composers and the node drop zone:
+ * read the file, hand it to `add`, and for
  * PDFs run server-side extraction and deliver the result via `update`.
  */
 export async function processFile(file: File, cb: ProcessFileCallbacks, id?: string): Promise<void> {

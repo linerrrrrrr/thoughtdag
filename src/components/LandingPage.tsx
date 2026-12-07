@@ -20,13 +20,13 @@ import { QuestionAttachmentTray, QuestionFilePicker } from './QuestionAttachment
 import './LandingPage.css';
 
 interface LandingPageProps {
+  autoFocusQuestion?: boolean;
   question: string;
   onQuestionChange: (value: string) => void;
   attachments: Attachment[];
   pendingFiles: PendingAttachmentFile[];
   onAttach: (files: File[]) => void;
   onRemoveAttachment: (id: string) => void;
-  onUpdateAttachment: (id: string, patch: Partial<Attachment>) => void;
   onSubmit: (execution?: AddQuestionOptions['execution']) => void;
   onOpenDocuments: (files: File[]) => void;
   onOpenExample: () => void;
@@ -34,7 +34,7 @@ interface LandingPageProps {
 }
 
 export default function LandingPage({
-  question, onQuestionChange, attachments, pendingFiles, onAttach, onRemoveAttachment, onUpdateAttachment,
+  autoFocusQuestion = true, question, onQuestionChange, attachments, pendingFiles, onAttach, onRemoveAttachment,
   onSubmit, onOpenDocuments, onOpenExample, draggingFiles,
 }: LandingPageProps) {
   const t = useT();
@@ -73,10 +73,10 @@ export default function LandingPage({
           </header>
 
           <div className="landing-composer">
-            <QuestionAttachmentTray scopeKey="landing" files={attachments} pendingFiles={pendingFiles}
-              onSave={onUpdateAttachment} onRemove={onRemoveAttachment} />
+            <QuestionAttachmentTray source={{ kind: 'landing' }} files={attachments} pendingFiles={pendingFiles}
+              onRemove={onRemoveAttachment} />
             <textarea
-              className="text-body" rows={3} autoFocus
+              className="text-body" rows={3} autoFocus={autoFocusQuestion}
               value={question} onChange={event => onQuestionChange(event.target.value)}
               aria-label={t('landing.placeholder')} placeholder={t('landing.placeholder')}
               onKeyDown={event => {
@@ -127,29 +127,29 @@ export default function LandingPage({
         </div>
 
         <LandingExample onOpen={onOpenExample} />
-
-        <footer className="landing-footer">
-          {(!models || models.models.length === 0) && (
-            <div className="landing-models text-control" data-quick-connect>
-              <span className="landing-models-label"><KeyRound size={15} aria-hidden />{t('landing.quickTitle')}</span>
-              {lang === 'zh' && (
-                <button type="button" data-quick-zhipu onClick={() => {
-                  useUiStore.getState().setApiKeyPresetHint('zhipu');
-                  useUiStore.getState().setApiKeyModalOpen(true);
-                }}>{t('landing.quickZhipu')}</button>
-              )}
-              <button type="button" data-quick-primary onClick={() => void startOpenRouterOAuth()}>{t('landing.quickOpenRouter')}</button>
-              <button type="button" data-quick-subs onClick={() => useUiStore.getState().setApiKeyModalOpen(true)}>
-                {t('landing.quickOther')}
-              </button>
-            </div>
-          )}
-          <button type="button" className="landing-tutorial text-control" data-landing-tutorial
-            onClick={() => useUiStore.getState().setTutorialOpen(true)}>
-            <CircleHelp size={16} strokeWidth={1.7} aria-hidden />{t('landing.howItWorks')}
-          </button>
-        </footer>
       </div>
+
+      <footer className="landing-footer">
+        {(!models || models.models.length === 0) && (
+          <div className="landing-models text-control" data-quick-connect>
+            <span className="landing-models-label"><KeyRound size={15} aria-hidden />{t('landing.quickTitle')}</span>
+            {lang === 'zh' && (
+              <button type="button" data-quick-zhipu onClick={() => {
+                useUiStore.getState().setApiKeyPresetHint('zhipu');
+                useUiStore.getState().setApiKeyModalOpen(true);
+              }}>{t('landing.quickZhipu')}</button>
+            )}
+            <button type="button" data-quick-primary onClick={() => void startOpenRouterOAuth()}>{t('landing.quickOpenRouter')}</button>
+            <button type="button" data-quick-subs onClick={() => useUiStore.getState().setApiKeyModalOpen(true)}>
+              {t('landing.quickOther')}
+            </button>
+          </div>
+        )}
+        <button type="button" className="landing-tutorial text-control" data-landing-tutorial
+          onClick={() => useUiStore.getState().setTutorialOpen(true)}>
+          <CircleHelp size={16} strokeWidth={1.7} aria-hidden />{t('landing.howItWorks')}
+        </button>
+      </footer>
     </main>
   );
 }

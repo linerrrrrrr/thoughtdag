@@ -21,13 +21,24 @@ async function waitForResponse(url, expected) {
   assert.fail('Unexpected dev server response: ' + last);
 }
 
+async function storageRequest(url, request) {
+  const res = await fetch(url + '/__thoughtdag_storage', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-thoughtdag-storage': '1' },
+    body: JSON.stringify({ protocol: 3, ...request }),
+  });
+  assert.equal(res.status, 200, 'The design gate must leave local storage available');
+  return res.json();
+}
+
 export async function testRegistrationGate({ name, sourceFile, marker, expected, check, extraBuildTest }) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const scratch = path.join(root, 'local-tests');
   await fs.mkdir(scratch, { recursive: true });
   const fixture = await fs.mkdtemp(path.join(scratch, name + '-gate-'));
   let server;
-  process.env.THOUGHTDAG_DISK_STORAGE = '0';
+  process.env.THOUGHTDAG_DISK_STORAGE = '1';
+  process.env.THOUGHTDAG_HOME = path.join(fixture, 'local-data', 'data');
   function rejectedBuild() {
     const build = spawnSync('npm run build', { cwd: fixture, shell: true, encoding: 'utf8', timeout: 60000 });
     assert.ifError(build.error);
@@ -57,6 +68,7 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
     await server.listen();
     const url = 'http://127.0.0.1:' + server.httpServer.address().port;
     await waitForResponse(url);
+    const { namespace } = await storageRequest(url, { op: 'connect', origin: url });
     const file = path.join(fixture, sourceFile);
     // The HTTP listener can start before the initial recursive watch scan.
     const deadline = Date.now() + 15000;
@@ -69,6 +81,14 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
     await fs.writeFile(file, original.replace(marker, ''));
     assert.match(check(fixture).join('\n'), expected);
     await waitForResponse(url, expected);
+    const canvas = { namespace, space: 'kv', key: 'thoughtdag:project:registry-test' };
+    const value = JSON.stringify({ format: 1, value: { state: { nodes: [], edges: [] }, version: 1 }, special: [] });
+    const save = await storageRequest(url, { ...canvas, op: 'compareSet', expectedRevision: null, value });
+    assert.equal(save.applied, true);
+    const loaded = await storageRequest(url, { ...canvas, op: 'get' });
+    assert.equal(loaded.value, value);
+    assert.equal(loaded.revision, save.revision);
+    console.log('PASS local canvas storage stays available while the design gate rejects hot edits');
     const output = rejectedBuild();
     assert.match(output, expected);
     console.log('PASS npm run build rejected the omitted registration:', output.split(/\r?\n/).find(line => expected.test(line)));

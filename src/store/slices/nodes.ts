@@ -21,16 +21,48 @@ import { applySelectionGeometry } from '../../lib/node-geometry';
 import { recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
-import { liveDocxRulerData, savedDocxRulerEdges } from '../../lib/docx-ruler-data';
+import { liveDocxRulerData } from '../../lib/docx-ruler-data';
 import { isChapterRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
+import { canvasSelectionFragment } from '../../lib/canvas-selection';
 import { questionHeightRatio } from '../../lib/conversation-split';
 import { getCachedModels } from '../../lib/use-models';
 import { modelMatchesExecution, nodeExecutionKind, withQuestionExecution } from '../../lib/node-execution';
 
-/** Do not propagate retired metadata when copying older saved documents. */
-function copiedNodeData(data: ThoughtNode['data']): ThoughtNode['data'] {
-  const copy = { ...data };
+const copiedAttachmentIds = (data: ThoughtNode['data']) =>
+  new Map((data.attachments ?? []).map(attachment => [attachment.id, generateId()]));
+
+const copiedHighlightIds = (data: ThoughtNode['data']) =>
+  new Map((data.highlights ?? []).map(highlight => [highlight.id, generateId()]));
+
+function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<string, string>,
+  highlightIds: ReadonlyMap<string, string>, selectionAttachments = attachmentIds): ThoughtNode['data'] {
+  const remapAttachment = (id: string) => attachmentIds.get(id) ?? selectionAttachments.get(id) ?? id;
+  const copy: ThoughtNode['data'] = {
+    ...data,
+    attachments: (data.attachments ?? []).map(attachment => ({
+      ...attachment,
+      id: attachmentIds.get(attachment.id)!,
+      // Keep the immutable payload address, including originals stored under a legacy attachment ID.
+      contentVaultId: attachment.contentInVault ? attachment.contentVaultId ?? attachment.id : undefined,
+      // A working file is owned by the new node and materialized from the copied revision.
+      treePath: undefined,
+      nodeFileRevision: undefined,
+      isExtracting: attachment.isExtracting ? false : attachment.isExtracting,
+    })),
+    excludedAttachmentIds: (data.excludedAttachmentIds ?? []).map(remapAttachment),
+    includedAttachmentIds: (data.includedAttachmentIds ?? []).map(remapAttachment),
+    digestOf: data.digestOf ? remapAttachment(data.digestOf) : undefined,
+    anchor: data.anchor?.attId ? { ...data.anchor, attId: remapAttachment(data.anchor.attId) } : data.anchor,
+    highlights: (data.highlights ?? []).map(highlight => ({
+      ...highlight,
+      id: highlightIds.get(highlight.id)!,
+      ...(highlight.attachmentId && { attachmentId: remapAttachment(highlight.attachmentId) }),
+    })),
+    isEditing: false,
+    isEditingResponse: false,
+    isLoading: false,
+  };
   Reflect.deleteProperty(copy, 'canvasGroupId');
   Reflect.deleteProperty(copy, 'previousCanvasGroupId');
   return copy;
@@ -227,7 +259,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
 
   duplicateNode: (nodeId: string) => {
     const node = get().nodes.find((n) => n.id === nodeId);
-    if (!node) return;
+    if (!node || condenseGuard()) return;
     get().pushHistory();
     const id = generateId();
     const newNode: ThoughtNode = {
@@ -237,14 +269,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
-        ...copiedNodeData(node.data),
-        // A duplicate shares saved bytes, but opens its own document editing session.
-        attachments: (node.data.attachments ?? []).map(attachment => ({ ...attachment })),
+        ...copiedNodeData(node.data, copiedAttachmentIds(node.data), copiedHighlightIds(node.data)),
         isCollapsed: true,
-        isEditing: false,
-        isEditingResponse: false,
-        isLoading: false,
-        highlights: node.data.highlights.map((h) => ({ ...h, id: generateId() })),
       },
     };
     // Find parent edge and create same type of edge
@@ -535,6 +561,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             codexVisuals: n.data.codexVisuals?.filter((_, i) => i !== versionIndex),
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
+            promptVersions: n.data.promptVersions?.filter((_, i) => i !== versionIndex),
             responseDurationsMs: n.data.responseDurationsMs?.filter((_, i) => i !== versionIndex),
             editedAts: n.data.editedAts?.filter((_, i) => i !== versionIndex),
             highlights: pruneHighlights(n.data.highlights, newResponses[newIndex], question),
@@ -753,11 +780,14 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
   },
 
-  duplicateSelection: (nodeIds: string[]) => {
-    const { nodes, edges } = get();
-    const selected = new Set(nodeIds);
-    const originals = nodes.filter((n) => selected.has(n.id));
-    if (originals.length === 0) return;
+  duplicateSelection: (nodeIds) => {
+    const { nodes, edges, insertSelectionCopy } = get();
+    insertSelectionCopy(canvasSelectionFragment(nodes, edges, nodeIds));
+  },
+
+  insertSelectionCopy: ({ nodes: originals, edges }, position) => {
+    if (originals.length === 0 || condenseGuard()) return false;
+    const { nodes } = get();
     get().pushHistory();
 
     const boxOf = (n: ThoughtNode) => ({
@@ -767,86 +797,77 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       h: n.measured?.height ?? n.height ?? nodeHeight(n),
     });
 
-    // Selection bounding box → candidate landing spots (right, below,
-    // diagonal, then farther out) — first collision-free offset wins.
     const boxes = originals.map(boxOf);
-    const bbox = {
-      x: Math.min(...boxes.map((b) => b.x)),
-      y: Math.min(...boxes.map((b) => b.y)),
-      right: Math.max(...boxes.map((b) => b.x + b.w)),
-      bottom: Math.max(...boxes.map((b) => b.y + b.h)),
-    };
-    const GAP = 80;
-    const stepX = bbox.right - bbox.x + GAP;
-    const stepY = bbox.bottom - bbox.y + GAP;
-    const candidates: { dx: number; dy: number }[] = [];
-    for (let k = 1; k <= 6; k++) {
-      candidates.push({ dx: k * stepX, dy: 0 }, { dx: 0, dy: k * stepY }, { dx: k * stepX, dy: k * stepY });
+    const left = Math.min(...boxes.map(box => box.x));
+    const top = Math.min(...boxes.map(box => box.y));
+    // Frames are background regions. Both commands can place nodes inside them.
+    const obstacles = nodes.filter(node => !isFrameNode(node)).map(boxOf);
+    let offset: { dx: number; dy: number };
+    if (position) {
+      offset = { dx: position.x - left, dy: position.y - top };
+      // Cascade at a repeated paste point so each copy stays visible near the pointer.
+      const first = boxes[0];
+      const occupiedOrigins = new Set(obstacles.map(box => `${box.x},${box.y}`));
+      while (occupiedOrigins.has(`${first.x + offset.dx},${first.y + offset.dy}`)) {
+        offset.dx += 24;
+        offset.dy += 24;
+      }
+    } else {
+      const gap = 80;
+      const stepX = Math.max(...boxes.map(box => box.x + box.w)) - left + gap;
+      const stepY = Math.max(...boxes.map(box => box.y + box.h)) - top + gap;
+      const candidates: { dx: number; dy: number }[] = [];
+      for (let k = 1; k <= 6; k++) {
+        candidates.push({ dx: k * stepX, dy: 0 }, { dx: 0, dy: k * stepY }, { dx: k * stepX, dy: k * stepY });
+      }
+      const overlaps = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
+        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      offset = candidates.find(({ dx, dy }) =>
+        !boxes.some(box => obstacles.some(obstacle => overlaps({ ...box, x: box.x + dx, y: box.y + dy }, obstacle)))
+      ) ?? { dx: stepX, dy: stepY };
     }
-    // Frames are background regions, not obstacles — copies may land inside one.
-    const obstacles = nodes.filter((n) => n.data.stepKind !== 'frame').map(boxOf);
-    const overlaps = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
-      a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-    const offset = candidates.find((c) =>
-      !boxes.some((b) => obstacles.some((o) => overlaps({ ...b, x: b.x + c.dx, y: b.y + c.dy }, o)))
-    ) ?? { dx: stepX, dy: stepY };
 
-    // Attachments are shared by REFERENCE (content is never copied) but get
-    // NEW ids: exclude/include and digest links work by id, so shared ids
-    // would entangle the copy with its source.
-    const idMap = new Map<string, string>();
-    const attIdMap = new Map<string, string>();
-    const highlightIds = new Map<string, Map<string, string>>();
-    for (const n of originals) {
-      idMap.set(n.id, generateId());
-      for (const a of n.data.attachments ?? []) attIdMap.set(a.id, generateId());
-      highlightIds.set(n.id, new Map((n.data.highlights ?? []).map(h => [h.id, generateId()])));
-    }
-    const remapAttIds = (ids?: string[]) => (ids ?? []).map((x) => attIdMap.get(x) ?? x);
+    const idMap = new Map(originals.map(node => [node.id, generateId()]));
+    // Older duplicated nodes may share attachment ids. Resolve local marks against their own node first.
+    const attachmentIds = new Map(originals.map(node => [node.id, copiedAttachmentIds(node.data)]));
+    const selectionAttachments = new Map([...attachmentIds.values()].flatMap(ids => [...ids]));
+    const highlightIds = new Map(originals.map(node => [node.id, copiedHighlightIds(node.data)]));
 
     const copies: ThoughtNode[] = originals.map((n) => ({
       ...n,
       id: idMap.get(n.id)!,
       position: { x: n.position.x + offset.dx, y: n.position.y + offset.dy },
       selected: true,
-      data: {
-        ...copiedNodeData(n.data),
-        attachments: (n.data.attachments ?? []).map((a) => ({ ...a, id: attIdMap.get(a.id)! })),
-        excludedAttachmentIds: remapAttIds(n.data.excludedAttachmentIds),
-        includedAttachmentIds: remapAttIds(n.data.includedAttachmentIds),
-        digestOf: n.data.digestOf ? (attIdMap.get(n.data.digestOf) ?? n.data.digestOf) : undefined,
-        highlights: (n.data.highlights ?? []).map(h => ({
-          ...h, id: highlightIds.get(n.id)!.get(h.id)!,
-          ...(h.attachmentId ? { attachmentId: attIdMap.get(h.attachmentId) ?? h.attachmentId } : {}),
-        })),
-        isEditing: false,
-        isEditingResponse: false,
-        isLoading: false,
-      },
+      dragging: false,
+      resizing: false,
+      data: copiedNodeData(n.data, attachmentIds.get(n.id)!, highlightIds.get(n.id)!, selectionAttachments),
     }));
 
     // Edges INSIDE the selection are copied; edges crossing the boundary are
     // cut — the copy has no wires to the original graph, so its stale check
     // (lastContextHash vs. the now-empty upstream) flags it naturally.
-    const innerEdges: ThoughtEdge[] = savedDocxRulerEdges(originals, edges)
-      .filter((e) => selected.has(e.source) && selected.has(e.target))
-      .map((e) => ({
+    const innerEdges = edges.map(e => {
+      const remapHandle = (handle: string) => remapOverviewRulerHandle(handle, attachmentIds.get(e.source)!, highlightIds.get(e.source)!);
+      return {
         ...e,
         id: `edge-${generateId()}`,
         source: idMap.get(e.source)!,
         target: idMap.get(e.target)!,
-        sourceHandle: e.sourceHandle && remapOverviewRulerHandle(e.sourceHandle, attIdMap, highlightIds.get(e.source)!),
-        data: e.data?.chapterHandle ? { ...e.data, chapterHandle: remapOverviewRulerHandle(e.data.chapterHandle, attIdMap, highlightIds.get(e.source)!) }
+        selected: false,
+        sourceHandle: e.sourceHandle && remapHandle(e.sourceHandle),
+        data: e.data?.chapterHandle ? { ...e.data, chapterHandle: remapHandle(e.data.chapterHandle) }
           : e.data ? { ...e.data } : e.data,
-      }));
+      };
+    });
 
     const newIds = copies.map((c) => c.id);
     set((state) => ({
       nodes: [...state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), ...copies],
-      edges: [...state.edges, ...innerEdges],
+      edges: [...state.edges.map(edge => position && edge.selected ? { ...edge, selected: false } : edge), ...innerEdges],
       selectedNodeId: newIds.length === 1 ? newIds[0] : null,
       selectedNodeIds: newIds,
     }));
     get().pushHistory();
+    return true;
   },
 });

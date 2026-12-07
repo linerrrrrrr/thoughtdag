@@ -114,6 +114,7 @@ async function streamOnePass(
   onReasoning: (chunk: string) => void,
   citations: Map<string, Reference>,
   signal?: AbortSignal,
+  onStarted?: () => void,
 ): Promise<StreamPassResult> {
   const res = await fetch(`${provider.baseURL.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
@@ -139,6 +140,7 @@ async function streamOnePass(
     throw new Error(err?.error?.message || `HTTP ${res.status}`);
   }
 
+  onStarted?.();
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -211,18 +213,19 @@ export async function directLlmStream(
 
   try {
     let pass = await streamOnePass(
-      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, onText, onReasoning, citations, signal);
+      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted);
 
     // :online sometimes closes with zero text (thinking models most of all):
     // retry once with the plain model so the user always gets an answer.
     if (useOnline && full.length === 0) {
-      pass = await streamOnePass(provider, upstreamId, body, onText, onReasoning, citations, signal);
+      pass = await streamOnePass(provider, upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted);
     }
 
     if (full.length === 0) {
       throw new Error(`Model produced no text (finish: ${pass.finishReason}, model: ${upstreamId}${useOnline ? ' via :online' : ''})`);
     }
     if (citations.size > 0) callbacks?.onSources?.([...citations.values()]);
+    if (pass.finishReason === 'stop') callbacks?.onRunCompleted?.();
     return full;
   } catch (err: unknown) {
     throw friendlyNetworkError(err);

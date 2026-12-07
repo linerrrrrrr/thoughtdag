@@ -13,7 +13,7 @@ export function activeAgentActivity(data: Pick<ThoughtData, 'agentActivity' | 'a
  * Display it at its chronological activity position only when the complete
  * appended suffix matches exactly; edited or ambiguous questions stay intact. */
 export function originalQuestionBeforeInstructions(question: string, entries: readonly AgentActivityEntry[]): string {
-  const instructions = entries.filter(entry => entry.kind === 'user' && entry.status === 'completed' && !!entry.text)
+  const instructions = entries.filter(entry => entry.kind === 'user' && !entry.requestId && entry.status === 'completed' && !!entry.text)
     .map(entry => entry.text!);
   if (!instructions.length) return question;
   const suffix = `\n\n${instructions.join('\n\n')}`;
@@ -56,6 +56,7 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     codexThreadIds: threadIds || data.liveCodexThreadId
       ? [...Array.from({ length: count }, (_, i) => threadIds?.[i] ?? null), data.liveCodexThreadId ?? null] : undefined,
     liveCodexThreadId: undefined,
+    promptVersions: data.livePromptVersion ? [...Array.from({ length: count }, (_, i) => data.promptVersions?.[i] ?? null), data.livePromptVersion] : data.promptVersions,
     responseIndex: count,
     questions: [...Array.from({ length: count }, (_, index) => data.questions?.[index] ?? data.question), data.question],
     agentActivities: append(data.agentActivities, activity),

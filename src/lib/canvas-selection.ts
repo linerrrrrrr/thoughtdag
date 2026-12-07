@@ -1,7 +1,18 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import { savedDocxRulerEdges } from './docx-ruler-data';
 import { frameMembers, isFrameNode, nodeRect, type Rect } from './frames';
 
 export type SelectionTarget = 'nodes' | 'edges' | 'frames';
+
+export type CanvasFragment = { nodes: ThoughtNode[]; edges: ThoughtEdge[] };
+
+/** Capture the selected nodes and the saved endpoints of their internal connections. */
+export function canvasSelectionFragment(nodes: ThoughtNode[], edges: ThoughtEdge[], nodeIds: string[]): CanvasFragment {
+  const selected = new Set(nodeIds);
+  const originals = nodes.filter(node => selected.has(node.id));
+  const internal = edges.filter(edge => selected.has(edge.source) && selected.has(edge.target));
+  return { nodes: originals, edges: savedDocxRulerEdges(originals, internal) };
+}
 
 /** Keep the selection through a pan. A stationary pane click settles in onPaneClick. */
 export function isCanvasPanTarget(target: EventTarget | null): boolean {
@@ -64,9 +75,24 @@ export type EdgeSelectionPath = { id: string; points: Point[] };
 type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
 export type SelectionRegion = RegionMembers & { rect: Rect; base?: RegionMembers };
 
+/** A node marquee moves its captured nodes and frames. The gesture expands
+ * linked contents from these roots at drag start. Connections follow their endpoints. */
+export function selectionMoveRoots<T>(spatial: { nodes: T[]; frames: T[] }, target: SelectionTarget | null): T[] {
+  if (target === 'edges') return [];
+  if (target === 'frames') return spatial.frames;
+  return spatial.frames.length ? [...spatial.nodes, ...spatial.frames] : spatial.nodes;
+}
+
+export function resolveSelectionGeometry(nodes: ThoughtNode[], pickedIds: string[], region: SelectionRegion | null, target: SelectionTarget) {
+  const ids = new Set(region?.nodeIds ?? pickedIds);
+  const spatial = selectedSpatialObjects(nodes, ids, region ? new Set(region.frameIds) : ids);
+  const move = selectionMoveRoots(spatial, region ? target : null);
+  return { move, resize: region && target === 'nodes' ? spatial.nodes : move };
+}
+
 /** Size edits keep the captured range and members. A rigid move carries the marquee. */
 export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[], selectedIds: string[],
-  { resizeIds = selectedIds, sizingSelection = false }: { resizeIds?: string[]; sizingSelection?: boolean } = {}): Point | null {
+  { resizeIds = selectedIds }: { resizeIds?: string[] } = {}): Point | null {
   if (before.length !== after.length) return null;
   const resizable = new Set(resizeIds);
   const moved = new Set<string>();
@@ -98,7 +124,7 @@ export function selectionDisplacement(before: ThoughtNode[], after: ThoughtNode[
     moved.add(next.id);
   }
   if (!displacement) return { x: 0, y: 0 };
-  if (resized && !sizingSelection) return null;
+  if (resized) return null;
   return selectedIds.length && selectedIds.every(id => moved.has(id)) ? displacement : null;
 }
 

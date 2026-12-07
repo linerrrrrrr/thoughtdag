@@ -38,7 +38,8 @@ const one = async name => {
   const panel = await card(name).boundingBox();
   const header = await card('canvas-header').boundingBox();
   const anchor = await card(rightCards.has(name) ? 'top-toolbar' : 'project-switcher').boundingBox();
-  assert.equal(Math.round(panel.width), 320 * uiScale, name);
+  const preferredWidth = name === 'project-menu' ? 400 : 320;
+  assert.equal(Math.round(panel.width), preferredWidth * uiScale, name);
   assert.ok(Math.abs(panel.y - (header.y + header.height + 16 * uiScale)) <= 1, `${name} below toolbar`);
   assert.ok(rightCards.has(name)
     ? Math.abs(panel.x + panel.width - (anchor.x + anchor.width)) <= 1

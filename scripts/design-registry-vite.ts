@@ -65,7 +65,10 @@ export function designRegistryGate(): Plugin {
           }
         });
       }
-      server.middlewares.use(async (_req, res, next) => {
+      server.middlewares.use(async (req, res, next) => {
+        // An already open canvas still needs to read and save its data while
+        // the gate blocks a broken UI hot update.
+        if (req.url?.split('?', 1)[0] === '/__thoughtdag_storage') return next();
         // Editors can replace several files atomically. Recover on the next
         // request even if the watcher coalesced the repair with the failed edit.
         if (pending || (error && Date.now() - checkedAt > 500)) {

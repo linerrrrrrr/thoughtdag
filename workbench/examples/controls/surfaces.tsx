@@ -39,7 +39,10 @@ export function Row() {
   }]} />;
 }
 export function ReadingProperties() {
-  return <FocusPart target="[data-rule-projection]" open="[data-rule-family=reading]"><CanvasTypographySettings /></FocusPart>;
+  return <FocusPart target="[data-rule-projection]" open="[data-rule-family=shell]"><CanvasTypographySettings /></FocusPart>;
+}
+export function FunctionDetail() {
+  return <FocusPart target="[data-function-curve-editor]" open="[data-rule-family=reading]"><CanvasTypographySettings /></FocusPart>;
 }
 const plan: AgentActivityEntry = { id: 'plan', kind: 'plan', status: 'running', startedAt: 1000, title: '整理记录',
   details: { plan: [{ step: '核对材料来源', status: 'completed' }, { step: '整理摘录', status: 'inProgress' }] } };

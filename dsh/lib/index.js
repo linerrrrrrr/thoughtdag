@@ -585,12 +585,12 @@ async function ownRequest(target, body, stream, left) {
 }
 
 /** Stream one answer from the interface as the canvas's frames: { text }, { reasoning }, [DONE]. */
-async function ownStream(res, target, body, isClosed) {
-  const upstream = await ownRequest(target, body, true)
+async function ownStream(res, target, body, signal) {
+  const upstream = await ownRequest(target, body, true, signal)
   const decoder = new TextDecoder()
   let buffer = ''
   for await (const chunk of upstream.body) {
-    if (isClosed()) break
+    if (signal.aborted) break
     buffer += decoder.decode(chunk, { stream: true })
     let nl
     while ((nl = buffer.indexOf('\n')) >= 0) {
@@ -1481,7 +1481,7 @@ export async function apply(ctx, config) {
           }
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
           let closed = false
-          req.on('close', () => { closed = true })
+          res.once('close', () => { closed = true })
           try {
             await runAgentTurn(ctx, body, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
             if (!closed) res.write('data: [DONE]\n\n')
@@ -1506,13 +1506,16 @@ export async function apply(ctx, config) {
             }
           }
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-          let closed = false
-          req.on('close', () => { closed = true })
+          const left = new AbortController()
+          res.once('close', () => { if (!res.writableFinished) left.abort() })
           try {
-            await ownStream(res, own, body, () => closed)
-            if (!closed) res.write('data: [DONE]\n\n')
+            await ownStream(res, own, body, left.signal)
+            if (!left.signal.aborted) {
+              res.write(`data: ${JSON.stringify({ model: body.model })}\n\n`)
+              res.write('data: [DONE]\n\n')
+            }
           } catch (error) {
-            if (!closed) res.write(`data: ${JSON.stringify({ error: error instanceof Error ? error.message : String(error) })}\n\n`)
+            if (!left.signal.aborted) res.write(`data: ${JSON.stringify({ error: error instanceof Error ? error.message : String(error) })}\n\n`)
           }
           res.end()
           return
@@ -1527,11 +1530,14 @@ export async function apply(ctx, config) {
         }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
         let closed = false
-        req.on('close', () => { closed = true })
+        res.once('close', () => { closed = true })
         try {
           const search = body?.webSearch === true && typeof ctx.web?.search === 'function'
           await harnessStream(ctx, target, options, search, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
-          if (!closed) res.write('data: [DONE]\n\n')
+          if (!closed) {
+            res.write(`data: ${JSON.stringify({ model: `${target.provider}/${target.model}` })}\n\n`)
+            res.write('data: [DONE]\n\n')
+          }
         } catch (error) {
           if (!closed) res.write(`data: ${JSON.stringify({ error: error instanceof Error ? error.message : String(error) })}\n\n`)
         }

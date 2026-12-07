@@ -123,15 +123,15 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
       </div>
 
       {open && (
-        <div id="canvas-project-menu" className="canvas-tool-panel canvas-tool-menu py-1.5 animate-fade-in" style={panelPosition} data-project-menu>
-          <div className="px-3 pt-1 pb-0.5 text-meta text-ink-muted">{t('library.recentCanvases')}</div>
-          <div className="max-h-[320px] overflow-y-auto" data-project-list>
+        <div id="canvas-project-menu" className="canvas-tool-panel canvas-tool-menu flex flex-col py-1.5 animate-fade-in" style={panelPosition} data-project-menu>
+          <div className="shrink-0 px-3 pt-1 pb-0.5 text-meta text-ink-muted">{t('library.recentCanvases')}</div>
+          <div className="min-h-[104px] max-h-[400px] overflow-y-auto py-1.5" data-project-list>
             {sorted.map((p) => (
               <div
                 key={p.id}
                 data-project-option={p.id}
                 data-cursor={renamingId === p.id || p.id === activeId ? 'neutral' : 'action'}
-                className={`group flex flex-wrap items-center gap-x-1 px-3 py-2 hover:bg-wash transition-colors ${p.id === activeId ? 'bg-accent/5' : ''}`}
+                className={`group flex flex-wrap items-center gap-x-1 px-3 py-3 hover:bg-wash transition-colors ${p.id === activeId ? 'bg-accent/5' : ''}`}
                 onClick={() => { if (renamingId !== p.id && p.id !== activeId) void doSwitch(p.id); }}
               >
                 {renamingId === p.id ? (
@@ -206,7 +206,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
             )}
           </div>
 
-          <div className="border-t border-line mt-1 pt-1">
+          <div className="shrink-0 border-t border-line mt-1 pt-1">
             <button type="button" data-open-canvas-library aria-haspopup="dialog" data-tooltip={t('library.shortcutHint')}
               className="w-full text-left px-3 py-2 text-control font-medium text-accent hover:bg-wash flex items-center gap-2"
               onClick={openLibrary}>

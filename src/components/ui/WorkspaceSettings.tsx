@@ -6,7 +6,6 @@ import { ExternalLink, Loader2, Plus, Trash2, X, Pencil } from 'lucide-react';
 import { ImageInputIcon, JudgeIcon, SettingsIcon } from '../../lib/ui-icons';
 import { startOpenRouterOAuth } from '../../lib/openrouter-oauth';
 import { useUiStore, toast } from '../../lib/ui-store';
-import { canvasTypographyDraftKey } from '../../lib/canvas-typography-preferences';
 import { useModels, setModelsCache } from '../../lib/use-models';
 import {
   PROVIDER_PRESETS, type ProviderPreset, type RuntimeModel, type RuntimeProvider,
@@ -112,8 +111,7 @@ export default function WorkspaceSettings() {
   };
   useDismissableLayer({
     open, refs: [layerRef], modal: true, restoreFocus: false, dismissOnOutside: false,
-    onDismiss: reason => {
-      if (reason === 'escape' && section === 'nodes') useUiStore.getState().setDraft(canvasTypographyDraftKey, '');
+    onDismiss: () => {
       if (apiPage) resetAdd();
       if (section === 'tools') setAnysearchDraft(useUiStore.getState().anysearchKey);
       closeSettings();

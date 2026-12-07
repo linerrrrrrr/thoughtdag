@@ -11,7 +11,6 @@ import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-
 import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-queue';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { useSessionDraft } from '../lib/use-session-draft';
 import { toast, useUiStore } from '../lib/ui-store';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { encodeBytes, savePdfFileRevision } from '../lib/attachment-vault';
@@ -64,8 +63,8 @@ function annotationsByPage(annotations: PdfAnnotation[]) {
 }
 
 /** Render the imported pages and the undoable canvas marks exactly once. */
-export default function PdfDocumentView({ nodeId, attachment, compact = false, actionsHost, statusHost, toolsHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onEditingChange, savedPages }: {
-  nodeId: string; attachment: Attachment; compact?: boolean;
+export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, toolsHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onEditingChange, savedPages }: {
+  nodeId: string; attachment: Attachment; compact?: boolean; readOnly?: boolean;
   actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null; toolsHost?: HTMLElement | null;
   anchorsByPage?: Map<number, Anchor[]>; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
   clipMode?: boolean; onClipped?: ClipHandler; onEditingChange?: (editing: boolean) => void;
@@ -75,7 +74,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   const t = useT();
   const projectId = useProjects(state => state.activeId);
   const frozen = !!attachment.documentFrozen;
-  const readOnly = isViewerMode || frozen;
+  const readOnly = forcedReadOnly || isViewerMode || frozen;
   const saving = useSyncExternalStore(subscribePdfSaves, () => isPdfDocumentSaving(projectId, nodeId, attachment.id), () => false);
   const revision = useMemo(() => annotationRevision(attachment.pdfAnnotations), [attachment.pdfAnnotations]);
   const needsWrite = revision !== annotationRevision(attachment.pdfSavedAnnotations);
@@ -149,7 +148,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   }, [loaded, compact, savedPages, pageQueue, view, frozen]);
   const selectedComment = useRef(false);
   const anchorDraftKey = pendingKey(projectId, nodeId, attachment.id);
-  const pendingRaw = useUiStore(state => state.drafts[anchorDraftKey]);
+  const pendingRaw = useUiStore(state => readOnly ? undefined : state.drafts[anchorDraftKey]);
   const pendingAnnotations = useMemo(() => readOnly ? NO_ANNOTATIONS : readPendingComments(pendingRaw), [pendingRaw, readOnly]);
   const annotations = attachment.pdfAnnotations ?? NO_ANNOTATIONS;
   const marksByPage = useMemo(() => annotationsByPage(annotations), [annotations]);
@@ -243,7 +242,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     return useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(item => item.id === attachment.id);
   };
   const commit = (change: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
-    if (isViewerMode) return;
+    if (readOnly) return;
     const state = useStore.getState();
     const current = currentAttachment();
     if (!current || current.documentFrozen) return;
@@ -255,6 +254,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     state.pushHistory();
   };
   const addAnnotations = (additions: PdfAnnotation[]) => {
+    if (readOnly) return;
     if (effectiveMode === 'highlight') {
       commit(current => [...current, ...additions]);
     } else {
@@ -284,7 +284,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
   };
   const saveAnnotations = async (edit?: { annotation: PdfAnnotation; comment: string }) => {
     const current = currentAttachment();
-    if (isViewerMode || !loaded || !current || current.documentFrozen || saving) return false;
+    if (readOnly || !loaded || !current || current.documentFrozen || saving) return false;
     const finishSave = beginPdfDocumentSave(loaded.resource, { name: current.name, projectId, nodeId, attachmentId: attachment.id });
     if (!finishSave) return false;
     const previous = current.pdfAnnotations;
@@ -329,6 +329,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     return true;
   };
   const clearPending = (annotation: PdfAnnotation) => {
+    if (readOnly) return;
     const ui = useUiStore.getState();
     const next = readPendingComments(ui.drafts[anchorDraftKey]).filter(mark => !sameComment(mark, annotation));
     ui.setDraft(anchorDraftKey, next.length ? JSON.stringify(next) : '');
@@ -338,6 +339,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, a
     setActiveId(null);
   };
   const removeAnnotation = (annotation: PdfAnnotation) => {
+    if (readOnly) return;
     if (!pending) commit(current => current.filter(item => !sameComment(item, annotation)));
     useUiStore.getState().setDraft(commentKey(projectId, nodeId, attachment.id, annotation.commentGroupId ?? annotation.id), '');
     cancelComment(annotation);
@@ -416,7 +418,7 @@ function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, co
   const t = useT();
   const projectId = useProjects(state => state.activeId);
   const key = commentKey(projectId, nodeId, attachmentId, annotation.commentGroupId ?? annotation.id);
-  const [draft, setDraft] = useSessionDraft(key, annotation.comment ?? '');
+  const draft = useUiStore(state => (readOnly ? undefined : state.drafts[key]) ?? annotation.comment ?? '');
   const boundary = useRef<HTMLDivElement>(null);
   const cancel = () => { if (!saving) { useUiStore.getState().setDraft(key, ''); onCancel(); } };
   const save = async () => {
@@ -431,7 +433,7 @@ function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, co
     <div className="flex items-center gap-2 text-control text-ink-muted"><MessageSquare size={15} />{fmt(t('pdfDocument.page'), { page: annotation.page })}{isNew && <span className="text-ink-faint">{t('pdfDocument.commentDraft')}</span>}</div>
     {quote && <blockquote className="pdf-document-quote text-control text-ink-muted">{quote}</blockquote>}
     {readOnly ? <p className="text-body whitespace-pre-wrap text-ink">{annotation.comment || annotation.text || t('pdfDocument.savedMark')}</p>
-      : <textarea value={draft} readOnly={saving} onChange={event => setDraft(event.target.value)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
+      : <textarea value={draft} readOnly={saving} onChange={event => useUiStore.getState().setDraft(key, event.target.value, true)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
         data-editor="body" className="min-h-[80px]" />}
     <div className="editor-actions">
       {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-red-500" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}

@@ -35,7 +35,7 @@ export interface Attachment {
   /** Bulky payload lives in the attachment vault, not here —
       read through loadAttachmentContent(). Exports inline it back. */
   contentInVault?: boolean;
-  contentVaultId?: string; // immutable payload when another revision uses this attachment ID
+  contentVaultId?: string; // immutable original payload ID when distinct from this attachment ID
   thumbnailUrl?: string; // data URL for image preview
   extractedText?: string; // companion text (PDF extraction / image auto-understanding)
   editedText?: string; // saved Markdown working copy; never overwrites the original or extraction
@@ -260,6 +260,7 @@ export interface AgentTraceEntry {
 
 /** A public runtime item snapshot. Display only: never compiled into model context. */
 export interface AgentActivityEntry {
+  requestId?: string;
   id: string;
   kind: 'user' | 'commentary' | 'reasoning' | 'message' | 'command' | 'tool' | 'plan' | 'file' | 'status' | 'unknown';
   status: 'running' | 'completed' | 'failed' | 'interrupted';
@@ -318,6 +319,13 @@ export interface AgentTurnOptions {
 }
 
 export interface ThoughtData extends Record<string, unknown> {
+  livePromptVersion?: string;
+  initialDraftText?: string;
+  promptReservation?: string;
+  promptVersions?: (string | null)[];
+  promptGuidance?: import('./lib/prompt-queue/canvas-data').PromptGuidance[];
+  queuedGeneration?: import('./lib/prompt-queue/canvas-data').QueuedGeneration;
+  promptLatestRun?: import('./lib/prompt-queue/types').RunObservation;
   /** Stable, human-readable reference within this canvas. Frames are spatial regions. */
   nodeNumber?: number;
   /** Locked presentation detail; absent follows the global canvas preference. */

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useT } from '../i18n';
-import { applyRegionSelection, useCanvasEditing } from '../lib/canvas-editing';
-import { measureSelectionRegion, regionCandidates, snapshotEdgeSelectionPaths, type EdgeSelectionPath, type SelectionRegion } from '../lib/canvas-selection';
+import { applyRegionSelection, commitSelectionRegion, useCanvasEditing } from '../lib/canvas-editing';
+import { measureSelectionRegion, regionCandidates, snapshotEdgeSelectionPaths, type EdgeSelectionPath, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
 import { resizeControlStyle, resizeEdgeAxes, resizeEdges, type ResizeEdge } from '../lib/resize-controls';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { selectionPreview } from '../lib/selection-preview';
@@ -25,18 +25,18 @@ function resizedRange(rect: SelectionRegion['rect'], edge: ResizeEdge, dx: numbe
 }
 
 /** Range grips edit the same spatial query, including when it has no hits. */
-export default function SelectionRegionResizeHandle({ region, style, onPreviewRect }: {
-  region: SelectionRegion; style: ReturnType<typeof canvasBoundsStyle>; onPreviewRect: (rect: SelectionRegion['rect'] | null) => void;
+export default function SelectionRegionResizeHandle({ region, fittedTarget, style, onPreviewRect }: {
+  region: Pick<SelectionRegion, 'rect' | 'base'>; fittedTarget?: SelectionTarget;
+  style: ReturnType<typeof canvasBoundsStyle>; onPreviewRect: (rect: SelectionRegion['rect'] | null) => void;
 }) {
   const t = useT();
   const flow = useReactFlow<ThoughtNode>();
   const zoom = useFlowStore(state => state.transform[2]);
-  const activate = useCanvasEditing(state => state.resumeSelectionRegion);
+  const activate = () => { if (!fittedTarget) useCanvasEditing.getState().resumeSelectionRegion(); };
   const root = useFlowStore(state => state.domNode);
   const connecting = useFlowStore(state => state.connection.inProgress);
   const ref = useRef<HTMLDivElement>(null);
-  const corner = useRef<HTMLButtonElement>(null);
-  const drag = useRef<{ id: number; edge: ResizeEdge; x: number; y: number; zoom: number; region: SelectionRegion; paths: EdgeSelectionPath[];
+  const drag = useRef<{ id: number; edge: ResizeEdge; x: number; y: number; zoom: number; region: typeof region; paths: EdgeSelectionPath[];
     preview: ReturnType<typeof selectionPreview>; changed: boolean } | null>(null);
   useEffect(() => () => {
     drag.current?.preview.clear();
@@ -49,13 +49,17 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
   const clips = useSelectionPortClips(ids, editing && ids.length === 1 && !active && !connecting, region.rect, zoom);
   const paths = () => root ? snapshotEdgeSelectionPaths(root, useStore.getState().edges) : [];
   const apply = (next: SelectionRegion) => {
+    if (fittedTarget) {
+      commitSelectionRegion(next, fittedTarget);
+      return;
+    }
     const graph = useStore.getState();
     const editing = useCanvasEditing.getState();
     const ids = regionCandidates(next, graph.nodes, graph.edges)[editing.selectionTarget];
     editing.setSelectionRegion(next);
     applyRegionSelection(editing.selectionTarget, ids);
   };
-  const resize = (original: SelectionRegion, edge: ResizeEdge, dx: number, dy: number, edgePaths: EdgeSelectionPath[]) => {
+  const resize = (original: typeof region, edge: ResizeEdge, dx: number, dy: number, edgePaths: EdgeSelectionPath[]) => {
     const rect = resizedRange(original.rect, edge, dx, dy);
     const start = flow.flowToScreenPosition(rect);
     const end = flow.flowToScreenPosition({ x: rect.x + rect.width, y: rect.y + rect.height });
@@ -75,10 +79,15 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
     });
   };
   const restoreGripFocus = (button: HTMLButtonElement) => {
+    if (button !== document.activeElement) return;
     requestAnimationFrame(() => {
-      if (button.hidden && (document.activeElement === button || document.activeElement === document.body)) {
-        corner.current?.focus({ preventScroll: true });
-      }
+      const focused = document.activeElement;
+      if ((button.isConnected && !button.hidden) || (focused !== button && focused !== document.body)) return;
+      // Committing a fitted range replaces its grips. Collapsing to a point leaves only one.
+      const grips = root?.querySelector('[data-selection-region-grips]');
+      const next = grips?.querySelector<HTMLButtonElement>(`[data-selection-region-edge="${button.dataset.selectionRegionEdge}"]:not([hidden])`)
+        ?? grips?.querySelector<HTMLButtonElement>('button:not([hidden])');
+      next?.focus({ preventScroll: true });
     });
   };
   const finish = () => {
@@ -96,6 +105,7 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
     finish();
     const dx = event.clientX - current.x, dy = event.clientY - current.y;
     if (!cancel && (current.changed || Math.hypot(dx, dy) >= 3)) {
+      restoreGripFocus(event.currentTarget);
       apply(resize(current.region, current.edge, dx / current.zoom, dy / current.zoom, current.paths));
     }
   };
@@ -108,7 +118,7 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
     data-point={point || undefined} onDoubleClick={event => event.stopPropagation()}>
     {resizeEdges.map(edge => {
       const axis = edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : undefined;
-      return <button key={edge} ref={edge === 'bottom-right' ? corner : undefined} type="button"
+      return <button key={edge} type="button"
         data-selection-region-edge={edge} data-resize-edge={edge}
         data-selection-region-resize={edge === 'top-left' || undefined} data-selection-region-axis={axis}
         hidden={(point && edge !== (active ?? 'bottom-right')) || (connecting && !active)}
@@ -121,7 +131,7 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
           event.stopPropagation();
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { id: event.pointerId, edge, x: event.clientX, y: event.clientY, zoom, region, paths: paths(),
-            preview: selectionPreview(root, useCanvasEditing.getState().selectionTarget, zoom), changed: false };
+            preview: selectionPreview(root, fittedTarget ?? useCanvasEditing.getState().selectionTarget, zoom), changed: false };
           setActive(edge);
           activate();
         }}
@@ -138,8 +148,8 @@ export default function SelectionRegionResizeHandle({ region, style, onPreviewRe
           event.stopPropagation();
           const step = event.shiftKey ? 10 : 1;
           activate();
-          apply(resize(region, edge, dx * step, dy * step, paths()));
           restoreGripFocus(event.currentTarget);
+          apply(resize(region, edge, dx * step, dy * step, paths()));
         }} />;
     })}
   </div>;

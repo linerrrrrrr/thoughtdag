@@ -105,7 +105,7 @@ export function makeRenderCheck(sources, getSurface) {
         if (/^[A-Z]/.test(name) && !name.endsWith('.Provider') && name !== 'Fragment' && name !== 'React.Fragment') {
           const imported = describe(node.getSourceFile()).imports.get(name);
           if (imported?.module === 'lucide-react' || (imported?.module === '@xyflow/react' && textFreeLibraryTags.has(imported.name))) return;
-          if (!(imported?.module === '@xyflow/react' && imported.name === 'EdgeLabelRenderer')) {
+          if (!(imported?.module === '@xyflow/react' && ['EdgeLabelRenderer', 'ViewportPortal'].includes(imported.name))) {
             const component = resolve(name, node);
             if (!component) return node;
             const offending = trace(component, active);

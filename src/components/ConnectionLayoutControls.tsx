@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useT } from '../i18n';
 import { CONNECTION_LAYOUTS, useConnectionLayoutPreferences, type ConnectionLayout } from '../lib/connection-layout-preferences';
+import CanvasLayoutChoices from './CanvasLayoutChoices';
 import CanvasSettingSwitch from './CanvasSettingSwitch';
 import './ConnectionLayoutControls.css';
 
@@ -23,16 +24,26 @@ function LayoutSample({ layout }: { layout: ConnectionLayout }) {
   </svg>;
 }
 
-export default function ConnectionLayoutControls({ showDescriptions = true }: { showDescriptions?: boolean }) {
+export default function ConnectionLayoutControls({ showDescriptions = true, compact = false }: {
+  showDescriptions?: boolean;
+  compact?: boolean;
+}) {
   const t = useT();
   const group = useId();
   const settings = useConnectionLayoutPreferences(state => state.settings);
   const setSettings = useConnectionLayoutPreferences(state => state.setSettings);
-  return <section className="grid min-w-0" data-connection-layout-settings>
+  const hintId = `${group}-hint`;
+  return <section className="grid min-w-0" data-connection-layout-settings data-compact={compact || undefined}>
     <CanvasSettingSwitch label={t('connectionLayout.enabled')} checked={settings.enabled} data-connection-layout-enabled
       onChange={() => setSettings({ enabled: !settings.enabled })} />
     {settings.enabled && <>
-      <fieldset className="canvas-layout-field">
+      {compact ? <div className="connection-layout-compact">
+        <CanvasLayoutChoices label={t('connectionLayout.structure')} value={settings.layout}
+          optionMarker="data-connection-layout-choice" aria-describedby={showDescriptions ? hintId : undefined}
+          choices={CONNECTION_LAYOUTS.map(value => ({ value, label: t(`connectionLayout.${value}`) }))}
+          onChange={layout => setSettings({ layout })} />
+        {showDescriptions && <p id={hintId} className="settings-field-hint">{t(`connectionLayout.${settings.layout}Hint`)}</p>}
+      </div> : <fieldset className="canvas-layout-field">
         <legend>{t('connectionLayout.structure')}</legend>
         <div className="canvas-layout-choices connection-layout-options">
           {CONNECTION_LAYOUTS.map(layout => <label key={layout} className="canvas-layout-choice">
@@ -45,7 +56,7 @@ export default function ConnectionLayoutControls({ showDescriptions = true }: { 
             </span>
           </label>)}
         </div>
-      </fieldset>
+      </fieldset>}
       <CanvasSettingSwitch label={t('connectionLayout.attachments')} checked={settings.showAttachments}
         data-connection-layout-attachments onChange={() => setSettings({ showAttachments: !settings.showAttachments })} />
     </>}

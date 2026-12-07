@@ -27,11 +27,15 @@ import { isAgentActivity } from '../agent-activity';
 import { isInterruptedResponse } from '../node-execution';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
-import { browserNamespace } from '../managed-document-file';
+import { browserNamespace, managedDocumentFile } from '../managed-document-file';
 import { diskStorageNamespace } from '../disk-storage';
 import { t } from '../../i18n';
 import { agentFileContext, finishAgentFileEdits, showAgentFilePreview, type AgentFileContext } from './node-file-context';
-import { groupNodeFileEdits } from '../node-files';
+import { groupNodeFileEdits, nodeAttachmentBytes } from '../node-files';
+import { decodeBytes } from '../attachment-vault';
+import { sameQueueRun } from '../prompt-queue/canvas-data';
+import type { AttachmentRef, GuidanceLookup, GuidanceReceipt, GuidanceRequest, RunIdentity } from '../prompt-queue/types';
+import type { Attachment } from '../../types';
 import { flushPendingWrites } from '../persistence';
 import type { createCanvasNodeTools } from './canvas-node-tools';
 import { carriesContext, isStructuralEdge } from '../graph';
@@ -368,7 +372,33 @@ export function compileForAgent(messages: ContextMessage[]): { question: string;
 type AgentEvent = { runId: string; event: Record<string, unknown> & { type: string } };
 const handlers = new Map<string, (event: AgentEvent['event']) => void>();
 type CanvasTools = ReturnType<typeof createCanvasNodeTools>;
-const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools }>();
+const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
+
+export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
+  files: { ref: AttachmentRef; attachment: Attachment }[], admissible: () => boolean): Promise<GuidanceReceipt> {
+  const rejected = (reason: string): GuidanceReceipt => ({ ...lookup, version: 1, outcome: 'not-accepted', reason });
+  const active = nodeRuns.get(lookup.target.nodeId);
+  const bridge = window.desktopAgents;
+  if (!bridge?.guidanceSend || active?.runtime !== 'codex' || !sameQueueRun(active.queueRun, lookup.target)) return rejected('run-unavailable');
+  const refs: GuidanceRequest['files'] = [];
+  try {
+    for (const { ref, attachment } of files) {
+      const resourceRevision = ref.resourceRevision;
+      if (!resourceRevision || ref.isExtracting) return rejected('attachment-unavailable');
+      const base64 = await nodeAttachmentBytes(attachment);
+      if (!base64 && attachment.size > 0) return rejected('attachment-unavailable');
+      const digest = await crypto.subtle.digest('SHA-256', decodeBytes(base64));
+      const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (!admissible()) return rejected('run-unavailable');
+      const file = await managedDocumentFile({ canvasId: lookup.target.projectId, nodeId: lookup.target.nodeId,
+        attachmentId: resourceRevision, name: ref.name }, { op: 'ensure', base64 });
+      if (file?.revision !== revision) return rejected('attachment-unavailable');
+      refs.push({ resourceRevision, name: ref.name, revision });
+    }
+  } catch { return rejected('attachment-unavailable'); }
+  if (!admissible() || nodeRuns.get(lookup.target.nodeId) !== active) return rejected('run-unavailable');
+  return bridge.guidanceSend({ ...lookup, nativeRunId: active.runId, prompt, files: refs });
+}
 
 /** Retryable native stop, independent of an already-aborted browser signal. */
 export function requestAgentStop(nodeId: string): boolean {
@@ -518,6 +548,9 @@ export async function agentCallStream(
   const codexOptions = target.runtime === 'codex' ? options : undefined;
   const { useProjects } = await import('../../store/projects');
   const canvasId = useProjects.getState().activeId;
+  const queueRun = callbacks?.queueRun?.nodeId === nodeId && callbacks?.queueRun?.projectId === canvasId ? callbacks.queueRun : undefined;
+  const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
+    ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
   if (target.id === 'default') {
     const catalog = await bridge.models(target.runtime);
     signal?.throwIfAborted();
@@ -580,6 +613,7 @@ export async function agentCallStream(
   const done = new Promise<{ how: string; error?: string }>((resolve) => {
     void bridge.run({
       runtime: target.runtime, cwd, prompt,
+      ...(target.runtime === 'codex' && queueRun && { queueRun }),
       ...(canvasTools && { canvasTools: true }),
       nativePermissions: guard.mode === 'native',
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
@@ -621,7 +655,8 @@ export async function agentCallStream(
         }).finally(() => { stopPending = false; });
       };
       signal?.addEventListener('abort', stop, { once: true });
-      if (nodeId) nodeRuns.set(nodeId, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools });
+      if (nodeId) nodeRuns.set(nodeId, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools, queueRun });
+      callbacks?.onRunStarted?.();
       const respondToTool = canvasToolResponder(canvasTools, () =>
         !ended && !signal?.aborted && !!nodeId && nodeRuns.get(nodeId)?.runId === runId);
       const answeredRequests = new Set<string>();
@@ -641,6 +676,9 @@ export async function agentCallStream(
             break;
           }
           case 'session': {
+            if (guidance && typeof event.turnId === 'string' && !event.nativeHistory) void guidance.then(capability => {
+              if (!ended && capability?.version === 1) callbacks?.onGuidanceReady?.(capability.managedAttachments === true && !!bridge.managedDocument);
+            });
             // an alias (`opus`) resolved inside the CLI: the picker learns the real name
             const resolved = (event.model as { resolved?: string } | null | undefined)?.resolved;
             if (resolved) window.dispatchEvent(new CustomEvent('td:agent-model-resolved', { detail: { id: modelId, resolved } }));
@@ -760,11 +798,13 @@ export async function agentCallStream(
       toolAttachmentsFingerprint: await toolAttachmentsFingerprint(useStore.getState().nodes.find((n) => n.id === nodeId)),
     } });
   }
+  if (r.how === 'end') callbacks?.onRunCompleted?.();
   return finalText ?? full;
 }
 
 /** Attach the completed agent turn's recorded activity and provenance to its node. */
-export async function adoptAgentTurn(nodeId: string, session: NonNullable<ThoughtData['agentSession']>, question: string): Promise<boolean> {
+export async function adoptAgentTurn(nodeId: string, session: NonNullable<ThoughtData['agentSession']>, question: string,
+  isCurrent: () => boolean = () => true): Promise<boolean> {
   const why = (reason: string): false => { console.warn('[agent] turn not adopted:', reason, session.runtime, session.sessionFile); return false; };
   const bridge = window.desktopSessions;
   if (!bridge) return why('no sessions bridge');
@@ -805,6 +845,7 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
     // a shell redirect, a script's output — one footprint attachment
     const fsAtt = fsFootprint(session, toolAtts);
     const agentAtts = fsAtt ? [...toolAtts, fsAtt] : toolAtts;
+    if (!isCurrent()) return false;
     useStore.setState((st) => ({
       nodes: st.nodes.map((n) => n.id === nodeId
         ? { ...n, data: {

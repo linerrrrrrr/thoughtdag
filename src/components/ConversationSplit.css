@@ -21,6 +21,8 @@
 
 .conversation-split-content { display: flow-root; }
 
+[data-conversation-split="panel"] { max-height: 100%; }
+
 /* Keep one line of text and the entire toolbar visible when sharing height
    with the answer. The source retains its intrinsic height for the divider. */
 .conversation-split-question[data-question-editing] {

@@ -331,7 +331,7 @@ try {
   const pdf = fixed.locator('[data-question-attachment="layout-pdf"]');
   const openFile = pdf.locator('[data-attachment-open]');
   await openFile.click();
-  const attachmentDialog = page.locator('[data-question-attachment-dialog]');
+  const attachmentDialog = page.locator('[data-attachment-details]');
   await attachmentDialog.waitFor();
   assert.equal(await attachmentDialog.locator('[data-attachment-name]').inputValue(), '研究记录');
   await page.keyboard.press('Escape');

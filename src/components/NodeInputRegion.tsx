@@ -11,6 +11,9 @@ import { changedInputFiles, inputGraph, referencedHeading } from '../lib/node-in
 import { chapterReferenceHandle, inheritedAttachments, isSingleNodeReference } from '../lib/graph';
 import { isContentKind } from '../lib/content';
 import { useUiStore } from '../lib/ui-store';
+import { isFileMaterial } from '../lib/node-files';
+import { attachmentOpenSurface } from '../lib/attachment-open-target';
+import { nodeAttachmentSource, openAttachment } from '../lib/open-attachment';
 import { isViewerMode } from '../lib/viewer';
 import type { Attachment, ThoughtEdge, ThoughtNode } from '../types';
 import './NodeInputRegion.css';
@@ -72,10 +75,10 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
         } else turns.push({ kind: material ? 'material' : 'conversation', owner, edge });
       }
       if (showAttachments) {
-        for (const attachment of target.data.attachments ?? []) materials.push({ kind: 'local', owner: target, attachment });
+        for (const attachment of target.data.attachments?.filter(isFileMaterial) ?? []) materials.push({ kind: 'local', owner: target, attachment });
         for (const inherited of inheritedAttachments(nodeId, graph.nodes, graph.edges)) {
           const owner = graph.byId.get(inherited.sourceNodeId);
-          if (!owner || direct.has(owner.id)) continue;
+          if (!owner || direct.has(owner.id) || !isFileMaterial(inherited.attachment)) continue;
           materials.push({ kind: 'inherited', owner, attachment: inherited.attachment, ancestorExcluded: inherited.excludedByAncestor });
           if (owner.data.stepKind === 'file') files.add(owner.id);
         }
@@ -108,6 +111,10 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
     const trace = () => { if (edge) useContextInspection.getState().trace(nodeId, edge.id); };
     const onOpen = () => {
       if (kind === 'conversation') { trace(); return; }
+      if (kind === 'local' || kind === 'inherited') {
+        if (!snapshot) openAttachment(nodeAttachmentSource(owner.id, nodeId), attachment);
+        return;
+      }
       useUiStore.getState().setReaderNodeId(owner.id, heading ? { rulerMark: heading, attachmentId: heading.attachmentId }
         : attachment ? { attachmentId: attachment.id } : undefined);
     };
@@ -124,6 +131,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
         if (!event.currentTarget.contains(event.relatedTarget)) endTrace(nodeId, edge?.id);
       }}>
       <button type="button" className="input-source-open" aria-label={openLabel}
+        aria-haspopup={(kind === 'local' || kind === 'inherited') && attachment && attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined}
         data-tooltip={[name, origin, inheritedStatus].filter(Boolean).join('\n')} data-tooltip-overflow onClick={onOpen}>
         <span className="input-source-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.75} /></span>
         <span className="input-source-copy">

@@ -28,7 +28,7 @@ import { intendedContentHeight, pixelDimension } from '../../lib/node-content-he
 // follow the content they were written from.
 
 /** Set while the app works, never by the person: a snapshot never brings them back. */
-const TRANSIENT: (keyof ThoughtData)[] = ['isLoading', 'isEditing', 'isEditingResponse', 'questionEditor', 'responseEditor', 'restreaming', 'pendingApprovals', 'agentTrace', 'agentActivity', 'liveCodexThreadId', 'reasoning', 'recallProgress'];
+const TRANSIENT: (keyof ThoughtData)[] = ['isLoading', 'isEditing', 'isEditingResponse', 'questionEditor', 'responseEditor', 'restreaming', 'pendingApprovals', 'agentTrace', 'agentActivity', 'liveCodexThreadId', 'reasoning', 'recallProgress', 'livePromptVersion', 'promptGuidance', 'promptLatestRun', 'queuedGeneration'];
 /** Question display and next-ask settings stay as the person last set them. */
 const SETTINGS: (keyof ThoughtData)[] = ['model', 'webSearch', 'scholarSearch', 'recall', 'recallReach', 'recallScale', 'questionBubbleVersion'];
 /** Written from a node's content (plaques, ladders, counts): they follow that content. */
@@ -127,6 +127,7 @@ function sameEdge(a: ThoughtEdge, b: ThoughtEdge): boolean {
 
 /** Whether two canvases hold the same things the person made. */
 export function sameGraph(a: Snapshot, b: Snapshot): boolean {
+  if (!sameQueueDrafts(a.queueEntries, b.queueEntries)) return false;
   if (a.nodes === b.nodes && a.edges === b.edges) return true;
   return sameById(a.nodes, b.nodes, sameNode) && sameById(a.edges, b.edges, sameEdge);
 }
@@ -180,7 +181,7 @@ function restore(target: Snapshot, live: Snapshot): Snapshot {
     if (cur && (cur === e || sameEdge(cur, e))) return cur;
     return { ...e, selected: cur?.selected ?? false };
   });
-  return { nodes, edges };
+  return { nodes, edges, queueEntries: restoreQueueDrafts(target.queueEntries, live.queueEntries) };
 }
 
 /** A step may not remove or rewrite a node whose answer is still streaming. */
@@ -213,9 +214,9 @@ function clampContentHeight(node: ThoughtNode, limit: number): ThoughtNode {
 }
 
 /** What the undo and redo buttons can do right now. */
-export function undoState(s: Pick<StoreState, 'nodes' | 'edges' | 'history' | 'historyIndex'>): { canUndo: boolean; canRedo: boolean } {
+export function undoState(s: Pick<StoreState, 'nodes' | 'edges' | 'history' | 'historyIndex'> & Pick<Snapshot, 'queueEntries'>): { canUndo: boolean; canRedo: boolean } {
   const top = s.history[s.historyIndex];
-  const dirty = !top || !sameGraph(top, { nodes: s.nodes, edges: s.edges });
+  const dirty = !top || !sameGraph(top, { nodes: s.nodes, edges: s.edges, queueEntries: s.queueEntries });
   return { canUndo: s.historyIndex > 0 || dirty, canRedo: !dirty && s.historyIndex < s.history.length - 1 };
 }
 
@@ -224,13 +225,13 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
   historyIndex: 0,
 
   pushHistory: () => {
-    const { nodes, edges, history, historyIndex } = get();
-    const live = { nodes, edges };
+    const { nodes, edges, history, historyIndex, queueEntries } = get();
+    const live = { nodes, edges, queueEntries };
     const top = history[historyIndex];
     if (top && sameGraph(top, live)) {
       // nothing the person made changed: refresh the snapshot in place (it
       // picks up plaques and ladders written since) and keep the redo path
-      if (top.nodes !== nodes || top.edges !== edges) {
+      if (top.nodes !== nodes || top.edges !== edges || top.queueEntries !== queueEntries) {
         const next = history.slice();
         next[historyIndex] = live;
         set({ history: next });
@@ -290,8 +291,8 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
 
   undo: () => {
     if (condenseGuard()) return;
-    const { nodes, edges, history, historyIndex } = get();
-    const live = { nodes, edges };
+    const { nodes, edges, history, historyIndex, queueEntries } = get();
+    const live = { nodes, edges, queueEntries };
     const top = history[historyIndex];
     // an unrecorded change is the step to take back
     const dirty = !top || !sameGraph(top, live);
@@ -310,14 +311,14 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
       next[historyIndex] = live;
     }
     const restored = restore(target, live);
-    set({ nodes: restored.nodes, edges: restored.edges, history: next, historyIndex: index - 1 });
+    set({ nodes: restored.nodes, edges: restored.edges, queueEntries: restored.queueEntries ?? {}, history: next, historyIndex: index - 1 });
     get().logEvent('undo');
   },
 
   redo: () => {
     if (condenseGuard()) return;
-    const { nodes, edges, history, historyIndex } = get();
-    const live = { nodes, edges };
+    const { nodes, edges, history, historyIndex, queueEntries } = get();
+    const live = { nodes, edges, queueEntries };
     const top = history[historyIndex];
     // a change made since the undo starts a new path: record it, nothing to redo
     if (!top || !sameGraph(top, live)) { get().pushHistory(); return; }
@@ -326,7 +327,8 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
     if (touchesStream(target, live)) { toast('info', t('toast.undoWhileGenerating')); return; }
     const next = top.nodes !== nodes || top.edges !== edges ? history.map((s, i) => (i === historyIndex ? live : s)) : history;
     const restored = restore(target, live);
-    set({ nodes: restored.nodes, edges: restored.edges, history: next, historyIndex: historyIndex + 1 });
+    set({ nodes: restored.nodes, edges: restored.edges, queueEntries: restored.queueEntries ?? {}, history: next, historyIndex: historyIndex + 1 });
     get().logEvent('redo');
   },
 });
+import { restoreQueueDrafts, sameQueueDrafts } from '../../lib/prompt-queue/canvas-data';

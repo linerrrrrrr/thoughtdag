@@ -66,13 +66,9 @@ function useExampleContext(zoom: number, settings: CanvasTypography) {
 }
 const bodyRule = designRules.find(rule => rule.id === 'body')!;
 export function Curve() {
-  const [settings, change] = useState(DEFAULT_CANVAS_TYPOGRAPHY);
-  const [ruleId, setRuleId] = useState(bodyRule.id);
   const [zoom, setZoom] = useState(defaultRulePreview.zoomPercent);
-  const { ref, context } = useExampleContext(zoom, settings);
-  const rule = designRules.find(item => item.id === ruleId)!;
-  return <div ref={ref}>{context && <CanvasTypographyCurve rule={rule} context={context} zoom={zoom} onZoom={setZoom} onSelectRule={setRuleId}
-    onChange={(field, value) => change(previous => ({ ...previous, [field]: value }))} />}</div>;
+  const { ref, context } = useExampleContext(zoom, DEFAULT_CANVAS_TYPOGRAPHY);
+  return <div ref={ref}>{context && <CanvasTypographyCurve rule={designRuleById('insetX')} context={context} zoom={zoom} onZoom={setZoom} />}</div>;
 }
 export function Preview({ rule = bodyRule } = {}) {
   const [selectedId, select] = useState(rule.id);

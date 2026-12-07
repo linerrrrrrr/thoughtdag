@@ -1,5 +1,5 @@
 import { appSettings } from '../lib/disk-storage';
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useSessionDraft } from '../lib/use-session-draft';
@@ -43,13 +43,20 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   const [draft, setDraft] = useSessionDraft(`canvas-chat:${projectId}`);
   const layerRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({ open: visible, refs: [layerRef], onDismiss: onClose, dismissOnOutside: false });
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<CanvasChatTurn | null>(null);
+  const busy = pending !== null;
+  const live = pending?.project === projectId ? pending : null;
   const [focusCleared, setFocusCleared] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const followTail = useRef(true);
   useEffect(() => { setTurns(loadTurns(projectId)); }, [projectId]);
   const firstProject = useRef(projectId);
   useEffect(() => { if (projectId !== firstProject.current) { firstProject.current = projectId; if (open) onClose(); } }, [projectId, open, onClose]);
-  useEffect(() => { if (visible) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [visible, turns.length, busy]);
+  useLayoutEffect(() => {
+    if (!visible) followTail.current = true;
+    const el = list.current;
+    if (el && followTail.current) el.scrollTop = el.scrollHeight;
+  }, [visible, turns, live]);
   // a beacon left on by a hover must not outlive the dialog
   useEffect(() => { if (!visible) useUiStore.getState().setBeaconNodeId(null); }, [visible]);
   // the selection is the focus unless the person set it aside for this question
@@ -67,9 +74,13 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const origin = projectId;
     const user: CanvasChatTurn = { id: generateId(), role: 'user', text: q, at: new Date().toISOString(), focus: focusId, project: origin };
     const next = [...turns, user];
-    setTurns(next); saveTurns(origin, next); setDraft(''); setBusy(true);
+    followTail.current = true;
+    setTurns(next); saveTurns(origin, next); setDraft('');
     try {
-      const { turn } = await askCanvas(nodes, edges, focusId, q, turns, lang, selectedModel ?? undefined);
+      const turn = await askCanvas(nodes, edges, focusId, q, turns, lang, {
+        model: selectedModel ?? undefined,
+        onUpdate: turn => setPending({ ...turn, project: origin }),
+      });
       turn.project = origin;
       if ((useProjects.getState().activeId ?? 'default') === origin) {
         const done = [...next, turn];
@@ -77,7 +88,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
       } else {
         saveTurns(origin, [...loadTurns(origin), turn]);
       }
-    } finally { setBusy(false); }
+    } finally { setPending(null); }
   };
 
   // the map a turn's numbers were made with: its own, kept on the turn; the current one for turns from before 0.5.16
@@ -141,7 +152,11 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
         <button type="button" onClick={() => { setTurns([]); saveTurns(projectId, []); }} disabled={!turns.length || busy} className="text-control text-ink-faint hover:text-ink disabled:opacity-40" data-chat-clear>{t('chat.clear')}</button>
         <button type="button" onClick={onClose} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control flex items-center justify-center hover:bg-wash" aria-label={fmt(t('common.closeNamed'), { name: t('chat.title') })}><X size={15} strokeWidth={1.75} /></button>
       </div>
-      <div ref={list} className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-body" data-chat-turns>
+      <div ref={list} className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-body" data-chat-turns
+        onScroll={event => {
+          const el = event.currentTarget;
+          followTail.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+        }}>
         {!turns.length && (
           <div className="text-control text-ink-muted space-y-2" data-chat-empty>
             <p>{t('chat.empty')}</p>
@@ -153,19 +168,19 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             </div>
           </div>
         )}
-        {turns.map((turn, i) => turn.role === 'user' ? (
+        {(live ? [...turns, live] : turns).map((turn, i) => turn.role === 'user' ? (
           <div key={turn.id} className="flex flex-col items-end gap-1" data-chat-turn="user">
             <div className="max-w-[88%] bg-accent/10 text-ink rounded-content px-3 py-2 whitespace-pre-wrap break-words">{turn.text}</div>
             {turn.focus && byId.has(turn.focus) && <span className="text-control text-ink-faint">{t('chat.focus')} {chip(turn.focus, byId.get(turn.focus)!, `${turn.id}-f`)}</span>}
           </div>
         ) : (
-          <div key={turn.id} className="flex flex-col items-start gap-1" data-chat-turn="assistant">
-            {turn.error
-              ? <div className="max-w-[92%] text-control text-red-500 bg-red-50 rounded-content px-3 py-2 break-words">{turn.error}</div>
-              : <div className="max-w-[92%] bg-wash text-ink rounded-content px-3 py-2 markdown-body text-body break-words" data-cursor="text" onClick={onAnswerClick} onMouseOver={onAnswerOver} onMouseOut={onAnswerOut} data-chat-answer>
-                  <Markdown>{answerForCanvas(turn.text, mapOf(turn), nodes, lang, 'alias')}</Markdown>
-                </div>}
-            {!turn.error && (
+          <div key={turn.id} className="flex flex-col items-start gap-1" data-chat-turn="assistant" aria-busy={turn === live || undefined}>
+            {turn.text && <div className="max-w-[92%] bg-wash text-ink rounded-content px-3 py-2 markdown-body text-body break-words" data-cursor="text" onClick={onAnswerClick} onMouseOver={onAnswerOver} onMouseOut={onAnswerOut} data-chat-answer>
+              <Markdown diagrams={turn === live ? 'placeholder' : undefined}>{answerForCanvas(turn.text, mapOf(turn), nodes, lang, 'alias')}</Markdown>
+            </div>}
+            {turn.error && <div className="max-w-[92%] text-control text-red-500 bg-red-50 rounded-content px-3 py-2 break-words">{turn.error}</div>}
+            {turn === live && !turn.text && <div className="flex items-center gap-1.5 text-control text-ink-faint" role="status"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
+            {!turn.error && turn !== live && (
               <div className="flex items-center gap-2 text-control text-ink-faint pl-1">
                 {turn.model && <span className="font-mono">{turn.model.split('/').pop()}</span>}
                 {(!turn.project || turn.project === projectId) && <button type="button" onClick={() => drop(turn, questionOf(i))} className="text-accent hover:underline" data-chat-drop>{t('chat.drop')}</button>}
@@ -173,7 +188,6 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             )}
           </div>
         ))}
-        {busy && <div className="flex items-center gap-1.5 text-control text-ink-faint"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
       </div>
       <div data-chat-composer className="border-t border-line px-3 py-2 shrink-0 space-y-1.5">
         {/* the five things people ask a canvas (overview, locate, grounds, compare, progress): in the empty

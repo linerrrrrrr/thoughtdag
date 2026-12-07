@@ -242,11 +242,13 @@ function conversation(data: ThoughtData): string {
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
   const questions = [...conversationHighlightTexts(data.highlights, 'question')];
   const responses = [...conversationHighlightTexts(data.highlights, 'response')];
-  const pair = (question: string, answer: string, current: boolean, reasoning?: string | null) => !question && !answer && !reasoning ? '' :
+  const pair = (question: string, answer: string, current: boolean, reasoning?: string | null, guidance = shownGuidance(data)) =>
+    !question && !answer && !reasoning && !guidance.length ? '' :
     '<div class="reading-turn">' + (question ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ' data-reading-question' : ''}>${markdown(question, current ? questions : [], base, questionRemarkPlugins)}</div></div>` : '') +
+    guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body">${markdown(record.text, [], base, questionRemarkPlugins)}</div></div>` : '').join('') +
     (reasoning ? disclosure(t('node.reasoning'), markdown(reasoning)) : '') +
     (answer.trim() ? `<div class="conversation-answer markdown-body"${current ? ' data-reading-answer' : ''}>${markdown(answer, current ? responses : [], base)}</div>` : '') + '</div>';
-  const activity = activeAgentActivity(data);
+  const activity = activeAgentActivity(data).filter(entry => entry.kind !== 'user' || !entry.requestId);
   const reasoning = data.reasonings?.[data.responseIndex] ?? (data.isLoading ? data.reasoning : undefined);
   let body = pair(originalQuestionBeforeInstructions(data.question ?? '', activity), data.response ?? '', true, reasoning);
   if (activity.length) body += disclosure(fmt(t('activity.events'), { count: activity.length }), activity.map(entry => {
@@ -263,7 +265,8 @@ function conversation(data: ThoughtData): string {
   if (versions.length > 1) {
     body += disclosure(t('actions.responseVersions'), versions.map((response, index) => {
       if (index === data.responseIndex) return '';
-      return disclosure(`${index + 1} / ${versions.length}`, pair(data.questions?.[index] ?? data.question, response, false, data.reasonings?.[index]));
+      return disclosure(`${index + 1} / ${versions.length}`, pair(data.questions?.[index] ?? data.question, response, false,
+        data.reasonings?.[index], shownGuidance({ ...data, isLoading: false, responseIndex: index })));
     }).join(''));
   }
   const references = activeWebReferences(data) ?? [];
@@ -325,7 +328,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
       if (data.instruction && (isParadigmStep || data.instruction !== data.question)) body = markdown(data.instruction);
       if (!isParadigmStep) body += conversation(data);
   }
-  for (const att of data.attachments ?? []) {
+  for (const att of [...(data.attachments ?? []), ...shownGuidance(data).flatMap(record => record.attachments)]) {
     const marks = attachmentHighlights(data, att.id);
     const content = await attachmentBody(id, att, marks.map(mark => mark.text), assets);
     const header = renderToStaticMarkup(<FileAttachmentHeader attachment={att} />);
@@ -379,3 +382,4 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   });
   return template.innerHTML;
 }
+import { shownGuidance } from './prompt-queue/canvas-data';

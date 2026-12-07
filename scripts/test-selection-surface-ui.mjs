@@ -55,6 +55,10 @@ const redo = () => page.evaluate(() => window.__store.getState().redo());
 const selectPair = () => page.evaluate(() => window.__store.getState().setSelectedNodeIds(['a', 'b']));
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
+const waitForPaintedZoom = zoom => page.waitForFunction(zoom => {
+  const viewport = document.querySelector('.react-flow__viewport');
+  return viewport && Math.abs(new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a - zoom) < .0001;
+}, zoom);
 const marquee = page.locator('[data-selection-region]');
 const lineStart = id => page.locator(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`).evaluate(path => {
   const { x, y } = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
@@ -64,6 +68,19 @@ const lineStart = id => page.locator(`.react-flow__edge[data-id="${id}"] .react-
 async function cardPoint(id) {
   const card = await node(id).boundingBox(); assert.ok(card);
   return { x: card.x + card.width * 0.7, y: card.y + card.height * 0.5 };
+}
+
+async function assertSelectionPadding(ids) {
+  // Read both bounds in one frame, including while React Flow updates the camera.
+  const { outline, cards } = await page.evaluate(ids => ({
+    outline: document.querySelector('[data-selection-resizer][data-selection-region-surface]')?.getBoundingClientRect().toJSON(),
+    cards: ids.map(id => document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getBoundingClientRect().toJSON()),
+  }), ids);
+  assert.ok(outline && cards.every(Boolean));
+  near(Math.min(...cards.map(card => card.x)) - outline.x, 8, 'left selection padding');
+  near(Math.min(...cards.map(card => card.y)) - outline.y, 8, 'top selection padding');
+  near(outline.x + outline.width - Math.max(...cards.map(card => card.x + card.width)), 8, 'right selection padding');
+  near(outline.y + outline.height - Math.max(...cards.map(card => card.y + card.height)), 8, 'bottom selection padding');
 }
 
 async function colorRegionAt(point) {
@@ -97,11 +114,13 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
     let ids = preselect ? ['a', 'b'] : [];
     if (frames) {
       nodes = [
-        { id: 'frame', position: { x: 100, y: 100 }, width: 1000, height: 900, data: data('frame', { stepKind: 'frame', frameCarry: true }) },
+        { id: 'frame', position: { x: 100, y: 100 }, width: 1000, height: 900, data: data('frame', { stepKind: 'frame', frameCarry: true, frameColor: 'sky' }) },
         { id: 'inside', position: { x: 160, y: 230 }, width: 400, height: 240, data: data('inside') },
         { id: 'inside-two', position: { x: 160, y: 570 }, width: 400, height: 240, data: data('inside-two') },
         { id: 'partial-in', position: { x: 640, y: 260 }, width: 400, height: 240, data: data('partial-in', { canvasGroupId: 'partial' }) },
         { id: 'partial-out', position: { x: 1260, y: 260 }, width: 400, height: 240, data: data('partial-out', { canvasGroupId: 'partial' }) },
+        { id: 'empty-a', position: { x: 1210, y: 640 }, width: 360, height: 240, data: data('empty-a', { stepKind: 'frame', frameCarry: false, frameColor: 'amber' }) },
+        { id: 'empty-b', position: { x: 1640, y: 640 }, width: 360, height: 240, data: data('empty-b', { stepKind: 'frame', frameCarry: false, frameColor: 'green' }) },
       ];
       ids = ['frame', 'inside'];
     }
@@ -120,20 +139,23 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
   if (preselect || frames) await page.locator('[data-selection-move]').waitFor();
 }
 
-async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids) {
+async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids, beforeRelease) {
   const boxes = await Promise.all(ids.map(id => node(id).boundingBox()));
   assert.ok(boxes.every(Boolean));
   const left = Math.min(...boxes.map(box => box.x)) - 12, top = Math.min(...boxes.map(box => box.y)) - 12;
   const right = Math.max(...boxes.map(box => box.x + box.width)) + rightPadding;
   const bottom = Math.max(...boxes.map(box => box.y + box.height)) + 12;
   await page.mouse.move(left, top); await page.mouse.down();
-  await page.mouse.move(right, bottom, { steps: 12 }); await page.mouse.up();
+  try {
+    await page.mouse.move(right, bottom, { steps: 12 });
+    await beforeRelease?.({ left, top, right, bottom });
+  } finally { await page.mouse.up(); }
   await selected(initiallySelected);
   await marquee.waitFor();
-  await page.locator('[data-selection-properties]').waitFor();
+  await page.locator('[data-selection-properties]').waitFor({ state: initiallySelected.length ? 'visible' : 'hidden' });
 }
 
-async function assertMarqueeMoved(before, dx, dy, target = 'nodes') {
+async function assertMarqueeMoved(before, dx, dy, target = 'nodes', propertiesVisible = true) {
   assert.equal(await marquee.getAttribute('data-selection-region-mode'), 'editing');
   // Undo/redo updates the graph first; the region follows from a layout effect.
   await page.waitForFunction(({ x, y }) => {
@@ -144,7 +166,7 @@ async function assertMarqueeMoved(before, dx, dy, target = 'nodes') {
   near(box.x, before.x + dx, 'visible marquee x'); near(box.y, before.y + dy, 'visible marquee y');
   near(box.width, before.width, 'visible marquee width'); near(box.height, before.height, 'visible marquee height');
   assert.equal(await page.locator(`[data-selection-target="${target}"]`).getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('[data-selection-properties]').isVisible(), true);
+  assert.equal(await page.locator('[data-selection-properties]').isVisible(), propertiesVisible);
 }
 
 async function assertInspectedPosition(position) {
@@ -182,9 +204,148 @@ function assertMoved(before, after, ids, dx, dy) {
   }
 }
 
+const frameSurface = id => node(id).locator('[data-frame-node]');
+async function assertFrameOutlines(ids) {
+  for (const id of ['frame', 'empty-a', 'empty-b']) {
+    const active = ids.includes(id);
+    const style = await frameSurface(id).evaluate(frame => {
+      const style = getComputedStyle(frame);
+      const transform = getComputedStyle(frame.closest('.react-flow__viewport')).transform;
+      const zoom = new DOMMatrixReadOnly(transform).a;
+      const accent = new Option().style;
+      accent.color = style.getPropertyValue('--color-accent');
+      return { outline: style.outlineStyle, width: parseFloat(style.outlineWidth) * zoom, border: style.borderStyle,
+        color: style.outlineColor, accent: accent.color };
+    });
+    assert.equal(style.outline, active ? 'solid' : 'none', `${id} ${active ? 'shows' : 'clears'} its selection outline`);
+    if (active) {
+      near(style.width, 2, `${id} selection outline in screen pixels`);
+      assert.equal(style.color, style.accent);
+    } else assert.equal(style.border, 'dashed');
+  }
+}
+
+async function checkFrameMarquees() {
+  await fixture({ zoom: 0.5, frames: true });
+  const contents = ['inside', 'inside-two', 'partial-in'];
+  await page.mouse.click(940, 740); await selected([]);
+  await assertFrameOutlines([]);
+  const fillColor = () => frameSurface('frame').evaluate(frame => getComputedStyle(frame).backgroundColor);
+  const originalFill = await fillColor();
+  await node('frame').locator('[data-frame-header]').click({ position: { x: 30, y: 10 } });
+  await selected(['frame']);
+  await assertFrameOutlines(['frame']);
+  await page.mouse.click(940, 740); await selected([]);
+  await marqueeNodes(['frame'], 80, contents, async () => {
+    await node('inside').and(page.locator('[data-selection-preview]')).waitFor();
+    await selected([]);
+    await assertFrameOutlines(['frame']);
+  });
+  await assertFrameOutlines(['frame']);
+  assert.equal(await fillColor(), originalFill, 'The configured fill also identifies a selected frame');
+  await page.screenshot({ path: `${output}/frame-selection-light.png` });
+  const rightGrip = await page.locator('[data-selection-region-edge="right"]').boundingBox();
+  const grip = { x: rightGrip.x + rightGrip.width / 2, y: rightGrip.y + rightGrip.height / 2 };
+  await page.mouse.move(grip.x, grip.y); await page.mouse.down();
+  try {
+    await page.mouse.move(grip.x - 96, grip.y, { steps: 12 });
+    await node('inside').and(page.locator('[data-selection-preview]')).waitFor();
+    await assertFrameOutlines([]);
+    await page.keyboard.press('Escape');
+  } finally { await page.mouse.up(); }
+  await assertFrameOutlines(['frame']);
+  check('frame outlines mark single picks and full marquee hits, follow range previews and return on Escape');
+
+  const mixedBox = await marquee.boundingBox(), mixedStart = await geometry();
+  const frameHits = await page.evaluate(() => window.__canvasEditing.getState().selectionRegion.frameIds);
+  assert.deepEqual(frameHits, ['frame']);
+  const mixedFill = { x: mixedBox.x + mixedBox.width - 40, y: mixedBox.y + mixedBox.height / 2 };
+  await colorRegionAt(mixedFill);
+  const frameBox = await node('frame').boundingBox();
+  await page.mouse.move(mixedFill.x, mixedFill.y); await page.mouse.down();
+  await page.mouse.move(mixedFill.x + 30, mixedFill.y + 25, { steps: 12 });
+  const preview = await node('frame').boundingBox();
+  near(preview.x, frameBox.x + 30, 'frame preview x'); near(preview.y, frameBox.y + 25, 'frame preview y');
+  await assertFrameOutlines(['frame']);
+  assert.deepEqual(await geometry(), mixedStart, 'preview leaves stored positions at their origins');
+  await page.mouse.up();
+  assertMoved(mixedStart, await geometry(), ['frame', ...contents], 60, 50);
+  await assertMarqueeMoved(mixedBox, 30, 25);
+  await assertFrameOutlines(['frame']);
+  await selected(contents);
+  await undo(); assert.deepEqual(await geometry(), mixedStart);
+  await assertMarqueeMoved(mixedBox, 0, 0);
+  await redo(); assertMoved(mixedStart, await geometry(), ['frame', ...contents], 60, 50);
+  await dragPoint({ x: mixedFill.x + 30, y: mixedFill.y + 25 }, -24, 18, 'escape');
+  await assertMarqueeMoved(mixedBox, 30, 25);
+  assertMoved(mixedStart, await geometry(), ['frame', ...contents], 60, 50);
+  check('dragging the default node marquee moves its fully enclosed frame and cards once, with cancel, undo and redo');
+
+  await page.keyboard.down('Shift');
+  try { await marqueeNodes(['empty-b'], 12, contents); } finally { await page.keyboard.up('Shift'); }
+  const additiveStart = await geometry(), additiveBox = await marquee.boundingBox();
+  const memberHeader = await node('inside').locator('[data-node-details-header]').first().boundingBox();
+  const memberPoint = { x: memberHeader.x + memberHeader.width * .6, y: memberHeader.y + memberHeader.height / 2 };
+  assert.ok(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.drag-handle'), memberPoint));
+  await dragPoint(memberPoint, 28, 17);
+  const additiveEnd = await geometry();
+  const frameDx = additiveEnd[0].position.x - additiveStart[0].position.x;
+  const frameDy = additiveEnd[0].position.y - additiveStart[0].position.y;
+  assert.ok(frameDx > 40 && frameDy > 20);
+  assertMoved(additiveStart, additiveEnd, ['frame', ...contents, 'empty-b'], frameDx, frameDy);
+  await assertMarqueeMoved(additiveBox, frameDx * .5, frameDy * .5);
+  await undo(); assert.deepEqual(await geometry(), additiveStart);
+  check('dragging an earlier member by its native header carries the spatial hits from both additive marquee ranges');
+
+  await fixture({ zoom: 0.5, frames: true });
+  const emptyFrames = ['empty-a', 'empty-b'];
+  await marqueeNodes(emptyFrames, 12, []);
+  await assertFrameOutlines(emptyFrames);
+  const emptyBox = await marquee.boundingBox(), emptyStart = await geometry();
+  const emptyGap = { x: emptyBox.x + emptyBox.width / 2, y: emptyBox.y + emptyBox.height / 2 };
+  await colorRegionAt(emptyGap);
+  assert.equal(await page.locator('[data-selection-size-pad]').count(), 0);
+  await dragPoint(emptyGap, -27, 14);
+  assertMoved(emptyStart, await geometry(), emptyFrames, -54, 28);
+  await selected([]);
+  await assertMarqueeMoved(emptyBox, -27, 14, 'nodes', false);
+  await undo(); assert.deepEqual(await geometry(), emptyStart);
+  await assertMarqueeMoved(emptyBox, 0, 0, 'nodes', false);
+  check('a marquee containing only unlinked empty frames moves and undoes without switching object type');
+
+  await marqueeNodes(['partial-out', ...emptyFrames], 12, ['partial-out']);
+  const separateStart = await geometry(), separateBox = await marquee.boundingBox();
+  const card = await cardPoint('partial-out');
+  await colorRegionAt(card);
+  await dragPoint(card, 15, -10);
+  assertMoved(separateStart, await geometry(), ['partial-out', ...emptyFrames], 30, -20);
+  await page.locator('[data-selection-move]').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  assertMoved(separateStart, await geometry(), ['partial-out', ...emptyFrames], 40, -20);
+  await assertMarqueeMoved(separateBox, 20, -10);
+  await page.locator('[data-selection-target="edges"]').click();
+  await selected([]);
+  await assertFrameOutlines([]);
+  await page.locator('[data-selection-target="frames"]').click();
+  await selected(emptyFrames);
+  await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await page.locator('html[data-theme="dark"]').waitFor();
+  await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 110, zoom: .6 }, { duration: 0 }));
+  await waitForPaintedZoom(.6);
+  await assertFrameOutlines(emptyFrames);
+  await page.screenshot({ path: `${output}/frame-selection-dark.png` });
+  await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light'));
+  const filteredStart = await geometry();
+  await page.locator('[data-selection-move]').focus();
+  await page.keyboard.press('ArrowDown');
+  assertMoved(filteredStart, await geometry(), emptyFrames, 0, 1);
+  check('one card and two unlinked frames share pointer and keyboard movement, and the frame filter moves only the frames');
+}
+
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5206', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
+  await checkFrameMarquees();
   await fixture({ zoom: 0.6 });
   await marqueeNodes(['a'], 80);
   const singleBox = await marquee.boundingBox(), singleGeometry = await geometry(), singleWiring = await wiring();
@@ -268,7 +429,7 @@ try {
     // height limit at an intermediate width before the pointer reaches its target.
     await fixture({ zoom, preselect: true, longAnswer: true });
     const cornerBefore = await geometry();
-    const corner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(corner);
+    const corner = await page.locator('[data-shape-node-id="a"] [data-selection-resize="both"]').boundingBox(); assert.ok(corner);
     await dragPoint({ x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, 40 * zoom, 60 * zoom);
     const cornerAfter = await geometry();
     for (const id of ['a', 'b']) {
@@ -283,7 +444,7 @@ try {
 
     await fixture({ zoom, preselect: true, locked: true, longAnswer: true });
     const mixedBefore = await geometry();
-    const mixedCorner = await page.locator('[data-selection-resize="both"]').boundingBox(); assert.ok(mixedCorner);
+    const mixedCorner = await page.locator('[data-shape-node-id="a"] [data-selection-resize="both"]').boundingBox(); assert.ok(mixedCorner);
     await dragPoint({ x: mixedCorner.x + mixedCorner.width / 2, y: mixedCorner.y + mixedCorner.height / 2 }, 2 * zoom, 60 * zoom);
     const mixedAfter = await geometry();
     const locked = mixedAfter.find(item => item.id === 'a'), free = mixedAfter.find(item => item.id === 'b');
@@ -351,11 +512,91 @@ try {
   await page.keyboard.down('Control');
   await node('c').locator('.drag-handle').first().click({ position: { x: 80, y: 20 } });
   await page.keyboard.up('Control'); await selected(['a', 'b', 'c']);
+  await assertSelectionPadding(['a', 'b', 'c']);
   await selectPair(); await selected(['a', 'b']);
   await page.keyboard.down('Shift');
   await node('d').locator('.drag-handle').first().click({ position: { x: 80, y: 20 } });
   await page.keyboard.up('Shift'); await selected(['a', 'b', 'd']);
   check('Ctrl and Shift still append outside nodes instead of dismissing the selection');
+  for (const zoom of [0.25, 1, 1.5]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }, { duration: 0 }), zoom);
+    // The store publishes the new zoom before the viewport paints its transform.
+    await waitForPaintedZoom(zoom);
+    await assertSelectionPadding(['a', 'b', 'd']);
+  }
+  check('the fitted selection leaves eight screen CSS pixels on every side across camera zooms');
+
+  for (const [modifier, zoom] of [['Control', .25], ['Shift', .6]]) {
+    await fixture({ zoom });
+    await node('a').locator('.drag-handle').first().click();
+    await node('d').locator('.drag-handle').first().click({ modifiers: [modifier] });
+    await selected(['a', 'd']); await assertSelectionPadding(['a', 'd']);
+    const original = await geometry(), history = await page.evaluate(() => window.__store.getState().historyIndex);
+    const grip = page.locator('[data-selection-region-edge="right"]');
+    const handle = await grip.boundingBox(), start = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+    const outline = await page.locator('[data-selection-resizer]').boundingBox();
+    await page.mouse.click(start.x, start.y); await selected(['a', 'd']);
+    await dragPoint(start, -32, 0, 'escape');
+    await selected(['a', 'd']); await assertSelectionPadding(['a', 'd']);
+    assert.equal(await marquee.count(), 0, 'Cancel restores the picked membership, including holes within its bounds');
+    await dragPoint(start, -32, 0);
+    await selected(['a', 'b']);
+    const narrowed = await marquee.boundingBox();
+    near(narrowed.x, outline.x, 'fixed opposite edge'); near(narrowed.width, outline.width - 32, 'fitted range shrinks with the pointer');
+    await dragPoint({ x: start.x - 32, y: start.y }, 32, 0);
+    await selected(['a', 'b', 'c', 'd']);
+    assert.deepEqual(await geometry(), original);
+    assert.equal(await page.evaluate(() => window.__store.getState().historyIndex), history, 'Range edits leave graph history intact');
+    check(`${modifier} selection at ${zoom} zoom cancels or commits a range edit and reselects enclosed nodes`);
+  }
+
+  for (const edge of ['top', 'right', 'bottom', 'left', 'top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+    await fixture({ zoom: .6, preselect: true });
+    const original = await geometry();
+    const outline = await page.locator('[data-selection-resizer]').boundingBox();
+    const handle = await page.locator(`[data-selection-region-edge="${edge}"]`).boundingBox();
+    const dx = edge.includes('left') ? -16 : edge.includes('right') ? 16 : 0;
+    const dy = edge.includes('top') ? -16 : edge.includes('bottom') ? 16 : 0;
+    await dragPoint({ x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }, dx, dy);
+    const after = await marquee.boundingBox();
+    near(after.x, outline.x + Math.min(dx, 0), `${edge} moves the left boundary`);
+    near(after.y, outline.y + Math.min(dy, 0), `${edge} moves the top boundary`);
+    near(after.width, outline.width + Math.abs(dx), `${edge} updates the range width`);
+    near(after.height, outline.height + Math.abs(dy), `${edge} updates the range height`);
+    await selected(['a', 'b']);
+    assert.deepEqual(await geometry(), original);
+  }
+  check('the first drag from every fitted side and corner edits the range without resizing a member');
+
+  await fixture({ zoom: .6 });
+  await node('a').locator('.drag-handle').first().click();
+  await node('b').locator('.drag-handle').first().click({ modifiers: ['Control'] });
+  await selected(['a', 'b']);
+  const padBefore = await geometry();
+  const padBox = await page.locator('[data-selection-size-pad]').boundingBox();
+  const padX = padBox.x + padBox.width / 2, padY = padBox.y + padBox.height / 2;
+  await page.mouse.move(padX, padY); await page.mouse.down();
+  await page.mouse.move(padX + 24, padY);
+  await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'a').width > width, padBefore[0].width);
+  await page.mouse.up();
+  const padAfter = await geometry();
+  const widthDelta = padAfter[0].width - padBefore[0].width;
+  assert.ok(widthDelta > 0);
+  for (const [index, item] of padAfter.entries()) {
+    const change = ['a', 'b'].includes(item.id) ? widthDelta : 0;
+    assert.equal(item.width, padBefore[index].width + change);
+    assert.equal(item.height, padBefore[index].height);
+    assert.deepEqual(item.position, padBefore[index].position);
+  }
+  await assertSelectionPadding(['a', 'b']);
+  await undo(); assert.deepEqual(await geometry(), padBefore);
+  await page.locator('[data-selection-region-edge="right"]').focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await marquee.waitFor();
+  await page.waitForFunction(() => document.activeElement?.dataset.selectionRegionEdge === 'right');
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await geometry(), padBefore);
+  check('the fitted pad resizes members in one undo step and range arrow keys retain focus after conversion');
 
   for (const modifier of ['Control', 'Shift']) {
     await probe(`${modifier} toggles a node beneath the selected color region in both directions`, async () => {

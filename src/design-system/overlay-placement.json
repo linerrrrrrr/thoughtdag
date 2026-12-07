@@ -524,7 +524,7 @@
           "natural": "窗口中央的附件面板，文件预览、名称与可编辑文本都在框内。",
           "fallback": "留出四周内距，限制面板宽度和高度，内容与原尺寸图片可以滚动。",
           "evidence": [
-            "src/components/QuestionAttachments.tsx#<QuestionAttachmentDialog",
+            "src/components/AttachmentHost.tsx#<QuestionAttachmentDialog",
             "src/components/QuestionAttachmentDialog.tsx#data-question-attachment-dialog",
             "src/components/QuestionAttachmentDialog.css#.question-attachment-backdrop"
           ]
@@ -629,7 +629,7 @@
           "coexistence": "独立于画布工具卡。左右阅读面板同时出现时，按尺寸给左侧材料阅读器和中间画布分配宽度。",
           "evidence": [
             "src/components/NodeDetailsButton.tsx#data-node-details",
-            "src/components/focus-panel/index.tsx#data-focus-panel",
+            "src/components/focus-panel/ReadingPanelShell.tsx#data-focus-panel",
             "src/App.tsx#const panelOpen = panelMode"
           ]
         },

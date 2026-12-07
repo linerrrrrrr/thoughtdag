@@ -67,7 +67,7 @@ try {
     resolveDir: join(root, 'src/store'), loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle,
     plugins: [{ name: 'offline-model', setup(builder) {
       builder.onLoad({ filter: /[/\\]background-model\.ts$/ }, () => ({
-        contents: 'export function backgroundCall() { throw new Error("Unexpected model request"); }',
+        contents: 'export function streamApiAnswer() { throw new Error("Unexpected model request"); }',
       }));
     } }],
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });

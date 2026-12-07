@@ -49,7 +49,7 @@ try {
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../../store/projects') contents = stubs['./projects'];
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=async()=>"/fixture/canvas/external";';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === './node-file-context') contents = 'export const agentFileContext=async()=>({note:"", targets:[]}), finishAgentFileEdits=async()=>{}, showAgentFilePreview=()=>false;';
-        if (args.importer.endsWith('agent-runtime.ts') && args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{};';
+        if (args.importer.endsWith('agent-runtime.ts') && args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{}; export const nodeAttachmentBytes=async()=>"";';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../persistence') contents = 'export const flushPendingWrites=async()=>{};';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
         if (args.importer.endsWith('codex-history.ts') && args.path === '../context-bundle') contents = stubs['../lib/context-bundle'];

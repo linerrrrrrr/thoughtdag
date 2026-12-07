@@ -14,6 +14,7 @@ import { normalizeConversationGraph } from '../lib/normalize-graph';
 import { ensureCanvasWorkspace } from '../lib/canvas-workspace';
 import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
 import { ensureAgentHost } from '../lib/agents/host';
+import { drainPromptImports, reviewPromptReceipts, suspendPromptQueues, watchPromptRuns } from './prompt-queues';
 
 // Project layer: each canvas persists under its own storage key; this
 // module owns the metadata list and the switching choreography.
@@ -149,6 +150,7 @@ export function bootProjects(): Promise<void> {
   bootPromise ??= (async () => {
     // The graph store also imports project helpers. Subscribe once both modules are initialized.
     useStore.subscribe(touchProjectOnGraphChange);
+    watchPromptRuns();
     let meta = await idbGet<ProjectIndex>(META_KEY);
     if (!meta || meta.projects.length === 0) {
       const legacy = await idbGet<string>(LEGACY_KEY); // raw persist envelope string
@@ -166,6 +168,8 @@ export function bootProjects(): Promise<void> {
     useProjects.setState({ projects: meta.projects, folders: meta.folders ?? [], activeId: meta.activeId });
     useStore.persist.setOptions({ name: projectStorageKey(meta.activeId) });
     await useStore.persist.rehydrate(); // fires onFinishHydration → App gate opens
+    if (!useStore.persist.hasHydrated()) throw new Error('Canvas could not be restored.');
+    reviewPromptReceipts(meta.activeId);
     void restoreProjectVisuals(meta.activeId).catch(error => console.warn('[thoughtdag] preview recovery failed:', error));
     await prepareCanvasFolders(meta.projects);
     window.addEventListener('focus', () => { void refreshProjectIndex().catch(() => undefined); });
@@ -203,6 +207,8 @@ export async function switchProject(id: string): Promise<void> {
   if (switching || id === activeId || !projects.some((p) => p.id === id)) return;
   useProjects.setState({ switching: true });
   try {
+    if (activeId) suspendPromptQueues(activeId);
+    if (activeId) await drainPromptImports(activeId);
     await drainGenerations();
     await flushPendingWrites();
     const saved = await editIndex(index => index.projects.some(p => p.id === id) ? {
@@ -213,11 +219,18 @@ export async function switchProject(id: string): Promise<void> {
     suppressTouch = true;
     useStore.persist.setOptions({ name: projectStorageKey(id) });
     await useStore.persist.rehydrate();
+    if (!useStore.persist.hasHydrated()) {
+      useStore.persist.setOptions({ name: activeId ? projectStorageKey(activeId) : LEGACY_KEY });
+      if (activeId) await editIndex(index => ({ ...index, activeId }));
+      toast('error', t('promptQueue.restoreFailed'));
+      return;
+    }
     useStore.setState({ selectedNodeId: null, selectedNodeIds: [] });
     // opening IS unarchiving: archived means "hidden from the lists", and
     // a canvas the user just switched to is back in the working set —
     // whether opened from the canvas menu or a source link.
     useProjects.setState({ activeId: id });
+    reviewPromptReceipts(id);
     void restoreProjectVisuals(id).catch(error => console.warn('[thoughtdag] preview recovery failed:', error));
   } finally {
     suppressTouch = false;
@@ -321,7 +334,7 @@ if (import.meta.env.DEV) {
 let touchTimer: ReturnType<typeof setTimeout> | null = null;
 function touchProjectOnGraphChange(state: StoreState, prev: StoreState) {
   if (suppressTouch) return;
-  if (!editedNodesChanged(state, prev) && state.edges === prev.edges) return;
+  if (!editedNodesChanged(state, prev) && state.edges === prev.edges && state.queueEntries === prev.queueEntries) return;
   const { activeId } = useProjects.getState();
   if (!activeId) return;
   if (touchTimer) clearTimeout(touchTimer);

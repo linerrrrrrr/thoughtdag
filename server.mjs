@@ -1060,6 +1060,9 @@ app.post('/api/stream', async (req, res) => {
     return;
   }
   const { entry, id: actualModelId, reroutedFrom } = resolved;
+  const left = new AbortController();
+  const abortSignal = left.signal;
+  res.once('close', () => { if (!res.writableFinished) left.abort(); });
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -1121,6 +1124,7 @@ app.post('/api/stream', async (req, res) => {
     const result = streamText({
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       model: gatewayOnline ? entry.online() : entry.model(),
+      abortSignal,
       system: prompt.system,
       messages: prompt.messages,
       providerOptions: entry.providerOptions,
@@ -1191,6 +1195,7 @@ app.post('/api/stream', async (req, res) => {
         throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
       }
     }
+    if (abortSignal.aborted) return;
     if (holdback && !holdback.startsWith('<tool_call')) {
       emittedChars += holdback.length;
       res.write(`data: ${JSON.stringify({ text: holdback })}\n\n`);
@@ -1201,11 +1206,12 @@ app.post('/api/stream', async (req, res) => {
     if (gatewayOnline && emittedChars === 0) {
       const retry = streamText({
         model: entry.model(), system: prompt.system, messages: prompt.messages,
-        providerOptions: entry.providerOptions,
+        providerOptions: entry.providerOptions, abortSignal,
       });
       for await (const part of retry.fullStream) {
         if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
         else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
+        else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
       }
     }
 
@@ -1219,8 +1225,9 @@ app.post('/api/stream', async (req, res) => {
         .join('\n\n');
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
       const synth = streamText({
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
         model: entry.model(),
+        abortSignal,
         system: prompt.system,
         messages: [
           ...prompt.messages,
@@ -1236,11 +1243,13 @@ app.post('/api/stream', async (req, res) => {
         providerOptions: entry.providerOptions,
       });
       for await (const part of synth.fullStream) {
-        if (part.type === 'text-delta') res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`);
+        if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
         else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
+        else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
       }
     }
 
+    if (abortSignal.aborted) return;
     if (emittedChars === 0) {
       const fr = await result.finishReason.catch(() => 'unknown');
       res.write(`data: ${JSON.stringify({ error: `Model produced no text (finish: ${fr}, model: ${entry.modelId ?? actualModelId}${gatewayOnline ? ' via :online' : ''})` })}\n\n`);
@@ -1250,18 +1259,17 @@ app.post('/api/stream', async (req, res) => {
     }
 
     const usage = await result.totalUsage;
-    if (usage) {
-      res.write(`data: ${JSON.stringify({ usage })}\n\n`);
-    }
+    res.write(`data: ${JSON.stringify({ model: actualModelId, usage })}\n\n`);
 
     res.write('data: [DONE]\n\n');
     res.end();
   } catch (err) {
+    if (abortSignal.aborted) return;
     console.error('Stream error:', err);
     // The vision stand-in failed (its window is usually far smaller than
     // the chosen model's): retry ONCE with the original model, images
     // replaced by their companion text — which is already in the context.
-    if (reroutedFrom) {
+    if (reroutedFrom && emittedChars === 0) {
       try {
         const original = resolveModel(reroutedFrom, false, providers);
         if (original) {
@@ -1270,6 +1278,7 @@ app.post('/api/stream', async (req, res) => {
           const rescue = streamText({
             maxOutputTokens: MAX_OUTPUT_TOKENS,
             model: original.entry.model(),
+            abortSignal,
             system: plainPrompt.system,
             messages: plainPrompt.messages,
             providerOptions: original.entry.providerOptions,
@@ -1279,13 +1288,15 @@ app.post('/api/stream', async (req, res) => {
             else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
             else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
           }
+          if (abortSignal.aborted) return;
           const usage = await rescue.totalUsage.catch(() => null);
-          if (usage) res.write(`data: ${JSON.stringify({ usage })}\n\n`);
+          res.write(`data: ${JSON.stringify({ model: reroutedFrom, usage })}\n\n`);
           res.write('data: [DONE]\n\n');
           res.end();
           return;
         }
       } catch (rescueErr) {
+        if (abortSignal.aborted) return;
         console.error('Image-fallback rescue failed:', rescueErr);
         err = rescueErr;
       }

@@ -290,6 +290,56 @@
     "storyId": "parts-controls--artifact"
   },
   {
+    "key": "AttachmentBody",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "AttachmentBody",
+    "group": "content",
+    "title": "附件阅读正文",
+    "description": "阅读已保存的文件内容。",
+    "category": "提问附件",
+    "storyId": "parts-content--attachment-body"
+  },
+  {
+    "key": "AttachmentDetails",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "AttachmentDetails",
+    "group": "content",
+    "title": "附件详情",
+    "description": "返回原页或关闭右侧文件详情。",
+    "category": "提问附件",
+    "storyId": "parts-content--attachment-details"
+  },
+  {
+    "key": "AttachmentEditFields",
+    "file": "src/components/AttachmentEditFields.tsx",
+    "symbol": "AttachmentEditFields",
+    "group": "content",
+    "title": "附件名称和文本",
+    "description": "编辑文件名和模型可读文本并保存。",
+    "category": "提问附件",
+    "storyId": "parts-content--attachment-edit-fields"
+  },
+  {
+    "key": "AttachmentHost",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "AttachmentHost",
+    "group": "content",
+    "title": "打开附件",
+    "description": "从已发送的问题查看附件。",
+    "category": "提问附件",
+    "storyId": "parts-content--attachment-host"
+  },
+  {
+    "key": "AttachmentRowButton",
+    "file": "src/components/focus-panel/AttachmentsSection.tsx",
+    "symbol": "AttachmentRowButton",
+    "group": "content",
+    "title": "资料页附件入口",
+    "description": "从文件名或缩略图进入附件。",
+    "category": "节点阅读侧栏",
+    "storyId": "parts-content--attachment-row-button"
+  },
+  {
     "key": "AttachmentsSection",
     "file": "src/components/focus-panel/AttachmentsSection.tsx",
     "symbol": "AttachmentsSection",
@@ -391,6 +441,16 @@
     "storyId": "parts-canvas--canvas-files-panel"
   },
   {
+    "key": "CanvasFunctionDetail",
+    "file": "src/components/ui/CanvasFunctionDetail.tsx",
+    "symbol": "CanvasFunctionDetail",
+    "group": "controls",
+    "title": "函数详情",
+    "category": "设置",
+    "description": "切换属性，查看效果与当前函数。",
+    "storyId": "parts-controls--canvas-function-detail"
+  },
+  {
     "key": "CanvasLayoutChoices",
     "file": "src/components/CanvasLayoutChoices.tsx",
     "symbol": "CanvasLayoutChoices",
@@ -483,6 +543,24 @@
     "storyId": "parts-controls--canvas-model-menu"
   },
   {
+    "key": "CanvasPromptQueue",
+    "file": "src/components/prompt-queue/CanvasPromptQueues.tsx",
+    "symbol": "CanvasPromptQueue",
+    "group": "canvas",
+    "title": "CanvasPromptQueue",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-prompt-queue"
+  },
+  {
+    "key": "CanvasPromptQueues",
+    "file": "src/components/prompt-queue/CanvasPromptQueues.tsx",
+    "symbol": "CanvasPromptQueues",
+    "group": "canvas",
+    "title": "CanvasPromptQueues",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-prompt-queues"
+  },
+  {
     "key": "CanvasSettingSwitch",
     "file": "src/components/CanvasSettingSwitch.tsx",
     "symbol": "CanvasSettingSwitch",
@@ -504,9 +582,9 @@
     "file": "src/components/ui/CanvasTypographyCurve.tsx",
     "symbol": "CanvasTypographyCurve",
     "group": "controls",
-    "title": "画布字号曲线",
+    "title": "属性测量曲线",
     "category": "设置",
-    "description": "拖动曲线的控制点，或聚焦控制点后用方向键调整。",
+    "description": "拖动或用方向键选择倍率，查看尺寸。",
     "storyId": "parts-controls--canvas-typography-curve"
   },
   {
@@ -997,6 +1075,16 @@
     "storyId": "parts-content--file-attachment-header"
   },
   {
+    "key": "FileContent",
+    "file": "src/components/AttachmentHost.tsx",
+    "symbol": "FileContent",
+    "group": "content",
+    "title": "文本附件",
+    "description": "在右栏阅读原始文本。",
+    "category": "提问附件",
+    "storyId": "parts-content--file-content"
+  },
+  {
     "key": "FileIdentity",
     "file": "src/components/FileIdentity.tsx",
     "symbol": "FileIdentity",
@@ -1117,6 +1205,28 @@
     "storyId": "parts-canvas--frame-settings"
   },
   {
+    "key": "FunctionCurveEditor",
+    "file": "src/components/FunctionCurveEditor.tsx",
+    "symbol": "FunctionCurveEditor",
+    "group": "controls",
+    "selector": "[data-function-curve-editor]",
+    "title": "函数图与公式",
+    "category": "设置",
+    "description": "拖动控制点或展开函数式编辑草稿。",
+    "storyId": "parts-controls--function-curve-editor"
+  },
+  {
+    "key": "FunctionEditorController",
+    "file": "src/components/FunctionEditorController.tsx",
+    "symbol": "FunctionEditorController",
+    "group": "controls",
+    "selector": "[data-function-curve-editor]",
+    "title": "函数编辑与应用",
+    "category": "设置",
+    "description": "编辑、撤销、应用或恢复当前函数。",
+    "storyId": "parts-controls--function-editor-controller"
+  },
+  {
     "key": "GeometryEditor",
     "file": "src/components/SelectionToolbar.tsx",
     "symbol": "GeometryEditor",
@@ -1135,6 +1245,15 @@
     "category": "对话框与通知",
     "description": "悬停或用 Tab 聚焦图标和文字按钮，点击展开文件名，比较裁切前后的提示。",
     "storyId": "parts-controls--global-tooltip"
+  },
+  {
+    "key": "GuidanceBubbles",
+    "file": "src/components/prompt-queue/GuidanceBubbles.tsx",
+    "symbol": "GuidanceBubbles",
+    "group": "content",
+    "title": "GuidanceBubbles",
+    "preview": "product-page",
+    "storyId": "parts-content--guidance-bubbles"
   },
   {
     "key": "HandoffLine",
@@ -1215,6 +1334,16 @@
     "category": "文档与附件",
     "description": "在原始页面里选择文本，查看选中的内容。",
     "storyId": "parts-content--html-material-view"
+  },
+  {
+    "key": "ImageDialog",
+    "file": "src/components/QuestionAttachmentDialog.tsx",
+    "symbol": "ImageDialog",
+    "group": "content",
+    "title": "图片原图预览",
+    "description": "在适合窗口与原始尺寸之间切换。",
+    "category": "提问附件",
+    "storyId": "parts-content--image-dialog"
   },
   {
     "key": "ImageFigure",
@@ -1910,6 +2039,53 @@
     "storyId": "parts-content--project-uuid"
   },
   {
+    "key": "PromptQueue",
+    "file": "src/components/prompt-queue/PromptQueue.tsx",
+    "symbol": "PromptQueue",
+    "group": "content",
+    "title": "PromptQueue",
+    "preview": "product-page",
+    "storyId": "parts-content--prompt-queue"
+  },
+  {
+    "key": "PromptQueueDragPreview",
+    "file": "src/components/prompt-queue/PromptQueueDragPreview.tsx",
+    "symbol": "PromptQueueDragPreview",
+    "group": "content",
+    "title": "PromptQueueDragPreview",
+    "preview": "product-page",
+    "storyId": "parts-content--prompt-queue-drag-preview"
+  },
+  {
+    "key": "PromptQueueRow",
+    "file": "src/components/prompt-queue/PromptQueueRow.tsx",
+    "symbol": "PromptQueueRow",
+    "group": "content",
+    "title": "PromptQueueRow",
+    "preview": "product-page",
+    "storyId": "parts-content--prompt-queue-row"
+  },
+  {
+    "key": "PromptQueueSourceHandle",
+    "file": "src/components/NodeConnectionHandles.tsx",
+    "symbol": "PromptQueueSourceHandle",
+    "group": "canvas",
+    "title": "PromptQueueSourceHandle",
+    "preview": "product-page",
+    "storyId": "parts-canvas--prompt-queue-source-handle"
+  },
+  {
+    "key": "PropertyOverviewMap",
+    "file": "src/components/PropertyOverviewMap.tsx",
+    "symbol": "PropertyOverviewMap",
+    "group": "controls",
+    "selector": ".property-overview-map",
+    "title": "属性部位示意图",
+    "category": "设置",
+    "description": "点选图内标记，查看对应部位的尺寸。",
+    "storyId": "parts-controls--property-overview-map"
+  },
+  {
     "key": "ProviderConnectionForm",
     "file": "src/components/ui/WorkspaceSettings.tsx",
     "symbol": "WorkspaceSettings",
@@ -1925,9 +2101,9 @@
     "file": "src/components/QuestionAttachmentDialog.tsx",
     "symbol": "QuestionAttachmentDialog",
     "group": "content",
-    "title": "提问附件详情",
+    "title": "图片附件预览",
     "category": "提问附件",
-    "description": "查看附件内容，更改可编辑文本或关闭详情。",
+    "description": "查看原图，编辑名称或图片说明。",
     "storyId": "parts-content--question-attachment-dialog"
   },
   {
@@ -2046,6 +2222,16 @@
     "description": "阅读来自该材料的提问，收起后可以用底部讨论标签重新打开。",
     "category": "阅读与展示",
     "storyId": "parts-content--reader-thread-rail"
+  },
+  {
+    "key": "ReadingPanelShell",
+    "file": "src/components/focus-panel/ReadingPanelShell.tsx",
+    "symbol": "ReadingPanelShell",
+    "group": "content",
+    "title": "右侧阅读栏",
+    "description": "拖动左边缘调整阅读宽度。",
+    "category": "节点阅读侧栏",
+    "storyId": "parts-content--reading-panel-shell"
   },
   {
     "key": "ReasoningDisclosure",
@@ -2192,17 +2378,6 @@
     "storyId": "parts-controls--rule-property-fields"
   },
   {
-    "key": "RuleSpecimen",
-    "file": "src/components/ui/DesignRuleOverview.tsx",
-    "symbol": "RuleSpecimen",
-    "group": "controls",
-    "selector": ".rule-map-art",
-    "title": "属性部位示意图",
-    "category": "设置",
-    "description": "点选图内标记，查看对应部位的尺寸。",
-    "storyId": "parts-controls--rule-specimen"
-  },
-  {
     "key": "RunnableNode",
     "file": "src/components/RunnableNode.tsx",
     "symbol": "RunnableNode",
@@ -2289,7 +2464,7 @@
     "group": "canvas",
     "title": "框选范围手柄",
     "category": "画布选区与分区",
-    "description": "沿蓝框的左边或右边拖动可改宽，沿上边或下边拖动可改高，四个角都可同时改宽高。越过节点时，选中状态随之更新。缩到一点后，拖动右下角可重新展开。",
+    "description": "鼠标拖框或按 Ctrl／Shift 加选节点后，拖动外框的边可调整选取范围，拖动角可同时调整宽高。松手后按新范围选取。缩到一点后，拖动右下角可重新展开。",
     "storyId": "parts-canvas--selection-region-resize-handle"
   },
   {
@@ -2299,7 +2474,7 @@
     "group": "canvas",
     "title": "批量调整节点边缘",
     "category": "画布选区与分区",
-    "description": "框选后，拖动任一选中对象的边或角可批量调节尺寸。在选区属性中启用画布尺寸调整，也可直接拖动整组的包围框。",
+    "description": "拖动选中节点自身的边或角可批量调节节点尺寸。也可以使用选区旁的尺寸摇杆。",
     "storyId": "parts-canvas--selection-resize-controls"
   },
   {

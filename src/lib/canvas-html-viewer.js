@@ -1,10 +1,11 @@
-import { canvasTypeVariables } from './canvas-typography';
+import { canvasFunctionStyles } from './canvas-function-styles';
 import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
 import { readerDockGeometry } from './reader-dock';
 import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
 import { uiRect, uiViewport } from './ui-scale';
+import { handleFocusPanelTabKey } from './focus-panel-tabs';
 
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
@@ -13,6 +14,7 @@ import { uiRect, uiViewport } from './ui-scale';
   const world = flow.querySelector('.react-flow__viewport');
   const initial = JSON.parse(flow.dataset.exportCamera);
   const typography = JSON.parse(flow.dataset.exportTypography);
+  const variables = canvasFunctionStyles(typography, flow.dataset.exportFunctionContext && JSON.parse(flow.dataset.exportFunctionContext));
   const panelHost = flow.closest('[data-canvas-workspace]');
   let { x, y, zoom } = initial;
   let styledZoom = zoom;
@@ -110,7 +112,7 @@ import { uiRect, uiViewport } from './ui-scale';
     if (zoom !== styledZoom) {
       styledZoom = zoom;
       flow.style.setProperty('--tdag-zoom', zoom);
-      for (const [name, value] of Object.entries(canvasTypeVariables(typography, zoom))) {
+      for (const [name, value] of Object.entries(variables(zoom))) {
         flow.style.setProperty(name, value);
       }
       queueGeometry(shells);
@@ -304,6 +306,16 @@ import { uiRect, uiViewport } from './ui-scale';
     const el = e.target;
     if (!(el instanceof Element)) return;
     if (!el.closest('.reader-related-questions')) closeRelatedQuestions(false);
+    const focusTab = el.closest('[data-focus-tab]');
+    if (focusTab) {
+      for (const tab of focusTab.parentElement.querySelectorAll('[data-focus-tab]')) {
+        const selected = tab === focusTab;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).inert = !selected;
+      }
+      return;
+    }
     if (el.closest('[data-frame-nav-trigger]')) return openFrames();
     const frame = el.closest('[data-frame-nav-id]');
     if (frame) {
@@ -397,6 +409,8 @@ import { uiRect, uiViewport } from './ui-scale';
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { if (!closeFrames(true) && !closeRelatedQuestions(true) && !closeReader()) closeDetails(); return; }
     const el = e.target;
+    if (!(el instanceof Element)) return;
+    if (el.matches('[data-focus-tab]')) return handleFocusPanelTabKey(e);
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (el.matches('.react-flow__node[data-id],[data-overview-ruler-mark]')) { e.preventDefault(); el.click(); }
   });

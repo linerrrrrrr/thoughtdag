@@ -210,6 +210,7 @@ async function comparePixels(page, before, after, samples) {
 }
 
 async function captureReference(editor, selectors, prefix) {
+  await editor.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
   await editor.screenshot({ ...snap, path: resolve(output, prefix + '-original.png') });
   const reference = await frozenCanvas(editor);
   try {
@@ -359,6 +360,7 @@ async function check(browser, url, options) {
         flow.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log2(target / current) / .002, ctrlKey: true, cancelable: true }));
       }, zoom);
       await editor.evaluate(zoom => window.__rf.setViewport({ x: 28, y: 28, zoom }, { duration: 0 }), zoom);
+      await editor.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
       await Promise.all([settle(editor), settle(page)]);
       // Query by paint color so this comparison is independent of the exporter's ID mapping.
       const minimapBoxes = surface => surface.locator('.react-flow__minimap-node[x="510"][y="540"]').evaluateAll(rects =>

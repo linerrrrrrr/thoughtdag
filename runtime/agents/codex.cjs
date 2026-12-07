@@ -212,7 +212,9 @@ function createCodexEventProjector(run) {
         return put(`event:${++serial}`, { kind: 'unknown', sourceType: method, title: method, status: 'completed', details: params, ...(typeof emittedAtMs === 'number' ? { startedAt: emittedAtMs } : {}) });
     }
   }
-  const userInput = (text) => put(`steer:${randomUUID()}`, { kind: 'user', sourceType: 'userMessage', phase: 'user', text, status: 'completed' });
+  const userInput = (text, requestId) => put(`steer:${requestId ?? randomUUID()}`, {
+    kind: 'user', sourceType: 'userMessage', phase: 'user', text, status: 'completed', ...(requestId && { requestId }),
+  });
   return { notification, finish, userInput };
 }
 
@@ -523,6 +525,7 @@ function createCodexRuntime({ log } = {}) {
       const runId = randomUUID();
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, threadId: null, turnId: null, text: '', final: null, waiting: false, emit, end: null, done: null,
+        guidanceTarget: req.queueRun, canvasFileScope: req.canvasFileScope,
         canvasTools: req.canvasTools === true,
         reservedThreads: new Set(), userTexts: [String(req.prompt ?? '')],
         // what this conversation already allowed for good (see README: `rule`)
@@ -672,6 +675,28 @@ function createCodexRuntime({ log } = {}) {
         }
       })();
       return runId;
+    },
+
+    guidanceScope(runId, target) {
+      const run = runs.get(runId);
+      const { sameTarget } = require('./guidance.cjs');
+      return run && !run.ended && !run.abortRequested && run.threadId && run.turnId
+        && run.canvasFileScope?.canvasId === target.projectId && sameTarget(run.guidanceTarget, target) ? run.canvasFileScope : null;
+    },
+
+    prepareGuidance(runId, target, requestId, prompt, files) {
+      if (!this.guidanceScope(runId, target)) return null;
+      const run = runs.get(runId);
+      const text = [prompt, files.length && [
+        'Files attached to this message. These are addressed snapshots. Use the file tools to read them.',
+        ...files.map(file => `${JSON.stringify(file.name)}: ${JSON.stringify(file.path)}`),
+      ].join('\n')].filter(Boolean).join('\n\n');
+      const threadId = run.threadId, expectedTurnId = run.turnId;
+      return async () => {
+        await send('turn/steer', { threadId, expectedTurnId, input: [{ type: 'text', text, text_elements: [] }] });
+        run.userTexts.push(text);
+        return () => run.projector.userInput(prompt, requestId);
+      };
     },
 
     async steer(runId, prompt) {
