@@ -26,6 +26,7 @@ const origin = process.env.APP_URL ?? `http://127.0.0.1:${server.httpServer.addr
 console.log('DOCX editing fixture:', origin);
 const browser = await chromium.launch({ executablePath, headless: true });
 const report = { baseline, browser: browser.version(), scenarios: [] };
+console.log('DOCX editing browser:', report.browser);
 
 async function scenario(cjk) {
   console.log('Opening DOCX engine:', cjk ? 'CJK' : 'standard');
@@ -36,6 +37,7 @@ async function scenario(cjk) {
   const second = cjk ? '第二笔独立高亮内容' : 'Second independent passage';
   const result = { engine: cjk ? 'cjk' : 'standard', failures: [] };
   report.scenarios.push(result);
+  const phase = name => { result.phase = name; };
   const expect = (condition, message) => {
     if (!condition) result.failures.push(message);
     if (!baseline) assert.ok(condition, message);
@@ -138,6 +140,7 @@ async function scenario(cjk) {
   };
   const profileSession = process.env.DOCX_EDITING_PROFILE || process.env.DOCX_EDITING_TRACE ? await context.newCDPSession(page) : undefined;
   try {
+    phase('load-application');
     await page.goto(origin);
     console.log('Loaded application:', result.engine);
     await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
@@ -155,6 +158,7 @@ async function scenario(cjk) {
     await page.locator('[data-docx-preview]').waitFor();
     await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
     await page.locator('.docx-preview-sheet').first().click({ position: { x: 55, y: 55 } });
+    phase('open-native-document');
     await engine.locator('.superdoc-text-run').first().waitFor({ timeout: 90000 });
     console.log('Opened native document:', result.engine);
     await engine.locator('.superdoc-text-run').filter({ hasText: phrase }).first().click();
@@ -219,6 +223,7 @@ async function scenario(cjk) {
       });
     }
     await pen.click();
+    phase('continuous-highlights');
     result.highlightCursor = await cursor(phrase);
     expect(result.highlightCursor !== 'text' && result.highlightCursor !== 'default', 'The active highlighter must change the actual text hit target cursor');
     result.highlightMs = await drag(phrase);
@@ -270,6 +275,7 @@ async function scenario(cjk) {
         .map(item => item.dataset.overviewRulerMark)) === JSON.stringify(handles), handles);
     }
     await erase();
+    phase('erase-and-export');
     result.eraseCursor = await cursor(phrase);
     expect(result.eraseCursor !== result.highlightCursor, 'Eraser and highlighter must have distinct cursors');
     const cleanVersion = await engine.evaluate(root => root.__docxSession.instance.ui.document.getVersion());
@@ -338,6 +344,7 @@ async function scenario(cjk) {
         frameP95Ms: frames[Math.floor(frames.length * .95)] ?? 0, maxFrameMs: Math.max(0, ...frames) };
     });
     if (!baseline && result.importedErased) {
+      phase('queued-strokes-and-save');
       // A deliberately slow native command exposes queue races independently of
       // machine speed: finish a stroke, switch ink, finish another and save.
       await engine.evaluate(root => {
@@ -371,16 +378,19 @@ async function scenario(cjk) {
       'Immediate save after two queued, differently colored strokes must retain both exact passages');
       result.queuedStrokesSaved = true;
       await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
+      phase('reload-saved-document');
       await page.reload();
       await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
       await page.locator('[data-docx-preview]').waitFor();
       await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
       await page.locator('.docx-preview-sheet').first().click({ position: { x: 55, y: 55 } });
+      phase('repaint-saved-custom-color');
       const repainted = engine.locator('.superdoc-text-run').filter({ hasText: imported }).first();
       await repainted.waitFor();
       result.customColorAfterReload = await repainted.evaluate(element => getComputedStyle(element).backgroundColor);
       expect(result.customColorAfterReload === 'rgb(86, 129, 179)', 'A custom highlight color must survive DOCX export and native reopen');
       expect(!await isMarked(styled), 'An erased inherited highlight must stay clear after native reopen');
+      phase('queued-keyboard-history');
       await repainted.click();
       await page.locator('[data-docx-toolbar]').waitFor();
       await page.locator('[data-docx-pen-colors]').click();
@@ -448,21 +458,54 @@ async function scenario(cjk) {
       });
     }
     expect(errors.length === 0, `No uncaught page errors: ${errors.join('; ')}`);
+    phase('complete');
     console.log(JSON.stringify({ engine: result.engine, highlightMs: result.highlightMs,
       secondHighlightMs: result.secondHighlightMs, eraseMs: result.eraseMs,
       firstStrokeScans: result.firstStrokeScans, telemetry: result.telemetry,
       pendingKeyboardHistory: result.pendingKeyboardHistory, failures: result.failures }));
   } catch (error) {
     result.error = String(error.stack ?? error);
-    result.diagnostics = await engine.evaluate(root => ({
-      firstParagraph: root.__docxSession?.instance?.activeEditor?.state?.doc.child(0).toJSON(),
-      selection: root.__docxSession?.instance?.ui.selection.getSnapshot(),
-      commands: window.__docxEditingProbe?.commands,
-      savedMarks: root.__docxSession?.attachment.documentHighlights,
-      painted: [...root.querySelectorAll('.superdoc-text-run')].slice(0, 4).map(element => ({
-        text: element.textContent, style: element.getAttribute('style'), background: getComputedStyle(element).backgroundColor,
-      })),
-    })).catch(() => undefined);
+    // A missing text run can mean startup failed, the page is virtualized out,
+    // or the renderer split the phrase. Capture each boundary without waiting
+    // for an engine locator that may itself be missing after reload.
+    result.diagnostics = await page.evaluate(() => {
+      const root = document.querySelector('[data-superdoc-scroll="editing-file"]');
+      const session = root?.__docxSession;
+      const attachment = session?.attachment ?? window.__store?.getState().nodes
+        .find(node => node.id === 'editing-node')?.data.attachments?.find(file => file.id === 'editing-file');
+      const geometry = element => {
+        if (!element) return null;
+        const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+        return { tag: element.tagName, className: String(element.className),
+          x: box.x, y: box.y, width: box.width, height: box.height,
+          display: style.display, visibility: style.visibility,
+          scrollTop: element.scrollTop, scrollLeft: element.scrollLeft,
+          scrollHeight: element.scrollHeight, clientHeight: element.clientHeight };
+      };
+      return {
+        url: location.href, viewport: window.__rf?.getViewport(), engine: geometry(root),
+        session: session && { status: session.status, started: session.started, suspended: !!session.suspended,
+          generation: session.generation, dirty: session.dirty, saving: session.saving,
+          hasInstance: !!session.instance, ownerConnected: session.owner?.isConnected },
+        attachment: attachment && { name: attachment.name, revision: attachment.editedDocxRevision,
+          editedContentLength: attachment.editedDocxContent?.length, editedText: attachment.editedText?.slice(0, 600) },
+        preview: geometry(document.querySelector('[data-docx-preview]')),
+        nodeText: document.querySelector('[data-id="editing-node"]')?.textContent.slice(0, 1200),
+        firstParagraph: session?.instance?.activeEditor?.state?.doc.child(0).toJSON(),
+        selection: session?.instance?.ui.selection.getSnapshot(),
+        commands: window.__docxEditingProbe?.commands,
+        savedMarks: attachment?.documentHighlights,
+        scrollports: root ? [root, ...root.querySelectorAll('*')].filter(element =>
+          /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight).map(geometry) : [],
+        pages: [...root?.querySelectorAll('.superdoc-page') ?? []].map(geometry),
+        painted: [...root?.querySelectorAll('.superdoc-text-run') ?? []].slice(0, 40).map(element => ({
+          text: element.textContent, style: element.getAttribute('style'), background: getComputedStyle(element).backgroundColor,
+          geometry: geometry(element),
+        })),
+      };
+    }).catch(diagnosticError => ({ error: String(diagnosticError) }));
+    console.error('DOCX editing failure:', result.engine, result.phase,
+      JSON.stringify({ session: result.diagnostics?.session, painted: result.diagnostics?.painted?.slice(0, 4) }));
     if (!baseline) throw error;
     console.error(result.error);
   } finally {

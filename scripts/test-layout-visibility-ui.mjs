@@ -199,6 +199,7 @@ async function check(surface, scenario, options, verify) {
     await verify?.();
     console.log('PASS', scenario);
   } catch (error) {
+    console.error('FAIL', scenario, error);
     await mkdir('local-tests/layout-visibility', { recursive: true });
     const filename = scenario.replace(/[^a-z0-9.-]+/gi, '-');
     await page.screenshot({ path: `local-tests/layout-visibility/${filename}.png` });

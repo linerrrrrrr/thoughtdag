@@ -1,7 +1,7 @@
 // Isolated document fixtures exercise canvas panning at the viewport edge.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { createSuperdocFixture } from './fixtures/superdoc-fixture.mjs';
 
@@ -21,6 +21,7 @@ const context = await browser.newContext({ viewport: { width: 1500, height: 1000
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
 const errors = [], consoleErrors = [], writes = [];
+let freezeDiagnostics;
 await mkdir('local-tests/document-viewport', { recursive: true });
 page.on('pageerror', error => errors.push(error.stack ?? error.message));
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
@@ -253,12 +254,14 @@ try {
     port.scrollTop += (line.top + line.height / 2 - box.top - box.height / 2) * port.offsetHeight / box.height;
   }, docxAnchor);
   const beforeFreeze = await captureReading();
+  freezeDiagnostics = { beforeDock, beforeFreeze };
   assert.ok(beforeFreeze.target && beforeFreeze.head && Number.isInteger(beforeFreeze.offset), 'The native character must be locatable in the frozen reading copy');
   await dock.locator('[data-document-freeze]').click();
   await dock.locator('.docx-frozen-reading').getByText(beforeFreeze.head).first().waitFor();
   await dock.locator('[data-docx-preview][aria-busy="false"] .docx-frozen-reading').waitFor();
-  const frozenError = await dock.locator('.docx-frozen-reading').evaluate((article, { head, inset, offset }) => {
-    const view = article.parentElement.getBoundingClientRect();
+  const frozenMeasurement = await dock.locator('.docx-frozen-reading').evaluate((article, { head, inset, offset }) => {
+    const port = article.parentElement;
+    const view = port.getBoundingClientRect();
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       const start = text.data.indexOf(head);
@@ -266,9 +269,14 @@ try {
       const range = document.createRange();
       range.setStart(text, start + offset); range.setEnd(text, start + offset + 1);
       const line = range.getBoundingClientRect();
-      return line.top + line.height / 2 - view.top - view.height * inset;
+      return { error: line.top + line.height / 2 - view.top - view.height * inset,
+        line: line.toJSON(), view: view.toJSON(), scrollTop: port.scrollTop,
+        scrollHeight: port.scrollHeight, clientHeight: port.clientHeight,
+        busy: port.getAttribute('aria-busy'), text: text.data };
     }
   }, beforeFreeze);
+  const frozenError = frozenMeasurement?.error;
+  freezeDiagnostics.measurement = frozenMeasurement;
   assert.ok(Math.abs(frozenError) < 26, 'Frozen projection displaced the reading character by ' + frozenError + ' px');
   await dock.locator('[data-document-freeze]').click();
   await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
@@ -469,6 +477,28 @@ try {
   assert.deepEqual(writes, []);
   console.log('PASS document views survive viewport-edge panning without unnecessary reload or geometry work');
 } catch (error) {
+  const snapshot = await page.evaluate(async () => {
+    const session = window.__docxSession;
+    const preview = document.querySelector('[data-reader-docked] [data-docx-preview]');
+    const article = preview?.querySelector('.docx-frozen-reading');
+    const { rememberedDocxAnchor } = await import('/src/lib/docx-session.ts');
+    const geometry = element => element && { rect: element.getBoundingClientRect().toJSON(),
+      scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight };
+    return { remembered: session && rememberedDocxAnchor(session.key), viewport: window.__rf?.getViewport(),
+      preview: geometry(preview), article: geometry(article), busy: preview?.getAttribute('aria-busy'),
+      font: article && { family: getComputedStyle(article).fontFamily, size: getComputedStyle(article).fontSize,
+        lineHeight: getComputedStyle(article).lineHeight },
+      blocks: [...(article?.querySelectorAll('[data-docx-block]') ?? [])].map(block => ({
+        index: block.getAttribute('data-docx-block'), source: block.getAttribute('data-md-base'),
+        height: block.offsetHeight, top: block.getBoundingClientRect().top, text: block.textContent.slice(0, 100),
+      })),
+      spacers: [...(article?.querySelectorAll('.docx-preview-spacer') ?? [])].map(geometry),
+    };
+  }).catch(() => undefined);
+  await writeFile('local-tests/document-viewport/failure.json', JSON.stringify({
+    browser: browser.version(), error: String(error.stack ?? error), freezeDiagnostics, snapshot, errors, consoleErrors,
+  }, null, 2));
+  await page.screenshot({ path: 'local-tests/document-viewport/failure.png' }).catch(() => {});
   console.error('Browser errors:', errors);
   console.error('Console errors:', consoleErrors);
   console.error('Page text:', await page.locator('body').innerText().catch(() => '<unavailable>'));

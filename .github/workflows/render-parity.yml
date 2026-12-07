@@ -18,6 +18,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
+      NODE_OPTIONS: --max-old-space-size=6144
       THOUGHTDAG_DISK_STORAGE: '0'
       APP_URL: http://127.0.0.1:5173
       PREVIEW_URL: http://127.0.0.1:4173

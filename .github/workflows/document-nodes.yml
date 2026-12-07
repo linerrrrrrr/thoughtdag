@@ -75,6 +75,7 @@ jobs:
             script: scripts/test-document-zoom-pan.mjs
             server: standalone
     env:
+      NODE_OPTIONS: --max-old-space-size=6144
       THOUGHTDAG_DISK_STORAGE: '0'
       APP_URL: http://127.0.0.1:5173
       VITE_API_BASE: http://127.0.0.1:5173
@@ -102,6 +103,7 @@ jobs:
           TEST_SCRIPT: ${{ matrix.script }}
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
+          "$CHROME_PATH" --version
           if [[ "$SERVER_MODE" == "standalone" ]]; then
             exec node "$TEST_SCRIPT"
           fi
@@ -113,3 +115,11 @@ jobs:
       - name: Show the test server log on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/document-vite.log" || true
+      - name: Keep failed document diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-regression-${{ strategy.job-index }}
+          path: local-tests/
+          if-no-files-found: ignore
+          retention-days: 7

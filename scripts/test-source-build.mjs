@@ -57,6 +57,16 @@ try {
   await prepare();
   assert.equal(read('dist/assets/alpha.js'), 'alpha');
 
+  // Native DOCX transforms affect the shipped editor even when their importer
+  // stays unchanged. Both a new transform and a later edit need a fresh build.
+  for (const name of ['vite-docx-line-breaks.ts', 'vite-docx-capabilities.ts']) {
+    write('scripts/' + name, 'export const revision = 1;');
+    assert.equal((await prepare()).built, true, 'A new DOCX transform invalidates the cache');
+    assert.equal((await prepare()).built, false);
+    write('scripts/' + name, 'export const revision = 2;');
+    assert.equal((await prepare()).built, true, 'A changed DOCX transform invalidates the cache');
+  }
+
   // This fixture has no Git metadata. Both edits and newly introduced source inputs must be detected.
   write('src/new.ts', 'export {}');
   assert.notEqual((await prepare()).key, first.key);
