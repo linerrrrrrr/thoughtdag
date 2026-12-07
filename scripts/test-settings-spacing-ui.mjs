@@ -61,11 +61,17 @@ try {
   // Geometry is in viewport pixels. Remove the UI scale and any divider
   // thickness to measure the amount of empty space in layout CSS pixels.
   const gap = async (label, role, before, after, divider) => {
-    const top = await panel.locator(before).boundingBox();
-    const bottom = await panel.locator(after).boundingBox();
+    await Promise.all([
+      panel.locator(before).waitFor(), panel.locator(after).waitFor(),
+      ...(divider ? [panel.locator(divider).waitFor({ state: 'attached' })] : []),
+    ]);
+    // Status text can reflow between protocol calls. Read both edges together.
+    const { top, bottom, border } = await panel.evaluate((root, { before, after, divider }) => ({
+      top: root.querySelector(before)?.getBoundingClientRect().toJSON(),
+      bottom: root.querySelector(after)?.getBoundingClientRect().toJSON(),
+      border: divider ? parseFloat(getComputedStyle(root.querySelector(divider)).borderTopWidth) : 0,
+    }), { before, after, divider });
     assert.ok(top && bottom, label + ' requires both elements to be visible');
-    const border = divider ? await panel.locator(divider).evaluate(el =>
-      parseFloat(getComputedStyle(el).borderTopWidth)) : 0;
     const actual = (bottom.y - top.y - top.height) / scale - border;
     assert.ok(Math.abs(actual - expected[role]) < 0.25,
       label + ': expected ' + expected[role] + ' CSS px, got ' + actual.toFixed(2));
@@ -96,6 +102,7 @@ try {
     await gap('Default model and API connections', 'section',
       '[data-default-model-settings]', '.settings-api-heading', '.settings-api');
     await openSettingsSection(page, 'agents');
+    await panel.locator('[data-agent-connection-status]:not([data-agent-connection-status="pending"])').waitFor();
     await gap('Agent connection and reasoning preference', 'section',
       '[data-agent-connection-page]', '[data-agent-effort]', '.settings-section-divider:has([data-agent-effort])');
     await openSettingsSection(page, 'tools');

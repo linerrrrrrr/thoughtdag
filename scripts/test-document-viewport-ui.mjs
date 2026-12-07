@@ -207,7 +207,7 @@ try {
   });
   assert.ok(interrupted.aborted && Math.abs(interrupted.top - interrupted.after) < 6, 'Manual reading supersedes pending navigation: ' + JSON.stringify(interrupted));
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-  await page.waitForFunction(() => {
+  const nativeViewportReady = () => page.waitForFunction(() => {
     const { instance, element, owner, viewport } = window.__docxSession;
     const port = element.querySelector('.superdoc__sub-document');
     const bounds = owner.getBoundingClientRect();
@@ -216,6 +216,7 @@ try {
       && Math.abs(viewport.getSnapshot().value * scale - instance.activeEditor.pageMetrics.getSnapshot().zoom.percent) < .01
       && Math.abs(bounds.height - port.getBoundingClientRect().height) < 1;
   });
+  await nativeViewportReady();
   await page.evaluate(async target => {
     window.__docxSession.viewport.beginNavigation();
     await window.__docxInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
@@ -234,6 +235,9 @@ try {
   });
   const dock = page.locator('[data-reader-docked]');
   await dock.locator('[data-superdoc-ready="true"] [data-superdoc-scroll]').waitFor();
+  // The existing native surface is ready before its new dock geometry and
+  // painted zoom commit. Finish that migration before starting another read.
+  await nativeViewportReady();
   const atReadingLine = ({ target, inset }) => page.waitForFunction(({ target, inset }) => {
     const host = document.querySelector('[data-superdoc-scroll="viewport-docx-att"]');
     const session = host?.__docxSession;
@@ -245,14 +249,12 @@ try {
   await atReadingLine(beforeDock);
   // Finish the simulated reading action in the dock before measuring a
   // separate freeze/thaw. Its body wraps differently from the canvas card.
-  await page.evaluate(target => {
-    const { instance, element, viewport } = window.__docxSession;
+  await page.evaluate(async target => {
+    const { instance, viewport } = window.__docxSession;
     viewport.beginNavigation();
-    const port = element.querySelector('.superdoc__sub-document');
-    const box = port.getBoundingClientRect();
-    const line = instance.ui.viewport.getRect({ target }).rect;
-    port.scrollTop += (line.top + line.height / 2 - box.top - box.height / 2) * port.offsetHeight / box.height;
+    await instance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
   }, docxAnchor);
+  await atReadingLine({ target: docxAnchor, inset: .5 });
   const beforeFreeze = await captureReading();
   freezeDiagnostics = { beforeDock, beforeFreeze };
   assert.ok(beforeFreeze.target && beforeFreeze.head && Number.isInteger(beforeFreeze.offset), 'The native character must be locatable in the frozen reading copy');
