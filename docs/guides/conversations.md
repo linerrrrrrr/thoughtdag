@@ -49,7 +49,7 @@ Turn on the pen in **Highlights**, then select a passage in your question, a fol
 
 The **overview ruler** on the right of a node shows Markdown headings and highlights in reading order. Blue ticks mark chapters, gray ticks mark sections and yellow ticks mark highlights. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
 
-Highlight ticks can also start connections. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Hover over the pen to choose a color or choose **Erase highlighting** and drag across the ink you want to remove. Click the pen again or press Esc to stop marking. Save writes your highlights and text edits to the node document.
+Highlight ticks can also start connections. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Click the color arrow beside the pen to choose a color, or click the separate **Erase highlighting** button and drag across the ink you want to remove. Click the active tool again or press Esc to stop marking. Switching back to the pen keeps its last color. Save writes your highlights and text edits to the node document.
 
 ## Edit a node
 

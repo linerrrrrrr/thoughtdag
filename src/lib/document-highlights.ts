@@ -50,16 +50,26 @@ function collectHighlights(previous: readonly DocumentHighlight[]) {
 }
 
 const WORD_COLORS: Record<string, string> = {
-  darkYellow: '#808000', darkCyan: '#008080', darkMagenta: '#800080',
-  darkRed: '#800000', darkGreen: '#008000', darkBlue: '#000080',
-  lightGray: '#c0c0c0', darkGray: '#808080', green: '#00ff00',
+  black: '#000000', blue: '#0000ff', cyan: '#00ffff', green: '#00ff00',
+  magenta: '#ff00ff', red: '#ff0000', yellow: '#ffff00', white: '#ffffff',
+  darkyellow: '#808000', darkcyan: '#008080', darkmagenta: '#800080',
+  darkred: '#800000', darkgreen: '#008000', darkblue: '#000080',
+  lightgray: '#c0c0c0', darkgray: '#808080',
 };
 
 export function wordHighlightColor(highlight?: string | null, fill?: string | null) {
-  if (highlight) return highlight === 'none' ? undefined : WORD_COLORS[highlight] ?? highlight;
+  if (highlight) {
+    const value = highlight.trim().toLowerCase();
+    if (value === 'none') return;
+    if (WORD_COLORS[value]) return WORD_COLORS[value];
+    if (/^#?[0-9a-f]{6}$/.test(value)) return '#' + value.replace(/^#/, '');
+    if (/^#[0-9a-f]{3}$/.test(value)) return '#' + [...value.slice(1)].map(part => part + part).join('');
+    // Non-Word CSS colors are also used by existing rich-text attachments.
+    return highlight;
+  }
   if (!fill) return;
   const hex = fill.replace(/^#/, '');
-  return /^[0-9a-f]{6}$/i.test(hex) ? '#' + hex : undefined;
+  return /^[0-9a-f]{6}$/i.test(hex) ? '#' + hex.toLowerCase() : undefined;
 }
 
 // Character formatting in DOCX can merge two adjacent strokes. Node metadata retains

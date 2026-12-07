@@ -62,7 +62,7 @@ try {
   const handles = () => ticks.evaluateAll(elements => elements.map(element => element.dataset.overviewRulerMark));
   await ticks.nth(2).waitFor();
   const originalHandles = await handles();
-  assert.deepEqual(before.map(mark => mark.color.toLowerCase()), ['yellow', 'yellow', 'cyan']);
+  assert.deepEqual(before.map(mark => mark.color.toLowerCase()), ['#ffff00', '#ffff00', '#00ffff']);
   assert.equal(new Set(await ticks.evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundColor))).size, 1,
     'The overview uses its shared theme ink for all highlight ports');
   console.log('PASS file drop imports real DOCX highlight colors, repeated passages and adjacent formatted runs');

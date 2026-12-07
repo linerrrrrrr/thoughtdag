@@ -59,6 +59,14 @@ try {
   reject(sheet, rules + '\n.resize-width {cursor:ew-resize}', unowned);
   write(owners, ok);
   write(sheet, rules);
+  const imageCursor = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'28\' height=\'28\'/%3E") 2 26, crosshair';
+  write(sheet, rules + '\n[data-docx-annotation-tool="highlight"] .superdoc-page * { cursor: ' + imageCursor + ' !important; }');
+  assert.deepEqual(checkCursors(root), [], 'Registered SVG cursors include their hotspot and a native fallback');
+  for (const invalid of [imageCursor.replace(', crosshair', ''), imageCursor.replace(' 2 26', ''),
+    imageCursor.replace('crosshair', 'misspelled'), imageCursor.replace(/data:image\/svg\+xml,[^"]+/, 'https://example.test/cursor.svg')]) {
+    reject(sheet, rules + '\n.tool { cursor: ' + invalid + '; }', /unsupported cursor value/);
+  }
+  write(sheet, rules);
   reject(owners, 'function Box(props) {return <div {...props}/>;} const example = <Box onClick={go}/>;', unowned);
   reject(owners, 'const a = <div className={active ? "splitter" : "ordinary"} onPointerDown={start}/>;', unowned);
   reject(owners, 'const a = React.createElement("div", {onClick: go});', unowned);

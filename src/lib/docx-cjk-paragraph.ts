@@ -35,8 +35,19 @@ function cjkStyleCatalog(editor: Editor | null) {
 }
 
 export function cjkParagraphAdapter(host: CjkEditor): DocxParagraphAdapter {
+  let stylePart: unknown;
+  let catalog: ReturnType<typeof cjkStyleCatalog> | undefined;
   return {
-    styleCatalog: () => cjkStyleCatalog(host.activeEditor),
+    styleCatalog() {
+      // The imported style part is shared by every selection. Applying a
+      // paragraph style changes the document, not its style definitions.
+      const part = host.activeEditor?.converter.convertedXml['word/styles.xml'];
+      if (!catalog || stylePart !== part) {
+        stylePart = part;
+        catalog = cjkStyleCatalog(host.activeEditor);
+      }
+      return catalog;
+    },
     applyBatches(batches) {
       const editor = activeCjkStory(host);
       if (!editor?.isEditable) return false;

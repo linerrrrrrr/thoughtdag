@@ -72,7 +72,7 @@
 .native-document-tool:hover:not(:disabled),
 .native-document-text-action:hover:not(:disabled) { background: var(--color-wash); color: var(--color-ink); }
 .native-document-tool[aria-pressed="true"],
-.native-document-tool:not(.native-document-pen)[aria-expanded="true"] {
+.native-document-tool[aria-expanded="true"] {
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
 }
@@ -115,9 +115,27 @@
   border-radius: 1px;
   pointer-events: none;
 }
-.native-document-tool.native-document-pen[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--docx-pen-color) 22%, transparent);
-  color: var(--color-ink);
+.native-document-annotation-tools,
+.native-document-pen-controls {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.native-document-annotation-tools { gap: var(--spacing-control-gap); }
+.native-document-pen-controls { border-radius: var(--radius-control); }
+.native-document-pen-controls .native-document-pen { border-start-end-radius: 0; border-end-end-radius: 0; }
+.native-document-pen-colors {
+  position: relative;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.native-document-pen-colors::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--spacing-related);
+  inset-inline-start: 0;
+  border-inline-start: 1px solid var(--color-line);
+  pointer-events: none;
 }
 .native-document-pen-palette {
   position: fixed;
@@ -131,8 +149,17 @@
   box-shadow: var(--shadow-lg);
   color: var(--color-ink);
   font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
 }
-.native-document-swatches { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
+.native-document-palette-title {
+  padding: var(--spacing-control-gap) var(--spacing-related) var(--spacing-related);
+  font-weight: 500;
+}
+.native-document-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, var(--spacing-control-size));
+  gap: var(--spacing-control-gap);
+}
 .native-document-swatches button {
   display: grid;
   place-items: center;
@@ -151,9 +178,9 @@
 .native-document-custom-ink {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--spacing-related);
   min-height: var(--spacing-control-size);
+  padding-inline: var(--spacing-related);
   margin-top: var(--spacing-control-gap);
   border-radius: var(--radius-control);
   color: var(--color-ink-muted);
@@ -185,11 +212,14 @@
   .docx-paragraph-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@container (max-width: 360px) {
+@container (max-width: 480px) {
   .native-document-toolbar-header { flex-wrap: wrap; gap: 0; }
   .native-document-toolbar-actions { order: -1; }
   .native-document-tabs { flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
   .native-document-tabs button { padding-inline: 6px; }
+}
+
+@container (max-width: 360px) {
   .native-document-format-row { flex-wrap: wrap; gap: var(--spacing-control-gap); }
   .native-document-fonts, .native-document-format-scroll { flex: 1 0 100%; }
   .native-document-font { flex: 1; width: 0; }

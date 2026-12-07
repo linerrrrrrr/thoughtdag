@@ -58,7 +58,10 @@ async function measureRound(page) {
 
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
 const server = await createTestServer({ root: projectRoot, cacheDir: 'node_modules/.vite-canvas-perf',
-  logLevel: 'error', server: { hmr: false, watch: null, open: false } });
+  logLevel: 'error', server: { hmr: false, watch: null, open: false,
+    // A reference checkout may share this checkout's dependency directory.
+    // Both runs must load the same fonts instead of measuring a fallback face.
+    fs: { allow: [root, projectRoot] } } });
 let browser;
 try {
   await server.listen();

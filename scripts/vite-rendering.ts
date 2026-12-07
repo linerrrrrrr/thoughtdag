@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { normalizePath, type Plugin } from 'vite';
 import { docxLineBreaks } from './vite-docx-line-breaks';
+import { docxCapabilities } from './vite-docx-capabilities';
 
 /** The downloaded HTML embeds one script, including the live canvas scale functions. */
 function offlineCanvasScript(): Plugin {
@@ -36,7 +37,7 @@ function offlineCanvasScript(): Plugin {
 }
 
 export function renderingPlugins(reactOptions?: Parameters<typeof react>[0]) {
-  return [react(reactOptions), tailwindcss(), docxLineBreaks(), offlineCanvasScript()];
+  return [react(reactOptions), tailwindcss(), docxLineBreaks(), docxCapabilities(), offlineCanvasScript()];
 }
 
 // The document package resolves its ZIP worker relative to the module.

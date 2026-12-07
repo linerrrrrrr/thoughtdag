@@ -154,7 +154,8 @@ function AgentModelParameters({ model, options, preference, onChange, onConfirm 
   }
 
   return <section className="agent-options-parameters" aria-label={t('model.agentParameters')} data-agent-model-parameters>
-    <div className="agent-options-effort" role="group" aria-labelledby={`${effortId}-label`} data-agent-effort-field>
+    <div className="agent-options-effort" role="group" aria-labelledby={`${effortId}-label`} data-agent-effort-field
+      data-fast-option={model?.supportsFast || undefined}>
       <header className="agent-options-heading text-control">
         <label id={`${effortId}-label`} htmlFor={lastIndex > 0 ? effortId : `${effortId}-value`}>{t('model.effort')}</label>
         {levels.length > 0 && <button type="button" className="agent-options-reset" data-agent-effort-reset

@@ -12,9 +12,34 @@
 | 打开多份 DOCX 和 PDF 作参考，在 agent 持续输出时冻结文档、拖动画布、跳页，再解冻编辑 | 同屏原生编辑器数、页面位图像素、渲染进程内存和平移慢帧 | PDF 图片与选字、刚保存的 DOCX 正文、恢复输入和反复开关的等待 | `node scripts/benchmark-document-freeze.mjs`，详见下节 |
 | 在画布或阅读器中读到长 Markdown 的某一行，进入编辑，滚动后保存、Esc 或外点，再打开 | 同一行在局部视口内的偏差 | 点击处插入点、空草稿、中文组合输入、焦点与恢复输入延迟 | `scripts/test-conversation-split-ui.mjs`、`scripts/test-canvas-editing-ui.mjs`、`scripts/test-reader-markdown-edit-ui.mjs` |
 | 编辑 DOCX，缩放或拖动画布，再回到正文输入 | 画布平移帧、原生页面渲染范围、恢复输入延迟 | 可见页面的原排版、草稿、光标和选区、具名段落的位置、阅读器和高亮连线 | `scripts/test-docx-canvas-fidelity.mjs`、`scripts/test-docx-paragraph-tools-ui.mjs`、`scripts/test-document-viewport-ui.mjs`、`scripts/test-document-zoom-pan.mjs`、`scripts/test-docx-highlighter-ui.mjs` |
+| 在静止 DOCX 中连续拖选高亮、换色、擦除、撤销并立即保存 | 拖选期间的样式重算、重复选区及能力计算、每笔后的全文查询次数 | 原生格式与撤销历史、独立笔画和连线身份、保存后重开、输入时的选区所有权 | `scripts/test-docx-editing-ui.mjs`、`scripts/test-docx-capabilities.mjs`、`scripts/test-docx-annotation-queue.mjs`、`scripts/test-docx-incremental-highlights.mjs` |
 | 自动排版后查看全图 | 减小占用面积、缩短连线距离 | 箭头顺序、分区成员、全图适配时节点的可读宽度 | `node scripts/benchmark-canvas-layout.mjs`，支持 `--baseline-engine` 和 `--assert-improvement` |
 
 后续优化若触及表里的路径，复用已有验收。遇到新的、会反复维护的权衡，再补一行，写清楚保护什么、从哪里能复测。
+
+## DOCX 静止编辑与标记
+
+页面窗口只限制绘制的页面数，不限制选区订阅、文档查询或侧边刻度索引的工作量。拖选时分别检查原生选区计算、应用工具栏更新和松手后的标记索引，不能用平移流畅推断编辑流畅。
+
+原生编辑器在拖选时更新选区 DOM，并读取文字几何位置。几何读取可能等待此前失效的样式重算，不能仅凭 CPU 栈里的 `getBoundingClientRect` 判定排版或页面虚拟化有问题。浏览器 trace 显示，全局拖拽光标及两个组件末子元素的四条 `:has()` 规则会使这些更新影响大片文档子树。改由已有手势或组件状态发布明确属性后，保留同样外观与光标行为，避免每次选区更新重新推断祖先状态；其他排版选择器保持原样。
+
+固定版本的中文引擎在一次能力查询中读取 `editor.commands` 251 次，每次 getter 都重新构造整套事务命令。`scripts/vite-docx-capabilities.ts` 仅在同一次同步查询内复用可用命令名称，退出或异常时恢复先前上下文；不缓存可执行命令，不跨事务复用状态。升级依赖时必须重跑真实源码等价检查，确认全部 407 项能力、嵌套查询、异常恢复及后续原生撤销行为。
+
+两种原生引擎的接口和颜色载体不同。中文排版引擎从 UI 快照取得可移植选区，并通过原生 highlight mark 绘制；另一引擎可从文档接口取得选区，并直接绘制 Word 底纹。设置颜色和清理旧载体在同一次原生命令里完成。擦除必须明确覆盖原高亮及底纹，也要覆盖样式继承的高亮；不能只让当前页面变透明。
+
+工具栏、字体和段落样式共享中文引擎的一个原生状态订阅，值未变时复用快照。侧边刻度按不可变段落缓存已解析的文字和颜色；普通编辑只重新读取变化的段落。无法确认变化范围或复杂原生内容时保留完整读取。原生全文查询先匹配再分页，不能通过反复增加 offset 来建立索引。索引更新让出绘制时机；保存、导出和冻结必须等待已完成的笔画及当前索引，检查是否把耗时转移到了这些步骤。
+
+已松手的笔画属于文档会话。换色、切换橡皮擦、Esc 或工具栏暂时收起不应丢弃它；正文输入使尚未执行的旧位置失效，迟到回执也不能折叠用户新建的选区。标记仍由原生 DOCX 模型负责，页面窗口、画布手势期间的编辑收起和原有排版路径保持独立。
+
+```bash
+node scripts/test-docx-annotation-queue.mjs
+node scripts/test-docx-highlight-index.mjs
+node scripts/test-docx-incremental-highlights.mjs
+node scripts/test-docx-capabilities.mjs
+node scripts/test-docx-editing-ui.mjs
+```
+
+最后一项使用真实指针拖选，覆盖两种引擎。可用 `DOCX_TEST_PROJECT` 指向参考源码，配合 `DOCX_EDITING_BASELINE=1` 记录原版本的功能失败，`DOCX_EDITING_OUTPUT` 指定报告路径，`DOCX_EDITING_TRACE=1` 记录两次拖选的浏览器 trace。对照时必须使用同一份脚本、样本、浏览器和视口，顺序运行，不与构建或其他浏览器测试争用资源。自动化拖选耗时包含指针事件派发和等待；全文查询计数与功能断言用于解释原因，不能把该耗时直接当作每次鼠标事件的延迟。若原版本标记失败而跳过后续保存或撤销，两版完整脚本的帧分位数不具备相同操作含义，应比较相同两笔拖选窗口，并单独说明修复后的功能结果。
 
 ## 文档逻辑锚点与局部视口
 

@@ -31,8 +31,10 @@ await context.addInitScript(() => {
 const engine = index => page.locator(`[data-superdoc-scroll="focus-att-${index}"]`);
 async function openCard(index) {
   const card = page.locator(`[data-superdoc-editor="focus-att-${index}"]`).first();
-  await card.locator('[data-docx-preview]').getByRole('button').evaluate(button => button.click());
+  const preview = card.locator('[data-docx-preview]').getByRole('button');
+  if (await preview.count()) await preview.evaluate(button => button.click());
   await engine(index).locator('.superdoc-text-run').first().waitFor();
+  await engine(index).click({ position: { x: 12, y: 12 } });
 }
 async function expectCaret(index, visibility, message) {
   await page.waitForFunction(({ index, visibility }) => {
@@ -101,6 +103,7 @@ try {
   await engine(1).getByText('FOCUS-A original document', { exact: true }).first().click();
   await page.locator('[data-docx-toolbar]').waitFor();
   const pen = page.locator('[data-docx-highlighter]');
+  const penColors = page.locator('[data-docx-pen-colors]');
   const palette = page.locator('[data-docx-pen-palette]');
   const dock = page.locator('[data-superdoc-toolbar]');
   const penWidth = (await pen.boundingBox()).width;
@@ -133,16 +136,19 @@ try {
     dock.locator('[data-docx-command="bold"]').boundingBox(),
   ]);
   const centerY = box => box.y + box.height / 2;
-  const headerActions = await dock.locator('[data-docx-highlighter], [data-docx-save], [data-docx-export], .native-document-fit').all();
-  assert.equal(headerActions.length, 4);
+  const headerActions = await dock.locator('[data-docx-highlighter], [data-docx-pen-colors], [data-docx-erase-highlight], [data-docx-save], [data-docx-export], .native-document-fit').all();
+  assert.equal(headerActions.length, 6);
+  const narrowDock = await dock.boundingBox();
+  const actionY = centerY(await headerActions[0].boundingBox());
   for (const action of headerActions) {
     const box = await action.boundingBox();
-    assert.ok(Math.abs(centerY(box) - centerY(tab)) < 1 && box.x >= tab.x + tab.width - 1,
-      'The tabs and four document actions fit beside each other even when the node is small');
+    assert.ok(Math.abs(centerY(box) - actionY) < 1 && box.x >= narrowDock.x && box.x + box.width <= narrowDock.x + narrowDock.width,
+      'Document actions remain aligned and reachable on a narrow node');
     assert.equal(box.width, penWidth, 'Every header action keeps its full interface hit target');
   }
+  assert.ok(actionY < centerY(tab), 'Narrow toolbars place the actions above the tabs without shrinking the controls');
   assert.ok(centerY(font) > centerY(tab) && Math.abs(centerY(font) - centerY(bold)) < 1,
-    'The font fields and format controls share the second row at overview zoom');
+    'The font fields and format controls share the row below the tabs at overview zoom');
   const fieldPositions = () => dock.evaluate(el => {
     const toolbar = el.getBoundingClientRect();
     return [...el.querySelectorAll('[data-docx-font], [data-docx-size]')].map(field => {
@@ -164,17 +170,20 @@ try {
   assert.equal(await dock.locator('[data-docx-tab="paragraph"]').getAttribute('aria-selected'), 'true');
   await dock.locator('[data-docx-command="text-align"]').first().waitFor();
   await dock.locator('[data-docx-tab="paragraph"]').press('Home');
-  await page.setViewportSize({ width: 260, height: 780 });
-  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 250, zoom: 0.15 }, { duration: 0 }));
-  await page.waitForFunction(() => {
-    const dock = document.querySelector('[data-superdoc-toolbar]');
-    const box = dock.getBoundingClientRect();
-    return getComputedStyle(dock).visibility === 'visible' && box.left >= 0 && box.right <= innerWidth
-      && [...dock.querySelectorAll('[role="tab"], .native-document-toolbar-actions button, .native-document-zoom')].every(control => {
-        const rect = control.getBoundingClientRect();
-        return rect.width > 0 && rect.left >= box.left && rect.right <= box.right;
-      });
-  });
+  for (const width of [480, 360, 260]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 250, zoom: 0.15 }, { duration: 0 }));
+    await page.waitForFunction(() => {
+      const dock = document.querySelector('[data-superdoc-toolbar]');
+      const box = dock.getBoundingClientRect();
+      return getComputedStyle(dock).visibility === 'visible' && box.left >= 0 && box.right <= innerWidth
+        && [...dock.querySelectorAll('[role="tab"], .native-document-toolbar-actions button, .native-document-zoom')].every(control => {
+          const rect = control.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= box.left && rect.right <= box.right;
+        });
+    });
+    await dock.screenshot({ path: `${output}/viewport-${width}.png` });
+  }
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.evaluate(async () => {
     const { useAppearance } = await import('/src/lib/appearance.ts');
@@ -189,11 +198,12 @@ try {
   });
   await engine(1).getByText('FOCUS-A original document', { exact: true }).first().click();
   await pen.click();
+  await penColors.click();
   await palette.waitFor();
   const toolbarRect = await dock.boundingBox();
   const paletteRect = await palette.boundingBox();
   const clipTop = Math.floor(Math.min(toolbarRect.y, paletteRect.y)) - 5;
-  await page.screenshot({ path: `${output}/canvas-hover.png`, clip: {
+  await page.screenshot({ path: `${output}/canvas-palette.png`, clip: {
     x: Math.floor(toolbarRect.x) - 5, y: clipTop, width: Math.ceil(toolbarRect.width) + 10,
     height: Math.ceil(Math.max(toolbarRect.y + toolbarRect.height, paletteRect.y + paletteRect.height) - clipTop) + 5,
   } });
@@ -209,6 +219,11 @@ try {
   assert.equal(await page.locator('[data-docx-toolbar]').count(), 1, 'Clicking within the same node must keep the toolbar.');
   await engine(1).getByText('FOCUS-A original document', { exact: true }).first().click();
   await page.keyboard.press('Control+Home');
+  const resumedText = (await snapshot(1)).text;
+  await page.keyboard.type('RESUMED ');
+  await page.waitForFunction(() => window.__focusSessions[0].element.innerText.includes('RESUMED'));
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(text => window.__focusSessions[0].element.innerText === text, resumedText);
   await page.keyboard.type('UNSAVED ');
   await page.waitForFunction(() => {
     const session = window.__focusSessions[0];
@@ -329,12 +344,12 @@ try {
   await engine(1).getByText('UNSAVED', { exact: false }).first().click();
   await page.locator('[data-docx-toolbar]').waitFor();
   await pen.tap();
+  await penColors.tap();
   await palette.waitFor();
-  await page.waitForTimeout(250); // Touch release must not start the mouse-leave timer.
   await palette.locator('[data-docx-ink="#ff0000"]').tap();
   await palette.waitFor({ state: 'detached' });
   assert.equal(await pen.getAttribute('aria-pressed'), 'true', 'A portaled color choice keeps the reader and pen active');
-  await pen.hover();
+  await penColors.click();
   await palette.waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await pen.getAttribute('aria-pressed'), 'true', 'The palette owns Escape inside a modal reader');

@@ -477,6 +477,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   );
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
   const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
+  const responseActions = !!data.response && !data.isLoading && !editingResponseHere && !isHuman && !isAwaitingAsk && !data.generationFailed;
+  const responseFailure = !!data.generationFailed && !data.isLoading;
+  const responseFooter = editingResponseHere || responseActions || responseFailure;
   const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
@@ -683,6 +686,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
       {!isCollapsed && !zoomedOut && (
         <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan`} data-thought-body data-conversation-split-body={splitEnabled || undefined}
+          data-has-response-footer={responseFooter || undefined}
           data-cursor="neutral" onMouseUp={event => highlighter.markConversationSelection(event, id)}>
           {data.anchor && anchorMaterialId && (
             <button onClick={openReaderAtAnchor} data-open-export-reader={anchorMaterialId} data-export-page={data.anchor.page}
@@ -856,7 +860,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           )}
 
           {/* Keep actions for the displayed version below both scrolling panes. */}
-          {data.response && !data.isLoading && !editingResponseHere && !isHuman && !isAwaitingAsk && !data.generationFailed && (
+          {responseActions && (
             <div className="conversation-actions nowheel flex flex-wrap items-center gap-0.5 text-ink-faint" data-node-response-footer>
               {awaiting === 'stopped' && !isStoppedPlaceholder(data.response) && (
                 <span className="text-meta text-ink-muted mr-1">{t('node.generationStopped')}</span>
@@ -917,7 +921,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           )}
 
           {/* Failure status; the question composer owns sending again. */}
-          {data.generationFailed && !data.isLoading && (
+          {responseFailure && (
             <div className="nowheel mt-2 flex flex-wrap items-center gap-2 text-control text-red-600 bg-red-50 border border-red-100 rounded-content px-3 py-2" data-node-response-footer>
               <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
               {t('common.generationFailed')}

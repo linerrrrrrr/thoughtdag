@@ -11,6 +11,7 @@ import { useT, type MessageKey } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { attachDocxHighlighter } from '../lib/docx-highlighter';
+import { flushDocxAnnotations, hasPendingDocxAnnotations } from '../lib/docx-annotation-queue';
 import { applyParagraphOperations, readDocxParagraphs, readDocxStyleCatalog } from '../lib/docx-paragraph';
 import type { createDocxViewport } from '../lib/docx-viewport';
 import DocxHighlighterButton from './DocxHighlighterButton';
@@ -204,7 +205,13 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   };
   const run = async (id: CommandId, payload?: unknown, target = instance, signal?: AbortSignal) => {
     try {
-      if (!toolbarRef.current?.isConnected) return false;
+      if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
+      // A completed stroke must reach the native history before another
+      // command restores its selection or changes the document.
+      if (hasPendingDocxAnnotations(target)) {
+        await flushDocxAnnotations(target);
+        if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
+      }
       const held = selection.current?.instance === target ? selection.current.slice : null;
       if (id === 'copy-format' && held?.selectionTarget && held.tableSelection?.selectionMode !== 'cells') {
         target.focus({ preventScroll: true, restoreSelection: true });
@@ -251,6 +258,10 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     if (!doc || !available('linked-style')) return;
     capture();
     try {
+      if (hasPendingDocxAnnotations(instance)) {
+        await flushDocxAnnotations(instance);
+        if (!toolbarRef.current?.isConnected) return;
+      }
       const { paragraphs } = await readDocxParagraphs(instance, selection.current?.slice ?? null);
       if (!toolbarRef.current?.isConnected) return;
       const success = await applyParagraphOperations(instance, paragraphs, [styleId === null

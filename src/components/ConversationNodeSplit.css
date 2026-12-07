@@ -143,7 +143,7 @@
   .conversation-node-split-body:has(> [data-node-response-footer]) {
     --node-reading-inset: var(--spacing-control-gap);
   }
-  .conversation-node-split-body:has(> [data-node-response-footer]) .conversation-answer.markdown-body > :last-child {
+  .conversation-node-split-body[data-has-response-footer] .conversation-answer.markdown-body > :last-child {
     margin-block-end: 0;
   }
   .conversation-node .conversation-actions { margin-top: var(--spacing-control-gap); }

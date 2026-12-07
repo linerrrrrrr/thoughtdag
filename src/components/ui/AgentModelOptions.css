@@ -71,7 +71,7 @@
 .agent-options-effort { display: flex; flex-direction: column; flex: none; }
 .agent-options-effort:has(.agent-options-bars) { flex: 1 0 auto; }
 /* Share spare height above the levels and below the field's last control when Fast is present. */
-.agent-options-effort:has(+ .agent-options-speed) > :last-child { margin-block-end: auto; }
+.agent-options-effort[data-fast-option] > :last-child { margin-block-end: auto; }
 .agent-options-value { font-weight: 600; letter-spacing: -.025em; color: var(--color-ink); overflow-wrap: anywhere; }
 .agent-options-bars { display: flex; flex: 1 0 36px; align-items: stretch; gap: 4px; max-height: 48px; margin-top: auto; }
 .agent-options-bars button { display: flex; flex: 1 1 0; min-width: 0; align-items: end; border-radius: var(--radius-tag); }

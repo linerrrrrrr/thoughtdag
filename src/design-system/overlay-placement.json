@@ -258,8 +258,8 @@
         {
           "id": "docx-pen",
           "name": "Word 文档荧光笔调色板",
-          "entry": "在文档工具栏悬停／触摸荧光笔按钮，或通过该按钮的键盘操作打开颜色面板。",
-          "natural": "贴当前工具栏的荧光笔按钮，右边对齐，间隔 4 个界面单位。",
+          "entry": "点击／触摸文档工具栏的荧光笔颜色箭头，或聚焦荧光笔及颜色箭头后按 ↓ 打开颜色面板。",
+          "natural": "贴当前工具栏的荧光笔颜色箭头，右边对齐，间隔 4 个界面单位。",
           "coexistence": "节点上方的文档工具栏和阅读器内工具栏复用此面板。退出调色板后仍可编辑文档。",
           "evidence": [
             "src/components/DocxHighlighterButton.tsx#data-docx-pen-palette"

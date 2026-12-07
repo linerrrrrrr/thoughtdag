@@ -5,38 +5,42 @@ import { wordHighlightColor } from './document-highlights';
 
 type Anchor = NonNullable<DocumentHighlight['anchor']>;
 type Band = { start: number; end: number; color: string };
-type Paragraph = { blockId: string; text: string; bands: Band[] };
+export type NativeDocxParagraph = { blockId: string; text: string; bands: Band[] };
+type Paragraph = NativeDocxParagraph;
 export type Stroke = { id: string; strokeId?: string; anchor: Anchor };
 
 // Canonical structural reads can still describe the imported package after an edit.
 // Match runs reflect the current native character formatting, including custom Word shading.
-export async function readNativeDocxParagraphs(instance: SuperDoc) {
+export async function readNativeDocxParagraphs(instance: SuperDoc, blockId?: string) {
   const doc = instance.activeEditor?.doc;
   if (!doc) return;
   const paragraphs = new Map<string, Paragraph>();
-  let offset = 0;
-  for (;;) {
-    const page = await doc.query.match({ select: { type: 'text', pattern: '.+', mode: 'regex' },
-      in: { kind: 'story', storyType: 'body' }, offset, limit: 100 });
-    for (const item of page.items) {
-      if (item.matchKind !== 'text') continue;
-      for (const block of item.blocks) {
-        const p = paragraphs.get(block.blockId) ?? { blockId: block.blockId, text: '', bands: [] };
-        paragraphs.set(block.blockId, p);
-        for (const run of block.runs) {
-          const { start, end } = run.range;
-          if (start < p.text.length) continue;
-          p.text += ' '.repeat(start - p.text.length) + run.text.replace(/[\t\n\r\v]/g, ' ');
-          const color = wordHighlightColor(run.styles.highlight);
-          if (!color) continue;
-          const last = p.bands.at(-1);
-          if (last?.end === start && last.color === color) last.end = end;
-          else p.bands.push({ start, end, color });
-        }
+  const query = { select: { type: 'text' as const, pattern: '.+', mode: 'regex' as const },
+    in: { kind: 'story' as const, storyType: 'body' as const },
+    ...(blockId && { within: { kind: 'block' as const, nodeType: 'paragraph' as const, nodeId: blockId } }) };
+  // A text query searches before it paginates. Repeating it every 100 matches
+  // turns a full index into repeated whole-document searches. The public API
+  // returns all matches without a limit; tolerate a host with a default cap by
+  // asking for its reported total once, never by walking offset pages.
+  let page = await doc.query.match(query);
+  if (page.items.length < page.total) page = await doc.query.match({ ...query, limit: page.total });
+  if (page.items.length < page.total) throw new Error('The native highlight query was incomplete');
+  for (const item of page.items) {
+    if (item.matchKind !== 'text') continue;
+    for (const block of item.blocks) {
+      const p = paragraphs.get(block.blockId) ?? { blockId: block.blockId, text: '', bands: [] };
+      paragraphs.set(block.blockId, p);
+      for (const run of block.runs) {
+        const { start, end } = run.range;
+        if (start < p.text.length) continue;
+        p.text += ' '.repeat(start - p.text.length) + run.text.replace(/[\t\n\r\v]/g, ' ');
+        const color = wordHighlightColor(run.styles.highlight);
+        if (!color) continue;
+        const last = p.bands.at(-1);
+        if (last?.end === start && last.color === color) last.end = end;
+        else p.bands.push({ start, end, color });
       }
     }
-    offset += page.items.length;
-    if (!page.items.length || offset >= page.total) break;
   }
   return [...paragraphs.values()];
 }

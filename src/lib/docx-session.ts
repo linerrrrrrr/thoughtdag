@@ -1,7 +1,8 @@
 import type { SuperDoc } from 'superdoc';
-import type { SelectionCapture, SelectionInfo, SelectionTarget } from 'superdoc/ui';
+import type { DocumentVersion, SelectionCapture, SelectionInfo, SelectionTarget } from 'superdoc/ui';
 import { createDocxHighlightIndex } from './docx-live-highlights';
 import type { Attachment } from '../types';
+import { t } from '../i18n';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { decodeBytes, encodeBytes, loadDocumentContent } from './attachment-vault';
@@ -16,6 +17,9 @@ import { createDocxViewport } from './docx-viewport';
 import { validDocxPaper } from './docx-paper';
 import { blockWindowUnload } from './window-exit';
 import { needsDocxCjkLayout } from './docx-cjk-layout';
+import { cancelDocxAnnotations, flushDocxAnnotations, hasPendingDocxAnnotations } from './docx-annotation-queue';
+import { isDocxInputTarget } from './docx-input-boundary';
+import { toast } from './ui-store';
 
 export interface DocxSession {
   key: string;
@@ -42,6 +46,7 @@ export interface DocxSession {
   stopCanvasMotion?: () => void;
   generation: number;
   stopObserve?: () => void;
+  stopInput?: () => void;
   highlights?: ReturnType<typeof createDocxHighlightIndex>;
   releaseTimer?: ReturnType<typeof setTimeout>;
 }
@@ -85,6 +90,7 @@ function cancelRelease(session: DocxSession) {
 }
 
 function hasDocxDraft(session: DocxSession) {
+  if (session.instance && hasPendingDocxAnnotations(session.instance)) return true;
   return session.status === 'ready' && session.instance
     ? session.instance.ui.document.getSnapshot().dirty
     : session.dirty;
@@ -100,9 +106,12 @@ function releaseDetachedEngine(session: DocxSession) {
   session.generation++;
   session.stopObserve?.();
   session.stopObserve = undefined;
+  session.stopInput?.();
+  session.stopInput = undefined;
   session.highlights?.dispose();
   session.highlights = undefined;
   session.viewport.dispose();
+  if (session.instance) cancelDocxAnnotations(session.instance);
   session.instance?.destroy();
   session.instance = null;
   if (session.suspended) session.suspended.capture = null;
@@ -136,6 +145,46 @@ export function activateDocx(session: DocxSession | null) {
   emit();
 }
 
+function observeDocxInput(session: DocxSession) {
+  const { element } = session;
+  const owner = element.ownerDocument;
+  const input = (event: InputEvent) => {
+    if (session.instance && isDocxInputTarget(session.instance, event.target)) cancelDocxAnnotations(session.instance);
+  };
+  const keydown = (event: KeyboardEvent) => {
+    const instance = session.instance;
+    if (!instance || !isDocxInputTarget(instance, event.target) || event.defaultPrevented
+      || event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      handleDismissableLayerKeyDown(event);
+      return;
+    }
+    if (!hasPendingDocxAnnotations(instance) || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    const command = key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && !event.shiftKey ? 'redo' : null;
+    if (!command) return;
+    // Native keyboard history must observe completed strokes in their original
+    // order. Blocking the shortcut also prevents a browser history beforeinput.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const generation = session.generation;
+    void flushDocxAnnotations(instance).then(async () => {
+      if (session.instance !== instance || session.generation !== generation || !element.isConnected
+        || ownerIsReadOnly(session) || instance.config.documentMode === 'viewing') return;
+      const result = await instance.ui.commands.executeAsync(command);
+      if (result === false || (typeof result === 'object' && !result.success)) throw new Error('History command failed');
+    }).catch(() => { toast('error', t('nativeDocument.commandFailed')); });
+  };
+  // Native editable views may live outside the visible root. Capture before
+  // their input bridge, while leaving unrelated documents and keys untouched.
+  owner.addEventListener('beforeinput', input, true);
+  owner.addEventListener('keydown', keydown, true);
+  return () => {
+    owner.removeEventListener('beforeinput', input, true);
+    owner.removeEventListener('keydown', keydown, true);
+  };
+}
+
 export function getDocxSession(projectId: string, nodeId: string, attachment: Attachment): DocxSession {
   const key = docxReadingKey(projectId, nodeId, attachment.id);
   const existing = sessions.get(key);
@@ -153,11 +202,7 @@ export function getDocxSession(projectId: string, nodeId: string, attachment: At
   if (import.meta.env.DEV) Object.defineProperty(element, '__docxSession', { get: () => session });
   element.addEventListener('focusin', () => activateDocx(session));
   element.addEventListener('pointerdown', () => activateDocx(session));
-  // The native document runtime also listens beyond its DOM root. Ordinary
-  // keys must reach it; application shortcuts explicitly exclude this surface.
-  element.addEventListener('keydown', event => {
-    if (event.key === 'Escape' || event.key === 'Tab') handleDismissableLayerKeyDown(event);
-  });
+  session.stopInput = observeDocxInput(session);
   sessions.set(key, session);
   return session;
 }
@@ -289,11 +334,13 @@ export function updateDocxHostMode(session: DocxSession, host: HTMLElement, read
 export async function startDocxSession(session: DocxSession, reload = false) {
   if (session.started && !reload) return;
   session.started = true;
+  session.stopInput ??= observeDocxInput(session);
   const generation = ++session.generation;
   session.stopObserve?.();
   session.stopObserve = undefined;
   session.highlights?.dispose();
   session.highlights = undefined;
+  if (session.instance) cancelDocxAnnotations(session.instance);
   session.instance?.destroy();
   session.instance = null;
   session.element.classList.remove('docx-cjk-editor');
@@ -379,9 +426,9 @@ export async function startDocxSession(session: DocxSession, reload = false) {
   }
 }
 
-export function recordDocxHighlightStroke(instance: SuperDoc, info: SelectionInfo) {
+export function recordDocxHighlightStroke(instance: SuperDoc, info: SelectionInfo, recordIdentity = true, beforeVersion?: DocumentVersion | null) {
   for (const session of sessions.values()) {
-    if (session.instance === instance) { session.highlights?.stroke(info); return; }
+    if (session.instance === instance) { session.highlights?.stroke(info, recordIdentity, beforeVersion); return; }
   }
 }
 
@@ -418,6 +465,7 @@ export async function prepareDocxFreeze(projectId: string, nodeId: string, attac
     }
   };
   assertCurrent();
+  if (session?.instance) { await flushDocxAnnotations(session.instance); assertCurrent(); }
   if (session && hasDocxDraft(session)) {
     if (!saveDraft) return 'needs-save';
     await saveDocxSession(session, true);
@@ -447,6 +495,8 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
   session.saving = true;
   emit();
   try {
+    await flushDocxAnnotations(instance);
+    if (session.instance !== instance || generation !== session.generation) throw new DocumentSourceError('document.editChanged');
     const version = instance.ui.document.getVersion();
     if (version === null) throw new Error('The document version is unavailable.');
     const attachment = session.attachment;
@@ -490,6 +540,7 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
 }
 
 export async function exportDocxSession(session: DocxSession) {
+  if (session.instance) await flushDocxAnnotations(session.instance);
   let blob: Blob;
   if (!hasDocxDraft(session)) {
     // The saved package already includes all authored parts. Return it
@@ -519,6 +570,8 @@ window.addEventListener('beforeunload', beforeUnload);
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
   window.removeEventListener('beforeunload', beforeUnload);
-  sessions.forEach(session => { cancelRelease(session); session.stopCanvasMotion?.(); session.generation++; session.stopObserve?.(); session.highlights?.dispose(); session.viewport.dispose(); session.instance?.destroy(); });
+  sessions.forEach(session => { cancelRelease(session); session.stopCanvasMotion?.(); session.generation++; session.stopObserve?.(); session.stopInput?.(); session.highlights?.dispose(); session.viewport.dispose();
+    if (session.instance) cancelDocxAnnotations(session.instance);
+    session.instance?.destroy(); });
   sessions.clear();
 });

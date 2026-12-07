@@ -3,6 +3,7 @@ import { createSuperDocUI, type SelectionCapture as CjkSelection } from 'superdo
 import cjkStyles from 'superdoc-legacy/style.layered.css?inline';
 import type { SuperDoc } from 'superdoc';
 import type { DocumentVersion, SelectionTarget } from 'superdoc/ui';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { activeCjkStory, cjkParagraphAdapter, cjkParagraphProperties } from './docx-cjk-paragraph';
 import { docxParagraphAdapters } from './docx-paragraph';
 
@@ -107,16 +108,43 @@ function selectionSegments(target: SelectionTarget): CjkSelection['target'] {
   return { segments, ...(story?.storyType !== 'body' ? { story } : {}) } as CjkSelection['target'];
 }
 
-function stableSnapshot<T, S>(handle: { getSnapshot(): T; observe(listener: (value: T) => void): () => void }, project: (value: T) => S) {
+function equalSnapshot(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Object.getPrototypeOf(left) !== Object.getPrototypeOf(right)) return false;
+  if (!Array.isArray(left) && Object.getPrototypeOf(left) !== Object.prototype) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && equalSnapshot((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+}
+
+/** Native selection events do not imply that a toolbar or font list changed.
+ * Share one subscription and retain the same snapshot for identical values. */
+function stableSnapshot<T, S>(handle: { getSnapshot(): T; observe(listener: (value: T) => void): () => void },
+  project: (value: T) => S, equal: (left: S, right: S) => boolean = equalSnapshot) {
   let snapshot = project(handle.getSnapshot());
+  let stop: (() => void) | undefined;
+  const listeners = new Set<(value: S) => void>();
+  const update = (value: T) => {
+    const next = project(value);
+    if (equal(snapshot, next)) return;
+    snapshot = next;
+    listeners.forEach(listener => listener(snapshot));
+  };
   return {
     ...handle,
-    getSnapshot: () => snapshot,
+    getSnapshot() {
+      if (!stop) update(handle.getSnapshot());
+      return snapshot;
+    },
     observe(listener: (value: S) => void) {
-      return handle.observe(value => {
-        snapshot = project(value);
-        listener(snapshot);
-      });
+      if (!stop) stop = handle.observe(update);
+      listeners.add(listener);
+      listener(snapshot);
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) { stop?.(); stop = undefined; }
+      };
     },
   };
 }
@@ -132,7 +160,16 @@ async function hasLocalFont(family: string) {
 
 function connectCjkEditor(host: CjkEditor) {
   const nativeUI = createSuperDocUI({ superdoc: host });
-  const documentState = docxDocumentState(host, nativeUI.document);
+  // Each native slice observer computes the entire UI state, including an
+  // exact selection read. Share one public state subscription so dragging a
+  // range does not repeat that work for toolbar, fonts, mode and styles.
+  const selectedState = nativeUI.select(state => state);
+  const nativeState = stableSnapshot({
+    getSnapshot: () => selectedState.get(),
+    observe: selectedState.subscribe,
+  }, state => state, Object.is);
+  const documentUI = { ...nativeUI.document, ...stableSnapshot(nativeState, state => state.document) };
+  const documentState = docxDocumentState(host, documentUI);
   host.on('editor-update', documentState.updated);
   const instance = host as unknown as SuperDoc;
   const paragraphAdapter = cjkParagraphAdapter(host);
@@ -143,13 +180,29 @@ function connectCjkEditor(host: CjkEditor) {
     const result = nativeUI.selection.restore({ ...nativeUI.selection.getSnapshot(), quotedText: '', target: segments });
     return { ok: result.success };
   };
-  const readStyle = () => {
+  type ParagraphStyle = { activeParagraphStyleId: string | null; activeParagraphStyleName: string | null; mixedSelection: boolean };
+  let styleSelection: { doc: EditorDocument; first: EditorDocument; last: EditorDocument;
+    catalog: ReturnType<typeof paragraphAdapter.styleCatalog>; value: ParagraphStyle } | undefined;
+  const containingParagraph = (position?: ResolvedPos): EditorDocument | undefined => {
+    if (!position) return;
+    for (let depth = position.depth; depth >= 0; depth--) {
+      const node = position.node(depth);
+      if (node.type.name === 'paragraph') return node;
+    }
+  };
+  const readStyle = (): ParagraphStyle => {
     const state = activeCjkStory(host)?.state;
     const catalog = paragraphAdapter.styleCatalog();
+    const first = containingParagraph(state?.selection.$from);
+    const last = containingParagraph(state?.selection.$to);
+    // Moving a selection endpoint within the same pair of paragraphs cannot
+    // change their paragraph style. Avoid rescanning the range on every move.
+    if (state && first && last && styleSelection?.doc === state.doc && styleSelection.first === first
+      && styleSelection.last === last && styleSelection.catalog === catalog) return styleSelection.value;
     const fallback = catalog.defaults.paragraphStyleId ?? undefined;
     const paragraphStyle = (node: EditorDocument) => cjkParagraphProperties(node)?.styleId ?? fallback;
     const ids = new Set<string | undefined>();
-    if (state?.selection.empty) ids.add(paragraphStyle(state.selection.$from.parent));
+    if (state?.selection.empty && first) ids.add(paragraphStyle(first));
     else if (state) {
       state.doc.nodesBetween(state.selection.from, state.selection.to, node => {
         if (node.type.name !== 'paragraph') return;
@@ -159,30 +212,36 @@ function connectCjkEditor(host: CjkEditor) {
     }
     const mixed = ids.size > 1;
     const id = mixed ? null : ids.values().next().value ?? fallback ?? null;
-    return {
+    const value = {
       activeParagraphStyleId: id,
       activeParagraphStyleName: catalog.styles.find(style => style.id === id)?.name ?? null,
       mixedSelection: mixed,
     };
+    if (state && first && last) styleSelection = { doc: state.doc, first, last, catalog, value };
+    return value;
   };
   let styles = readStyle();
   const styleListeners = new Set<(value: typeof styles) => void>();
-  const stopStyle = nativeUI.toolbar.observe(() => {
-    const next = readStyle();
-    if (next.activeParagraphStyleId === styles.activeParagraphStyleId && next.mixedSelection === styles.mixedSelection) return;
+  const combinedToolbar = stableSnapshot(nativeState, state => ({
+    toolbar: {
+      context: host.config.documentMode,
+      copyFormatActive: state.toolbar.commands['copy-format']?.active ?? false,
+      commands: Object.fromEntries(Object.entries(state.toolbar.commands).map(([id, command]) =>
+        [id, command && { ...command, enabled: !command.disabled }])),
+    },
+    styles: readStyle(),
+  }));
+  const stopStyle = combinedToolbar.observe(({ styles: next }) => {
+    if (next.activeParagraphStyleId === styles.activeParagraphStyleId && next.activeParagraphStyleName === styles.activeParagraphStyleName
+      && next.mixedSelection === styles.mixedSelection) return;
     styles = next;
     styleListeners.forEach(listener => listener(styles));
   });
-  const toolbar = stableSnapshot(nativeUI.toolbar, snapshot => ({
-    context: host.config.documentMode,
-    copyFormatActive: snapshot.commands['copy-format']?.active ?? false,
-    commands: Object.fromEntries(Object.entries(snapshot.commands).map(([id, state]) =>
-      [id, state && { ...state, enabled: !state.disabled }])),
-  }));
+  const toolbar = { ...nativeUI.toolbar, ...stableSnapshot(combinedToolbar, snapshot => snapshot.toolbar) };
   const ui = {
     ...nativeUI,
     toolbar,
-    fonts: stableSnapshot(nativeUI.fonts, value => value),
+    fonts: { ...nativeUI.fonts, ...stableSnapshot(nativeState, state => state.fonts) },
     document: documentState.handle,
     formatPainter: { cancel: () => host.activeEditor?.commands.cancelCopyFormat() },
     selection: { ...nativeUI.selection, apply, applyAndWait: async (target: SelectionTarget) => apply(target) },

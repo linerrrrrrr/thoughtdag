@@ -32,10 +32,12 @@ on:
       - 'index.html'
       - 'vite.config.ts'
       - 'scripts/vite-rendering.ts'
+      - 'scripts/vite-docx-*.ts'
       - 'scripts/fixtures/original-file-browser.mjs'
       - 'scripts/fixtures/superdoc-fixture.mjs'
       - 'scripts/fixtures/document-zoom-pan.mjs'
       - 'scripts/test-document-zoom-pan.mjs'
+      - 'scripts/test-docx-*.mjs'
       - 'scripts/test-pdf-freeze-ui.mjs'
       - 'scripts/test-superdoc-production-ui.mjs'
       - 'scripts/test-document-viewport-ui.mjs'
@@ -57,6 +59,9 @@ jobs:
           - check: Word preview and on-demand editing
             script: scripts/test-superdoc-production-ui.mjs
             server: preview
+          - check: Word annotation editing in both native engines
+            script: scripts/test-docx-editing-ui.mjs
+            server: dev
           - check: Document reuse after canvas panning
             script: scripts/test-document-viewport-ui.mjs
             server: dev
@@ -80,6 +85,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check annotation ordering and incremental highlight indexing
+        if: matrix.script == 'scripts/test-docx-editing-ui.mjs'
+        run: |
+          node scripts/test-docx-annotation-queue.mjs
+          node scripts/test-docx-highlight-index.mjs
+          node scripts/test-docx-incremental-highlights.mjs
+          node scripts/test-docx-capabilities.mjs
       - name: Build the production Word preview
         if: matrix.server == 'preview'
         run: npm run build

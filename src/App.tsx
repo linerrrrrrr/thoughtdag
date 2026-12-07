@@ -34,6 +34,7 @@ import { notifyCanvasDocumentMotion } from './lib/canvas-document-motion';
 import { CanvasPdfScheduler, CanvasPdfScheduling, useCanvasPdfMotion } from './lib/canvas-pdf-scheduler';
 import { canvasGrid } from './lib/canvas-grid';
 import { minimapNodeClass } from './lib/canvas-minimap';
+import { holdCanvasDragCursor } from './lib/canvas-drag-cursor';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
@@ -527,13 +528,17 @@ function Canvas() {
   // Palette click-or-drag via pointer events (native DnD's click race lost
   // us real clicks): press = arm; move past 6px = drag with a ghost badge;
   // release = create at the drop point, or at screen center for a click.
+  const paletteDragCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => { paletteDragCleanup.current?.(); }, []);
   const paletteDrag = useCallback((e: React.PointerEvent, create: (screen: { x: number; y: number } | null) => void) => {
     if (e.button !== 0) return;
+    paletteDragCleanup.current?.();
     const startX = e.clientX, startY = e.clientY;
     const pointerId = e.pointerId;
     const source = e.currentTarget as HTMLElement;
     const listeners = new AbortController();
     let ghost: HTMLElement | null = null;
+    let releaseCursor: (() => void) | undefined;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       if (!ghost && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
@@ -542,13 +547,18 @@ function Canvas() {
         ghost.innerHTML = source.innerHTML;
         ghost.style.cssText = 'position:fixed;z-index:300;pointer-events:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:var(--color-card);border:1px solid var(--color-accent);border-radius:var(--radius-control);box-shadow:var(--shadow-lg);opacity:.92;';
         document.body.appendChild(ghost);
+        releaseCursor = holdCanvasDragCursor(document.body, 'palette');
       }
       if (ghost) { ghost.style.left = `${screenToUi(ev.clientX) - 18}px`; ghost.style.top = `${screenToUi(ev.clientY) - 18}px`; }
     };
     const finish = () => {
       listeners.abort();
       ghost?.remove();
+      releaseCursor?.();
+      releaseCursor = undefined;
+      if (paletteDragCleanup.current === finish) paletteDragCleanup.current = null;
     };
+    paletteDragCleanup.current = finish;
     const options = { signal: listeners.signal };
     window.addEventListener('pointermove', move, options);
     window.addEventListener('pointerup', ev => {

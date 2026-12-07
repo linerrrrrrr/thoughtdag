@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ControlButton, Controls, useStore as useFlowStore } from '@xyflow/react';
 import { Hand } from 'lucide-react';
 import { useT } from '../i18n';
+import { holdCanvasDragCursor } from '../lib/canvas-drag-cursor';
 
 interface CanvasControlsProps {
   children?: ReactNode;
@@ -45,6 +46,41 @@ export default function CanvasControls({ children, leftDragPans, onTogglePan }: 
     observer.observe(root, { subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ['title', 'aria-label', 'aria-labelledby'] });
     return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const root = boundary.current;
+    const owner = root?.ownerDocument;
+    const view = owner?.defaultView;
+    if (!root || !owner || !view) return;
+    let pointer: number | undefined;
+    let releaseCursor: (() => void) | undefined;
+    const finish = () => {
+      if (pointer === undefined) return;
+      pointer = undefined;
+      releaseCursor?.();
+      releaseCursor = undefined;
+      view.removeEventListener('pointerup', release, true);
+      view.removeEventListener('pointercancel', release, true);
+      view.removeEventListener('blur', finish);
+    };
+    const release = (event: PointerEvent) => { if (event.pointerId === pointer) finish(); };
+    const begin = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0 || event.ctrlKey || !(event.target instanceof Element)
+        || !event.target.closest('.canvas-pannable-minimap .react-flow__minimap-svg')) return;
+      finish();
+      pointer = event.pointerId;
+      releaseCursor = holdCanvasDragCursor(owner.body, 'minimap');
+      view.addEventListener('pointerup', release, true);
+      view.addEventListener('pointercancel', release, true);
+      view.addEventListener('blur', finish);
+    };
+    // MiniMap does not forward arbitrary DOM event props. Its containing
+    // controls observe the gesture without changing the library's pan logic.
+    root.addEventListener('pointerdown', begin, true);
+    return () => {
+      root.removeEventListener('pointerdown', begin, true);
+      finish();
+    };
   }, []);
   return <div ref={boundary} className="contents" data-canvas-controls data-type-surface="canvas-controls">
     <Controls position="bottom-left">

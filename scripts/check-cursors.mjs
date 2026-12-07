@@ -17,6 +17,14 @@ const cursorValues = new Set(('auto default none context-menu help pointer progr
   'not-allowed grab grabbing all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ' +
   'ew-resize ns-resize nesw-resize nwse-resize zoom-in zoom-out inherit').split(' '));
 
+function registeredCursorValue(value) {
+  if (cursorValues.has(value)) return true;
+  // Custom document tools remain self-contained in the shared registry. Require
+  // an explicit hotspot and native fallback so an unavailable image is usable.
+  const image = /^url\((["'])(data:image\/svg\+xml,[\s\S]+?)\1\)\s+\d+\s+\d+\s*,\s*([a-z-]+)$/.exec(value);
+  return !!image && cursorValues.has(image[3]);
+}
+
 function isDragTarget(attrs, handlers) {
   return attrs.get('draggable')?.some(value => value !== null && value !== 'false') || handlers.has('dragstart') ||
     [['pointerdown', 'pointermove'], ['mousedown', 'mousemove'], ['touchstart', 'touchmove']]
@@ -69,7 +77,7 @@ function readRegistry(css, report) {
   const roles = new Set(), selectors = new Set();
   css.walkDecls(/^cursor$/i, decl => {
     const value = decl.value.trim();
-    if (!cursorValues.has(value)) report(registryFile, decl.source.start.line, 'unsupported cursor value ' + value);
+    if (!registeredCursorValue(value)) report(registryFile, decl.source.start.line, 'unsupported cursor value ' + value);
     for (const selector of decl.parent.selectors ?? []) {
       const group = /^:(?:where|is)\(([^()]*)\)$/.exec(selector);
       for (const raw of group ? group[1].split(',') : [selector]) {
