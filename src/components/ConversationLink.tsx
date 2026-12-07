@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ClipboardCopy, ExternalLink, FileText, FolderOpen, X } from 'lucide-react';
 import { fileKindIcons } from '../lib/content-icons';
 import { fileIdentity } from '../lib/file-identity';
-import { useT, fmt } from '../i18n';
+import { useT } from '../i18n';
 import { localTargetOf, localFileHref, basenameOf, safeMarkdownUrl, type LocalTarget } from '../lib/local-target';
 import { openLocalPath, revealLocalPath as reveal } from '../lib/local-path';
 import { toast } from '../lib/ui-store';
@@ -59,24 +59,23 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useDismissableLayer({ open: !!point, refs: [menu], restoreFocusRef: anchor, onDismiss: () => setPoint(null), dismissOnFocusOutside: true });
   useEffect(() => { if (point) menu.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [point]);
-  const open = async () => {
+  const run = async (action: 'open' | 'reveal') => {
     if (!target) { if (href) window.open(href, '_blank', 'noopener,noreferrer'); return; }
-    if (busy) return;
-    const bridge = window.desktopLocal;
-    if (!bridge?.read) return openLocalPath(target.path);
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     try {
-      const result = await bridge.read(target.path);
-      if (!alive.current) return;
-      if (result.ok && typeof result.text === 'string') setPreview({ target, text: result.text, truncated: !!result.truncated });
-      else if (result.reason === 'not-text') await openLocalPath(target.path);
-      else toast('error', fmt(t(result.reason === 'missing' ? 'local.missing' : 'local.failed'), { path: target.path }), 7000);
-    } catch { if (alive.current) toast('error', fmt(t('local.failed'), { path: target.path }), 7000); }
-    finally { if (alive.current) setBusy(false); }
+      if (action === 'reveal') await reveal(target.path);
+      else {
+        const result = await openLocalPath(target.path, { preview: true });
+        if (alive.current && result) setPreview({ target, ...result });
+      }
+    } finally { pending.current = false; if (alive.current) setBusy(false); }
   };
   const copy = async (value: string) => {
     try { await navigator.clipboard.writeText(value); }
@@ -89,8 +88,8 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
       data-local-path={target?.path} data-file-line-ref={target?.line} aria-busy={busy || undefined}
       data-tooltip={hint}
       onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
-      onClick={e => { e.stopPropagation(); if (!href) e.preventDefault(); else if (target) { e.preventDefault(); void open(); } }}
-      onAuxClick={e => { if (target) { e.preventDefault(); e.stopPropagation(); if (e.button === 1) void open(); } }}
+      onClick={e => { e.stopPropagation(); if (!href) e.preventDefault(); else if (target) { e.preventDefault(); void run('open'); } }}
+      onAuxClick={e => { if (target) { e.preventDefault(); e.stopPropagation(); if (e.button === 1) void run('open'); } }}
       onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setPoint({ x: screenToUi(e.clientX), y: screenToUi(e.clientY) }); }}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
@@ -112,9 +111,9 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
         buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
       }}>
       {target && <div className="conversation-link-menu-path" data-tooltip={target.path}>{basenameOf(target.path)}{target.line ? `:${target.line}` : ''}</div>}
-      <button type="button" role="menuitem" onClick={() => action(() => void open())}>{target ? <FileText size={15} /> : <ExternalLink size={15} />}{t(target ? 'local.open' : 'local.openLink')}</button>
+      <button type="button" role="menuitem" onClick={() => action(() => void run('open'))}>{target ? <FileText size={15} /> : <ExternalLink size={15} />}{t(target ? 'local.open' : 'local.openLink')}</button>
       {target && <>
-        <button type="button" role="menuitem" onClick={() => action(() => void reveal(target.path))}><FolderOpen size={15} />{t('local.reveal')}</button>
+        <button type="button" role="menuitem" onClick={() => action(() => void run('reveal'))}><FolderOpen size={15} />{t('local.reveal')}</button>
         <button type="button" role="menuitem" onClick={() => action(() => void copy(target.path))}><ClipboardCopy size={15} />{t('local.copyPath')}</button>
         <button type="button" role="menuitem" onClick={() => action(() => void copy(basenameOf(target.path)))}><ClipboardCopy size={15} />{t('local.copyName')}</button>
       </>}

@@ -1,5 +1,5 @@
 import type { PhrasingContent, Root, RootContent } from 'mdast';
-import { basenameOf, localTargetOf } from './local-target';
+import { basenameOf, localPathHref, localTargetOf } from './local-target';
 
 // Native file citations are display metadata, never HTML or executable actions.
 // Transform only prose text: code examples and existing links keep their source.
@@ -20,7 +20,7 @@ export function remarkFileCitations() {
           // resolves them against the actual session's working directory.
           if (!localTargetOf(path, '/')) continue;
           if (match.index > end) parts.push({ type: 'text', value: child.value.slice(end, match.index) });
-          parts.push({ type: 'link', url: path.replace(/\\/g, '/'), children: [{ type: 'text', value: basenameOf(path) }] });
+          parts.push({ type: 'link', url: /^file:/i.test(path) ? path : localPathHref(path), children: [{ type: 'text', value: basenameOf(path) }] });
           end = match.index + match[0].length;
         }
         if (!end) return [child];

@@ -182,12 +182,33 @@ executed by a file link. Preview text is UTF-8 and bounded to 1 MB. Native
 desktop and harness-specific embedded plugin widgets are not reproduced by
 this public-protocol view.
 
+PDFs, images, archives and office documents go directly to their system viewer;
+the shared `runtime/local-file-types.json` policy also controls the host's
+allowlist. Text/source links retain the bounded preview. A native working
+directory is never URL-decoded, and links preserve literal percent signs through
+Markdown sanitization. Native citation and changed-file metadata are encoded at
+the URL boundary.
+
+Open and reveal are separate actions: a missing reveal capability reports an
+unavailable service rather than opening the file. Failed actions retain the
+path and host error; permission errors are distinct from missing files. UI and
+HTTP requests stop waiting after 10 seconds and allow retry. Windows uses one
+visible Explorer handoff for files and directories, with no hidden PowerShell
+process. Handoff success is not evidence that a native window became visible.
+
+The file-action tests exercise the canvas and reading panel through a real HTTP
+handler and temporary Chinese-named files, replacing only the final native
+shell. Windows launcher argument/lifecycle tests are simulated. Native desktop
+acceptance still requires clicking a PDF link on Windows, then choosing **Show
+in folder**, and observing the default viewer and the selected file in Explorer.
+Include paths with spaces, commas, literal `%20`, and a drive-root directory.
+
 Additional deterministic checks:
 
 ```bash
 node scripts/test-codex-workflow.mjs
-node scripts/test-local-files.mjs
-node scripts/test-file-links-ui.mjs
+npm run test:local-files
+npm run test:file-links-ui
 node scripts/test-codex-workbench-ui.mjs
 node scripts/test-codex-approval-transport.mjs
 node scripts/test-codex-visual-capture.mjs

@@ -5,52 +5,72 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 
 const MAX_TEXT = 1024 * 1024;
-const VIEWABLE = /\.(png|jpe?g|gif|webp|pdf|zip|docx|xlsx|pptx|odt|ods|odp)$/i;
+const LAUNCH_TIMEOUT = 10000;
+const VIEWABLE = new Set(require('./local-file-types.json').viewableExtensions);
 const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+const viewable = p => VIEWABLE.has(path.extname(p).slice(1).toLowerCase());
+
+function failure(error, reason = 'error') {
+  const message = typeof error === 'string' ? error : error?.message;
+  return { ok: false, reason, ...(message ? { message: String(message).slice(0, 1024) } : {}) };
+}
+
+function fileFailure(error) {
+  return failure(error, ['ENOENT', 'ENOTDIR'].includes(error?.code) ? 'missing'
+    : ['EACCES', 'EPERM'].includes(error?.code) ? 'permission' : 'error');
+}
 
 function nativePath(raw) {
   if (typeof raw !== 'string' || !raw || raw.length > 4096 || /[\x00-\x1f]/.test(raw)) return null;
   let value = raw.replace(/\\/g, '/');
   if (value.startsWith('//')) return null;
+  if (process.platform === 'win32' && value.includes('"')) return null;
   if (process.platform === 'win32' && /^\/[a-z]:\//i.test(value)) value = value.slice(1);
   if (value.startsWith('~/')) value = path.join(os.homedir(), value.slice(2));
   return path.isAbsolute(value) ? path.normalize(value) : null;
 }
 
-function launch(command, args, env = process.env) {
+function launch(command, args) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { env, windowsHide: true, stdio: 'ignore', shell: false });
-    child.once('error', () => resolve(false));
-    child.once('exit', (code) => resolve(code === 0));
+    let child, timer, stderr = '', settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    try { child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], shell: false }); }
+    catch (error) { finish(failure(error)); return; }
+    child.stderr?.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(0, 1024); });
+    child.once('error', error => finish(failure(error)));
+    child.once('close', (code, signal) => finish(code === 0 ? { ok: true }
+      : failure(stderr.trim() || `${path.basename(command)} exited with ${signal || code}.`)));
+    timer = setTimeout(() => {
+      // Some launchers wait for the viewer. Stop waiting without killing a
+      // document the person may already be reading.
+      child.stderr?.unref?.();
+      child.unref();
+      finish(failure('The system file launcher did not complete in time.', 'timeout'));
+    }, LAUNCH_TIMEOUT);
   });
 }
 
-function launchWindows(p, action) {
-  if (action === 'folder') {
-    // Launch Explorer visibly even when the local server runs hidden. Explorer
-    // may reuse an existing window or remain alive until the folder closes.
-    const explorer = path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe');
-    return new Promise(resolve => {
-      const child = spawn(explorer, [p], { shell: false, detached: true, windowsHide: false, stdio: 'ignore' });
-      child.once('error', () => resolve(false));
-      child.once('spawn', () => { child.unref(); resolve(true); });
-    });
-  }
-  // Pass file paths as data and wait only for the shell handoff.
-  const script = `
-    $ErrorActionPreference = 'Stop'
-    $info = New-Object System.Diagnostics.ProcessStartInfo
-    $info.UseShellExecute = $true
-    if ($env:THOUGHTDAG_LOCAL_SELECT -eq '1') {
-      $info.FileName = 'explorer.exe'
-      $info.Arguments = '/select,"' + $env:THOUGHTDAG_LOCAL_PATH + '"'
-    } else {
-      $info.FileName = $env:THOUGHTDAG_LOCAL_PATH
-    }
-    [System.Diagnostics.Process]::Start($info) | Out-Null
-  `;
-  return launch('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], {
-    ...process.env, THOUGHTDAG_LOCAL_PATH: p, THOUGHTDAG_LOCAL_SELECT: action === 'select' ? '1' : '0',
+function launchWindows(p, select) {
+  const explorer = path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe');
+  // Explorer parses commas itself. Quote the path, not the /select switch;
+  // nativePath rejects quotes and no command shell interprets the argument.
+  const argument = `${select ? '/select,' : ''}"${p}"`;
+  return new Promise(resolve => {
+    let child;
+    try {
+      child = spawn(explorer, [argument], {
+        shell: false, windowsVerbatimArguments: true, detached: true, windowsHide: false, stdio: 'ignore',
+      });
+    } catch (error) { resolve(failure(error)); return; }
+    child.once('error', error => resolve(failure(error)));
+    // This acknowledges a shell handoff, not that a window became visible.
+    // Explorer may reuse a window or live until the person closes it.
+    child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
   });
 }
 
@@ -59,51 +79,48 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
     const p = nativePath(raw);
     if (!p) return { ok: false, reason: 'invalid' };
     try { return { ok: true, path: p, stat: await fs.stat(p) }; }
-    catch { return { ok: false, reason: 'missing' }; }
+    catch (error) { return fileFailure(error); }
   }
-  async function reveal(raw) {
+  async function activate(raw, reveal) {
     const file = await inspect(raw);
     if (!file.ok) return file;
     const { path: p, stat } = file;
-    if (shell) {
-      if (stat.isDirectory()) { const error = await shell.openPath(p); return { ok: !error, kind: 'dir' }; }
-      shell.showItemInFolder(p);
-      return { ok: true, kind: 'file', opened: 'finder' };
-    }
-    const ok = process.platform === 'win32'
-      ? await launchWindows(p, stat.isDirectory() ? 'folder' : 'select')
-      : process.platform === 'darwin'
-        ? await launch('/usr/bin/open', stat.isDirectory() ? [p] : ['-R', p])
-        : await launch('xdg-open', [stat.isDirectory() ? p : path.dirname(p)]);
-    return { ok, kind: stat.isDirectory() ? 'dir' : 'file', opened: 'finder', ...(!ok ? { reason: 'error' } : {}) };
-  }
-  async function open(raw) {
-    const file = await inspect(raw);
-    if (!file.ok) return file;
-    const { path: p, stat } = file;
+    const directory = stat.isDirectory();
     // Source, scripts, shortcuts and unknown file types are never executed.
-    if (!stat.isDirectory() && !VIEWABLE.test(p)) return reveal(p);
-    if (shell) { const error = await shell.openPath(p); return { ok: !error, kind: stat.isDirectory() ? 'dir' : 'file', opened: 'viewer' }; }
-    const ok = process.platform === 'win32'
-      ? await launchWindows(p, stat.isDirectory() ? 'folder' : 'open')
-      : await launch(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [p]);
-    return { ok, kind: stat.isDirectory() ? 'dir' : 'file', opened: 'viewer', ...(!ok ? { reason: 'error' } : {}) };
+    reveal ||= !directory && !viewable(p);
+    const select = reveal && !directory;
+    try {
+      let result;
+      if (shell) {
+        if (select) { await shell.showItemInFolder(p); result = { ok: true }; }
+        else {
+          const error = await shell.openPath(p);
+          result = error ? failure(error) : { ok: true };
+        }
+      } else result = process.platform === 'win32' ? await launchWindows(p, select)
+        : process.platform === 'darwin' ? await launch('/usr/bin/open', select ? ['-R', p] : [p])
+          : await launch('xdg-open', [select ? path.dirname(p) : p]);
+      return result.ok ? { ok: true, kind: directory ? 'dir' : 'file', opened: reveal ? 'finder' : 'viewer' } : result;
+    } catch (error) { return failure(error); }
   }
+  const open = raw => activate(raw, false);
+  const reveal = raw => activate(raw, true);
   async function read(raw) {
     const file = await inspect(raw);
     if (!file.ok) return file;
     // Even an ASCII-only PDF must use its viewer, not the source-code preview.
-    if (!file.stat.isFile() || VIEWABLE.test(file.path)) return { ok: false, reason: 'not-text' };
-    const handle = await fs.open(file.path, 'r');
+    if (!file.stat.isFile() || viewable(file.path)) return { ok: false, reason: 'not-text' };
+    let handle;
     try {
+      handle = await fs.open(file.path, 'r');
       const buffer = Buffer.alloc(Math.min(file.stat.size, MAX_TEXT));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
       const bytes = buffer.subarray(0, bytesRead);
       if (bytes.includes(0)) return { ok: false, reason: 'not-text' };
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: file.stat.size > bytesRead });
       return { ok: true, text, truncated: file.stat.size > bytesRead };
-    } catch (e) { return { ok: false, reason: e instanceof TypeError ? 'not-text' : 'error' }; }
-    finally { await handle.close(); }
+    } catch (error) { return error instanceof TypeError ? { ok: false, reason: 'not-text' } : fileFailure(error); }
+    finally { await handle?.close().catch(() => {}); }
   }
   async function image(raw) {
     const file = await inspect(raw);
@@ -134,7 +151,7 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
       if (sub === '/local/codex-visual') return send(200, await codexVisual(body));
       return send(200, await ({ open, reveal, read, image })[sub.slice(7)](body?.path));
     }
-    catch { return send(500, { ok: false, reason: 'error' }); }
+    catch (error) { return send(500, failure(error)); }
   }
   return { open, reveal, read, image, codexVisual, handle };
 }

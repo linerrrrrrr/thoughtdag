@@ -43,12 +43,23 @@ interface DesktopNavigationBridge {
   pending(): Promise<string | null>;
 }
 
+interface LocalFileResult {
+  ok: boolean;
+  kind?: 'dir' | 'file';
+  /** The request was handed to the system; this does not attest window visibility. */
+  opened?: 'viewer' | 'finder';
+  reason?: string;
+  message?: string;
+  text?: string;
+  truncated?: boolean;
+}
+
 /** Local paths a response mentions, opened on this machine. */
 interface DesktopLocalBridge {
   codexVisual?(request: { path: string; threadId: string }): Promise<string | null>;
-  open(path: string): Promise<{ ok: boolean; kind?: 'dir' | 'file'; opened?: 'viewer' | 'finder'; reason?: string }>;
-  reveal?(path: string): Promise<{ ok: boolean; reason?: string }>;
-  read?(path: string): Promise<{ ok: boolean; text?: string; truncated?: boolean; reason?: string }>;
+  open(path: string): Promise<LocalFileResult>;
+  reveal?(path: string): Promise<LocalFileResult>;
+  read?(path: string): Promise<LocalFileResult>;
   /** data URL for an image file (images only, bounded), null otherwise */
   image(path: string): Promise<string | null>;
 }

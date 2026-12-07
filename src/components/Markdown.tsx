@@ -21,7 +21,7 @@ import { rehypeSourcePositions, type SourceChange } from '../lib/markdown-source
 import { normalizeMath } from '../lib/markdown-math';
 import { renderMarkdownDiagram } from '../lib/markdown-diagram';
 import { useAppearance } from '../lib/appearance';
-import { rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-target';
+import { localFileHref, rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-target';
 import { ConversationLink } from './ConversationLink';
 import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
@@ -191,10 +191,10 @@ function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: 
     return () => { live = false; };
   }, [path]);
   if (src) {
-    return <ConversationLink href={path} title={title}><img src={src} alt={alt ?? basenameOf(path)} data-cursor="zoom-in" className="nopan" /></ConversationLink>;
+    return <ConversationLink href={localFileHref({ path })} title={title}><img src={src} alt={alt ?? basenameOf(path)} data-cursor="zoom-in" className="nopan" /></ConversationLink>;
   }
   return (
-    <ConversationLink href={path} title={title} labelText={basenameOf(path)}
+    <ConversationLink href={localFileHref({ path })} title={title} labelText={basenameOf(path)}
       data-cursor="action" className={`inline-flex items-center gap-1 text-control border border-line rounded-tag px-1.5 py-0.5 font-mono nopan ${failed ? 'text-ink-faint' : 'text-ink-muted'}`}
       data-local-image={path}
     >
