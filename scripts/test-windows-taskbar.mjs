@@ -34,6 +34,8 @@ try {
     executablePath, args: [entry, '--user-data-dir=' + path.join(entry, 'profile')],
     env: { ...process.env, THOUGHTDAG_DISK_STORAGE: '0', THOUGHTDAG_HOME: '', TEST_DESKTOP_MAIN: main },
   });
+  shell.process().stdout?.on('data', chunk => process.stdout.write(chunk));
+  shell.process().stderr?.on('data', chunk => process.stderr.write(chunk));
   await shell.firstWindow({ timeout: 180_000 });
   const { processAppId, taskbar, visible } = await shell.evaluate(({ BrowserWindow }) => ({
     processAppId: globalThis.processAppId, taskbar: globalThis.taskbar, visible: BrowserWindow.getAllWindows()[0].isVisible(),

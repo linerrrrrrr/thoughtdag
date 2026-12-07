@@ -78,6 +78,23 @@ async function scenario(cjk) {
   const pen = page.locator('[data-docx-highlighter]');
   const tickCount = () => page.locator('[data-overview-ruler-mark]').count();
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const openPreview = async () => {
+    const preview = page.locator('[data-docx-preview]');
+    await preview.waitFor();
+    await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+    // The camera store can publish before its DOM transform is committed.
+    await page.waitForFunction(() => {
+      const viewport = document.querySelector('.react-flow__viewport');
+      if (!viewport) return false;
+      const matrix = new DOMMatrix(getComputedStyle(viewport).transform);
+      const camera = window.__rf.getViewport();
+      return Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.e) < .01 && Math.abs(matrix.f) < .01
+        && camera.zoom === 1 && camera.x === 0 && camera.y === 0;
+    });
+    // A saved preview contains the full document. Target the visible opening
+    // paragraph so pointer actionability never scrolls its very tall sheet.
+    await preview.getByText(phrase, { exact: true }).first().click();
+  };
   const drag = async text => {
     const coordinates = await engine.evaluate((root, text) => {
       const walker = document.createTreeWalker(root.querySelector('.superdoc-page'), NodeFilter.SHOW_TEXT);
@@ -155,9 +172,7 @@ async function scenario(cjk) {
       window.__store.setState({ nodes: [node], edges: [], history: [{ nodes: [node], edges: [] }], historyIndex: 0 });
       window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
     }, { content: file.toString('base64'), size: file.length });
-    await page.locator('[data-docx-preview]').waitFor();
-    await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-    await page.locator('.docx-preview-sheet').first().click({ position: { x: 55, y: 55 } });
+    await openPreview();
     phase('open-native-document');
     await engine.locator('.superdoc-text-run').first().waitFor({ timeout: 90000 });
     console.log('Opened native document:', result.engine);
@@ -381,9 +396,7 @@ async function scenario(cjk) {
       phase('reload-saved-document');
       await page.reload();
       await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
-      await page.locator('[data-docx-preview]').waitFor();
-      await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-      await page.locator('.docx-preview-sheet').first().click({ position: { x: 55, y: 55 } });
+      await openPreview();
       phase('repaint-saved-custom-color');
       const repainted = engine.locator('.superdoc-text-run').filter({ hasText: imported }).first();
       await repainted.waitFor();

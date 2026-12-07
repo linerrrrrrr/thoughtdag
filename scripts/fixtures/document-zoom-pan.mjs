@@ -23,31 +23,56 @@ export async function exerciseDocumentZoomPan(page, { home, deltaY, pageNumber, 
     const logicalWidth = parseFloat(sheet.style.width);
     const view = sheet.closest('.pdf-page-viewport');
     const style = getComputedStyle(view);
-    const contentWidth = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    // clientWidth rounds to an integer. That admitted a stale 497 px page
+    // while the actual content box was already waiting to paint 496.375 px.
+    const contentWidth = parseFloat(style.width) - (style.boxSizing === 'border-box'
+      ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) : 0);
     const expectedWidth = Math.max(160, Math.min(900, contentWidth - 32));
     const textWidth = parseFloat(layer.style.width);
     const ratio = Math.min(devicePixelRatio || 1, 1.75);
-    if (!Number.isFinite(textWidth) || Math.abs(expectedWidth - logicalWidth) > 1 ||
-        Math.abs(canvas.width - logicalWidth * ratio) > 1 || Math.abs(textWidth - logicalWidth) > 1) return false;
+    if (!Number.isFinite(expectedWidth) || !Number.isFinite(textWidth) || Math.abs(expectedWidth - logicalWidth) > .01 ||
+        Math.abs(canvas.width - logicalWidth * ratio) > 1 || Math.abs(textWidth - logicalWidth) > .01) return false;
     const zoom = window.__rf.getZoom();
     const scale = Number(document.querySelector('.react-flow').style.getPropertyValue('--canvas-conversation-scale'));
     if (Math.abs(scale - Math.min(zoom, 1) / zoom) > .0001) return false;
     const range = document.createRange(); range.selectNodeContents(span);
-    return range.getBoundingClientRect().width > 0 && range.toString().trim();
+    if (!(range.getBoundingClientRect().width > 0 && range.toString().trim())) return false;
+    window.__pdfPageReady = { time: performance.now(), selector, logicalWidth, expectedWidth,
+      contentWidth, canvasWidth: canvas.width, textWidth, zoom, scale,
+      domCamera: document.querySelector('.react-flow__viewport').style.transform,
+      pending: document.querySelector('.react-flow').hasAttribute('data-reading-zoom-pending') };
+    return true;
   }, { selector });
   await pageReady();
   const gap = await page.evaluate(selector => {
     const canvas = document.querySelector('.react-flow');
+    const camera = canvas.querySelector('.react-flow__viewport');
     const sheet = document.querySelector(selector);
     const scale = () => canvas.style.getPropertyValue('--canvas-conversation-scale');
-    const probe = window.__documentGesture = { scales: new Set([scale()]), widths: new Set([sheet.style.width]),
+    const probe = window.__documentGesture = { selector, initialReady: window.__pdfPageReady,
+      scales: new Set([scale()]), widths: new Set([sheet.style.width]), samples: [], phase: 'before-camera-change',
       frameTimes: [], cameraChanges: 0, lastZoom: window.__rf.getZoom() };
-    document.addEventListener('pointerup', () => { probe.releasedAt = performance.now(); }, { capture: true, once: true });
-    probe.observer = new MutationObserver(() => {
-      probe.scales.add(scale());
-      probe.widths.add(sheet.style.width);
+    const record = (reason, targets) => probe.samples.push({ time: performance.now(), reason, targets, phase: probe.phase,
+      camera: window.__rf.getViewport(), domCamera: camera.style.transform, scale: scale(), width: sheet.style.width,
+      pending: canvas.hasAttribute('data-reading-zoom-pending') });
+    record('armed');
+    document.addEventListener('pointerup', () => {
+      probe.releasedAt = performance.now(); probe.phase = 'released'; record('pointerup');
+    }, { capture: true, once: true });
+    probe.observer = new MutationObserver(records => {
+      const nextScale = scale(), nextWidth = sheet.style.width;
+      const changed = !probe.scales.has(nextScale) || !probe.widths.has(nextWidth);
+      probe.scales.add(nextScale);
+      probe.widths.add(nextWidth);
       const zoom = window.__rf.getZoom();
-      if (zoom !== probe.lastZoom) { probe.lastZoom = zoom; probe.cameraChanges++; }
+      if (zoom !== probe.lastZoom) {
+        probe.firstCameraChangeAt ??= performance.now();
+        probe.phase = 'wheel'; probe.lastZoom = zoom; probe.cameraChanges++;
+      }
+      // Keep normal performance sampling light; retain context only when one
+      // of the invariants changes, without measuring layout in the observer.
+      if (changed) record('mutation', records.map(record => record.target === sheet ? 'sheet' : 'canvas'));
     });
     probe.observer.observe(canvas, { attributes: true, attributeFilter: ['style'] });
     probe.observer.observe(sheet, { attributes: true, attributeFilter: ['style'] });
@@ -74,9 +99,10 @@ export async function exerciseDocumentZoomPan(page, { home, deltaY, pageNumber, 
     for (let i = 0; i < 9; i++) {
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...gap, deltaX: 0, deltaY, modifiers: 2 });
     }
-    const { start, drag } = await page.evaluate(() => ({
-      start: window.__rf.getViewport(), drag: window.__documentGesture.panePoint(),
-    }));
+    const { start, drag } = await page.evaluate(() => {
+      window.__documentGesture.phase = 'drag';
+      return { start: window.__rf.getViewport(), drag: window.__documentGesture.panePoint() };
+    });
     await page.mouse.move(drag.x, drag.y);
     await page.mouse.down({ button: 'middle' });
     try {
@@ -89,12 +115,16 @@ export async function exerciseDocumentZoomPan(page, { home, deltaY, pageNumber, 
         p.observer.disconnect(); cancelAnimationFrame(p.frame);
         const times = p.frameTimes.sort((a,b) => a-b);
         return { zoom: window.__rf.getZoom(), x: window.__rf.getViewport().x, scales: [...p.scales], widths: [...p.widths],
-          cameraChanges: p.cameraChanges, p95: times[Math.ceil(times.length * .95)-1], max: times.at(-1) };
+          cameraChanges: p.cameraChanges, p95: times[Math.ceil(times.length * .95)-1], max: times.at(-1),
+          initialReady: p.initialReady, firstCameraChangeAt: p.firstCameraChangeAt, samples: p.samples };
       });
       assert.ok(held.x > start.x + 40, label + ': middle-button drag must move the camera');
     } finally { await page.mouse.up({ button: 'middle' }); }
   } finally { await cdp.detach(); }
   assert.ok(held.cameraChanges > 1 && held.zoom > home.zoom, label + ': wheel must continuously zoom the camera');
+  if (held.scales.length !== 1 || held.widths.length !== 1) {
+    console.error('Document gesture geometry:', JSON.stringify({ label, home, held }));
+  }
   assert.equal(held.scales.length, 1, label + ': reading scale changed during the wheel or ensuing drag');
   assert.equal(held.widths.length, 1, label + ': PDF pages reflowed before the drag ended');
   await pageReady();

@@ -251,6 +251,8 @@ try {
     await settle();
     // The initial React Flow fit runs when the first node's DOM is measured.
     await page.evaluate(zoom => window.__rf.setViewport({ x: 80, y: 140, zoom }, { duration: 1 }), zoom);
+    // Reading typography commits after the canvas zoom gesture settles.
+    await page.waitForFunction(() => !document.querySelector('.react-flow')?.hasAttribute('data-reading-zoom-pending'));
     const tools = ['.question-attach-button', '[data-recall-toggle]', bubbleAction];
     if (model !== agent) tools.push('[data-web-toggle]', '[data-scholar-toggle]');
     const compact = bodySize === 24;
@@ -369,7 +371,9 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const [panelWidth, lang, reach, targetBarWidth] of [
-    [520, 'zh', 'full'], [380, 'zh', 'full'], [480, 'en', 'light', 407], [570, 'en', 'full', 500],
+    // Font rounding at different CSS zooms puts the default ~447px bar on
+    // opposite sides of the inner 192px query. Use a clear shared-width case.
+    [520, 'zh', 'full', 460], [380, 'zh', 'full'], [480, 'en', 'light', 407], [570, 'en', 'full', 500],
   ]) {
     await appearance(lang, 'light');
     for (const revising of [false, true]) {
@@ -403,7 +407,7 @@ try {
       await check(composer, `Node and panel share one action row / ${size} / ${revising ? 'revision' : 'first ask'} / ${lang} / ${reach} recall`,
         { required: ['textarea', bubbleAction] }, async () => {
           const logicalWidth = await panelRow.evaluate(el => el.clientWidth);
-          if (targetBarWidth) assert.equal(logicalWidth, targetBarWidth, 'Exercise the English recall or cancel boundary');
+          if (targetBarWidth) assert.equal(logicalWidth, targetBarWidth, 'Exercise the specified shared action-row width');
           else assert.equal(await panel.evaluate(el => el.offsetWidth), panelWidth);
           const panelSubmit = revising ? '[data-edit-submit]' : '[data-question-send]';
           const canvasSubmit = revising ? '[data-edit-submit]' : '[data-ask-submit]';
@@ -417,6 +421,19 @@ try {
           const canvasRow = canvas.locator('.question-composer-bar');
           await canvas.locator('textarea').waitFor();
           await matchCanvasBarWidth(canvasRow, logicalWidth);
+          // Opening or resizing the reader keeps the camera center, which can
+          // move this fixture off screen before its hit areas are compared.
+          await page.evaluate(() => {
+            const flow = window.__rf, { zoom } = flow.getViewport();
+            const bounds = flow.getNodesBounds(['layout-draft']);
+            return flow.setViewport({ x: 80 - bounds.x * zoom, y: 140 - bounds.y * zoom, zoom }, { duration: 1 });
+          });
+          await page.waitForFunction(() => {
+            const card = document.querySelector('.react-flow__node[data-id="layout-draft"]');
+            const bounds = card?.getBoundingClientRect(), viewport = card?.closest('.react-flow')?.getBoundingClientRect();
+            return bounds && viewport && Math.abs(bounds.left - viewport.left - 80) < 1
+              && Math.abs(bounds.top - viewport.top - 140) < 1;
+          });
           assert.equal(await canvas.locator('textarea').inputValue(), '保留这份问题草稿');
           const canvasCaptions = await checkSharedComposerBar(canvasRow, canvasSubmit, revising, reach);
           assert.deepEqual(canvasCaptions, panelCaptions, 'The same buttons retain their captions at equal widths');

@@ -43,6 +43,8 @@ jobs:
         run: npm run test:storybook-live-sync
       - run: npm run test:source-build
       - run: npm run build
+      - name: Prepare the desktop source assets before window checks
+        run: node scripts/source-build.mjs --desktop
       - name: Verify Windows taskbar identity and relaunch target
         if: runner.os == 'Windows'
         run: node scripts/test-windows-taskbar.mjs
