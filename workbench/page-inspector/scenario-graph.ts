@@ -35,7 +35,8 @@ function conversation(): Graph {
   return {
     nodes: [
       card('survey-question', 0, 0.44, '午后走哪条路更凉快？', '从图书馆到车站有两条步行路线。\n沿河有树荫，市集有遮棚，我们在同一时段各走一次。', { displayName: '午后的两条步行路线', summaryTypes: ['insight'] }),
-      card('branch-river', 1, 0, '沿河这条路怎么样？', '约三分之二的路段有连续树荫，河边有风。', { displayName: '河岸路线', detailLevel: 'summary', displaySummary: '连续树荫' }),
+      card('branch-river', 1, 0, '沿河这条路怎么样？', '约三分之二的路段有连续树荫，河边有风。',
+        { displayName: '河岸路线', detailLevel: 'summary', displaySummary: '连续树荫', generatedBy: ['example-chat'] }),
       card('branch-market', 1, 1.05, '经过市集会更近吗？', '距离少了 180 米，但两处路口需要等红灯。', { displayName: '市集路线', detailLevel: 'summary', displaySummary: '两次红灯' }),
       card('merge-routes', 2, 0.44, '两条路线应该怎么选？', '晴天午后走河岸，降雨时走有遮棚的市集。再记一周的温度和用时。', { displayName: '比较后选路', summaryTypes: ['decision'] }),
     ],

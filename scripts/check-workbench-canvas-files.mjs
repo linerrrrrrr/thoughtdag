@@ -94,6 +94,9 @@ export async function checkWorkbenchCanvasFiles(browser, base) {
     assert.deepEqual(opened, [root, root, sampleRoot]);
     console.log('PASS · Storybook canvas and component card share the product file panel, move real sample documents, isolate their workspaces and open the active folder');
   } finally {
+    // Finish intercepted filesystem refreshes before disposing Playwright's
+    // request context or shutting down the local fixture server.
+    await context.unrouteAll({ behavior: 'wait' });
     await context.close();
     await server?.close();
     assert.equal(path.dirname(fixture), tmpdir());

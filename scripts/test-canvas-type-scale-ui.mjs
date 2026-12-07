@@ -73,6 +73,22 @@ const settle = () => page.evaluate(() => new Promise(resolve => requestAnimation
 const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
 const near = (actual, expected, label, tolerance = .15) => assert.ok(Math.abs(actual - expected) < tolerance, label + ': ' + actual + ' vs ' + expected);
 
+async function expectPreviewMeasurement(read, expected, label) {
+  // The nested camera, the display fit and the measured outline can paint on
+  // different frames. Use the unchanged tolerance on the final DOM reading.
+  const deadline = Date.now() + 2500;
+  let actual;
+  do {
+    await settle();
+    actual = await read();
+  } while (Math.abs(actual - expected) >= .15 && Date.now() < deadline);
+  near(actual, expected, label);
+}
+
+function expectSampleDimension(sample, dimension, expected, label) {
+  return expectPreviewMeasurement(async () => (await unscaledSampleBox(sample))[dimension], expected, label);
+}
+
 async function setZoom(zoom) {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 75, y: 100, zoom }, { duration: 0 }), zoom);
   await page.waitForFunction(zoom => {
@@ -163,7 +179,6 @@ async function checkSettingsMargin() {
 
 async function checkNodePairSpacing() {
   async function measuredGap(axis) {
-    await settle();
     // The scaled settings surface can finish applying an inherited camera
     // transform on the following paint after input or changing the example.
     await page.waitForFunction(() => {
@@ -178,30 +193,31 @@ async function checkNodePairSpacing() {
       return gap / Number(sample.dataset.pairFit);
     }, axis);
   }
+  const expectGap = (axis, expected, label) => expectPreviewMeasurement(() => measuredGap(axis), expected, label);
   await selectRule('nodeRowGap');
   await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
   await settingsPanel.locator('[data-rule-direction]').selectOption('vertical');
   await settingsPanel.locator('[data-rule-layout-density]').selectOption('standard');
   for (const zoom of [4, 11, 22, 44, 50, 100, 200]) {
     await previewZoom.fill(String(zoom));
-    near(await measuredGap('y'), await ruleValue(), 'Visible gap between two compact Markdown node outlines at ' + zoom + '%');
+    await expectGap('y', await ruleValue(), 'Visible gap between two compact Markdown node outlines at ' + zoom + '%');
   }
   await settingsPanel.locator('[data-rule-placement]').selectOption('manual');
   await previewZoom.fill('11');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('40');
   const overlap = await ruleValue();
   assert.ok(overlap < 0, 'A compact Markdown node can overlap its neighbor at a close manual pitch');
-  near(await measuredGap('y'), overlap, 'Negative gap matches the overlapping borders');
+  await expectGap('y', overlap, 'Negative gap matches the overlapping borders');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('-40');
-  near(await measuredGap('y'), overlap, 'Moving B across the origin preserves the signed edge clearance');
+  await expectGap('y', overlap, 'Moving B across the origin preserves the signed edge clearance');
   await selectRule('nodeColumnGap');
   await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
   await previewZoom.fill('11');
-  near(await measuredGap('x'), 64 * .11, 'Vertical standard layout uses the cross-axis gap between columns');
+  await expectGap('x', 64 * .11, 'Vertical standard layout uses the cross-axis gap between columns');
   await settingsPanel.locator('[data-rule-direction]').selectOption('horizontal');
-  near(await measuredGap('x'), 80 * .11, 'Horizontal layout uses the chain gap between columns');
+  await expectGap('x', 80 * .11, 'Horizontal layout uses the chain gap between columns');
   await settingsPanel.locator('[data-rule-layout-density]').selectOption('compact');
-  near(await measuredGap('x'), 48 * .11, 'Changing sample density uses the actual compact layout value');
+  await expectGap('x', 48 * .11, 'Changing sample density uses the actual compact layout value');
 }
 
 async function compactInteriorMeasurement(element, id) {
@@ -443,20 +459,19 @@ async function checkRuleBindings() {
     await previewZoom.fill('100');
     await settle();
     near(await ruleValue(), value, id + ' at 100%');
-    near((await unscaledSampleBox(ruleSample(id)))[dimension], value, id + ' sample matches its curve');
+    await expectSampleDimension(ruleSample(id), dimension, value, id + ' sample matches its curve');
   }
   await previewZoom.fill('16');
   await page.waitForFunction(() => {
     const readout = document.querySelector('[data-property-value]');
     return readout && Math.abs(parseFloat(readout.textContent) - .32) < .01;
   });
-  await settle();
   const axis = ruleSample('rulerTrack');
-  near((await unscaledSampleBox(axis)).width, .32, 'The preview track shrinks below the highlight floor');
+  await expectSampleDimension(axis, 'width', .32, 'The preview track shrinks below the highlight floor');
   for (const [kind, height] of [['chapter', .16], ['section', .16], ['highlight', .8]]) {
-    const tick = await unscaledSampleBox(axis.locator(`[data-ruler-kind="${kind}"]`));
-    near(tick.height, height, kind + ' preview thickness at 16%');
-    near(tick.width, 3.2, kind + ' preview length at 16%');
+    const tick = axis.locator(`[data-ruler-kind="${kind}"]`);
+    await expectSampleDimension(tick, 'height', height, kind + ' preview thickness at 16%');
+    await expectSampleDimension(tick, 'width', 3.2, kind + ' preview length at 16%');
   }
   await previewZoom.fill('100');
   await selectRule('summaryTitle');
@@ -487,7 +502,7 @@ async function checkRuleBindings() {
   await previewZoom.fill('129');
   near(await ruleValue(), 16, 'The next zoom crosses the inset threshold');
   await settle();
-  near((await unscaledSampleBox(ruleSample('insetX'))).width, 16, 'Inset preview is drawn in screen pixels before display fitting');
+  await expectSampleDimension(ruleSample('insetX'), 'width', 16, 'Inset preview is drawn in screen pixels before display fitting');
   await settingsPanel.locator('[data-rule-input="width"]').fill('');
   assert.equal(await settingsPanel.locator('[data-rule-input="width"]').getAttribute('aria-invalid'), 'true');
   near(await ruleValue(), 16, 'Incomplete input retains the last valid sample');

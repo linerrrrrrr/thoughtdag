@@ -208,16 +208,24 @@ try {
   async function annotationMetrics(title) {
     const label = product.getByRole('button',{name:title,exact:true});
     await inView(label);
-    return label.evaluate(button => {
-      const rect = button.getBoundingClientRect();
-      for (const x of [.08,.5,.92]) for (const y of [.15,.5,.85]) {
-        const hit = document.elementFromPoint(rect.left + rect.width * x,rect.top + rect.height * y);
-        if (!button.contains(hit)) throw new Error(`Edge annotation "${button.textContent}" is covered at (${x}, ${y}) by ${hit?.closest('[data-id]')?.dataset.id ?? hit?.tagName}`);
-      }
-      const viewport = button.closest('.react-flow__viewport');
-      const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a;
-      return {width:rect.width,height:rect.height,zoom};
-    });
+    return label.evaluate(button => new Promise((resolve, reject) => {
+      // The viewport can settle before React Flow recomputes the label's route.
+      const deadline = performance.now() + 2500;
+      const sample = () => {
+        const rect = button.getBoundingClientRect();
+        for (const x of [.08,.5,.92]) for (const y of [.15,.5,.85]) {
+          const hit = document.elementFromPoint(rect.left + rect.width * x,rect.top + rect.height * y);
+          if (button.contains(hit)) continue;
+          if (performance.now() < deadline) requestAnimationFrame(sample);
+          else reject(new Error(`Edge annotation "${button.textContent}" is covered at (${x}, ${y}) by ${hit?.closest('[data-id]')?.dataset.id ?? hit?.tagName}`));
+          return;
+        }
+        const viewport = button.closest('.react-flow__viewport');
+        const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a;
+        resolve({width:rect.width,height:rect.height,zoom});
+      };
+      sample();
+    }));
   }
   const labeledGroups = [['conversation','遮荫记录'],['material','网页引用']];
   const overviewLabels = await Promise.all(labeledGroups.map(([,title])=>annotationMetrics(title)));
@@ -388,10 +396,28 @@ try {
   assert.equal(await region.count(),2,'The parked marquee and current group are distinct canvas surfaces');
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
-  const oldBox = await parked.boundingBox(), groupBox = await groupRegion.boundingBox();
+  const oldBox = await parked.boundingBox();
   await pickSurface(parked,0.5,'保留的画布框选区域',{x:oldBox.x+oldBox.width/2,y:oldBox.y+1});
-  // Pick the overlapping fill just inside the group's top resize edge.
-  const overlap = {x:groupBox.x+groupBox.width/2,y:groupBox.y+10};
+  // The screen-space resize handles can reach into the overlap. Locate a
+  // genuinely exposed spot on the group's move surface inside both regions.
+  const overlapOffset = await groupRegion.evaluate(group => {
+    const other = group.closest('.react-flow').querySelector('[data-selection-region-mode="inactive"]');
+    const move = group.querySelector(':scope > [data-selection-move]');
+    const groupBox = group.getBoundingClientRect(), otherBox = other.getBoundingClientRect();
+    const left = Math.max(groupBox.left,otherBox.left), right = Math.min(groupBox.right,otherBox.right);
+    const top = Math.max(groupBox.top,otherBox.top), bottom = Math.min(groupBox.bottom,otherBox.bottom);
+    if (right <= left || bottom <= top || !move) return null;
+    for (const fy of [.5,.25,.75]) for (const fx of [.5,.25,.75]) {
+      const x=left+(right-left)*fx, y=top+(bottom-top)*fy;
+      const hit = document.elementsFromPoint(x,y).find(element =>
+        !element.closest('[data-workbench-pick-surface],[data-workbench-outline]'));
+      if (move.contains(hit)) return {x:x-groupBox.left,y:y-groupBox.top};
+    }
+    return null;
+  });
+  assert.ok(overlapOffset,'The overlapping group exposes its move surface');
+  const groupBox = await groupRegion.boundingBox();
+  const overlap = {x:groupBox.x+overlapOffset.x,y:groupBox.y+overlapOffset.y};
   assert.ok(overlap.x > oldBox.x && overlap.x < oldBox.x+oldBox.width && overlap.y > oldBox.y && overlap.y < oldBox.y+oldBox.height);
   await pickSurface(groupRegion,0.5,'多选对象包围框',overlap);
   assert.equal(await parked.getAttribute('data-selection-region-mode'),'inactive');
