@@ -131,6 +131,11 @@ try {
       style: { stroke: '#258373', strokeWidth: 3, strokeDasharray: '7 3' }, data: { label: 'Source', isCrossLink: true } }]);
     await window.__rf.setViewport({ x: 425, y: 280, zoom: 1 });
   }, attachments);
+  // Finish the initial fit after node measurement before requesting test cameras.
+  await app.waitForFunction(ids => ids.every(id => window.__rf.getNodes().some(node =>
+    node.id === id && node.measured?.width > 0 && node.measured?.height > 0)),
+  ['frame', 'qa', 'docs', 'compact-display']);
+  await app.evaluate(() => window.__rf.fitView({ duration: 0 }));
   // Run the same resolver and projection checks on the rendered app and its offline file.
   const customFunctions = dark || process.argv.includes('--built');
   if (customFunctions) await app.evaluate(async () => {
@@ -169,8 +174,22 @@ try {
   }
   for (const z of [.04, .22, .32, .499, .5, .501, .6, .7, 1, 2, 1]) {
     await app.evaluate(z => window.__rf.setViewport({ x: 425, y: 280, zoom: z }, { duration: 0 }), z);
-    await app.waitForFunction(z => Number(getComputedStyle(document.querySelector('.react-flow')).getPropertyValue('--tdag-zoom')) === z
-      && !document.querySelector('[data-reading-zoom-pending]'), z);
+    try {
+      await app.waitForFunction(z => Number(getComputedStyle(document.querySelector('.react-flow')).getPropertyValue('--tdag-zoom')) === z
+        && !document.querySelector('[data-reading-zoom-pending]'), z);
+    } catch (error) {
+      console.error('Canvas HTML zoom did not settle', JSON.stringify(await app.evaluate(requestedZoom => {
+        const canvas = document.querySelector('.react-flow'), viewport = document.querySelector('.react-flow__viewport');
+        return { requestedZoom, camera: window.__rf?.getViewport(),
+          cssZoom: canvas && getComputedStyle(canvas).getPropertyValue('--tdag-zoom'),
+          readingScale: canvas && getComputedStyle(canvas).getPropertyValue('--canvas-conversation-scale'),
+          transform: viewport && getComputedStyle(viewport).transform,
+          pending: canvas?.hasAttribute('data-reading-zoom-pending'),
+          nodeIds: window.__rf?.getNodes().map(node => node.id),
+        };
+      }, z)));
+      throw error;
+    }
     await checkFunctions(app, z);
   }
   await app.evaluate(() => {
