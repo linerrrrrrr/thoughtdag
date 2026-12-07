@@ -51,16 +51,44 @@ async function point(locator, fx = .5, fy = .5) {
   const box = await locator.boundingBox(); assert.ok(box, 'Target is rendered');
   return { x: box.x + box.width * fx, y: box.y + box.height * fy };
 }
+async function stablePoint(locator, fx = .5, fy = .5) {
+  await locator.waitFor();
+  const probe = await locator.evaluateHandle((element, fractions) => ({ element, ...fractions, previous: '', frames: 0 }), { fx, fy });
+  let ready;
+  try {
+    ready = await page.waitForFunction(probe => {
+      const box = probe.element.getBoundingClientRect();
+      const signature = [box.x, box.y, box.width, box.height].join(',');
+      probe.frames = signature === probe.previous ? probe.frames + 1 : 0;
+      probe.previous = signature;
+      return box.width > 0 && box.height > 0 && probe.frames >= 2
+        ? { x: box.x + box.width * probe.fx, y: box.y + box.height * probe.fy } : false;
+    }, probe);
+    return await ready.jsonValue();
+  } finally {
+    await ready?.dispose();
+    await probe.dispose();
+  }
+}
 async function cursorAt(at, expected, label, selector) {
   await page.mouse.move(at.x, at.y); await settle();
   const hit = await page.evaluate(({ x, y, selector }) => {
     const element = document.elementFromPoint(x, y);
+    const canvas = document.querySelector('.react-flow'), viewport = document.querySelector('.react-flow__viewport');
+    const image = document.querySelector('.react-flow__node[data-id="material-cursor-0"] img');
     return { cursor: element && getComputedStyle(element).cursor, tag: element?.tagName,
-      className: element?.getAttribute('class'), matches: !!element?.closest(selector) };
+      className: element?.getAttribute('class'), matches: !!element?.closest(selector),
+      camera: window.__rf?.getViewport(), transform: viewport && getComputedStyle(viewport).transform,
+      cssZoom: canvas && getComputedStyle(canvas).getPropertyValue('--tdag-zoom'),
+      pending: canvas?.hasAttribute('data-reading-zoom-pending'),
+      image: image && { rect: image.getBoundingClientRect().toJSON(), complete: image.complete,
+        naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight },
+    };
   }, { ...at, selector });
-  measurements.push({ label, ...at, ...hit });
-  assert.ok(hit.matches, `${label} hit wrong target: ${JSON.stringify(hit)}`);
-  assert.equal(hit.cursor, expected, `${label}: ${JSON.stringify(hit)}`);
+  const measurement = { label, ...at, ...hit };
+  measurements.push(measurement);
+  assert.ok(hit.matches, `${label} hit wrong target: ${JSON.stringify(measurement)}`);
+  assert.equal(hit.cursor, expected, `${label}: ${JSON.stringify(measurement)}`);
 }
 async function readingSurface(root, body, label) {
   await body.evaluate(element => { element.scrollTop = 0; }); await settle();
@@ -152,19 +180,30 @@ try {
       data: { stepKind: 'file', question: '', response: '', responses: [], responseIndex: 0, tokenCount: 0,
         highlights: [], highlightMode: 'off', detailLevel: 'full', attachments: [attachment] } }));
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
-    window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
   });
   const imageNode = page.locator('.react-flow__node[data-id="material-cursor-0"]');
   const textNode = page.locator('.react-flow__node[data-id="material-cursor-1"]');
-  await imageNode.locator('img').waitFor();
-  // Wait for the initial canvas fit before measuring exact hit coordinates.
-  await page.waitForTimeout(400);
-  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-  await settle();
-  await cursorAt(await point(imageNode.locator('img'), .5, .2), 'default', 'Image material', 'img');
-  await cursorAt(await point(imageNode.locator('[data-content-body]'), .5, .9), 'default', 'Image material unused space', '[data-content-body]');
-  await cursorAt(await point(textNode.locator('[data-file-text-preview]')), 'text', 'Plain text material', '[data-file-text-preview]');
-  await cursorAt(await point(textNode.locator('[data-content-body]'), .5, .9), 'default', 'Plain text material unused space', '[data-content-body]');
+  // Complete the initial node measurement and fit before requesting an exact camera.
+  await page.waitForFunction(ids => ids.every(id => window.__rf.getNodes().some(node =>
+    node.id === id && node.measured?.width > 0 && node.measured?.height > 0)),
+  ['material-cursor-0', 'material-cursor-1']);
+  await page.evaluate(async () => {
+    await window.__rf.fitView({ duration: 0 });
+    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+  });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.react-flow'), viewport = document.querySelector('.react-flow__viewport');
+    const camera = window.__rf.getViewport(), matrix = new DOMMatrix(getComputedStyle(viewport).transform);
+    return camera.x === 0 && camera.y === 0 && camera.zoom === 1
+      && matrix.a === 1 && matrix.d === 1 && matrix.e === 0 && matrix.f === 0
+      && Number(getComputedStyle(canvas).getPropertyValue('--tdag-zoom')) === 1
+      && !canvas.hasAttribute('data-reading-zoom-pending');
+  });
+  await imageNode.locator('img').evaluate(image => image.decode());
+  await cursorAt(await stablePoint(imageNode.locator('img'), .5, .2), 'default', 'Image material', 'img');
+  await cursorAt(await stablePoint(imageNode.locator('[data-content-body]'), .5, .9), 'default', 'Image material unused space', '[data-content-body]');
+  await cursorAt(await stablePoint(textNode.locator('[data-file-text-preview]')), 'text', 'Plain text material', '[data-file-text-preview]');
+  await cursorAt(await stablePoint(textNode.locator('[data-content-body]'), .5, .9), 'default', 'Plain text material unused space', '[data-content-body]');
   await page.screenshot({ path: `${output}/image-and-text.png` });
   check('Image and plain text materials reserve text cursors for the readable preview');
   assert.deepEqual(errors, [], 'No browser errors'); assert.deepEqual(writes, [], 'No API writes');

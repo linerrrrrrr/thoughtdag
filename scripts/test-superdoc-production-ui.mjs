@@ -111,7 +111,14 @@ try {
   assert.ok(await canvasNode.locator('[data-superdoc-save]').isEnabled());
   checks.push('The color picker chooses ink independently of pen mode; closing the toolbar returns Save to the edited document');
   await roots.nth(1).locator('[data-docx-preview]').click();
-  await roots.nth(1).getByText('BRAVO original document', { exact: true }).first().click();
+  // The opening preview still contains the same text. Wait for the native
+  // run and its input focus before sending the second document any keys.
+  await roots.nth(1).locator('.docx-engine .superdoc-text-run').filter({ hasText: 'BRAVO original document' }).first().click();
+  await page.waitForFunction(() => {
+    const target = document.querySelectorAll('.react-flow__node [data-superdoc-editor]')[1];
+    return target?.getAttribute('data-superdoc-ready') === 'true'
+      && target.querySelector('.docx-engine')?.contains(document.activeElement);
+  });
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('SECOND-EDIT ', { delay: 50 });
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node [data-superdoc-editor]')[1]?.textContent?.includes('SECOND-EDIT'));

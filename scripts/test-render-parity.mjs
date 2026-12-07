@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { chromium, _electron as electron } from 'playwright-core';
+import { getViewportForBounds } from '@xyflow/react';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixtureId = 'question-reasoning';
@@ -73,31 +74,76 @@ async function launchDesktop(directory) {
   });
 }
 
-async function zoomAtNode(page, zoom) {
-  // The product's modified-wheel handler zooms about the canvas center. The
-  // first fit-to-view can finish asynchronously during the initial gesture.
-  const observed = [];
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const current = await page.locator(cardSelector).evaluate((node, target) => {
+async function waitForViewerFit(page, label) {
+  await page.bringToFront();
+  await page.locator(cardSelector).waitFor({ state: 'attached', timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const geometry = await page.locator(cardSelector).evaluate(async (node, label) => {
+    const flow = node.closest('.react-flow');
+    let last, actual, repeats = 0;
+    for (let i = 0; i < 120; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const position = new DOMMatrix(getComputedStyle(node).transform);
+      const transform = getComputedStyle(node.closest('.react-flow__viewport')).transform;
+      actual = { width: flow.clientWidth, height: flow.clientHeight,
+        bounds: { x: position.e, y: position.f, width: node.offsetWidth, height: node.offsetHeight },
+        transform, publishedZoom: Number(flow.style.getPropertyValue('--tdag-zoom')),
+        pending: flow.hasAttribute('data-reading-zoom-pending') };
+      const current = JSON.stringify(actual);
+      const ready = !actual.pending && Math.abs(new DOMMatrix(transform).a - actual.publishedZoom) < .0001;
+      if (ready && current === last && ++repeats === 3) return actual;
+      if (!ready || current !== last) repeats = 0;
+      last = current;
+    }
+    throw new Error(`${label} viewer mount did not settle: ${JSON.stringify(actual)}`);
+  }, label);
+  // Each viewer boots a fresh, single-node graph, including the dark-theme
+  // navigation. Async arrival can also schedule a 400ms recenter after 100ms.
+  // The four stable samples above span that delay without requiring either
+  // startup camera as the final state. Now finish one explicit public fit,
+  // after measurement, before requesting any test zoom. No dev hook is needed.
+  const expected = getViewportForBounds(geometry.bounds, geometry.width, geometry.height, .04, 2, .1);
+  await page.locator('[data-canvas-controls] .react-flow__controls-fitview').click();
+  try {
+    await page.waitForFunction(({ selector, expected }) => {
+      const flow = document.querySelector(selector)?.closest('.react-flow');
+      const viewport = flow?.querySelector('.react-flow__viewport');
+      if (!viewport) return false;
+      const camera = new DOMMatrix(getComputedStyle(viewport).transform);
+      return Math.abs(camera.a - expected.zoom) < .0001 && Math.abs(camera.e - expected.x) < .08
+        && Math.abs(camera.f - expected.y) < .08
+        && Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - expected.zoom) < .0001
+        && !flow.hasAttribute('data-reading-zoom-pending');
+    }, { selector: cardSelector, expected }, { timeout: 10_000, polling: 50 });
+  } catch (error) {
+    const actual = await page.locator(cardSelector).evaluate(node => {
       const flow = node.closest('.react-flow');
-      const scale = Number(flow.style.getPropertyValue('--tdag-zoom'));
-      if (!Number.isFinite(scale) || !scale) throw new Error('Missing product viewport zoom');
-      if (Math.abs(scale - target) > .0001) {
-        const pane = flow.querySelector('.react-flow__pane');
-        pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window,
-          ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_PIXEL, deltaY: -Math.log2(target / scale) / .002 }));
-      }
-      return scale;
-    }, zoom);
-    observed.push(current);
-    const settled = await page.waitForFunction(target => {
-      const flow = document.querySelector('.react-flow');
-      const rendered = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
-      return Math.abs(rendered - target) < .0001 && Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - target) < .0001;
-    }, zoom, { timeout: 3_000, polling: 50 }).then(() => true, () => false);
-    if (settled) return;
+      return { transform: getComputedStyle(node.closest('.react-flow__viewport')).transform,
+        publishedZoom: flow.style.getPropertyValue('--tdag-zoom'), pending: flow.hasAttribute('data-reading-zoom-pending'),
+        width: flow.clientWidth, height: flow.clientHeight, nodeWidth: node.offsetWidth, nodeHeight: node.offsetHeight };
+    });
+    throw new Error(`${label} initial viewer fit did not complete: ${JSON.stringify({ geometry, expected, actual })}`, { cause: error });
   }
-  throw new Error(`Canvas did not reach ${zoom * 100}% zoom on ${new URL(page.url()).origin}; observed ${observed}`);
+  return { geometry, expected };
+}
+
+async function zoomAtNode(page, zoom) {
+  // The product's modified-wheel handler zooms about the canvas center.
+  await page.locator(cardSelector).evaluate((node, target) => {
+    const flow = node.closest('.react-flow');
+    const scale = Number(flow.style.getPropertyValue('--tdag-zoom'));
+    if (!Number.isFinite(scale) || !scale) throw new Error('Missing product viewport zoom');
+    if (Math.abs(scale - target) > .0001) {
+      const pane = flow.querySelector('.react-flow__pane');
+      pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window,
+        ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_PIXEL, deltaY: -Math.log2(target / scale) / .002 }));
+    }
+  }, zoom);
+  await page.waitForFunction(target => {
+    const flow = document.querySelector('.react-flow');
+    const rendered = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
+    return Math.abs(rendered - target) < .0001 && Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - target) < .0001;
+  }, zoom, { timeout: 3_000, polling: 50 });
 }
 
 async function snapshot(page, lighting, zoom) {
@@ -218,6 +264,11 @@ function compare(reference, sample, label) {
   }
 }
 
+async function rendererSnapshot(name, page, lighting, zoom) {
+  try { return await snapshot(page, lighting, zoom); }
+  catch (error) { throw new Error(`${name} ${lighting} ${zoom} snapshot failed on ${new URL(page.url()).origin}`, { cause: error }); }
+}
+
 const directory = await mkdtemp(path.join(tmpdir(), 'thoughtdag-render-parity-'));
 let desktop, browser;
 try {
@@ -283,22 +334,22 @@ try {
       const hash = 'view=' + deflateRawSync(JSON.stringify({ nodes: [node], edges: [] })).toString('base64url');
       const targets = [['Vite', await context.newPage(), devUrl],
         ['production preview', await context.newPage(), previewUrl], ['Electron', window, electronUrl]];
-      for (const [, page, base] of targets) {
+      for (const [name, page, base] of targets) {
         const url = new URL(base);
         url.searchParams.set('parityLighting', lighting);
         url.hash = hash;
         await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-        await page.locator(cardSelector).waitFor({ state: 'attached', timeout: 60_000 });
+        await waitForViewerFit(page, `${name} ${lighting}`);
       }
       for (const zoom of [1, .215]) {
-        const ref = await snapshot(story, lighting, zoom);
+        const ref = await rendererSnapshot('Workbench', story, lighting, zoom);
         const tickHeight = lighting === 'dark' ? 3 * Math.max(.5, zoom) : 2.5 * Math.max(.32, zoom);
         for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * zoom })) {
           assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }
         assert.ok(Math.abs(ref.metrics.conversationScale - (lighting === 'dark' ? 18 / 16 : 1)) < .001,
           'The workbench must apply the fixture’s canvas typography setting');
-        for (const [name, page] of targets) compare(ref, await snapshot(page, lighting, zoom), `${name} ${lighting} ${zoom}`);
+        for (const [name, page] of targets) compare(ref, await rendererSnapshot(name, page, lighting, zoom), `${name} ${lighting} ${zoom}`);
         console.log(`PASS workbench, Vite, production preview and Electron: ${lighting}, ${zoom * 100}% zoom`);
       }
     } finally {
