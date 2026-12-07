@@ -129,21 +129,46 @@ async function waitForViewerFit(page, label) {
 
 async function zoomAtNode(page, zoom) {
   // The product's modified-wheel handler zooms about the canvas center.
-  await page.locator(cardSelector).evaluate((node, target) => {
+  const gesture = await page.locator(cardSelector).evaluate((node, target) => {
     const flow = node.closest('.react-flow');
     const scale = Number(flow.style.getPropertyValue('--tdag-zoom'));
     if (!Number.isFinite(scale) || !scale) throw new Error('Missing product viewport zoom');
+    const before = { publishedZoom: scale,
+      transform: getComputedStyle(node.closest('.react-flow__viewport')).transform };
+    const deltaY = -Math.log2(target / scale) / .002;
+    let defaultPrevented = null;
     if (Math.abs(scale - target) > .0001) {
       const pane = flow.querySelector('.react-flow__pane');
-      pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window,
-        ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_PIXEL, deltaY: -Math.log2(target / scale) / .002 }));
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, view: window,
+        ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_PIXEL, deltaY });
+      pane.dispatchEvent(event);
+      defaultPrevented = event.defaultPrevented;
     }
+    return { target, before, deltaY, defaultPrevented };
   }, zoom);
-  await page.waitForFunction(target => {
-    const flow = document.querySelector('.react-flow');
-    const rendered = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
-    return Math.abs(rendered - target) < .0001 && Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - target) < .0001;
-  }, zoom, { timeout: 3_000, polling: 50 });
+  try {
+    // Retain the former four 3-second attempts' total budget with one gesture.
+    await page.waitForFunction(target => {
+      const flow = document.querySelector('.react-flow');
+      const rendered = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
+      return Math.abs(rendered - target) < .0001 && Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - target) < .0001;
+    }, zoom, { timeout: 12_000, polling: 50 });
+  } catch (error) {
+    const actual = await page.evaluate(selector => {
+      const node = document.querySelector(selector);
+      const flow = node?.closest('.react-flow') ?? document.querySelector('.react-flow');
+      const viewport = flow?.querySelector('.react-flow__viewport');
+      return { transform: viewport ? getComputedStyle(viewport).transform : null,
+        publishedZoom: flow?.style.getPropertyValue('--tdag-zoom') ?? null,
+        pending: flow?.hasAttribute('data-reading-zoom-pending') ?? null,
+        visibility: document.visibilityState, hidden: document.hidden, focused: document.hasFocus(),
+        fixture: node ? { connected: node.isConnected, display: getComputedStyle(node).display,
+          visibility: getComputedStyle(node).visibility, transform: getComputedStyle(node).transform,
+          rect: node.getBoundingClientRect().toJSON(), width: node.offsetWidth, height: node.offsetHeight,
+          detail: node.querySelector('[data-node-detail-level]')?.getAttribute('data-node-detail-level') } : null };
+    }, cardSelector).catch(diagnosticError => ({ diagnosticError: String(diagnosticError) }));
+    throw new Error(`Canvas target zoom did not settle: ${JSON.stringify({ gesture, actual })}`, { cause: error });
+  }
 }
 
 async function snapshot(page, lighting, zoom) {

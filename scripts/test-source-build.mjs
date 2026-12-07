@@ -6,7 +6,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { ensureSourceBuild, recordWebBuild, sourceKey } from './source-build.mjs';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'thoughtdag-source-build-'));
+// Child processes resolve their cwd, including macOS temporary-directory aliases.
+const temporaryRoot = fs.realpathSync(os.tmpdir());
+const root = fs.mkdtempSync(path.join(temporaryRoot, 'thoughtdag-source-build-'));
 const env = { ...process.env, npm_config_loglevel: 'silent' };
 const helper = new URL('./source-build.mjs', import.meta.url);
 const read = file => fs.readFileSync(path.resolve(root, file), 'utf8');
@@ -115,5 +117,5 @@ try {
   assert.equal(builds(), beforeVerify, 'Verification never overwrites a custom build');
   console.log('PASS build freshness, failure recovery, concurrent launch, packaging manifest and custom preview');
 } finally {
-  if (path.dirname(root) === os.tmpdir()) fs.rmSync(root, { recursive: true, force: true });
+  if (path.dirname(root) === temporaryRoot) fs.rmSync(root, { recursive: true, force: true });
 }
