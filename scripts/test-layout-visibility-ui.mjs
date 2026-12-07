@@ -50,6 +50,17 @@ const requiredComposer = send => [...picker, 'textarea', '.question-attach-butto
 const node = page.locator('.react-flow__node[data-id="layout-draft"]');
 const bubbleAction = '[data-show-question-bubble]';
 
+async function waitForPanelComposer(panelWidth, revising = null) {
+  // Store updates precede the React commit that changes the measured container.
+  await page.waitForFunction(({ panelWidth, revising }) => {
+    const panel = document.querySelector('[data-focus-panel]');
+    const row = panel?.querySelector('.focus-message-editor .question-composer-bar');
+    const execution = row?.querySelector('.node-ask-execution');
+    return panel?.offsetWidth === panelWidth && row && execution && (revising === null
+      || row.hasAttribute('data-revising') === revising && execution.hasAttribute('data-question-revision') === revising);
+  }, { panelWidth, revising });
+}
+
 async function assertActionRow(row, order) {
   const boxes = await Promise.all(order.map(selector => row.locator(selector).boundingBox()));
   for (const [i, box] of boxes.entries()) {
@@ -200,6 +211,28 @@ async function check(surface, scenario, options, verify) {
     console.log('PASS', scenario);
   } catch (error) {
     console.error('FAIL', scenario, error);
+    const geometry = await surface.evaluate(root => {
+      const inspect = element => {
+        if (!element) return null;
+        const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+        return { x: box.x, y: box.y, width: box.width, height: box.height,
+          offsetWidth: element.offsetWidth, clientWidth: element.clientWidth,
+          cssWidth: style.width, display: style.display, fontSize: style.fontSize, zoom: style.zoom,
+          containerType: style.containerType, gap: style.gap };
+      };
+      const row = root.matches('.question-composer-bar') ? root : root.querySelector('.question-composer-bar');
+      const execution = row?.querySelector('.node-ask-execution');
+      return { requestedPanelWidth: window.__ui?.getState().panelWidth,
+        panel: inspect(root.closest('[data-focus-panel]')), row: inspect(row), execution: inspect(execution),
+        revising: row?.hasAttribute('data-revising'), revisionPicker: execution?.hasAttribute('data-question-revision'),
+        controls: [...(row?.querySelectorAll('button') ?? [])].map(button => ({
+          label: button.getAttribute('aria-label') || button.textContent.trim(), ...inspect(button),
+          captions: [...button.querySelectorAll('span:not([aria-hidden])')].map(caption => ({
+            text: caption.textContent.trim(), ...inspect(caption),
+          })),
+        })) };
+    }).catch(diagnosticError => ({ error: diagnosticError.message }));
+    console.error('LAYOUT_DIAGNOSTIC', scenario, JSON.stringify(geometry));
     await mkdir('local-tests/layout-visibility', { recursive: true });
     const filename = scenario.replace(/[^a-z0-9.-]+/gi, '-');
     await page.screenshot({ path: `local-tests/layout-visibility/${filename}.png` });
@@ -360,6 +393,7 @@ try {
       window.__ui.getState().setPanelOpen(true, 'layout-draft');
       window.__ui.getState().setPanelWidth(panelWidth);
     }, panelWidth);
+    await waitForPanelComposer(panelWidth);
     const composer = page.locator('[data-focus-panel] .focus-message-editor');
     await composer.locator('textarea').fill('Panel draft');
     await settle();
@@ -393,6 +427,7 @@ try {
             response: revising ? '已有回答' : '', responses: revising ? ['已有回答'] : [], responseIndex: revising ? 0 : -1 },
         }) }));
       }, { panelWidth, revising, model: localApi, reach });
+      await waitForPanelComposer(panelWidth, revising);
       const panel = page.locator('[data-focus-panel]');
       const composer = panel.locator('.focus-message-editor');
       const panelRow = composer.locator('.question-composer-bar');
@@ -401,6 +436,7 @@ try {
       if (targetBarWidth) {
         const difference = targetBarWidth - await panelRow.evaluate(el => el.clientWidth);
         await page.evaluate(width => window.__ui.getState().setPanelWidth(width), panelWidth + difference);
+        await waitForPanelComposer(panelWidth + difference, revising);
         await settle();
       }
       const size = targetBarWidth ? `${targetBarWidth}px bar` : `${panelWidth}px panel`;

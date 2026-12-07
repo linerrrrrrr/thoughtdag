@@ -106,29 +106,49 @@ async function snapshot(page, lighting, zoom) {
   await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, lighting);
   await page.evaluate(() => document.fonts.ready);
   await zoomAtNode(page, zoom);
-  // Chromium may paint the new camera transform before the zoom-dependent
-  // reading surface has reflowed. A stale 0.5x interior also changes its padding.
-  await page.waitForFunction(({ selector, interiorScale }) => {
-    const content = document.querySelector(selector + ' .conversation-node-content');
-    return content && Math.abs(parseFloat(getComputedStyle(content).zoom) - interiorScale) < .001;
-  }, { selector: cardSelector, interiorScale: lighting === 'dark' ? 18 / 16 : 1 }, { polling: 50, timeout: 6_000 });
-  // Wait for the split pane and its scroll gutter to finish their layout pass.
-  await page.locator(cardSelector).evaluate(async node => {
-    let last, repeats = 0;
-    for (let i = 0; i < 30; i++) {
+  return page.locator(cardSelector).evaluate(async (node, expected) => {
+    const flow = node.closest('.react-flow');
+    const viewport = node.closest('.react-flow__viewport');
+    const shell = node.querySelector('[data-node-detail-level]');
+    const content = node.querySelector('.conversation-node-content');
+    const pane = node.querySelector('[data-highlight-turn="response"]');
+    // Camera and reading scale commit separately. Check all requested state
+    // throughout the stability window: a one-time zoom check can pass before
+    // a later fit-to-view or the deferred reading-scale publication finishes.
+    let last, renderState, repeats = 0, settled = false;
+    for (let i = 0; i < 120; i++) {
       await new Promise(resolve => setTimeout(resolve, 50));
-      const pane = node.querySelector('[data-highlight-turn="response"]');
-      const viewport = node.closest('.react-flow__viewport');
-      const current = JSON.stringify([getComputedStyle(viewport).transform, pane?.getBoundingClientRect().width,
-        node.getBoundingClientRect().width, getComputedStyle(node).getPropertyValue('--canvas-conversation-scale')]);
-      if (current === last && ++repeats === 3) return;
-      if (current !== last) repeats = 0;
+      const transform = getComputedStyle(viewport).transform;
+      const shellStyle = getComputedStyle(shell);
+      renderState = {
+        theme: document.documentElement.dataset.theme,
+        transform, cameraZoom: new DOMMatrix(transform).a,
+        publishedZoom: Number(flow.style.getPropertyValue('--tdag-zoom')),
+        readingPending: flow.hasAttribute('data-reading-zoom-pending'),
+        zoomTier: flow.dataset.zoomTier, detail: shell.dataset.nodeDetailLevel,
+        overview: shell.getAttribute('data-node-overview-surface'),
+        overviewSized: shell.hasAttribute('data-overview-sized'),
+        contentZoom: parseFloat(getComputedStyle(content).zoom),
+        conversationScale: parseFloat(shellStyle.getPropertyValue('--canvas-conversation-scale')),
+        interiorScale: shellStyle.getPropertyValue('--node-interior-scale'),
+        interfaceScale: getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'),
+        bodyZoom: getComputedStyle(document.body).zoom, viewportZoom: getComputedStyle(flow).zoom,
+        answerWidth: pane?.getBoundingClientRect().width, nodeWidth: node.getBoundingClientRect().width,
+      };
+      const ready = renderState.theme === expected.lighting && !renderState.readingPending
+        && Math.abs(renderState.cameraZoom - expected.zoom) < .0001
+        && Math.abs(renderState.publishedZoom - expected.zoom) < .0001
+        && Math.abs(renderState.contentZoom - expected.interiorScale) < .001
+        && Math.abs(renderState.conversationScale - expected.interiorScale) < .001
+        && renderState.zoomTier === expected.zoomTier && renderState.detail === 'full'
+        && renderState.overview === null && !renderState.overviewSized;
+      const current = JSON.stringify(renderState);
+      if (ready && current === last && ++repeats === 3) { settled = true; break; }
+      if (!ready || current !== last) repeats = 0;
       last = current;
     }
-    throw new Error('Canvas layout did not settle');
-  });
-  return page.locator(cardSelector).evaluate(node => {
-    const shell = node.querySelector('[data-node-detail-level]');
+    if (!settled) throw new Error('Canvas layout did not settle: ' + JSON.stringify({ expected, actual: renderState }));
+    // Measure in the same browser task as the final successful readiness check.
     const track = shell.querySelector('[data-overview-ruler-track]');
     const marks = shell.querySelectorAll('[data-overview-ruler-mark]');
     const question = shell.querySelector('[data-highlight-turn="question"]');
@@ -156,7 +176,7 @@ async function snapshot(page, lighting, zoom) {
         style.paddingLeft, style.paddingRight]);
     }
     return {
-      layout,
+      layout, renderState,
       identity: [shell.dataset.nodeDetailLevel, question.textContent.trim(), answer.textContent.trim()],
       text: [bodyStyle.fontFamily, bodyStyle.fontWeight, shellStyle.borderRightStyle],
       colors: {
@@ -177,7 +197,7 @@ async function snapshot(page, lighting, zoom) {
         controlWidth: button.width, controlHeight: button.height,
       },
     };
-  });
+  }, { lighting, zoom, interiorScale: lighting === 'dark' ? 18 / 16 : 1, zoomTier: zoom === 1 ? 'work' : 'glyph' });
 }
 
 function compare(reference, sample, label) {
@@ -193,7 +213,8 @@ function compare(reference, sample, label) {
     const tolerance = key === 'canvasZoom' || key === 'interfaceScale' ? .0001 : .08;
     assert.ok(Math.abs(sample.metrics[key] - expected) <= tolerance,
       `${label} ${key}: got ${sample.metrics[key]}, expected ${expected} ±${tolerance}. ` +
-      `Layout: ${JSON.stringify(sample.layout)} against ${JSON.stringify(reference.layout)}`);
+      `Layout: ${JSON.stringify(sample.layout)} against ${JSON.stringify(reference.layout)}. ` +
+      `Render state: ${JSON.stringify(sample.renderState)} against ${JSON.stringify(reference.renderState)}`);
   }
 }
 
