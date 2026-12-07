@@ -73,7 +73,27 @@ async function scenario(cjk) {
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   const errors = [];
+  const consoleMessages = [], failedScriptRequests = [];
+  const remember = (list, detail) => {
+    if (list.length === 80) list.shift();
+    list.push({ phase: result.phase, time: Date.now(), ...detail });
+  };
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => remember(consoleMessages, {
+    type: message.type(), text: message.text().slice(0, 1500), location: message.location(),
+  }));
+  const isScript = request => request.resourceType() === 'script'
+    || /\.(?:[cm]?js|tsx?)(?:[?#]|$)/.test(request.url());
+  page.on('requestfailed', request => {
+    if (isScript(request)) remember(failedScriptRequests, {
+      url: request.url(), failure: request.failure()?.errorText,
+    });
+  });
+  page.on('response', response => {
+    if (response.status() >= 400 && isScript(response.request())) remember(failedScriptRequests, {
+      url: response.url(), status: response.status(),
+    });
+  });
   const engine = page.locator('[data-superdoc-scroll="editing-file"]');
   const pen = page.locator('[data-docx-highlighter]');
   const tickCount = () => page.locator('[data-overview-ruler-mark]').count();
@@ -497,6 +517,9 @@ async function scenario(cjk) {
       };
       return {
         url: location.href, viewport: window.__rf?.getViewport(), engine: geometry(root),
+        application: { readyState: document.readyState, reactFlow: !!window.__rf, ui: !!window.__ui,
+          store: !!window.__store, hydrated: window.__store?.persist.hasHydrated(),
+          rootChildren: document.querySelector('#root')?.childElementCount },
         session: session && { status: session.status, started: session.started, suspended: !!session.suspended,
           generation: session.generation, dirty: session.dirty, saving: session.saving,
           hasInstance: !!session.instance, ownerConnected: session.owner?.isConnected },
@@ -523,6 +546,8 @@ async function scenario(cjk) {
     console.error(result.error);
   } finally {
     result.pageErrors = errors;
+    result.consoleMessages = consoleMessages;
+    result.failedScriptRequests = failedScriptRequests;
     await mkdir(path.dirname(output), { recursive: true });
     await page.screenshot({ path: path.join(path.dirname(output), `${cjk ? 'cjk' : 'standard'}-${baseline ? 'before' : 'after'}.png`) }).catch(() => {});
     await context.close();

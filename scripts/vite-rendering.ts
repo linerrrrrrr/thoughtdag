@@ -42,4 +42,9 @@ export function renderingPlugins(reactOptions?: Parameters<typeof react>[0]) {
 
 // The document package resolves its ZIP worker relative to the module.
 // Prebundling relocates that module without its adjacent assets directory.
-export const renderingOptimizeDeps = { exclude: ['superdoc', '@superdoc/docx-engine', 'superdoc-legacy', 'superdoc-legacy/ui'] };
+export const renderingOptimizeDeps = {
+  exclude: ['superdoc', '@superdoc/docx-engine', 'superdoc-legacy', 'superdoc-legacy/ui'],
+  // The line-break plugin injects this dependency after Vite's initial scan.
+  // Optimize it up front so opening a CJK document cannot restart optimization.
+  include: ['linebreak'],
+};

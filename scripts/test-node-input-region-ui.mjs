@@ -51,9 +51,11 @@ async function setZoom(zoom) {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 250, y: 85, zoom }, { duration: 0 }), zoom);
   await page.waitForFunction(zoom => {
     const viewport = getComputedStyle(document.querySelector('.react-flow__viewport'));
-    const canvas = getComputedStyle(document.querySelector('.react-flow'));
+    const canvasElement = document.querySelector('.react-flow');
+    const canvas = getComputedStyle(canvasElement);
     return Math.abs(new DOMMatrix(viewport.transform).a - zoom) < .001 &&
-      Math.abs(parseFloat(canvas.getPropertyValue('--tdag-zoom')) - zoom) < .001;
+      Math.abs(parseFloat(canvas.getPropertyValue('--tdag-zoom')) - zoom) < .001 &&
+      !canvasElement.hasAttribute('data-reading-zoom-pending');
   }, zoom);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
