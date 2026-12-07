@@ -696,20 +696,20 @@ try {
   await section.click();
   assert.equal(await section.getAttribute('aria-current'),'page');
   await product.locator('[data-rule-family="reading"]').click();
-  const previewZoom = product.locator('[data-canvas-typography-preview-zoom]');
-  const chartZoom = product.locator('[data-canvas-type-scrubber]');
-  const sizeHandle = product.locator('[data-canvas-type-handle="bodySize"]');
+  const previewZoom = product.locator('[data-property-detail="body"] [data-property-zoom]');
+  const chart = product.locator('[data-property-detail="body"] [data-property-part="chart"]');
+  const sizeHandle = chart.locator('[data-function-point="base"]');
   const initialZoom = await previewZoom.inputValue();
   await previewZoom.scrollIntoViewIfNeeded();
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
   await pickSurface(previewZoom,0.4,'预览画布缩放滑块');
   await details.getByRole('button',{name:'收起详情'}).click();
-  await chartZoom.scrollIntoViewIfNeeded();
-  await pickSurface(chartZoom,0.4,'字号曲线 · 预览画布缩放滑块');
+  await chart.scrollIntoViewIfNeeded();
+  await pickSurface(chart,0.15,'属性曲线控件组');
   await details.getByRole('button',{name:'收起详情'}).click();
-  const anchor = await sizeHandle.locator('.curve-anchor').boundingBox();
-  await pickSurface(sizeHandle,0.5,'字号曲线 · 100% 时的正文字号滑块',
+  const anchor = await sizeHandle.boundingBox();
+  await pickSurface(sizeHandle,0.5,'属性曲线 · 基准值滑块',
     {x:anchor.x+anchor.width/2, y:anchor.y+anchor.height/2});
   assert.equal(await previewZoom.inputValue(),initialZoom);
   await operate.click();

@@ -1,7 +1,6 @@
 import { useI18n, useT } from '../../i18n';
 import { ruleFamilies, ruleScenes, type RuleFamily, type RuleScene } from '../../lib/design-rule-families';
 import { PropertyOverviewMap } from '../PropertyOverviewMap';
-import './DesignRuleOverview.css';
 
 export default function DesignRuleOverview({ scene, onScene, onOpen }: {
   scene: RuleScene; onScene: (scene: RuleScene) => void; onOpen: (family: RuleFamily) => void;

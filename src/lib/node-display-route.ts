@@ -1,5 +1,5 @@
 import { defaultRulePreview, designRules, type NodePairInputs } from './design-rule-catalog';
-import { ruleScene, ruleScenes, type RuleScene } from './design-rule-families';
+import { ruleScene, ruleScenes, type RuleFamily, type RuleScene } from './design-rule-families';
 
 export const NODE_DISPLAY_SESSION_KEY = 'node-display-views';
 export interface NumericDraft { text: string; value: number; invalid: boolean }
@@ -10,11 +10,13 @@ export interface RuleView {
   height: NumericDraft;
   coordinates: Partial<Record<'nextX' | 'nextY', NumericDraft>>;
   pair: NodePairInputs;
+  formulaOpen: boolean;
 }
 export interface NodeDisplayRoute {
   scene: RuleScene;
   ruleId: string | null;
   views: Record<string, RuleView>;
+  lastRuleByFamily?: Partial<Record<RuleFamily, string>>;
 }
 
 export function numericDraft(value: number): NumericDraft {
@@ -34,7 +36,8 @@ export function newRuleView(pair: NodePairInputs): RuleView {
     width: numericDraft(defaultRulePreview.width),
     height: numericDraft(defaultRulePreview.height),
     coordinates: {},
-    pair,
+    pair: { ...pair },
+    formulaOpen: false,
   };
 }
 
@@ -42,7 +45,8 @@ export function selectDisplayRule(route: NodeDisplayRoute, id: string, pair: Nod
   const rule = designRules.find(item => item.id === id);
   if (!rule) return route;
   const views = route.views[id] ? route.views : { ...route.views, [id]: newRuleView(pair) };
-  return { scene: ruleScene(rule.family), ruleId: id, views };
+  return { ...route, scene: ruleScene(rule.family), ruleId: id, views,
+    lastRuleByFamily: { ...route.lastRuleByFamily, [rule.family]: id } };
 }
 
 export function updateRuleView(route: NodeDisplayRoute, ownerId: string, change: Partial<RuleView>): NodeDisplayRoute {
@@ -76,9 +80,14 @@ export function restoreDisplayRoute(raw: string | undefined, pair: NodePairInput
       }
       if (view.pan && Number.isFinite(view.pan.x) && Number.isFinite(view.pan.y)) restored.pan = view.pan;
       if (Number.isFinite(view.zoom)) restored.zoom = Math.max(4, Math.min(200, view.zoom));
+      restored.formulaOpen = view.formulaOpen === true;
       views[id] = restored;
     }
-    const route = { scene: saved.scene, ruleId: null, views };
+    const lastRuleByFamily: Partial<Record<RuleFamily, string>> = {};
+    for (const rule of designRules) {
+      if (saved.lastRuleByFamily?.[rule.family] === rule.id) lastRuleByFamily[rule.family] = rule.id;
+    }
+    const route = { scene: saved.scene, ruleId: null, views, lastRuleByFamily };
     return saved.ruleId ? selectDisplayRule(route, saved.ruleId, pair) : route;
   } catch { return blank; }
 }

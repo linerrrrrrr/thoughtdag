@@ -14,7 +14,6 @@
     "src/components/prompt-queue/PromptQueueDragPreview.tsx": [
       "PromptQueueDragPreview"
     ],
-    "src/components/ui/CanvasFunctionDetail.tsx": ["CanvasFunctionDetail"],
     "src/components/FunctionCurveEditor.tsx": ["FunctionCurveEditor"],
     "src/components/FunctionEditorController.tsx": ["FunctionEditorController"],
     "src/components/PropertyOverviewMap.tsx": ["PropertyOverviewMap"],
@@ -129,11 +128,7 @@
     "src/components/ui/CanvasModelList.tsx": ["CanvasModelList", "VisionIcon"],
     "src/components/ui/CanvasModelMenu.tsx": ["CanvasModelMenu"],
     "src/components/ui/CanvasModelSettings.tsx": ["AgentEffortSettings", "DefaultModelSettings", "JudgeToggle", "ToolsSettings"],
-    "src/components/ui/CanvasTypographyCurve.tsx": ["CanvasTypographyCurve"],
-    "src/components/ui/CanvasTypographyPreview.tsx": ["CanvasTypographyPreview"],
-    "src/components/ui/CanvasTypographySettings.tsx": ["CanvasTypographySettings", "RuleProjectionReadout", "RulePropertyFields"],
-    "src/components/ui/DesignRuleEffect.tsx": ["DesignRuleEffect"],
-    "src/components/ui/EdgeRuleDiagram.tsx": ["EdgeRuleDiagram"],
+    "src/components/ui/CanvasTypographySettings.tsx": ["CanvasTypographySettings"],
     "src/components/ui/DesignRuleOverview.tsx": ["DesignRuleOverview"],
     "src/components/ui/CodexApprovalCard.tsx": ["CodexApprovalCard"],
     "src/components/ui/CondenseDialog.tsx": ["CondenseDialog"],
@@ -195,7 +190,10 @@
     "src/lib/html-material.ts": ["pageDoc"],
     "src/lib/poster.ts": ["drawGedankengangPoster", "exportGedankengangPoster"],
     "src/lib/use-canvas-marquee.ts": ["beginMarquee"],
-    "src/main.tsx": ["(module)", "card", "heading", "message", "screen", "start"]
+    "src/main.tsx": ["(module)", "card", "heading", "message", "screen", "start"],
+    "src/components/ui/PropertyPreview.tsx": ["PropertyPreview", "PropertyPreviewScene", "PreviewMeasure", "PreviewNode", "NodePropertyScene", "OverviewPropertyScene", "CompactPropertyScene", "CoordinatePropertyScene", "EdgePropertyScene", "FramePropertyScene", "InterfacePropertyScene"],
+    "src/components/ui/PropertySettingsFields.tsx": ["RulePropertyFields", "PropertySampleFields", "PropertyMeasurement"],
+    "src/components/ui/CanvasPropertyDetail.tsx": ["CanvasPropertyDetail", "SourcePropertyDetail", "ReadonlyPropertyDetail"]
   },
   "boundaries": {
     "runtime/status-pages/splash.html": { "body": "desktop-startup" },

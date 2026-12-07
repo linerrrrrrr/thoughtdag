@@ -27,6 +27,14 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.function-curve-editor__context {
+  display: grid;
+  gap: var(--settings-space-row);
+  margin-block-end: var(--settings-space-row);
+  min-width: 0;
+}
+.function-curve-editor__context:empty { display: none; }
+.function-curve-editor__context .rule-settings-fields { margin: 0; }
 .function-curve-editor__quiet {
   display: inline-flex;
   align-items: center;
@@ -65,13 +73,6 @@
   background: var(--color-card);
   overflow: hidden;
 }
-.function-curve-editor__workbench[data-has-preview='false'] {
-  grid-template-areas:
-    'chart-heading chart-heading'
-    'chart chart'
-    'zoom formula-toggle'
-    'formula formula';
-}
 .function-curve-editor__preview-heading,
 .function-curve-editor__chart-heading {
   min-width: 0;
@@ -109,6 +110,7 @@
   grid-area: preview;
   min-width: 0;
   min-height: 0;
+  height: calc(var(--spacing-control-size) * 8);
   overflow: hidden;
   border-inline-end: 1px solid var(--color-line);
   background: var(--color-surface);
@@ -255,6 +257,19 @@
   tab-size: 2;
   resize: vertical;
 }
+.function-curve-editor__rule-description {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  overflow-wrap: anywhere;
+}
+.function-curve-editor__source-expression {
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .function-curve-editor__footer {
   display: flex;
   flex-wrap: wrap;
@@ -287,8 +302,7 @@
   border: 0;
 }
 @container function-curve-editor (max-width: 40rem) {
-  .function-curve-editor__workbench,
-  .function-curve-editor__workbench[data-has-preview='false'] {
+  .function-curve-editor__workbench {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'chart-heading' 'chart' 'formula-toggle' 'formula' 'preview-heading' 'preview' 'zoom';
   }

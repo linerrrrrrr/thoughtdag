@@ -441,16 +441,6 @@
     "storyId": "parts-canvas--canvas-files-panel"
   },
   {
-    "key": "CanvasFunctionDetail",
-    "file": "src/components/ui/CanvasFunctionDetail.tsx",
-    "symbol": "CanvasFunctionDetail",
-    "group": "controls",
-    "title": "函数详情",
-    "category": "设置",
-    "description": "切换属性，查看效果与当前函数。",
-    "storyId": "parts-controls--canvas-function-detail"
-  },
-  {
     "key": "CanvasLayoutChoices",
     "file": "src/components/CanvasLayoutChoices.tsx",
     "symbol": "CanvasLayoutChoices",
@@ -561,6 +551,16 @@
     "storyId": "parts-canvas--canvas-prompt-queues"
   },
   {
+    "key": "CanvasPropertyDetail",
+    "file": "src/components/ui/CanvasPropertyDetail.tsx",
+    "symbol": "CanvasPropertyDetail",
+    "group": "controls",
+    "title": "统一属性详情",
+    "category": "设置",
+    "description": "在同一工作区查看源函数、派生属性与固定规则，切换倍率或展开公式。",
+    "storyId": "parts-controls--canvas-property-detail"
+  },
+  {
     "key": "CanvasSettingSwitch",
     "file": "src/components/CanvasSettingSwitch.tsx",
     "symbol": "CanvasSettingSwitch",
@@ -576,26 +576,6 @@
     "category": "画布工具",
     "description": "打开更多菜单，或从工具栏直接操作同一个入口。",
     "storyId": "parts-canvas--canvas-toolbar-overflow-action"
-  },
-  {
-    "key": "CanvasTypographyCurve",
-    "file": "src/components/ui/CanvasTypographyCurve.tsx",
-    "symbol": "CanvasTypographyCurve",
-    "group": "controls",
-    "title": "属性测量曲线",
-    "category": "设置",
-    "description": "拖动或用方向键选择倍率，查看尺寸。",
-    "storyId": "parts-controls--canvas-typography-curve"
-  },
-  {
-    "key": "CanvasTypographyPreview",
-    "file": "src/components/ui/CanvasTypographyPreview.tsx",
-    "symbol": "CanvasTypographyPreview",
-    "group": "controls",
-    "title": "画布字号预览",
-    "category": "设置",
-    "description": "拖动预览、缩放或播放缩放过程，观察文本尺寸。",
-    "storyId": "parts-controls--canvas-typography-preview"
   },
   {
     "key": "CanvasTypographySettings",
@@ -656,6 +636,17 @@
     "category": "阅读与展示",
     "description": "在回答内展开示例路线，体验沙盒文档的独立交互。",
     "storyId": "parts-content--codex-visual"
+  },
+  {
+    "key": "CompactPropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "CompactPropertyScene",
+    "group": "controls",
+    "selector": "[data-compact-part], [data-pair-fit]",
+    "title": "简略节点预览",
+    "category": "设置",
+    "description": "使用产品的简略节点渲染器，核对边框、内距和标题布局。",
+    "storyId": "parts-controls--compact-property-scene"
   },
   {
     "key": "CondenseDialog",
@@ -769,6 +760,17 @@
     "storyId": "parts-content--conversation-split"
   },
   {
+    "key": "CoordinatePropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "CoordinatePropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-coordinates, .property-preview-grid",
+    "title": "坐标与网格预览",
+    "category": "设置",
+    "description": "调整倍率，核对点坐标与网格尺寸。",
+    "storyId": "parts-controls--coordinate-property-scene"
+  },
+  {
     "key": "DecisionsDisclosure",
     "file": "src/components/ui/ApprovalCard.tsx",
     "symbol": "DecisionsDisclosure",
@@ -787,16 +789,6 @@
     "category": "设置",
     "description": "在按来源分组的下拉列表中更改回答模型。",
     "storyId": "parts-controls--default-model-settings"
-  },
-  {
-    "key": "DesignRuleEffect",
-    "file": "src/components/ui/DesignRuleEffect.tsx",
-    "symbol": "DesignRuleEffect",
-    "group": "controls",
-    "title": "尺寸效果预览",
-    "category": "设置",
-    "description": "调整预览倍率，比较两张简略笔记之间的可见净空。",
-    "storyId": "parts-controls--design-rule-effect"
   },
   {
     "key": "DesignRuleOverview",
@@ -1015,6 +1007,17 @@
     "storyId": "parts-canvas--edge-curve-preview"
   },
   {
+    "key": "EdgePropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "EdgePropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-edge",
+    "title": "连线部位预览",
+    "category": "设置",
+    "description": "点选线宽、命中宽度、批注或合流序号，查看真实屏幕尺寸。",
+    "storyId": "parts-controls--edge-property-scene"
+  },
+  {
     "key": "EdgeRelationOptions",
     "file": "src/components/EdgeInspectorControls.tsx",
     "symbol": "EdgeRelationOptions",
@@ -1043,16 +1046,6 @@
     "category": "画布连线",
     "description": "调整路由方式、避障距离和曲率，检查预览与数值。",
     "storyId": "parts-canvas--edge-routing-controls"
-  },
-  {
-    "key": "EdgeRuleDiagram",
-    "file": "src/components/ui/EdgeRuleDiagram.tsx",
-    "symbol": "EdgeRuleDiagram",
-    "group": "controls",
-    "title": "连线部位图",
-    "category": "设置",
-    "description": "点选线宽、命中宽度、批注或合流序号，查看对应的屏幕尺寸。",
-    "storyId": "parts-controls--edge-rule-diagram"
   },
   {
     "key": "ExtractionEditor",
@@ -1195,6 +1188,17 @@
     "storyId": "parts-canvas--frame-object-actions"
   },
   {
+    "key": "FramePropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "FramePropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-frame",
+    "title": "分区标题预览",
+    "category": "设置",
+    "description": "调整分区宽高与倍率，查看受可用空间限制的标题尺寸。",
+    "storyId": "parts-controls--frame-property-scene"
+  },
+  {
     "key": "FrameSettings",
     "file": "src/components/FrameSettings.tsx",
     "symbol": "FrameSettings",
@@ -1209,10 +1213,10 @@
     "file": "src/components/FunctionCurveEditor.tsx",
     "symbol": "FunctionCurveEditor",
     "group": "controls",
-    "selector": "[data-function-curve-editor]",
-    "title": "函数图与公式",
+    "selector": "[data-property-detail]",
+    "title": "属性曲线与公式",
     "category": "设置",
-    "description": "拖动控制点或展开函数式编辑草稿。",
+    "description": "使用所有属性共用的预览、曲线、倍率、公式与状态框架。",
     "storyId": "parts-controls--function-curve-editor"
   },
   {
@@ -1384,6 +1388,17 @@
     "category": "画布工具",
     "description": "操作外观选项，查看实时预览及选中态。",
     "storyId": "parts-canvas--interface-preferences"
+  },
+  {
+    "key": "InterfacePropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "InterfacePropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-interface-panel, .property-preview-interface-viewport",
+    "title": "界面部位预览",
+    "category": "设置",
+    "description": "查看界面文字与间距的实物示例，保持界面密度与画布倍率分离。",
+    "storyId": "parts-controls--interface-property-scene"
   },
   {
     "key": "JudgeSettings",
@@ -1818,6 +1833,17 @@
     "storyId": "parts-canvas--node-preferences"
   },
   {
+    "key": "NodePropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "NodePropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-origin:has([data-preview-node])",
+    "title": "节点部位预览",
+    "category": "设置",
+    "description": "切换正文边距与对齐，查看同一个节点中的测量部位。",
+    "storyId": "parts-controls--node-property-scene"
+  },
+  {
     "key": "NodeResizeControls",
     "file": "src/components/NodeResizeControls.tsx",
     "symbol": "NodeResizeControls",
@@ -1906,6 +1932,17 @@
     "description": "对照代码单元和本地文件保存的输出值。",
     "category": "文档与附件",
     "storyId": "parts-content--output"
+  },
+  {
+    "key": "OverviewPropertyScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "OverviewPropertyScene",
+    "group": "controls",
+    "selector": ".property-preview-overview",
+    "title": "概览文字预览",
+    "category": "设置",
+    "description": "切换摘要和简略文字属性，观察真实字号变化。",
+    "storyId": "parts-controls--overview-property-scene"
   },
   {
     "key": "OverviewRuler",
@@ -2009,6 +2046,28 @@
     "storyId": "parts-content--pre"
   },
   {
+    "key": "PreviewMeasure",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "PreviewMeasure",
+    "group": "controls",
+    "selector": ".property-preview-measure",
+    "title": "尺寸测量标线",
+    "category": "设置",
+    "description": "在实际部位起算边界上标记长度，保持读数与预览一致。",
+    "storyId": "parts-controls--preview-measure"
+  },
+  {
+    "key": "PreviewNode",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "PreviewNode",
+    "group": "controls",
+    "selector": "[data-preview-node]",
+    "title": "共同节点示例",
+    "category": "设置",
+    "description": "正文、边距、外框、端口和标尺共用一个节点示例。",
+    "storyId": "parts-controls--preview-node"
+  },
+  {
     "key": "ProfileDrawer",
     "file": "src/components/ui/MemoryPage.tsx",
     "symbol": "ProfileDrawer",
@@ -2075,6 +2134,19 @@
     "storyId": "parts-canvas--prompt-queue-source-handle"
   },
   {
+    "key": "PropertyMeasurement",
+    "file": "src/components/ui/PropertySettingsFields.tsx",
+    "symbol": "PropertyMeasurement",
+    "group": "controls",
+    "selector": "[data-property-measurement]",
+    "marker": "data-property-measurement",
+    "ownsWhitespace": true,
+    "title": "属性测量读数",
+    "category": "设置",
+    "description": "随真实样本与倍率计算来源尺寸、比例或参考值及当前屏幕尺寸。",
+    "storyId": "parts-controls--property-measurement"
+  },
+  {
     "key": "PropertyOverviewMap",
     "file": "src/components/PropertyOverviewMap.tsx",
     "symbol": "PropertyOverviewMap",
@@ -2084,6 +2156,38 @@
     "category": "设置",
     "description": "点选图内标记，查看对应部位的尺寸。",
     "storyId": "parts-controls--property-overview-map"
+  },
+  {
+    "key": "PropertyPreview",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "PropertyPreview",
+    "group": "controls",
+    "title": "属性效果预览",
+    "category": "设置",
+    "description": "在统一详情中查看真实部位，拖动平移或滚轮缩放。",
+    "storyId": "parts-controls--property-preview"
+  },
+  {
+    "key": "PropertyPreviewScene",
+    "file": "src/components/ui/PropertyPreview.tsx",
+    "symbol": "PropertyPreviewScene",
+    "group": "controls",
+    "selector": "[data-property-preview-camera]",
+    "title": "属性预览场景",
+    "category": "设置",
+    "description": "按已登记属性显示对应的真实部位，使用共同预览坐标系。",
+    "storyId": "parts-controls--property-preview-scene"
+  },
+  {
+    "key": "PropertySampleFields",
+    "file": "src/components/ui/PropertySettingsFields.tsx",
+    "symbol": "PropertySampleFields",
+    "group": "controls",
+    "selector": "[data-property-sample-fields]",
+    "title": "属性样本输入",
+    "category": "设置",
+    "description": "修改示例节点尺寸，保留暂时无效的输入，并恢复当前样本。",
+    "storyId": "parts-controls--property-sample-fields"
   },
   {
     "key": "ProviderConnectionForm",
@@ -2234,6 +2338,17 @@
     "storyId": "parts-content--reading-panel-shell"
   },
   {
+    "key": "ReadonlyPropertyDetail",
+    "file": "src/components/ui/CanvasPropertyDetail.tsx",
+    "symbol": "ReadonlyPropertyDetail",
+    "group": "controls",
+    "selector": "[data-property-capability='derived'], [data-property-capability='rule']",
+    "title": "派生与规则详情",
+    "category": "设置",
+    "description": "调整样本、查看真实曲线与公式，并从派生属性进入源函数。",
+    "storyId": "parts-controls--readonly-property-detail"
+  },
+  {
     "key": "ReasoningDisclosure",
     "file": "src/components/ui/ReasoningDisclosure.tsx",
     "symbol": "ReasoningDisclosure",
@@ -2354,21 +2469,8 @@
     "storyId": "parts-canvas--routing-value"
   },
   {
-    "key": "RuleProjectionReadout",
-    "file": "src/components/ui/CanvasTypographySettings.tsx",
-    "symbol": "RuleProjectionReadout",
-    "group": "controls",
-    "selector": "[data-rule-projection]",
-    "marker": "data-rule-projection",
-    "ownsWhitespace": true,
-    "title": "尺寸换算",
-    "category": "设置",
-    "description": "调整预览倍率，查看从逻辑尺寸到屏幕尺寸的换算。",
-    "storyId": "parts-controls--rule-projection-readout"
-  },
-  {
     "key": "RulePropertyFields",
-    "file": "src/components/ui/CanvasTypographySettings.tsx",
+    "file": "src/components/ui/PropertySettingsFields.tsx",
     "symbol": "RulePropertyFields",
     "group": "controls",
     "selector": "[data-rule-role], [data-rule-property], [data-rule-choices]",
@@ -2546,6 +2648,17 @@
     "category": "画布节点",
     "description": "展开或收起上游对话和附件来源，查看分组内明细。",
     "storyId": "parts-canvas--source-group"
+  },
+  {
+    "key": "SourcePropertyDetail",
+    "file": "src/components/ui/CanvasPropertyDetail.tsx",
+    "symbol": "SourcePropertyDetail",
+    "group": "controls",
+    "selector": "[data-property-capability='source']",
+    "title": "源函数详情",
+    "category": "设置",
+    "description": "编辑真实源函数的草稿、撤销或应用，样本恢复独立处理。",
+    "storyId": "parts-controls--source-property-detail"
   },
   {
     "key": "StartupFailure",

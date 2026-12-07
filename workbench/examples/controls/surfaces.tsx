@@ -5,6 +5,7 @@ import { ApprovalCard } from '../../../src/components/ui/ApprovalCard';
 import { useStore } from '../../../src/store';
 import { Tooltip } from './pickers';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
+import { ruleScene, type RuleFamily } from '../../../src/lib/design-rule-families';
 import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
 import { Copy, Memory } from './feedback';
@@ -14,14 +15,19 @@ import './surfaces.css';
 
 // Internal parts remain owned by their product components. Enter the host's normal
 // state once, then leave its own click, keyboard and dismissal behavior in control.
-function FocusPart({ target, open, children }: { target: string; open?: string; children: ReactNode }) {
+function FocusPart({ target, open, children }: { target: string; open?: string | string[]; children: ReactNode }) {
   useEffect(() => {
-    let triggered = false;
+    const triggered = new Set<string>();
     const enter = () => {
       const found = document.querySelector<HTMLElement>(target);
       if (found) { found.scrollIntoView({block: 'center', inline: 'nearest'}); return true; }
-      const button = open && document.querySelector<HTMLElement>(open);
-      if (!triggered && button) { triggered = true; button.click(); }
+      for (const selector of Array.isArray(open) ? open : open ? [open] : []) {
+        if (triggered.has(selector)) continue;
+        const button = document.querySelector<HTMLElement>(selector);
+        if (!button) break;
+        triggered.add(selector);
+        button.click();
+      }
       return false;
     };
     const observer = new MutationObserver(() => { if (enter()) observer.disconnect(); });
@@ -39,11 +45,25 @@ export function Row() {
   }]} />;
 }
 export function ReadingProperties() {
-  return <FocusPart target="[data-rule-projection]" open="[data-rule-family=shell]"><CanvasTypographySettings /></FocusPart>;
+  return <PropertyPart family="shell" target="[data-property-measurement]" />;
 }
 export function FunctionDetail() {
-  return <FocusPart target="[data-function-curve-editor]" open="[data-rule-family=reading]"><CanvasTypographySettings /></FocusPart>;
+  return <PropertyPart family="reading" target="[data-property-capability=source]" />;
 }
+function PropertyPart({ family, target }: { family: RuleFamily; target: string }) {
+  return <FocusPart target={target} open={[`[data-rule-scene="${ruleScene(family)}"]`, `[data-rule-family="${family}"]`]}>
+    <CanvasTypographySettings />
+  </FocusPart>;
+}
+export const ReadonlyDetail = () => <PropertyPart family="bodyInsets" target="[data-property-detail]" />;
+export const NodePreview = () => <PropertyPart family="bodyInsets" target="[data-preview-node]" />;
+export const MeasurePreview = () => <PropertyPart family="bodyInsets" target=".property-preview-measure" />;
+export const OverviewPreview = () => <PropertyPart family="overviewType" target=".property-preview-overview" />;
+export const CompactPreview = () => <PropertyPart family="compactLayout" target="[data-compact-part]" />;
+export const CoordinatePreview = () => <PropertyPart family="coordinates" target=".property-preview-coordinates" />;
+export const EdgePreview = () => <PropertyPart family="edges" target=".property-preview-edge" />;
+export const FramePreview = () => <PropertyPart family="frames" target=".property-preview-frame" />;
+export const InterfacePreview = () => <PropertyPart family="interfaceType" target=".property-preview-interface-panel" />;
 const plan: AgentActivityEntry = { id: 'plan', kind: 'plan', status: 'running', startedAt: 1000, title: '整理记录',
   details: { plan: [{ step: '核对材料来源', status: 'completed' }, { step: '整理摘录', status: 'inProgress' }] } };
 export function Structured() { return <AgentActivityView entries={[plan]} running />; }

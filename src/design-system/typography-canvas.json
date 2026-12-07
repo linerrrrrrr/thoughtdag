@@ -71,26 +71,22 @@
       "[data-focus-down]": "node-badge",
       "[data-stale-dot]": "node-badge"
     },
-    "src/components/ui/CanvasTypographyPreview.tsx": {
-      ".type-demo-world": "type-preview-camera",
-      "[data-canvas-typography-node]": "type-preview"
-    },
-    "src/components/ui/DesignRuleEffect.tsx": {
-      ".rule-effect-world": "rule-effect",
-      ".rule-pair-world": "rule-pair-camera",
-      "[data-rule-pair-card]": "canvas-geometry"
-    },
-    "src/components/ui/EdgeRuleDiagram.tsx": {
-      ".edge-rule-map": "rule-effect"
-    },
     "src/components/ui/ModelPicker.tsx": {
-      ".draft-source-panel": ["node-model-menu", "portal"]
+      ".draft-source-panel": [
+        "node-model-menu",
+        "portal"
+      ]
     },
     "src/components/ui/TimelineBar.tsx": {
       ".canvas-timeline": "canvas-screen-tools"
     },
     "workbench/examples/canvas-fixture.tsx": {
       "ReactFlow": "canvas-viewport"
+    },
+    "src/components/ui/PropertyPreview.tsx": {
+      "[data-property-preview]": "property-preview",
+      "[data-property-preview-compact-camera]": "property-preview-compact-camera",
+      ".property-preview-compact-node": "canvas-geometry"
     }
   }
 }

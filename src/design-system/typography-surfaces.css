@@ -87,34 +87,28 @@
   transform-origin: top left;
 }
 
-/* The sample has its own camera inside screen-density settings. Use the
-   same scale factors as real nodes, with the preview's draft settings. */
-[data-type-surface='type-preview-camera'] {
-  transform: translate(calc(-50% + var(--preview-pan-x)), calc(-50% + var(--preview-pan-y))) scale(var(--preview-scale));
+/* Every property preview has one display fit, separate from camera zoom and
+   interface density. Numeric specimen values are supplied in UI-local pixels. */
+[data-type-surface='property-preview'] [data-property-preview-camera] {
+  transform: translate(calc(-50% + var(--preview-pan-x)), calc(-50% + var(--preview-pan-y))) scale(var(--preview-fit));
 }
-[data-type-surface='type-preview'][data-canvas-typography-node='full'] {
-  font-size: var(--sample-body);
+[data-type-surface='property-preview'] [data-preview-type] {
+  font-size: var(--preview-font);
+  line-height: var(--preview-line);
 }
-[data-type-surface='type-preview'][data-canvas-typography-node='summary'] {
-  font-size: var(--sample-summary);
+[data-type-surface='property-preview'] :is(.property-preview-edge-node-label, .property-preview-parts button) {
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
 }
-[data-type-surface='type-preview'][data-canvas-typography-node='summary'] strong {
-  font-size: var(--sample-summary-title);
+/* Measurement labels remain interface-sized; the measured node text does not. */
+[data-type-surface='property-preview'] [data-preview-annotation] {
+  font-size: calc(var(--text-meta) / var(--preview-fit));
+  line-height: var(--text-meta--line-height);
 }
-[data-type-surface='type-preview'][data-canvas-typography-node='compact'] {
-  font-size: var(--sample-compact);
-}
-[data-type-surface='rule-effect'] .effect-text {
-  font-size: var(--sample-value);
-}
-[data-type-surface='rule-effect'] [data-caption='edgeLabel'] { font-size: var(--diagram-label-size); }
-[data-type-surface='rule-effect'] [data-caption='edgeOrder'] { font-size: var(--diagram-order-size); }
-[data-type-surface='rule-effect'] .effect-lines {
-  font-size: var(--sample-body);
-}
-[data-type-surface='rule-pair-camera'] {
+/* Real NodeOverview interiors retain the same CSS zoom and border snapping as
+   the canvas. Cancel the host density before applying their camera zoom. */
+[data-type-surface='property-preview-compact-camera'] {
   zoom: calc(1 / var(--ui-scale));
   transform-origin: top left;
-  transform: scale(var(--pair-scale));
+  transform: scale(var(--preview-camera));
 }
-[data-type-surface='type-preview'] .type-demo-node-level { font-size: .75em; }

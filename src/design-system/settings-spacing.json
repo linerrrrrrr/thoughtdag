@@ -84,13 +84,6 @@
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-spacing", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-spacing", "property": "padding-block-start", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__rhythm", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields", "property": "row-gap", "role": "heading", "pages": ["nodes"]},
-    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields > label", "property": "gap", "role": "heading", "pages": ["nodes"]},
-    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-settings-fields", "property": "margin-block-end", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/CanvasTypographyCurve.css", "selector": ".rule-function", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/DesignRuleOverview.css", "selector": ".rule-map", "property": "margin-block-start", "role": "heading", "pages": ["nodes"]},
-    {"file": "src/components/ui/DesignRuleOverview.css", "selector": ".rule-detail-heading + .settings-field-hint", "property": "margin-block-start", "role": "hint", "pages": ["nodes"]},
-    {"file": "src/components/ui/DesignRuleOverview.css", "selector": ".rule-detail-heading + .settings-field-hint + .canvas-type-workspace", "property": "margin-block-start", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-row", "property": "row-gap", "role": "heading", "pages": ["general", "providers", "agents", "judge", "tools"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-caption", "property": "margin-block-end", "role": "heading", "pages": ["providers"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-layout-field legend", "property": "margin-bottom", "role": "heading", "pages": ["edges", "nodes"]},
@@ -101,12 +94,16 @@
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > :is(h4, .settings-api-heading) + *", "property": "margin-block-start", "role": "heading", "pages": ["general", "nodes", "providers"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "margin-block-start", "role": "section", "pages": ["general", "nodes", "tools"], "half": true},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "padding-block-start", "role": "section", "pages": ["general", "nodes", "tools"], "half": true},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".canvas-type-workspace", "property": "row-gap", "role": "row", "pages": ["nodes"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".workspace-settings .settings-section-divider", "property": "margin-block-start", "role": "section", "pages": ["nodes", "edges", "providers", "agents", "judge"], "half": true},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".workspace-settings .settings-section-divider", "property": "padding-block-start", "role": "section", "pages": ["nodes", "edges", "providers", "agents", "judge"], "half": true},
     {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".settings-route-controls", "property": "row-gap", "role": "row", "pages": ["edges"]},
     {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".settings-page-intro", "property": "margin-bottom", "role": "row", "pages": ["agents", "judge"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": "[data-node-preferences] [data-connection-layout-settings]", "property": "row-gap", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection-status", "property": "margin-block-start", "role": "hint", "pages": ["agents"]}
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection-status", "property": "margin-block-start", "role": "hint", "pages": ["agents"]},
+    {"file": "src/components/ui/PropertySettingsFields.css", "selector": ".rule-settings-fields", "property": "row-gap", "role": "heading", "pages": ["nodes"]},
+    {"file": "src/components/ui/PropertySettingsFields.css", "selector": ".rule-settings-fields > label", "property": "gap", "role": "heading", "pages": ["nodes"]},
+    {"file": "src/components/ui/PropertySettingsFields.css", "selector": ".property-measurement__notes", "property": "margin-block-start", "role": "hint", "pages": ["nodes"]},
+    {"file": "src/components/FunctionCurveEditor.css", "selector": ".function-curve-editor__context", "property": "gap", "role": "row", "pages": ["nodes"]},
+    {"file": "src/components/FunctionCurveEditor.css", "selector": ".function-curve-editor__context", "property": "margin-block-end", "role": "row", "pages": ["nodes"]}
   ]
 }
