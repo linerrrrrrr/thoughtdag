@@ -1,11 +1,11 @@
 {
   "boundaries": {
     "src/components/prompt-queue/CanvasPromptQueues.tsx": {
-      "[data-prompt-queue-layer]": "canvas-geometry"
+      "[data-prompt-queue-layer]": "canvas-geometry",
+      "[data-prompt-status]": "conversation"
     },
     "src/components/prompt-queue/PromptQueue.tsx": {
-      "[data-prompt-queue]": "canvas-geometry",
-      "[data-prompt-status]": "conversation"
+      "[data-prompt-queue]": "canvas-geometry"
     },
     "src/components/prompt-queue/PromptQueueRow.tsx": {
       "[data-prompt-row]": "conversation"

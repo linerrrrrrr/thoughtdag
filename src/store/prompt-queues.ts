@@ -10,8 +10,8 @@ import { createQueueCoordinator, type QueueScope, type QueueTransaction } from '
 import { addItem, bindRun, createQueue, editItem, lockedPromptIds, observeRun, pauseQueue, placeItem, reorderItems, suspendQueue } from '../lib/prompt-queue/model';
 import { latestQueueRun, subscribeQueueRuns } from '../lib/prompt-queue/run-events';
 import { rememberQueueOpening } from '../lib/prompt-queue/motion';
-import { makeQueueAttachment, queueAttachment, sameQueueRun, type PromptGuidance, type PromptQueueEntry } from '../lib/prompt-queue/canvas-data';
-import { suggestedQueueOrigin, type QueueAnchor, type QueuePoint, type QueueRect } from '../lib/prompt-queue/geometry';
+import { makeQueueAttachment, queueAttachment, queueOwnerBounds, sameQueueRun, type PromptGuidance, type PromptQueueEntry } from '../lib/prompt-queue/canvas-data';
+import { resolveQueueOrigin, suggestedQueueOrigin, type QueueAnchor, type QueuePoint, type QueueRect } from '../lib/prompt-queue/geometry';
 import type { Ack, AttachmentRef, DispatchCommand, GuidanceReceipt, PromptItem, QueueState, RunObservation } from '../lib/prompt-queue/types';
 import type { Attachment, ThoughtNode } from '../types';
 import { isViewerMode } from '../lib/viewer';
@@ -75,7 +75,7 @@ function transact<R>(scope: QueueScope, update: (state: QueueState) => QueueTran
     if (!previous && attempt.phase === 'prepared') {
       const target = nodes.find(node => node.id === attempt.target.nodeId);
       if (!target) throw new Error('Prompt queue context node was removed.');
-      const position = dock.rowOrigin;
+      const position = resolveQueueOrigin(queueOwnerBounds(target), dock);
       const { node, edge } = makeChild(store, attempt.payload, target.id, attempt.childNodeId, position);
       nodes = [...nodes, { ...node, hidden: true, selected: false,
         data: { ...node.data, promptReservation: attempt.attemptId, isEditing: false, questionEditor: undefined } }];
@@ -109,10 +109,8 @@ function transact<R>(scope: QueueScope, update: (state: QueueState) => QueueTran
   if (next.document.ownerNodeId !== before.document.ownerNodeId) {
     const child = nodes.find(node => node.id === next.document.ownerNodeId);
     if (child) {
-      const width = child.width ?? child.measured?.width ?? 560;
       const anchor = { ...dock.anchor, nodeId: child.id };
-      const rowOrigin = suggestedQueueOrigin({ ...child.position, width, height: child.measured?.height ?? child.height ?? 240 },
-        anchor, { rowWidth: width, railWidth: 32, railGap: 6, firstLineOffset: 24 }, 36);
+      const rowOrigin = suggestedQueueOrigin(queueOwnerBounds(child), anchor);
       dock = { ...dock, anchor, rowOrigin };
     }
   }
@@ -248,19 +246,16 @@ export function queueScope(entry: PromptQueueEntry): QueueScope {
   return { projectId: entry.state.document.projectId, queueId: entry.state.document.id };
 }
 
-export function ensurePromptQueue(projectId: string, nodeId: string, anchor: QueueAnchor, bounds: QueueRect, position: QueuePoint): string | null {
+export function ensurePromptQueue(projectId: string, nodeId: string, anchor: QueueAnchor, bounds: QueueRect, position?: QueuePoint): string | null {
   const store = useStore.getState();
   if (!active({ projectId, queueId: '' }) || condenseGuard() || !supportsPromptQueue(owner(nodeId))) return null;
   const existing = Object.values(store.queueEntries).find(entry => entry.state.document.ownerNodeId === nodeId);
   const queueId = existing?.state.document.id ?? newId();
-  const item = blankItem();
-  let state = existing?.state ?? createQueue({ id: queueId, projectId, ownerNodeId: nodeId, epoch: newId(), items: [item] });
+  let state = existing?.state ?? createQueue({ id: queueId, projectId, ownerNodeId: nodeId, epoch: newId(), items: [blankItem()] });
+  if (!state.document.order.length) state = addItem(state, blankItem());
   const run = ownerRun(projectId, nodeId);
   if (!existing && run) state = observeRun(state, run);
-  const gap = 36;
-  const origin = suggestedQueueOrigin(bounds, anchor, { rowWidth: bounds.width, railWidth: 32, railGap: 6, firstLineOffset: 24 }, gap);
-  const rowOrigin = anchor.side === 'left' ? { x: Math.min(origin.x, position.x - bounds.width), y: position.y - 24 }
-    : anchor.side === 'right' ? { x: Math.max(origin.x, position.x), y: position.y - 24 } : origin;
+  const rowOrigin = suggestedQueueOrigin(bounds, anchor, position);
   const dock = { schema: 1 as const, queueId, anchor, rowOrigin, collapsed: false };
   store.pushHistory();
   useStore.setState({ queueEntries: { ...store.queueEntries, [queueId]: { state, dock } } });
@@ -310,12 +305,13 @@ export function updatePrompt(scope: QueueScope, id: string, patch: Partial<Pick<
 }
 
 export function deletePrompt(scope: QueueScope, id: string) {
-  mutate(scope, state => {
+  const next = mutate(scope, state => {
     if (!state.document.order.includes(id) || lockedPromptIds(state).has(id)) return state;
     const paused = pauseQueue(state, 'draft-removed'), items = { ...paused.document.items };
     delete items[id];
     return { ...paused, document: { ...paused.document, items, order: paused.document.order.filter(itemId => itemId !== id) } };
   });
+  return next?.document.order.includes(id) === false;
 }
 
 export function reorderPrompts(scope: QueueScope, ids: readonly string[]) {

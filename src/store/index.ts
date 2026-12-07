@@ -68,6 +68,7 @@ function withNodeNumbers(createState: StateCreator<StoreState>): StateCreator<St
           const next = new Map(incoming.map(node => [node.id, node.position]));
           let moved = false;
           const queueEntries = Object.fromEntries(Object.entries(current.queueEntries).map(([id, entry]) => {
+            if (entry.dock.anchor.side === 'bottom') return [id, entry];
             const owner = entry.state.document.ownerNodeId;
             const before = prior.get(owner), after = next.get(owner);
             if (!before || !after || before.x === after.x && before.y === after.y) return [id, entry];

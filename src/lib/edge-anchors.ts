@@ -1,5 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { sideAnchorOffset } from './canvas-dimensions';
+import { LAYOUT_V_GAP } from './constants';
 export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import { chapterReferenceHandle } from './graph';
@@ -164,6 +165,31 @@ export function positionNodeAtConnectionEnd(
   // pins an edge to a port or changes its continuation/reference meaning.
   candidates.sort((a, b) => a.error - b.error || a.cost - b.cost);
   return candidates[0].position;
+}
+
+/** Follow the visible output and pass any cards already in the same row or column. */
+export function positionNodeFromOutput(source: ThoughtNode, target: ThoughtNode, nodes: readonly ThoughtNode[], side: AnchorSide) {
+  const horizontal = side === 'left' || side === 'right';
+  const forward = side === 'right' || side === 'bottom';
+  const axis = horizontal ? 'x' : 'y';
+  const cross = horizontal ? 'y' : 'x';
+  const size = horizontal ? 'width' : 'height';
+  const crossSize = horizontal ? 'height' : 'width';
+  const draft = rect(target);
+  const at = pointFor(rect(source), side);
+  const gap = LAYOUT_V_GAP;
+  at[cross] -= horizontal ? sideAnchorOffset(draft.height) : draft.width / 2;
+  at[axis] += forward ? gap : -draft[size] - gap;
+
+  const blockers = nodes.filter(node => node.id !== source.id && node.data.stepKind !== 'frame').map(rect)
+    .filter(box => box[cross] < at[cross] + draft[crossSize] && box[cross] + box[crossSize] > at[cross])
+    .sort((a, b) => forward ? a[axis] - b[axis] : (b[axis] + b[size]) - (a[axis] + a[size]));
+  for (const box of blockers) {
+    if (at[axis] < box[axis] + box[size] + gap && at[axis] + draft[size] + gap > box[axis]) {
+      at[axis] = forward ? box[axis] + box[size] + gap : box[axis] - draft[size] - gap;
+    }
+  }
+  return at;
 }
 
 interface CachedAnchors {

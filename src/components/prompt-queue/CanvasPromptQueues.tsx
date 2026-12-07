@@ -1,12 +1,12 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useReactFlow, useStore as useFlowStore, ViewportPortal } from '@xyflow/react';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store';
 import { addPrompt, beginPromptEdit, deletePrompt, detachPrompt, hidePromptQueue, importPromptFiles, queueScope, reorderPrompts, setQueueEnabled, updatePrompt } from '../../store/prompt-queues';
 import { attachmentFileAccept } from '../../lib/attachments';
 import { openAttachment } from '../../lib/open-attachment';
-import { queueAttachment, type PromptQueueEntry } from '../../lib/prompt-queue/canvas-data';
-import { pixelDimension } from '../../lib/node-content-height';
-import { queueConnectorPath, queueLayout, queueSourcePoint, revealQueueTranslation, type QueuePoint, type QueueRect } from '../../lib/prompt-queue/geometry';
+import { queueAttachment, queueOwnerBounds, type PromptQueueEntry } from '../../lib/prompt-queue/canvas-data';
+import { defaultQueueFirstLineOffset, queueConnectorPath, queueLayout, queueSourcePoint, resolveQueueOrigin, revealQueueTranslation, type QueuePoint } from '../../lib/prompt-queue/geometry';
 import { selectQueueItems, lockedPromptIds } from '../../lib/prompt-queue/model';
 import { animateQueueReorder, captureQueueRows } from '../../lib/prompt-queue/motion';
 import { usePromptQueueDrag } from '../../lib/prompt-queue/use-prompt-queue-drag';
@@ -19,37 +19,34 @@ export interface QueueReveal {
   queueId: string;
   sequence: number;
 }
-type Props = { canvas: RefObject<HTMLDivElement | null>; reveal: QueueReveal | null; disabled: boolean; projectId: string | null };
+type Props = { canvas: RefObject<HTMLDivElement | null>; reveal: QueueReveal | null; revealedSequence: RefObject<number>; disabled: boolean; projectId: string | null };
 
-export function CanvasPromptQueues({ canvas, reveal, disabled, projectId }: Props) {
+export function CanvasPromptQueues({ canvas, reveal, revealedSequence, disabled, projectId }: Props) {
   const entries = useStore(store => store.queueEntries);
-  const queues = Object.values(entries);
-  if (!queues.length) return null;
-  return <ViewportPortal><div data-prompt-queue-layer data-type-surface="canvas-geometry">{queues.map(entry => {
-    const scope = queueScope(entry);
-    return scope.projectId === projectId && !entry.dock.collapsed
-      ? <CanvasPromptQueue key={scope.projectId + ':' + scope.queueId} entry={entry} canvas={canvas} reveal={reveal} disabled={disabled} />
-      : null;
-  })}</div></ViewportPortal>;
+  const [message, setMessage] = useState('');
+  const queues = Object.values(entries).filter(({ state: { document }, dock }) =>
+    document.projectId === projectId && !dock.collapsed && document.order.length > 0);
+  return <>
+    <span className="prompt-queue-live" data-prompt-status data-type-surface="conversation" role="status" aria-live="polite">{message}</span>
+    {queues.length > 0 && <ViewportPortal><div data-prompt-queue-layer data-type-surface="canvas-geometry">{queues.map(entry => (
+      <CanvasPromptQueue key={projectId + ':' + entry.state.document.id} entry={entry} canvas={canvas} reveal={reveal}
+        revealedSequence={revealedSequence} disabled={disabled} announce={setMessage} />
+    ))}</div></ViewportPortal>}
+  </>;
 }
 
-export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Props, 'projectId'> & { entry: PromptQueueEntry }) {
+export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, disabled, announce }: Omit<Props, 'projectId'> & {
+  entry: PromptQueueEntry;
+  announce: (message: string) => void;
+}) {
   const { state, dock } = entry;
   const scope = queueScope(entry), ownerId = state.document.ownerNodeId;
   const rf = useReactFlow();
-  const position = useFlowStore(flow => flow.nodeLookup.get(ownerId)?.internals.positionAbsolute);
-  const visible = useFlowStore(flow => {
+  const bounds = useFlowStore(useShallow(flow => {
     const node = flow.nodeLookup.get(ownerId);
-    return !!node && !node.hidden;
-  });
-  const width = useFlowStore(flow => {
-    const node = flow.nodeLookup.get(ownerId);
-    return node?.width ?? pixelDimension(node?.style?.width) ?? node?.measured?.width ?? 560;
-  });
-  const height = useFlowStore(flow => {
-    const node = flow.nodeLookup.get(ownerId);
-    return node?.measured?.height ?? node?.height ?? 240;
-  });
+    return node && !node.hidden ? queueOwnerBounds(node, node.internals.positionAbsolute) : undefined;
+  }));
+  const visible = !!bounds, width = bounds?.width;
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -57,12 +54,9 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
   const rows = useRef(new Map<string, HTMLDivElement>());
   const previousBoxes = useRef<Map<string, DOMRect> | null>(null);
   const animation = useRef<() => void>(undefined);
-  const revealed = useRef(-1);
   const [readingStyle, setReadingStyle] = useState<PromptQueueReadingStyle>();
-  const [focusId, setFocusId] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
-  const [message, setMessage] = useState('');
-  const [metrics, setMetrics] = useState({ railGap: 6, railWidth: 32, firstLineOffset: 24, rowHeight: 48 });
+  const [metrics, setMetrics] = useState({ railGap: 6, railWidth: 32, firstLineOffset: defaultQueueFirstLineOffset, rowHeight: 48 });
   const { items: draftItems, order } = state.document;
   const items = useMemo(() => selectQueueItems(state), [state]);
   const locked = lockedPromptIds(state);
@@ -99,7 +93,7 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
       const element = document.elementFromPoint(point.x, point.y);
       return !!element && !!canvas.current?.contains(element) && element.matches('.react-flow__pane');
     },
-    announce: result => setMessage(t(`promptQueue.${result}`)),
+    announce: result => announce(t(`promptQueue.${result}`)),
   });
   const registerDragRow = drag.registerRow;
   const registerRow = useCallback((id: string, element: HTMLDivElement | null) => {
@@ -120,7 +114,8 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
     if (!element || !column || !rail) return;
     const first = column.querySelector<HTMLTextAreaElement>('textarea');
     const line = first ? Number.parseFloat(getComputedStyle(first).lineHeight) : 0;
-    const firstLineOffset = first ? (first.getBoundingClientRect().top - element.getBoundingClientRect().top) / rf.getZoom() + (line || 0) / 2 : 24;
+    const firstLineOffset = first ? (first.getBoundingClientRect().top - element.getBoundingClientRect().top) / rf.getZoom() + (line || 0) / 2
+      : defaultQueueFirstLineOffset;
     const next = { railGap: element.offsetWidth - rail.offsetWidth - column.offsetWidth,
       railWidth: rail.offsetWidth, firstLineOffset, rowHeight: column.offsetHeight };
     if (next.railWidth <= 0 || next.railGap < 0) return;
@@ -129,12 +124,12 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
   useLayoutEffect(measure, [measure, width, order, draftItems]);
 
   useLayoutEffect(() => {
-    if (!reveal || reveal.queueId !== scope.queueId || revealed.current === reveal.sequence || !visible || !root.current) return;
-    revealed.current = reveal.sequence;
+    if (!reveal || reveal.queueId !== scope.queueId || revealedSequence.current >= reveal.sequence || !visible || !root.current) return;
     const element = root.current;
     const frame = requestAnimationFrame(() => {
       const surface = canvas.current?.getBoundingClientRect();
-      if (!surface || !element.isConnected) return;
+      if (!surface || !element.isConnected || revealedSequence.current >= reveal.sequence) return;
+      revealedSequence.current = reveal.sequence;
       const panel = document.querySelector('[data-edge-inspector], [data-focus-panel]')?.getBoundingClientRect();
       const viewport = { x: surface.x, y: surface.y, width: panel && panel.left > surface.x ? Math.min(surface.width, panel.left - surface.x) : surface.width, height: surface.height };
       const { delta } = revealQueueTranslation(element.getBoundingClientRect(), viewport);
@@ -143,19 +138,12 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
       void rf.setViewport({ ...camera, x: camera.x + delta.x, y: camera.y + delta.y });
     });
     return () => cancelAnimationFrame(frame);
-  }, [canvas, reveal, rf, scope.queueId, visible]);
+  }, [canvas, reveal, revealedSequence, rf, scope.queueId, visible]);
 
-  if (!visible || !position || width <= 0) return null;
-  const bounds: QueueRect = { ...position, width, height };
-  const source = queueSourcePoint(bounds, { ...dock.anchor, offsetY: Math.min(dock.anchor.offsetY, height) });
-  const origin = dock.anchor.side === 'left' ? { ...dock.rowOrigin, x: Math.min(dock.rowOrigin.x, position.x - width - 20) }
-    : dock.anchor.side === 'right' ? { ...dock.rowOrigin, x: Math.max(dock.rowOrigin.x, position.x + width + 20) }
-      : { x: position.x, y: Math.max(dock.rowOrigin.y, position.y + height + 20) };
+  if (!bounds || width === undefined) return null;
+  const source = queueSourcePoint(bounds, dock.anchor);
+  const origin = resolveQueueOrigin(bounds, dock);
   const layout = queueLayout(origin, metrics.rowHeight, { rowWidth: width, ...metrics }, dock.anchor.side);
-  const add = () => {
-    const id = addPrompt(scope);
-    if (id) setFocusId(id);
-  };
   const attachments = (id: string) => useStore.getState().queueEntries[scope.queueId]?.state.document.items[id]?.attachments;
   return <>
     <svg className="prompt-queue-wire" aria-hidden="true">
@@ -164,10 +152,10 @@ export function CanvasPromptQueue({ entry, canvas, reveal, disabled }: Omit<Prop
     <div ref={layer} className="prompt-queue-position" style={{ left: origin.x, top: origin.y }} data-queue-side={layout.railSide}
       onFocusCapture={() => setFocused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
       <PromptQueue items={items} nodeWidth={width} enabled={state.runtime.enabled} readOnly={disabled} railSide={layout.railSide}
-        lockedItemIds={locked} containerRef={root} listRef={list} focusItemId={focusId} liveMessage={message}
+        lockedItemIds={locked} containerRef={root} listRef={list}
         listDragging={drag.active} listPointerHandlers={drag.pointerHandlers}
         onSizeChange={measure} fileAccept={attachmentFileAccept()} onEnabledChange={enabled => setQueueEnabled(scope, enabled)}
-        onAdd={add} onEditStart={() => beginPromptEdit(scope)} onDelete={id => deletePrompt(scope, id)}
+        onAdd={() => addPrompt(scope)} onEditStart={() => beginPromptEdit(scope)} onDelete={id => deletePrompt(scope, id)}
         onTextChange={(id, text) => updatePrompt(scope, id, { text })} onModeChange={(id, mode) => updatePrompt(scope, id, { mode })}
         onImportFiles={(id, files) => { void importPromptFiles(scope, id, files); }}
         onPreviewAttachment={(id, attachmentId) => {

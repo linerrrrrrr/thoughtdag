@@ -7,7 +7,7 @@ import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
 import { useUiStore } from './ui-store';
 import { inheritedNodeExecution } from './node-execution';
-import { positionNodeAtConnectionEnd, rulerSourceHandle } from './edge-anchors';
+import { positionNodeAtConnectionEnd, positionNodeFromOutput, rulerSourceHandle, type AnchorSide } from './edge-anchors';
 import { liveDocxRulerNode } from './docx-ruler-data';
 import { isChapterRulerHandle, resolveRulerHandle } from './overview-ruler';
 import type { ConnectionLayout } from './connection-layout-preferences';
@@ -19,6 +19,7 @@ export interface QuestionDraftOptions {
   position?: { x: number; y: number };
   /** Released wire tip in canvas coordinates; anchors the new input when a parent exists. */
   connectionEnd?: { x: number; y: number };
+  extensionSide?: AnchorSide;
   connectionLayout?: ConnectionLayout;
   editor?: 'canvas' | 'panel';
 }
@@ -36,7 +37,7 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
   const nodes = [...state.nodes.map((existing) => existing.selected ? { ...existing, selected: false } : existing), node];
   state.pushHistory();
   useStore.setState({
-    nodes: options.position || (parent && options.connectionEnd) ? nodes : placeNewNodes(nodes, edges, [node.id]), edges,
+    nodes: options.position || (parent && (options.connectionEnd || options.extensionSide)) ? nodes : placeNewNodes(nodes, edges, [node.id]), edges,
     selectedNodeId: node.id, selectedNodeIds: [node.id],
   });
   useStore.getState().pushHistory();
@@ -72,5 +73,6 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
     data: isChapterRulerHandle(mark) ? { isCrossLink: true, chapterHandle: mark } : {},
   } : undefined;
   if (rulerParent && options.connectionEnd) node.position = positionNodeAtConnectionEnd(rulerParent, node, options.connectionEnd, undefined, options.connectionLayout, options.sourceHandle);
+  else if (parent && options.extensionSide && !options.position) node.position = positionNodeFromOutput(parent, node, state.nodes, options.extensionSide);
   return { node, edge };
 }

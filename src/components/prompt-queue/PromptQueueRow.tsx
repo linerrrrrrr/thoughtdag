@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent } from 'react';
-import { FileText, GripVertical, Image, Loader2, Paperclip, X } from 'lucide-react';
+import { FileText, GripVertical, Image, Loader2, Paperclip, Trash2, X } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { handleDismissableLayerKeyDown } from '../../lib/use-dismissable-layer';
@@ -11,7 +11,7 @@ export type PromptRowDragProps = ButtonHTMLAttributes<HTMLButtonElement> & { 'da
 export interface PromptQueueRowProps<A extends AttachmentRef = AttachmentRef> {
   item: PromptItem<A>;
   readOnly?: boolean;
-  movementLocked?: boolean;
+  placementLocked?: boolean;
   presentation?: 'row' | 'ghost';
   modeSurface?: boolean;
   dragHandleProps?: PromptRowDragProps;
@@ -28,7 +28,7 @@ export interface PromptQueueRowProps<A extends AttachmentRef = AttachmentRef> {
 
 /** A controlled editor. Callbacks update the cached draft; no blur/Enter submission. */
 export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
-  item, readOnly = false, movementLocked = false, presentation = 'row', modeSurface = false, dragHandleProps, registerRow, fileAccept,
+  item, readOnly = false, placementLocked = false, presentation = 'row', modeSurface = false, dragHandleProps, registerRow, fileAccept,
   onEditStart, onTextChange, onModeChange, onImportFiles, onPreviewAttachment, onRemoveAttachment, onDelete,
 }: PromptQueueRowProps<A>) {
   const t = useT();
@@ -37,9 +37,14 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
   const grip = useRef<HTMLButtonElement>(null), picker = useRef<HTMLInputElement>(null), attach = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const ghost = presentation === 'ghost', locked = readOnly || ghost;
-  const dragLocked = locked || movementLocked || !dragHandleProps || !!dragHandleProps.disabled;
+  const canEditText = !locked && !!onTextChange;
+  const isEditing = editing && canEditText;
+  const canChangePlacement = !locked && !placementLocked;
+  const canDelete = canChangePlacement && !!onDelete;
+  const dragLocked = !canChangePlacement || !dragHandleProps || !!dragHandleProps.disabled;
+  const remove = () => { if (canDelete) onDelete(item.id); };
   const { onBlur } = useInlineEditDismiss({
-    active: editing && !locked, ref: row, restoreFocusRef: grip, independentOutside: true,
+    active: isEditing, ref: row, restoreFocusRef: grip, independentOutside: true,
     onOutside: () => setEditing(false), onCancel: () => setEditing(false),
   });
   const register = useCallback((element: HTMLDivElement | null) => {
@@ -81,7 +86,8 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
     onEditStart?.(item.id); onImportFiles(item.id, incoming);
   };
   const nextMode: PromptMode = item.mode === 'queue' ? 'guide' : 'queue';
-  const modeLabel = t(item.mode === 'queue' ? 'promptQueue.queue' : 'promptQueue.guide');
+  const modeLabel = t(`promptQueue.${item.mode}`);
+  const alternateModeLabel = t(`promptQueue.${nextMode}`);
   const switchLabel = t(nextMode === 'queue' ? 'promptQueue.switchToQueue' : 'promptQueue.switchToGuide');
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Native editing (including Enter and IME) remains local to this row.
@@ -94,7 +100,7 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
     data-prompt-row={item.id} data-type-surface="conversation" data-editor-frame="composer"
     data-mode-surface={modeSurface || undefined}
     data-has-files={item.attachments.length > 0 || undefined} data-ghost={ghost || undefined}
-    data-editing={editing && !locked || undefined} aria-hidden={ghost || undefined} inert={ghost || undefined}
+    data-editing={isEditing || undefined} aria-hidden={ghost || undefined} inert={ghost || undefined}
     onBlur={onBlur} onKeyDown={keyDown} onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onPaste={event => {
       const incoming = Array.from(event.clipboardData.files);
@@ -126,18 +132,19 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
       disabled={dragLocked}
       aria-label={t('promptQueue.drag')} data-tooltip={t('promptQueue.dragHint')}
       onKeyDown={event => {
-        if (!dragLocked && !isImeComposing(event) && event.key === 'Delete' && onDelete) {
-          event.preventDefault(); onDelete(item.id);
+        if (!dragLocked && canDelete && !isImeComposing(event) && event.key === 'Delete') {
+          event.preventDefault();
+          if (!event.repeat) remove();
         } else dragHandleProps?.onKeyDown?.(event);
       }}
       onPointerDown={event => { if (dragLocked) return; setEditing(false); dragHandleProps?.onPointerDown?.(event); }}>
       <GripVertical size={16} strokeWidth={1.75} aria-hidden />
     </button>
     <textarea ref={textarea} className="prompt-queue-text" data-editor="embedded" data-cursor="text"
-      value={item.text} rows={1} wrap="soft" readOnly={locked || !onTextChange}
-      aria-label={t('promptQueue.body')} placeholder={t('promptQueue.placeholder')}
-      onFocus={() => { if (!locked) { setEditing(true); onEditStart?.(item.id); } }}
-      onChange={event => { if (!locked) onTextChange?.(item.id, event.target.value); }} />
+      value={item.text} rows={1} wrap="soft" readOnly={!canEditText}
+      aria-label={t('promptQueue.body')} placeholder={isEditing ? undefined : t('promptQueue.placeholder')}
+      onFocus={() => { if (canEditText) { setEditing(true); onEditStart?.(item.id); } }}
+      onChange={event => { if (canEditText) onTextChange(item.id, event.target.value); }} />
     <div className="prompt-queue-footer">
       <div ref={files} className="prompt-queue-files" role="group" aria-label={t('promptQueue.attachments')}>
         {item.attachments.map(file => {
@@ -165,8 +172,12 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
         <input ref={picker} type="file" hidden multiple accept={fileAccept} aria-label={t('promptQueue.attach')}
           onChange={event => { addFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />
         <button type="button" className="prompt-queue-mode" disabled={locked || !onModeChange}
-          aria-label={`${modeLabel} · ${switchLabel}`} data-tooltip={switchLabel}
-          onClick={() => onModeChange?.(item.id, nextMode)}>{modeLabel}</button>
+          aria-label={`${modeLabel} · ${switchLabel}`} data-tooltip={switchLabel} data-alternate-label={alternateModeLabel}
+          onClick={() => onModeChange?.(item.id, nextMode)}><span>{modeLabel}</span></button>
+        <button type="button" className="prompt-queue-delete object-action-danger" disabled={!canDelete}
+          aria-label={t('promptQueue.delete')} data-tooltip-icon-only data-icon-only onClick={remove}>
+          <Trash2 size={16} strokeWidth={1.75} aria-hidden />
+        </button>
       </div>
     </div>
   </div>;

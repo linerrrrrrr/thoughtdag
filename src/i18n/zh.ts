@@ -2229,7 +2229,7 @@ export const zh: Record<keyof typeof en, string> = {
   'promptQueue.attach': '添加附件',
   'promptQueue.openAttachment': '打开 {name}',
   'promptQueue.removeAttachment': '移除 {name}',
-  'promptQueue.remove': '移除提示词',
+  'promptQueue.delete': '删除提示词',
   'promptQueue.reordered': '已移动提示词',
   'promptQueue.detached': '已创建问题草稿',
   'promptQueue.cancelled': '已取消移动',

@@ -12,7 +12,7 @@ export function pixelDimension(value: unknown): number | undefined {
 }
 
 /** Prefer saved canvas geometry even if the last rendered measurement is stale. */
-export function recordedNodeWidth(node: ThoughtNode): number | undefined {
+export function recordedNodeWidth(node: Pick<ThoughtNode, 'width' | 'style' | 'measured'>): number | undefined {
   return pixelDimension(node.width) ?? pixelDimension(node.style?.width) ?? pixelDimension(node.measured?.width);
 }
 

@@ -2229,7 +2229,7 @@ export const en = {
   'promptQueue.attach': 'Add attachment',
   'promptQueue.openAttachment': 'Open {name}',
   'promptQueue.removeAttachment': 'Remove {name}',
-  'promptQueue.remove': 'Remove prompt',
+  'promptQueue.delete': 'Delete prompt',
   'promptQueue.reordered': 'Prompt moved',
   'promptQueue.detached': 'Question draft created',
   'promptQueue.cancelled': 'Move cancelled',

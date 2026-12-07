@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type RefObject } from 'react';
 import { Pause, Play, Plus } from 'lucide-react';
 import { useT } from '../../i18n';
 import type { AttachmentRef, PromptItem } from '../../lib/prompt-queue/types';
@@ -6,13 +6,14 @@ import { PromptQueueRow, type PromptQueueRowProps, type PromptRowDragProps } fro
 import './PromptQueue.css';
 
 export interface PromptQueueProps<A extends AttachmentRef = AttachmentRef> extends Pick<PromptQueueRowProps<A>,
-  'fileAccept' | 'onEditStart' | 'onTextChange' | 'onModeChange' | 'onImportFiles' | 'onPreviewAttachment' | 'onRemoveAttachment' | 'onDelete'> {
+  'fileAccept' | 'onEditStart' | 'onTextChange' | 'onModeChange' | 'onImportFiles' | 'onPreviewAttachment' | 'onRemoveAttachment'> {
   items: readonly PromptItem<A>[];
   /** Logical canvas width: the row itself is W; the rail is additional width. */
   nodeWidth: number;
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
-  onAdd: () => void;
+  onAdd: () => string | null;
+  onDelete?: (id: string) => boolean;
   readOnly?: boolean;
   lockedItemIds?: ReadonlySet<string>;
   railSide?: 'left' | 'right';
@@ -27,20 +28,20 @@ export interface PromptQueueProps<A extends AttachmentRef = AttachmentRef> exten
   listPointerHandlers?: Pick<HTMLAttributes<HTMLDivElement>, 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture'>;
   containerRef?: RefObject<HTMLDivElement | null>;
   onSizeChange?: () => void;
-  focusItemId?: string | null;
-  liveMessage?: string;
   className?: string;
   style?: CSSProperties;
 }
 
 /** No execution API/store: every action is delegated to one model/controller. */
 export function PromptQueue<A extends AttachmentRef = AttachmentRef>({
-  items, nodeWidth, enabled, onEnabledChange, onAdd, readOnly = false, lockedItemIds, railSide = 'right', modeSurface = false,
-  rowDragProps, registerRow, previewOrder, hiddenPlaceholderId, listRef, listDragging, listPointerHandlers, containerRef, onSizeChange, focusItemId,
-  liveMessage = '', className = '', style, ...rowCallbacks
+  items, nodeWidth, enabled, onEnabledChange, onAdd, onDelete, readOnly = false, lockedItemIds, railSide = 'right', modeSurface = false,
+  rowDragProps, registerRow, previewOrder, hiddenPlaceholderId, listRef, listDragging, listPointerHandlers, containerRef, onSizeChange,
+  className = '', style, ...rowCallbacks
 }: PromptQueueProps<A>) {
   const t = useT(), ownContainer = useRef<HTMLDivElement>(null), ownList = useRef<HTMLDivElement>(null);
   const root = containerRef ?? ownContainer, list = listRef ?? ownList;
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [addedItemId, setAddedItemId] = useState<string | null>(null);
   const notifySize = useRef(onSizeChange), lastSize = useRef({ width: -1, height: -1 });
   const focusedRequest = useRef<string | null>(null);
   useLayoutEffect(() => { notifySize.current = onSizeChange; });
@@ -48,6 +49,13 @@ export function PromptQueue<A extends AttachmentRef = AttachmentRef>({
   const ordered = previewOrder ? previewOrder.flatMap(id => { const item = byId.get(id); return item ? [item] : []; }) : items;
   const canRun = items.some(item => item.text.trim() || item.attachments.length);
   const runLabel = t(enabled ? 'promptQueue.pause' : 'promptQueue.run');
+  const removeRow = (id: string) => {
+    const index = ordered.findIndex(item => item.id === id);
+    const handles = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.prompt-queue-grip') ?? []);
+    const neighbor = handles.slice(index + 1).find(handle => !handle.disabled)
+      ?? handles.slice(0, index).reverse().find(handle => !handle.disabled);
+    if (onDelete?.(id)) (neighbor ?? addButton.current)?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -59,14 +67,13 @@ export function PromptQueue<A extends AttachmentRef = AttachmentRef>({
     return () => observer.disconnect();
   }, [root]);
   useLayoutEffect(() => {
-    if (!focusItemId) { focusedRequest.current = null; return; }
-    if (focusedRequest.current === focusItemId) return;
+    if (!addedItemId || focusedRequest.current === addedItemId) return;
     for (const element of list.current?.querySelectorAll<HTMLDivElement>('[data-prompt-row]') ?? []) {
-      if (element.dataset.promptRow !== focusItemId) continue;
+      if (element.dataset.promptRow !== addedItemId) continue;
       const field = element.querySelector<HTMLTextAreaElement>('textarea');
-      if (field) { focusedRequest.current = focusItemId; field.focus({ preventScroll: true }); }
+      if (field) { focusedRequest.current = addedItemId; field.focus({ preventScroll: true }); }
     }
-  }, [focusItemId, items.length, list]);
+  }, [addedItemId, items.length, list]);
 
   return <div ref={root} className={`prompt-queue nodrag nopan nowheel ${className}`.trim()}
     data-prompt-queue data-rail-side={railSide} data-mode-surface={modeSurface || undefined} data-type-surface="canvas-geometry" data-cursor="native"
@@ -75,8 +82,9 @@ export function PromptQueue<A extends AttachmentRef = AttachmentRef>({
       data-cursor={listDragging ? 'dragging' : 'native'}>
       {ordered.map(item => <div key={item.id} className="prompt-queue-slot" role="listitem"
         data-prompt-placeholder={hiddenPlaceholderId === item.id || undefined} aria-hidden={hiddenPlaceholderId === item.id || undefined}>
-        <PromptQueueRow {...rowCallbacks} item={item} readOnly={readOnly} movementLocked={lockedItemIds?.has(item.id)} modeSurface={modeSurface}
+        <PromptQueueRow {...rowCallbacks} item={item} readOnly={readOnly} placementLocked={lockedItemIds?.has(item.id)} modeSurface={modeSurface}
           onEditStart={itemId => { rowCallbacks.onEditStart?.(itemId); if (enabled && !rowCallbacks.onEditStart) onEnabledChange(false); }}
+          onDelete={onDelete && removeRow}
           dragHandleProps={rowDragProps?.(item)} registerRow={registerRow} />
       </div>)}
     </div>
@@ -87,10 +95,9 @@ export function PromptQueue<A extends AttachmentRef = AttachmentRef>({
         disabled={readOnly || (!enabled && !canRun)} onClick={() => onEnabledChange(!enabled)}>
         {enabled ? <Pause size={16} strokeWidth={1.75} aria-hidden /> : <Play size={16} strokeWidth={1.75} aria-hidden />}
       </button>
-      <button type="button" className="prompt-queue-add" aria-label={t('promptQueue.add')} data-tooltip-icon-only
-        disabled={readOnly} onClick={onAdd}><Plus size={16} strokeWidth={1.75} aria-hidden /></button>
+      <button ref={addButton} type="button" className="prompt-queue-add" aria-label={t('promptQueue.add')} data-tooltip-icon-only
+        disabled={readOnly} onClick={() => setAddedItemId(onAdd())}><Plus size={16} strokeWidth={1.75} aria-hidden /></button>
     </div>
-    <span className="prompt-queue-live" data-prompt-status data-type-surface="conversation" role="status" aria-live="polite">{liveMessage}</span>
   </div>;
 }
 
