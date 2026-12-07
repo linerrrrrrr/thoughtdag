@@ -28,6 +28,7 @@ export interface QueueDockDocument {
   schema: 1;
   queueId: string;
   anchor: QueueAnchor;
+  /** Preferred side placement. Bottom docks use the owner's live bottom edge. */
   rowOrigin: QueuePoint;
   collapsed: boolean;
 }
@@ -39,6 +40,9 @@ export interface QueueEntryAnchor extends QueueAnchor {
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi);
 const right = (r: QueueRect) => r.x + r.width;
 const bottom = (r: QueueRect) => r.y + r.height;
+const queueDockGap = 36;
+const minimumSideGap = 20;
+export const defaultQueueFirstLineOffset = 24;
 
 function positive(n: number, name: string): number {
   if (!Number.isFinite(n) || n <= 0) throw new RangeError(`${name} must be positive and finite`);
@@ -121,7 +125,7 @@ export function freezeQueueAnchor(entry: QueueEntryAnchor): QueueAnchor {
 
 export function queueSourcePoint(node: QueueRect, anchor: QueueAnchor): QueuePoint {
   if (anchor.side === 'bottom') return { x: node.x + node.width / 2, y: bottom(node) };
-  return { x: anchor.side === 'right' ? right(node) : node.x, y: node.y + anchor.offsetY };
+  return { x: anchor.side === 'right' ? right(node) : node.x, y: node.y + clamp(anchor.offsetY, 0, node.height) };
 }
 
 /** Width changes/representation changes must be handled explicitly by the host. */
@@ -129,14 +133,20 @@ export function isQueueAnchorValid(node: QueueRect, anchor: QueueAnchor): boolea
   return anchor.side === 'bottom' || anchor.offsetY >= 0 && anchor.offsetY <= node.height;
 }
 
-export function suggestedQueueOrigin(
-  node: QueueRect, anchor: QueueAnchor, metrics: QueueMetrics, gap: number,
-): QueuePoint {
-  if (anchor.side === 'bottom') return { x: node.x, y: bottom(node) + gap };
-  return {
-    x: anchor.side === 'right' ? right(node) + gap : node.x - gap - metrics.rowWidth,
-    y: node.y + anchor.offsetY - metrics.firstLineOffset,
-  };
+const bottomDockOrigin = (node: QueueRect): QueuePoint => ({ x: node.x, y: bottom(node) + queueDockGap });
+
+export function suggestedQueueOrigin(node: QueueRect, anchor: QueueAnchor, drop?: QueuePoint): QueuePoint {
+  if (anchor.side === 'bottom') return bottomDockOrigin(node);
+  const x = anchor.side === 'left' ? Math.min(node.x - queueDockGap, drop?.x ?? node.x) - node.width
+    : Math.max(right(node) + queueDockGap, drop?.x ?? right(node));
+  return { x, y: (drop?.y ?? node.y + anchor.offsetY) - defaultQueueFirstLineOffset };
+}
+
+export function resolveQueueOrigin(node: QueueRect, { anchor, rowOrigin }: QueueDockDocument): QueuePoint {
+  if (anchor.side === 'bottom') return bottomDockOrigin(node);
+  const x = anchor.side === 'left' ? Math.min(rowOrigin.x, node.x - node.width - minimumSideGap)
+    : Math.max(rowOrigin.x, right(node) + minimumSideGap);
+  return { x, y: rowOrigin.y };
 }
 
 /** Match the product's straight/whole-span-S routing without extra markers. */
@@ -177,7 +187,7 @@ export function revealQueueTranslation(
   };
 }
 
-/** Only an explicit owner translation moves an attached queue. */
+/** Preserve a side dock's drop position relative to its owner's translation. */
 export function translateQueueWithOwner(origin: QueuePoint, previous: QueuePoint, next: QueuePoint): QueuePoint {
   return { x: origin.x + next.x - previous.x, y: origin.y + next.y - previous.y };
 }

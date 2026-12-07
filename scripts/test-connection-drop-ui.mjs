@@ -138,8 +138,57 @@ try {
       console.log(`PASS ${checks.at(-1)}`);
     }
   }
+  for (const { side, layout, zoom = 1 } of [
+    { side: 'bottom' }, { side: 'right' }, { side: 'left', zoom: 0.65 }, { side: 'top' },
+    { side: 'right', layout: 'sidebar' }, { side: 'bottom', layout: 'top' },
+  ]) {
+    await fixture(zoom, zoom < 1 ? 'dark' : 'light', 'plain', layout);
+    const source = page.locator('.react-flow__node[data-id="source"]');
+    const port = source.locator(`[data-connection-role="source"][data-connection-side="${side}"]`);
+    await source.hover();
+    await port.click();
+    assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1, 'A single click leaves the graph alone');
+    await port.dblclick();
+    await page.waitForFunction(() => window.__store.getState().nodes.length === 2 && window.__rf.getEdges().length === 1);
+    await page.waitForFunction(() => !!document.querySelector('.react-flow__edge-path'));
+    const extension = await page.evaluate(() => {
+      const state = window.__store.getState();
+      const [edge] = window.__rf.getEdges();
+      const draft = state.nodes.find(node => node.id === edge.target);
+      return { source: edge.source, sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle,
+        sourceBox: window.__rf.getNodesBounds([edge.source]), targetBox: window.__rf.getNodesBounds([edge.target]),
+        crossLink: !!edge.data?.isCrossLink, editing: draft.data.isEditing, question: draft.data.question, response: draft.data.response };
+    });
+    const opposite = { bottom: 'top', right: 'left', left: 'right', top: 'bottom' }[side];
+    assert.equal(extension.source, 'source');
+    assert.equal(extension.sourceHandle, `out-${side}`);
+    assert.equal(extension.targetHandle, `in-${opposite}`);
+    assert.deepEqual([extension.crossLink, extension.editing, extension.question, extension.response], [false, true, '', '']);
+    const { sourceBox, targetBox } = extension;
+    const clearance = { bottom: targetBox.y - sourceBox.y - sourceBox.height, right: targetBox.x - sourceBox.x - sourceBox.width,
+      left: sourceBox.x - targetBox.x - targetBox.width, top: sourceBox.y - targetBox.y - targetBox.height }[side];
+    assert.ok(clearance > 0, 'The draft is beyond the clicked side of the node');
+    if (side === 'bottom' && !layout) {
+      await page.waitForTimeout(600);
+      await source.hover();
+      await port.dblclick();
+      await page.waitForFunction(() => window.__rf.getEdges().length === 2);
+      const gap = await page.evaluate(() => {
+        const [first, second] = window.__rf.getEdges().map(edge => window.__rf.getNodesBounds([edge.target]));
+        return second.y - first.y - first.height;
+      });
+      assert.ok(gap > 0, 'A second extension clears the existing draft');
+      await page.evaluate(() => window.__store.getState().undo());
+      assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 1);
+    }
+    await page.evaluate(() => window.__store.getState().undo());
+    assert.deepEqual(await page.evaluate(() => ({ nodes: window.__store.getState().nodes.map(node => node.id), edges: window.__store.getState().edges.length })),
+      { nodes: ['source'], edges: 0 }, 'One undo removes the shortcut draft and its wire');
+    checks.push(`${layout ?? 'auto'} ${side} double-click at ${zoom}`);
+    console.log(`PASS ${checks.at(-1)}`);
+  }
   assert.deepEqual(errors, [], 'No browser errors');
-  assert.deepEqual(writes, [], 'Dragging never sends a question or makes an API write');
+  assert.deepEqual(writes, [], 'Extending a wire leaves a draft without an API write');
 } catch (error) {
   await page.screenshot({ path: `${output}/failure.png` });
   console.error(await geometry().catch(() => null));

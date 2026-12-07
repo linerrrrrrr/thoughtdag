@@ -108,48 +108,6 @@
 [data-node-preferences] [data-connection-layout-settings] { row-gap: var(--settings-space-row); }
 .settings-page .canvas-layout-field legend { margin-bottom: var(--settings-space-heading); }
 
-.canvas-type-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-@container settings-fields (width < 40rem) {
-  .canvas-type-workspace { row-gap: var(--settings-space-row); }
-}
-
-@container settings-fields (min-width: 40rem) {
-  .canvas-type-workspace {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: repeat(3, auto);
-    column-gap: var(--settings-inset);
-  }
-  /* Both panels use the same heading, plot and footer tracks. */
-  .canvas-type-workspace > :is(.type-demo, .canvas-type-curve) {
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-  }
-  .canvas-type-workspace :is(.type-demo > h5, .edge-rule-heading, figcaption) { margin-block-end: var(--spacing-related); }
-  .canvas-type-workspace .type-demo-frame {
-    grid-row: span 2;
-    grid-template-rows: subgrid;
-  }
-  .canvas-type-workspace .canvas-type-curve-legend {
-    grid-template-columns: auto auto minmax(0, max-content);
-    justify-content: space-between;
-    align-content: center;
-    justify-items: start;
-    padding-block: 0;
-  }
-  .canvas-type-workspace .canvas-type-curve-legend > div {
-    display: flex;
-    grid-row: auto;
-    align-items: center;
-    gap: var(--spacing-control-gap);
-  }
-  .canvas-type-workspace .canvas-type-curve-legend dd { white-space: nowrap; }
-}
-
 @container settings-fields (width > 32rem) {
   .settings-page .settings-inline-choices legend { margin-block-end: 0; }
   [data-interface-preferences] .settings-field-row {

@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { screenFont } from './fixtures/screen-font.mjs';
 import { clickSettingsBackdrop, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { assertPropertyDetail, propertyCatalog, selectProperty, previewFit, unscaledSampleBox } from './fixtures/property-detail-contract.mjs';
 
 const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5173');
 const executablePath = process.env.CHROME_PATH ?? [
@@ -55,10 +56,14 @@ const text = editor.locator('textarea');
 const functionZoom = editor.locator('input[type=range]');
 const reset = editor.getByRole('button', { name: '恢复默认函数' });
 const apply = editor.locator('[data-editor-action=save]');
-const chart = page.locator('[data-canvas-type-chart]');
-const curveHeights = role => chart.locator('polyline[data-series="' + role + '"]').evaluate(line => Array.from(line.points, point => point.y));
-const previewZoom = page.locator('[data-canvas-typography-preview-zoom]');
-const play = page.locator('[data-canvas-type-play]');
+const chart = settingsPanel.locator('[data-property-part="chart"]');
+// The common workbench exposes z, while these existing screen-size cases use percentages.
+const previewZoomInput = settingsPanel.locator('[data-property-zoom]');
+const previewZoom = {
+  fill: percent => previewZoomInput.fill(String(Number(percent) / 100)),
+  inputValue: async () => String(Number(await previewZoomInput.inputValue()) * 100),
+};
+const play = settingsPanel.locator('[data-property-play]');
 const sample = role => page.locator('[data-canvas-typography-sample="' + role + '"]');
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
 const storedSettings = () => page.evaluate(() => localStorage.getItem('thoughtdag.canvasTypography'));
@@ -67,6 +72,22 @@ const ready = () => page.waitForFunction(() => window.__store?.persist.hasHydrat
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const geometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
 const near = (actual, expected, label, tolerance = .15) => assert.ok(Math.abs(actual - expected) < tolerance, label + ': ' + actual + ' vs ' + expected);
+
+async function expectPreviewMeasurement(read, expected, label) {
+  // The nested camera, the display fit and the measured outline can paint on
+  // different frames. Use the unchanged tolerance on the final DOM reading.
+  const deadline = Date.now() + 2500;
+  let actual;
+  do {
+    await settle();
+    actual = await read();
+  } while (Math.abs(actual - expected) >= .15 && Date.now() < deadline);
+  near(actual, expected, label);
+}
+
+function expectSampleDimension(sample, dimension, expected, label) {
+  return expectPreviewMeasurement(async () => (await unscaledSampleBox(sample))[dimension], expected, label);
+}
 
 async function setZoom(zoom) {
   await page.evaluate(zoom => window.__rf.setViewport({ x: 75, y: 100, zoom }, { duration: 0 }), zoom);
@@ -96,7 +117,7 @@ async function expectSample(role, expected, label) {
   let actual;
   do {
     await settle();
-    actual = await screenFont(element);
+    actual = await screenFont(element) / await previewFit(element);
     if (Math.abs(actual - expected) < .15) return;
   } while (Date.now() < end);
   near(actual, expected, label);
@@ -137,33 +158,12 @@ async function openSettings() {
 const overview = settingsPanel.locator('[data-rule-overview]');
 const detail = settingsPanel.locator('[data-rule-detail]');
 const back = settingsPanel.locator('[data-rule-back]');
-const ruleValue = () => settingsPanel.locator('[data-function-value], .canvas-type-curve-legend [data-current-rule] b').innerText().then(parseFloat);
+const ruleValue = () => settingsPanel.locator('[data-property-value]').innerText().then(parseFloat);
 const ruleSample = id => settingsPanel.locator('[data-rule-sample="' + id + '"]');
 let routes;
 async function selectRule(id) {
-  routes ??= await page.evaluate(async () => {
-    const { designRules } = await import('/src/lib/design-rule-catalog.ts');
-    const { ruleScene } = await import('/src/lib/design-rule-families.ts');
-    return Object.fromEntries(designRules.map(({ id, family, typeMetric }) => [id, { family, scene: ruleScene(family), typeMetric }]));
-  });
-  const { family, scene, typeMetric } = routes[id];
-  if (await detail.isVisible() && await detail.getAttribute('data-rule-detail') !== family) await back.click();
-  if (await overview.isVisible()) {
-    await overview.locator('[data-rule-scene="' + scene + '"]').click();
-    await overview.locator('[data-rule-family="' + family + '"]').click();
-  }
-  if (typeMetric) {
-    const role = settingsPanel.locator('[data-rule-role]');
-    const value = await role.locator('[data-role="' + typeMetric.role + '"]').getAttribute('value');
-    await role.selectOption(value);
-    await settingsPanel.locator('[data-rule-metric]').selectOption(id);
-
-  } else if (await settingsPanel.locator('[data-rule-choices]').isVisible()) {
-    await settingsPanel.locator(`[data-rule-choices] label:has(input[value="${id}"])`).click();
-  } else if (await settingsPanel.locator('[data-rule-property]').isVisible()) {
-    await settingsPanel.locator('[data-rule-property]').selectOption(id);
-  }
-  await settingsPanel.locator('[data-design-rule-function="' + id + '"]').waitFor({ state: 'attached' });
+  routes ??= await propertyCatalog(page);
+  await selectProperty(page, id, routes);
 }
 
 async function checkSettingsMargin() {
@@ -179,13 +179,12 @@ async function checkSettingsMargin() {
 
 async function checkNodePairSpacing() {
   async function measuredGap(axis) {
-    await settle();
     // The scaled settings surface can finish applying an inherited camera
     // transform on the following paint after input or changing the example.
     await page.waitForFunction(() => {
-      const camera = document.querySelector('[data-pair-fit] .rule-pair-world');
-      const css = getComputedStyle(camera);
-      return Math.abs(new DOMMatrix(css.transform).a - parseFloat(css.getPropertyValue('--pair-scale'))) < .00001;
+      const root = document.querySelector('[data-property-preview][data-preview-fit]');
+      const camera = root.querySelector('[data-property-preview-camera]');
+      return Math.abs(new DOMMatrix(getComputedStyle(camera).transform).a - Number(root.dataset.previewFit)) < .00001;
     });
     return settingsPanel.locator('[data-pair-fit]').evaluate((sample, axis) => {
       const a = sample.querySelector('[data-rule-pair-card="A"]').getBoundingClientRect();
@@ -194,30 +193,31 @@ async function checkNodePairSpacing() {
       return gap / Number(sample.dataset.pairFit);
     }, axis);
   }
+  const expectGap = (axis, expected, label) => expectPreviewMeasurement(() => measuredGap(axis), expected, label);
   await selectRule('nodeRowGap');
   await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
   await settingsPanel.locator('[data-rule-direction]').selectOption('vertical');
   await settingsPanel.locator('[data-rule-layout-density]').selectOption('standard');
   for (const zoom of [4, 11, 22, 44, 50, 100, 200]) {
     await previewZoom.fill(String(zoom));
-    near(await measuredGap('y'), await ruleValue(), 'Visible gap between two compact Markdown node outlines at ' + zoom + '%');
+    await expectGap('y', await ruleValue(), 'Visible gap between two compact Markdown node outlines at ' + zoom + '%');
   }
   await settingsPanel.locator('[data-rule-placement]').selectOption('manual');
   await previewZoom.fill('11');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('40');
   const overlap = await ruleValue();
   assert.ok(overlap < 0, 'A compact Markdown node can overlap its neighbor at a close manual pitch');
-  near(await measuredGap('y'), overlap, 'Negative gap matches the overlapping borders');
+  await expectGap('y', overlap, 'Negative gap matches the overlapping borders');
   await settingsPanel.locator('[data-rule-coordinate="y"]').fill('-40');
-  near(await measuredGap('y'), overlap, 'Moving B across the origin preserves the signed edge clearance');
+  await expectGap('y', overlap, 'Moving B across the origin preserves the signed edge clearance');
   await selectRule('nodeColumnGap');
   await settingsPanel.locator('[data-rule-placement]').selectOption('auto');
   await previewZoom.fill('11');
-  near(await measuredGap('x'), 64 * .11, 'Vertical standard layout uses the cross-axis gap between columns');
+  await expectGap('x', 64 * .11, 'Vertical standard layout uses the cross-axis gap between columns');
   await settingsPanel.locator('[data-rule-direction]').selectOption('horizontal');
-  near(await measuredGap('x'), 80 * .11, 'Horizontal layout uses the chain gap between columns');
+  await expectGap('x', 80 * .11, 'Horizontal layout uses the chain gap between columns');
   await settingsPanel.locator('[data-rule-layout-density]').selectOption('compact');
-  near(await measuredGap('x'), 48 * .11, 'Changing sample density uses the actual compact layout value');
+  await expectGap('x', 48 * .11, 'Changing sample density uses the actual compact layout value');
 }
 
 async function compactInteriorMeasurement(element, id) {
@@ -225,9 +225,13 @@ async function compactInteriorMeasurement(element, id) {
     const overview = root.querySelector('.node-overview--compact');
     const css = getComputedStyle(overview);
     // Read the fit and the transformed bounds in the same layout snapshot.
-    const fit = Number(root.dataset.compactFit ?? 1);
-    const camera = overview.closest('.rule-pair-world, .react-flow__viewport');
-    const ratio = overview.currentCSSZoom * new DOMMatrix(getComputedStyle(camera).transform).a / fit;
+    const fit = Number(root.closest('[data-preview-fit]')?.getAttribute('data-preview-fit') ?? root.dataset.compactFit ?? 1);
+    let cameraScale = 1;
+    for (let element = overview; element; element = element.parentElement) {
+      const matrix = new DOMMatrix(getComputedStyle(element).transform);
+      cameraScale *= Math.hypot(matrix.a, matrix.b);
+    }
+    const ratio = overview.currentCSSZoom * cameraScale / fit;
     const heading = root.querySelector('.node-overview-heading');
     switch (id) {
       case 'compactPaddingY': return parseFloat(css.paddingTop) * ratio;
@@ -319,8 +323,24 @@ async function checkEdgeDiagram() {
       const expected = base * (floor ? Math.max(z, threshold) : Math.min(z / threshold, 1));
       near(await ruleValue(), expected, id + ' default at ' + z);
       const sample = ruleSample(id);
-      const painted = floor ? await sample.evaluate(path => parseFloat(getComputedStyle(path).strokeWidth) * path.getScreenCTM().a) : await screenFont(sample);
-      near(painted, expected, id + ' preview at ' + z);
+      const deadline = Date.now() + 2000;
+      let painted, diagnostic;
+      do {
+        await settle();
+        if (floor) {
+          diagnostic = await sample.evaluate(path => {
+            const computed = getComputedStyle(path).strokeWidth;
+            const matrix = path.getScreenCTM();
+            const fit = Number(path.closest('[data-preview-fit]').getAttribute('data-preview-fit'));
+            return { attribute: path.getAttribute('stroke-width'), computed, ctm: matrix.a, fit,
+              density: getComputedStyle(document.documentElement).getPropertyValue('--ui-scale'),
+              readout: path.closest('[data-property-detail]').querySelector('[data-property-value]').textContent,
+              value: parseFloat(computed) * matrix.a / fit };
+          });
+          painted = diagnostic.value;
+        } else painted = await screenFont(sample) / await previewFit(sample);
+      } while (Math.abs(painted - expected) >= .15 && Date.now() < deadline);
+      near(painted, expected, id + ' preview at ' + z + (diagnostic ? ' ' + JSON.stringify(diagnostic) : ''));
     }
   }
 }
@@ -396,17 +416,24 @@ async function checkRuleBindings() {
   assert.equal(new Set(ids).size, ids.length, 'Each property has one binding');
   for (const id of ids) {
     await selectRule(id);
-    await ruleSample(id).waitFor({ state: 'attached' });
-    if (await editor.isVisible()) {
+    const route = routes.find(route => route.id === id);
+    const frame = settingsPanel.locator(`[data-property-detail="${id}"]`);
+    // A source, derived value and fixed rule must pass the same visible layout contract.
+    await assertPropertyDetail(page, route);
+    const path = await chart.locator('path.function-curve-editor__line').getAttribute('d');
+    assert.ok(path && !/NaN|Infinity|undefined/.test(path), 'No invalid SVG coordinate for ' + id);
+    const line = path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)?.map(Number);
+    assert.ok(line?.length >= 4 && line.every(Number.isFinite), 'Finite curve for ' + id);
+    const formulaToggle = frame.locator('[data-property-part="formula-toggle"]');
+    if (await formulaToggle.getAttribute('aria-expanded') !== 'true') await formulaToggle.click();
+    await assertPropertyDetail(page, route, { expanded: true });
+    if (route.capability.kind === 'source') {
       assert.ok((await text.inputValue()).startsWith('f(z) = '), 'Editable formula for ' + id);
-      assert.ok(await ruleValue() > 0);
-      continue;
+    } else {
+      assert.ok((await frame.locator('[data-property-rule-description]').innerText()).trim(), 'Formula for ' + id);
     }
-    const line = await curveHeights(id);
-    assert.ok(line.length >= 2 && line.every(Number.isFinite), 'Finite curve for ' + id);
     const current = await ruleValue();
     assert.ok(id === 'baseline' ? current === 0 : current > 0, 'Resolved source value for ' + id);
-    assert.ok((await settingsPanel.locator('[data-design-rule-function] > p').innerText()).trim(), 'Formula for ' + id);
     const readout = settingsPanel.locator('[data-rule-projection]');
     if (await readout.isVisible()) {
       const [length, factor, result] = (await readout.locator('dd').allTextContents()).map(parseFloat);
@@ -414,11 +441,12 @@ async function checkRuleBindings() {
       near(length * factor, result, 'Logical length times the displayed factor for ' + id);
     }
     assert.equal(await propertyReset.getAttribute('data-rule-reset'), id);
-    assert.equal(await propertyReset.innerText(), '恢复默认值');
+    assert.equal(await propertyReset.innerText(), '恢复样本');
     await previewZoom.fill('73');
     await propertyReset.click();
     assert.equal(await previewZoom.inputValue(), '100', 'Restore the preview for ' + id);
     assert.ok(await propertyReset.isDisabled(), id + ' is back at its defaults');
+    await formulaToggle.click();
   }
   await checkEdgeDiagram();
   await checkPreviewResets();
@@ -431,26 +459,25 @@ async function checkRuleBindings() {
     await previewZoom.fill('100');
     await settle();
     near(await ruleValue(), value, id + ' at 100%');
-    near((await ruleSample(id).boundingBox())[dimension], value, id + ' sample matches its curve');
+    await expectSampleDimension(ruleSample(id), dimension, value, id + ' sample matches its curve');
   }
   await previewZoom.fill('16');
   await page.waitForFunction(() => {
-    const readout = document.querySelector('.canvas-type-curve-legend [data-current-rule] b');
+    const readout = document.querySelector('[data-property-value]');
     return readout && Math.abs(parseFloat(readout.textContent) - .32) < .01;
   });
-  await settle();
   const axis = ruleSample('rulerTrack');
-  near((await axis.boundingBox()).width, .32, 'The preview track shrinks below the highlight floor');
+  await expectSampleDimension(axis, 'width', .32, 'The preview track shrinks below the highlight floor');
   for (const [kind, height] of [['chapter', .16], ['section', .16], ['highlight', .8]]) {
-    const tick = await axis.locator(`[data-ruler-kind="${kind}"]`).boundingBox();
-    near(tick.height, height, kind + ' preview thickness at 16%');
-    near(tick.width, 3.2, kind + ' preview length at 16%');
+    const tick = axis.locator(`[data-ruler-kind="${kind}"]`);
+    await expectSampleDimension(tick, 'height', height, kind + ' preview thickness at 16%');
+    await expectSampleDimension(tick, 'width', 3.2, kind + ' preview length at 16%');
   }
   await previewZoom.fill('100');
   await selectRule('summaryTitle');
   await previewZoom.fill('100');
   near(await ruleValue(), await screenFont(card('overview').locator('.node-overview-name, .node-summary-name').first()), 'Title uses its real overview role');
-  near(await screenFont(ruleSample('summaryTitle')), await ruleValue(), 'Preview title uses the same role');
+  near(await screenFont(ruleSample('summaryTitle')) / await previewFit(ruleSample('summaryTitle')), await ruleValue(), 'Preview title uses the same role');
   await selectRule('compact');
   await functionZoom.fill('0.16');
   await expectSample('compact', await ruleValue(), 'Compact sample follows the low zoom curve');
@@ -475,7 +502,7 @@ async function checkRuleBindings() {
   await previewZoom.fill('129');
   near(await ruleValue(), 16, 'The next zoom crosses the inset threshold');
   await settle();
-  near((await ruleSample('insetX').boundingBox()).width, 16, 'Inset preview is drawn in screen pixels');
+  await expectSampleDimension(ruleSample('insetX'), 'width', 16, 'Inset preview is drawn in screen pixels before display fitting');
   await settingsPanel.locator('[data-rule-input="width"]').fill('');
   assert.equal(await settingsPanel.locator('[data-rule-input="width"]').getAttribute('aria-invalid'), 'true');
   near(await ruleValue(), 16, 'Incomplete input retains the last valid sample');
@@ -488,7 +515,8 @@ async function checkRuleBindings() {
   const projection = settingsPanel.locator('[data-rule-projection="reading"]');
   near(Number(await projection.locator('[data-factor] dd').innerText()), .5, 'The visible reading factor follows the preview camera');
   near(parseFloat(await projection.locator('dd').last().innerText()), await ruleValue(), 'Projection and chart agree after zoom');
-  await settingsPanel.locator('.rule-proof summary').click();
+  const formulaToggle = settingsPanel.locator('[data-property-part="formula-toggle"]');
+  if (await formulaToggle.getAttribute('aria-expanded') !== 'true') await formulaToggle.click();
   assert.ok(await settingsPanel.getByText('从正文区上沿量到首行', { exact: false }).isVisible());
   await settingsPanel.locator('[data-canvas-typography-settings]').screenshot({ path: output + '/inset-derivation.png' });
   await selectRule('insetX');
@@ -689,6 +717,11 @@ try {
   await checkOverviewAndFixedInput();
   await checkRuleBindings();
   await editFormula('edgeStroke', '3 * max(z,.5)');
+  await functionZoom.fill('0.5');
+  const sourceMeasurement = settingsPanel.locator('[data-property-measurement="edgeStroke"] dd');
+  near(parseFloat(await sourceMeasurement.first().innerText()), 3, 'The 100% reference uses the pending source formula even at a different preview zoom');
+  near(parseFloat(await sourceMeasurement.last().innerText()), 1.5, 'The current measurement uses the same pending source formula');
+  assert.equal(await storedSettings(), initialSettings, 'Changing a reference readout does not apply a function draft');
   await functionZoom.fill('1');
   near(await ruleValue(), 3, 'Typed expression drives the preview');
   await point('base').press('ArrowUp');
@@ -748,6 +781,25 @@ try {
   assert.equal(await point('base').count(), 1);
   await editFormula('edgeStroke', '3 * max(z,.5)');
   await apply.click();
+  const appliedEdgeSettings = await storedSettings();
+  await selectRule('rulerHighlightThickness');
+  const derivedDetail = settingsPanel.locator('[data-property-detail="rulerHighlightThickness"]');
+  const derivedFormula = derivedDetail.locator('[data-property-part="formula-toggle"]');
+  if (await derivedFormula.getAttribute('aria-expanded') !== 'true') await derivedFormula.click();
+  assert.ok(await derivedDetail.locator('[data-property-default-rule]').isVisible(), 'A derived formula identifies its default rule illustration');
+  assert.match(await derivedDetail.locator('[data-property-source-expression]').innerText(), /3\s*\*\s*max\s*\(\s*z\s*,\s*0?\.5\s*\)/,
+    'The derived explanation displays the applied source expression');
+  await previewZoom.fill('25');
+  near(await ruleValue(), 1.5, 'Highlight thickness uses the current source floor, including overrides');
+  let derivedHeight;
+  const derivedDeadline = Date.now() + 2000;
+  do {
+    await settle();
+    derivedHeight = (await unscaledSampleBox(ruleSample('rulerHighlightThickness'))).height;
+  } while (Math.abs(derivedHeight - 1.5) >= .15 && Date.now() < derivedDeadline);
+  near(derivedHeight, 1.5, 'The real highlight specimen matches the current source expression');
+  await assertPropertyDetail(page, routes.find(route => route.id === 'rulerHighlightThickness'), { expanded: true });
+  assert.equal(await storedSettings(), appliedEdgeSettings, 'Inspecting a derived property does not write a configuration');
   await editFormula('edgeHit', '14');
   await apply.click();
   await editFormula('edgeLabel', '18');

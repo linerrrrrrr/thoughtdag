@@ -21,7 +21,7 @@
     "build-storybook": "storybook build",
     "server": "node server.mjs",
     "build": "tsc -b && vite build",
-    "prebuild": "node scripts/check-settings-spacing.mjs && node scripts/check-typography.mjs && node scripts/check-cursors.mjs && node scripts/check-page-hierarchy.mjs",
+    "prebuild": "node scripts/test-property-detail-contract.mjs && node scripts/check-settings-spacing.mjs && node scripts/check-typography.mjs && node scripts/check-cursors.mjs && node scripts/check-page-hierarchy.mjs",
     "hierarchy:check": "node scripts/check-page-hierarchy.mjs",
     "test:hierarchy-gate": "node scripts/test-page-hierarchy-gate.mjs",
     "test:hierarchy-ui": "node scripts/test-canvas-library-ui.mjs",
@@ -80,7 +80,12 @@
     "test:agent-activity-ui": "node scripts/test-agent-activity-ui.mjs",
     "test:conversation-split-ui": "node scripts/test-conversation-split-ui.mjs",
     "test:harness-workspace": "node scripts/test-harness-workspace.mjs",
-    "desktop:why": "esbuild cli/src/lib.ts --bundle --platform=node --format=esm --target=node20 --define:import.meta.env={} --outfile=desktop/why.mjs --log-level=warning"
+    "desktop:why": "esbuild cli/src/lib.ts --bundle --platform=node --format=esm --target=node20 --define:import.meta.env={} --outfile=desktop/why.mjs --log-level=warning",
+    "test:property-detail": "node scripts/test-property-detail-contract.mjs",
+    "test:property-detail:ui": "node scripts/test-property-detail-ui.mjs",
+    "audit:property-detail": "node scripts/export-property-detail-coverage.mjs",
+    "test:canvas-type-ui": "node scripts/test-canvas-type-scale-ui.mjs",
+    "test:node-display:ui": "node scripts/run-property-detail-validation.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.8",

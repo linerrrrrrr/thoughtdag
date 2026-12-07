@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -76,6 +77,7 @@ export interface FunctionCurveEditorLabels {
   pauseZoom: string;
   resetZoom: string;
   resetFunction: string;
+  resetPreview: string;
   revert: string;
   apply: string;
   unsavedChanges: string;
@@ -87,17 +89,7 @@ export interface FunctionCurveEditorLabels {
   formatPoint: (point: FunctionCurvePoint) => string;
 }
 
-export interface FunctionCurveEditorProps {
-  id?: string;
-  title: string;
-  selector?: ReactNode;
-  view: FunctionCurveEditorView;
-  labels: FunctionCurveEditorLabels;
-  preview?: ReactNode;
-  playing: boolean;
-  onPlayingChange: (playing: boolean) => void;
-  onRecenterPreview: () => void;
-  onFormulaOpen: (open: boolean) => void;
+export interface FunctionCurveEditing {
   onTextChange: (text: string) => void;
   onHandleChange: (id: string, point: FunctionCurvePoint) => void;
   /** Native function parameters (for example exponents) are nudged by the adapter. */
@@ -108,8 +100,41 @@ export interface FunctionCurveEditorProps {
   onReset: () => void;
   onRevert: () => void;
   onApply: () => void;
-  onZoomChange: (zoom: number) => void;
 }
+
+export interface PropertyRuleExplanation {
+  defaultLabel: string;
+  sourceLabel: string;
+  expression: string;
+}
+
+interface PropertyWorkbenchProps {
+  id?: string;
+  propertyId: string;
+  title: string;
+  selector?: ReactNode;
+  controls?: ReactNode;
+  measurement?: ReactNode;
+  view: FunctionCurveEditorView;
+  labels: FunctionCurveEditorLabels;
+  preview: ReactNode;
+  ruleExplanation?: PropertyRuleExplanation;
+  footerAction?: ReactNode;
+  playing: boolean;
+  onPlayingChange: (playing: boolean) => void;
+  onRecenterPreview: () => void;
+  onResetPreview: () => void;
+  canResetPreview: boolean;
+  onFormulaOpen: (open: boolean) => void;
+  onZoomChange: (zoom: number) => void;
+  onPlaybackZoom: (zoom: number) => void;
+}
+
+/** Every property uses one workbench. Only source properties own edit commands. */
+export type FunctionCurveEditorProps = PropertyWorkbenchProps & (
+  | { capability: 'source'; editing: FunctionCurveEditing }
+  | { capability: 'derived' | 'rule'; editing?: never }
+);
 
 interface PlotGeometry extends FunctionCurveDomain {
   width: number;
@@ -130,8 +155,10 @@ interface PointerGesture {
   offsetX: number;
   offsetY: number;
   beforeZoom: number;
-  callbacks: Pick<FunctionCurveEditorProps,
-    'onHandleChange' | 'onGestureEnd' | 'onGestureCancel' | 'onZoomChange'>;
+  callbacks: {
+    editing?: Pick<FunctionCurveEditing, 'onHandleChange' | 'onGestureEnd' | 'onGestureCancel'>;
+    onZoomChange: (zoom: number) => void;
+  };
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -155,6 +182,19 @@ function axisTicks(min: number, max: number) {
   return [...new Set(values)];
 }
 
+/** Keep the domain endpoints without letting a nearby rounded tick cover them. */
+function spacedTicks(values: number[], position: (value: number) => number, minimumDistance: number) {
+  if (values.length < 2) return values;
+  const first = values[0], last = values[values.length - 1];
+  const visible = [first];
+  for (const value of values.slice(1, -1)) {
+    if (Math.abs(position(value) - position(visible[visible.length - 1])) >= minimumDistance
+      && Math.abs(position(last) - position(value)) >= minimumDistance) visible.push(value);
+  }
+  if (Math.abs(position(last) - position(first)) >= minimumDistance) visible.push(last);
+  return visible;
+}
+
 function composing(event: KeyboardEvent<HTMLElement>, compositionActive: boolean) {
   return compositionActive || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
 }
@@ -173,25 +213,26 @@ function composing(event: KeyboardEvent<HTMLElement>, compositionActive: boolean
  */
 export default function FunctionCurveEditor({
   id,
+  propertyId,
+  capability,
   title,
   selector,
+  controls,
+  measurement,
   view,
   labels,
   preview,
+  ruleExplanation,
+  footerAction,
+  editing,
   playing,
   onPlayingChange,
   onRecenterPreview,
+  onResetPreview,
+  canResetPreview,
   onFormulaOpen,
-  onTextChange,
-  onHandleChange,
-  onHandleNudge,
-  onGestureStart,
-  onGestureEnd,
-  onGestureCancel,
-  onReset,
-  onRevert,
-  onApply,
   onZoomChange,
+  onPlaybackZoom,
 }: FunctionCurveEditorProps) {
   const generatedId = useId();
   const baseId = id ?? `function-curve-${generatedId}`;
@@ -244,8 +285,8 @@ export default function FunctionCurveEditor({
       if (active.owner.hasPointerCapture(active.pointerId)) active.owner.releasePointerCapture(active.pointerId);
     } catch { /* The owner may already be detached during host dismissal. */ }
     if (active.kind === 'point') {
-      if (cancel) active.callbacks.onGestureCancel();
-      else active.callbacks.onGestureEnd();
+      if (cancel) active.callbacks.editing?.onGestureCancel();
+      else active.callbacks.editing?.onGestureEnd();
     } else if (cancel) {
       active.callbacks.onZoomChange(active.beforeZoom);
     }
@@ -266,8 +307,8 @@ export default function FunctionCurveEditor({
     && view.domain.xMax > view.domain.xMin && view.domain.yMax > view.domain.yMin;
   const domain: FunctionCurveDomain = validDomain ? view.domain
     : { xMin: 0, xMax: 1, yMin: 0, yMax: 1 };
-  const yTicks = useMemo(() => axisTicks(domain.yMin, domain.yMax), [domain.yMin, domain.yMax]);
-  const maxLabelLength = Math.max(...yTicks.map(value => labels.formatY(value).length));
+  const candidateYTicks = useMemo(() => axisTicks(domain.yMin, domain.yMax), [domain.yMin, domain.yMax]);
+  const maxLabelLength = Math.max(...candidateYTicks.map(value => labels.formatY(value).length));
   const plot: PlotGeometry = {
     ...domain,
     width: size.width,
@@ -277,16 +318,39 @@ export default function FunctionCurveEditor({
     top: size.font * 1.8,
     bottom: Math.max(size.font * 2.8, size.height - size.font * 2.8),
   };
+  const yTicks = spacedTicks(candidateYTicks, value => plotY(value, plot), size.font * 1.4);
   const xTicks = axisTicks(domain.xMin, domain.xMax).filter((value, index, values) => index === 0
     || index === values.length - 1 || plotX(value, plot) - plotX(values[index - 1], plot) > size.font * 2.5);
-  const points = view.controlPoints.filter(isFinitePoint);
+  const points = editing ? view.controlPoints.filter(isFinitePoint) : [];
   const path = view.samples.map((point, index, points) => isFinitePoint(point)
     ? `${index && isFinitePoint(points[index - 1]) ? 'L' : 'M'}${plotX(point.x, plot)} ${plotY(point.y, plot)}`
     : '').join(' ');
   const canInteract = validDomain && size.width > size.font * 10 && size.height > size.font * 6;
-  const hasPreview = preview !== undefined && preview !== null;
   const chartZoom = Number.isFinite(view.zoom) ? clamp(view.zoom, domain.xMin, domain.xMax) : domain.xMin;
   const zoomStep = (domain.xMax - domain.xMin) / 196;
+
+  // Playback belongs to this shared workbench, never to a preview specimen.
+  // Effect events keep the active property/session current without restarting
+  // the animation whenever its zoom causes a render.
+  const currentZoom = useEffectEvent(() => chartZoom);
+  const advancePlayback = useEffectEvent((zoom: number) => onPlaybackZoom(zoom));
+  useEffect(() => {
+    if (!playing || !validDomain) return;
+    const span = domain.xMax - domain.xMin;
+    const start = currentZoom() - domain.xMin;
+    const startedAt = performance.now();
+    let last = currentZoom();
+    let frame = requestAnimationFrame(tick);
+    function tick(time: number) {
+      const phase = (start + (time - startedAt) * span / 4900) % (2 * span);
+      const next = clamp(Math.round((domain.xMax - Math.abs(span - phase)) / zoomStep) * zoomStep,
+        domain.xMin, domain.xMax);
+      if (next !== last) advancePlayback(next);
+      last = next;
+      frame = requestAnimationFrame(tick);
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [playing, validDomain, domain.xMin, domain.xMax, zoomStep]);
 
   function relativePosition(event: PointerEvent<HTMLElement>, active: PointerGesture) {
     return {
@@ -315,11 +379,12 @@ export default function FunctionCurveEditor({
       x: point.axis === 'y' ? point.x : clamp(x, point.xMin, point.xMax),
       y: point.axis === 'x' ? point.y : clamp(y, point.yMin, point.yMax),
     };
-    active.callbacks.onHandleChange(point.id, next);
+    active.callbacks.editing?.onHandleChange(point.id, next);
   }
 
   function startPointer(event: PointerEvent<HTMLElement>, point?: FunctionCurveControlPoint) {
     if (event.button !== 0 || !event.isPrimary || gesture.current || !canInteract) return;
+    if (point && !editing) return;
     if (point && view.error) {
       event.preventDefault();
       event.stopPropagation();
@@ -345,7 +410,7 @@ export default function FunctionCurveEditor({
       offsetX: 0,
       offsetY: 0,
       beforeZoom: view.zoom,
-      callbacks: { onHandleChange, onGestureEnd, onGestureCancel, onZoomChange },
+      callbacks: { editing, onZoomChange },
     };
     const position = relativePosition(event, active);
     if (point) {
@@ -361,7 +426,7 @@ export default function FunctionCurveEditor({
     }
     if (point) {
       setActivePoint(point.id);
-      onGestureStart(point.id);
+      editing?.onGestureStart(point.id);
       onZoomChange(point.x);
     } else {
       setActivePoint('preview-zoom');
@@ -382,7 +447,7 @@ export default function FunctionCurveEditor({
   }
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, point: FunctionCurveControlPoint) {
-    if (composing(event, compositionActive.current) || gesture.current || !canInteract) return;
+    if (!editing || composing(event, compositionActive.current) || gesture.current || !canInteract) return;
     const key = event.key;
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
     event.preventDefault();
@@ -398,9 +463,9 @@ export default function FunctionCurveEditor({
     const bound = key === 'Home' ? 'min' : key === 'End' ? 'max' : null;
     if (!bound && point.axis !== 'xy' && point.axis !== axis) return;
     const command: FunctionCurveNudgeCommand = bound ? { boundary: bound } : { axis, direction: positive ? 1 : -1, steps: multiplier };
-    onGestureStart(point.id);
-    onHandleNudge(point.id, command);
-    onGestureEnd();
+    editing.onGestureStart(point.id);
+    editing.onHandleNudge(point.id, command);
+    editing.onGestureEnd();
   }
 
   function editorKey(event: KeyboardEvent<HTMLElement>) {
@@ -421,32 +486,50 @@ export default function FunctionCurveEditor({
   const error = view.error || view.previewError;
 
   return <section id={baseId} className="function-curve-editor" aria-labelledby={headingId}
-    data-function-curve-editor data-editing={!!activePoint || undefined} onKeyDownCapture={editorKey}>
-    <header className="function-curve-editor__heading">
+    data-property-detail={propertyId} data-property-capability={capability}
+    data-function-curve-editor={editing ? '' : undefined} data-editing={!!activePoint || undefined} onKeyDownCapture={editorKey}>
+    <header className="function-curve-editor__heading" data-property-part="header">
       <h3 id={headingId} className={selector ? 'function-curve-editor__visually-hidden' : undefined}>{title}</h3>
       {selector}
-      <button type="button" className="function-curve-editor__quiet" onClick={onReset} disabled={!!activePoint}>
-        <RotateCcw aria-hidden="true" />{labels.resetFunction}
+      <button type="button" className="function-curve-editor__quiet" data-rule-reset={propertyId}
+        disabled={(!canResetPreview && !playing) || !!activePoint} onClick={() => { onPlayingChange(false); onResetPreview(); }}>
+        <RotateCcw aria-hidden="true" />{labels.resetPreview}
       </button>
     </header>
 
-    <div className="function-curve-editor__workbench" data-has-preview={hasPreview}>
-      {hasPreview && <>
+    <div className="function-curve-editor__context" data-property-part="context-fields">
+      {controls}
+      {measurement}
+    </div>
+
+    <div className="function-curve-editor__workbench" data-property-part="workbench">
         <h4 className="function-curve-editor__preview-heading">
           {labels.previewTitle}
-          <output className="function-preview-value" data-function-value aria-live="off">{labels.formatY(view.previewValue)}</output>
+          <output className="function-preview-value" data-property-value data-function-value={editing ? '' : undefined}
+            aria-live="off">{labels.formatY(view.previewValue)}</output>
         </h4>
-        <div className="function-curve-editor__preview">{preview}</div>
-      </>}
+        <div className="function-curve-editor__preview" data-property-part="preview">{preview}</div>
       <div className="function-curve-editor__chart-heading">
         <h4 id={chartTitleId}>{labels.curveTitle}</h4>
         <p id={chartHintId}>{labels.graphHint}</p>
       </div>
       <div ref={chart} className="function-curve-editor__plot" role="group" aria-labelledby={chartTitleId}
-        aria-describedby={`${chartHintId} ${keyHintId}`} tabIndex={-1} data-cursor="resize-width"
+        aria-describedby={`${chartHintId} ${keyHintId}`} tabIndex={0} data-cursor="resize-width"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+        data-property-part="chart"
         onPointerDown={event => startPointer(event)} onPointerMove={movePointer}
         onPointerUp={event => finishPointer(event, false)} onPointerCancel={event => finishPointer(event, true)}
-        onLostPointerCapture={cancelLostCapture}>
+        onLostPointerCapture={cancelLostCapture}
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget || composing(event, compositionActive.current)
+            || gesture.current || !canInteract) return;
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const amount = zoomStep * (event.shiftKey ? 10 : 1);
+          onZoomChange(event.key === 'Home' ? domain.xMin : event.key === 'End' ? domain.xMax
+            : clamp(chartZoom + (event.key === 'ArrowRight' ? amount : -amount), domain.xMin, domain.xMax));
+        }}>
         <svg width="100%" height="100%" viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true">
           <defs><clipPath id={clipId}>
             <rect x={plot.left} y={plot.top} width={Math.max(0, plot.right - plot.left)} height={Math.max(0, plot.bottom - plot.top)} />
@@ -454,7 +537,8 @@ export default function FunctionCurveEditor({
           <g className="function-curve-editor__grid">
             {yTicks.map(value => <g key={value}>
               <line x1={plot.left} x2={plot.right} y1={plotY(value, plot)} y2={plotY(value, plot)} />
-              <text x={plot.left - size.font * .5} y={plotY(value, plot)} textAnchor="end" dominantBaseline="central">{labels.formatY(value)}</text>
+              <text x={plot.left - size.font * .5} y={plotY(value, plot)} textAnchor="end" dominantBaseline="central"
+                data-property-y-label>{labels.formatY(value)}</text>
             </g>)}
             {xTicks.map((value, index) => <text key={value} x={plotX(value, plot)} y={plot.bottom + size.font * 1.35}
               textAnchor={index === 0 ? 'start' : index === xTicks.length - 1 ? 'end' : 'middle'}>{labels.formatX(value)}</text>)}
@@ -500,16 +584,17 @@ export default function FunctionCurveEditor({
         })}
       </div>
 
-      <div className="function-curve-editor__zoom">
+      <div className="function-curve-editor__zoom" data-property-part="zoom">
         <label htmlFor={zoomId}>{labels.zoomLabel}</label>
         <div>
           <button type="button" className="function-curve-editor__quiet function-curve-editor__icon"
-            aria-label={playing ? labels.pauseZoom : labels.playZoom} aria-pressed={playing} data-function-play
+            aria-label={playing ? labels.pauseZoom : labels.playZoom} aria-pressed={playing}
+            data-property-play data-function-play={editing ? '' : undefined}
             disabled={!!activePoint} onClick={() => onPlayingChange(!playing)}>
             {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
           </button>
           <input id={zoomId} type="range" min={domain.xMin} max={domain.xMax} step={zoomStep}
-            value={chartZoom} disabled={!validDomain || !!activePoint} aria-valuetext={labels.formatX(chartZoom)}
+            value={chartZoom} data-property-zoom disabled={!validDomain || !!activePoint} aria-valuetext={labels.formatX(chartZoom)}
             onChange={event => onZoomChange(event.currentTarget.valueAsNumber)} />
           <output htmlFor={zoomId}>{labels.formatX(chartZoom)}</output>
           <button type="button" className="function-curve-editor__quiet function-curve-editor__icon"
@@ -521,20 +606,24 @@ export default function FunctionCurveEditor({
       </div>
 
       <button type="button" className="function-curve-editor__formula-toggle" aria-expanded={formulaOpen}
-        aria-controls={formulaPanelId} disabled={!!activePoint} onClick={() => onFormulaOpen(!formulaOpen)}>
+        data-property-part="formula-toggle" aria-controls={formulaPanelId}
+        disabled={!!activePoint} onClick={() => onFormulaOpen(!formulaOpen)}>
         <span><strong>{labels.editFormula}</strong>
-          {!formulaOpen && <code>{view.expressionText || labels.emptyExpression}</code>}
+          {!formulaOpen && <code>{ruleExplanation
+            ? `${ruleExplanation.sourceLabel}: ${ruleExplanation.expression}` : view.expressionText || labels.emptyExpression}</code>}
         </span>
         <ChevronDown aria-hidden="true" />
       </button>
 
-      <div id={formulaPanelId} className="function-curve-editor__formula-panel" hidden={!formulaOpen}>
-        <label htmlFor={formulaId} className="function-curve-editor__visually-hidden">{labels.formulaLabel}</label>
-        <textarea ref={textarea} id={formulaId} rows={2} value={view.expressionText}
+      <div id={formulaPanelId} className="function-curve-editor__formula-panel" data-property-part="formula" hidden={!formulaOpen}>
+        {ruleExplanation && <p className="editor-hint" data-property-default-rule>{ruleExplanation.defaultLabel}</p>}
+        {editing ? <>
+          <label htmlFor={formulaId} className="function-curve-editor__visually-hidden">{labels.formulaLabel}</label>
+          <textarea ref={textarea} id={formulaId} rows={2} value={view.expressionText}
           data-editor="body" data-editor-border="line" spellCheck={false} autoCapitalize="off" autoComplete="off"
           aria-invalid={!!view.error} aria-errormessage={view.error ? errorId : undefined}
           aria-describedby={`${formulaHelpId}${view.error ? ` ${errorId}` : ''}`} disabled={!!activePoint}
-          onChange={event => onTextChange(event.currentTarget.value)}
+          onChange={event => editing.onTextChange(event.currentTarget.value)}
           onCompositionStart={() => { compositionActive.current = true; }}
           onCompositionEnd={() => { compositionActive.current = false; }}
           onKeyDown={event => {
@@ -546,12 +635,17 @@ export default function FunctionCurveEditor({
             // The sole commit path is the explicitly focused Apply button.
             if (event.key === 'Enter') event.stopPropagation();
           }} />
+        </> : <p className="function-curve-editor__rule-description" data-property-rule-description>{view.expressionText}</p>}
         <p id={formulaHelpId} className="editor-hint">{labels.formulaHelp}</p>
+        {ruleExplanation && <>
+          <p className="editor-hint">{ruleExplanation.sourceLabel}</p>
+          <code className="function-curve-editor__source-expression" data-property-source-expression>{ruleExplanation.expression}</code>
+        </>}
       </div>
     </div>
 
     <p id={keyHintId} className="function-curve-editor__visually-hidden">{labels.pointKeyboardHint}</p>
-    <footer className="function-curve-editor__footer">
+    <footer className="function-curve-editor__footer" data-property-part="footer">
       <div className="function-curve-editor__feedback">
         <p id={errorId} className="editor-error" role="alert" hidden={!error}>
           {error}{error && ` ${view.previewError ? labels.showingDefault : labels.showingLastValid}`}
@@ -559,8 +653,12 @@ export default function FunctionCurveEditor({
         <p id={statusId} className="editor-hint" role="status" aria-live="polite">{status}</p>
       </div>
       <div className="editor-actions">
-        <button type="button" data-editor-action="cancel" disabled={!view.canRevert || !!activePoint} onClick={onRevert}>{labels.revert}</button>
-        <button type="button" data-editor-action="save" disabled={!view.canApply || !!activePoint} onClick={onApply}>{labels.apply}</button>
+        {editing ? <>
+          <button type="button" className="function-curve-editor__quiet" onClick={editing.onReset}
+            data-function-reset disabled={!!activePoint}>{labels.resetFunction}</button>
+          <button type="button" data-editor-action="cancel" disabled={!view.canRevert || !!activePoint} onClick={editing.onRevert}>{labels.revert}</button>
+          <button type="button" data-editor-action="save" disabled={!view.canApply || !!activePoint} onClick={editing.onApply}>{labels.apply}</button>
+        </> : footerAction}
       </div>
     </footer>
   </section>;

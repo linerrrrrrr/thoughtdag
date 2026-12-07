@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { assertSettingsModal, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { assertPropertyDetail, propertyCatalog } from './fixtures/property-detail-contract.mjs';
 
 const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5173');
 const executablePath = process.env.CHROME_PATH ?? [
@@ -43,6 +44,7 @@ try {
   await openSettingsSection(page, 'general');
   await page.evaluate(() => document.fonts.ready);
   const panel = await assertSettingsModal(page);
+  const propertyRoutes = await propertyCatalog(page);
   const { scale, expected } = await panel.evaluate(el => {
     const style = getComputedStyle(el);
     const roles = ['hint', 'heading', 'row', 'section'];
@@ -105,6 +107,9 @@ try {
     await gap('Decision-model toggle and configuration', 'section',
       '[data-picker-judge-row]', '[data-judge-body]', '[data-judge-settings]');
     await openSettingsSection(page, 'nodes');
+    // The selected property now intentionally survives section navigation.
+    // Return through the real Back control before checking the overview layout.
+    if (await panel.locator('[data-rule-back]').isVisible()) await panel.locator('[data-rule-back]').click();
     const inputLayout = '[data-connection-layout-settings]';
     const typeGroup = '[data-canvas-typography-settings]';
     await gap('Detail and input layout controls', 'row', '.settings-node-detail', inputLayout);
@@ -125,6 +130,9 @@ try {
     const callout = overview.locator('[data-rule-family="reading"]');
     assert.ok(await callout.evaluate(el => el === document.activeElement), 'Back returns focus to the same part of the map');
     await callout.press('Enter');
+    const selectedProperty = await panel.locator('[data-property-detail]').getAttribute('data-property-detail');
+    const selectedRoute = propertyRoutes.find(route => route.id === selectedProperty);
+    await assertPropertyDetail(page, selectedRoute);
     const editor = panel.locator('[data-function-curve-editor]');
     const text = editor.locator('textarea');
     if (!await text.isVisible()) await editor.locator('[aria-controls][aria-expanded]').click();
@@ -149,6 +157,7 @@ try {
           [size, lang, theme, expression, ...overflow].join(' '));
         assert.ok(await plot.isVisible() && await reset.isVisible());
         assert.equal(await text.getAttribute('aria-invalid'), String(expression === 'pow(z,'));
+        await assertPropertyDetail(page, selectedRoute, { expanded: true });
       }
       await reset.click();
       await editor.screenshot({ path: shots + '/function-' + size + '-' + width + '-' + lang + '-' + theme + '.png' });
@@ -161,6 +170,7 @@ try {
     assert.equal(await property.locator('option').count(), 4);
     await property.selectOption('edgeLabel');
     assert.ok(await panel.locator('[data-rule-sample=edgeLabel]').isVisible());
+    await assertPropertyDetail(page, propertyRoutes.find(route => route.id === 'edgeLabel'));
     await panel.screenshot({ path: shots + '/edge-parts-' + width + '-' + lang + '-' + theme + '.png' });
     await openSettingsSection(page, 'edges');
     const groups = '[data-routing-settings] > section';

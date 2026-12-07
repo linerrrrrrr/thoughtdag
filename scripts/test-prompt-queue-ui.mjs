@@ -4,8 +4,10 @@ import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
+const deletePromptLabel = '删除提示词';
 await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-prompt-queue-ui-'));
 process.env.THOUGHTDAG_HOME = directory.path;
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
@@ -68,11 +70,11 @@ try {
   const port = host.locator('[data-connection-side="right"][data-connection-role="source"]');
   await port.waitFor();
   await host.locator('[data-connection-side="right"][data-prompt-proxy-offset]').waitFor();
-  const drag = async (locator, x, y, beforeRelease) => {
+  const drag = async (locator, x, y, beforeRelease, startFraction = .5) => {
     await locator.scrollIntoViewIfNeeded();
     const rect = await locator.boundingBox();
     assert.ok(rect);
-    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.move(rect.x + rect.width * startFraction, rect.y + rect.height / 2);
     await page.mouse.down();
     await page.mouse.move(x, y, { steps: 14 });
     try { await beforeRelease?.(x, y); }
@@ -98,18 +100,69 @@ try {
       events: window.__queueWireHits, viewport: window.__rf.getViewport(),
       queues: Object.keys(window.__store.getState().queueEntries), nodes: window.__store.getState().nodes.map(node => [node.id, node.data.question]),
     }));
-    throw new Error(`Queue gesture did not render: ${JSON.stringify(diagnostic)}. ${error.message}`);
+    throw new Error(`Queue gesture did not render: ${JSON.stringify({ ...diagnostic, pageErrors })}. ${error.message}`);
   });
   const queueLocation = () => page.evaluate(() => {
     const [entry] = Object.values(window.__store.getState().queueEntries);
-    return [entry.state.document.id, entry.dock.anchor.offsetY, Object.keys(window.__store.getState().queueEntries).length];
+    return [entry.state.document.id, entry.dock.anchor.side, Object.keys(window.__store.getState().queueEntries).length];
   });
   const initialQueue = await queueLocation();
-  assert.ok(initialQueue[1] > 56, 'The visible side entry should freeze its offset');
+  const [queueId] = initialQueue;
+  assert.deepEqual(initialQueue, [queueId, 'bottom', 1], 'Dragging from a side proxy opens a bottom dock');
+  const reopen = async (gesture, legacyDock = false) => {
+    await page.evaluate(async ({ project, queueId, legacyDock }) => {
+      const { hidePromptQueue } = await import('/src/store/prompt-queues.ts');
+      if (legacyDock) window.__store.setState(state => {
+        const entry = state.queueEntries[queueId];
+        return { queueEntries: { ...state.queueEntries, [queueId]: { ...entry,
+          dock: { ...entry.dock, anchor: { ...entry.dock.anchor, side: 'right', offsetY: 56 } } } } };
+      });
+      hidePromptQueue({ projectId: project, queueId });
+      await window.__rf.setViewport({ x: 180, y: 180, zoom: 1 });
+    }, { project, queueId, legacyDock });
+    await queue.waitFor({ state: 'detached' });
+    await host.hover();
+    await gesture();
+    await queue.waitFor();
+    assert.deepEqual(await queueLocation(), initialQueue, 'The gesture reuses the queue at the bottom of the node');
+  };
+  for (const side of ['right', 'left', 'top', 'bottom']) {
+    const output = host.locator(`[data-connection-side="${side}"][data-connection-role="source"]`);
+    await reopen(() => output.dblclick(), side === 'right');
+    await reopen(() => drag(output, side === 'left' ? 75 : 840, 260));
+  }
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1, 'Queue gestures keep one conversation node');
+  assert.equal(apiCalls.length, 1, 'Queue gestures leave the running request alone');
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 170, zoom: 1 }));
-  assert.deepEqual(await queueLocation(), initialQueue);
-  await drag(port, 760, 240);
-  assert.deepEqual(await queueLocation(), [initialQueue[0], 56, 1]);
+  await checkBottomDock(page, host, hostId, queue, rows, body, drag);
+
+  const add = queue.getByRole('button', { name: '添加提示词' });
+  const emptyHint = '写一条提示词…';
+  await body.hover();
+  assert.equal(await body.getAttribute('placeholder'), emptyHint);
+  await body.click();
+  assert.equal(await body.getAttribute('placeholder'), null);
+  await body.press('Tab');
+  await rows.locator('.prompt-queue-attach:focus').waitFor();
+  assert.equal(await body.getAttribute('placeholder'), null);
+  await page.keyboard.press('Escape');
+  await rows.locator('.prompt-queue-grip:focus').waitFor();
+  assert.equal(await body.getAttribute('placeholder'), emptyHint);
+  await add.click();
+  await queue.locator('textarea:focus').waitFor();
+  assert.equal(await body.first().getAttribute('placeholder'), emptyHint);
+  assert.equal(await body.nth(1).getAttribute('placeholder'), null);
+  await page.locator('.react-flow__pane').click({ position: { x: 1400, y: 650 } });
+  assert.equal(await body.nth(1).getAttribute('placeholder'), emptyHint);
+  const deleteTip = page.locator('.tdag-tooltip').filter({ hasText: deletePromptLabel });
+  const deleteBlank = rows.nth(1).getByRole('button', { name: deletePromptLabel });
+  await deleteBlank.hover();
+  await deleteTip.waitFor();
+  await deleteBlank.click();
+  assert.equal(await rows.count(), 1);
+  await rows.locator('.prompt-queue-grip:focus').waitFor();
+  assert.equal(await body.getAttribute('placeholder'), emptyHint);
+
   await body.fill('第一项\n第二行用来核对长正文与按钮换行。\n' + '长度核对。'.repeat(45));
   await body.press('End');
   await body.press('Enter');
@@ -144,12 +197,48 @@ try {
         && Math.abs(row.getBoundingClientRect().width - node.getBoundingClientRect().width) < 2
         && queue.getBoundingClientRect().width > row.getBoundingClientRect().width;
     }, { hostId, width, zoom });
+    const [leftGap, rightGap] = await rows.first().evaluate(row => {
+      const iconEdges = selector => {
+        const icon = row.querySelector(selector);
+        const { x, width } = icon.getBBox();
+        const transform = icon.getScreenCTM();
+        return [x, x + width].map(edge => new DOMPoint(edge, 0).matrixTransform(transform).x);
+      };
+      const [, attachmentRight] = iconEdges('.prompt-queue-attach svg');
+      const [deleteLeft] = iconEdges('.prompt-queue-delete svg');
+      const label = row.querySelector('.prompt-queue-mode > span').getBoundingClientRect();
+      return [label.left - attachmentRight, deleteLeft - label.right];
+    });
+    assert.ok(leftGap > 0 && rightGap > 0 && Math.abs(leftGap - rightGap) <= 1,
+      `Prompt actions should have equal visible gaps at ${width}px and ${zoom}× (${leftGap}, ${rightGap})`);
+    if (width === 360) {
+      const actions = ['.prompt-queue-attach', '.prompt-queue-mode', '.prompt-queue-delete'];
+      await assertControlLayout(rows.first(), 'Narrow prompt with text and attachments', {
+        required: ['.prompt-queue-text', '.prompt-queue-file-open', ...actions], singleRow: actions.join(', '),
+      });
+    }
   }
   if (process.env.TD_PROMPT_QUEUE_SCREENSHOT) await page.screenshot({ path: process.env.TD_PROMPT_QUEUE_SCREENSHOT });
-  await queue.getByRole('button', { name: '添加提示词' }).click();
+  const firstDraft = await body.inputValue();
+  await add.click();
   await body.nth(1).fill('最终待发问题');
-  await queue.getByRole('button', { name: '添加提示词' }).click();
+  await add.click();
   await body.nth(2).fill('拖出后仍未发送');
+  await rows.first().locator('.prompt-queue-mode').focus();
+  await page.keyboard.press('Tab');
+  await rows.first().locator('.prompt-queue-delete:focus').waitFor();
+  await deleteTip.waitFor();
+  await page.keyboard.press('Enter');
+  assert.equal(await rows.count(), 2);
+  assert.equal(await body.first().inputValue(), '最终待发问题');
+  await rows.first().locator('.prompt-queue-grip:focus').waitFor();
+  await page.keyboard.press('Control+z');
+  assert.equal(await body.first().inputValue(), firstDraft);
+  assert.equal(await rows.first().locator('[data-prompt-attachment]').count(), 2);
+  await page.keyboard.press('Control+y');
+  assert.equal(await rows.count(), 2);
+  await page.keyboard.press('Control+z');
+  assert.equal(await rows.count(), 3);
   await rows.nth(2).locator('.prompt-queue-grip').press('ArrowUp');
   assert.equal(await body.nth(1).inputValue(), '拖出后仍未发送');
   const blank = await page.evaluate(() => {
@@ -190,6 +279,7 @@ try {
   assert.equal(await rows.count(), 2);
   assert.equal(apiCalls.length, 1);
 
+  await queue.getByRole('button', { name: '添加提示词' }).click();
   await run.click();
   await finish(0, '原轮正常结束。');
   await waitFor(() => apiCalls.length === 2, 'The first queued prompt did not start');
@@ -222,7 +312,6 @@ try {
   assert.deepEqual(saved, { paused: true, project, attempts: 2 });
   assert.equal(apiCalls.length, 3);
   await page.evaluate(() => window.__rf.setViewport({ x: 50, y: 60, zoom: .5 }));
-  await queue.getByRole('button', { name: '添加提示词' }).click();
   const pdf = pdfFixture();
   await rows.last().locator('input[type=file]').setInputFiles({ name: 'queue-only.pdf', mimeType: 'application/pdf', buffer: pdf });
   await queue.locator('[data-prompt-attachment]').waitFor();
@@ -255,12 +344,90 @@ try {
     restoredBytes: pdf.toString('base64'), vaulted: true });
   assert.equal(apiCalls.length, 3);
   assert.deepEqual(pageErrors, []);
-  console.log('PASS canvas gesture, widths and zoom, IME, drag and undo, serial generation, interrupted stream, paused restore, queue-only PDF vault and backup');
+  console.log('PASS canvas gesture, widths and zoom, placeholder and row actions, IME, deletion and drag undo, serial generation, interrupted stream, paused restore, queue-only PDF vault and backup');
   await checkLateGuidance(browser, url, directory.path);
 } finally {
   for (const { settle } of apiCalls) settle();
   await browser?.close();
   await server.close();
+}
+
+async function checkBottomDock(page, host, hostId, queue, rows, body, drag) {
+  await page.evaluate(async () => {
+    const { useAppearance } = await import('/src/lib/appearance.ts');
+    useAppearance.getState().setLighting('dark', { persist: false });
+  });
+  const bottomPort = host.locator('[data-connection-side="bottom"][data-connection-role="source"]');
+  const wire = page.locator('.prompt-queue-wire path');
+  const openBelow = async () => {
+    const box = await host.boundingBox();
+    await drag(bottomPort, box.x + box.width / 2, box.y + box.height + 120);
+    await queue.waitFor();
+    assert.equal(await rows.count(), 1);
+  };
+  const expectGap = (gap, height) => page.waitForFunction(({ hostId, gap, height }) => {
+    const node = document.querySelector(`.react-flow__node[data-id="${hostId}"]`)?.getBoundingClientRect();
+    const row = document.querySelector('[data-prompt-row]')?.getBoundingClientRect();
+    const path = document.querySelector('.prompt-queue-wire path');
+    if (!node || !row || !path || Math.abs(node.height - height) > 2 || Math.abs(row.top - node.bottom - gap) > 2) return false;
+    const matrix = path.getScreenCTM();
+    const start = path.getPointAtLength(0).matrixTransform(matrix);
+    const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
+    const center = node.left + node.width / 2;
+    return Math.abs(start.y - node.bottom) < 2 && Math.abs(end.y - row.top) < 2
+      && Math.abs(start.x - center) < 2 && Math.abs(end.x - center) < 2;
+  }, { hostId, gap, height }, { timeout: 5000 });
+  await openBelow();
+  for (const zoom of [1, .75]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 100, y: 170, zoom }), zoom);
+    await expectGap(36 * zoom, 360 * zoom);
+    const resize = host.locator('[data-resize-edge="bottom"]');
+    const handle = await resize.boundingBox();
+    await drag(resize, handle.x + handle.width / 3, handle.y + handle.height / 2 - 100 * zoom,
+      () => expectGap(36 * zoom, 260 * zoom), 1 / 3);
+    await expectGap(36 * zoom, 260 * zoom);
+    if (zoom === .75 && process.env.TD_PROMPT_QUEUE_BOTTOM_SCREENSHOT) {
+      await page.screenshot({ path: process.env.TD_PROMPT_QUEUE_BOTTOM_SCREENSHOT });
+    }
+    await page.evaluate(() => window.__store.getState().undo());
+    await expectGap(36 * zoom, 360 * zoom);
+  }
+  const expectEmpty = async () => {
+    await queue.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await wire.count(), 0);
+    assert.equal(await page.locator('[data-prompt-queue-layer], .prompt-queue-position, .prompt-queue-rail').count(), 0);
+  };
+  await body.fill('唯一一条待发消息');
+  await rows.locator('.prompt-queue-grip').press('Delete');
+  await expectEmpty();
+  const offscreen = { x: 100, y: -700, zoom: .75 };
+  await page.evaluate(view => window.__rf.setViewport(view), offscreen);
+  await page.evaluate(() => window.__store.getState().undo());
+  await body.waitFor();
+  assert.equal(await body.inputValue(), '唯一一条待发消息');
+  const viewport = await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return window.__rf.getViewport();
+  });
+  assert.deepEqual(viewport, offscreen, 'Undo restores the row without replaying the earlier reveal');
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 170, zoom: .75 }));
+  await drag(rows.locator('.prompt-queue-grip'), 1400, 680);
+  await page.waitForFunction(() => window.__store.getState().nodes.some(node => node.data.initialDraftText === '唯一一条待发消息'));
+  await expectEmpty();
+  assert.equal(await page.locator('[data-prompt-status]').textContent(), '已创建问题草稿');
+  await page.evaluate(() => window.__store.getState().undo());
+  await body.waitFor();
+  assert.equal(await body.inputValue(), '唯一一条待发消息');
+  await page.evaluate(() => window.__store.getState().redo());
+  await expectEmpty();
+  await openBelow();
+  assert.equal(await body.inputValue(), '');
+  await page.evaluate(async () => {
+    const { useAppearance } = await import('/src/lib/appearance.ts');
+    useAppearance.getState().setLighting('light', { persist: false });
+    await window.__rf.setViewport({ x: 100, y: 170, zoom: 1 });
+  });
+  console.log('PASS bottom queue follows the node during resize and undo at 100% and 75%; last-row deletion, detach, undo, redo, and reopen');
 }
 
 async function checkLateGuidance(browser, url, cwd) {
@@ -330,6 +497,7 @@ async function checkLateGuidance(browser, url, cwd) {
     await queue.getByRole('button', { name: '执行提示词列表' }).click();
     await waitFor(() => !!request && !!acknowledge, 'Guidance dispatch did not receive a structured request');
     assert.deepEqual(request.target, nativeRequest.queueRun);
+    assert.equal(await queue.getByRole('button', { name: deletePromptLabel }).isDisabled(), true);
     await field.fill('等待期间写入的新草稿');
     const otherId = await page.evaluate(async ({ nodeId }) => {
       const { createProject } = await import('/src/store/projects.ts');
@@ -349,6 +517,7 @@ async function checkLateGuidance(browser, url, cwd) {
     }, { nodeId: initial.nodeId, requestId: receipt.requestId });
     assert.ok(queryCount > 0, 'Reopening the canvas should query the original request');
     assert.equal(await field.inputValue(), '等待期间写入的新草稿');
+    assert.equal(await queue.getByRole('button', { name: deletePromptLabel }).isEnabled(), true);
     assert.equal(await page.locator('[data-prompt-guidance-turn]').count(), 1);
     assert.match(await page.locator('[data-prompt-guidance-turn]').textContent(), /已发送的引导/);
     assert.deepEqual(pageErrors, []);

@@ -1,6 +1,7 @@
-import type { Attachment, ThoughtData } from '../../types';
+import type { Attachment, ThoughtData, ThoughtNode } from '../../types';
+import { pixelDimension, recordedNodeWidth } from '../node-content-height';
 import { restoreQueue, serializeQueue, pauseQueue, lockedPromptIds } from './model';
-import type { QueueDockDocument } from './geometry';
+import type { QueueDockDocument, QueueRect } from './geometry';
 import type { AttachmentRef, PromptItem, QueueDocument, QueueState, RunIdentity, RunObservation } from './types';
 
 export interface PromptQueueEntry {
@@ -10,6 +11,11 @@ export interface PromptQueueEntry {
 
 export type PromptQueueEntries = Readonly<Record<string, PromptQueueEntry>>;
 export type PromptQueueResources = Readonly<Record<string, Attachment>>;
+
+export function queueOwnerBounds(node: Pick<ThoughtNode, 'position' | 'width' | 'height' | 'style' | 'measured'>, position = node.position): QueueRect {
+  return { ...position, width: recordedNodeWidth(node) ?? 560,
+    height: pixelDimension(node.measured?.height) ?? pixelDimension(node.height) ?? pixelDimension(node.style?.height) ?? 240 };
+}
 
 export interface PromptQueueSave {
   queues: { document: QueueDocument; dock: QueueDockDocument }[];

@@ -10,6 +10,8 @@ import { workbenchCanvasFiles } from './canvas-files-host';
 // The workbench renders its own fixtures on a separate origin.
 export default defineConfig({
   optimizeDeps: renderingOptimizeDeps,
+  // Match the product build so document workers can split their imports.
+  worker: { format: 'es' },
   plugins: [...renderingPlugins({babel:{plugins:[ownershipInstrumentation]}}), workbenchInventory(), componentStyleRegistry(), workbenchCanvasFiles(), {
     name: 'workbench-startup-fixture',
     enforce: 'pre',

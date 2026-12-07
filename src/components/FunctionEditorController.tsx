@@ -5,7 +5,7 @@ import type { DesignRule, RuleContext } from '../lib/design-rule-catalog';
 import type { CanvasFunctionDocument } from '../lib/function-preferences';
 import FunctionCurveEditor from './FunctionCurveEditor.tsx';
 import type { FunctionCurveEditorLabels, FunctionCurveEditorView } from './FunctionCurveEditor.tsx';
-import CanvasTypographyPreview from './ui/CanvasTypographyPreview';
+import PropertyPreview from './ui/PropertyPreview';
 import {
   activeDefinition, evaluateDefinition, functionChart, functionHandles, functionSource,
   isFunctionDirty, reduceFunctionSession, refreshFunctionSession, restoreFunctionDraft, serializeFunctionDraft,
@@ -23,6 +23,8 @@ export interface FunctionEditorControllerProps {
   profile: FunctionRuleProfile;
   title: string;
   selector?: ReactNode;
+  controls?: ReactNode;
+  renderMeasurement?: (context: RuleContext) => ReactNode;
   applied: FunctionDefinition | null;
   baseline: string;
   initialDraft?: string;
@@ -32,6 +34,8 @@ export interface FunctionEditorControllerProps {
   /** Synchronously commit the current rule to appSettings/store; the existing host owns async disk flushing. */
   onApply: (next: FunctionDefinition | null, expectedSource: string, zoom: number) => string;
   onRecenterPreview: () => void;
+  onResetPreview: () => void;
+  canResetPreview: boolean;
   preview: {
     rule: DesignRule;
     document: CanvasFunctionDocument;
@@ -70,7 +74,19 @@ export default function FunctionEditorController(props: FunctionEditorController
   const fallback = evaluateDefinition(currentProfile, currentProfile.fallbackDefinition ?? currentProfile.defaultDefinition, session.zoom);
   const value = previewValue.ok ? previewValue.value : fallback.ok ? fallback.value : currentProfile.minOutput;
   const { context, document, ...previewProps } = preview;
-  const { resolve } = canvasFunctionAdapter(document, context, { id: profile.id, value, zoom: session.zoom });
+  const adapters = new Map([[session.zoom, canvasFunctionAdapter(document, context, { id: profile.id, value, zoom: session.zoom })]]);
+  const resolve = (id: string, zoom: number) => {
+    let adapter = adapters.get(zoom);
+    if (!adapter) {
+      const evaluated = evaluateDefinition(currentProfile, definition, zoom);
+      const defaultValue = evaluateDefinition(currentProfile, currentProfile.fallbackDefinition ?? currentProfile.defaultDefinition, zoom);
+      const sampled = evaluated.ok ? evaluated.value : defaultValue.ok ? defaultValue.value : currentProfile.minOutput;
+      adapter = canvasFunctionAdapter(document, context, { id: profile.id, value: sampled, zoom });
+      adapters.set(zoom, adapter);
+    }
+    return adapter.resolve(id, zoom);
+  };
+  const previewContext = { ...context, zoom: session.zoom, resolve };
   const view: FunctionCurveEditorView = {
     expressionText: session.text,
     error: session.error ? copy.problem(session.error) : null,
@@ -101,19 +117,26 @@ export default function FunctionEditorController(props: FunctionEditorController
       setNotice(copy.failed(error instanceof Error ? error.message : String(error)));
     }
   };
-  return <FunctionCurveEditor title={title} selector={props.selector} view={view} labels={labels}
-    preview={<CanvasTypographyPreview {...previewProps} embedded context={{ ...context, zoom: session.zoom, resolve }} zoom={session.zoom * 100}
-      onZoom={percent => dispatch({ type: 'zoom', zoom: percent / 100 })} playing={playing} onPlayingChange={setPlaying} />}
+  return <FunctionCurveEditor propertyId={profile.id} capability="source"
+    title={title} selector={props.selector} controls={props.controls} measurement={props.renderMeasurement?.(previewContext)}
+    view={view} labels={labels}
+    preview={<PropertyPreview {...previewProps} context={previewContext} zoom={session.zoom * 100}
+      onZoom={percent => { setPlaying(false); dispatch({ type: 'zoom', zoom: percent / 100 }); }} />}
     playing={playing} onPlayingChange={setPlaying} onRecenterPreview={props.onRecenterPreview}
+    onResetPreview={() => { props.onResetPreview(); dispatch({ type: 'zoom', zoom: 1 }); }}
+    canResetPreview={props.canResetPreview || session.zoom !== 1}
     onFormulaOpen={open => dispatch({ type: 'formula', open })}
-    onTextChange={text => { setNotice(''); dispatch({ type: 'text', text }); }}
-    onGestureStart={handleId => { setPlaying(false); setNotice(''); dispatch({ type: 'begin', handleId }); }}
-    onHandleChange={(handleId, point) => dispatch({ type: 'move', handleId, point })}
-    onHandleNudge={(handleId, command) => dispatch({ type: 'nudge', handleId, command })}
-    onGestureEnd={() => dispatch({ type: 'end' })}
-    onGestureCancel={() => dispatch({ type: 'cancel' })}
-    onReset={() => { setNotice(''); dispatch({ type: 'reset' }); }}
-    onRevert={() => { setNotice(''); dispatch({ type: 'acknowledge', definition: applied, baseline }); }}
-    onApply={apply}
-    onZoomChange={zoom => { setPlaying(false); dispatch({ type: 'zoom', zoom }); }} />;
+    editing={{
+      onTextChange: text => { setNotice(''); dispatch({ type: 'text', text }); },
+      onGestureStart: handleId => { setPlaying(false); setNotice(''); dispatch({ type: 'begin', handleId }); },
+      onHandleChange: (handleId, point) => dispatch({ type: 'move', handleId, point }),
+      onHandleNudge: (handleId, command) => dispatch({ type: 'nudge', handleId, command }),
+      onGestureEnd: () => dispatch({ type: 'end' }),
+      onGestureCancel: () => dispatch({ type: 'cancel' }),
+      onReset: () => { setNotice(''); dispatch({ type: 'reset' }); },
+      onRevert: () => { setNotice(''); dispatch({ type: 'acknowledge', definition: applied, baseline }); },
+      onApply: apply,
+    }}
+    onZoomChange={zoom => { setPlaying(false); dispatch({ type: 'zoom', zoom }); }}
+    onPlaybackZoom={zoom => dispatch({ type: 'zoom', zoom })} />;
 }

@@ -25,8 +25,6 @@ import CanvasControls from './components/CanvasControls';
 import CanvasDetailControl from './components/CanvasDetailControl';
 import { CanvasPromptQueues, type QueueReveal } from './components/prompt-queue/CanvasPromptQueues';
 import { ensurePromptQueue, supportsPromptQueue } from './store/prompt-queues';
-import { decideQueueInvocation, type QueueInvocationOrigin } from './lib/prompt-queue/invocation';
-import { sideAnchorOffset } from './lib/canvas-dimensions';
 import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
@@ -53,7 +51,7 @@ import { useCanvasSelectionCard, useCanvasToolCard } from './lib/use-canvas-tool
 import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from './lib/canvas-editing';
 import { useContextInspection } from './lib/context-inspection';
 import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
-import { createEdgeAnchorResolver, positionNodeAtConnectionEnd, supportsFixedPorts } from './lib/edge-anchors';
+import { createEdgeAnchorResolver, handleSide, positionNodeAtConnectionEnd, supportsFixedPorts } from './lib/edge-anchors';
 import { createEdgeRoutingContext } from './lib/edge-path';
 import { docxHighlightsVersion, subscribeDocxHighlights } from './lib/docx-highlight-drafts';
 import { liveDocxRulerNode } from './lib/docx-ruler-data';
@@ -313,8 +311,9 @@ function Canvas() {
     sum + (n.data.attachments?.length ?? 0) + (['markdown', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
   const rfInstance = useRef<ReactFlowInstance<ThoughtNodeType, ThoughtEdge> | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const queueGesture = useRef<QueueInvocationOrigin | null>(null);
+  const queueGesture = useRef<{ projectId: string; nodeId: string } | null>(null);
   const [queueReveal, setQueueReveal] = useState<QueueReveal | null>(null);
+  const revealedQueueSequence = useRef(-1);
   useLayoutEffect(() => {
     if (!canvasRef.current) return;
     return observeCanvasSidebarCamera(canvasRef.current, (dx, dy) => {
@@ -853,6 +852,30 @@ function Canvas() {
     [addCrossLink]
   );
 
+  const revealPromptQueue = useCallback((projectId: string, nodeId: string) => {
+    const flow = rfInstance.current;
+    if (!flow?.getInternalNode(nodeId)) return;
+    const queueId = ensurePromptQueue(projectId, nodeId, { nodeId, side: 'bottom', offsetY: 0 }, flow.getNodesBounds([nodeId]));
+    if (queueId) setQueueReveal(previous => ({ queueId, sequence: (previous?.sequence ?? 0) + 1 }));
+  }, []);
+
+  const onOutputDoubleClick = useCallback((event: React.MouseEvent) => {
+    if (event.button !== 0 || isViewerMode || isParadigm || layoutPreview) return;
+    const port = event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[data-connection-role="source"].connectablestart') : null;
+    const parentId = port?.dataset.nodeid;
+    const sourceHandle = port?.dataset.handleid;
+    const side = handleSide(sourceHandle);
+    if (!parentId || !side) return;
+    const project = useProjects.getState();
+    const parent = useStore.getState().nodes.find(node => node.id === parentId);
+    if (!project.activeId || project.switching || !parent) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (supportsPromptQueue(parent) && parent.data.isLoading) revealPromptQueue(project.activeId, parentId);
+    else createQuestionDraft({ parentId, sourceHandle, extensionSide: side });
+  }, [isParadigm, layoutPreview, revealPromptQueue]);
+
   // Wire-drag must never start a text selection in the cards it crosses
   const onConnectStart = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectStart']>>((event, start) => {
     // A touch release can synthesize a click on the original tick after wiring.
@@ -863,14 +886,7 @@ function Canvas() {
       const node = useStore.getState().nodes.find(item => item.id === start.nodeId);
       const project = useProjects.getState();
       if (!project.switching && project.activeId && supportsPromptQueue(node) && node.data.isLoading) {
-        const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-connection-role="source"]') : null;
-        const side = target?.dataset.connectionSide;
-        const offsetY = target?.dataset.promptProxyOffset;
-        const height = rfInstance.current?.getNodesBounds([node.id]).height ?? node.height ?? 240;
-        queueGesture.current = { projectId: project.activeId, nodeId: node.id, runningAtStart: true, eligibleConversation: true,
-          sourceKind: 'graph-handle', sourceHandle: start.handleId, anchor: { nodeId: node.id,
-            side: side === 'left' || side === 'right' ? side : 'bottom',
-            offsetY: offsetY === undefined ? sideAnchorOffset(height) : Number(offsetY) } };
+        queueGesture.current = { projectId: project.activeId, nodeId: node.id };
       }
     }
     window.getSelection()?.removeAllRanges();
@@ -906,30 +922,13 @@ function Canvas() {
       }
       return;
     }
+    if (queueOrigin?.nodeId === parentId) {
+      if (surface?.matches('.react-flow__pane') && canvasRef.current?.contains(surface)) revealPromptQueue(queueOrigin.projectId, parentId);
+      return;
+    }
     if (fixedLayout && !surface?.matches('.react-flow__pane')) return;
     const end = rfInstance.current?.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     if (!end) return;
-    const st = useStore.getState();
-    if (st.nodes.find((n) => n.id === parentId)?.data.stepKind === 'frame') return;
-    if (queueOrigin?.nodeId === parentId) {
-      const bounds = rfInstance.current?.getNodesBounds([parentId]);
-      const project = useProjects.getState();
-      const originalAnchor = queueOrigin.anchor;
-      if (!bounds || !project.activeId) return;
-      const below = end.y > bounds.y + bounds.height && end.x >= bounds.x && end.x <= bounds.x + bounds.width;
-      const anchor = originalAnchor.side === 'bottom' && !below ? { ...originalAnchor,
-        side: end.x < bounds.x + bounds.width / 2 ? 'left' as const : 'right' as const } : originalAnchor;
-      const invocation = decideQueueInvocation({
-        origin: { ...queueOrigin, anchor }, activeProjectId: project.activeId,
-        target: surface?.matches('.react-flow__pane') && canvasRef.current?.contains(surface) ? { kind: 'blank', position: end } : { kind: 'blocked-ui' },
-        sourceExists: st.nodes.some(node => node.id === parentId), writable: !isViewerMode && !project.switching,
-      });
-      if (invocation.kind === 'queue') {
-        const queueId = ensurePromptQueue(project.activeId, parentId, invocation.anchor, bounds, invocation.position);
-        if (queueId) setQueueReveal(previous => ({ queueId, sequence: (previous?.sequence ?? 0) + 1 }));
-      }
-      return;
-    }
     const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle });
     const node = useStore.getState().nodes.find(item => item.id === id);
     if (node) {
@@ -937,7 +936,7 @@ function Canvas() {
       // The pointer already chose a visible location; keep this viewport and zoom.
       prevNodeCount.current = useStore.getState().nodes.length;
     }
-  }, [isParadigm, fixedLayout]);
+  }, [isParadigm, fixedLayout, revealPromptQueue]);
 
   // Reading and formatting have independent targets. Single clicks only select.
   const attachmentNavigation = useAttachmentNavigation(pendingAttachments);
@@ -1373,6 +1372,7 @@ function Canvas() {
       <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <div
         data-canvas-pane data-cursor="neutral"
+        onDoubleClickCapture={onOutputDoubleClick}
         onDoubleClick={(e) => {
           // Double-click on empty canvas → drop an ask node right there
           // Node headers handle their own reading gesture.
@@ -1580,7 +1580,7 @@ function Canvas() {
         <NativeGraphSource />
         <CanvasWheelZoom />
         {!isParadigm && !isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
-          reveal={queueReveal} disabled={!!layoutPreview} />}
+          reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
         {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
         <ThoughtMapPill />
