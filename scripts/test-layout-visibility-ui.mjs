@@ -544,7 +544,10 @@ try {
         await check(entry, `Highlight row / ${width} / ${lang}`,
           { selector: 'input, button', required: ['input[type="checkbox"]', 'button'], singleRow: '.overview-highlight-excerpt' }, async () => {
             const excerpt = entry.locator('.overview-highlight-excerpt');
-            await excerpt.focus();
+            // Keyboard hints need keyboard input after the preceding pointer clicks.
+            await entry.getByRole('checkbox').focus();
+            await page.keyboard.press('Tab');
+            assert.ok(await excerpt.evaluate(el => el === document.activeElement), 'Tab moves from the checkbox to the excerpt');
             assert.ok(await excerpt.evaluate(el => el.scrollWidth > el.clientWidth), 'Fixture exercises a clipped excerpt');
             await page.getByRole('tooltip', { name: (await excerpt.textContent()).trim(), exact: true }).waitFor();
             await page.keyboard.press('ArrowRight');
