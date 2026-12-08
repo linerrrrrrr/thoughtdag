@@ -152,7 +152,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
       setFolderLaunch('idle');
     } catch { setFolderLaunch('failed'); }
   }
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError(describe(e)); }

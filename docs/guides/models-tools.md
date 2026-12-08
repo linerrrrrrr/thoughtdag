@@ -18,6 +18,8 @@ Select **Agent execution** in the question composer. Connect a code node to the 
 
 Existing output belongs to the last run. Select **Run** on the code node to execute the new source.
 
+You can also ask Codex to place document files on the canvas. For example, “Split this .docx by chapter and add each chapter as a file node.” It saves the chapter files in the canvas folder and creates a native file node for each one. The nodes retain the original files and use the same reading and editing controls as files added through **Canvas files**. Refer to a file node's number when requesting later changes to its document.
+
 ## Enable search and tools
 
 Every ask box has **web search** and **scholarly search** switches. They determine which retrieval capabilities the generation may use; the model still decides whether to call them for the question. Search progress and supported references remain with the answer. Enable only the tools needed for the current task.

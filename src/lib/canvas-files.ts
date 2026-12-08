@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import type { Attachment } from '../types';
+import type { Attachment, ThoughtNode } from '../types';
 import { t } from '../i18n';
 import { canvasFiles, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { newNodeWidth } from './node-geometry';
+import { placeNewNodes } from './layout';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
 export const useFilePanel = create<{ canvasId?: string; target?: FileTarget }>(() => ({}));
@@ -26,12 +27,23 @@ export function readTreeDrag(transfer: DataTransfer, canvasId: string): TreeDrag
 
 /** Bind the existing disk entry before publishing the node so the background
  * synchronizer never materializes a second copy during import. */
-export async function placeTreeFile(canvasId: string, path: string, position: { x: number; y: number }) {
-  const active = () => !useProjects.getState().switching && useProjects.getState().activeId === canvasId;
-  if (!active()) return;
+export async function placeTreeFile(canvasId: string, path: string, position: { x: number; y: number }, options: {
+  displayName?: string;
+  findRoom?: boolean;
+  assertCurrent?: () => void;
+  signal?: AbortSignal;
+} = {}): Promise<ThoughtNode | undefined> {
+  const ownsCanvas = () => !useProjects.getState().switching && useProjects.getState().activeId === canvasId;
+  function assertActive() {
+    options.signal?.throwIfAborted();
+    options.assertCurrent?.();
+    return ownsCanvas();
+  }
+  if (!assertActive()) return;
   const [{ base64, revision }, { processFile, TEXT_EXTENSIONS, HTML_EXTENSIONS }, { buildContentNode }] = await Promise.all([
     canvasFiles(canvasId, { op: 'treeRead', path }), import('./attachments'), import('./content'),
   ]);
+  if (!assertActive()) return;
   const name = path.split('/').pop()!;
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const formats: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
@@ -39,35 +51,49 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ipynb: 'application/x-ipynb+json' };
   const type = formats[ext] ?? (HTML_EXTENSIONS.test(name) ? 'text/html' : TEXT_EXTENSIONS.test(name) ? 'text/plain' : '');
   const file = new File([decodeBytes(base64)], name, { type });
-  let published: Promise<void> | undefined;
-  let attached = false;
-  const node = buildContentNode('file', position);
+  let published: Promise<ThoughtNode | undefined> | undefined;
+  let attached: ThoughtNode | undefined;
+  const node = buildContentNode('file', position, { displayName: options.displayName });
   function publish(attachment: Attachment) {
-    if (!active()) return false;
+    if (!assertActive()) return false;
     node.data.attachments = [{ ...attachment, treePath: path, nodeFileRevision: revision }];
     published = canvasFiles(canvasId, { op: 'treeBind', path, nodeId: node.id, attachmentId: attachment.id, revision }).then(() => {
-      if (!active()) return;
+      if (!assertActive()) return;
       const graph = useStore.getState();
       graph.pushHistory();
-      graph.setNodes([...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }]);
+      const nodes = [...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }];
+      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], position) : nodes);
       graph.pushHistory();
-      attached = true;
+      attached = useStore.getState().nodes.find(item => item.id === node.id);
       fileTreeChanged();
+      return attached;
     });
     // Extraction can continue after the initial node is visible. Defer reporting
     // a binding error to the initiating action even if extraction is still busy.
     void published.catch(() => {});
   }
-  if (type) {
-    await processFile(file, { add: publish, update: (id, patch) => {
-      if (!active()) return;
-      if (attached) useStore.getState().setAttachmentData(node.id, id, patch);
-      else if (node.data.attachments?.[0]) Object.assign(node.data.attachments[0], patch);
-    } });
-    if (!published && active()) throw new Error(t('attach.readFailed'));
-  } else {
-    publish(await internAttachment({ id: crypto.randomUUID(), name, type: 'application/octet-stream',
-      size: file.size, content: base64, opaqueFile: true, addedAt: new Date().toISOString() }));
+  try {
+    if (type) {
+      await processFile(file, { add: publish, signal: options.signal, update: (id, patch) => {
+        // A cancelled turn cannot publish a new node, but extraction for an
+        // already published file must still settle its visible loading state.
+        if (!ownsCanvas() || (!attached && options.signal?.aborted)) return;
+        if (attached) useStore.getState().setAttachmentData(node.id, id, patch);
+        else if (node.data.attachments?.[0]) Object.assign(node.data.attachments[0], patch);
+      } });
+    } else {
+      publish(await internAttachment({ id: crypto.randomUUID(), name, type: 'application/octet-stream',
+        size: file.size, content: base64, opaqueFile: true, addedAt: new Date().toISOString() }));
+    }
+  } catch (error) {
+    // Extraction may finish after publication. Once the node exists, retain
+    // its receipt instead of inviting a second creation after a preview error.
+    if (!published || !await published) throw error;
+    if (ownsCanvas() && node.data.attachments?.[0]) {
+      useStore.getState().setAttachmentData(node.id, node.data.attachments[0].id, { isExtracting: false });
+    }
   }
-  await published;
+  if (!published && assertActive()) throw new Error(t('attach.readFailed'));
+  const result = await published;
+  return result && (ownsCanvas() ? useStore.getState().nodes.find(item => item.id === result.id) ?? result : result);
 }

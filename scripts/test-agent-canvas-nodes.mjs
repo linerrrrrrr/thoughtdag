@@ -1,11 +1,14 @@
 // Replay the failed #6 edit through the normal question action and a real browser.
 // --live replaces the scripted tool caller with the installed, signed-in Codex runtime.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from 'docx';
+import { PDFDocument } from 'pdf-lib';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import codex from '../runtime/agents/codex.cjs';
 import canvasProtocol from '../runtime/agents/canvas-tools.cjs';
@@ -26,9 +29,12 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const receipts = new Map(), errors = [], called = [];
+  const fileReceipts = [], fileBytes = new Map();
   let request, codeExecutions = 0;
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
-  page.on('request', r => { if (r.url().endsWith('/__thoughtdag_run') && r.method() === 'POST') codeExecutions++; });
+  page.on('request', r => {
+    if (r.url().endsWith('/__thoughtdag_run') && r.method() === 'POST' && r.postDataJSON()?.op === 'start') codeExecutions++;
+  });
   await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
   const catalog = live ? await runtime.models() : { installed: true, default: 'codex/test', models: [{ provider: 'codex', id: 'test', name: 'Test' }] };
   assert.ok(catalog.installed && catalog.default, 'A local Codex model is required for --live');
@@ -89,15 +95,15 @@ try {
       const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
       const material = window.__store.getState().nodes.find(n => n.data.nodeNumber === 7);
       const canvasId = window.__projects.getState().activeId;
-      const listed = (tag, text, part = 'question', layer = 'material') => {
+      const listed = async (tag, text, part = 'question', layer = 'material') => {
         const message = { role: 'user', content: tag + '\n' + text, canvasSource: { nodeId: material.id, part, layer } };
-        return createCanvasNodeTools(canvasId, ownerId, '', [message]).execute('canvas_list_nodes', {}).nodes.map(n => n.kind);
+        return (await createCanvasNodeTools(canvasId, ownerId, '', [message]).execute('canvas_list_nodes', {})).nodes.map(n => n.kind);
       };
-      return [
+      return Promise.all([
         listed('[Markdown]', material.data.question), listed('[Note]', material.data.question),
         listed('[Note]', 'excerpt'), listed('[Markdown]', material.data.question, 'attachment'),
         listed('[Markdown]', material.data.question, 'question', 'reference'),
-      ];
+      ]);
     }, id);
     assert.deepEqual(access, [['markdown'], ['markdown'], [], [], []]);
     let sequence = 0;
@@ -126,14 +132,21 @@ try {
     success(await call('canvas_edit_node', { nodeNumber: 6, revision: read.revision, source: replacement }));
     assert.equal((await node()).question, replacement);
     assert.equal((await call('canvas_edit_node', { nodeNumber: 6, revision: read.revision, source: 'stale' })).success, false);
+    await page.evaluate(id => {
+      const node = window.__store.getState().nodes.find(node => node.id === id);
+      return window.__rf.setCenter(node.position.x + node.width / 2, node.position.y + 220, { zoom: 1 });
+    }, id);
     const diff = card.locator('[data-runnable-diff]');
     await diff.waitFor();
+    await diff.locator('summary').click();
     assert.ok((await diff.innerText()).includes('-' + source));
     assert.ok((await diff.innerText()).includes('+import sympy'));
-    assert.equal(await card.locator('.runnable-source-view').textContent(), replacement);
+    assert.equal(await card.locator('[data-runnable-source-view] code').textContent(), replacement);
     assert.equal((await card.locator('[data-runnable-output]').textContent()).trim(), '15');
     const schema = canvasProtocol.canvasTools.find(tool => tool.name === 'canvas_create_node').inputSchema;
     assert.ok(schema.properties.kind.enum.includes('markdown'));
+    assert.ok(schema.properties.kind.enum.includes('file'));
+    assert.equal(schema.properties.filePath.type, 'string');
     const args = { kind: 'markdown', source: '3*x**2' };
     const created = success(await call('canvas_create_node', args, 'same-native-call'));
     assert.equal(created.kind, 'markdown');
@@ -146,6 +159,296 @@ try {
     assert.equal(success(await call('canvas_read_node', { nodeNumber: legacy.nodeNumber })).kind, 'markdown');
     const cell = success(await call('canvas_create_node', { kind: 'notebook-cell', source: 'x**3' }));
     success(await call('canvas_edit_node', { nodeNumber: cell.nodeNumber, revision: cell.revision, source: '3*x**2' }));
+
+    // Generated files already live in the visible canvas folder. Importing
+    // them must bind that exact file, preserve its binary source, and create
+    // one native material per file without an application-shell handoff.
+    const fileRoot = path.resolve(request.cwd, '../..');
+    const chapterNames = ['00 封面与摘要.docx', '01 第一章.docx', '02 第二章.docx', '03 第三章.docx',
+      '04 第四章.docx', '05 第五章.docx', '06 参考文献.docx'];
+    const chapterPaths = chapterNames.map(name => 'chapters/' + name);
+    await mkdir(path.join(fileRoot, 'chapters'), { recursive: true });
+    for (const [index, filePath] of chapterPaths.entries()) {
+      const bytes = await chapterDocument(index);
+      fileBytes.set(filePath, bytes);
+      await writeFile(path.join(fileRoot, filePath), bytes);
+    }
+    const fileArgs = chapterPaths.map((filePath, index) => ({ kind: 'file', filePath,
+      ...(index && { displayName: `  Chapter ${index}\n  document  ` }) }));
+    fileReceipts.push(success(await call('canvas_create_node', fileArgs[0], 'first-native-file')));
+    fileReceipts.push(...await Promise.all(fileArgs.slice(1).map(async args => success(await call('canvas_create_node', args)))));
+    assert.deepEqual(success(await call('canvas_create_node', fileArgs[0], 'first-native-file')), fileReceipts[0],
+      'Replaying a native call returns the original receipt without a duplicate file node');
+    assert.equal(new Set(fileReceipts.map(file => file.nodeNumber)).size, 7);
+    assert.equal(new Set(fileReceipts.map(file => file.attachmentId)).size, 7);
+    for (const [index, file] of fileReceipts.entries()) {
+      const expected = fileBytes.get(chapterPaths[index]);
+      assert.equal(file.kind, 'file');
+      assert.equal(file.filePath, chapterPaths[index]);
+      assert.equal(file.name, chapterNames[index]);
+      assert.equal(file.mimeType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      assert.equal(file.size, expected.length);
+      assert.equal(file.revision, hash(expected));
+      assert.equal(file.opaqueFile, false);
+      assert.equal(file.displayName, index ? `Chapter ${index} document` : '');
+      assert.ok(!Object.hasOwn(file, 'source'), 'A binary document must not masquerade as editable node source');
+      const current = success(await call('canvas_read_node', { nodeNumber: file.nodeNumber }));
+      assert.deepEqual(current, file);
+      const rejected = await call('canvas_edit_node', { nodeNumber: file.nodeNumber, revision: file.revision, source: 'not a document' });
+      assert.equal(rejected.success, false, 'File edits use the native document rather than the text-node API');
+      assert.match(rejected.text, /file|document/i);
+    }
+    const listedFiles = success(await call('canvas_list_nodes', {})).nodes.filter(node => node.kind === 'file');
+    assert.equal(listedFiles.length, 7);
+    assert.deepEqual(listedFiles.map(node => node.nodeNumber).sort((a, b) => a - b), fileReceipts.map(node => node.nodeNumber).sort((a, b) => a - b));
+    assert.deepEqual(listedFiles.map(node => node.preview).sort(), [...chapterNames].sort());
+    assert.ok(listedFiles.every(node => !Object.hasOwn(node, 'filePath')), 'Listing is a summary; read resolves the current native path');
+    const fileAccess = await page.evaluate(async ({ ownerId, number }) => {
+      const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+      const file = window.__store.getState().nodes.find(node => node.data.nodeNumber === number);
+      const canvasId = window.__projects.getState().activeId;
+      const listed = async (question = '', attachmentId, role = 'user') => {
+        const messages = attachmentId ? [{ role, content: 'A document excerpt',
+          canvasSource: { nodeId: file.id, part: 'attachment', attachmentId, layer: 'material' } }] : [];
+        return (await createCanvasNodeTools(canvasId, ownerId, question, messages).execute('canvas_list_nodes', {}))
+          .nodes.filter(node => node.kind === 'file').map(node => node.nodeNumber);
+      };
+      return Promise.all([listed(), listed(`#${number}`), listed('', file.data.attachments[0].id),
+        listed('', 'unrelated-attachment'), listed('', file.data.attachments[0].id, 'assistant')]);
+    }, { ownerId: id, number: fileReceipts[0].nodeNumber });
+    assert.deepEqual(fileAccess, [[], [fileReceipts[0].nodeNumber], [fileReceipts[0].nodeNumber], [], []],
+      'File discovery remains limited to explicit references, supplied attachments, and this turn\'s outputs');
+    const placedFiles = await page.evaluate(async () => {
+      const { nodeHeight } = await import('/src/lib/layout.ts');
+      return window.__store.getState().nodes.filter(node => node.data.stepKind === 'file').map(node => ({
+        id: node.id, number: node.data.nodeNumber, x: node.position.x, y: node.position.y,
+        width: node.width, height: nodeHeight(node), attachments: node.data.attachments,
+      }));
+    });
+    assert.equal(placedFiles.length, 7, 'Seven chapter files create exactly seven native file nodes');
+    assert.ok(placedFiles.every(node => node.attachments.length === 1));
+    for (let index = 0; index < placedFiles.length; index++) {
+      for (const other of placedFiles.slice(index + 1)) {
+        const node = placedFiles[index];
+        assert.ok(node.x + node.width <= other.x || other.x + other.width <= node.x
+          || node.y + node.height <= other.y || other.y + other.height <= node.y,
+        `File nodes #${node.number} and #${other.number} must not overlap`);
+      }
+    }
+    await assertFileBytes(page, fileBytes);
+    for (const [filePath, expected] of fileBytes) assert.deepEqual(await readFile(path.join(fileRoot, filePath)), expected);
+    if (process.env.SCREENSHOT_PATH) {
+      await page.evaluate(number => {
+        window.__store.getState().setSelectedNodeId(null);
+        window.__ui.getState().setPanelOpen(false);
+        const node = window.__store.getState().nodes.find(node => node.data.nodeNumber === number);
+        return window.__rf.setCenter(node.position.x + node.width / 2, node.position.y + 220, { zoom: 1 });
+      }, fileReceipts[0].nodeNumber);
+      const document = page.locator(`[data-document-card="${fileReceipts[0].attachmentId}"]`);
+      await document.getByText('中文正文、格式和原始文件均须保留。', { exact: false }).first().waitFor();
+      await page.screenshot({ path: process.env.SCREENSHOT_PATH });
+    }
+
+    // Each import is one undo step and redo restores the same attachment,
+    // rather than leaving an empty card or copying the source file again.
+    const lastFile = fileReceipts.reduce((latest, file) => file.nodeNumber > latest.nodeNumber ? file : latest);
+    await page.evaluate(() => window.__store.getState().undo());
+    assert.equal(await page.evaluate(number => window.__store.getState().nodes.some(node => node.data.nodeNumber === number), lastFile.nodeNumber), false);
+    await page.evaluate(() => window.__store.getState().redo());
+    assert.deepEqual(success(await call('canvas_read_node', { nodeNumber: lastFile.nodeNumber })), lastFile);
+    await assertFileBytes(page, fileBytes);
+
+    // A later native save must be visible through the file read tool and
+    // retained in the application's binary vault before success is returned.
+    const editedBytes = await chapterDocument(0, 'Edited in the native file');
+    await writeFile(path.join(fileRoot, chapterPaths[0]), editedBytes);
+    fileBytes.set(chapterPaths[0], editedBytes);
+    const editedFile = success(await call('canvas_read_node', { nodeNumber: fileReceipts[0].nodeNumber }));
+    assert.equal(editedFile.revision, hash(editedBytes));
+    assert.notEqual(editedFile.revision, fileReceipts[0].revision);
+    assert.equal(editedFile.attachmentId, fileReceipts[0].attachmentId);
+    assert.equal(editedFile.filePath, chapterPaths[0]);
+    fileReceipts[0] = editedFile;
+    await assertFileBytes(page, fileBytes);
+
+    // Resolve a moved disk file by its stable binding, not a stale path
+    // copied from the canvas graph. Restore it for the remaining fixtures.
+    const movedPath = 'chapters/01 renamed chapter.docx';
+    await rename(path.join(fileRoot, chapterPaths[1]), path.join(fileRoot, movedPath));
+    try {
+      const moved = success(await call('canvas_read_node', { nodeNumber: fileReceipts[1].nodeNumber }));
+      assert.equal(moved.filePath, movedPath);
+      assert.equal(moved.attachmentId, fileReceipts[1].attachmentId);
+      assert.equal(moved.revision, fileReceipts[1].revision);
+    } finally { await rename(path.join(fileRoot, movedPath), path.join(fileRoot, chapterPaths[1])); }
+    assert.equal(success(await call('canvas_read_node', { nodeNumber: fileReceipts[1].nodeNumber })).filePath, chapterPaths[1]);
+
+    const graphSize = () => page.evaluate(() => window.__store.getState().nodes.length);
+    const beforeFailures = await graphSize();
+    for (const args of [
+      { kind: 'file' }, { kind: 'file', filePath: '' }, { kind: 'file', filePath: 42 },
+      { kind: 'file', filePath: chapterPaths[0], source: 'not binary input' },
+      { kind: 'markdown', source: 'text', filePath: chapterPaths[0] },
+      ...['chapters/missing.docx', '../escape.docx', '/tmp/external.docx', 'C:\\outside\\file.docx',
+        'file:///tmp/external.docx', 'https://example.com/file.docx', '.thoughtdag/work/private.docx',
+        'chapters/../00.docx', 'chapters\\00.docx', 'chapters'].map(filePath => ({ kind: 'file', filePath })),
+    ]) {
+      const reply = await call('canvas_create_node', args);
+      assert.equal(reply.success, false, JSON.stringify(args));
+      assert.equal(await graphSize(), beforeFailures, 'A rejected file import must not publish an empty node');
+    }
+
+    const storageRoute = '**/__thoughtdag_storage';
+    const rejectBind = async route => {
+      const body = route.request().postDataJSON();
+      if (body?.op === 'document' && body.request?.op === 'treeBind') {
+        await route.fulfill({ json: { treeError: 'changed' } });
+      } else await route.continue();
+    };
+    await page.route(storageRoute, rejectBind);
+    try {
+      assert.equal((await call('canvas_create_node', { kind: 'file', filePath: chapterPaths[0] })).success, false);
+      assert.equal(await graphSize(), beforeFailures, 'Binding failure must not publish a node or report success');
+    } finally { await page.unroute(storageRoute, rejectBind); }
+
+    // A post-publication persistence failure is different from an import
+    // failure: retain its applied receipt so replay never repeats the write.
+    let boundBeforeFailure = false;
+    const rejectGraphSave = async route => {
+      const body = route.request().postDataJSON();
+      if (body?.op === 'document' && body.request?.op === 'treeBind') boundBeforeFailure = true;
+      if (boundBeforeFailure && body?.op === 'compareSet' && body.key?.startsWith('thoughtdag:project:')) {
+        await route.fulfill({ status: 500, json: { error: 'Fixture canvas save failure' } });
+      } else await route.continue();
+    };
+    await page.route(storageRoute, rejectGraphSave);
+    try {
+      const args = { kind: 'file', filePath: chapterPaths[0] };
+      const reply = await call('canvas_create_node', args, 'save-failure-file');
+      assert.equal(reply.success, false);
+      assert.match(reply.text, /live canvas changed but saving failed/i);
+      assert.match(reply.text, /Do not repeat the mutation/);
+      const applied = JSON.parse(reply.text.split('\n').at(-1));
+      assert.equal(applied.kind, 'file');
+      assert.equal(applied.filePath, chapterPaths[0]);
+      assert.equal(await graphSize(), beforeFailures + 1);
+      assert.deepEqual(await call('canvas_create_node', args, 'save-failure-file'), reply);
+      assert.equal(await graphSize(), beforeFailures + 1, 'A failed persistence receipt is replayed without another node');
+    } finally { await page.unroute(storageRoute, rejectGraphSave); }
+    await page.evaluate(async () => {
+      const { flushPendingWrites } = await import('/src/lib/persistence.ts');
+      await flushPendingWrites();
+      window.__store.getState().undo();
+      await flushPendingWrites();
+    });
+    assert.equal(await graphSize(), beforeFailures);
+
+    // Pause real host replies at both asynchronous boundaries. A turn that
+    // loses its canvas, owner or abort signal cannot publish after the reply.
+    for (const operation of ['treeRead', 'treeBind']) {
+      for (const change of ['switch', 'abort', 'delete-owner']) {
+        const intercepted = Promise.withResolvers(), release = Promise.withResolvers();
+        const timeout = setTimeout(() => intercepted.reject(new Error(`Missing ${operation} request for ${change}`)), 30000);
+        const hold = async route => {
+          const body = route.request().postDataJSON();
+          if (body?.op === 'document' && body.request?.op === operation && body.request.path === chapterPaths[0]) {
+            const response = await route.fetch();
+            intercepted.resolve();
+            await release.promise;
+            await route.fulfill({ response });
+          } else await route.continue();
+        };
+        await page.route(storageRoute, hold);
+        try {
+          await page.evaluate(async filePath => {
+            const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+            const { buildContentNode } = await import('/src/lib/content.ts');
+            const owner = buildContentNode('markdown', { x: 0, y: 0 });
+            delete owner.data.stepKind;
+            window.fileGuardOwner = owner.id;
+            window.fileGuardController = new AbortController();
+            window.__store.setState(state => ({ nodes: [...state.nodes, owner] }));
+            const tools = createCanvasNodeTools(window.__projects.getState().activeId, owner.id, '', [], window.fileGuardController.signal);
+            window.pendingFileTool = Promise.resolve().then(() => tools.execute('canvas_create_node', { kind: 'file', filePath }))
+              .then(result => ({ success: true, result }), error => ({ success: false, message: error.message }));
+          }, chapterPaths[0]);
+          await intercepted.promise;
+          await page.evaluate(change => {
+            if (change === 'switch') window.__projects.setState({ switching: true });
+            if (change === 'abort') window.fileGuardController.abort();
+            if (change === 'delete-owner') window.__store.setState(state => ({ nodes: state.nodes.filter(node => node.id !== window.fileGuardOwner) }));
+          }, change);
+          release.resolve();
+          const reply = await page.evaluate(() => window.pendingFileTool);
+          assert.equal(reply.success, false, `${change} during ${operation} must reject the import`);
+        } finally {
+          clearTimeout(timeout);
+          release.resolve();
+          await page.unroute(storageRoute, hold);
+          await page.evaluate(() => {
+            window.__projects.setState({ switching: false });
+            window.__store.setState(state => ({ nodes: state.nodes.filter(node => node.id !== window.fileGuardOwner) }));
+          });
+        }
+        assert.equal(await graphSize(), beforeFailures, `${change} during ${operation} must not leave a file node`);
+      }
+    }
+
+    // Cancellation after publication keeps the native material and lets its
+    // preview finish, rather than stranding a permanent extraction spinner.
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText('A document published before its preview finishes.');
+    const pdfBytes = Buffer.from(await pdf.save());
+    const pdfPath = 'chapters/published-preview.pdf';
+    await writeFile(path.join(fileRoot, pdfPath), pdfBytes);
+    const extraction = Promise.withResolvers(), finishExtraction = Promise.withResolvers();
+    const extractionTimeout = setTimeout(() => extraction.reject(new Error('Missing PDF extraction request')), 30000);
+    const holdExtraction = async route => {
+      extraction.resolve();
+      await finishExtraction.promise;
+      await route.fulfill({ json: { text: 'A document published before its preview finishes.', numPages: 1 } });
+    };
+    await page.route('**/api/pdf-extract', holdExtraction);
+    try {
+      await page.evaluate(async filePath => {
+        const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+        const { buildContentNode } = await import('/src/lib/content.ts');
+        const owner = buildContentNode('markdown', { x: 0, y: 0 });
+        delete owner.data.stepKind;
+        window.fileGuardOwner = owner.id;
+        window.fileGuardController = new AbortController();
+        window.__store.setState(state => ({ nodes: [...state.nodes, owner] }));
+        const tools = createCanvasNodeTools(window.__projects.getState().activeId, owner.id, '', [], window.fileGuardController.signal);
+        window.pendingFileTool = Promise.resolve().then(() => tools.execute('canvas_create_node', { kind: 'file', filePath }))
+          .then(result => ({ success: true, result }), error => ({ success: false, message: error.message }));
+      }, pdfPath);
+      await extraction.promise;
+      await page.waitForFunction(filePath => window.__store.getState().nodes.some(node => node.data.stepKind === 'file'
+        && node.data.attachments[0]?.treePath === filePath && node.data.attachments[0].isExtracting), pdfPath);
+      await page.evaluate(() => window.fileGuardController.abort());
+      finishExtraction.resolve();
+      const published = await page.evaluate(() => window.pendingFileTool);
+      assert.equal(published.success, true, published.message);
+      assert.equal(published.result.filePath, pdfPath);
+      const imported = await page.evaluate(async filePath => {
+        const { nodeAttachmentBytes } = await import('/src/lib/node-files.ts');
+        const nodes = window.__store.getState().nodes.filter(node => node.data.stepKind === 'file' && node.data.attachments[0]?.treePath === filePath);
+        const attachment = nodes[0].data.attachments[0];
+        return { nodeId: nodes[0].id, count: nodes.length, extracting: attachment.isExtracting, text: attachment.extractedText, base64: await nodeAttachmentBytes(attachment) };
+      }, pdfPath);
+      assert.equal(imported.count, 1);
+      assert.equal(imported.extracting, false);
+      assert.equal(imported.text, 'A document published before its preview finishes.');
+      assert.deepEqual(Buffer.from(imported.base64, 'base64'), pdfBytes);
+      await page.evaluate(nodeId => window.__store.setState(state => ({ nodes: state.nodes.filter(node => node.id !== nodeId) })), imported.nodeId);
+    } finally {
+      clearTimeout(extractionTimeout);
+      finishExtraction.resolve();
+      await page.unroute('**/api/pdf-extract', holdExtraction);
+      await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.filter(node => node.id !== window.fileGuardOwner) })));
+    }
+    assert.equal(await graphSize(), beforeFailures);
+    console.log('PASS: seven native chapter documents, binary fidelity, scoped metadata, replay, collision-free placement, undo/redo and asynchronous import guards.');
     await page.evaluate(async () => {
       const { steerAgentNode } = await import('/src/lib/agents/agent-runtime.ts');
       const asker = window.__store.getState().nodes.find(n => n.data.isLoading);
@@ -171,6 +474,13 @@ try {
   assert.equal((await node()).question, final.question);
   assert.equal(await countMarkdownNodes(), live ? 1 : 2);
   if (!live) assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'notebook-cell').data.question), '3*x**2');
+  if (!live) {
+    await assertFileBytes(page, fileBytes);
+    const restoredFiles = await page.evaluate(() => window.__store.getState().nodes.filter(node => node.data.stepKind === 'file')
+      .map(node => ({ nodeNumber: node.data.nodeNumber, attachmentId: node.data.attachments[0].id, filePath: node.data.attachments[0].treePath })));
+    assert.deepEqual(restoredFiles.sort((a, b) => a.nodeNumber - b.nodeNumber), fileReceipts.map(({ nodeNumber, attachmentId, filePath }) =>
+      ({ nodeNumber, attachmentId, filePath })).sort((a, b) => a.nodeNumber - b.nodeNumber));
+  }
   assert.equal(codeExecutions, 0);
   assert.deepEqual(errors, []);
   console.log(live ? 'PASS: installed Codex edited the connected Python node and created a Markdown node; both survived reload.'
@@ -187,4 +497,30 @@ async function assertEventually(check, message) {
   const deadline = Date.now() + 30000;
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(check(), message);
+}
+
+function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+
+async function chapterDocument(index, text = 'Original native document') {
+  return Packer.toBuffer(new Document({ sections: [{ children: [
+    new Paragraph({ children: [new TextRun({ text: `Chapter ${index}: ${text}`, bold: true })] }),
+    new Paragraph('中文正文、格式和原始文件均须保留。'),
+    new Table({ rows: [new TableRow({ children: [
+      new TableCell({ children: [new Paragraph('Chapter')] }),
+      new TableCell({ children: [new Paragraph(String(index))] }),
+    ] })] }),
+  ] }] }));
+}
+
+async function assertFileBytes(page, expected) {
+  const files = await page.evaluate(async () => {
+    const { nodeAttachmentBytes } = await import('/src/lib/node-files.ts');
+    return Promise.all(window.__store.getState().nodes.filter(node => node.data.stepKind === 'file').map(async node => {
+      const attachment = node.data.attachments[0];
+      return { filePath: attachment.treePath, base64: await nodeAttachmentBytes(attachment) };
+    }));
+  });
+  assert.equal(files.length, expected.size);
+  for (const file of files) assert.deepEqual(Buffer.from(file.base64, 'base64'), expected.get(file.filePath),
+    `${file.filePath}: importing and saving a file node must preserve the native bytes`);
 }

@@ -53,7 +53,7 @@
     "test:docx-omml": "node scripts/test-docx-omml-model.mjs && node scripts/test-docx-engine-choice.mjs && node scripts/test-docx-equation-drafts.mjs && node scripts/test-docx-equation-cache.mjs && node scripts/test-docx-equation-operations.mjs && node scripts/test-docx-equation-native.mjs",
     "test:docx-omml-ui": "node scripts/test-docx-omml-ui.mjs",
     "perf:docx-omml": "node scripts/benchmark-docx-omml-ui.mjs",
-    "test:local-files": "node scripts/test-local-target.mjs && node scripts/test-local-files.mjs && node scripts/test-local-files-http.mjs && node scripts/test-named-canvas-folders.mjs",
+    "test:local-files": "node scripts/test-local-target.mjs && node scripts/test-local-files.mjs && node scripts/test-local-files-http.mjs && node scripts/test-named-canvas-folders.mjs && node scripts/test-canvas-file-tree.mjs",
     "test:file-links-ui": "node scripts/test-file-links-ui.mjs",
     "test:layout": "node scripts/test-layout.mjs",
     "test:edge-routing": "node scripts/test-edge-anchors.mjs && node scripts/test-edge-path.mjs && node scripts/test-edge-routing-mature.mjs && node scripts/test-edge-edit.mjs",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +80,17 @@ try {
   await api({ op: 'treeUpload', path: 'Papers/data.bin', base64: binary.toString('base64') });
   const data = await api({ op: 'treeRead', path: 'Papers/data.bin' });
   assert.equal(data.base64, binary.toString('base64'));
+  // A file can change while the renderer parses it. Never bind stale bytes
+  // to a newly published node, and leave no binding behind on rejection.
+  const changing = { nodeId: 'changed-before-bind', attachmentId: 'changed', path: 'Papers/changing.bin' };
+  await api({ op: 'treeUpload', path: changing.path, base64: data.base64 });
+  const beforeChange = await api({ op: 'treeRead', path: changing.path });
+  await writeFile(absolute(changing.path), 'new contents');
+  assert.deepEqual(await api({ op: 'treeBind', ...changing, revision: beforeChange.revision }), { treeError: 'changed' });
+  assert.ok(!(await api({ op: 'treeLayout' })).bindings.some(row => row.nodeId === changing.nodeId));
+  const afterChange = await api({ op: 'treeRead', path: changing.path });
+  assert.deepEqual(await api({ op: 'treeBind', ...changing, revision: afterChange.revision }), { ok: true });
+  assert.equal((await api({ op: 'read', ...changing, name: 'changing.bin' })).base64, encoded('new contents'));
   const binding = { nodeId: 'generic', attachmentId: 'binary', path: 'Papers/data.bin' };
   assert.deepEqual(await api({ op: 'treeBind', ...binding, revision: data.revision }), { ok: true });
   const alias = { ...binding, nodeId: 'another-view', attachmentId: 'another-attachment' };
@@ -125,9 +136,33 @@ try {
   for (const bad of ['../escape', 'C:/escape', 'a\\b', 'NUL', '.thoughtdag', 'a/./b']) {
     assert.deepEqual(await api({ op: 'treeRead', path: bad }), { treeError: 'invalid' });
   }
+  // Agent-created links must not import bytes from outside the canvas folder.
+  // Some Windows installations cannot create symlinks without extra privileges.
+  const outside = path.join(temporary, 'outside');
+  await mkdir(outside);
+  await writeFile(path.join(outside, 'private.txt'), 'outside the canvas');
+  const unsafeRevision = hash('outside the canvas');
+  for (const [name, create] of [
+    ['linked-file.txt', () => symlink(path.join(outside, 'private.txt'), absolute('linked-file.txt'), 'file')],
+    ['linked-directory/private.txt', () => symlink(outside, absolute('linked-directory'), 'dir')],
+    ['hardlinked-file.txt', () => link(path.join(outside, 'private.txt'), absolute('hardlinked-file.txt'))],
+  ]) {
+    try { await create(); }
+    catch (error) {
+      if (['EACCES', 'EPERM', 'ENOTSUP', 'ENOSYS', 'EINVAL'].includes(error.code)) {
+        console.log(`SKIP unsupported filesystem link: ${name} (${error.code})`);
+        continue;
+      }
+      throw error;
+    }
+    const unsafe = { path: name, nodeId: 'unsafe-' + name, attachmentId: 'unsafe', revision: unsafeRevision };
+    assert.ok((await api({ op: 'treeRead', path: name })).treeError, `treeRead must reject ${name}`);
+    assert.ok((await api({ op: 'treeBind', ...unsafe })).treeError, `treeBind must reject ${name}`);
+    assert.ok(!(await api({ op: 'treeList', folders: [] })).bindings.some(row => row.nodeId === unsafe.nodeId));
+  }
   await api({ op: 'deleteCanvas' });
   assert.deepEqual(await readFile(absolute('replacement.bin')), binary);
-  console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, shared-node save conflicts and relink, portable references, layout and isolation');
+  console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, shared-node save conflicts and relink, stale binding rejection, portable references, layout and link isolation');
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

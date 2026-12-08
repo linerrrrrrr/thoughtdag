@@ -501,7 +501,9 @@ function canvasToolResponder(tools: CanvasTools | undefined, isCurrent: () => bo
       const write = name === 'canvas_create_node' || name === 'canvas_edit_node';
       if (write) await flushPendingWrites();
       if (!isCurrent()) throw new Error('The canvas turn has ended.');
-      const result = tools.execute(name, event.arguments);
+      const result = await tools.execute(name, event.arguments, () => {
+        if (!isCurrent()) throw new Error('The canvas turn has ended.');
+      });
       if (write) {
         applied = result;
         await flushPendingWrites();

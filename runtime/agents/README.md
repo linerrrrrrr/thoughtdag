@@ -30,6 +30,14 @@ Editable attachments have ordinary files in the visible canvas folder. Each prom
 
 Codex turns with a live canvas can list, read, create, and edit canvas nodes through native dynamic tools. The host routes each `item/tool/call` to the renderer that owns the run and returns its result through the same request. Edits target the visible node number and the revision returned by a read. A legacy thread without the current tool definitions starts a new thread with the compiled native history. Later turns can resume that thread with its registered tools.
 
+To place a finished document on the canvas, save it in the visible canvas folder and call `canvas_create_node` with `kind: "file"`, its `filePath`, and an optional `displayName`. `filePath` is relative to that folder, uses forward slashes, and identifies an existing file; omit `source`. For example, after saving `../../chapters/01.docx` from `.thoughtdag/work/`, call:
+
+```json
+{ "kind": "file", "filePath": "chapters/01.docx", "displayName": "Chapter 1" }
+```
+
+Each call binds one native file node through the same import path used by the canvas file panel. It preserves the original file bytes and returns the assigned node number and file metadata after saving. The new node is available to `canvas_list_nodes` and `canvas_read_node` during that turn. To revise the document, edit its ordinary file with native file tools; `canvas_edit_node` edits Markdown and code source, not document bytes. For multiple chapter files, call the creation tool once per file and report the confirmed node numbers. When native file nodes are requested, use this tool rather than substituting Markdown links or attempting desktop automation.
+
 Nothing starts at launch. A runtime's process (Pi's rpc, Codex's app-server, a Pi catalog read) is started by the first request that needs it and retires after ten minutes without one (`TD_AGENT_IDLE_MS`); Claude Code runs one process per turn. A launch that never opens the agent group never starts a CLI.
 
 For a local source deployment, `GET /api/agents/models?runtime=codex` reports the backend process's actual lookup and catalog result. Check `error`, `failures`, and `searched` when discovery fails; a successful command in another terminal does not establish what the running backend can access. Fix the reported installation, path, or access problem and recheck the model list. This lookup does not change filesystem permissions or relax the runtime sandbox. Run `npm run test:agent-discovery` for offline regressions covering missing, blocked, recovered, and moved executables.

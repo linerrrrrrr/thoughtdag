@@ -11,9 +11,24 @@ import { useUiStore } from '../ui-store';
 import { nodeDraftKey } from '../node-draft-key';
 import { isViewerMode } from '../viewer';
 import { recordAgentSourceEdit } from './source-edits';
+import { placeTreeFile } from '../canvas-files';
+import { validCanvasPath } from '../canvas-file-layout';
+import { isFileMaterial, openNodeFile } from '../node-files';
 
 type EditableKind = 'markdown' | RunnableKind;
 const editableKind = (kind: unknown): kind is EditableKind => kind === 'markdown' || isRunnableKind(kind);
+const readableKind = (kind: unknown) => editableKind(kind) || kind === 'file';
+
+function fileNodeResult(node: ThoughtNode) {
+  const attachments = node.data.attachments?.filter(isFileMaterial) ?? [];
+  const file = attachments[0];
+  if (attachments.length !== 1 || !file.treePath || !file.nodeFileRevision) {
+    throw new Error('This file node does not have a single available native file.');
+  }
+  return { nodeNumber: node.data.nodeNumber, kind: 'file' as const, displayName: node.data.displayName ?? '',
+    filePath: file.treePath, revision: file.nodeFileRevision, attachmentId: file.id,
+    name: file.name, mimeType: file.type, size: file.size, opaqueFile: file.opaqueFile === true };
+}
 
 interface ReadVersion {
   revision: string;
@@ -32,7 +47,12 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     const origin = message.canvasSource;
     const id = origin?.nodeId ?? origin?.refSourceId;
     const node = id && byId.get(id);
-    if (!node || origin?.part === 'attachment' || message.role !== 'user') continue;
+    if (!node || message.role !== 'user') continue;
+    if (node.data.stepKind === 'file' && origin?.part === 'attachment') {
+      const ids = new Set(origin.attachmentIds ?? (origin.attachmentId ? [origin.attachmentId] : []));
+      if (node.data.attachments?.some(attachment => ids.has(attachment.id) && isFileMaterial(attachment))) allowed.add(node.id);
+    }
+    if (origin?.part === 'attachment') continue;
     // An attachment, summary or highlight excerpt from a node does not
     // expose its full editable body. Match the representation actually sent.
     const data = node.data;
@@ -73,14 +93,15 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     return { nodeNumber: node.data.nodeNumber, ...version };
   }
 
-  function execute(name: string, input: unknown) {
+  function execute(name: string, input: unknown, assertTurnCurrent?: () => void) {
+    assertTurnCurrent?.();
     const { state, owner } = currentCanvas();
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected a JSON object.');
     const args = input as Record<string, unknown>;
     if (name === 'canvas_list_nodes') {
-      return { nodes: state.nodes.filter(node => node.id !== nodeId && allowed.has(node.id) && editableKind(node.data.stepKind))
+      return { nodes: state.nodes.filter(node => node.id !== nodeId && allowed.has(node.id) && readableKind(node.data.stepKind))
         .map(({ data }) => ({ nodeNumber: data.nodeNumber, kind: data.stepKind, displayName: data.displayName ?? '',
-          preview: data.question.split('\n', 1)[0].slice(0, 120) })) };
+          preview: (data.stepKind === 'file' ? data.attachments?.[0]?.name ?? '' : data.question.split('\n', 1)[0]).slice(0, 120) })) };
     }
     const { source, displayName } = args;
     if (source !== undefined && typeof source !== 'string') throw new Error('source must be a string.');
@@ -88,6 +109,24 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (name === 'canvas_create_node') {
       // A worker may still be completing a turn with the previous tool schema.
       const kind = args.kind === 'note' ? 'markdown' : args.kind;
+      if (kind === 'file') {
+        if (source !== undefined) throw new Error('File nodes require filePath and do not accept source. Save the native file first.');
+        if (!validCanvasPath(args.filePath)) throw new Error('Supply filePath relative to the visible canvas folder, using forward slashes.');
+        const assertCurrent = () => {
+          assertTurnCurrent?.();
+          currentCanvas();
+          if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
+        };
+        assertCurrent();
+        return placeTreeFile(canvasId, args.filePath, owner.position, {
+          displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true, assertCurrent, signal,
+        }).then(node => {
+          if (!node) throw new Error('The file was not placed on the canvas.');
+          allowed.add(node.id);
+          return fileNodeResult(node);
+        });
+      }
+      if (args.filePath !== undefined) throw new Error('filePath is only supported for kind=file.');
       if (!editableKind(kind) || typeof source !== 'string') throw new Error('Supply a valid node kind and source.');
       if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
       const id = spawnContentNode(kind, owner.position, {
@@ -100,9 +139,24 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (!Number.isSafeInteger(args.nodeNumber) || Number(args.nodeNumber) < 1) throw new Error('Supply a positive integer nodeNumber.');
     const node = state.nodes.find(item => item.data.nodeNumber === args.nodeNumber);
     const kind = node?.data.stepKind;
-    if (!node || !allowed.has(node.id) || node.id === nodeId || !editableKind(kind)) {
-      throw new Error('No editable node with that number in this turn. Use canvas_list_nodes.');
+    if (!node || !allowed.has(node.id) || node.id === nodeId || !readableKind(kind)) {
+      throw new Error('No available node with that number in this turn. Use canvas_list_nodes.');
     }
+    if (kind === 'file') {
+      if (name === 'canvas_edit_node') throw new Error('Edit the native file using its filePath (relative to the visible canvas folder). File nodes do not accept source edits.');
+      const attachments = node.data.attachments?.filter(isFileMaterial) ?? [];
+      if (attachments.length !== 1) throw new Error('This file node does not have a single native file.');
+      return openNodeFile(canvasId, node.id, attachments[0]).then(file => {
+        assertTurnCurrent?.();
+        const live = currentCanvas().state.nodes.find(item => item.id === node.id);
+        if (!file || !live || live.data.stepKind !== 'file' || !live.data.attachments?.some(item => item.id === attachments[0].id)) {
+          throw new Error('The native file is no longer available.');
+        }
+        return fileNodeResult({ ...live, data: { ...live.data, attachments: live.data.attachments.map(item =>
+          item.id === attachments[0].id ? { ...item, treePath: file.relativePath ?? item.treePath, nodeFileRevision: file.revision } : item) } });
+      });
+    }
+    if (!editableKind(kind)) throw new Error('This node does not have an editable source.');
     if (name === 'canvas_read_node') return read(node, kind);
     if (source === undefined && displayName === undefined) throw new Error('Supply source or displayName to edit.');
     const version = versions.get(node.id);

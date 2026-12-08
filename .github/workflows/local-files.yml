@@ -4,7 +4,16 @@ on:
   pull_request:
     paths:
       - 'runtime/local-file*'
+      - 'runtime/canvas-file-tree.cjs'
+      - 'runtime/managed-documents.cjs'
+      - 'runtime/agents/canvas-tools.cjs'
+      - 'runtime/agents/codex.cjs'
       - 'src/lib/local-*'
+      - 'src/lib/agents/**'
+      - 'src/lib/canvas-files.ts'
+      - 'src/lib/node-files.ts'
+      - 'src/lib/managed-document-file.ts'
+      - 'src/components/CanvasFilesPanel.*'
       - 'src/lib/remark-file-citations.ts'
       - 'src/components/ConversationLink.*'
       - 'src/components/Markdown.tsx'
@@ -14,6 +23,8 @@ on:
       - 'scripts/test-local-*'
       - 'scripts/test-named-canvas-folders.mjs'
       - 'scripts/test-file-links-ui.mjs'
+      - 'scripts/test-canvas-file-tree.mjs'
+      - 'scripts/test-agent-canvas-nodes.mjs'
       - 'package*.json'
       - '.github/workflows/local-files.yml'
   push:
@@ -67,6 +78,11 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS "$APP_URL" >/dev/null
           npm run test:file-links-ui
+      - name: Verify native canvas file creation and persistence
+        shell: bash
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          npm run test:agent-canvas-nodes
       - name: Upload file action screenshots
         if: always()
         uses: actions/upload-artifact@v4
