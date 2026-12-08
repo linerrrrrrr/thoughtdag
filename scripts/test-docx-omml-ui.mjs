@@ -80,9 +80,12 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
   });
   const engine = page.locator('[data-superdoc-scroll="omml-file"]');
   const editor = page.locator('[data-docx-equation-editor]');
+  const tools = page.locator('[data-docx-equation-tools]');
   const input = page.locator('[data-docx-equation-input]');
   const preview = page.locator('[data-docx-equation-preview]');
-  const formula = text => engine.locator('math').filter({ hasText: new RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first();
+  // The draft now lives inside the document root. Only the native page's
+  // math can prove a successful native commit or unchanged native source.
+  const formula = text => engine.locator('.superdoc-page math').filter({ hasText: new RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first();
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const openPreview = async text => {
     const cold = page.locator('[data-docx-preview]');
@@ -123,7 +126,19 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
       expectedNative ? 'Dirty export must run the native serializer' : 'Clean export should return the saved package');
     return bytes;
   };
-  const openEquation = text => action('open-equation', { via: 'double-click', text, endpoint: 'editor-ready' }, async () => {
+  const selectField = async value => {
+    if (await input.inputValue() !== value) {
+      const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await preview.locator('[data-omml-field]').filter({ hasText: new RegExp('^' + escaped + '$') }).first().click();
+      await page.waitForFunction(value => document.querySelector('[data-docx-equation-input]')?.value === value, value);
+    }
+    await page.waitForFunction(() => document.activeElement === document.querySelector('[data-docx-equation-input]'));
+  };
+  const openOptions = async () => {
+    const options = tools.locator('.docx-equation-options');
+    if (await options.count() && !await options.evaluate(element => element.open)) await options.locator('summary').click();
+  };
+  const openEquation = (text, fieldValue) => action('open-equation', { via: 'double-click', text, endpoint: 'editor-ready' }, async () => {
     await formula(text).scrollIntoViewIfNeeded();
     await settle();
     // The page overlay owns native pointer input; the painted math is only
@@ -134,6 +149,9 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     await editor.waitFor();
     await input.waitFor();
     await settle();
+    // A double-click chooses the nearest slot. Select the intended field
+    // explicitly where the scenario modifies a particular argument.
+    if (fieldValue !== undefined) await selectField(fieldValue);
   });
   const applyEquation = (detail, painted) => action('apply-equation', { ...detail, endpoint: 'native-paint' }, async () => {
     await page.locator('[data-docx-apply-equation]').click();
@@ -148,7 +166,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
   };
   const nativeScript = kind => page.waitForFunction(kind => {
     const root = document.querySelector('[data-superdoc-scroll="omml-file"]');
-    return [...root.querySelectorAll('math')].some(math => math.textContent === 'x2' && math.querySelector(kind));
+    return [...root.querySelectorAll('.superdoc-page math')].some(math => math.textContent === 'x2' && math.querySelector(kind));
   }, kind);
   const nativeVersion = () => engine.evaluate(root => root.__docxSession.instance.ui.document.getVersion());
   const saved = async () => {
@@ -278,7 +296,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     });
 
     phase('local-draft-and-same-text-structure');
-    await openEquation('x2');
+    await openEquation('x2', 'x');
     const beforeDraft = await nativeVersion();
     await engine.evaluate(root => {
       const session = root.__docxSession, instance = session.instance, doc = instance.activeEditor.doc;
@@ -294,17 +312,20 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
       window.__ommlDraftProbe = { counts, instance, generation: session.generation, version: instance.ui.document.getVersion(),
         stop() { instance.export = originalExport; doc.query.match = originalMatch; } };
     });
+    await openOptions();
     await page.locator('[data-docx-equation-script-type]').selectOption('sSub');
     check(await preview.locator('msub').count() === 1, 'The local draft changes upper to lower script with identical flattened text');
     check(await formula('x2').locator('msup').count() === 1, 'Typing a local draft does not mutate the native document');
     assert.equal(await nativeVersion(), beforeDraft, 'A local draft does not create native history');
     await page.keyboard.press('Escape');
     await editor.waitFor({ state: 'detached' });
-    await openEquation('x2');
+    await openEquation('x2', 'x');
+    await openOptions();
     assert.equal(await page.locator('[data-docx-equation-script-type]').inputValue(), 'sSub', 'Escape retains the local equation draft');
     await page.locator('[data-docx-cancel-equation]').click();
     await editor.waitFor({ state: 'detached' });
-    await openEquation('x2');
+    await openEquation('x2', 'x');
+    await openOptions();
     assert.equal(await page.locator('[data-docx-equation-script-type]').inputValue(), 'sSup', 'Explicit cancel discards the local equation draft');
     const longValue = 'x'.repeat(32_768);
     await input.fill(longValue);
@@ -316,28 +337,76 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     await input.press('Shift+Tab');
     assert.equal(await input.inputValue(), longValue);
     if (caseName === 'standard-body') {
+      const originalCamera = await page.evaluate(() => window.__rf.getViewport());
+      const waitForCanvasPaint = async (camera, sourceLeft = null) => {
+        await page.evaluate(() => { delete window.__ommlNarrowPaint; });
+        await page.waitForFunction(({ camera, sourceLeft }) => {
+          const viewport = document.querySelector('.react-flow__viewport');
+          const source = [...document.querySelectorAll('[data-superdoc-scroll="omml-file"] .superdoc-page math')]
+            .find(math => math.textContent === 'x2');
+          const inline = document.querySelector('[data-docx-equation-editor]');
+          if (!viewport || !source || !inline || document.querySelector('[data-reading-zoom-pending]')) return false;
+          const matrix = new DOMMatrix(getComputedStyle(viewport).transform), actual = window.__rf.getViewport();
+          const box = source.getBoundingClientRect(), inlineBox = inline.getBoundingClientRect();
+          const ready = Math.abs(matrix.a - camera.zoom) < .001 && Math.abs(matrix.d - camera.zoom) < .001
+            && Math.abs(matrix.e - camera.x) < .1 && Math.abs(matrix.f - camera.y) < .1
+            && Math.abs(actual.zoom - camera.zoom) < .001 && Math.abs(actual.x - camera.x) < .1
+            && Math.abs(actual.y - camera.y) < .1 && box.width > 0 && box.height > 0
+            && (sourceLeft === null || Math.abs(box.left - sourceLeft) < .5);
+          const values = [box.left, box.top, box.width, box.height,
+            inlineBox.left, inlineBox.top, inlineBox.width, inlineBox.height];
+          const previous = window.__ommlNarrowPaint;
+          const stable = ready && previous?.ready
+            && values.every((value, index) => Math.abs(value - previous.values[index]) < .1);
+          window.__ommlNarrowPaint = { ready, values, frames: stable ? previous.frames + 1 : 0 };
+          return ready && window.__ommlNarrowPaint.frames >= 3;
+        }, { camera, sourceLeft }, { polling: 'raf' });
+        await page.evaluate(() => { delete window.__ommlNarrowPaint; });
+      };
       await page.setViewportSize({ width: 360, height: 800 });
-      await settle();
-      result.narrowLayout = await editor.evaluate(panel => {
+      await waitForCanvasPaint(originalCamera);
+      // A narrow browser does not resize or move the user's canvas node.
+      // Pan the document into view as a user would before continuing to type;
+      // the in-document input must stay anchored to its native equation.
+      const narrowCamera = await formula('x2').evaluate(math => {
+        const camera = window.__rf.getViewport();
+        return { ...camera, x: camera.x + 24 - math.getBoundingClientRect().left };
+      });
+      await page.evaluate(camera => window.__rf.setViewport(camera, { duration: 0 }), narrowCamera);
+      await waitForCanvasPaint(narrowCamera, 24);
+      result.narrowLayout = await editor.evaluate(inline => {
         const rect = element => {
           const box = element.getBoundingClientRect();
           return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
         };
-        return { viewport: { width: innerWidth, height: innerHeight }, panel: rect(panel),
-          controls: ['[data-docx-equation-input]', '[data-docx-apply-equation]', '[data-docx-cancel-equation]']
+        const panel = document.querySelector('[data-docx-equation-tools]');
+        const source = [...document.querySelectorAll('[data-superdoc-scroll="omml-file"] .superdoc-page math')]
+          .find(math => math.textContent === 'x2');
+        return { viewport: { width: innerWidth, height: innerHeight }, camera: window.__rf.getViewport(),
+          source: rect(source), panel: rect(panel), inline: rect(inline),
+          input: rect(inline.querySelector('[data-docx-equation-input]')),
+          controls: ['[data-docx-apply-equation]', '[data-docx-cancel-equation]']
             .map(selector => rect(panel.querySelector(selector))) };
       });
-      assert.ok([result.narrowLayout.panel, ...result.narrowLayout.controls].every(box => box.left >= 0
+      assert.ok(Math.abs(result.narrowLayout.inline.left - result.narrowLayout.source.left) < 1
+        && Math.abs(result.narrowLayout.inline.top - result.narrowLayout.source.top) < 1,
+      'Panning the narrow document keeps the inline editor anchored to the native equation');
+      assert.ok([result.narrowLayout.panel, result.narrowLayout.inline, result.narrowLayout.input,
+        ...result.narrowLayout.controls].every(box => box.left >= 0
         && box.right <= 360 && box.top >= 0 && box.bottom <= 800), 'The narrow editor stays within the viewport');
+      assert.ok(result.narrowLayout.input.top >= result.narrowLayout.inline.top
+        && result.narrowLayout.input.bottom <= result.narrowLayout.inline.bottom,
+      'The inline equation must not clip its active input');
       assert.ok(result.narrowLayout.controls.every(box => box.top >= result.narrowLayout.panel.top
-        && box.bottom <= result.narrowLayout.panel.bottom), 'The scrollable editor must not clip its input or explicit actions');
+        && box.bottom <= result.narrowLayout.panel.bottom), 'The scrollable equation tools must not clip explicit actions');
       await page.screenshot({ path: path.join(path.dirname(output), 'equation-narrow-bounded.png') });
       await page.setViewportSize({ width: 1540, height: 1020 });
-      await settle();
+      await page.evaluate(camera => window.__rf.setViewport(camera, { duration: 0 }), originalCamera);
+      await waitForCanvasPaint(originalCamera);
     }
     await page.locator('[data-docx-cancel-equation]').click();
     await editor.waitFor({ state: 'detached' });
-    await openEquation('x2');
+    await openEquation('x2', 'x');
     assert.equal(await input.inputValue(), 'x', 'Cancel still discards the complete long draft');
     result.checks.push('An oversized local equation has a bounded preview while retaining its complete input and native source');
     const draftProbe = await engine.evaluate(async root => {
@@ -351,6 +420,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     result.draftProbe = draftProbe;
     assert.deepEqual(draftProbe, { exports: 0, fullQueries: 0, sameInstance: true, sameGeneration: true, sameVersion: true, pendingNativeEquation: false });
     result.checks.push('Local draft/close/cancel performs no export, full scan, native transaction or editor rebuild');
+    await openOptions();
     await page.locator('[data-docx-equation-script-type]').selectOption('sSub');
     phase('save-waits-for-equation-apply');
     try {
@@ -428,8 +498,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     result.checks.push('Applying a same-text structure change redraws native math and is one undo/redo operation');
 
     phase('edit-numerator-and-input-contract');
-    await openEquation('ab');
-    await preview.locator('[data-omml-field]').filter({ hasText: /^a$/ }).click();
+    await openEquation('ab', 'a');
     const numeratorVersion = await nativeVersion();
     const started = performance.now();
     await input.fill('n+1');
@@ -446,7 +515,8 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     check(await editor.isVisible(), 'Composing Enter/Escape does not apply or dismiss the equation editor');
     assert.equal(await nativeVersion(), numeratorVersion, 'Local undo/redo and IME guards do not touch native history');
     result.previewMetrics = await editor.evaluate(root => Object.fromEntries([
-      ['panel', root], ['input', root.querySelector('input')], ['preview', root.querySelector('[data-docx-equation-preview]')],
+      ['inline', root], ['panel', document.querySelector('[data-docx-equation-tools]')],
+      ['input', root.querySelector('input')], ['preview', root.querySelector('[data-docx-equation-preview]')],
       ['math', root.querySelector('math')], ['numerator', root.querySelector('mfrac > :first-child')],
     ].filter(([, element]) => element).map(([name, element]) => {
       const style = getComputedStyle(element), box = element.getBoundingClientRect();
@@ -454,10 +524,12 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
         width: box.width, height: box.height, bodyRole: style.getPropertyValue('--text-body') }];
     })));
     await editor.screenshot({ path: path.join(path.dirname(output), caseName + '-equation-light.png') });
+    await tools.screenshot({ path: path.join(path.dirname(output), caseName + '-equation-tools-light.png') });
     await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await settle();
     await editor.screenshot({ path: path.join(path.dirname(output), caseName + '-equation-dark.png') });
+    await tools.screenshot({ path: path.join(path.dirname(output), caseName + '-equation-tools-dark.png') });
     await applyEquation({ target: 'fraction-numerator' }, () => formula('n+1b').waitFor());
     const updated = await snapshotDocxMath(await exportBytes(true));
     assertMathSnapshotEqual(updated, original, { except: [{ part: 'word/document.xml', index: 0 }, { part: 'word/document.xml', index: 1 }] });
@@ -503,6 +575,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
       await input.press('Control+a');
       await page.locator('[data-docx-equation-template="fraction"]').click();
       await input.fill('7');
+      await openOptions();
       await page.locator('[data-docx-equation-placement]').selectOption(placement);
       await applyEquation({ target: 'new-' + placement }, () => formula(numerator + '7').waitFor());
       const inserted = await snapshotDocxMath(await exportBytes());
@@ -532,7 +605,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
     phase('keyboard-equation-entry');
     // Legacy double-click capture can leave the native caret before the atom;
     // its temporary restored selection is not a keyboard-entry prerequisite.
-    await openEquation('x2');
+    await openEquation('x2', 'x');
     await page.locator('[data-docx-cancel-equation]').click();
     await editor.waitFor({ state: 'detached' });
     if (result.actualEngine === 'legacy') {
@@ -553,6 +626,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
         await editor.waitFor();
         await input.waitFor();
       });
+      await openOptions();
       assert.equal(await page.locator('[data-docx-equation-script-type]').inputValue(), 'sSub', `${key} opens the selected existing formula`);
       assert.equal(await page.locator('[data-docx-delete-equation]').count(), 1);
       assert.equal(await page.locator('[data-docx-apply-equation]').isDisabled(), true, 'Opening an unchanged formula creates no draft mutation');
@@ -622,10 +696,9 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
       result.storyEdits = [];
       for (const story of stories) {
         phase(story.kind + '-equation-edit');
-        await openEquation(story.text);
+        await openEquation(story.text, story.text);
         const before = await currentStory();
         assertStory(before, story);
-        await preview.locator('[data-omml-field]').filter({ hasText: new RegExp('^' + story.text + '$') }).click();
         assert.equal(await input.inputValue(), story.text);
         await input.fill(story.replacement);
         await applyEquation({ target: story.kind, part: story.part }, () => formula(story.replacement).waitFor());
@@ -648,7 +721,7 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
         result.checks.push(`The ${story.kind} formula activates its own story and changes only that story's selected equation`);
       }
     }
-    result.visibleMath = await engine.locator('math').count();
+    result.visibleMath = await engine.locator('.superdoc-page math').count();
     check(result.visibleMath < fixture.expectedBodyEquations, 'The native view retains a bounded window instead of painting every distant equation');
     assert.deepEqual(errors, [], 'No browser runtime errors');
     result.phase = 'complete';
@@ -661,8 +734,9 @@ async function scenario({ caseName, cjk, storyMath, expectedEngine }) {
       const root = document.querySelector('[data-superdoc-scroll="omml-file"]'), session = root?.__docxSession;
       return { status: session?.status, dirty: session?.dirty, saving: session?.saving,
         engineClass: root?.className, activeElement: document.activeElement?.outerHTML.slice(0, 800),
-        panel: document.querySelector('[data-docx-equation-editor]')?.innerText,
-        math: [...(root?.querySelectorAll('math') ?? [])].slice(0, 20).map(math => ({ text: math.textContent, xml: math.outerHTML.slice(0, 1200) })),
+        inline: document.querySelector('[data-docx-equation-editor]')?.innerText,
+        panel: document.querySelector('[data-docx-equation-tools]')?.innerText,
+        math: [...(root?.querySelectorAll('.superdoc-page math') ?? [])].slice(0, 20).map(math => ({ text: math.textContent, xml: math.outerHTML.slice(0, 1200) })),
         camera: window.__rf?.getViewport(), transform: document.querySelector('.react-flow__viewport')
           ? getComputedStyle(document.querySelector('.react-flow__viewport')).transform : null };
     }).catch(error => ({ failed: String(error) }));

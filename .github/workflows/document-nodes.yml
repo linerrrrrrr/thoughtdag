@@ -66,6 +66,9 @@ jobs:
           - check: Native Word equation editing and fidelity
             script: scripts/test-docx-omml-ui.mjs
             server: dev
+          - check: In-document equation caret and keyboard shortcuts
+            script: scripts/test-docx-equation-inline-ui.mjs
+            server: dev
           - check: Document reuse after canvas panning
             script: scripts/test-document-viewport-ui.mjs
             server: dev

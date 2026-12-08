@@ -1,5 +1,11 @@
 {
   "boundaries": {
+    "src/components/DocxEquationSurface.tsx": {
+      "[data-docx-equation-html-input]": "native-document"
+    },
+    "src/components/DocxEquationEditor.tsx": {
+      "[data-docx-equation-inline]": "native-document"
+    },
     "src/components/prompt-queue/PromptQueueDragPreview.tsx": {
       "[data-prompt-drag-preview]": "prompt-queue-drag"
     },

@@ -90,9 +90,20 @@ async function scenario(cjk, copies) {
     assert.equal(await engine.evaluate(root => root.classList.contains('docx-cjk-editor')), cjk);
     result.actions.openDocumentMs = performance.now() - openedAt;
     const equationOpenedAt = performance.now();
-    await engine.locator('math').filter({ hasText: /^x2$/ }).first().dblclick();
+    const formula = engine.locator('.superdoc-page math').filter({ hasText: /^x2$/ }).first();
+    await formula.scrollIntoViewIfNeeded();
+    // Hit the intended base rather than assuming that an equation's center
+    // always chooses its first slot in the in-page editor.
+    const base = await formula.locator('msup > :first-child').boundingBox();
+    assert.ok(base && base.width > 0 && base.height > 0, 'The native script base is painted before double-click');
+    await page.mouse.dblclick(base.x + base.width / 2, base.y + base.height / 2);
     const input = page.locator('[data-docx-equation-input]');
     await input.waitFor();
+    if (await input.inputValue() !== 'x') await page.locator('[data-docx-equation-preview] [data-omml-field]').filter({ hasText: /^x$/ }).click();
+    await page.waitForFunction(() => {
+      const field = document.querySelector('[data-docx-equation-input]');
+      return field?.value === 'x' && document.activeElement === field;
+    });
     result.actions.openEquationMs = performance.now() - equationOpenedAt;
     await input.fill('warm');
     await input.press('End');
@@ -138,7 +149,14 @@ async function scenario(cjk, copies) {
         const frame = () => {
           sample.frames++;
           const active = document.querySelector('[data-docx-equation-preview] [data-omml-active="true"]');
-          const matches = active?.textContent === value;
+          const inlineInput = active?.querySelector('[data-docx-equation-input]');
+          // The inline projection carries the same real input throughout
+          // typing. Its sizer confirms the draft render has caught up, and
+          // the actual visible field must still own focus and the same value.
+          // The fallback keeps the protocol usable on the earlier panel UI.
+          const matches = inlineInput ? inlineInput === input && document.activeElement === input
+            && inlineInput.value === value && active.querySelector('.docx-equation-input-sizer')?.textContent === value
+            : active?.textContent === value;
           if (matches && sample.firstDomMs === null) sample.firstDomMs = performance.now() - start;
           if (matches && previousMatch) {
             sample.twoFrameMs = performance.now() - start;
@@ -159,7 +177,7 @@ async function scenario(cjk, copies) {
           window.DOMParser = originalParser; window.XMLSerializer = originalSerializer;
           return { samples, counts, longTasks, failure, sameInstance: instance === session.instance,
             sameGeneration: generation === session.generation, sameVersion: version === instance.ui.document.getVersion(),
-            pendingNativeEquation: hasPendingDocxEquations(instance), visibleMath: root.querySelectorAll('math').length,
+            pendingNativeEquation: hasPendingDocxEquations(instance), visibleMath: root.querySelectorAll('.superdoc-page math').length,
             visiblePages: root.querySelectorAll('.superdoc-page').length, focused: document.activeElement === input,
             visibility: document.visibilityState };
         },
@@ -190,6 +208,8 @@ async function scenario(cjk, copies) {
     result.phase = 'structure-apply-save-reopen';
     const formulaText = await input.inputValue() + '2';
     const shapeAt = performance.now();
+    const options = page.locator('[data-docx-equation-tools] .docx-equation-options');
+    if (await options.count() && !await options.evaluate(element => element.open)) await options.locator('summary').click();
     await page.locator('[data-docx-equation-script-type]').selectOption('sSub');
     await page.locator('[data-docx-equation-preview] msub').waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -197,7 +217,7 @@ async function scenario(cjk, copies) {
     const appliedAt = performance.now();
     await page.locator('[data-docx-apply-equation]').click();
     await page.locator('[data-docx-equation-editor]').waitFor({ state: 'detached' });
-    const appliedFormula = () => engine.locator('math').filter({ hasText: new RegExp('^' + formulaText + '$') }).first();
+    const appliedFormula = () => engine.locator('.superdoc-page math').filter({ hasText: new RegExp('^' + formulaText + '$') }).first();
     await appliedFormula().locator('msub').waitFor();
     result.actions.applyMs = performance.now() - appliedAt;
     const savedAt = performance.now();

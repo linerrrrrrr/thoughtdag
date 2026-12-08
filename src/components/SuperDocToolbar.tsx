@@ -13,7 +13,7 @@ import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { attachDocxHighlighter } from '../lib/docx-highlighter';
 import { flushDocxAnnotations, hasPendingDocxAnnotations } from '../lib/docx-annotation-queue';
 import { hasPendingDocxEquations } from '../lib/docx-equation-operations';
-import { captureDocxEquation, docxEquationAtPoint, DocxEquationError, hasSelectedDocxEquation, isDocxEquationElement, type DocxEquationCapture } from '../lib/docx-equation-native';
+import { captureDocxEquation, docxEquationAtPoint, DocxEquationError, focusDocxEquationBoundary, hasSelectedDocxEquation, isDocxEquationElement, type DocxEquationCapture } from '../lib/docx-equation-native';
 import { isDocxInputTarget } from '../lib/docx-input-boundary';
 import { applyParagraphOperations, readDocxParagraphs, readDocxStyleCatalog } from '../lib/docx-paragraph';
 import type { createDocxViewport } from '../lib/docx-viewport';
@@ -99,6 +99,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const zoom = useSyncExternalStore(viewport.subscribe, viewport.getSnapshot);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const equationInlineRef = useRef<HTMLElement>(null);
   // The full canvas node or reader workspace and its toolbar form one boundary.
   const editorRootRef = useMemo(() => ({
     get current() {
@@ -111,6 +112,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const selection = useRef<{ instance: SuperDoc; capture: SelectionCapture | null; slice: SelectionSlice } | null>(null);
   const [panel, setPanel] = useState<'table' | 'link' | 'paragraph' | 'equation' | null>(null);
   const [equation, setEquation] = useState<DocxEquationCapture | null>(null);
+  const [equationPoint, setEquationPoint] = useState<{ x: number; y: number }>();
   const [equationOpening, setEquationOpening] = useState(false);
   const [equationState, setEquationState] = useState({ dirty: false, applying: false });
   const equationRequest = useRef(0);
@@ -207,7 +209,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     restoreFocus: false,
   });
   useDismissableLayer({
-    open: panel !== null, refs: [panelRef],
+    open: panel !== null, refs: [panelRef, equationInlineRef],
     dismissOnOutside: !equationState.applying, dismissOnEscape: !equationState.applying,
     onDismiss: reason => {
       stopEquationRead();
@@ -359,6 +361,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       // its editor must return there, not to an earlier toolbar command range.
       saveSelection();
       setEquation(captured);
+      setEquationPoint(options?.point);
       setEquationState({ dirty: false, applying: false });
       setTab('insert');
       setPanel('equation');
@@ -389,7 +392,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     };
     const doubleClick = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (!target || !root.contains(target)) return;
+      if (!target || !root.contains(target) || target.closest('[data-docx-equation-editor]')) return;
       const point = { x: event.clientX, y: event.clientY };
       // Some native page painters route all ink hits through their viewport.
       // Probe only the rendered page at this explicit double-click point.
@@ -402,7 +405,8 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       });
     };
     const keyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !isDocxInputTarget(instance, event.target)) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !isDocxInputTarget(instance, event.target)
+        || (event.target instanceof Element && event.target.closest('[data-docx-equation-editor]'))) return;
       cancelPending();
       const insert = event.altKey && !event.ctrlKey && !event.metaKey && event.key === '=';
       const edit = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
@@ -587,10 +591,12 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       }} />
     {panel && <div ref={panelRef} className="native-document-command-panel" data-docx-command-panel={panel}>
       {panel === 'equation' && equation ? <Suspense fallback={<span role="status">{t('reader.loading')}</span>}><DocxEquationEditor key={equation.key} capture={equation} draftKey={equationDraftKey}
+        inlineRef={equationInlineRef} entryPoint={equationPoint}
         disabled={saving || snapshot.context === 'viewing'} onStateChange={equationChanged} onClose={closeEquation}
-        onApplied={() => {
+        onUnavailable={() => { setPanel(null); setEquationState({ dirty: false, applying: false }); }}
+        onApplied={applied => {
           setPanel(null); setEquationState({ dirty: false, applying: false });
-          instance.focus({ preventScroll: true, restoreSelection: true });
+          if (!applied || !focusDocxEquationBoundary(applied, 'after')) instance.focus({ preventScroll: true, restoreSelection: true });
         }} /></Suspense> : panel === 'paragraph' ? <DocxParagraphPanel instance={instance} selection={paragraphSelection}
         disabled={saving || snapshot.context === 'viewing'} onApplied={() => { setPanel(null); restore(); }}
         onCancel={() => { setPanel(null); restore(); }} /> : panel === 'table' ? <>

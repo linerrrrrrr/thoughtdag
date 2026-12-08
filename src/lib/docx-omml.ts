@@ -49,7 +49,11 @@ const STRUCTURES = new Set(['f', 'sSup', 'sSub', 'sSubSup', 'sPre', 'rad', 'nary
 // input, preview, history and draft retention without retaining closed editors.
 const serializedDrafts = new WeakMap<Element, string>();
 const draftFields = new WeakMap<Element, OmmlField[]>();
+const draftInputFields = new WeakMap<Element, OmmlField[]>();
 const draftPreviewBudgets = new WeakMap<Element, boolean>();
+// Navigation-only insertion points never enter source XML as markers. Each
+// immutable projection records only the empty runs that navigation created.
+const navigationCarets = new WeakMap<Element, readonly OmmlPath[]>();
 const children = (element: Element): Element[] => Array.from(element.childNodes).filter((node): node is Element => node.nodeType === 1);
 const isMath = (node: Element, name?: string) => node.namespaceURI === OMML_NS && (!name || node.localName === name);
 const child = (parent: Element, name: string) => children(parent).find(node => isMath(node, name));
@@ -68,6 +72,18 @@ const at = (root: Element, path: OmmlPath): Element => {
     node = next;
   }
   return node;
+};
+const pathOf = (root: Element, target: Element): number[] => {
+  const path: number[] = [];
+  for (let node = target; node !== root;) {
+    const parent = node.parentNode;
+    if (!parent || parent.nodeType !== 1) throw new Error('The equation position is no longer available');
+    const index = children(parent as Element).indexOf(node);
+    if (index < 0) throw new Error('The equation position is no longer available');
+    path.unshift(index);
+    node = parent as Element;
+  }
+  return path;
 };
 const clone = (draft: OmmlDraft): OmmlDraft => ({ root: draft.root.cloneNode(true) as Element });
 const attr = (node: Element | undefined, name = 'val') => node?.getAttributeNS(OMML_NS, name) ?? '';
@@ -262,6 +278,33 @@ export function ommlFields(draft: OmmlDraft): OmmlField[] {
   return result;
 }
 
+/** Keyboard navigation follows visible mathematical arguments, independently
+ * of the preview's complexity budget. Hidden indices and phantom ink cannot
+ * host a visible caret, but their original XML remains in ommlFields(). */
+export function ommlInputFields(draft: OmmlDraft): OmmlField[] {
+  const cached = draftInputFields.get(draft.root);
+  if (cached) return cached;
+  const fields = new Map(ommlFields(draft).map(field => [field.id, field])), result: OmmlField[] = [];
+  // Traverse once. Looking up every field from the root would repeatedly
+  // allocate all siblings and make wide equations quadratic to navigate.
+  const visit = (parent: Element, path: number[]) => {
+    if (!isMath(parent) || parent.localName.endsWith('Pr')
+      || (isMath(parent, 'phant') && !booleanProperty(parent, 'show', true))) return;
+    const field = fields.get(idFor(path));
+    if (field) { result.push(field); return; }
+    const hideDegree = isMath(parent, 'rad') && booleanProperty(parent, 'degHide');
+    const hideSub = isMath(parent, 'nary') && booleanProperty(parent, 'subHide');
+    const hideSup = isMath(parent, 'nary') && booleanProperty(parent, 'supHide');
+    children(parent).forEach((node, index) => {
+      if ((hideDegree && isMath(node, 'deg')) || (hideSub && isMath(node, 'sub')) || (hideSup && isMath(node, 'sup'))) return;
+      visit(node, [...path, index]);
+    });
+  };
+  visit(draft.root, []);
+  draftInputFields.set(draft.root, result);
+  return result;
+}
+
 export function setOmmlField(draft: OmmlDraft, id: string, value: string): OmmlDraft {
   validText(value);
   const field = ommlFields(draft).find(item => item.id === id);
@@ -358,6 +401,158 @@ export function insertOmmlTemplate(draft: OmmlDraft, id: string, template: OmmlT
   });
   const focus = fields.find(item => !item.value && !(item.role === 'degree' && template === 'radical')) ?? fields[0];
   return { draft: copy, fieldId: focus?.id ?? ommlFields(copy)[0]?.id ?? 'root' };
+}
+
+/** Replace only a typed linear fragment, never an imported equation. The
+ * generated runs inherit the source run's formatting; every untouched sibling
+ * and extension remains in the cloned OMML tree. */
+export function replaceOmmlFieldRange(draft: OmmlDraft, id: string, start: number, end: number,
+  fragment: OmmlDraft, focus: 'empty' | 'after' = 'after'): { draft: OmmlDraft; fieldId: string; selectionStart: number; selectionEnd: number } {
+  const field = ommlFields(draft).find(item => item.id === id);
+  if (!field || field.kind !== 'text' || !isMath(fragment.root, 'oMath')) throw new Error('Select an editable equation run');
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > field.value.length) throw new Error('Invalid equation range');
+  const copy = clone(draft), leaf = at(copy.root, field.path), original = leaf.parentNode as Element;
+  if (!isMath(original, 'r') || children(original).some(item => !isMath(item, 't')
+    && !(item.localName === 'rPr' && [OMML_NS, WORD_NS].includes(item.namespaceURI ?? '')))
+    || children(original).filter(item => isMath(item, 't')).length !== 1) {
+    throw new Error('This equation run cannot be split safely');
+  }
+  // A break belongs to one run boundary. A shortcut can create many runs, so
+  // refuse the conversion rather than replicate or relocate that boundary.
+  const sourceMath = child(original, 'rPr');
+  if (sourceMath && child(sourceMath, 'brk')) throw new Error('This equation run has a manual break and cannot be split safely');
+  const parent = original.parentNode as Element;
+  const part = (value: string) => {
+    const result = original.cloneNode(true) as Element;
+    setText(child(result, 't')!, value);
+    return result;
+  };
+  // Generated snippets use their own prefix. Reuse a prefix from the source
+  // run so it cannot shadow a retained QName-valued extension attribute.
+  const prefix = mathPrefix(original);
+  const importFragment = (node: Element): Element => {
+    if (!isMath(node)) return copy.root.ownerDocument!.importNode(node, true) as Element;
+    const imported = copy.root.ownerDocument!.createElementNS(OMML_NS, `${prefix}:${node.localName}`);
+    for (const attribute of Array.from(node.attributes)) {
+      imported.setAttributeNS(attribute.namespaceURI, attribute.namespaceURI === OMML_NS
+        ? `${prefix}:${attribute.localName}` : attribute.name, attribute.value);
+    }
+    for (const item of Array.from(node.childNodes)) imported.appendChild(item.nodeType === 1
+      ? importFragment(item as Element) : copy.root.ownerDocument!.importNode(item, true));
+    return imported;
+  };
+  const inserted = content(fragment.root).map(importFragment);
+  if (!inserted.length) throw new Error('The equation fragment is empty');
+  const inherit = (node: Element) => {
+    if (!isMath(node)) return;
+    if (isMath(node, 'r')) {
+      const generated = children(node).filter(item => item.localName === 'rPr');
+      for (const attribute of Array.from(original.attributes)) {
+        if (!node.hasAttributeNS(attribute.namespaceURI, attribute.localName)) node.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+      }
+      for (const source of children(original).filter(item => item.localName === 'rPr')) {
+        const own = generated.find(item => item.namespaceURI === source.namespaceURI);
+        if (!own) node.insertBefore(source.cloneNode(true), node.firstChild);
+        else {
+          const merged = source.cloneNode(true) as Element;
+          for (const attribute of Array.from(own.attributes)) merged.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+          for (const property of children(own)) {
+            const previous = children(merged).find(item => item.namespaceURI === property.namespaceURI && item.localName === property.localName);
+            if (previous) merged.replaceChild(property.cloneNode(true), previous);
+            else merged.appendChild(property.cloneNode(true));
+          }
+          node.replaceChild(merged, own);
+        }
+      }
+      const generatedText = child(node, 't');
+      if (generatedText) for (const attribute of Array.from(leaf.attributes)) {
+        if (!generatedText.hasAttributeNS(attribute.namespaceURI, attribute.localName)) generatedText.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+      }
+    } else for (const item of children(node)) inherit(item);
+  };
+  inserted.forEach(inherit);
+  if (start > 0) parent.insertBefore(part(field.value.slice(0, start)), original);
+  for (const item of inserted) parent.insertBefore(item, original);
+  // Keep an outer insertion point even when a completed structure ends the
+  // equation. Following text belongs beside it, not to its last denominator.
+  const after = part(field.value.slice(end));
+  parent.insertBefore(after, original);
+  parent.removeChild(original);
+  withNamespaces(copy.root);
+  validateDraft(copy);
+  const fields = ommlFields(copy);
+  const within = (field: OmmlField, roots: Element[]) => {
+    for (let node: Node | null = at(copy.root, field.path); node; node = node.parentNode) if (roots.includes(node as Element)) return true;
+    return false;
+  };
+  const empty = focus === 'empty' && fields.find(item => !item.value && within(item, inserted)
+    && !(item.role === 'degree' && selectedStructure(copy, item.id)?.node.localName === 'rad'
+      && booleanProperty(selectedStructure(copy, item.id)!.node, 'degHide')));
+  const selected = empty || fields.find(item => within(item, [after]))!;
+  return { draft: copy, fieldId: selected.id, selectionStart: 0, selectionEnd: 0 };
+}
+
+/** Provide a real insertion point beside the nearest structure. This is used
+ * only for an explicit boundary navigation key, not during ordinary typing. */
+export function leaveOmmlStructure(draft: OmmlDraft, id: string, direction: -1 | 1 = 1):
+  { draft: OmmlDraft; fieldId: string; selectionStart: number; selectionEnd: number } | null {
+  const selected = selectedStructure(draft, id);
+  if (!selected) return null;
+  const parentPath = selected.path.slice(0, -1), parent = at(draft.root, parentPath);
+  const index = selected.path.at(-1)! + direction;
+  const neighbour = children(parent)[index];
+  // A neighbouring structure needs an insertion point between the two
+  // objects. Jumping directly into its first argument would skip that point.
+  const existing = neighbour && isMath(neighbour, 'r') ? ommlInputFields(draft).filter(field => parentPath.every((part, at) => field.path[at] === part)
+    && field.path[parentPath.length] === index) : [];
+  if (existing.length) {
+    const field = direction > 0 ? existing[0] : existing.at(-1)!;
+    const offset = direction > 0 ? 0 : field.value.length;
+    return { draft, fieldId: field.id, selectionStart: offset, selectionEnd: offset };
+  }
+  const copy = clone(draft), target = at(copy.root, selected.path), container = target.parentNode as Element;
+  const carets = (navigationCarets.get(draft.root) ?? []).map(path => at(copy.root, path));
+  const point = run(container, '');
+  container.insertBefore(point, direction > 0 ? target.nextSibling : target);
+  validateDraft(copy);
+  navigationCarets.set(copy.root, [...carets, point].map(node => pathOf(copy.root, node)));
+  const field = ommlFields(copy).find(item => at(copy.root, item.path).parentNode === point)!;
+  return { draft: copy, fieldId: field.id, selectionStart: 0, selectionEnd: 0 };
+}
+
+/** Prepare a real edit without persisting insertion points merely visited by
+ * the caret. Only runs explicitly created by leaveOmmlStructure are removed;
+ * imported empty runs and unknown metadata are never inferred or deleted.
+ * Input/insert operations keep the active insertion point. Property operations
+ * pass false and use structureId to retain the exact enclosing structure even
+ * when removing its temporary last field exposes a nested neighbour. */
+export function materializeOmmlNavigation(draft: OmmlDraft, fieldId: string, keepActiveCaret = true):
+  { draft: OmmlDraft; fieldId: string; structureId?: string } {
+  const paths = navigationCarets.get(draft.root), selected = selectedStructure(draft, fieldId);
+  if (!paths?.length) return { draft, fieldId, ...(selected && { structureId: idFor(selected.path) }) };
+  const field = ommlFields(draft).find(item => item.id === fieldId);
+  if (!field) throw new Error('Select an editable equation field');
+  const copy = clone(draft), target = at(copy.root, field.path);
+  const structure = selected ? at(copy.root, selected.path) : null;
+  const carets = paths.map(path => at(copy.root, path));
+  let removedTarget = false;
+  for (const point of carets) {
+    const parts = children(point), leaf = parts[0];
+    if (!isMath(point, 'r') || point.attributes.length || parts.length !== 1
+      || !isMath(leaf, 't') || leaf.attributes.length || leaf.textContent) {
+      throw new Error('The temporary equation insertion point was modified');
+    }
+    if (leaf === target && keepActiveCaret) continue;
+    if (leaf === target) removedTarget = true;
+    point.parentNode!.removeChild(point);
+  }
+  validateDraft(copy);
+  const structurePath = structure ? pathOf(copy.root, structure) : undefined;
+  const nextFields = ommlInputFields(copy);
+  const nextId = !removedTarget ? idFor(pathOf(copy.root, target))
+    : (structurePath && nextFields.find(item => structurePath.every((part, index) => item.path[index] === part)))?.id
+      ?? nextFields[0]?.id ?? '';
+  return { draft: copy, fieldId: nextId, ...(structurePath && { structureId: idFor(structurePath) }) };
 }
 
 export function removeOmmlStructure(draft: OmmlDraft, id: string): { draft: OmmlDraft; fieldId: string } {

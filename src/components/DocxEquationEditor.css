@@ -22,38 +22,77 @@
 .docx-equation-heading h3 { flex: 1; margin: 0; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
 .docx-equation-history { gap: var(--spacing-control-gap); }
 .docx-equation-preview {
-  display: grid;
-  place-items: center;
-  min-height: calc(2 * var(--spacing-control-size));
-  max-height: 9rem;
-  padding: var(--spacing-related);
-  overflow: auto;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-content);
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
+  min-width: 0;
+  min-height: 1em;
+  padding: 0;
+  font: inherit;
+  line-height: normal;
 }
 .docx-equation-preview math {
   margin: 0;
-  max-width: 100%;
-  /* This is an editing diagram: keep inline fractions legible and their
-     slots easy to hit without changing the saved equation's font or layout. */
-  math-style: normal;
-}
-.docx-equation-preview math,
-.docx-equation-preview [mathcolor] {
-  /* The editing diagram follows the UI theme. Word colors remain in the
-     source tree and the native document, including explicit black runs. */
-  color: inherit;
+  max-width: none;
+  font-family: inherit;
 }
 .docx-equation-preview [data-omml-field] { border-radius: var(--radius-tag); }
 .docx-equation-preview [data-omml-field]:hover { background: var(--color-wash); }
 .docx-equation-preview [data-omml-field][data-omml-active="true"] {
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-  outline: 1px solid var(--color-accent);
-  outline-offset: 1px;
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+.docx-equation-inline {
+  position: absolute;
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  padding: 0;
+  /* The equation remains on the authored page, including in a dark UI. */
+  background: var(--docx-equation-paper, white);
+  color: var(--docx-equation-ink, black);
+  outline: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  outline-offset: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  user-select: text;
+}
+.docx-equation-input-wrap {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: .65em;
+  max-width: var(--docx-equation-available-width, 80vw);
+  vertical-align: baseline;
+  font-style: inherit;
+}
+.docx-equation-input-sizer,
+.docx-equation-inline-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 .06em;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.15;
+  white-space: pre;
+}
+.docx-equation-input-sizer { visibility: hidden; overflow: hidden; pointer-events: none; }
+.docx-equation-inline .docx-equation-inline-input {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  max-width: none;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  caret-color: currentColor;
+}
+.docx-equation-inline-input::placeholder { color: inherit; opacity: .55; }
+.docx-equation-options summary { color: var(--color-ink-muted); }
+.docx-equation-options[open] .docx-equation-properties {
+  margin-top: var(--spacing-related);
 }
 .docx-equation-templates,
 .docx-equation-symbols { display: flex; flex-wrap: wrap; gap: var(--spacing-control-gap); }

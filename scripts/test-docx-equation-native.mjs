@@ -425,7 +425,7 @@ const worker = { activeEditor: { doc: {
 } }, ui: { document: { getSnapshot: () => ({ ready: true, mode: 'editing' }), getVersion: () => `opaque-ui:${uiRevision}` },
   viewport: { getRect: () => ({ found: true, rects: [{ left: 10, top: 8, width: 16.1875, height: 18.4 }] }),
     positionAt: () => { throw new Error('Exact selected geometry does not need a second hit-test'); } } } };
-const paintedMath = { closest: () => paintedMath, getBoundingClientRect: () => {
+const paintedMath = { closest: selector => selector === '.superdoc-page' ? null : paintedMath, getBoundingClientRect: () => {
   assert.equal(painted, true, 'The old math element was replaced during the native read');
   rectReads++;
   return { left: 10, top: 10, right: 21.7344, bottom: 20.3438, width: 11.7344, height: 10.3438 };

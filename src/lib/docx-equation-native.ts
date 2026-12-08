@@ -23,7 +23,7 @@ export type DocxEquationCapture = Readonly<{
   instanceToken: string;
 }>;
 export type DocxEquationCaptureOptions = { element?: Element; point?: { x: number; y: number }; insertion?: boolean; signal?: AbortSignal };
-type Base = { instance: SuperDoc; version: DocumentVersion; editor: NonNullable<SuperDoc['activeEditor']>; storyKey: string; used?: boolean };
+type Base = { instance: SuperDoc; version: DocumentVersion; editor: NonNullable<SuperDoc['activeEditor']>; storyKey: string; used?: boolean; painted?: Element; paintedPageIndex?: string | null };
 type LegacyCapture = Base & { kind: 'legacy'; native: LegacyEditor; document: NativeNode; node: NativeNode | null; from: number; to: number };
 type WorkerCapture = Base & { kind: 'worker'; target: SelectionTarget; revision: string; extracted?: Extracted };
 const held = new WeakMap<DocxEquationCapture, LegacyCapture | WorkerCapture>();
@@ -400,6 +400,7 @@ export async function captureDocxEquation(instance: SuperDoc, options: DocxEquat
   // Native selection painting may replace the span during the first awaited
   // read. Keep the owned geometry before yielding, without reading stale DOM.
   const geometry = element ? mathBounds(element) : undefined;
+  const paintedPageIndex = element?.closest('.superdoc-page')?.getAttribute('data-page-index') ?? null;
   if (hasPendingDocxAnnotations(instance)) await flushDocxAnnotations(instance);
   options.signal?.throwIfAborted();
   editable(instance);
@@ -409,8 +410,86 @@ export async function captureDocxEquation(instance: SuperDoc, options: DocxEquat
   if (storyEditor?.options.isHeaderOrFooter) await settleLegacyStory(instance, storyEditor, options.signal);
   options.signal?.throwIfAborted();
   const version = editable(instance), editor = nativeEditor(instance);
-  return editor ? captureLegacy(instance, editor, version, { ...options, element })
-    : captureWorker(instance, version, { ...options, element }, geometry);
+  const capture = editor ? captureLegacy(instance, editor, version, { ...options, element })
+    : await captureWorker(instance, version, { ...options, element }, geometry);
+  if (capture && element) Object.assign(held.get(capture)!, { painted: element, paintedPageIndex });
+  return capture;
+}
+
+export type DocxEquationInlineGeometry = {
+  rect: EquationRect;
+  /** Only the painted atom is hidden; the native model and layout stay intact. */
+  equation: HTMLElement | null;
+  fontElement: Element | null;
+};
+
+/** The capture owns this address. Selection can move inside the inline input
+ * without changing which native atom supplies its geometry. */
+export function docxEquationInlineContext(capture: DocxEquationCapture) {
+  const data = held.get(capture);
+  if (!data) return null;
+  try { current(data); } catch { return null; }
+  const { instance } = data;
+  const host = instance.element;
+  if (!(host instanceof HTMLElement) || !host.isConnected) return null;
+  let painted = data.painted?.closest<HTMLElement>(MATH_SELECTOR) ?? null;
+  // Activating a header/footer can replace its painter before capture ends.
+  // Its repeated copies share PM offsets, so keep the originally hit page.
+  let pageIndex = data.paintedPageIndex ?? painted?.closest('.superdoc-page')?.getAttribute('data-page-index') ?? null;
+  const usable = (element: HTMLElement | null) => !!element && element.isConnected && host.contains(element);
+  const geometry = (): DocxEquationInlineGeometry | null => {
+    try { current(data); } catch { return null; }
+    if (!host.isConnected || instance.element !== host) return null;
+    if (data.kind === 'legacy') {
+      const presentation = (instance as unknown as CjkHost).activeEditor?.presentationEditor;
+      if (!presentation) return null;
+      if (!data.node) {
+        const rect = presentation.coordsAtPos(data.from);
+        if (!rect || rect.height <= 0) return null;
+        return { rect, equation: null, fontElement: presentation.getElementAtPos(data.from) };
+      }
+      if (!usable(painted)) {
+        // A repaint can replace an atom without changing the document. Limit
+        // recovery to the known page and exact PM address, including story.
+        const scope = pageIndex === null ? host : host.querySelector(`.superdoc-page[data-page-index="${CSS.escape(pageIndex)}"]`);
+        if (!scope) return null;
+        const matches = [...scope.querySelectorAll<HTMLElement>(`.sd-math[data-pm-start="${data.from}"]`)]
+          .filter(candidate => {
+            const ref = candidate.closest('[data-sd-headerfooter-ref-id]')?.getAttribute('data-sd-headerfooter-ref-id');
+            return data.native.options.isHeaderOrFooter ? ref === data.native.options.headerFooterRefId : !ref;
+          });
+        if (matches.length === 1) painted = matches[0];
+        else if (matches.length > 1) {
+          const caret = presentation.coordsAtPos(data.from);
+          if (!caret) return null;
+          painted = matches.find(candidate => {
+            const box = mathBounds(candidate);
+            return caret.left >= box.left - 2 && caret.left <= box.right + 2
+              && caret.top < box.bottom && caret.bottom > box.top;
+          }) ?? null;
+        } else painted = null;
+      }
+    } else if (!capture.sourceXml || !usable(painted)) {
+      const result = instance.ui.viewport.getRect({ target: data.target });
+      if (!result.found || result.rects.length !== 1) return null;
+      const rect = result.rects[0];
+      if (!capture.sourceXml) {
+        return { rect: { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }, equation: null,
+          fontElement: host.ownerDocument.elementsFromPoint(rect.left, rect.top + rect.height / 2)
+            .find(element => host.contains(element) && element.matches('.superdoc-text-run')) ?? null };
+      }
+      // Extraction already proved this address is one complete equation.
+      // Native selection boxes include typographic advance and can be wider
+      // than MathML ink (notably fractions). Reuse the owned atom while its
+      // document version is unchanged; only recover it after a repaint.
+      painted = docxEquationAtPoint(instance, { x: rect.left + Math.min(1, rect.width / 4), y: rect.top + rect.height / 2 }) as HTMLElement | null;
+    }
+    if (!usable(painted)) return null;
+    pageIndex ??= painted!.closest('.superdoc-page')?.getAttribute('data-page-index') ?? null;
+    const rect = mathBounds(painted!);
+    return rect.width > 0 && rect.height > 0 ? { rect, equation: painted, fontElement: painted!.querySelector('math') ?? painted } : null;
+  };
+  return { instance, host, geometry };
 }
 
 function current(data: LegacyCapture | WorkerCapture) {
@@ -583,4 +662,31 @@ export function commitDocxEquation(capture: DocxEquationCapture, xml: string | n
     current(data);
     return data.kind === 'legacy' ? commitLegacy(data, capture, xml) : commitWorker(data, capture, xml);
   });
+}
+
+/** Leave the atomic equation at a collapsed text caret. Focusing the native
+ * atom itself would let the next character replace the entire formula. */
+export function focusDocxEquationBoundary(capture: DocxEquationCapture, edge: 'before' | 'after'): boolean {
+  const data = held.get(capture);
+  if (!data) return false;
+  try {
+    current(data);
+    if (data.kind === 'legacy') {
+      const editor = data.native;
+      const position = edge === 'before' ? data.from : data.to;
+      const NativeSelection = nativeSelection(editor);
+      const resolved = editor.state.doc.resolve(position);
+      const selection = resolved.parent.inlineContent
+        ? NativeSelection.fromJSON(editor.state.doc, { type: 'text', anchor: position, head: position })
+        : NativeSelection.findFrom(resolved, edge === 'before' ? -1 : 1, true);
+      if (!selection) return false;
+      editor.dispatch(editor.state.tr.setSelection(selection).setMeta('addToHistory', false));
+    } else {
+      const point = edge === 'before' ? data.target.start : data.target.end;
+      const result = data.instance.ui.selection.apply({ ...data.target, start: point, end: point });
+      if (!result.ok) return false;
+    }
+    data.instance.focus({ preventScroll: true, restoreSelection: true });
+    return true;
+  } catch { return false; }
 }
