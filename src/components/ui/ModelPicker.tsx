@@ -385,10 +385,7 @@ export function DraftExecutionPicker({
           className={variant === 'landing' ? 'draft-execution-button text-control' : 'draft-execution-button h-8 px-2.5 rounded-control text-control transition-colors ' + selectedStyle}
           onClick={event => browse(event, option)}>
           {variant !== 'landing' && <SourceIcon className="hidden" size={15} strokeWidth={1.75} aria-hidden />}
-          {variant === 'landing' ? <span className="landing-execution-caption">
-            <span>{shortLabel}</span>
-            {sourceLabel && <span className="draft-execution-label">{' · '}{sourceLabel}</span>}
-          </span> : <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>}
+          <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>
           <ChevronDown className="draft-execution-chevron shrink-0" size={12} strokeWidth={1.75} aria-hidden />
         </button>;
       })}

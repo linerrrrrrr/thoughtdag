@@ -5,9 +5,9 @@
   position: absolute;
   inset: var(--landing-toolbar-clearance) 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1216px);
-  /* The footer can take up more space on short screens while the main row stays reachable. */
-  grid-template-rows: minmax(0, 1fr) auto 1fr;
+  grid-template-columns: minmax(0, 1440px);
+  /* Equal outer tracks center the main content while the footer follows below. */
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   justify-content: center;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -19,11 +19,9 @@
 .landing-layout {
   grid-row: 2;
   display: grid;
-  grid-template-columns: minmax(0, min(55%, 624px)) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   column-gap: 32px;
   align-items: end;
-  padding-block-end: var(--landing-section-gap);
-  border-block-end: 1px solid var(--color-line);
 }
 
 .landing-layout > * { min-width: 0; pointer-events: auto; }
@@ -55,69 +53,82 @@
   outline: none;
 }
 .landing-composer textarea::placeholder { color: var(--color-ink-faint); }
-.landing-execution, .landing-execution-options { display: flex; align-items: center; gap: 4px; }
-.landing-execution { flex: 1 1 16rem; min-width: 0; gap: 8px; }
-/* The connection name can shorten, while the API or Agent label stays visible. */
+.landing-execution, .landing-execution-options { display: flex; align-items: center; gap: var(--spacing-control-gap); }
+.landing-execution {
+  flex: 1 1 16rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: var(--spacing-related);
+}
 .landing-execution .landing-execution-options {
   flex: 0 1 auto;
   min-width: calc(8.75rem + 8px);
   max-width: 100%;
 }
 .landing-execution-options > button { min-width: 4.75rem; }
+.landing-execution-options .draft-execution-label { max-width: none; }
 .landing-execution-options > [data-node-execution-option="api"] { min-width: 4rem; }
-.landing-execution-caption { display: inline-flex; align-items: center; min-width: 0; gap: .2em; white-space: nowrap; }
-.landing-execution-options .draft-execution-label { min-width: 0; }
 .landing-execution .draft-model-trigger-anchor { flex: 0 1 auto; min-width: 6rem; }
 .landing-execution > * { min-width: 0; max-width: 100%; }
-.landing-execution [data-model-picker-trigger] { width: 100%; }
+.landing-execution [data-model-picker-trigger] {
+  width: 100%;
+  min-height: var(--spacing-control-size);
+  padding: 0 var(--spacing-toolbar-inset);
+  gap: var(--spacing-control-gap);
+}
 .landing-execution-options {
-  --segment-inset: 2px;
+  --segment-inset: calc(var(--spacing-control-gap) / 2);
   padding: var(--segment-inset);
   border-radius: var(--radius-control);
   background: var(--color-wash);
 }
-.landing-execution-options button, .landing-connect {
-  padding: 5px 10px;
-  border-radius: var(--radius-control);
+.landing-execution-options button {
+  min-height: calc(var(--spacing-control-size) - 2 * var(--segment-inset));
+  padding: 0 var(--spacing-toolbar-inset);
+  gap: var(--spacing-control-gap);
+  border-radius: calc(var(--radius-control) - var(--segment-inset));
   color: var(--color-ink-muted);
 }
-.landing-execution-options button {
-  /* The group inset contributes to the compact model picker's py-2 padding. */
-  padding-block: calc(2 * var(--spacing) - var(--segment-inset));
-  padding-inline: 8px;
-}
+.landing-execution-options button[aria-pressed="false"] { flex-shrink: 0; }
 .landing-execution-options button:hover { color: var(--color-ink); }
 .landing-execution-options button[aria-pressed="true"] { color: var(--color-accent); background: var(--color-card); }
-.landing-connect { color: var(--color-accent); }
-.landing-connect:hover { background: var(--color-wash); }
 .landing-composer-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--spacing-related);
+  margin-block-start: var(--spacing-related);
 }
-.landing-composer-tools { display: flex; flex: none; max-width: 100%; align-items: center; gap: 4px; min-height: 36px; flex-wrap: wrap; }
+.landing-composer-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  min-height: var(--spacing-control-size);
+  max-width: 100%;
+}
 /* Long names and busy labels may wrap before consuming another action's hit area. */
-.landing-composer-actions { display: flex; flex: 1 1 22rem; min-width: 0; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.landing-composer-actions { display: flex; flex: 1 1 max-content; min-width: 0; flex-wrap: wrap; align-items: flex-end; gap: var(--spacing-related); }
 
-/* Measure the composer's logical content width, including interface density. */
-@container landing-composer (max-width: 540px) {
+/* Keep enough room for the model name before placing tools and actions on one row. */
+@container landing-composer (max-width: 640px) {
   .landing-composer-footer { flex-flow: column nowrap; align-items: stretch; }
   .landing-composer-actions { flex: 0 1 auto; }
 }
 @container landing-composer (max-width: 360px) {
-  .landing-execution { flex-basis: 11rem; flex-direction: column; align-items: flex-start; }
+  .landing-execution { flex-basis: 11rem; flex-flow: column nowrap; align-items: flex-end; }
 }
 .landing-send {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  min-height: 36px;
+  gap: var(--spacing-control-gap);
+  min-height: var(--spacing-control-size);
   flex: none;
-  margin-left: auto;
-  padding: 6px 14px;
+  margin-inline-start: auto;
+  padding: 0 var(--spacing-toolbar-inset);
   border-radius: var(--radius-control);
   background: var(--color-action);
   color: white;
@@ -166,6 +177,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
+  margin-block-start: var(--landing-section-gap);
+  border-block-start: 1px solid var(--color-line);
   padding-top: 14px;
   pointer-events: auto;
 }

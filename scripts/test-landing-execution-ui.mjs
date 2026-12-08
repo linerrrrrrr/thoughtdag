@@ -12,7 +12,7 @@ const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium',
 ].find(existsSync);
 const browser = await chromium.launch({ executablePath });
-const apiName = 'fixture-api';
+const apiName = 'deepseek-flash';
 const apiSources = [
   { id: 'fixture-work', label: 'Work connection', exclusive: 'only-work' },
   { id: 'fixture-team', label: 'Team connection', exclusive: 'only-team' },
@@ -116,6 +116,14 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       assert.ok(Math.abs(gap - expectedGap * scale) < 1, 'The menu stays attached to the opening button on the side with more space.');
     };
     await input.fill(question);
+    const center = await landing.evaluate(element => {
+      const layout = element.querySelector('.landing-layout').getBoundingClientRect();
+      return {
+        x: (layout.left + layout.right - window.innerWidth) / 2,
+        y: (layout.top + layout.bottom - window.innerHeight) / 2,
+      };
+    });
+    assert.ok(Math.abs(center.x) <= 1 && Math.abs(center.y) <= 1, 'The main landing content is centered in the viewport.');
     const recall = landing.locator('[data-recall-toggle]');
     await recall.click();
     await checkMenuSide(recall, page.locator('[data-recall-menu]'), 8);
@@ -261,6 +269,9 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       assert.doesNotMatch(await trigger.innerText(), /codex-/i);
     } else {
       assert.equal((await trigger.innerText()).trim(), apiName);
+      const fitsOnOneLine = await trigger.getByText(apiName, { exact: true }).evaluate(label =>
+        getComputedStyle(label).whiteSpace === 'nowrap' && label.scrollWidth <= label.clientWidth);
+      assert.ok(fitsOnOneLine, 'The full DeepSeek model name fits on one line.');
       const switchCatalog = next => page.evaluate(async data => {
         (await window.__importLive('/src/lib/use-models.ts')).setModelsCache(data);
       }, next);
@@ -272,6 +283,9 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       assert.equal(await send.isEnabled(), true);
     }
     const composer = await landing.locator('.landing-composer').boundingBox();
+    const documentEntry = await landing.locator('[data-landing-document]').boundingBox();
+    assert.ok(Math.abs(composer.width - documentEntry.width) <= 1 && Math.abs(composer.x - documentEntry.x) <= 1,
+      'The composer and document entry share the same horizontal edges.');
     const execution = await picker.boundingBox();
     const modeBox = await picker.getByRole('group').boundingBox();
     const modelBox = await trigger.boundingBox();
@@ -302,6 +316,12 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       }
     }
     if (toolsLayout === 'inline') {
+      const relatedGap = await picker.evaluate(element =>
+        parseFloat(getComputedStyle(element).getPropertyValue('--spacing-related')));
+      assert.ok(Math.abs(modelBox.x - modeBox.x - modeBox.width - relatedGap * scale) <= 1,
+        'The source and model controls use the shared group gap.');
+      assert.ok(Math.abs(sendBox.x - modelBox.x - modelBox.width - relatedGap * scale) <= 1,
+        'The model and Send controls use the shared group gap.');
       const rowControls = [
         ...tools,
         ['API source', option('api')],
@@ -323,9 +343,7 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       required: ['.question-attach-button', '[data-recall-toggle]', '[data-node-execution-option="api"]',
         '[data-node-execution-option="codex"]', '[data-model-picker-trigger]', '.landing-send'],
     });
-    for (const [button, label] of [[option('api'), 'API'], [option('codex'), 'Agent']]) {
-      assert.ok(await button.getByText(label, { exact: true }).isVisible(), `${label} remains visible beside the connection name.`);
-    }
+    const landingLabels = await picker.locator('[data-node-execution-option]').allInnerTexts();
     const rightInset = composer.x + composer.width - sendBox.x - sendBox.width;
     const bottomInset = composer.y + composer.height - sendBox.y - sendBox.height;
     assert.ok(rightInset > 0 && Math.abs(rightInset - bottomInset) <= 1, 'Send stays in the lower-right corner.');
@@ -364,6 +382,11 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
     if (kind === 'api') {
       assert.deepEqual(apiSends[0].providers.map(provider => provider.id), apiSources.map(source => source.id));
     }
+    await page.evaluate(model => window.__ui.getState().setSelectedModel(model), sent.model);
+    await page.getByRole('button', { name: lang === 'zh' ? '新建提问节点' : 'New question node', exact: true }).click();
+    const nodeOptions = page.locator('.react-flow__node [data-node-execution-option]');
+    await nodeOptions.first().waitFor({ state: 'attached' });
+    assert.deepEqual(landingLabels, await nodeOptions.allTextContents(), 'Landing and new-node buttons use the same labels.');
     assert.deepEqual(errors, []);
     console.log('PASS', kind, width, lang, 'first-question selection, draft, layout and dispatch');
   } catch (error) {
@@ -377,6 +400,7 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
 const scenarios = [
   { kind: 'codex', width: 1440, lang: 'zh', toolsLayout: 'inline' },
   { kind: 'api', width: 1280, lang: 'en', toolsLayout: 'inline' },
+  { kind: 'api', width: 880, lang: 'en', toolsLayout: 'stacked' },
   { kind: 'api', width: 390, lang: 'en', toolsLayout: 'stacked' },
   { kind: 'codex', width: 390, lang: 'en', toolsLayout: 'stacked' },
   { kind: 'codex', width: 320, lang: 'zh', toolsLayout: 'stacked' },
