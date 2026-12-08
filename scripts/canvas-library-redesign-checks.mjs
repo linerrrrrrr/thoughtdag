@@ -7,16 +7,45 @@ const sidebarCanvas = (page, id) => library(page).locator(`aside [data-library-s
 const preview = (page, id) => library(page).locator(`[data-library-preview-dialog="${id}"]`);
 
 export async function openCardPreview(page, id) {
-  await card(page, id).locator('.canvas-library-card-open').click();
+  await card(page, id).locator('[data-library-preview]').click();
   await preview(page, id).waitFor();
   return preview(page, id);
 }
 
-export async function runCardMenuAction(page, id, name) {
-  const trigger = card(page, id).locator(`[data-library-card-menu="${id}"]`);
-  await trigger.click();
-  const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name }) });
-  await menu.getByRole('menuitem', { name }).click();
+export async function runCardAction(page, id, name) {
+  await card(page, id).locator('.canvas-library-card-actions').getByRole('button', { name }).click();
+}
+
+export async function checkPreviewFooter(page, dialog) {
+  const nameHit = await dialog.locator('[data-library-name]').evaluate(button => ({
+    height: button.getBoundingClientRect().height,
+    minimum: parseFloat(getComputedStyle(button).getPropertyValue('--spacing-control-size')) * button.currentCSSZoom,
+  }));
+  assert.ok(nameHit.height >= nameHit.minimum - .5, 'The overview name has a complete control-height hit area');
+  const manage = dialog.locator('.canvas-library-preview-manage');
+  const actionNames = await manage.locator('button').evaluateAll(buttons => buttons.map(button =>
+    ['delete', 'move', 'duplicate', 'archive', 'restore', 'rename'].find(action => button.hasAttribute(`data-library-${action}`))));
+  assert.deepEqual(actionNames, ['delete', 'move', 'duplicate', 'archive', 'rename'], 'The overview exposes the requested management action order');
+  const layout = await dialog.locator('.canvas-library-preview-actions').evaluate(footer => {
+    const rect = element => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    return { footer: rect(footer), manage: rect(footer.querySelector('.canvas-library-preview-manage')), enter: rect(footer.querySelector('[data-library-enter]')) };
+  });
+  assert.ok(Math.abs(layout.manage.left - layout.footer.left) < 2, 'Overview management starts at the footer left edge');
+  assert.ok(Math.abs(layout.enter.right - layout.footer.right) < 2, 'Enter canvas stays at the footer right edge');
+  assert.ok(layout.manage.right <= layout.enter.left || layout.manage.bottom <= layout.enter.top,
+    'Overview management and canvas entry have separate hit areas, including wrapped mobile footers');
+  await manage.locator('[data-library-rename]').focus();
+  await page.keyboard.press('Enter');
+  const editor = dialog.locator('[data-library-rename-input]');
+  await editor.waitFor();
+  await editor.fill('Cancelled overview name');
+  await page.keyboard.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+  assert.ok(await dialog.isVisible(), 'Name-edit Escape leaves the overview open');
+  await manage.locator('[data-library-rename]').and(page.locator(':focus')).waitFor();
 }
 
 async function inspectCatalog(page) {
@@ -47,20 +76,43 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   const row = id => library(page).locator(`aside [data-library-folder-row="${id}"]`);
   await folder('all').click();
 
+  const name = card(page, 'legacy-research').locator('[data-library-name]');
+  await name.click();
+  assert.ok(await library(page).isVisible(), 'A first name click does not enter before a possible double-click');
+  assert.deepEqual(await activeGraph(page), before);
+  await name.dblclick();
+  const nameEditor = card(page, 'legacy-research').locator('[data-library-rename-input]');
+  await nameEditor.waitFor();
+  assert.deepEqual(await activeGraph(page), before, 'Both clicks of name editing keep the working canvas active');
+  await nameEditor.press('Escape');
+  await nameEditor.waitFor({ state: 'hidden' });
+  await card(page, 'legacy-research').locator('.canvas-library-card-open').click();
+  await library(page).waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.__projects.getState().activeId === 'legacy-research');
+  assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'One ordinary card click enters without opening an overview');
+  assert.equal((await activeGraph(page)).questions[0][1], '访谈提纲的原始问题');
+  await page.evaluate(async id => (await import('/src/store/projects.ts')).switchProject(id), before.id);
+  await openLibrary(page);
+  await folder('all').click();
+  assert.equal(await library(page).locator('[data-library-card-menu],[data-library-move-earlier],[data-library-move-later]').count(), 0,
+    'Cards expose direct actions without a more menu or up/down ordering commands');
+  console.log('PASS single-click canvas entry, protected name clicks, double-click inline naming and direct card actions');
+
   // A graph is not switched merely to obtain a larger preview.
   let dialog = await openCardPreview(page, 'legacy-research');
   assert.deepEqual(await activeGraph(page), before, 'Preview must not activate or hydrate another canvas');
   assert.equal(await dialog.locator('[data-library-enter]').getAttribute('data-library-enter'), 'legacy-research');
   assert.equal(await dialog.locator('[data-library-enter]').innerText(), '进入画布');
+  await checkPreviewFooter(page, dialog);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.ok(await library(page).isVisible(), 'Esc closes only the preview layer');
   assert.deepEqual(await activeGraph(page), before);
 
-  const previewButton = card(page, 'legacy-research').locator('.canvas-library-card-open');
+  const previewButton = card(page, 'legacy-research').locator('[data-library-preview]');
   await previewButton.and(page.locator(':focus')).waitFor();
   dialog = await openCardPreview(page, 'legacy-research');
-  const previewMove = dialog.locator('.canvas-library-preview-actions').getByRole('button').first();
+  const previewMove = dialog.locator('[data-library-move]');
   await previewMove.click();
   const moveDialog = library(page).locator('[data-library-dialog="move"]');
   await moveDialog.waitFor();
@@ -186,7 +238,7 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   try {
     await page.waitForFunction(() => document.querySelector('[data-library-undo]')?.disabled === true);
     assert.equal(await card(page, 'legacy-research').getAttribute('draggable'), 'false');
-    assert.equal(await card(page, 'legacy-research').locator('[data-library-card-menu]').isDisabled(), true);
+    assert.equal(await card(page, 'legacy-research').locator('[data-library-move]').isDisabled(), true);
     assert.equal(await row(otherId).getAttribute('draggable'), 'false');
   } finally {
     await page.evaluate(() => window.__projects.setState({ switching: false }));
@@ -362,7 +414,7 @@ export async function checkConcurrentOrganization(page, { researchId, otherId, s
     await peer.goto(page.url(), { waitUntil: 'domcontentloaded' });
     await peer.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId);
     await page.bringToFront();
-    await runCardMenuAction(page, projectId, /^移动画布/);
+    await runCardAction(page, projectId, /^移动画布/);
     if (sqlite) {
       // Stop the library's first compare-and-set after its read, then commit
       // a genuine catalog write from a second renderer on the same database.
@@ -379,7 +431,7 @@ export async function checkConcurrentOrganization(page, { researchId, otherId, s
     await waitForPlacement(page, projectId, researchId);
     assert.equal((await inspectCatalog(page)).projects.find(project => project.id === projectId).name, renamed);
 
-    await runCardMenuAction(page, projectId, /^移动画布/);
+    await runCardAction(page, projectId, /^移动画布/);
     await chooseFolder.click();
     await waitForPlacement(page, projectId, otherId);
     await peer.evaluate(async ({ projectId, researchId, otherId }) => {

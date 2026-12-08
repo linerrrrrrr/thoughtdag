@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   constrainLibraryPanels, libraryContainsPoint, libraryEdgeVelocity, libraryInsertionIndex, libraryListInsertionIndex, libraryPanelLimits,
-  libraryScrollportRect, previewLibraryPlacement, resizeLibraryPanel, sameLibraryGroups,
-  type LibraryDragGroup, type LibraryPanelMetrics, type LibrarySlotRect,
+  libraryScrollportRect, previewLibraryPlacement, resizeLibraryPanel, sameLibraryGroups, updateLibraryPanelPreference,
+  type LibraryDragGroup, type LibraryPanelMetrics, type LibraryPanelPreferences, type LibrarySlotRect,
 } from '../src/lib/canvas-library-geometry.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < .00001, `${a} != ${b}`);
@@ -125,12 +125,28 @@ test('three-card default includes all logical insets, scrollbar and both indepen
   assert.equal(libraryPanelLimits(widths, m).panel.default, widths.panel);
   assert.ok(widths.panel * m.scale < 1874 - 300);
 });
-test('nav gesture leaves the outer width unchanged at the three-card cap and uses screen delta once', () => {
+test('nav gesture keeps the outer boundary still and its later reset fits three cards beside the current nav', () => {
   const m = metrics(), initial = constrainLibraryPanels({}, m);
-  const next = resizeLibraryPanel(initial, 'nav', -48, m);
-  near(next.nav * m.scale, 240); assert.equal(next.panel, initial.panel);
-  assert.equal(libraryPanelLimits(next, m).panel.max, libraryPanelLimits(initial, m).panel.max);
-  assert.equal(constrainLibraryPanels(next, m).panel, initial.panel);
+  const next = resizeLibraryPanel(initial, 'nav', 48, m);
+  near(next.nav * m.scale, 336); assert.equal(next.panel, initial.panel);
+  const reset = libraryPanelLimits(next, m).panel.default;
+  assert.equal(reset, initial.panel + 48 / m.scale);
+  const expanded = resizeLibraryPanel(next, 'panel', (reset - next.panel) * m.scale, m);
+  assert.equal(expanded.nav, next.nav); assert.equal(expanded.panel, reset);
+  assert.ok(expanded.panel - expanded.nav - m.divider - 80 - 7 - 8 - 1 >= m.cardWidth * 3 + m.gap * 2);
+});
+test('shrinking navigation keeps the live outer width within accessible limits without freezing that width as a default', () => {
+  const m = metrics(), initial = constrainLibraryPanels({}, m);
+  const narrower = resizeLibraryPanel(initial, 'nav', -48, m);
+  assert.equal(narrower.panel, initial.panel);
+  const bounds = libraryPanelLimits(narrower, m).panel;
+  assert.equal(bounds.max, initial.panel);
+  assert.equal(bounds.default, initial.panel - 48 / m.scale);
+  const reset = resizeLibraryPanel(narrower, 'panel', (bounds.default - narrower.panel) * m.scale, m);
+  assert.equal(reset.panel, bounds.default);
+  assert.equal(reset.nav, narrower.nav);
+  const oversizedSaved = constrainLibraryPanels({ nav: narrower.nav, panel: 9000 }, m);
+  assert.equal(oversizedSaved.panel, bounds.default, 'A stored width cannot raise the responsive three-card maximum');
 });
 test('outer resize bounds preserve a full card and metadata while limiting to the viewport CSS peek', () => {
   const m = metrics(), initial = constrainLibraryPanels({}, m);
@@ -154,4 +170,48 @@ test('drawer and collapsed nav remove their track from panel geometry; tiny scre
   assert.equal(widths.panel, 375 / .75 - 16); assert.equal(libraryPanelLimits(widths, m).panel.min, widths.panel);
   const wide = metrics(), collapsed = constrainLibraryPanels({}, { ...wide, collapsed: true });
   assert.ok(collapsed.panel < constrainLibraryPanels({}, wide).panel - 380);
+});
+
+test('reset after a page-zoom viewport change returns to three columns when the CSS viewport grows again', () => {
+  // Captured in the browser: the 1874px viewport needs 2029 logical pixels;
+  // at a 1562px CSS viewport the smaller media-query card needs only 1927.
+  // Persisting the latter as a reset value left two columns after zoom-out.
+  const wide = { ...metrics(), scrollbar: 4 };
+  const zoomed = { ...metrics(.75, 1562), cardWidth: 212 * 5 / (3 * .75),
+    insetStart: 39.05, insetEnd: 39.05, scrollbar: 4 };
+  const before = constrainLibraryPanels({}, wide), during = constrainLibraryPanels({}, zoomed);
+  assert.equal(before.panel, 2029); assert.equal(during.panel, 1927);
+  const legacy = { nav: before.nav, panel: during.panel };
+  assert.equal(constrainLibraryPanels(legacy, wide).panel, 1927, 'Existing manual dimensions stay manual until explicitly reset');
+  const reset = updateLibraryPanelPreference(legacy, 'panel');
+  assert.deepEqual(reset, { nav: before.nav });
+  assert.deepEqual(constrainLibraryPanels(reset, zoomed), during);
+  assert.deepEqual(constrainLibraryPanels(reset, wide), before);
+  assert.deepEqual(legacy, { nav: before.nav, panel: 1927 }, 'Reset does not rewrite the prior saved object');
+});
+
+test('saving the sidebar alone does not freeze the outer default across viewport, collapse and density changes', () => {
+  const wide = metrics(), initial = constrainLibraryPanels({}, wide);
+  const dragged = resizeLibraryPanel(initial, 'nav', 48, wide);
+  const preferred = updateLibraryPanelPreference({}, 'nav', dragged.nav);
+  assert.deepEqual(preferred, { nav: dragged.nav });
+  for (const nextMetrics of [wide, metrics(.75, 1280), { ...wide, collapsed: true }, metrics(1), metrics(1.25), wide]) {
+    const resolved = constrainLibraryPanels(preferred, nextMetrics);
+    assert.equal(resolved.panel, libraryPanelLimits(resolved, nextMetrics).panel.default);
+  }
+  assert.deepEqual(preferred, { nav: dragged.nav }, 'Responsive constraints never become stored preferences');
+});
+
+test('resetting one boundary preserves an intentional two-column width and reset works when pixels already match', () => {
+  const m = metrics(), initial = constrainLibraryPanels({}, m);
+  const manual = resizeLibraryPanel(initial, 'panel', -250, m);
+  const saved = updateLibraryPanelPreference({ nav: initial.nav }, 'panel', manual.panel);
+  const navReset = updateLibraryPanelPreference(saved, 'nav');
+  assert.deepEqual(navReset, { panel: manual.panel });
+  assert.equal(constrainLibraryPanels(navReset, m).panel, manual.panel);
+  const atDefault: LibraryPanelPreferences = { nav: initial.nav, panel: initial.panel };
+  const panelReset = updateLibraryPanelPreference(atDefault, 'panel');
+  assert.equal(constrainLibraryPanels(panelReset, m).panel, initial.panel);
+  assert.equal(Object.hasOwn(panelReset, 'panel'), false, 'Equal reset geometry still clears manual mode');
+  assert.deepEqual(updateLibraryPanelPreference(panelReset, 'nav'), {});
 });

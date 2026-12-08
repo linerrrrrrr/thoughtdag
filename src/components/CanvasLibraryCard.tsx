@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronUp, Ellipsis, Files, Folder, FolderInput, Inbox, Pencil, Scan, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Files, Folder, FolderInput, Inbox, Pencil, Scan, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEventHandler } from 'react';
 import { fmt, useDateLocale, useT } from '../i18n';
 import { toast } from '../lib/ui-store';
@@ -8,7 +8,6 @@ import type { ProjectAction } from '../lib/use-project-actions';
 import { renameProject, type ProjectMeta } from '../store/projects';
 import { isImeComposing } from '../utils';
 import CanvasLibraryPreview from './CanvasLibraryPreview';
-import CanvasLibraryMenu from './CanvasLibraryMenu';
 import ProjectUuid from './ProjectUuid';
 import './CanvasLibrary.css';
 
@@ -19,47 +18,44 @@ interface Props {
   folderLabel?: string;
   onFolderNavigate?: () => void;
   onOpen: (opener: HTMLElement | null) => void;
+  onPreview: (opener: HTMLElement | null) => void;
   onMove: (opener: HTMLElement | null) => void;
   onManage: (action: ProjectAction) => void;
   onDuplicate: () => void;
   onRestore?: () => void;
-  onMoveEarlier?: () => void;
-  onMoveLater?: () => void;
   onPointerDown?: PointerEventHandler<HTMLElement>;
   dragging?: boolean;
 }
 
-export default function CanvasLibraryCard({ project, active, busy, folderLabel, onFolderNavigate, onOpen, onMove, onManage,
-  onDuplicate, onRestore, onMoveEarlier, onMoveLater, onPointerDown, dragging = false }: Props) {
-  const t = useT(), locale = useDateLocale(), infoId = useId(), menuId = useId();
+export default function CanvasLibraryCard({ project, active, busy, folderLabel, onFolderNavigate, onOpen, onPreview, onMove, onManage,
+  onDuplicate, onRestore, onPointerDown, dragging = false }: Props) {
+  const t = useT(), locale = useDateLocale(), infoId = useId();
   const cardRef = useRef<HTMLElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const menuHandoff = useRef(false);
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const renameFromName = useRef(false);
   const focusAfterSave = useRef(false);
-  const focusAfterReorder = useRef(false);
   const [draftName, setDraftName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
-  const [menuOpen, setMenuOpen] = useState(false);
   const editing = draftName !== null;
-  const draggable = !!onPointerDown && !busy && !editing && !menuOpen && !project.archived;
+  const draggable = !!onPointerDown && !busy && !editing && !project.archived;
   const preview = useLibraryPreview(project, active, visible);
   const date = new Date(project.createdAt);
   useLayoutEffect(() => {
     if (!editing && focusAfterSave.current) {
       focusAfterSave.current = false;
-      moreButton.current?.focus({ preventScroll: true });
+      (renameFromName.current ? nameButton : renameButton).current?.focus({ preventScroll: true });
     }
   }, [editing]);
-  useLayoutEffect(() => {
-    if (busy || menuOpen || !focusAfterReorder.current) return;
-    focusAfterReorder.current = false;
-    // Organization disables the menu trigger until the catalog write settles.
-    if (document.activeElement === document.body) moreButton.current?.focus({ preventScroll: true });
-  }, [busy, menuOpen]);
-  useEffect(() => { if (busy) setMenuOpen(false); }, [busy]);
+
+  const startRename = (fromName = false) => {
+    if (busy || dragging || editing) return;
+    renameFromName.current = fromName;
+    setDraftName(project.name);
+  };
 
   async function saveName(returnFocus = false) {
     if (draftName === null || saving) return;
@@ -79,7 +75,8 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
     } finally { setSaving(false); }
   }
   const edit = useInlineEditDismiss({
-    active: editing && !saving, ref: editorRef, restoreFocusRef: moreButton,
+    active: editing && !saving, ref: editorRef,
+    restoreFocusRef: { get current() { return (renameFromName.current ? nameButton : renameButton).current; } },
     onOutside: () => void saveName(), onCancel: () => setDraftName(null),
   });
   useEffect(() => {
@@ -90,14 +87,7 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
     observer.observe(cardRef.current);
     return () => observer.disconnect();
   }, [visible]);
-  const dismissMenu = (run: () => void, handoff = true) => { menuHandoff.current = handoff; setMenuOpen(false); run(); };
-  const reorder = (run?: () => void) => {
-    if (!run) return;
-    focusAfterReorder.current = true;
-    dismissMenu(run, false);
-  };
-  return <>
-    <article className="canvas-library-card" ref={cardRef} data-canvas-library-card={project.id}
+  return <article className="canvas-library-card" ref={cardRef} data-canvas-library-card={project.id}
       draggable={false} data-cursor={dragging ? 'dragging' : draggable ? 'draggable' : 'neutral'}
       onPointerDown={event => {
         if (!draggable) return;
@@ -108,25 +98,28 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
       onClick={event => {
         if (busy || editing || dragging || (event.target as Element).closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
         onOpen(openButton.current);
-      }}
-      onContextMenu={event => {
-        if (busy || editing) return;
-        event.preventDefault();
-        menuHandoff.current = false;
-        setMenuOpen(true);
       }}>
-      <button ref={openButton} type="button" className="canvas-library-card-open" data-tooltip=""
-        data-cursor={busy || editing ? 'neutral' : dragging ? 'dragging' : draggable ? 'draggable' : 'action'}
-        onClick={event => onOpen(event.currentTarget)} disabled={busy || editing}
-        aria-current={active ? 'page' : undefined} aria-label={fmt(t('library.previewCanvas'), { name: project.name })} aria-describedby={infoId}>
-        <span aria-hidden="true"><CanvasLibraryPreview preview={preview} active={active} /></span>
-      </button>
+      <div className="canvas-library-card-visual">
+        <button ref={openButton} type="button" className="canvas-library-card-open" data-tooltip=""
+          data-cursor={busy || editing ? 'neutral' : dragging ? 'dragging' : draggable ? 'draggable' : 'action'}
+          onClick={event => { if (!dragging) onOpen(event.currentTarget); }} disabled={busy || editing}
+          aria-current={active ? 'page' : undefined} aria-label={fmt(t('library.openCanvas'), { name: project.name })} aria-describedby={infoId}>
+          <span aria-hidden="true"><CanvasLibraryPreview preview={preview} active={active} /></span>
+        </button>
+        <button type="button" className="canvas-library-button canvas-library-card-preview" data-library-preview={project.id}
+          disabled={busy || editing} aria-label={fmt(t('library.previewCanvas'), { name: project.name })}
+          onClick={event => onPreview(event.currentTarget)}><Scan size={16} aria-hidden />{t('library.previewTitle')}</button>
+      </div>
       <div className="canvas-library-card-body" data-collection-part="item-copy">
         <div className="canvas-library-card-name-row">
           {draftName === null ?
-            <span className="canvas-library-card-name" data-collection-part="item-title" data-tooltip={project.name} data-tooltip-overflow>{project.name}</span>
+            <button ref={nameButton} type="button" className="canvas-library-card-name" data-collection-part="item-title"
+              data-library-name={project.id} data-tooltip={project.name} data-tooltip-overflow disabled={busy}
+              aria-label={fmt(t('library.renameCanvas'), { name: project.name })}
+              onClick={event => { event.stopPropagation(); if (event.detail === 0) startRename(true); }}
+              onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); startRename(true); }}>{project.name}</button>
           : <div className="canvas-library-name-editor" ref={editorRef} onBlur={edit.onBlur}>
-            <input data-editor="field" className="flex-1 text-title" autoFocus aria-label={t('library.canvasName')} value={draftName}
+            <input data-editor="field" data-library-rename-input={project.id} className="flex-1 text-title" autoFocus aria-label={t('library.canvasName')} value={draftName}
               readOnly={saving} onFocus={event => event.currentTarget.select()} onChange={event => setDraftName(event.target.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); event.stopPropagation(); void saveName(true); }
@@ -136,10 +129,6 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
             <button type="button" className="canvas-library-icon-button" disabled={saving} aria-label={t('common.cancel')}
               onClick={() => { focusAfterSave.current = true; setDraftName(null); }}><X size={16} aria-hidden /></button>
           </div>}
-          <button ref={moreButton} type="button" className="canvas-library-icon-button canvas-library-card-more" disabled={busy} hidden={editing}
-            data-library-card-menu={project.id} aria-label={fmt(t('library.canvasActions'), { name: project.name })}
-            aria-expanded={menuOpen} aria-haspopup="menu" aria-controls={menuOpen ? menuId : undefined}
-            onClick={() => { menuHandoff.current = false; setMenuOpen(before => !before); }}><Ellipsis size={16} aria-hidden /></button>
         </div>
         <span id={infoId} className="canvas-library-card-meta" data-collection-part="metadata">
           {preview && <span className="sr-only">{fmt(t('library.nodeCount'), { n: preview.count })}</span>}
@@ -151,14 +140,18 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
         </span>
         <div className="canvas-library-card-uuid" data-collection-part="metadata"><ProjectUuid id={project.id} compact /></div>
         <div className="canvas-library-card-actions">
-          <button type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-duplicate={project.id}
-            aria-label={fmt(t('library.duplicateCanvas'), { name: project.name })} onClick={onDuplicate}><Files size={16} aria-hidden /></button>
+          <button ref={renameButton} type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-rename={project.id}
+            aria-label={fmt(t('library.renameCanvas'), { name: project.name })} onClick={() => startRename()}><Pencil size={16} aria-hidden /></button>
           {project.archived && onRestore
             ? <button type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-restore={project.id}
               aria-label={fmt(t('library.restoreCanvas'), { name: project.name })} onClick={onRestore}><ArchiveRestore size={16} aria-hidden /></button>
-            : <button type="button" className="canvas-library-icon-button canvas-library-card-move" disabled={busy || editing}
-              aria-label={fmt(t('library.moveCanvas'), { name: project.name })} onClick={event => onMove(event.currentTarget)}><FolderInput size={16} aria-hidden /></button>}
-          <button type="button" className="canvas-library-icon-button object-action-danger" disabled={busy || editing}
+            : !project.archived && <button type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-archive={project.id}
+              aria-label={fmt(t('library.archiveCanvas'), { name: project.name })} onClick={() => onManage('archive')}><Archive size={16} aria-hidden /></button>}
+          <button type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-duplicate={project.id}
+            aria-label={fmt(t('library.duplicateCanvas'), { name: project.name })} onClick={onDuplicate}><Files size={16} aria-hidden /></button>
+          <button type="button" className="canvas-library-icon-button canvas-library-card-move" disabled={busy || editing} data-library-move={project.id}
+            aria-label={fmt(t('library.moveCanvas'), { name: project.name })} onClick={event => onMove(event.currentTarget)}><FolderInput size={16} aria-hidden /></button>
+          <button type="button" className="canvas-library-icon-button object-action-danger" disabled={busy || editing} data-library-delete={project.id}
             aria-label={fmt(t('library.deleteCanvas'), { name: project.name })} onClick={() => onManage('delete')}><Trash2 size={16} aria-hidden /></button>
         </div>
         {folderLabel && <button type="button" className="canvas-library-card-path" data-collection-part="metadata"
@@ -166,27 +159,5 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
           {project.folderId ? <Folder size={14} aria-hidden /> : <Inbox size={14} aria-hidden />}<span>{folderLabel}</span>
         </button>}
       </div>
-    </article>
-    {menuOpen && <CanvasLibraryMenu id={menuId} label={fmt(t('library.canvasActions'), { name: project.name })}
-      anchorRef={moreButton} suppressRestoreRef={menuHandoff} onClose={() => setMenuOpen(false)}>
-      <button type="button" role="menuitem" onClick={() => dismissMenu(() => onOpen(moreButton.current))}><Scan size={16} />{t('library.previewTitle')}</button>
-      <button type="button" role="menuitem" aria-label={fmt(t('library.renameCanvas'), { name: project.name })}
-        onClick={() => dismissMenu(() => setDraftName(project.name))}><Pencil size={16} />{t('switcher.rename')}</button>
-      <button type="button" role="menuitem" className="canvas-library-card-move" aria-label={fmt(t('library.moveCanvas'), { name: project.name })}
-        onClick={() => dismissMenu(() => onMove(moreButton.current))}><FolderInput size={16} />{t('library.moveTitle')}</button>
-      {(onMoveEarlier || onMoveLater) && <>
-        <button type="button" role="menuitem" disabled={busy || !onMoveEarlier} data-library-move-earlier
-          onClick={() => reorder(onMoveEarlier)}><ChevronUp size={16} aria-hidden />{t('library.folderUp')}</button>
-        <button type="button" role="menuitem" disabled={busy || !onMoveLater} data-library-move-later
-          onClick={() => reorder(onMoveLater)}><ChevronDown size={16} aria-hidden />{t('library.folderDown')}</button>
-      </>}
-      {project.archived && onRestore
-        ? <button type="button" role="menuitem" aria-label={fmt(t('library.restoreCanvas'), { name: project.name })}
-          onClick={() => dismissMenu(onRestore)}><ArchiveRestore size={16} />{t('ctx.unarchive')}</button>
-        : !project.archived && <button type="button" role="menuitem" aria-label={fmt(t('library.archiveCanvas'), { name: project.name })}
-          onClick={() => dismissMenu(() => onManage('archive'))}><Archive size={16} />{t('switcher.archiveHint')}</button>}
-      <button type="button" role="menuitem" className="object-action-danger" aria-label={fmt(t('library.deleteCanvas'), { name: project.name })}
-        onClick={() => dismissMenu(() => onManage('delete'))}><Trash2 size={16} />{t('common.delete')}</button>
-    </CanvasLibraryMenu>}
-  </>;
+    </article>;
 }

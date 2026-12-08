@@ -115,7 +115,7 @@ async function checkSidebarAvatar(page, sourceBounds, sourceRow) {
     'The detached directory avatar preserves both the name and action button geometry');
 }
 
-async function checkDragSurfaceIsolation(page, ids, output) {
+async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   const nav = library(page).locator('aside');
   await folder(page, ids.folder).click();
   await frames(page);
@@ -138,10 +138,13 @@ async function checkDragSurfaceIsolation(page, ids, output) {
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Long-press cancellation suppresses the release click');
   assert.deepEqual(await catalog(page), before);
   assert.ok(await library(page).isVisible(), 'Directory Escape cancels only the gesture');
-  await sidebarCanvas(page, ids.source).click();
-  await page.locator(`[data-library-preview-dialog="${ids.source}"]`).waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-library-preview-dialog]').waitFor({ state: 'hidden' });
+  await sidebarCanvas(page, ids.active).click();
+  await library(page).waitFor({ state: 'hidden' });
+  assert.equal((await catalog(page)).activeId, ids.active, 'A fresh directory click directly enters the selected canvas');
+  assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Directory entry does not open an overview');
+  await openLibrary(page);
+  await folder(page, ids.folder).click();
+  await frames(page);
 
   await pointerDrag(page, sidebarCanvas(page, ids.source), target);
   await page.waitForFunction(({ source, target }) => {
@@ -304,6 +307,78 @@ async function resizeDrag(page, target, delta, { cancel = false } = {}) {
   await frames(page);
 }
 
+async function checkAdaptiveLibraryWidth(page) {
+  const nav = library(page).locator('aside');
+  const navResize = library(page).locator('.canvas-library-resize');
+  const panelResize = library(page).locator('.canvas-library-panel-resize');
+  const preference = () => page.evaluate(() => JSON.parse(localStorage.getItem('thoughtdag:canvas-library:layout:v1') ?? '{}'));
+  const assertThreeColumns = async label => {
+    await frames(page, 3);
+    const layout = await dimensions(page);
+    assert.equal(layout.columns, 3, `${label}: sufficient width keeps three complete columns`);
+    assert.equal(layout.mainOverflow || layout.documentOverflow, false, `${label}: no horizontal overflow`);
+    assert.ok(layout.main.width - layout.inset - layout.scrollbar >= 3 * layout.card.width + 2 * layout.gap - 2,
+      `${label}: measured grid space accommodates its three cards and actual gaps`);
+  };
+  await resizeDrag(page, navResize, 45);
+  const savedNav = await preference();
+  assert.equal(typeof savedNav.navWidth, 'number', 'A directory resize persists the changed boundary');
+  assert.equal(savedNav.panelWidth, undefined, 'A directory resize does not freeze the automatic outer-panel width');
+  await navResize.dblclick();
+  assert.equal((await preference()).navWidth, undefined, 'Directory reset clears its fixed-width preference');
+
+  // A browser zoom changes the effective CSS viewport. Resetting while that
+  // viewport is narrow must not freeze the narrower width after it expands.
+  await page.setViewportSize({ width: 1562, height: 988 });
+  await frames(page, 3);
+  await panelResize.dblclick();
+  assert.equal((await preference()).panelWidth, undefined, 'Panel reset restores automatic width instead of storing the current viewport limit');
+  await page.setViewportSize({ width: 1874, height: 988 });
+  await assertThreeColumns('Returning from a narrower CSS viewport');
+  await nav.locator('.canvas-library-desktop-only').click();
+  await nav.waitFor({ state: 'hidden' });
+  await assertThreeColumns('Collapsed directory');
+  await library(page).locator('[data-library-nav-toggle]').click();
+  await nav.waitFor();
+  await assertThreeColumns('Reopened directory');
+
+  const beforeZoom = await page.evaluate(() => ({ width: innerWidth, dpr: devicePixelRatio }));
+  await page.keyboard.press('Control+Shift+Equal');
+  await frames(page, 3);
+  const afterZoom = await page.evaluate(() => ({ width: innerWidth, dpr: devicePixelRatio }));
+  if (afterZoom.width !== beforeZoom.width || afterZoom.dpr !== beforeZoom.dpr) {
+    try {
+      assert.ok(afterZoom.width < beforeZoom.width, 'The native zoom accelerator actually reduces the CSS viewport');
+      await panelResize.dblclick();
+      assert.equal((await preference()).panelWidth, undefined, 'Reset during native browser zoom preserves automatic width');
+    } finally { await page.keyboard.press('Control+0'); }
+    await page.waitForFunction(expected => innerWidth === expected.width && devicePixelRatio === expected.dpr, beforeZoom);
+    await assertThreeColumns('Native Ctrl+Shift++ then Ctrl+0');
+  } else {
+    console.log('SKIP native browser zoom accelerator: this Chromium renderer has no browser-level shortcut handler; CSS viewport and UI-density paths are tested separately');
+  }
+
+  const priorScale = await page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale'));
+  try {
+    await page.setViewportSize({ width: 2600, height: 1200 });
+    await page.evaluate(() => document.documentElement.style.setProperty('--ui-scale', '1'));
+    await assertThreeColumns('UI density 100% in a sufficiently wide viewport');
+    nearly((await dimensions(page)).scale, 1, 'The UI-density regression changes the real rendered scale', .01);
+    await resizeDrag(page, panelResize, -300);
+    await panelResize.dblclick();
+    await assertThreeColumns('Panel reset at UI density 100%');
+    assert.equal((await preference()).panelWidth, undefined);
+  } finally {
+    await page.evaluate(value => {
+      if (value) document.documentElement.style.setProperty('--ui-scale', value);
+      else document.documentElement.style.removeProperty('--ui-scale');
+    }, priorScale);
+    await page.setViewportSize({ width: 1874, height: 988 });
+  }
+  await assertThreeColumns('Restored UI density and viewport');
+  console.log('PASS independent width preferences, adaptive three-column reset, collapse/reopen and actual UI-density changes');
+}
+
 async function blankPoint(page, groupId) {
   return main(page).evaluate((el, id) => {
     const allowed = target => target instanceof HTMLElement
@@ -404,7 +479,8 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await panelResize.dblclick();
   console.log('PASS navigation and panel resizing, bounds, cancel and reset');
 
-  await checkDragSurfaceIsolation(page, ids, output);
+  await checkAdaptiveLibraryWidth(page);
+  await checkDragSurfaceIsolation(page, ids, output, openLibrary);
   await checkSidebarDropTargets(page, ids);
   await folder(page, ids.folder).click();
   const sourceBefore = (await catalog(page)).projects.find(project => project.id === ids.source);
@@ -422,11 +498,11 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   assert.equal(await page.locator('.canvas-library-drag-preview').count(), 0, 'A sub-threshold press creates no drag avatar');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Cancelling a pending drag suppresses its later click');
   assert.deepEqual(await catalog(page), pendingBefore, 'Cancelling before the threshold never writes an order');
-  await card(page, ids.source).locator('.canvas-library-card-open').click();
+  await card(page, ids.source).locator('[data-library-preview]').click();
   await page.locator(`[data-library-preview-dialog="${ids.source}"]`).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('[data-library-preview-dialog]').waitFor({ state: 'hidden' });
-  assert.ok(await library(page).isVisible(), 'A fresh ordinary click still works after cancelling the press');
+  assert.ok(await library(page).isVisible(), 'A fresh explicit overview click works after cancelling the press');
   const originalGroup = await main(page).locator('[data-canvas-library-card]').evaluateAll(elements =>
     elements.map(element => element.dataset.canvasLibraryCard));
   const targetBounds = await card(page, ids.target).boundingBox();
@@ -454,31 +530,21 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Releasing a drag suppresses the card-opening click');
   assert.deepEqual(await storedGraph(page, ids.source), sourceGraphBefore, 'Sorting does not rewrite the graph record');
 
-  // The same ordering remains available through the actual menu keyboard path.
-  const more = card(page, ids.source).locator('[data-library-card-menu]');
-  await more.focus(); await page.keyboard.press('Enter');
-  await page.getByRole('menu').waitFor();
-  await page.keyboard.press('Home');
-  for (let index = 0; index < 3; index++) await page.keyboard.press('ArrowDown');
-  await page.locator('[data-library-move-earlier]:focus').waitFor();
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(({ source, target }) => {
-    const order = window.__projects.getState().projectOrder;
-    return order && order.indexOf(source) < order.indexOf(target);
-  }, ids);
-  await more.and(page.locator(':focus:not(:disabled)')).waitFor();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menu').waitFor();
-  await page.keyboard.press('Home');
-  for (let index = 0; index < 4; index++) await page.keyboard.press('ArrowDown');
-  await page.locator('[data-library-move-later]:focus').waitFor();
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(({ source, target }) => {
-    const order = window.__projects.getState().projectOrder;
-    return order && order.indexOf(source) > order.indexOf(target);
-  }, ids);
-  await more.and(page.locator(':focus:not(:disabled)')).waitFor();
-  assert.deepEqual((await catalog(page)).projectOrder, ordered.projectOrder, 'Keyboard earlier/later restore the exact pointer-produced order');
+  assert.equal(await main(page).locator('[data-library-card-menu],[data-library-move-earlier],[data-library-move-later]').count(), 0,
+    'Card management does not retain the removed menu or up/down commands');
+  const overviewButton = card(page, ids.source).locator('[data-library-preview]');
+  await overviewButton.focus(); await page.keyboard.press('Enter');
+  await page.locator(`[data-library-preview-dialog="${ids.source}"]`).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-library-preview-dialog]').waitFor({ state: 'hidden' });
+  await overviewButton.and(page.locator(':focus')).waitFor();
+  const renameButton = card(page, ids.source).locator('[data-library-rename]');
+  await renameButton.focus(); await page.keyboard.press('Enter');
+  await card(page, ids.source).locator('[data-library-rename-input]').waitFor();
+  await page.keyboard.press('Escape');
+  await card(page, ids.source).locator('[data-library-rename-input]').waitFor({ state: 'hidden' });
+  await renameButton.and(page.locator(':focus')).waitFor();
+  assert.deepEqual((await catalog(page)).projectOrder, ordered.projectOrder, 'Keyboard access to direct actions preserves the pointer-produced order');
 
   const beforeCancel = await catalog(page);
   const firstBounds = await card(page, ids.active).boundingBox();
@@ -514,7 +580,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await card(page, ids.source).waitFor();
   assert.equal(await card(page, ids.source).locator('time').getAttribute('datetime'), new Date(sourceBefore.createdAt).toISOString(),
     'The displayed card date is the original creation date');
-  console.log('PASS magnetic slots, pointer and keyboard sorting, directory-owned cross-folder move, pending/active Escape, UUID/date and reload persistence');
+  console.log('PASS magnetic slots, pointer sorting, keyboard direct actions, directory-owned cross-folder move, pending/active Escape, UUID/date and reload persistence');
 
   await page.evaluate(() => {
     window.__magneticClipboard = [];
@@ -582,8 +648,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await archivedCard.locator('[data-library-restore]').click();
   await page.waitForFunction(id => !window.__projects.getState().projects.find(project => project.id === id)?.archived, ids.archived);
   await folder(page, ids.otherFolder).click();
-  await card(page, ids.archived).locator('[data-library-card-menu]').click();
-  await page.getByRole('menuitem', { name: `归档画布「${archivedBefore.name}」`, exact: true }).click();
+  await card(page, ids.archived).locator('[data-library-archive]').click();
   await page.waitForFunction(id => window.__projects.getState().projects.find(project => project.id === id)?.archived === true, ids.archived);
   const archivedAfter = (await catalog(page)).projects.find(project => project.id === ids.archived);
   assert.equal(archivedAfter.id, archivedBefore.id);

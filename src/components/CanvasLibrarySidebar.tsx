@@ -20,7 +20,7 @@ interface Props {
   drop: LibraryDrop | null;
   onScope: (scope: string | null) => void;
   onToggle: (folderId: string) => void;
-  onPreview: (projectId: string, opener: HTMLElement) => void;
+  onOpen: (projectId: string) => void;
   onMove: (projectId: string, opener: HTMLElement) => void;
   onNewFolder: (opener: HTMLElement) => void;
   onRenameFolder: (folderId: string, opener: HTMLElement | null) => void;
@@ -75,7 +75,7 @@ export default function CanvasLibrarySidebar(props: Props) {
       <button type="button" className="canvas-library-nav-row" disabled={busy} data-library-sidebar-canvas={project.id}
         draggable={false} {...magnetic.cardDragProps(project.id)}
         aria-current={project.id === activeId ? 'page' : undefined} data-tooltip={project.name} data-tooltip-overflow
-        onClick={event => props.onPreview(project.id, event.currentTarget)}><Workflow size={14} /><span>{project.name}</span></button>
+        onClick={() => props.onOpen(project.id)}><Workflow size={14} /><span>{project.name}</span></button>
       <button type="button" className="canvas-library-icon-button" disabled={busy}
         aria-label={fmt(t('library.moveCanvas'), { name: project.name })} onClick={event => props.onMove(project.id, event.currentTarget)}>
         <FolderInput size={14} aria-hidden />

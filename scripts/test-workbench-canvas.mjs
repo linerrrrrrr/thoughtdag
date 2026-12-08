@@ -60,7 +60,7 @@ try {
   await page.getByText('示例回答：观察记录', { exact: false }).first().waitFor();
 
   await open('CanvasLibraryDialog');
-  await page.locator('[data-library-name]').fill('检索观察');
+  await page.locator('[data-library-dialog] input[data-library-name]').fill('检索观察');
   await page.locator('[data-library-create]').click();
   await page.getByText('检索观察', { exact: true }).waitFor();
 

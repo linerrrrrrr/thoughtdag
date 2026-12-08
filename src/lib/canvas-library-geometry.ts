@@ -111,7 +111,16 @@ export interface LibraryPanelMetrics {
   collapsed: boolean;
 }
 export interface LibraryPanelWidths { nav: number; panel: number }
+export type LibraryPanelPreferences = Partial<LibraryPanelWidths>;
 export type LibraryResizeKind = 'nav' | 'panel';
+/** An omitted boundary follows the responsive default. Changing one boundary
+ * must not freeze the measured width of the other one into a preference. */
+export function updateLibraryPanelPreference(preferred: LibraryPanelPreferences, kind: LibraryResizeKind, value?: number): LibraryPanelPreferences {
+  const next = { ...preferred };
+  if (value === undefined) delete next[kind];
+  else next[kind] = value;
+  return next;
+}
 export function libraryPanelChrome(metrics: LibraryPanelMetrics) {
   return metrics.insetStart + metrics.insetEnd + metrics.scrollbar + metrics.edge + metrics.border;
 }
@@ -121,27 +130,32 @@ export function libraryPanelLimits(widths: LibraryPanelWidths, metrics: LibraryP
   const navVisible = !metrics.narrow && !metrics.collapsed;
   const chrome = libraryPanelChrome(metrics), navigation = navVisible ? widths.nav + metrics.divider : 0;
   const viewportMax = Math.max(0, metrics.viewport - metrics.peek);
-  const defaultNavigation = navVisible ? navDefault + metrics.divider : 0;
-  const natural = Math.ceil(defaultNavigation + metrics.cardWidth * 3 + metrics.gap * 2 + chrome);
-  const panelMax = Math.min(viewportMax, natural);
+  const natural = Math.ceil(navigation + metrics.cardWidth * 3 + metrics.gap * 2 + chrome);
+  const panelDefault = Math.min(viewportMax, natural);
+  // A narrower sidebar leaves the live outer boundary where the user put it.
+  // Keep that allocation inside the handle's bounds until an outer resize or
+  // responsive remeasure; resetting still chooses the current three-card fit.
+  const panelMax = Math.min(viewportMax, Math.max(natural, widths.panel));
   const panelMin = Math.min(panelMax, Math.ceil(navigation + metrics.cardWidth + chrome));
   const availableNav = metrics.narrow || metrics.collapsed ? navMax
     : Math.max(navMin, Math.min(navMax, Math.floor(widths.panel - metrics.divider - metrics.cardWidth - chrome)));
   return {
     nav: { min: navMin, max: availableNav, default: libraryClamp(navDefault, navMin, availableNav) },
-    panel: { min: panelMin, max: panelMax, default: panelMax },
+    panel: { min: panelMin, max: panelMax, default: panelDefault },
   };
 }
-export function constrainLibraryPanels(preferred: Partial<LibraryPanelWidths>, metrics: LibraryPanelMetrics): LibraryPanelWidths {
+export function constrainLibraryPanels(preferred: LibraryPanelPreferences, metrics: LibraryPanelMetrics): LibraryPanelWidths {
   const scale = metrics.scale > 0 ? metrics.scale : 1;
   const maxViewport = Math.max(0, metrics.viewport - metrics.peek);
   const navLimit = libraryPanelLimits({ nav: 288 / scale, panel: maxViewport }, metrics).nav;
   const nav = libraryClamp(preferred.nav ?? 288 / scale, navLimit.min, navLimit.max);
-  const bounds = libraryPanelLimits({ nav, panel: preferred.panel ?? maxViewport }, metrics).panel;
+  // Stored sizes do not expand the responsive maximum. Only a live allocation
+  // kept during a sidebar gesture may temporarily exceed the natural width.
+  const bounds = libraryPanelLimits({ nav, panel: 0 }, metrics).panel;
   return { nav, panel: libraryClamp(preferred.panel ?? bounds.default, bounds.min, bounds.max) };
 }
-/** The three-card ceiling uses the default sidebar width. Moving the inner
- * divider therefore never silently moves the independent outer boundary. */
+/** A pointer adjusts only its own boundary. The outer reset is computed from
+ * the current navigation allocation when the user explicitly requests it. */
 export function resizeLibraryPanel(
   initial: LibraryPanelWidths, kind: LibraryResizeKind, deltaClient: number, metrics: LibraryPanelMetrics,
 ): LibraryPanelWidths {

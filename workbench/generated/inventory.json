@@ -477,7 +477,7 @@
     "group": "canvas",
     "title": "画布预览卡",
     "category": "画布库",
-    "description": "点击预览打开画布，点击 UUID 复制标识。卡片下方可改名、移动、归档或删除画布。",
+    "description": "单击卡片进入画布，独立按钮打开概览，双击名称改名。卡片右下角可改名、归档、复制、移动或删除，点击 UUID 复制标识。",
     "storyId": "parts-canvas--canvas-library-card"
   },
   {

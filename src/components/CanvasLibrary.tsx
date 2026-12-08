@@ -188,9 +188,6 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const reorderFolder = (id: string, targetId: string, placement: 'before' | 'after') => {
     void organize(() => reorderProjectFolder(id, targetId, placement), t('library.foldersReordered')).catch(fail);
   };
-  const reorderCanvas = (id: string, folderId: string | null | undefined, targetId: string, placement: 'before' | 'after') => {
-    void organize(() => placeLibraryProject(id, folderId, targetId, placement), t('library.canvasesReordered')).catch(fail);
-  };
   const undoOrganization = async () => {
     if (!undoReceipt || busy || organizingRef.current) return;
     organizingRef.current = true; setOrganizing(true);
@@ -208,6 +205,10 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   };
   const duplicate = (id: string) => void runWork(async () => {
     const copied = await duplicateLibraryCanvas(id); setStatus(fmt(t('library.duplicated'), { name: copied }));
+  });
+  const restoreCanvas = (id: string) => void runWork(async () => {
+    await setProjectArchived(id, false);
+    setStatus(fmt(t('library.restoredCanvas'), { name: projectById.get(id)?.name ?? '' }));
   });
   const createAtBlank = (event: MouseEvent<HTMLElement>) => {
     if (archived || busy || magnetic.active || resize.active || action || previewId || event.button !== 0) return;
@@ -283,7 +284,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
         dragDisabled={dragDisabled || (narrowNav ? !mobileNav : navCollapsed)} cancelDragRef={cancelSidebarDrag}
         onPlaceCanvas={placeCanvas} onCanvasDragError={fail}
         onBack={closeLibrary} backDisabled={entering} archivedCount={archivedProjects.length} archivedActive={archived} onArchived={() => selectScope(ARCHIVED_SCOPE)}
-        onPreview={showPreview} onMove={(id, opener) => showAction({ type: 'move', projectId: id }, opener)}
+        onOpen={id => void openCanvas(id)} onMove={(id, opener) => showAction({ type: 'move', projectId: id }, opener)}
         onNewFolder={opener => showAction({ type: 'new-folder' }, opener)}
         onRenameFolder={(id, opener) => showAction({ type: 'rename-folder', folderId: id }, opener)}
         onReorderFolder={reorderFolder} onCollapse={() => { cancelSidebarDrag.current?.(); setNavCollapsed(true); requestAnimationFrame(() => navButton.current?.focus()); }}
@@ -375,7 +376,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
               </div>
               <div ref={element => magnetic.registerGrid(section.id, element)} className={ids.length ? 'canvas-library-grid' : 'canvas-library-empty'}
                 data-collection-part="items" data-library-empty={!ids.length ? '' : undefined}>
-                {ids.map((id, position) => {
+                {ids.map(id => {
                   const project = projectById.get(id);
                   if (!project) return null;
                   return <div key={id} className={`canvas-library-slot${magnetic.hiddenId === id ? ' is-drag-placeholder' : ''}`}
@@ -384,11 +385,9 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
                       onPointerDown={magnetic.cardDragProps(id).onPointerDown}
                       folderLabel={(!showGrouped && scope === null) || archived ? folderName(project.folderId) : undefined}
                       onFolderNavigate={() => selectScope(folders.some(folder => folder.id === project.folderId) ? project.folderId ?? '' : '')}
-                      onOpen={opener => showPreview(id, opener)} onDuplicate={() => duplicate(id)}
-                      onMoveEarlier={!archived && position > 0 ? () => reorderCanvas(id, section.folderId, ids[position - 1], 'before') : undefined}
-                      onMoveLater={!archived && position < ids.length - 1 ? () => reorderCanvas(id, section.folderId, ids[position + 1], 'after') : undefined}
+                      onOpen={() => void openCanvas(id)} onPreview={opener => showPreview(id, opener)} onDuplicate={() => duplicate(id)}
                       onMove={opener => showAction({ type: 'move', projectId: id }, opener)} onManage={kind => void projectActions.run(project, kind)}
-                      onRestore={() => void runWork(async () => { await setProjectArchived(id, false); setStatus(fmt(t('library.restoredCanvas'), { name: project.name })); })} />
+                      onRestore={() => restoreCanvas(id)} />
                   </div>;
                 })}
                 {!ids.length && <p>{t(needle ? 'library.noSearchResults' : 'library.emptyFolder')}</p>}
@@ -411,6 +410,8 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
       {previewProject && <CanvasLibraryPreviewDialog project={previewProject} active={previewProject.id === activeId}
         folderName={folderName(previewProject.folderId)} busy={busy} restoreFocusRef={focusTarget(previewOpener)}
         onClose={() => setPreviewId(null)} onMove={opener => showAction({ type: 'move', projectId: previewProject.id }, opener)}
+        onDuplicate={() => duplicate(previewProject.id)} onManage={kind => void projectActions.run(previewProject, kind)}
+        onRestore={() => restoreCanvas(previewProject.id)}
         onEnter={() => void openCanvas(previewProject.id)} />}
       {action && <CanvasLibraryDialog key={JSON.stringify(action)} action={action} restoreFocusRef={focusTarget(actionOpener)}
         onClose={() => setAction(null)} onFolderCreated={selectScope} onMove={moveCanvas} />}

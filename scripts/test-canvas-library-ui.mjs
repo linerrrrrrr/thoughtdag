@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import JSZip from 'jszip';
 import { createBrowserStorage } from '../runtime/browser-storage.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { checkConcurrentOrganization, checkLibraryRedesign, openCardPreview, runCardMenuAction } from './canvas-library-redesign-checks.mjs';
+import { checkConcurrentOrganization, checkLibraryRedesign, checkPreviewFooter, openCardPreview, runCardAction } from './canvas-library-redesign-checks.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -195,13 +195,20 @@ async function checkCardSpacing(page, label) {
     ruler.style.position = 'absolute';
     item.append(ruler);
     const gap = rect(ruler).height;
+    ruler.style.height = 'var(--spacing-control-size)';
+    const controlHeight = rect(ruler).height;
     ruler.remove();
+    const bodyStyle = getComputedStyle(body);
+    const firstTrack = parseFloat(bodyStyle.gridTemplateRows.split(' ')[0]) * scale;
+    const firstTrackTop = rect(body).top + (parseFloat(bodyStyle.paddingTop) + parseFloat(bodyStyle.borderTopWidth)) * scale;
     const lastBottom = Math.max(rect(meta).bottom, rect(actions).bottom, path ? rect(path).bottom : 0);
     return {
       id: item.dataset.canvasLibraryCard, top: rect(item).top, bottom: rect(item).bottom,
       group: item.closest('[data-collection-part="section"]').getAttribute('aria-labelledby'),
       gridGap: parseFloat(getComputedStyle(item.closest('[data-collection-part="items"]')).rowGap) * scale,
-      nameGap: rect(uuid).top - rect(title).bottom, gap,
+      nameGap: rect(uuid).top - (firstTrackTop + firstTrack), gap,
+      titleCenterOffset: rect(title).top + rect(title).height / 2 - (firstTrackTop + firstTrack / 2),
+      nameHeight: rect(item.querySelector('[data-library-name]')).height, controlHeight,
       bottomGap: rect(body).bottom - lastBottom,
       cardTail: rect(item).bottom - rect(body).bottom,
       border: parseFloat(getComputedStyle(item).borderBottomWidth) * scale,
@@ -209,6 +216,7 @@ async function checkCardSpacing(page, label) {
       hasUuid: !!item.querySelector('[data-project-uuid]'),
       menuCount: item.querySelectorAll('[data-library-card-menu]').length,
       directActions: actions.querySelectorAll('button').length,
+      previewCount: item.querySelectorAll('[data-library-preview]').length,
       ratio: rect(item).width / rect(item).height,
     };
   }));
@@ -217,10 +225,13 @@ async function checkCardSpacing(page, label) {
     const { id, nameGap, gap, bottomGap, cardTail, border, inset } = sample;
     assert.ok(Math.abs(nameGap - gap) <= .5,
       `${label} / ${id}: first row → second row ${nameGap}px, expected ${gap}px`);
+    assert.ok(Math.abs(sample.titleCenterOffset) <= .5, 'The name remains centered in the first metadata row');
+    assert.ok(sample.nameHeight >= sample.controlHeight - .5, 'The interactive name covers a complete control-height hit area');
     assert.equal(sample.hasUuid, true, 'Every canvas card exposes its compact UUID');
-    assert.equal(sample.directActions, 3, 'Duplicate, move/restore and delete remain directly reachable');
+    assert.equal(sample.directActions, 5, 'Rename, archive/restore, duplicate, move and delete remain directly reachable');
+    assert.equal(sample.previewCount, 1, 'A separate overview entry is visible on every card');
     assert.ok(Math.abs(sample.ratio - 5 / 3) < .015, 'Whole cards retain a 5:3 ratio');
-    assert.equal(sample.menuCount, 1, 'Every card retains a discoverable more-actions entry');
+    assert.equal(sample.menuCount, 0, 'Card actions do not require an overflow menu');
     assert.ok(Math.abs(bottomGap - inset) <= .75,
       `${label} / ${id}: bottom inset after visible content ${bottomGap}px, expected ${inset}px`);
     assert.ok(Math.abs(cardTail - border) <= .75,
@@ -233,7 +244,7 @@ async function checkCardSpacing(page, label) {
     rowTop = sample.top;
     rowBottom = Math.max(rowBottom ?? sample.bottom, sample.bottom);
   }
-  console.log(`PASS ${label}: ${samples.length} cards, compact text hierarchy, card insets and menu entries`);
+  console.log(`PASS ${label}: ${samples.length} cards, compact text hierarchy, card insets and direct actions`);
 }
 
 async function checkCollectionHierarchy(page, label) {
@@ -337,19 +348,19 @@ async function checkLongFolderHeader(page, folderName) {
 
 async function createNamed(page, action, name) {
   await library(page).locator(action).click();
-  const input = page.locator('[data-library-name]');
+  const input = page.locator('[data-library-dialog] input[data-library-name]');
   await input.fill(name);
   for (const key of ['Enter', 'Escape']) {
     await input.dispatchEvent('keydown', { key, bubbles: true, isComposing: true, keyCode: 229 });
     assert.ok(await input.isVisible(), 'IME candidate selection keeps the create form open');
   }
   await page.locator('[data-library-create]').click();
-  await page.locator('[data-library-name]').waitFor({ state: 'hidden' });
+  await input.waitFor({ state: 'hidden' });
 }
 
 async function move(page, projectId, destination) {
   await folder(page, '').click();
-  await runCardMenuAction(page, projectId, /^移动画布/);
+  await runCardAction(page, projectId, /^移动画布/);
   await page.locator('[data-library-move-to="' + destination + '"]').click();
 }
 
@@ -381,6 +392,44 @@ const activeGraph = page => page.evaluate(() => ({
   id: window.__projects.getState().activeId,
   questions: window.__store.getState().nodes.map(node => [node.id, node.data.question]),
 }));
+
+async function checkPreviewRenameFailure(page, dialog, id) {
+  if (!sqlite) return;
+  const draft = '保存失败后仍保留的概览名称';
+  const original = await page.evaluate(id => window.__projects.getState().projects.find(project => project.id === id).name, id);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const routePattern = '**/__thoughtdag_storage';
+  const isRename = request => {
+    const body = request.method() === 'POST' ? request.postDataJSON() : null;
+    return body?.op === 'compareSet' && body.key === 'thoughtdag:projects' && typeof body.value === 'string' && body.value.includes(draft);
+  };
+  const failRename = async route => {
+    if (!isRename(route.request())) return route.fallback();
+    await held;
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Intentional rename write failure' }) });
+  };
+  await page.route(routePattern, failRename);
+  try {
+    await dialog.locator('[data-library-rename]').click();
+    const input = dialog.locator('[data-library-rename-input]');
+    await input.fill(draft);
+    await Promise.all([page.waitForRequest(isRename), page.locator('[data-library-preview-backdrop]').click({ position: { x: 2, y: 2 } })]);
+    await input.and(page.locator('[readonly]')).waitFor();
+    assert.ok(await dialog.isVisible(), 'An outside click cannot close the overview during its pending name save');
+    release();
+    await input.and(page.locator(':not([readonly])')).waitFor();
+    assert.equal(await input.inputValue(), draft, 'A failed overview name write preserves the editable draft');
+    assert.equal(await page.evaluate(id => window.__projects.getState().projects.find(project => project.id === id).name, id), original);
+    await page.keyboard.press('Escape');
+    await input.waitFor({ state: 'hidden' });
+    assert.ok(await dialog.isVisible(), 'Escape after a failed save cancels editing without dismissing the overview');
+  } finally {
+    release();
+    await page.unroute(routePattern, failRename);
+  }
+  console.log('PASS pending overview rename blocks outer dismissal and preserves the draft after a failed SQLite write');
+}
 
 async function checkBackgroundCardActions(page) {
   const before = await activeGraph(page);
@@ -415,8 +464,51 @@ async function checkBackgroundCardActions(page) {
   assert.deepEqual(await page.evaluate(() => window.libraryClipboard), ['legacy-other', 'legacy-other', id]);
   assert.deepEqual(await activeGraph(page), before, 'Identity inspection and copying cannot enter a canvas');
 
-  const rename = () => runCardMenuAction(page, id, /^重命名画布/);
-  const more = target.locator('[data-library-card-menu]');
+  let overview = await openCardPreview(page, id);
+  await checkPreviewRenameFailure(page, overview, id);
+  const overviewName = overview.locator('[data-library-name]');
+  await overviewName.click();
+  assert.deepEqual(await activeGraph(page), before, 'A first overview-name click does not enter the canvas');
+  await overviewName.dblclick();
+  const overviewEditor = overview.locator('[data-library-rename-input]');
+  await overviewEditor.fill('概览内重命名');
+  await overviewEditor.press('Enter');
+  await overviewName.filter({ hasText: '概览内重命名' }).waitFor();
+  await overview.locator('[data-library-rename]').click();
+  await overviewEditor.fill(name);
+  await overviewEditor.press('Enter');
+  await overviewName.filter({ hasText: name }).waitFor();
+  await page.screenshot({ path: join(output, 'light-zh-overview-actions.png') });
+  const originalIds = await page.evaluate(() => window.__projects.getState().projects.map(project => project.id));
+  await overview.locator('[data-library-duplicate]').click();
+  await page.waitForFunction(ids => window.__projects.getState().projects.some(project => !ids.includes(project.id)), originalIds);
+  const duplicateId = await page.evaluate(ids => window.__projects.getState().projects.find(project => !ids.includes(project.id)).id, originalIds);
+  assert.notEqual(duplicateId, id, 'Overview duplication creates a new canvas identity');
+  assert.ok(await overview.isVisible(), 'Duplication keeps the original overview open');
+  assert.deepEqual(await activeGraph(page), before, 'Overview duplication does not enter either canvas');
+  await overview.locator('[data-library-preview-dismiss]').click();
+  overview = await openCardPreview(page, duplicateId);
+  await overview.locator('[data-library-archive]').click();
+  await page.waitForFunction(id => window.__projects.getState().projects.find(project => project.id === id)?.archived, duplicateId);
+  await overview.locator('[data-library-restore]').waitFor();
+  assert.ok(await overview.isVisible(), 'Archive keeps its overview available for restore');
+  await overview.locator('[data-library-restore]').click();
+  await page.waitForFunction(id => !window.__projects.getState().projects.find(project => project.id === id)?.archived, duplicateId);
+  await overview.locator('[data-library-delete]').click();
+  const previewConfirm = page.getByRole('alertdialog');
+  await previewConfirm.getByRole('button', { name: '取消' }).click();
+  await previewConfirm.waitFor({ state: 'hidden' });
+  assert.ok(await overview.isVisible(), 'Cancelling overview deletion returns to the same overview');
+  await overview.locator('[data-library-delete]').click();
+  await previewConfirm.getByRole('button', { name: '删除', exact: true }).click();
+  await overview.waitFor({ state: 'hidden' });
+  await page.waitForFunction(id => !window.__projects.getState().projects.some(project => project.id === id), duplicateId);
+  assert.ok(await target.isVisible(), 'Managing the duplicate never deletes its same-name original');
+  assert.deepEqual(await activeGraph(page), before, 'Overview rename, copy, archive, restore and delete preserve the working canvas');
+  console.log('PASS overview name double-click and direct rename, duplicate, archive, restore and confirmed delete');
+
+  const rename = () => runCardAction(page, id, /^重命名画布/);
+  const renameButton = target.locator('[data-library-rename]');
   const editor = target.getByRole('textbox', { name: '画布名称' });
   const title = target.locator('[data-collection-part="item-title"]');
   await rename();
@@ -426,7 +518,7 @@ async function checkBackgroundCardActions(page) {
     assert.ok(await editor.isVisible(), 'Choosing an IME candidate keeps the name editor open');
   }
   await editor.press('Escape');
-  await more.and(page.locator(':focus')).waitFor();
+  await renameButton.and(page.locator(':focus')).waitFor();
   assert.equal(await title.innerText(), name);
   await rename();
   await editor.fill('   ');
@@ -447,9 +539,9 @@ async function checkBackgroundCardActions(page) {
   await editor.fill(name);
   await editor.press('Enter');
   await target.getByText(name, { exact: true }).waitFor();
-  await more.and(page.locator(':focus')).waitFor();
+  await renameButton.and(page.locator(':focus')).waitFor();
 
-  const remove = () => runCardMenuAction(page, id, '删除画布「' + name + '」');
+  const remove = () => runCardAction(page, id, '删除画布「' + name + '」');
   const confirm = page.getByRole('alertdialog');
   await remove();
   assert.ok((await confirm.innerText()).includes('UUID ' + id));
@@ -480,12 +572,12 @@ async function checkLastActiveCardActions(page) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openLibrary(page);
   await folder(page, 'all').click();
-  await runCardMenuAction(page, before.id, /^Archive canvas/);
+  await runCardAction(page, before.id, /^Archive canvas/);
   await card(page, before.id).waitFor({ state: 'detached' });
   const replacement = await activeGraph(page);
   assert.notEqual(replacement.id, before.id);
   assert.deepEqual(replacement.questions, []);
-  await runCardMenuAction(page, replacement.id, /^Delete canvas/);
+  await runCardAction(page, replacement.id, /^Delete canvas/);
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await card(page, replacement.id).waitFor({ state: 'detached' });
   await waitForCards(page, 1);
@@ -566,7 +658,13 @@ try {
     const request = new URL(route.request().url());
     if (request.origin !== origin || request.pathname.startsWith('/api/')) return route.abort();
     if (!sqlite && request.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404, body: '' });
-    return route.continue();
+    const owner = route.request().frame().page();
+    return route.continue().catch(error => {
+      // The concurrent-catalog peer can close while its final font/module
+      // route is resolving. Only that completed-page race is harmless.
+      if (owner.isClosed() && error.message.includes('Route is already handled')) return;
+      throw error;
+    });
   });
   page = await context.newPage();
   const errors = [], downloads = [];
@@ -611,7 +709,7 @@ try {
   await move(page, 'legacy-archive', researchId);
   await move(page, 'legacy-other', otherId);
   await folder(page, researchId).click();
-  await runCardMenuAction(page, 'legacy-archive', /^归档画布/);
+  await runCardAction(page, 'legacy-archive', /^归档画布/);
   await folder(page, researchId).click();
   await waitForCards(page, 1);
   assert.match(await cards(page).innerText(), /访谈提纲/);
@@ -732,8 +830,7 @@ try {
   await checkPageInsets(page, 'English dark mobile', 16, true);
   await page.setViewportSize({ width: 375, height: 812 });
   const mobileCard = card(page, 'legacy-research');
-  await mobileCard.locator('[data-library-card-menu]').click();
-  const mobileMove = page.getByRole('menu').locator('.canvas-library-card-move');
+  const mobileMove = mobileCard.locator('[data-library-move]');
   await mobileMove.scrollIntoViewIfNeeded();
   const moveBox = await mobileMove.boundingBox();
   await page.mouse.click(moveBox.x + moveBox.width / 2, moveBox.y + 1);
@@ -753,7 +850,8 @@ try {
   await page.mouse.click(uuidBox.x + 5, uuidBox.y + uuidBox.height + 1.5);
   assert.deepEqual(await page.evaluate(() => window.libraryClipboard), ['legacy-research', 'legacy-research']);
   assert.deepEqual(await activeGraph(page), beforeImport, 'Mobile UUID copy does not activate the previewed canvas');
-  console.log('PASS expanded preview UUID copy target and separate mobile menu actions');
+  await checkPreviewFooter(page, mobilePreview);
+  console.log('PASS expanded preview UUID copy target, overview footer and direct mobile actions');
   await page.screenshot({ path: join(output, 'dark-en-mobile-preview.png') });
   await mobilePreview.locator('[data-library-preview-dismiss]').click();
   await page.screenshot({ path: join(output, 'dark-en-mobile.png') });

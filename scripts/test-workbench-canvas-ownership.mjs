@@ -375,12 +375,11 @@ try {
       await overlay('library:'+action,library.locator(trigger).first(),q('[data-library-dialog="'+action+'"]'),q('[data-library-dismiss]'));
     }
     if (wants('library:move')) {
-      await library.locator('[data-library-card-menu]').first().click();
-      await overlay('library:move',q('[role="menu"] .canvas-library-card-move'),q('[data-library-dialog="move"]'),q('[data-library-dismiss]'));
+      await overlay('library:move',library.locator('.canvas-library-card-actions [data-library-move]').first(),q('[data-library-dialog="move"]'),q('[data-library-dismiss]'));
     }
     if (wants('library:export')) {
       await library.locator('[data-library-new-folder]').click();
-      await q('[data-library-name]').fill('工作台验收');
+      await q('[data-library-dialog] input[data-library-name]').fill('工作台验收');
       await q('[data-library-create]').click();
       await overlay('library:export',library.locator('[data-library-export]'),q('[data-library-dialog="export"]'),q('[data-library-dismiss]'));
     }

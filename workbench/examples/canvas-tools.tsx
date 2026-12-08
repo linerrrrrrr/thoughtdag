@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Grid2X2 } from 'lucide-react';
 import { Panel, useNodesInitialized, useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../../src/store';
-import { moveProjectToFolder, useProjects } from '../../src/store/projects';
+import { moveProjectToFolder, setProjectArchived, useProjects } from '../../src/store/projects';
 import { useT } from '../../src/i18n';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
 import { useProjectActions } from '../../src/lib/use-project-actions';
+import { duplicateLibraryCanvas } from '../../src/lib/canvas-library-files';
 import { nodeDetailScope } from '../../src/lib/node-detail';
-import { useUiStore } from '../../src/lib/ui-store';
+import { toast, useUiStore } from '../../src/lib/ui-store';
 import { CanvasToolbarOverflowContext } from '../../src/lib/use-responsive-canvas-header';
 import { DEFAULT_EDGE_ROUTING_SETTINGS } from '../../src/lib/edge-path';
 import type { ThoughtEdge, ThoughtNode } from '../../src/types';
@@ -101,6 +102,7 @@ export function LibraryCardExample() {
   const [action, setAction] = useState<LibraryAction | null>(null);
   const [preview, setPreview] = useState(false);
   const [opened, setOpened] = useState(false);
+  const [working, setWorking] = useState(false);
   const previewOpener = useRef<HTMLElement | null>(null);
   const actionOpener = useRef<HTMLElement | null>(null);
   const project = useProjects(state => state.projects.find(p => p.id === state.activeId));
@@ -111,13 +113,22 @@ export function LibraryCardExample() {
     actionOpener.current = opener;
     setAction({ type: 'move', projectId: project.id });
   };
-  return <><CanvasLibraryCard project={project} active busy={projectActions.busy} onOpen={opener => {
+  const run = async (operation: () => Promise<unknown>) => {
+    if (working || projectActions.busy) return;
+    setWorking(true);
+    try { await operation(); } catch { toast('error', t('library.actionFailed')); }
+    finally { setWorking(false); }
+  };
+  const duplicate = () => void run(() => duplicateLibraryCanvas(project.id));
+  const restore = () => void run(() => setProjectArchived(project.id, false));
+  return <><CanvasLibraryCard project={project} active busy={working || projectActions.busy} onOpen={() => setOpened(true)} onPreview={opener => {
     previewOpener.current = opener;
     setPreview(true);
-  }} onMove={move} onManage={action => void projectActions.run(project, action)} />
+  }} onMove={move} onManage={action => void projectActions.run(project, action)} onDuplicate={duplicate} onRestore={restore} />
     {opened && <><Diagram /><button className="wb-canvas-trigger" onClick={() => setOpened(false)}>收起画布</button></>}
     {preview && <CanvasLibraryPreviewDialog project={project} active folderName={folder?.name ?? t('library.unfiled')}
-      busy={projectActions.busy} restoreFocusRef={previewOpener} onClose={() => setPreview(false)} onMove={move}
+      busy={working || projectActions.busy} restoreFocusRef={previewOpener} onClose={() => setPreview(false)} onMove={move}
+      onDuplicate={duplicate} onRestore={restore} onManage={action => void projectActions.run(project, action)}
       onEnter={() => { setPreview(false); setOpened(true); }} />}
     {action && <CanvasLibraryDialog action={action} restoreFocusRef={actionOpener} onMove={moveProjectToFolder}
       onClose={() => setAction(null)} onFolderCreated={() => setAction(null)} />}</>;
