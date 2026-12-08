@@ -378,7 +378,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await page.waitForFunction(id => !window.__projects.getState().projects.find(project => project.id === id)?.archived, ids.archived);
   await folder(page, ids.otherFolder).click();
   await card(page, ids.archived).locator('[data-library-card-menu]').click();
-  await page.getByRole('menuitem', { name: /归档/ }).click();
+  await page.getByRole('menuitem', { name: `归档画布「${archivedBefore.name}」`, exact: true }).click();
   await page.waitForFunction(id => window.__projects.getState().projects.find(project => project.id === id)?.archived === true, ids.archived);
   const archivedAfter = (await catalog(page)).projects.find(project => project.id === ids.archived);
   assert.equal(archivedAfter.id, archivedBefore.id);

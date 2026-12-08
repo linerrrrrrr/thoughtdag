@@ -50,15 +50,19 @@ jobs:
       - run: npm run test:library-geometry
       - run: npm run build
       - name: Prepare browser layout checks
+        id: browser
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y fonts-noto-cjk
           echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Verify existing library workflows
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: npm run test:hierarchy-ui
       - name: Verify magnetic sorting and resizing in IndexedDB
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: npm run test:library-magnetic-ui
       - name: Verify magnetic sorting and resizing in SQLite
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: npm run test:library-magnetic-ui -- --sqlite
       - name: Upload browser evidence
         if: always()
