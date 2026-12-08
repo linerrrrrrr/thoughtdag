@@ -204,13 +204,24 @@ acceptance is separate from these synthetic CI fixtures and must check the
 document's equations, fonts, numbering and page layout. Do not infer full
 desktop Word parity from the integration tests.
 
-Equation input, table resizing and leaving a math region are tested with real
-keyboard and pointer events. A standalone DocsAPI page using the same official
-service provides a control for capability differences. A behavior that also
-fails in that control is recorded as an upstream limitation; it is not reported
-as a supported feature. Frame geometry, focus ownership, file preservation and
-save/callback failures remain integration failures. This integration does not
-carry a fork of the upstream equation converter.
+Functional checks use real keyboard and pointer events without intercepting
+native resources or modifying the SDK. Table checks first resize by ordinary
+edge dragging, then restore the width with the native Alt precision gesture;
+ordinary dragging snaps to a 2.5 mm grid. A standalone DocsAPI page using the
+same official service provides a control for capability differences. Behavior
+that also fails there is recorded as an upstream limitation, not a supported
+feature. Frame geometry, focus, file preservation and save/callback failures
+remain integration failures.
+
+A separate DocsAPI browser context diagnoses startup causality by delaying only
+the original `BaseView.js` request, without rewriting its response. This
+deliberately changes timing and disables HTTP caching; it does not establish a
+normal-network functional pass. If the product encounters the same independently
+attributed error before the native editor is ready, the report retains the
+original failure and permits one recovery through the existing Retry connection
+button. Unknown errors, errors after readiness or editing, new errors on retry,
+or an unsuccessful retry still fail acceptance. These rules describe the test
+design; passing results require the actual run and its artifacts.
 
 ```sh
 npm run test:office-documents-real
