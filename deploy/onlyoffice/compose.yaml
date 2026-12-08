@@ -17,6 +17,8 @@ services:
       ALLOW_META_IP_ADDRESS: "false"
       EXAMPLE_ENABLED: "false"
       WOPI_ENABLED: "false"
+      # Keep initialization independent of external plugin catalogs.
+      PLUGINS_ENABLED: "false"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

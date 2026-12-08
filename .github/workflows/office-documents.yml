@@ -91,6 +91,7 @@ jobs:
             -e JWT_ENABLED=true -e JWT_IN_BODY=true -e JWT_HEADER=Authorization \
             -e JWT_SECRET="$ONLYOFFICE_TEST_JWT_SECRET" \
             -e ALLOW_PRIVATE_IP_ADDRESS=true -e ALLOW_META_IP_ADDRESS=false \
+            -e PLUGINS_ENABLED=false -e EXAMPLE_ENABLED=false -e WOPI_ENABLED=false \
             onlyoffice/documentserver:10.0.0.1
           for office_attempt in {1..160}; do
             if [[ "$(docker inspect --format '{{.State.Health.Status}}' thoughtdag-office-test)" == "healthy" ]]; then
@@ -106,6 +107,8 @@ jobs:
         run: |
           mkdir -p local-tests/office-document-real
           docker logs thoughtdag-office-test > local-tests/office-document-real/service.log 2>&1 || true
+          docker top thoughtdag-office-test -eo pid,ppid,args > local-tests/office-document-real/processes.log 2>&1 || true
+          docker inspect --format '{{json .State.Health}}' thoughtdag-office-test > local-tests/office-document-real/health.json 2>&1 || true
           docker cp thoughtdag-office-test:/var/log/onlyoffice/documentserver local-tests/office-document-real/service-logs || true
       - name: Keep native screenshots and round-trip documents
         if: always()

@@ -53,6 +53,9 @@ then restarts its document workers. The supplied health check waits until the
 pinned image's entrypoint reaches its final log-tail stage as well as passing
 the HTTP check. This prevents `up --wait` from returning during that restart.
 Revalidate this image-specific startup check when changing the image version.
+Automatic plugin installation is disabled so startup does not wait on external
+plugin catalogs. Document and equation editing are provided by the built-in
+engine and do not need that installer.
 
 Open an existing DOCX attachment in the document reader, or double-click its
 canvas document surface to enter the embedded editor. Equations are edited in
