@@ -1,0 +1,79 @@
+name: Local file actions
+
+on:
+  pull_request:
+    paths:
+      - 'runtime/local-file*'
+      - 'src/lib/local-*'
+      - 'src/lib/remark-file-citations.ts'
+      - 'src/components/ConversationLink.*'
+      - 'src/components/Markdown.tsx'
+      - 'src/components/ui/AgentActivityView.tsx'
+      - 'src/desktop-bridge.d.ts'
+      - 'src/i18n/**'
+      - 'scripts/test-local-*'
+      - 'scripts/test-named-canvas-folders.mjs'
+      - 'scripts/test-file-links-ui.mjs'
+      - 'package*.json'
+      - '.github/workflows/local-files.yml'
+  push:
+    branches: [main, codex/development]
+
+permissions:
+  contents: read
+
+jobs:
+  service:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install --global npm@11.19.1
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:local-files
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      THOUGHTDAG_DISK_STORAGE: '0'
+      APP_URL: http://127.0.0.1:5175
+      VITE_API_BASE: http://127.0.0.1:5175
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install --global npm@11.19.1
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: npm run build
+      - name: Verify file actions on the canvas and reading panel
+        shell: bash
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5175 --strictPort > "$RUNNER_TEMP/file-links-vite.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS "$APP_URL" >/dev/null
+          npm run test:file-links-ui
+      - name: Upload file action screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: file-link-actions
+          path: local-tests/file-links/*.png
+          if-no-files-found: ignore
+      - name: Show the browser test server log
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/file-links-vite.log" || true

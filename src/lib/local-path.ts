@@ -1,6 +1,8 @@
 import { toast } from './ui-store';
 import { t, fmt } from '../i18n';
 import { localTargetOf } from './local-target';
+import { localFileRequest } from './local-file-request';
+import { viewableExtensions } from '../../runtime/local-file-types.json';
 export { localTargetOf, basenameOf } from './local-target';
 
 // A response from a coding agent names files and folders on THIS machine
@@ -17,19 +19,47 @@ export function localPathOf(href: string | undefined | null, base?: string | nul
   return localTargetOf(href, base)?.path ?? null;
 }
 
-/** Open a local path on this machine through the desktop shell (folder or
- *  file in Finder, image/PDF in its viewer). In the browser there is no
- *  disk to reach: say so instead of navigating anywhere. */
-export async function openLocalPath(path: string): Promise<void> {
+type FileAction = 'open' | 'reveal' | 'read';
+const viewable = new Set(viewableExtensions);
+
+async function request(action: FileAction, path: string): Promise<LocalFileResult> {
   const bridge = window.desktopLocal;
-  if (!bridge) { toast('info', fmt(t('local.unavailable'), { path }), 7000); return; }
-  const r = await bridge.open(path).catch(() => ({ ok: false, reason: 'error' }));
-  if (!r.ok) toast('error', fmt(t(r.reason === 'missing' ? 'local.missing' : 'local.failed'), { path }), 7000);
+  const operation = bridge?.[action];
+  if (!operation) return { ok: false, reason: 'unavailable' };
+  try {
+    const result = await localFileRequest(() => operation.call(bridge, path));
+    return result && typeof result.ok === 'boolean' ? result : { ok: false, reason: 'error' };
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') return { ok: false, reason: 'timeout' };
+    return { ok: false, reason: 'error', ...(error instanceof Error && { message: error.message }) };
+  }
+}
+
+function reportFailure(action: FileAction, path: string, result: LocalFileResult): void {
+  const key = result.reason === 'missing' ? 'local.missing'
+    : result.reason === 'permission' ? 'local.permission'
+      : result.reason === 'timeout' ? 'local.timeout'
+        : result.reason === 'unavailable' ? 'local.unavailable'
+          : action === 'reveal' ? 'local.revealFailed' : 'local.failed';
+  const message = fmt(t(key), { path });
+  toast(result.reason === 'unavailable' ? 'info' : 'error', result.message ? `${message}\n${result.message}` : message, 7000);
+}
+
+/** Documents go straight to their viewer. Only text/source links request a
+ * preview; unknown binary files retain the host's reveal-only policy. */
+export async function openLocalPath(path: string, { preview = false } = {}): Promise<{ text: string; truncated: boolean } | null> {
+  const extension = path.match(/\.([^./\\]+)$/)?.[1].toLowerCase();
+  if (preview && !viewable.has(extension ?? '') && window.desktopLocal?.read) {
+    const result = await request('read', path);
+    if (result.ok && typeof result.text === 'string') return { text: result.text, truncated: !!result.truncated };
+    if (result.reason !== 'not-text') { reportFailure('read', path, result); return null; }
+  }
+  const result = await request('open', path);
+  if (!result.ok) reportFailure('open', path, result);
+  return null;
 }
 
 export async function revealLocalPath(path: string): Promise<void> {
-  const bridge = window.desktopLocal;
-  if (!bridge?.reveal) return openLocalPath(path);
-  const result = await bridge.reveal(path).catch(() => ({ ok: false, reason: 'error' }));
-  if (!result.ok) toast('error', fmt(t(result.reason === 'missing' ? 'local.missing' : 'local.failed'), { path }), 7000);
+  const result = await request('reveal', path);
+  if (!result.ok) reportFailure('reveal', path, result);
 }

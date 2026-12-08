@@ -4,6 +4,7 @@ import type { AgentActivityEntry, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
 import { AnswerMarkdown, Markdown } from '../Markdown';
 import { ConversationLink } from '../ConversationLink';
+import { localPathHref } from '../../lib/local-target';
 import { activeAgentActivity } from '../../lib/agent-activity';
 import { formatAnswerDuration, recordedTurnDurationMs, validDurationMs } from '../../lib/answer-duration';
 import ReasoningDisclosure from './ReasoningDisclosure';
@@ -188,7 +189,7 @@ function StructuredDetails({ entry, base }: { entry: AgentActivityEntry; base?: 
   </ol>;
   if (entry.kind === 'file' && Array.isArray(detail.changes)) return <div className="activity-files">
     {detail.changes.map((change, index) => <details key={`${change.path}:${index}`}>
-      <summary><span className="activity-file-path markdown-body"><ConversationLink href={change.path} base={base}>{change.path}</ConversationLink></span></summary>
+      <summary><span className="activity-file-path markdown-body"><ConversationLink href={change.path ? localPathHref(change.path) : undefined} base={base}>{change.path}</ConversationLink></span></summary>
       {typeof change.diff === 'string' && <pre className="activity-diff" tabIndex={0}>{change.diff.split('\n').map((line, lineIndex) => <span key={lineIndex} className={line.startsWith('+') ? 'activity-diff-add' : line.startsWith('-') ? 'activity-diff-remove' : undefined}>{line}{'\n'}</span>)}</pre>}
     </details>)}
   </div>;

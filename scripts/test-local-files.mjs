@@ -7,10 +7,53 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { createLocalFiles, nativePath } = require('../runtime/local-files.cjs');
 const compiled = await build({ entryPoints: ['src/lib/local-target.ts'], bundle: true, format: 'esm', platform: 'node', write: false });
 const { localTargetOf, localFileHref, safeMarkdownUrl, basenameOf } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+
+// Simulate host failures and process lifetimes without launching a user's apps.
+function hostRuntime(platform, filesystem = {}) {
+  const calls = [], timers = new Map();
+  const state = { launch: 'running', code: 0, stderr: '', error: new Error('Shell unavailable') };
+  const module = { exports: {} };
+  runInNewContext(readFileSync(new URL('../runtime/local-files.cjs', import.meta.url), 'utf8'), {
+    module, Buffer, TextDecoder, process: { platform, env: { SystemRoot: 'C:\\Windows' } },
+    setTimeout(callback, ms) { const id = {}; timers.set(id, { callback, ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    require: name => name === 'node:path' ? (platform === 'win32' ? path.win32 : path.posix)
+      : name === 'node:fs/promises' ? { stat: async () => ({ isDirectory: () => false, isFile: () => true, size: 8 }), ...filesystem }
+        : name === 'node:child_process' ? {
+          spawn(command, args, options) {
+            if (state.launch === 'throw') throw state.error;
+            const call = { command, args: Array.from(args), options };
+            calls.push(call);
+            const child = new EventEmitter();
+            child.stderr = new EventEmitter();
+            child.stderr.destroy = () => { call.stderrClosed = true; };
+            child.stderr.unref = () => { call.stderrUnreferenced = true; };
+            child.unref = () => { call.unreferenced = true; };
+            child.kill = () => { call.killed = true; };
+            queueMicrotask(() => {
+              if (state.launch === 'error') return child.emit('error', state.error);
+              child.emit('spawn');
+              if (state.stderr) child.stderr.emit('data', Buffer.from(state.stderr));
+              if (state.launch === 'exit') { child.emit('exit', state.code); child.emit('close', state.code); }
+            });
+            return child;
+          },
+        } : name.startsWith('./') ? require(fileURLToPath(new URL('../runtime/' + name.slice(2), import.meta.url))) : require(name),
+  });
+  return { ...module.exports, calls, state, timers };
+}
+
+async function settled(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve('unsettled'), 100); })]);
+  } finally { clearTimeout(timer); }
+}
 
 assert.deepEqual(localTargetOf('C:\\work\\file.ts:12:4'), { path: 'C:/work/file.ts', line: 12, column: 4 });
 assert.deepEqual(localTargetOf('/C:/work/中文 文件.ts#L8'), { path: 'C:/work/中文 文件.ts', line: 8 });
@@ -71,57 +114,100 @@ try {
   assert.equal((await request('http://localhost:5173', 'POST', 'text/plain')).status, 405);
   console.log('PASS file HTTP endpoints require JSON POST from a trusted origin');
 
-  // Exercise the Windows branch without opening viewers on a test runner.
-  const calls = [];
-  let launchError = false;
   const folder = 'C:\\work\\中文 [a], & files';
-  const module = { exports: {} };
-  runInNewContext(readFileSync(new URL('../runtime/local-files.cjs', import.meta.url), 'utf8'), {
-    module, Buffer, TextDecoder, process: { platform: 'win32', env: {} },
-    require: name => name === 'node:path' ? path.win32 : name === 'node:fs/promises' ? { stat: async p => ({ isDirectory: () => p === folder }) } : name !== 'node:child_process' ? require(name) : {
-      spawn(command, args, options) {
-        const call = { command, args, options };
-        calls.push(call);
-        const child = new EventEmitter();
-        child.unref = () => { call.unreferenced = true; };
-        queueMicrotask(() => {
-          if (launchError) child.emit('error', new Error('Shell unavailable'));
-          else if (command.endsWith('explorer.exe')) child.emit('spawn');
-          else child.emit('exit', 0);
-        });
-        return child;
-      },
-    },
-  });
-  const windows = module.exports.createLocalFiles();
-  const tricky = 'C:\\work\\中文 [a], $(test) `quoted` file.zip';
-  assert.equal((await windows.open(tricky)).ok, true);
-  assert.equal((await windows.reveal(tricky)).ok, true);
-  assert.deepEqual(calls.map(call => call.options.env.THOUGHTDAG_LOCAL_SELECT), ['0', '1']);
-  for (const call of calls) {
-    assert.equal(call.command, 'powershell.exe');
-    assert.equal(call.options.env.THOUGHTDAG_LOCAL_PATH, tricky, 'Path travels as data, never command text');
-    assert.equal(call.options.shell, false);
-    const script = call.args.at(-1);
-    assert.ok(!script.includes(tricky));
-    assert.match(script, /UseShellExecute = \$true/);
-    assert.doesNotMatch(script, /WaitForExit|-Wait/);
+  const host = hostRuntime('win32', { stat: async p => ({ isDirectory: () => [folder, 'C:\\'].includes(p) }) });
+  const windows = host.createLocalFiles();
+  // Explorer is deliberately left running: handoff must not wait for a window
+  // to close. Quotes surround only the native path, including comma-only names.
+  for (const file of ['C:\\work\\中文 [a], & $(test) `quoted` file.zip', 'C:\\work\\a,b.pdf', 'C:\\work\\a=b.pdf']) {
+    for (const action of ['open', 'reveal']) {
+      const result = await settled(windows[action](file));
+      assert.notEqual(result, 'unsettled', `${action} must resolve after handing the file to the shell`);
+      assert.equal(result.ok, true);
+      const call = host.calls.at(-1);
+      assert.equal(call.command, 'C:\\Windows\\explorer.exe');
+      assert.deepEqual(call.args, [action === 'reveal' ? `/select,"${file}"` : `"${file}"`]);
+      assert.equal(call.options.windowsVerbatimArguments, true, 'Explorer parses commas itself; do not re-quote the entire switch');
+      assert.equal(call.options.shell, false);
+      assert.equal(call.options.windowsHide, false);
+      assert.equal(call.options.detached, true);
+      assert.equal(call.unreferenced, true);
+    }
   }
-  launchError = true;
-  assert.equal((await windows.open(tricky)).reason, 'error', 'Failed shell launches still report failure');
-  assert.equal((await windows.open(folder)).reason, 'error');
-  launchError = false;
-  for (const action of [windows.open, windows.reveal]) {
-    assert.equal((await action(folder)).ok, true);
-    const call = calls.at(-1);
-    assert.equal(call.command, 'C:\\Windows\\explorer.exe');
-    assert.deepEqual(Array.from(call.args), [folder]);
-    assert.equal(call.options.shell, false);
-    assert.equal(call.options.windowsHide, false);
-    assert.equal(call.options.detached, true);
-    assert.equal(call.unreferenced, true);
+  for (const directory of [folder, 'C:\\']) {
+    for (const action of ['open', 'reveal']) {
+      assert.equal((await settled(windows[action](directory))).ok, true);
+      assert.deepEqual(host.calls.at(-1).args, [`"${directory}"`]);
+    }
   }
-  console.log('PASS Windows opens directories in visible Explorer, preserves literal paths, and reports launch failures');
+  const callCount = host.calls.length;
+  assert.equal((await windows.reveal('C:\\bad"name.pdf')).reason, 'invalid');
+  assert.equal(host.calls.length, callCount, 'An illegal quote cannot become an Explorer argument');
+  await windows.open('C:\\work\\unsafe.ps1');
+  assert.deepEqual(host.calls.at(-1).args, ['/select,"C:\\work\\unsafe.ps1"'], 'Script files remain reveal-only');
+  for (const failure of ['error', 'throw']) {
+    host.state.launch = failure;
+    for (const action of ['open', 'reveal']) {
+      const result = await windows[action]('C:\\work\\file.pdf');
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'error');
+      assert.equal(result.message, 'Shell unavailable');
+    }
+  }
+  console.log('PASS Windows hands literal paths to visible Explorer without waiting for it to exit; failures remain visible');
+
+  for (const value of ['No application is associated with this file', new Error('No application is associated with this file')]) {
+    const failing = createLocalFiles({ shell: {
+      openPath: async () => { if (value instanceof Error) throw value; return value; },
+      showItemInFolder: () => { throw new Error('File manager unavailable'); },
+    } });
+    for (const [action, file] of [['open', pdf], ['open', dir], ['reveal', dir]]) {
+      const result = await failing[action](file);
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, 'error');
+      assert.equal(result.message, 'No application is associated with this file');
+    }
+    assert.equal((await failing.reveal(pdf)).message, 'File manager unavailable');
+  }
+  for (const [code, reason] of [['ENOENT', 'missing'], ['ENOTDIR', 'missing'], ['EACCES', 'permission'], ['EPERM', 'permission'], ['EIO', 'error']]) {
+    const error = Object.assign(new Error(`file error ${code}`), { code });
+    const inaccessible = hostRuntime('linux', { stat: async () => { throw error; } }).createLocalFiles();
+    for (const action of ['open', 'reveal', 'read']) {
+      const result = await inaccessible[action]('/work/file.pdf');
+      assert.equal(result.reason, reason);
+      assert.equal(result.message, error.message);
+    }
+    const raced = hostRuntime('linux', { open: async () => { throw error; } }).createLocalFiles();
+    assert.equal((await raced.read('/work/source.txt')).reason, reason, 'A file can disappear or lose access between stat and open');
+  }
+  console.log('PASS native shell errors, filesystem permissions, and read races return structured failures');
+
+  for (const platform of ['linux', 'darwin']) {
+    const unix = hostRuntime(platform);
+    const local = unix.createLocalFiles();
+    unix.state.launch = 'exit';
+    for (const action of ['open', 'reveal']) assert.equal((await local[action]('/work/中文 & file.pdf')).ok, true);
+    unix.state.code = 3;
+    unix.state.stderr = 'No handler is available';
+    const rejected = await local.open('/work/中文 & file.pdf');
+    assert.equal(rejected.reason, 'error');
+    assert.match(rejected.message, /No handler is available/);
+    unix.state.launch = 'running';
+    const waiting = local.reveal('/work/中文 & file.pdf');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(unix.timers.size, 1);
+    const timeout = [...unix.timers.values()][0];
+    assert.ok(timeout.ms > 0 && timeout.ms <= 10000, 'Shell handoff has a bounded wait');
+    timeout.callback();
+    const result = await waiting;
+    assert.equal(result.reason, 'timeout');
+    assert.equal(unix.calls.at(-1).unreferenced, true);
+    assert.equal(unix.calls.at(-1).stderrUnreferenced, true);
+    assert.ok(!unix.calls.at(-1).stderrClosed, 'Keep draining stderr so a live viewer cannot receive SIGPIPE');
+    assert.ok(!unix.calls.at(-1).killed, 'A slow viewer must not be terminated with its launcher');
+    assert.equal(unix.timers.size, 0);
+  }
+  console.log('PASS Unix launcher failures and timeouts complete without killing a viewer');
 } finally {
   assert.equal(path.dirname(path.resolve(dir)), path.resolve(tmpdir()));
   assert.ok(path.basename(dir).startsWith('td-local-files-'));

@@ -1,3 +1,5 @@
+import { LOCAL_FILE_TIMEOUT_MS } from './local-file-request';
+
 /** File actions share the host that runs the agent, including a harness host. */
 export function installLocalFilesBridge(apiBase: string): void {
   if (window.desktopLocal) return;
@@ -8,9 +10,15 @@ export function installLocalFilesBridge(apiBase: string): void {
     const result = await fetch(`${api}/local/${action}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
       body: JSON.stringify({ path, threadId }),
+      signal: AbortSignal.timeout(LOCAL_FILE_TIMEOUT_MS),
     });
-    if (!result.ok) throw new Error(`File service: ${result.status}`);
-    return result.json() as Promise<T>;
+    const payload = await result.json();
+    const fileResult = ['open', 'reveal', 'read'].includes(action);
+    if (!result.ok && !(fileResult && payload && payload.ok === false && typeof payload.reason === 'string')) {
+      throw new Error(`File service: ${result.status}`);
+    }
+    if (!fileResult && payload !== null && typeof payload !== 'string') throw new Error('Invalid file service response');
+    return payload as T;
   };
   window.desktopLocal = {
     ...(capture && { codexVisual: ({ path, threadId }) => call<string | null>('codex-visual', path, threadId) }),

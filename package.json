@@ -48,6 +48,8 @@
     "test:node-display": "node --test scripts/function-commit.test.ts scripts/function-editor-model.test.ts scripts/function-expression.test.ts scripts/function-integration.test.ts",
     "perf:canvas": "node scripts/benchmark-canvas-pan-edit.mjs",
     "test:source-build": "node scripts/test-source-build.mjs",
+    "test:local-files": "node scripts/test-local-target.mjs && node scripts/test-local-files.mjs && node scripts/test-local-files-http.mjs && node scripts/test-named-canvas-folders.mjs",
+    "test:file-links-ui": "node scripts/test-file-links-ui.mjs",
     "test:layout": "node scripts/test-layout.mjs",
     "test:backup": "node scripts/test-backup-write.mjs",
     "test:inject-source": "node scripts/test-inject-source.mjs",

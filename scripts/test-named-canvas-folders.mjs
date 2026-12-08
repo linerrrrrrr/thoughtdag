@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'thoughtdag-folders-'));
+// Windows temp paths may contain 8.3 aliases; compare canonical paths throughout.
+const scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'thoughtdag-folders-')));
 const require = createRequire(import.meta.url);
 const runtime = fileURLToPath(new URL('../runtime/', import.meta.url));
 const namespace = randomUUID();
@@ -16,7 +17,7 @@ async function checkout(name) {
   const project = path.join(scratch, name);
   const host = path.join(project, 'runtime');
   await fs.mkdir(host, { recursive: true });
-  for (const file of ['managed-documents.cjs', 'canvas-file-tree.cjs', 'named-canvas-folders.cjs', 'storage-lock.cjs', 'local-files.cjs']) {
+  for (const file of ['managed-documents.cjs', 'canvas-file-tree.cjs', 'named-canvas-folders.cjs', 'storage-lock.cjs', 'local-files.cjs', 'local-file-types.json']) {
     await fs.copyFile(path.join(runtime, file), path.join(host, file));
   }
   const managed = require(path.join(host, 'managed-documents.cjs'));
