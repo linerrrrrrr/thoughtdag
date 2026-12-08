@@ -169,7 +169,12 @@ const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
 export default function App() {
   const reviewExit = useSyncExternalStore(subscribeExitReview, exitReviewRequested);
   const [hydrated, setHydrated] = useState(isViewerMode || useStore.persist.hasHydrated());
-  useEffect(() => useStore.persist.onFinishHydration(() => setHydrated(true)), []);
+  useEffect(() => {
+    const unsubscribe = useStore.persist.onFinishHydration(() => setHydrated(true));
+    // Hydration can finish between the initial render and this subscription.
+    if (useStore.persist.hasHydrated()) setHydrated(true);
+    return unsubscribe;
+  }, []);
   useEffect(() => {
     if (hydrated && !isViewerMode) return watchNodeFiles();
   }, [hydrated]);

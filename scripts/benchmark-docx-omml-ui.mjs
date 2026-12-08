@@ -72,8 +72,11 @@ async function scenario(cjk, copies) {
       const ui = window.__ui.getState();
       ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setCanvasDetail('full');
       window.__store.setState({ nodes: [node], edges: [], history: [{ nodes: [node], edges: [] }], historyIndex: 0 });
-      window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
     }, { content: fixture.buffer.toString('base64'), size: fixture.buffer.length });
+    // Initial node mounting can run fitView. Position the camera after the
+    // preview exists, just as the interaction regression's openPreview does.
+    await page.locator('[data-docx-preview]').waitFor();
+    await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
     await page.waitForFunction(() => {
       const viewport = document.querySelector('.react-flow__viewport');
       if (!viewport || document.querySelector('[data-reading-zoom-pending]')) return false;
@@ -227,6 +230,12 @@ async function scenario(cjk, copies) {
   } catch (error) {
     result.failures.push(String(error.stack ?? error));
     result.partial = await page.evaluate(() => window.__ommlTypingProbe?.finish()).catch(() => null);
+    result.appState = await page.evaluate(() => ({
+      storePresent: !!window.__store, hydrated: window.__store?.persist.hasHydrated(),
+      uiPresent: !!window.__ui, canvasPresent: !!window.__rf,
+      rootChildren: document.getElementById('root')?.childElementCount,
+      rootText: document.getElementById('root')?.textContent?.slice(0, 800),
+    })).catch(() => null);
     await page.screenshot({ path: path.join(path.dirname(output), `perf-${result.engine}-${copies}-failure.png`) }).catch(() => {});
     throw error;
   } finally {
