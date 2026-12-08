@@ -65,12 +65,18 @@ try {
       panel.locator(before).waitFor(), panel.locator(after).waitFor(),
       ...(divider ? [panel.locator(divider).waitFor({ state: 'attached' })] : []),
     ]);
-    // Status text can reflow between protocol calls. Read both edges together.
-    const { top, bottom, border } = await panel.evaluate((root, { before, after, divider }) => ({
-      top: root.querySelector(before)?.getBoundingClientRect().toJSON(),
-      bottom: root.querySelector(after)?.getBoundingClientRect().toJSON(),
-      border: divider ? parseFloat(getComputedStyle(root.querySelector(divider)).borderTopWidth) : 0,
-    }), { before, after, divider });
+    // Returning from property detail changes the section's margin and padding.
+    // Even reduced-motion transitions finish on a later animation frame.
+    // Await existing transitions, then read both edges in the same layout.
+    const { top, bottom, border } = await panel.evaluate(async (root, { before, after, divider }) => {
+      const elements = [before, after, divider].filter(Boolean).map(selector => root.querySelector(selector)).filter(Boolean);
+      await Promise.all(elements.flatMap(element => element.getAnimations()).map(animation => animation.finished.catch(() => {})));
+      return {
+        top: root.querySelector(before)?.getBoundingClientRect().toJSON(),
+        bottom: root.querySelector(after)?.getBoundingClientRect().toJSON(),
+        border: divider ? parseFloat(getComputedStyle(root.querySelector(divider)).borderTopWidth) : 0,
+      };
+    }, { before, after, divider });
     assert.ok(top && bottom, label + ' requires both elements to be visible');
     const actual = (bottom.y - top.y - top.height) / scale - border;
     assert.ok(Math.abs(actual - expected[role]) < 0.25,
