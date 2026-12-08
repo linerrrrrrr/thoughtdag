@@ -5,7 +5,7 @@ import { fmt, t as translate, useT } from '../i18n';
 import { duplicateLibraryCanvas, importLibraryCanvas } from '../lib/canvas-library-files';
 import { uiRect } from '../lib/ui-scale';
 import { toast } from '../lib/ui-store';
-import { useCanvasLibraryDrag, type LibraryDragGroup } from '../lib/use-canvas-library-drag';
+import { useCanvasLibraryDrag, type LibraryDragGroup, type LibraryPlacementIntent } from '../lib/use-canvas-library-drag';
 import { useCanvasLibraryResize } from '../lib/use-canvas-library-resize';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useProjectActions } from '../lib/use-project-actions';
@@ -53,6 +53,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const dragDepth = useRef(0), importingRef = useRef(false), enteringRef = useRef(false), organizingRef = useRef(false), workingRef = useRef(false);
   const internalDrag = useRef<LibraryDrag | null>(null);
   const cancelDrag = useRef<() => void>(() => {});
+  const cancelSidebarDrag = useRef<(() => void) | null>(null);
   const pickerDestination = useRef<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null), mainRef = useRef<HTMLElement>(null), navRef = useRef<HTMLElement>(null);
   const navButton = useRef<HTMLButtonElement>(null);
@@ -173,15 +174,16 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     await organize(() => moveProjectToFolderWithUndo(id, folderId), fmt(t('library.movedCanvas'), { name: projectById.get(id)?.name ?? '', folder: folderName(folderId) }));
     setExpanded(before => new Set(before).add(folderId ?? ''));
   };
-  const magnetic = useCanvasLibraryDrag({ scopeKey: `${scope ?? 'all'}:${view}:${needle}`, groups: dragGroups, items: visible,
-    rootRef: pageRef, scrollRef: mainRef, asideRef: navRef, disabled: busy || resize.active || archived || !!action || !!previewId,
-    onPlace: async intent => {
-      await organize(() => placeLibraryProject(intent.projectId, intent.folderId, intent.targetId, intent.placement), t('library.canvasesReordered'));
-      if (intent.folderId !== undefined) setExpanded(before => new Set(before).add(intent.folderId ?? ''));
-    }, onError: fail, onHoverFolder: id => setExpanded(before => before.has(id) ? before : new Set(before).add(id)),
+  const placeCanvas = async (intent: LibraryPlacementIntent) => {
+    await organize(() => placeLibraryProject(intent.projectId, intent.folderId, intent.targetId, intent.placement), t('library.canvasesReordered'));
+    if (intent.folderId !== undefined) setExpanded(before => new Set(before).add(intent.folderId ?? ''));
+  };
+  const dragDisabled = busy || resize.active || archived || !!action || !!previewId;
+  const magnetic = useCanvasLibraryDrag({ surface: 'main', scopeKey: `${scope ?? 'all'}:${view}:${needle}`, groups: dragGroups, items: visible,
+    rootRef: mainRef, scrollRef: mainRef, disabled: dragDisabled,
+    onPlace: placeCanvas, onError: fail,
   });
-  cancelDrag.current = magnetic.cancel;
-  const drop = magnetic.hoverFolderId !== null ? { folderId: magnetic.hoverFolderId, placement: 'inside' as const } : folderDrop;
+  cancelDrag.current = () => { magnetic.cancel(); cancelSidebarDrag.current?.(); };
   const displayGroups = magnetic.previewGroups ?? dragGroups;
   const reorderFolder = (id: string, targetId: string, placement: 'before' | 'after') => {
     void organize(() => reorderProjectFolder(id, targetId, placement), t('library.foldersReordered')).catch(fail);
@@ -272,24 +274,26 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   return createPortal(<div className="canvas-library-overlay text-control" data-type-surface="portal" data-canvas-library
     onDragOver={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}
     onDrop={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}>
-    <div ref={pageRef} style={resize.style} data-cursor={magnetic.active ? 'dragging' : 'neutral'} {...magnetic.pointerHandlers}
+    <div ref={pageRef} style={resize.style} data-cursor="neutral"
       className={`canvas-library-page${mobileNav ? ' is-nav-open' : ''}${navCollapsed ? ' is-nav-collapsed' : ''}`}
       role="dialog" aria-modal="true" aria-label={t('library.title')} tabIndex={-1}>
       {mobileNav && <button type="button" className="canvas-library-backdrop" data-tooltip="" aria-label={t('common.close')} onClick={() => setMobileNav(false)} />}
       <CanvasLibrarySidebar navRef={navRef} projects={visible} folders={folders} grouped={grouped} activeId={activeId}
-        scope={scope} expanded={expanded} busy={busy} drop={drop} onScope={selectScope} onToggle={toggleExpanded} draggingCanvasId={magnetic.hiddenId}
+        scope={scope} expanded={expanded} busy={busy} drop={folderDrop} onScope={selectScope} onToggle={toggleExpanded}
+        dragDisabled={dragDisabled || (narrowNav ? !mobileNav : navCollapsed)} cancelDragRef={cancelSidebarDrag}
+        onPlaceCanvas={placeCanvas} onCanvasDragError={fail}
         onBack={closeLibrary} backDisabled={entering} archivedCount={archivedProjects.length} archivedActive={archived} onArchived={() => selectScope(ARCHIVED_SCOPE)}
-        onCanvasPointerDown={(id, event) => magnetic.cardDragProps(id, 'sidebar').onPointerDown(event)}
         onPreview={showPreview} onMove={(id, opener) => showAction({ type: 'move', projectId: id }, opener)}
         onNewFolder={opener => showAction({ type: 'new-folder' }, opener)}
         onRenameFolder={(id, opener) => showAction({ type: 'rename-folder', folderId: id }, opener)}
-        onReorderFolder={reorderFolder} onCollapse={() => { setNavCollapsed(true); requestAnimationFrame(() => navButton.current?.focus()); }}
-        onCloseMobile={() => setMobileNav(false)} onDragStart={startInternalDrag} onDragEnd={endInternalDrag}
+        onReorderFolder={reorderFolder} onCollapse={() => { cancelSidebarDrag.current?.(); setNavCollapsed(true); requestAnimationFrame(() => navButton.current?.focus()); }}
+        onCloseMobile={() => { cancelSidebarDrag.current?.(); setMobileNav(false); }} onDragStart={startInternalDrag} onDragEnd={endInternalDrag}
         onDragOver={dragOverFolder} onDrop={dropOnFolder} onDragLeave={event => {
           if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFolderDrop(null);
         }} />
       <button type="button" className="canvas-library-resize" {...resize.navProps} aria-label={t('library.resizeNavigation')} />
-      <main ref={mainRef} className="canvas-library-main" data-page-profile="collection" data-cursor="neutral" aria-labelledby={pageTitleId} data-drag-active={fileDragging}
+      <main ref={mainRef} className="canvas-library-main" data-page-profile="collection" data-cursor={magnetic.active ? 'dragging' : 'neutral'} aria-labelledby={pageTitleId} data-drag-active={fileDragging}
+        {...magnetic.pointerHandlers}
         onDoubleClick={createAtBlank}
         onDragEnter={event => {
           if (!isExternalFileDrag(event) || archived) return;
@@ -359,7 +363,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
             return <section key={section.id} data-collection-part="section" aria-labelledby={`${resultsId}-${index}`}
               data-library-section-folder={section.folderId === undefined ? undefined : section.folderId ?? ''}>
               <div className="canvas-library-group-heading" data-library-folder-row={showGrouped ? section.id : undefined}
-                data-library-drop={drop?.folderId === section.id ? drop.placement : undefined}>
+                data-library-drop={magnetic.hoverFolderId === section.id ? 'inside' : undefined}>
                 {showGrouped && (section.id ? <Folder size={16} /> : <Inbox size={16} />)}
                 <h2 id={`${resultsId}-${index}`} data-collection-part="section-title">{section.name}</h2>
                 <span data-collection-part="metadata">{ids.length}</span>
@@ -398,7 +402,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
           {showGrouped && folders.some(folder => !grouped.get(folder.id)?.length) && <div className="canvas-library-empty-folders">
             <span data-collection-part="metadata">{t('library.emptyFolders')}</span>
             {folders.filter(folder => !grouped.get(folder.id)?.length).map(folder => <button key={folder.id} type="button"
-              className="canvas-library-button" data-library-folder-row={folder.id} data-library-drop={drop?.folderId === folder.id ? drop.placement : undefined}
+              className="canvas-library-button" data-library-folder-row={folder.id} data-library-drop={magnetic.hoverFolderId === folder.id ? 'inside' : undefined}
               onClick={() => selectScope(folder.id)}><Folder size={15} /><span className="truncate">{folder.name}</span><span data-collection-part="metadata">0</span></button>)}
           </div>}
         </div>

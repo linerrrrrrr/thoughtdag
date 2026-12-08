@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 const library = page => page.locator('[data-canvas-library]');
 const card = (page, id) => library(page).locator(`[data-canvas-library-card="${id}"]`);
+const sidebarCanvas = (page, id) => library(page).locator(`aside [data-library-sidebar-canvas="${id}"]`);
 const preview = (page, id) => library(page).locator(`[data-library-preview-dialog="${id}"]`);
 
 export async function openCardPreview(page, id) {
@@ -168,10 +169,13 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   assert.equal(await search.inputValue(), '', 'Changing scope clears the previous query');
   assert.deepEqual(await activeGraph(page), before);
 
-  // Full pointer-driven native drag tests, plus unchanged graph timestamps.
+  // Directory assignment stays inside the sidebar. Native folder ordering
+  // retains its own gesture; neither route changes the active graph.
   const original = await inspectCatalog(page);
   const originalUpdated = original.projects.find(project => project.id === 'legacy-research').updatedAt;
-  await nativeDrag(page, card(page, 'legacy-research'), row(otherId));
+  const sourceToggle = row(researchId).locator('button[aria-expanded]').first();
+  if (await sourceToggle.getAttribute('aria-expanded') !== 'true') await sourceToggle.click();
+  await nativeDrag(page, sidebarCanvas(page, 'legacy-research'), row(otherId));
   await waitForPlacement(page, 'legacy-research', otherId);
   const undo = library(page).locator('[data-library-undo]');
   await undo.waitFor();
@@ -189,7 +193,7 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   }
   await undo.click();
   await waitForPlacement(page, 'legacy-research', researchId);
-  await nativeDrag(page, card(page, 'legacy-research'), row(''));
+  await nativeDrag(page, sidebarCanvas(page, 'legacy-research'), row(''));
   await waitForPlacement(page, 'legacy-research', null);
   await library(page).locator('[data-library-sidebar-canvas="legacy-research"]').waitFor();
   await undo.click();

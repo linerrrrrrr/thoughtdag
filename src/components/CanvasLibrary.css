@@ -108,7 +108,7 @@
   padding-inline-start: 8px;
   border-inline-start: 1px solid var(--color-line);
 }
-.canvas-library-folder-children button {
+.canvas-library-folder-children button, .canvas-library-drag-preview:where([data-library-drag-surface="sidebar"]) button {
   width: 100%;
   min-height: var(--spacing-control-size);
   padding: 4px 8px;
@@ -159,7 +159,7 @@
   width: 100%; min-width: 0; gap: var(--library-grid-gap); align-items: start;
 }
 .canvas-library-slot { min-width: 0; align-self: start; position: relative; }
-.canvas-library-slot.is-drag-placeholder { visibility: hidden; }
+.canvas-library-slot.is-drag-placeholder, .canvas-library-sidebar-slot.is-drag-placeholder { visibility: hidden; }
 .canvas-library-empty { color: var(--color-ink-muted); }
 .canvas-library-side-dismiss { position: static; flex: 1; min-width: 0; padding: 0; align-self: stretch; }
 .canvas-library-overlay:has([data-library-preview-dialog], [data-library-dialog]) > .canvas-library-side-dismiss { pointer-events: none; }
@@ -385,4 +385,5 @@
 
 .canvas-library-drag-preview { position: fixed; z-index: 60; pointer-events: none; isolation: isolate; }
 .canvas-library-drag-preview > .canvas-library-card { width: 100%; height: 100%; border-color: var(--color-accent); box-shadow: var(--shadow-xl); }
+.canvas-library-drag-preview > .canvas-library-sidebar-canvas { background: var(--color-card); outline: 1px solid var(--color-accent); box-shadow: var(--shadow-lg); }
 .canvas-library-drag-preview .canvas-library-card-more { visibility: hidden; }

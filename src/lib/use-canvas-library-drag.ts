@@ -2,19 +2,19 @@ import { useCallback, useLayoutEffect, useRef, useState, type HTMLAttributes, ty
 import { screenToUi, uiScale } from './ui-scale';
 import { useDismissableLayer } from './use-dismissable-layer';
 import {
-  libraryContainsPoint, libraryEdgeVelocity, libraryInsertionIndex, libraryScrollportRect, previewLibraryPlacement, sameLibraryGroups,
+  libraryContainsPoint, libraryEdgeVelocity, libraryInsertionIndex, libraryListInsertionIndex, libraryScrollportRect, previewLibraryPlacement, sameLibraryGroups,
   type LibraryDragGroup, type LibraryPlacementIntent, type LibraryPoint, type LibraryRect,
 } from './canvas-library-geometry';
 import { animateLibraryCards, captureLibraryCards, LIBRARY_DRAG_DETACH, LIBRARY_DRAG_THRESHOLD, libraryRect, settleLibraryAvatar } from './canvas-library-motion';
 
 export type { LibraryDragGroup, LibraryPlacementIntent } from './canvas-library-geometry';
 export interface CanvasLibraryDragOptions {
+  surface: 'main' | 'sidebar';
   scopeKey: string;
   groups: readonly LibraryDragGroup[];
   items: readonly { id: string; folderId?: string | null }[];
   rootRef: RefObject<HTMLElement | null>;
   scrollRef: RefObject<HTMLElement | null>;
-  asideRef?: RefObject<HTMLElement | null>;
   disabled?: boolean;
   onPlace: (intent: LibraryPlacementIntent) => unknown | Promise<unknown>;
   onError?: (error: unknown) => void;
@@ -56,9 +56,10 @@ let avatarSequence = 0;
 
 /** Clone pixels, not another React component: no duplicate preview loaders,
  * edit layers or catalog subscriptions. Rewrite SVG marker IDs with their uses. */
-function makeAvatar(source: HTMLElement, rect: LibraryRect): HTMLElement {
+function makeAvatar(source: HTMLElement, rect: LibraryRect, surface: CanvasLibraryDragOptions['surface']): HTMLElement {
   const avatar = document.createElement('div');
   avatar.className = 'canvas-library-drag-preview text-control'; avatar.inert = true;
+  avatar.dataset.libraryDragSurface = surface;
   avatar.setAttribute('aria-hidden', 'true'); avatar.setAttribute('data-type-surface', 'portal'); avatar.setAttribute('data-page-profile', 'collection');
   Object.assign(avatar.style, { position: 'fixed', left: `${screenToUi(rect.x)}px`, top: `${screenToUi(rect.y)}px`,
     width: `${screenToUi(rect.width)}px`, height: `${screenToUi(rect.height)}px`, pointerEvents: 'none', zIndex: '60' });
@@ -69,6 +70,7 @@ function makeAvatar(source: HTMLElement, rect: LibraryRect): HTMLElement {
   const ids = new Map<string, string>(), prefix = `library-drag-${++avatarSequence}-`;
   for (const element of elements) if (element.id) { const old = element.id, id = prefix + ids.size; ids.set(old, id); element.id = id; }
   for (const element of elements) {
+    if (surface === 'sidebar' && element.matches('.canvas-library-nav-row[aria-current="page"]')) element.classList.add('is-selected');
     for (const attribute of [...element.attributes]) {
       if (attribute.name.startsWith('data-library-') || attribute.name === 'data-canvas-library-card' || attribute.name.startsWith('aria-')) element.removeAttribute(attribute.name);
       else {
@@ -84,8 +86,9 @@ function makeAvatar(source: HTMLElement, rect: LibraryRect): HTMLElement {
   avatar.append(clone); document.body.append(avatar); return avatar;
 }
 
-/** One reversible pointer preview. Catalog edits happen only through onPlace;
- * cancellation never replays stale project metadata or a saved DOM snapshot. */
+/** Each surface owns one reversible pointer preview and its element registry.
+ * Catalog edits happen only through onPlace; cancellation never replays stale
+ * project metadata or a saved DOM snapshot. */
 export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
   const latest = useRef(options);
   useLayoutEffect(() => { latest.current = options; });
@@ -172,27 +175,44 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     const root = latest.current.rootRef.current, hit = clientHit(current.current);
     const park = () => { current.target = null; hoverFolder(null); changePreview(current, current.initialGroups); };
     if (!root || !hit || !root.contains(hit)) { park(); return; }
+    const pane = latest.current.scrollRef.current;
+    if (!pane || !pane.contains(hit) || !libraryContainsPoint(readScrollport(pane), current.current)) { park(); return; }
     const row = hit.closest<HTMLElement>('[data-library-folder-row]');
-    const sidebarCanvas = hit.closest<HTMLElement>('[data-library-sidebar-canvas]');
-    if (row || sidebarCanvas) {
-      const targetProject = sidebarCanvas ? latest.current.items.find(item => item.id === sidebarCanvas.dataset.librarySidebarCanvas) : undefined;
-      if (targetProject?.id === current.projectId) { park(); return; }
-      const key = row?.dataset.libraryFolderRow ?? targetProject?.folderId ?? '';
+    if (latest.current.surface === 'sidebar' && !row) {
+      const list = hit.closest<HTMLElement>('[data-library-sidebar-group]');
+      const group = list && current.initialGroups.find(item => item.id === list.dataset.librarySidebarGroup);
+      if (!list || !group) { park(); return; }
+      const ids = group.ids.filter(id => id !== current.projectId);
+      hoverFolder(group.id);
+      // An empty directory has a text hint, not a row-sized slot. Replacing
+      // that hint during a cross-folder preview would move it out of reach.
+      if (!ids.length) {
+        changePreview(current, current.initialGroups);
+        current.target = { intent: { projectId: current.projectId, folderId: group.folderId, targetId: null, placement: 'end' }, kind: 'folder', receiver: list };
+        return;
+      }
+      const layout = current.groups.find(item => item.id === group.id)?.ids.flatMap(id => {
+        const slot = slots.current.get(id);
+        return slot?.isConnected ? [{ ...libraryRect(slot), otherIndex: id === current.projectId ? -1 : ids.indexOf(id) }] : [];
+      }) ?? [];
+      const centerY = current.rect.y + current.rect.height / 2 + current.current.y - current.start.y;
+      showGridTarget(current, group, list, libraryListInsertionIndex(centerY, layout));
+      return;
+    }
+    if (row) {
+      const key = row.dataset.libraryFolderRow ?? '';
       hoverFolder(key);
       const folderId = key || null;
-      let intent: LibraryPlacementIntent = { projectId: current.projectId, folderId, targetId: null, placement: 'end' };
-      if (targetProject && targetProject.id !== current.projectId) {
-        const rect = libraryRect(sidebarCanvas!);
-        intent = { ...intent, targetId: targetProject.id, placement: current.current.y < rect.y + rect.height / 2 ? 'before' : 'after' };
-      }
-      const group = current.initialGroups.find(item => item.folderId === folderId), grid = group && grids.current.get(group.id);
-      if (group && grid) {
-        const ids = group.ids.filter(id => id !== current.projectId), targetAt = intent.targetId ? ids.indexOf(intent.targetId) : -1;
-        const at = targetAt < 0 ? ids.length : targetAt + Number(intent.placement === 'after');
-        const preview = previewLibraryPlacement(current.initialGroups, current.projectId, group.id, at);
+      const intent: LibraryPlacementIntent = { projectId: current.projectId, folderId, targetId: null, placement: 'end' };
+      const group = current.initialGroups.find(item => item.folderId === folderId);
+      // Moving a row while hovering a directory header would shift that
+      // header under a stationary pointer, changing the destination on release.
+      if (latest.current.surface === 'sidebar') changePreview(current, current.initialGroups);
+      else if (group) {
+        const preview = previewLibraryPlacement(current.initialGroups, current.projectId, group.id, group.ids.filter(id => id !== current.projectId).length);
         if (preview) changePreview(current, preview.groups);
       } else changePreview(current, current.initialGroups);
-      current.target = { intent, kind: 'folder', receiver: row ?? sidebarCanvas! }; return;
+      current.target = { intent, kind: 'folder', receiver: row }; return;
     }
     hoverFolder(null);
     const main = latest.current.scrollRef.current;
@@ -227,13 +247,13 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     const current = gesture.current;
     if (!current || current.phase !== 'dragging') { scrollFrame.current = null; return; }
     const hit = clientHit(current.current), root = latest.current.rootRef.current;
-    const aside = latest.current.asideRef?.current, main = latest.current.scrollRef.current;
-    const pane = root && hit && root.contains(hit) ? aside?.contains(hit) ? aside
-      : main?.contains(hit) && !hit.closest('.canvas-library-header,.canvas-library-path') ? main : null : null;
+    const scrollport = latest.current.scrollRef.current;
+    const pane = root && hit && root.contains(hit) && scrollport?.contains(hit)
+      && !hit.closest('.canvas-library-header,.canvas-library-path') ? scrollport : null;
     if (pane) {
       const rect = readScrollport(pane);
       if (libraryContainsPoint(rect, current.current)) {
-        const dx = pane === main ? libraryEdgeVelocity(current.current.x, rect.x, rect.x + rect.width) : 0;
+        const dx = latest.current.surface === 'main' ? libraryEdgeVelocity(current.current.x, rect.x, rect.x + rect.width) : 0;
         const dy = libraryEdgeVelocity(current.current.y, rect.y, rect.y + rect.height);
         const left = pane.scrollLeft, top = pane.scrollTop;
         pane.scrollLeft += screenToUi(dx); pane.scrollTop += screenToUi(dy);
@@ -253,9 +273,9 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
       const root = latest.current.rootRef.current;
       if (!root) { cancel(); return; }
       const source = cards.current.get(current.projectId) ?? current.origin;
-      current.avatar = makeAvatar(source, current.rect); current.phase = 'dragging';
+      current.avatar = makeAvatar(source, current.rect, latest.current.surface); current.phase = 'dragging';
       // Source controls preserve ordinary clicks before the threshold. Only
-      // an actual drag transfers capture to the stable page across reorders.
+      // an actual drag transfers capture to its stable surface across reorders.
       current.capture = root;
       try { root.setPointerCapture(event.pointerId); } catch { cancel(); return; }
       root.setAttribute('data-library-dragging', current.projectId);
@@ -287,7 +307,8 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     try { if (current.capture.hasPointerCapture(current.pointerId)) current.capture.releasePointerCapture(current.pointerId); } catch { /* The pointer may have released itself. */ }
     const target = current.target;
     const settle = new Promise<void>(resolve => requestAnimationFrame(() => {
-      const slot = slots.current.get(current.projectId), receiver = target.kind === 'grid' && slot ? slot : target.receiver;
+      const slot = slots.current.get(current.projectId);
+      const receiver = target.kind === 'grid' && slot?.isConnected ? slot : target.receiver;
       if (!current.avatar || !receiver.isConnected) { resolve(); return; }
       void settleLibraryAvatar(current.avatar, libraryRect(receiver), current.scale).then(resolve);
     }));
@@ -298,19 +319,18 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     })();
   }, [cancel, clear, clearHover, updatePoint]);
 
-  const cardDragProps = useCallback((projectId: string, source: 'card' | 'sidebar' = 'card'): CanvasLibraryCardDragProps => ({
+  const cardDragProps = useCallback((projectId: string): CanvasLibraryCardDragProps => ({
     'data-cursor': options.disabled ? 'neutral' : active && gesture.current?.projectId === projectId ? 'dragging' : 'draggable',
     onPointerDown: event => {
       if (event.button !== 0 || !event.isPrimary || latest.current.disabled || gesture.current) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target || target.closest('input,textarea,select,[contenteditable="true"]')) return;
       const button = target.closest<HTMLElement>('button,a');
-      if (source === 'card' && button && !button.matches('.canvas-library-card-open,[data-library-drag-handle]')) return;
+      if (latest.current.surface === 'main' && button && !button.matches('.canvas-library-card-open,[data-library-drag-handle]')) return;
       const card = cards.current.get(projectId);
       if (card?.querySelector('input,textarea,[contenteditable="true"]') || !latest.current.items.some(item => item.id === projectId)) return;
       const capture = button ?? event.currentTarget, start = { x: event.clientX, y: event.clientY };
-      const measured = libraryRect(card ?? capture);
-      const rect = source === 'sidebar' && card ? { ...measured, x: start.x - measured.width * .4, y: start.y - 20 } : measured;
+      const rect = libraryRect(card ?? capture);
       const groups = latest.current.groups.map(group => ({ ...group, ids: [...group.ids] }));
       gesture.current = { projectId, pointerId: event.pointerId, scopeKey: latest.current.scopeKey, membership: membership(latest.current.items),
         initialGroups: groups, groups, capture, origin: capture, start, current: start, rect, scale: uiScale(), phase: 'pending', target: null, avatar: null };

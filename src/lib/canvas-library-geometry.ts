@@ -49,6 +49,13 @@ export function libraryInsertionIndex(point: LibraryPoint, layout: readonly Libr
   return candidates.find(rect => point.x < rect.x + rect.width / 2)?.otherIndex ?? candidates.at(-1)!.otherIndex + 1;
 }
 
+/** Directory rows insert vertically, independent of the pointer's horizontal
+ * offset. Keep the hidden source slot in the layout so a parked row is stable. */
+export function libraryListInsertionIndex(y: number, layout: readonly LibrarySlotRect[]): number {
+  const rows = layout.filter(rect => rect.otherIndex >= 0);
+  return rows.find(rect => y < rect.y + rect.height / 2)?.otherIndex ?? (rows.at(-1)?.otherIndex ?? -1) + 1;
+}
+
 /** A preview is an ID projection, never a copy of project metadata or graph data. */
 export function previewLibraryPlacement(groups: readonly LibraryDragGroup[], projectId: string, groupId: string, at: number) {
   const target = groups.find(group => group.id === groupId);
