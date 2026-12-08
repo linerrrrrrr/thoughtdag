@@ -1,0 +1,65 @@
+{
+  "scenario": "canvas-pan-edit/v1",
+  "environment": {
+    "browserVersion": "158.0.8127.0",
+    "platform": "linux 6.18.64",
+    "arch": "x64",
+    "cpuModel": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "viewport": {
+      "width": 1680,
+      "height": 1000
+    },
+    "appMode": "vite-dev/headless",
+    "nodeVersion": "v24.22.3",
+    "playwrightVersion": "1.61.1",
+    "scenarioHash": "49168bbf16634f2cbf26b82d4d73f5040a1d3933eaed33c2f911976029e8245a"
+  },
+  "runs": [
+    {
+      "panFrameP95Ms": 66.59999999999854,
+      "resumeInputMs": 365.6000000014901
+    },
+    {
+      "panFrameP95Ms": 50.100000000000364,
+      "resumeInputMs": 392.5
+    },
+    {
+      "panFrameP95Ms": 66.60000000000218,
+      "resumeInputMs": 484.80000000447035
+    },
+    {
+      "panFrameP95Ms": 66.59999999999854,
+      "resumeInputMs": 465.1000000014901
+    },
+    {
+      "panFrameP95Ms": 66.60000000000218,
+      "resumeInputMs": 482.09999999403954
+    },
+    {
+      "panFrameP95Ms": 66.60000000000218,
+      "resumeInputMs": 383.29999999701977
+    },
+    {
+      "panFrameP95Ms": 50.099999999998545,
+      "resumeInputMs": 444.30000000447035
+    }
+  ],
+  "summary": {
+    "panFrameP95Ms": {
+      "p25Ms": 58.349999999999454,
+      "medianMs": 66.59999999999854,
+      "p75Ms": 66.60000000000218
+    },
+    "resumeInputMs": {
+      "p25Ms": 387.8999999985099,
+      "medianMs": 444.30000000447035,
+      "p75Ms": 473.5999999977648
+    }
+  },
+  "recordedAt": "2026-12-08T10:44:24.295Z",
+  "source": {
+    "commit": "49d54b4a53e9761ed3b1908be5c7b6269f9f4904",
+    "dirty": false
+  }
+}

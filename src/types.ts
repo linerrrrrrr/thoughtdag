@@ -305,11 +305,41 @@ export const isRunnableKind = (kind: unknown): kind is RunnableKind =>
 
 /** Output is stored verbatim in response. Keep the executed source alongside
  * it so editing a program never attributes an old result to the new code. */
+export type RunnableEnvironment =
+  | { type: 'local'; pythonPath?: string }
+  | { type: 'jupyter'; connectionId: string; kernelId: string; kernelName?: string; baseUrl?: string };
+
+/** Persist only display data. Connection credentials belong to the local host. */
+export interface RunOutput {
+  output_type: 'stream' | 'error' | 'display_data' | 'execute_result';
+  name?: string;
+  text?: string | string[];
+  data?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  ename?: string;
+  evalue?: string;
+  traceback?: string[];
+  execution_count?: number | null;
+}
+
 export interface RunResult {
   source: string;
   exitCode: number | null;
-  status: 'success' | 'error' | 'timeout' | 'truncated';
+  status: 'success' | 'error' | 'timeout' | 'truncated' | 'cancelled' | 'unknown';
   ranAt: string;
+  createdAt?: string;
+  observationDismissed?: boolean;
+  outputTruncated?: boolean;
+  outputIncomplete?: boolean;
+  runId?: string;
+  sourceHash?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  output?: string;
+  outputs?: RunOutput[];
+  environment?: RunnableEnvironment;
+  kernelGeneration?: number;
+  cwd?: string;
 }
 
 export interface AgentTurnOptions {
@@ -453,6 +483,13 @@ export interface ThoughtData extends Record<string, unknown> {
   // arranged contents, while legacy autoLayout leaves them in place.
   stepKind?: 'human' | 'prompt' | 'markdown' | 'file' | 'link' | 'frame' | RunnableKind;
   runResult?: RunResult;
+  /** Older runs are bounded records, not alternate response versions. */
+  runHistory?: RunResult[];
+  /** Explicitly acknowledged unknown observations; never a promise of cancellation. */
+  runnableDismissedObservations?: string[];
+  runnableEnvironment?: RunnableEnvironment;
+  /** Source/output allocation, shared by the card and its details. */
+  runnableSourceRatio?: number;
   /** Provenance of a node imported from an external runner session (the
       continuity layer's read direction). Source sessions stay read-only;
       these ids let a future continuation point back at native items. */

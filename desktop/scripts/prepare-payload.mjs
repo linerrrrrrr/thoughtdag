@@ -15,7 +15,7 @@ const desktop = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const root = path.dirname(desktop);
 const payload = path.join(desktop, 'payload');
 
-// Every non-node: import at the top of server.mjs, nothing else.
+// Server imports plus the shared runtime execution and language services.
 const SERVER_DEPS = [
   'express',
   'cors',
@@ -29,6 +29,8 @@ const SERVER_DEPS = [
   '@ai-sdk/google',
   '@ai-sdk/deepseek',
   'pdfjs-dist',
+  '@jupyterlab/services',
+  'pyright',
 ];
 
 const rootPkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));

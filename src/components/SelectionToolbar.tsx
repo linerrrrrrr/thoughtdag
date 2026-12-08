@@ -16,6 +16,7 @@ import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name'
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
 import type { CanvasSelection } from '../lib/canvas-selection';
+import { runnableDeletionReady } from '../lib/runnable-deletion';
 
 type PendingAction = 'merge' | 'mergeDelete' | 'weave' | null;
 type GeometryField = 'width' | 'height' | 'x' | 'y';
@@ -239,9 +240,10 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
   const totalTokens = contentNodes.reduce((sum, node) => sum + (node.data.tokenCount || 0), 0);
   const allHighlights = contentNodes.flatMap(node => node.data.highlights || []);
-  const run = () => {
+  const run = async () => {
     if (!contentIds.length) return;
     const text = input.trim();
+    if (pending === 'mergeDelete' && !await runnableDeletionReady(contentIds, true)) return;
     if (pending === 'merge') batchMergeSummarize(contentIds, false, text || undefined);
     else if (pending === 'mergeDelete') batchMergeSummarize(contentIds, true, text || undefined);
     else if (pending === 'weave') void weaveHighlights(contentIds, text || undefined);
@@ -253,6 +255,14 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     setInput(useUiStore.getState().drafts[draftKey(action)] ?? '');
   };
   const actionClass = (action: Exclude<PendingAction, null>) => `${buttonClass} ${pending === action ? 'bg-accent/10 text-accent' : ''}`;
+  const deleteSelection = async () => {
+    const canvasId = useProjects.getState().activeId;
+    if (!await runnableDeletionReady(contentIds)) return;
+    const confirmed = await confirmDialog({ title: ti('confirm.deleteNodesTitle'),
+      message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }), confirmLabel: ti('common.delete'), danger: true });
+    if (!confirmed || useProjects.getState().activeId !== canvasId || !await runnableDeletionReady(contentIds)) return;
+    batchDelete(contentIds);
+  };
 
   return <div data-node-format-panel data-node-format-scroll>
     {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={fmt(t('frame.nodeScope'), { n: contentNodes.length })}>
@@ -295,10 +305,8 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       <footer className="border-t border-line px-2 py-2 flex flex-wrap gap-1 [&>button]:px-2 [&>button]:gap-1.5 [&_svg]:shrink-0">
         <button type="button" onClick={() => duplicateSelection(contentIds)} className={buttonClass} ><Files size={14} strokeWidth={1.75} />{t('common.duplicate')}</button>
         <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>
-        <button type="button" data-selection-delete-nodes onClick={() => {
-          void confirmDialog({ title: ti('confirm.deleteNodesTitle'), message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }), confirmLabel: ti('common.delete'), danger: true })
-            .then(ok => { if (ok) batchDelete(contentIds); });
-        }} className={`${buttonClass} ml-auto object-action-danger`} aria-label={t('confirm.deleteNodesTitle')}><Trash2 size={14} strokeWidth={1.75} />{t('common.delete')}</button>
+        <button type="button" data-selection-delete-nodes onClick={() => { void deleteSelection(); }}
+          className={`${buttonClass} ml-auto object-action-danger`} aria-label={t('confirm.deleteNodesTitle')}><Trash2 size={14} strokeWidth={1.75} />{t('common.delete')}</button>
       </footer>
     </section>}
     {frames.length > 0 && <section data-selection-section="frames" className={contentNodes.length ? 'border-t border-line' : undefined}

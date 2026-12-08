@@ -248,6 +248,9 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
   },
 
   batchMergeSummarize: async (nodeIds: string[], deleteAfter?: boolean, intent?: string) => {
+    // Load only for an explicit merge-and-delete action, after store startup;
+    // the deletion guard itself observes the store and execution service.
+    const deletionBlocked = deleteAfter ? (await import('../../lib/runnable-deletion')).runnableDeletionBlocked : undefined;
     // One-Rule honest converge: the synthesis node hangs from the selection's
     // SINKS with real edges — ancestors flow in along the chains (transitive
     // reduction), nothing embedded as invisible text.
@@ -353,6 +356,9 @@ ${intent.trim()}` : ''}` },
           }
           // Don't delete the newly created merge node
           allRemove.delete(id);
+          // A run may have started while synthesis was in flight. Keep both
+          // the completed summary and its originals instead of hiding it.
+          if (deletionBlocked?.([...allRemove])) return;
           const boundaryParents = [...new Set(
             get().edges
               .filter((e) => allRemove.has(e.target) && !allRemove.has(e.source) && e.source !== id && isStructuralEdge(e))

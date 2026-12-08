@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
+import { isRunnableExecution, readRunnableDraft, replaceRunnableSource, runnableNodeId } from './fixtures/runnable-workspace.mjs';
 
 const home = await mkdtemp(join(tmpdir(), 'thoughtdag-runnable-ui-'));
 process.env.THOUGHTDAG_HOME = home;
@@ -23,7 +24,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 960 }, locale: 'zh-CN' });
   page.setDefaultTimeout(15000);
   const requests = [], errors = [];
-  page.on('request', req => { if (new URL(req.url()).pathname === '/__thoughtdag_run' && req.method() === 'POST') requests.push(req); });
+  page.on('request', req => { if (isRunnableExecution(req)) requests.push(req); });
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
   await page.goto(origin);
@@ -52,14 +53,14 @@ try {
   };
   const edit = async (card, source) => {
     await card.locator('[data-runnable-edit]').click();
-    await card.locator('[data-runnable-source]').fill(source);
+    await replaceRunnableSource(page, card, source);
   };
   const run = async (card, expected, status = 'success') => {
     const [sent] = await Promise.all([
-      page.waitForResponse(res => res.url().endsWith('/__thoughtdag_run') && res.request().method() === 'POST'),
+      page.waitForResponse(res => isRunnableExecution(res.request())),
       card.locator('[data-runnable-run]').click(),
     ]);
-    assert.equal(sent.status(), 200);
+    assert.ok([200, 202].includes(sent.status()), `Execution request was accepted (${sent.status()}).`);
     await card.locator(`[data-runnable-status="${status}"]`).waitFor();
     assert.match(await card.locator('[data-runnable-output]').textContent(), expected);
   };
@@ -79,9 +80,10 @@ try {
   await page.mouse.click(20, 120);
   await cli.locator('[data-runnable-source]').waitFor({ state: 'detached' });
   await cli.locator('[data-runnable-edit]').click();
-  assert.equal(await cli.locator('[data-runnable-source]').inputValue(), '');
+  const cliId = await runnableNodeId(cli);
+  assert.equal(await readRunnableDraft(page, cliId), '');
   await page.keyboard.press('Escape');
-  assert.equal(await cli.locator('.runnable-source-view').textContent(), 'tree');
+  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id)?.data.question, cliId), 'tree');
   await edit(cli, 'echo shell-ok');
   await run(cli, /shell-ok/);
 

@@ -10,7 +10,15 @@ const WINDOWS = process.platform === 'win32';
 const MAX_OUTPUT = 64 * 1024;
 const result = (status, output = '', exitCode = null) => ({ status, output, exitCode });
 
-async function pythonCommand() {
+async function pythonCommand(pythonPath) {
+  if (pythonPath !== undefined && pythonPath !== '') {
+    if (typeof pythonPath !== 'string' || !path.isAbsolute(pythonPath) || pythonPath.includes('\0') || pythonPath.length > 4096) {
+      throw new Error('The Python interpreter must be an absolute executable path.');
+    }
+    const info = await fs.stat(pythonPath).catch(() => null);
+    if (!info?.isFile()) throw new Error('The selected Python interpreter does not exist.');
+    return { command: pythonPath, args: ['-X', 'utf8', '-u'] };
+  }
   for (const name of WINDOWS ? ['python', 'py', 'python3'] : ['python3', 'python']) {
     const { path: command } = await locate(WINDOWS ? name + '.exe' : name);
     if (command && !/\\Microsoft\\WindowsApps\\python3?\.exe$/i.test(command)) {
@@ -55,7 +63,7 @@ function terminate(child) {
   });
 }
 
-function readRun(child, { source, marker, timeoutMs, signal, stop }) {
+function readRun(child, { source, marker, timeoutMs, signal, stop, onOutput }) {
   return new Promise(resolve => {
     let output = Buffer.alloc(0);
     let finished = false;
@@ -69,6 +77,7 @@ function readRun(child, { source, marker, timeoutMs, signal, stop }) {
       child.off('error', fail);
       child.off('close', close);
       if (terminateRun) stop();
+      onOutput?.(output.subarray(0, MAX_OUTPUT).toString('utf8'));
       resolve(result(status, output.subarray(0, MAX_OUTPUT).toString('utf8'), exitCode));
     };
     const collect = chunk => {
@@ -86,8 +95,11 @@ function readRun(child, { source, marker, timeoutMs, signal, stop }) {
         output = output.subarray(0, MAX_OUTPUT);
         finish('truncated', null, true);
       }
+      // A persistent cell's private reply marker must never reach a renderer.
+      const control = marker ? output.indexOf(0) : -1;
+      onOutput?.(output.subarray(0, control < 0 ? MAX_OUTPUT : control).toString('utf8'));
     };
-    const abort = () => finish('error', null, true);
+    const abort = () => finish('cancelled', null, true);
     const fail = error => {
       output = Buffer.from(error.message);
       finish('error', null, true);
@@ -160,6 +172,7 @@ function createNodeRunner({ timeoutMs = 30000 } = {}) {
   const children = new Map();
   const kernels = new Map();
   const queues = new Map();
+  const generations = new Map();
   let closed = false;
   const launch = (command, args, cwd) => {
     const child = spawn(command, args, { cwd, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -168,51 +181,66 @@ function createNodeRunner({ timeoutMs = 30000 } = {}) {
     return child;
   };
 
-  async function execute({ kind, source, cwd, canvasKey, signal }) {
-    if (closed || signal?.aborted) return result('error', 'Run cancelled.');
+  const sessionKey = request => JSON.stringify([request.canvasKey, request.pythonPath || '']);
+  async function execute({ kind, source, cwd, canvasKey, signal, pythonPath, onStart, onOutput }) {
+    if (closed || signal?.aborted) return result('cancelled', 'Run cancelled.');
     const tree = kind === 'cli' && treeArguments(source);
     if (tree) {
+      onStart?.({ type: 'local', cwd });
       const deadline = AbortSignal.timeout(timeoutMs);
       try { return await directoryTree(cwd, tree, signal ? AbortSignal.any([signal, deadline]) : deadline); }
-      catch (error) { return result(deadline.aborted ? 'timeout' : 'error', error.message); }
+      catch (error) { return result(signal?.aborted ? 'cancelled' : deadline.aborted ? 'timeout' : 'error', error.message); }
     }
     const notebook = kind === 'notebook-cell';
+    const key = sessionKey({ canvasKey, pythonPath });
     try {
-      let child = notebook && kernels.get(canvasKey);
+      let child = notebook && kernels.get(key);
       if (!child) {
-        const { command, args } = kind === 'cli' ? shellCommand() : await pythonCommand();
-        if (closed || signal?.aborted) return result('error', 'Run cancelled.');
+        const { command, args } = kind === 'cli' ? shellCommand() : await pythonCommand(pythonPath);
+        if (closed || signal?.aborted) return result('cancelled', 'Run cancelled.');
         if (notebook) {
           if (kernels.size >= 8) {
-            const idle = [...kernels].find(([key]) => !queues.has(key));
-            if (!idle) return result('error', 'All notebook kernels are busy. Try again when a cell has finished.');
-            kernels.delete(idle[0]);
-            terminate(idle[1]);
+            // Never silently evict another canvas's variables to make room.
+            return result('error', 'Eight local cell sessions are already open. Restart an unused session before opening another one.');
           }
           child = launch(command, [...args, path.join(__dirname, 'notebook-kernel.py')], cwd);
-          kernels.set(canvasKey, child);
-          child.once('close', () => { if (kernels.get(canvasKey) === child) kernels.delete(canvasKey); });
+          const generation = (generations.get(key) || 0) + 1;
+          generations.set(key, generation);
+          child.runtimeEnvironment = { type: 'local', pythonPath: command, cwd, kernelGeneration: generation };
+          kernels.set(key, child);
+          child.once('close', () => { if (kernels.get(key) === child) kernels.delete(key); });
         } else {
           child = launch(command, kind === 'python' ? [...args, '-'] : args, cwd);
+          child.runtimeEnvironment = { type: 'local', ...(kind === 'python' && { pythonPath: command }), cwd };
         }
       }
+      onStart?.(child.runtimeEnvironment);
       const id = notebook && randomUUID();
-      return await readRun(child, { source: id ? JSON.stringify({ source, id }) + '\n' : source,
-        marker: id ? Buffer.from('\0' + id + ':') : null, signal, timeoutMs, stop: () => {
-          if (notebook) kernels.delete(canvasKey);
+      const completed = await readRun(child, { source: id ? JSON.stringify({ source, id }) + '\n' : source,
+        marker: id ? Buffer.from('\0' + id + ':') : null, signal, timeoutMs, onOutput, stop: () => {
+          if (notebook) kernels.delete(key);
           terminate(child);
         } });
+      return { ...completed, environment: child.runtimeEnvironment };
     } catch (error) {
       return result('error', error.message);
     }
   }
   async function run(request) {
     if (request.kind !== 'notebook-cell') return execute(request);
-    const { canvasKey } = request;
-    const next = (queues.get(canvasKey) ?? Promise.resolve()).then(() => execute(request));
-    queues.set(canvasKey, next);
+    const key = sessionKey(request);
+    const next = (queues.get(key) ?? Promise.resolve()).then(() => execute(request));
+    queues.set(key, next);
     try { return await next; }
-    finally { if (queues.get(canvasKey) === next) queues.delete(canvasKey); }
+    finally { if (queues.get(key) === next) queues.delete(key); }
+  }
+  function reset(request) {
+    const key = sessionKey(request);
+    if (queues.has(key)) throw new Error('Interrupt the running cell before restarting its session.');
+    const child = kernels.get(key);
+    kernels.delete(key);
+    if (child) terminate(child);
+    return { kernelGeneration: (generations.get(key) || 0) + 1 };
   }
   async function close() {
     if (!closed) {
@@ -222,7 +250,7 @@ function createNodeRunner({ timeoutMs = 30000 } = {}) {
     }
     await Promise.all(children.values());
   }
-  return { run, close };
+  return { run, close, reset };
 }
 
-module.exports = { createNodeRunner };
+module.exports = { createNodeRunner, pythonCommand };

@@ -37,6 +37,8 @@ import { minimapNodeClass } from './lib/canvas-minimap';
 import { holdCanvasDragCursor } from './lib/canvas-drag-cursor';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
+import RunnableDetails from './components/RunnableDetails';
+import { runnableDeletionReady } from './lib/runnable-deletion';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
 import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
@@ -158,7 +160,7 @@ const nodeTypes = { thought: NodeDispatch };
 const canvasClipboardType = 'application/x-thoughtdag-canvas-selection';
 function hasReadingPanel(node: ThoughtNodeType) {
   const kind = node.data.stepKind;
-  return kind !== 'frame' && !isContentKind(kind) && !isRunnableKind(kind);
+  return kind !== 'frame' && !isContentKind(kind);
 }
 // Overrides the built-in smoothstep so persisted edges need no migration
 const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
@@ -588,7 +590,7 @@ function Canvas() {
     // payloads and file bindings never have to travel through the OS clipboard.
     let copied: (CanvasFragment & { token: string }) | undefined;
     const ownsTextClipboard = (target: EventTarget | null) => target instanceof Element
-      && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-superdoc-editor]'));
+      && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-superdoc-editor], [data-runnable-code-editor]'));
     const acceptsClipboard = (event: ClipboardEvent) =>
       !isViewerMode && !event.defaultPrevented && !hasModalDismissableLayer()
       && useStore.persist.hasHydrated() && !useProjects.getState().switching
@@ -1004,7 +1006,8 @@ function Canvas() {
       if (useUiStore.getState().confirmRequest) return;
       // Native document editors own their keyboard and history, including
       // runtimes using a canvas/textbox instead of a contenteditable element.
-      if (e.target instanceof Element && e.target.closest('[data-superdoc-editor]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-superdoc-editor], [data-runnable-code-editor]')) return;
+      if (e.key !== 'Escape' && e.target instanceof Element && e.target.closest('[data-runnable-source-view], [data-runnable-output]')) return;
       // Viewer: only Cmd+F search survives; every mutating shortcut is inert
       if (isViewerMode && !((e.metaKey || e.ctrlKey) && e.key === 'f')) return;
       // Undo belongs to a text field while it has focus: the field takes back
@@ -1138,21 +1141,31 @@ function Canvas() {
         const selectedEdgeIds = edges.filter(edge => edge.selected).map(edge => edge.id);
         if (selectedNodeIds.length && selectedEdgeIds.length) {
           e.preventDefault();
-          void confirmDialog({ title: ti('selection.deleteObjects'),
-            message: fmt(ti('selection.deleteObjectsConfirm'), { nodes: selected.length - frameCount, frames: frameCount, edges: selectedEdgeIds.length }),
-            confirmLabel: ti('common.delete'), danger: true,
-          }).then(ok => { if (ok) batchDelete(selectedNodeIds, selectedEdgeIds); });
+          void (async () => {
+            const canvasId = useProjects.getState().activeId;
+            if (!await runnableDeletionReady(selectedNodeIds)) return;
+            const ok = await confirmDialog({ title: ti('selection.deleteObjects'),
+              message: fmt(ti('selection.deleteObjectsConfirm'), { nodes: selected.length - frameCount, frames: frameCount, edges: selectedEdgeIds.length }),
+              confirmLabel: ti('common.delete'), danger: true,
+            });
+            if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds, selectedEdgeIds);
+          })();
         } else if (selectedNodeIds.length > 0) {
           e.preventDefault();
           const nodeCount = selected.length - frameCount;
-          void confirmDialog({
+          void (async () => {
+            const canvasId = useProjects.getState().activeId;
+            if (!await runnableDeletionReady(selectedNodeIds)) return;
+            const ok = await confirmDialog({
             title: ti(frameCount > 0 && nodeCount === 0 ? 'frame.deleteOnly' : 'confirm.deleteNodesTitle'),
             message: frameCount === 0 ? fmt(ti('confirm.deleteNodes'), { n: selectedNodeIds.length })
               : nodeCount === 0 ? fmt(ti('frame.deleteOnlyConfirm'), { n: frameCount })
                 : fmt(ti('frame.deleteMixedConfirm'), { frames: frameCount, nodes: nodeCount }),
             confirmLabel: ti('common.delete'),
             danger: true,
-          }).then((ok) => { if (ok) batchDelete(selectedNodeIds); });
+            });
+            if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds);
+          })();
         } else {
           if (selectedEdgeIds.length > 0) {
             e.preventDefault();
@@ -1466,6 +1479,7 @@ function Canvas() {
         onKeyDownCapture={event => {
           // Resolve our active editor before the library deselects a focused node.
           if (event.key !== 'Escape' || isImeComposing(event)) return;
+          if (event.target instanceof Element && event.target.closest('[data-runnable-code-editor]')) return;
           handleDismissableLayerKeyDown(event.nativeEvent);
           if (event.nativeEvent.defaultPrevented) { event.preventDefault(); event.stopPropagation(); }
         }}
@@ -1474,7 +1488,7 @@ function Canvas() {
           if (isViewerMode || event.button !== 0 || !event.shiftKey || !(target instanceof Element)
             || !target.closest('.react-flow__node, .react-flow__edge, .react-flow__pane')
             || isTextEditingTarget(target)
-            || target.closest('input, textarea, select, button, a, label, summary, [role="button"], [data-superdoc-editor]')) return;
+            || target.closest('input, textarea, select, button, a, label, summary, [role="button"], [data-superdoc-editor], [data-runnable-code-editor], [data-runnable-source-view], [data-runnable-output]')) return;
           // Shift selects canvas objects. Cancel native range extension without
           // stopping the mouse/click events that React Flow needs for selection.
           event.preventDefault();
@@ -2215,13 +2229,15 @@ function Canvas() {
         // widen rightwards: the condense panel covers the right edge
         rf.fitBounds({ x, y, width: w + 700, height: h }, { duration: 350, padding: 0.15 });
       }} />
-      {panelOpen && panelNodeId && <FocusPanel inactive={attachmentDetailsOpen} key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
+      {panelOpen && panelNodeId && (isRunnableKind(readingNode?.data.stepKind)
+        ? <RunnableDetails key={`${activeProjectId}:${panelNodeId}`} nodeId={panelNodeId} inactive={attachmentDetailsOpen} />
+        : <FocusPanel inactive={attachmentDetailsOpen} key={activeProjectId} nodeId={panelNodeId} onFocusNode={(id) => {
         const node = nodes.find(n => n.id === id);
         if (node) {
           if (hasReadingPanel(node) && id !== panelNodeId) useUiStore.getState().setPanelOpen(true, id);
           else centerNode(node, { duration: 300 });
         }
-      }} />}
+      }} />)}
       <AttachmentHost navigation={attachmentNavigation} landingFiles={() => landingAttachmentsRef.current} updateLanding={updatePendingAttachment} />
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
       {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={() => flowPosAt(null)} />}

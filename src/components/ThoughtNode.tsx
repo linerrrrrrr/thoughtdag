@@ -7,6 +7,7 @@ import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
+import { deleteNodeWithRunnableProtection } from '../lib/runnable-deletion';
 import { staleHiddenByJudge, currentStaleVerdict } from '../lib/stale-judge';
 import { setNodeDetail, useNodeDetail } from '../lib/node-detail';
 import { isImeComposing, activeSummary, formatStamp } from '../utils';
@@ -81,7 +82,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // bare useStore() destructure) means this card no longer re-renders on
   // EVERY store change — with N cards mounted that multiplied every
   // streamed chunk into N markdown re-renders.
-  const deleteNode = useStore((s) => s.deleteNode);
   const toggleCollapse = useStore((s) => s.toggleCollapse);
   const setEditing = useStore((s) => s.setEditing);
   const editQuestion = useStore((s) => s.editQuestion);
@@ -620,7 +620,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             )}
             {canDelete && (
               <button type="button" data-node-header-delete onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
-                onClick={event => { event.stopPropagation(); deleteNode(id); }}
+                onClick={event => { event.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
                 className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
                 <Trash2 size={16} strokeWidth={1.75} />
               </button>

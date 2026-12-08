@@ -1,0 +1,104 @@
+.runnable-code-editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  overflow: hidden;
+  background: var(--color-wash);
+}
+.runnable-code-editor:focus-within { border-color: var(--color-accent); }
+.runnable-code-editor-body { position: relative; flex: 1 1 auto; min-height: 4em; min-width: 0; }
+.runnable-monaco-host { position: absolute; inset: 0; min-width: 0; font-family: var(--font-mono); }
+.runnable-code-loading { position: absolute; inset: var(--spacing-related); color: var(--color-ink-muted); pointer-events: none; }
+.runnable-code-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--spacing-related);
+  resize: none;
+  border: 0;
+  outline: none;
+  font-family: var(--font-mono);
+  background: var(--color-wash);
+  color: var(--color-ink);
+  white-space: pre;
+  tab-size: 4;
+  overflow: auto;
+}
+.runnable-code-service {
+  flex: 0 1 auto;
+  max-height: 35%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  border-top: 1px solid var(--color-line);
+  background: var(--color-card);
+}
+.runnable-code-service p { margin: 0; overflow-wrap: anywhere; }
+.runnable-code-diagnostics summary { padding-block: var(--spacing-control-gap); }
+.runnable-code-diagnostics ul { margin: 0; padding: 0; list-style: none; }
+.runnable-code-diagnostics button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--spacing-control-gap);
+  text-align: start;
+  padding: var(--spacing-related);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+.runnable-code-diagnostics button:hover { background: var(--color-wash); }
+.runnable-code-diagnostics :is(button, summary):focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.runnable-code-preview {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-content: start;
+  align-items: start;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-content);
+  background: var(--color-wash);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  white-space: pre;
+  tab-size: 4;
+}
+.runnable-code-preview pre {
+  margin: 0;
+  padding: var(--spacing-related);
+  font: inherit;
+  line-height: inherit;
+  white-space: inherit;
+}
+.runnable-code-line-numbers { text-align: end; color: var(--color-ink-muted); user-select: none; }
+.runnable-code-preview-source { min-width: max-content; user-select: text; }
+.runnable-code-preview-notice {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--spacing-related);
+  border-top: 1px solid var(--color-line);
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+.runnable-code-preview:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.runnable-code-editor .monaco-editor .find-widget { max-width: 100%; }
+/* The utility class named "contents" must not remove the suggestion row's
+   flex item. Monaco uses this element as the visible, clipped label box. */
+.runnable-code-editor .monaco-editor .suggest-widget .monaco-list-row > .contents { display: block; }
+/* The global reduced-motion duration otherwise animates inherited visibility
+   through the suggestion tree after its outer widget is already visible. */
+@media (prefers-reduced-motion: reduce) {
+  .runnable-code-editor .monaco-editor,
+  .runnable-code-editor .monaco-editor * { transition-duration: 0s !important; }
+}

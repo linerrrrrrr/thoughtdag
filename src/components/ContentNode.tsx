@@ -4,6 +4,7 @@ import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2,
 import { nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
+import { deleteNodeWithRunnableProtection } from '../lib/runnable-deletion';
 import { useNodeDetail } from '../lib/node-detail';
 import { toast, useUiStore } from '../lib/ui-store';
 import { useProjects } from '../store/projects';
@@ -100,7 +101,6 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const t = useT();
   const projectId = useProjects(state => state.activeId);
   const pdfImport = usePdfImportProgress(id);
-  const deleteNode = useStore((s) => s.deleteNode);
   const removeAttachment = useStore((s) => s.removeAttachment);
   const selectedNodeId = useStore((s) => s.selectedNodeId);
   const setSelectedNodeId = useStore((s) => s.setSelectedNodeId);
@@ -351,7 +351,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
             </a>
           )}
           {!isViewerMode && <button type="button" data-node-header-delete
-            onClick={(e) => { e.stopPropagation(); deleteNode(id); }}
+            onClick={(e) => { e.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
             aria-label={t('actions.deleteNode')}
             className="rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only
           >

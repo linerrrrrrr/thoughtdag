@@ -1,0 +1,97 @@
+{
+  "scenario": "canvas-pan-edit/v1",
+  "environment": {
+    "browserVersion": "158.0.8127.0",
+    "platform": "linux 6.18.64",
+    "arch": "x64",
+    "cpuModel": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "viewport": {
+      "width": 1680,
+      "height": 1000
+    },
+    "appMode": "vite-dev/headless",
+    "nodeVersion": "v24.22.3",
+    "playwrightVersion": "1.61.1",
+    "scenarioHash": "49168bbf16634f2cbf26b82d4d73f5040a1d3933eaed33c2f911976029e8245a"
+  },
+  "runs": [
+    {
+      "panFrameP95Ms": 66.69999999999891,
+      "resumeInputMs": 432
+    },
+    {
+      "panFrameP95Ms": 66.69999999999891,
+      "resumeInputMs": 475.19999999552965
+    },
+    {
+      "panFrameP95Ms": 66.60000000000218,
+      "resumeInputMs": 628.6999999955297
+    },
+    {
+      "panFrameP95Ms": 66.59999999999854,
+      "resumeInputMs": 361.20000000298023
+    },
+    {
+      "panFrameP95Ms": 66.69999999999709,
+      "resumeInputMs": 427.5
+    },
+    {
+      "panFrameP95Ms": 50.099999999998545,
+      "resumeInputMs": 484.29999999701977
+    },
+    {
+      "panFrameP95Ms": 50.10000000000218,
+      "resumeInputMs": 347.8999999985099
+    },
+    {
+      "panFrameP95Ms": 50.099999999998545,
+      "resumeInputMs": 383.1000000014901
+    },
+    {
+      "panFrameP95Ms": 50,
+      "resumeInputMs": 550.6000000014901
+    },
+    {
+      "panFrameP95Ms": 50,
+      "resumeInputMs": 352.79999999701977
+    },
+    {
+      "panFrameP95Ms": 50.099999999998545,
+      "resumeInputMs": 461.59999999403954
+    },
+    {
+      "panFrameP95Ms": 50,
+      "resumeInputMs": 489.3999999985099
+    },
+    {
+      "panFrameP95Ms": 50,
+      "resumeInputMs": 371.59999999403954
+    },
+    {
+      "panFrameP95Ms": 66.59999999999854,
+      "resumeInputMs": 444.1000000014901
+    },
+    {
+      "panFrameP95Ms": 50,
+      "resumeInputMs": 373.70000000298023
+    }
+  ],
+  "summary": {
+    "panFrameP95Ms": {
+      "p25Ms": 50,
+      "medianMs": 50.099999999998545,
+      "p75Ms": 66.60000000000036
+    },
+    "resumeInputMs": {
+      "p25Ms": 372.6499999985099,
+      "medianMs": 432,
+      "p75Ms": 479.7499999962747
+    }
+  },
+  "recordedAt": "2026-12-08T10:54:42.571Z",
+  "source": {
+    "commit": "49d54b4a53e9761ed3b1908be5c7b6269f9f4904",
+    "dirty": false
+  }
+}

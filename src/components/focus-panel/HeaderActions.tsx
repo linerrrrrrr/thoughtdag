@@ -11,6 +11,7 @@ import AgentInstructionInput from './AgentInstructionInput';
 import { uiRect, uiViewport } from '../../lib/ui-scale';
 import { displayedCodexThreadId } from '../../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../../lib/source-navigation';
+import { deleteNodeWithRunnableProtection } from '../../lib/runnable-deletion';
 
 // The reading header keeps the model and menu; answer actions live below the prose.
 
@@ -19,7 +20,6 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
   const rerunNode = useStore((s) => s.rerunNode);
   const stopGeneration = useStore((s) => s.stopGeneration);
   const duplicateNode = useStore((s) => s.duplicateNode);
-  const deleteNode = useStore((s) => s.deleteNode);
   const nodeData = useStore(s => s.nodes.find(n => n.id === nodeId)?.data);
   const setArchived = useStore((s) => s.setArchived);
   const isArchived = useStore((s) => !!s.nodes.find((n) => n.id === nodeId)?.data.archived);
@@ -123,7 +123,7 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
             <div className="border-t border-line my-1" />
             <button
               className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2"
-              onClick={() => { setMenuOpen(false); deleteNode(nodeId); }}
+              onClick={() => { setMenuOpen(false); deleteNodeWithRunnableProtection(nodeId); }}
             >
               <Trash2 size={15} strokeWidth={1.75} /> {t('common.delete')}
             </button>

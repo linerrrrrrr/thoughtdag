@@ -4,11 +4,11 @@ import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { createPortal } from 'react-dom';
 import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, MessageCircle, Pencil, RefreshCw, Square, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
-import { useUiStore, confirmDialog, toast } from '../lib/ui-store';
+import { useUiStore, toast } from '../lib/ui-store';
 import { nodeKindIcons } from '../lib/content-icons';
 import { recapToMarkdown } from '../lib/recap';
 import { updateSummaries } from '../lib/ladder-reselect';
-import { useT, fmt, t as ti } from '../i18n';
+import { useT, t as ti } from '../i18n';
 import { getNodeDisplayName } from '../lib/node-display-name';
 import { copyText } from '../lib/export';
 import { isImeComposing } from '../utils';
@@ -24,6 +24,8 @@ import { showFilePanel } from '../lib/canvas-files';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
 import { isFileMaterial } from '../lib/node-files';
 import { showQuestionBubble } from '../lib/question-presentation';
+import { confirmRunnableNodeDeletion } from '../lib/runnable-deletion';
+import { isRunnableKind } from '../types';
 
 // Right-click on a node: the app's own context menu (same visual language
 // as the toolbar's ⋯ menu). The browser menu stays available where it is
@@ -91,14 +93,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
   });
   const remove = <button type="button"
     className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2.5"
-    onClick={run(() => {
-      void confirmDialog({
-        title: ti('confirm.deleteNodesTitle'),
-        message: fmt(ti('confirm.deleteNodes'), { n: 1 }),
-        confirmLabel: ti('common.delete'),
-        danger: true,
-      }).then((ok) => { if (ok) useStore.getState().deleteNode(nodeId); });
-    })}>
+    onClick={run(() => { void confirmRunnableNodeDeletion(nodeId); })}>
     <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('common.delete')}
   </button>;
 
@@ -159,7 +154,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
           <Pencil size={14} strokeWidth={1.75} className={icon} /> {t('ctx.rename')}
         </button>
       )}
-      {!isContent && (
+      {(!isContent || isRunnableKind(kind)) && (
         <button className={item} onClick={run(() => {
           useUiStore.getState().setPanelOpen(true, nodeId);
         })}>

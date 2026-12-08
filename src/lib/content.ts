@@ -46,7 +46,7 @@ export function buildContentNode(
     position,
     width: newNodeWidth(existingNodes, kind),
     // big pastes start capped (body scrolls); short documents grow naturally
-    ...(init?.question && init.question.length > 1200 ? { height: 480 } : {}),
+    ...(isRunnableKind(kind) || init?.question && init.question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
     data: {
       question,
