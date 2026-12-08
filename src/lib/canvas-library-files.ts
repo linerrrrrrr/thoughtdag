@@ -31,6 +31,26 @@ export async function readStoredCanvas(projectId: string): Promise<PersistedStat
   return normalizeConversationGraph(graph as PersistedState);
 }
 
+/** Duplicate through the portable backup boundary so managed documents and
+ * queue resources belong to the new canvas, rather than sharing mutable files. */
+export async function duplicateLibraryCanvas(projectId: string): Promise<string> {
+  const { projects, activeId, switching } = useProjects.getState();
+  const project = projects.find(item => item.id === projectId);
+  if (!project || switching) throw new Error(t('library.actionFailed'));
+  const base = fmt(t('library.copyName'), { name: project.name });
+  const existing = new Set(projects.map(item => item.name));
+  let name = base, suffix = 2;
+  while (existing.has(name)) name = `${base} (${suffix++})`;
+  // Capture identity and the immutable live graph together before awaiting any
+  // resource reads; a background save must not omit the latest active edits.
+  const graph = projectId === activeId ? useStore.getState() : await readStoredCanvas(projectId);
+  const payload = await buildCanvasBackup({ ...project, name }, graph, { paradigm: project.kind === 'paradigm' });
+  const result = await importNativeCanvas(new File([], 'copy.thoughtdag.json', { type: 'application/json' }),
+    { folderId: project.folderId ?? null, activate: false, quiet: true }, payload);
+  if (result !== 'imported') throw new Error(typeof result === 'object' ? result.error : t('library.actionFailed'));
+  return name;
+}
+
 const utf8 = new TextEncoder();
 function archiveName(value: string, fallback: string): string {
   const safe = value.normalize('NFC').replace(/[\p{Cc}\\/:*?"<>|\u202a-\u202e\u2066-\u2069]/gu, '_').trim().replace(/^\.+/, '');

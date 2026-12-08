@@ -16,11 +16,12 @@ import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
 import { ensureAgentHost } from '../lib/agents/host';
 import { drainPromptImports, reviewPromptReceipts, suspendPromptQueues, watchPromptRuns } from './prompt-queues';
 import {
-  applyLibraryOrganizationUndo, applyProjectFolderMove, applyProjectFolderOrder, LibraryOrganizationError,
-  type FolderOrderPlacement, type LibraryOrganizationUndo, type LibraryOrganizationUndoStatus,
+  applyLibraryOrganizationUndo, applyProjectFolderMove, applyProjectFolderOrder, applyProjectPlacement, LibraryOrganizationError,
+  orderLibraryProjects, type FolderOrderPlacement, type LibraryOrganizationUndo, type LibraryOrganizationUndoStatus, type ProjectOrderPlacement,
 } from '../lib/canvas-library-organization';
 
-export type { FolderOrderPlacement, LibraryOrganizationUndo, LibraryOrganizationUndoStatus } from '../lib/canvas-library-organization';
+export { orderLibraryProjects } from '../lib/canvas-library-organization';
+export type { FolderOrderPlacement, LibraryOrganizationUndo, LibraryOrganizationUndoStatus, ProjectOrderPlacement } from '../lib/canvas-library-organization';
 
 // Project layer: each canvas persists under its own storage key; this
 // module owns the metadata list and the switching choreography.
@@ -81,6 +82,7 @@ export async function markInstantiatedFrom(projectId: string, paradigmName: stri
 interface ProjectsState {
   projects: ProjectMeta[];
   folders: ProjectFolder[];
+  projectOrder?: string[];
   activeId: string | null;
   switching: boolean;
 }
@@ -98,6 +100,9 @@ type ProjectIndex = {
   activeId: string;
   /** Optional for older catalogs; updated by every explicit folder reorder. */
   folderOrderRevision?: string;
+  /** Optional until the first explicit canvas organization action. */
+  projectOrder?: string[];
+  projectOrderRevision?: string;
 };
 
 async function editIndex(change: (index: ProjectIndex) => ProjectIndex): Promise<ProjectIndex> {
@@ -109,7 +114,7 @@ async function editIndex(change: (index: ProjectIndex) => ProjectIndex): Promise
       throw error;
     }
   });
-  useProjects.setState({ projects: saved.projects, folders: saved.folders ?? [] });
+  useProjects.setState({ projects: saved.projects, folders: saved.folders ?? [], projectOrder: saved.projectOrder });
   return saved;
 }
 
@@ -125,7 +130,7 @@ export async function refreshProjectIndex(): Promise<void> {
   const index = await idbGet<ProjectIndex>(META_KEY);
   // A local edit may have finished while the read was in flight.
   if (index && before === useProjects.getState().projects) {
-    useProjects.setState({ projects: index.projects, folders: index.folders ?? [] });
+    useProjects.setState({ projects: index.projects, folders: index.folders ?? [], projectOrder: index.projectOrder });
   }
 }
 
@@ -183,7 +188,7 @@ export function bootProjects(): Promise<void> {
     if (!meta.projects.some((p) => p.id === meta.activeId)) {
       meta.activeId = meta.projects[0].id;
     }
-    useProjects.setState({ projects: meta.projects, folders: meta.folders ?? [], activeId: meta.activeId });
+    useProjects.setState({ projects: meta.projects, folders: meta.folders ?? [], projectOrder: meta.projectOrder, activeId: meta.activeId });
     useStore.persist.setOptions({ name: projectStorageKey(meta.activeId) });
     await useStore.persist.rehydrate(); // fires onFinishHydration → App gate opens
     if (!useStore.persist.hasHydrated()) throw new Error('Canvas could not be restored.');
@@ -292,10 +297,27 @@ export async function moveProjectToFolder(id: string, folderId: string | null): 
 
 /** The receipt is for the most recent organization action in this UI session. */
 export async function moveProjectToFolderWithUndo(id: string, folderId: string | null): Promise<LibraryOrganizationUndo | null> {
+  return editProjectPlacement((index, revision) => applyProjectFolderMove(index, id, folderId, revision));
+}
+
+/** Undefined keeps membership while sorting a flat view. Folder drops use end;
+ * card drops may atomically move to a folder and place before/after its member. */
+export async function placeLibraryProject(
+  projectId: string,
+  folderId: string | null | undefined,
+  targetId: string | null,
+  placement: ProjectOrderPlacement,
+): Promise<LibraryOrganizationUndo | null> {
+  return editProjectPlacement((index, revision) => applyProjectPlacement(index, projectId, folderId, targetId, placement, revision));
+}
+
+async function editProjectPlacement(
+  apply: (index: ProjectIndex, revision: string) => { index: ProjectIndex; undo: LibraryOrganizationUndo | null },
+): Promise<LibraryOrganizationUndo | null> {
   const revision = crypto.randomUUID();
   let undo: LibraryOrganizationUndo | null = null;
   await editIndex(index => {
-    const result = applyProjectFolderMove(index, id, folderId, revision);
+    const result = apply(index, revision);
     // updateStoredValue may retry against a newer catalog. Keep only that attempt's receipt.
     undo = result.undo;
     return result.index;
@@ -348,7 +370,10 @@ export async function deleteProject(id: string): Promise<void> {
   await idbDel(projectStorageKey(id));
   await editIndex(index => {
     const remaining = index.projects.filter(p => p.id !== id);
-    return { ...index, projects: remaining, activeId: index.activeId === id ? remaining[0]?.id ?? '' : index.activeId };
+    return {
+      ...index, projects: remaining, activeId: index.activeId === id ? remaining[0]?.id ?? '' : index.activeId,
+      ...(index.projectOrder && { projectOrder: index.projectOrder.filter(projectId => projectId !== id) }),
+    };
   });
   // the why layer's copy goes with it (desktop only; a no-op elsewhere)
   void import('../lib/canvas-record').then((m) => m.removeCanvasRecord(id)).catch(() => undefined);
@@ -365,9 +390,14 @@ async function registerProject(
   const now = Date.now();
   await editIndex(index => {
     checkFolder(index, options?.folderId);
-    return { ...index, projects: [...index.projects, {
-      id, name, createdAt: now, updatedAt: now, kind, ...extras, ...(options?.folderId && { folderId: options.folderId }),
-    }] };
+    return {
+      ...index, projects: [...index.projects, {
+        id, name, createdAt: now, updatedAt: now, kind, ...extras, ...(options?.folderId && { folderId: options.folderId }),
+      }],
+      // New canvases append to their custom group without invalidating a
+      // receipt for another canvas. Legacy catalogs keep their default sort.
+      ...(index.projectOrder && { projectOrder: [...orderLibraryProjects(index.projects, index.projectOrder).map(project => project.id), id] }),
+    };
   });
   await prepareCanvasFolders([{ id, name }]);
   if (options?.activate !== false) await switchProject(id);

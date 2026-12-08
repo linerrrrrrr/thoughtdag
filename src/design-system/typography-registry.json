@@ -1,6 +1,7 @@
 {
   "roles": ["meta", "control", "body", "title", "heading", "section", "page"],
   "modules": {
+    "src/lib/use-canvas-library-drag.ts": ["makeAvatar"],
     "src/components/prompt-queue/CanvasPromptQueues.tsx": ["CanvasPromptQueues", "CanvasPromptQueue"],
     "src/components/prompt-queue/PromptQueue.tsx": [
       "PromptQueue"

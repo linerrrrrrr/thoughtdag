@@ -43,7 +43,7 @@ async function nativeDrag(page, source, target, placement = 'inside') {
 export async function checkLibraryRedesign(page, { activeGraph, openLibrary, researchId, otherId }) {
   let before = await activeGraph(page);
   const folder = id => library(page).locator(`[data-library-folder="${id}"]`);
-  const row = id => library(page).locator(`[data-library-folder-row="${id}"]`);
+  const row = id => library(page).locator(`aside [data-library-folder-row="${id}"]`);
   await folder('all').click();
 
   // A graph is not switched merely to obtain a larger preview.
@@ -150,14 +150,15 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   await page.waitForFunction(() => !document.querySelector('[data-canvas-library-card]'));
   assert.ok(await library(page).locator('.canvas-library-empty').isVisible());
   await search.fill('');
-  await library(page).locator('[data-library-view="recent"]').click();
-  const recent = await library(page).locator('[data-canvas-library-card]').evaluateAll(items => items.map(item => item.dataset.canvasLibraryCard));
-  const current = await inspectCatalog(page);
-  const visible = current.projects.filter(project => !project.archived);
-  const timestamps = new Map(visible.map(project => [project.id, project.updatedAt]));
-  assert.ok(recent.every((id, index) => index === 0 || timestamps.get(recent[index - 1]) >= timestamps.get(id)),
-    'Recent view orders by content update time');
-  assert.ok(await card(page, 'legacy-research').locator('.canvas-library-card-path').isVisible(), 'Recent view retains directory context');
+  await library(page).locator('[data-library-view="flat"]').click();
+  const flat = await library(page).locator('[data-canvas-library-card]').evaluateAll(items => items.map(item => item.dataset.canvasLibraryCard));
+  const custom = await page.evaluate(async () => {
+    const { orderLibraryProjects, useProjects } = await import('/src/store/projects.ts');
+    const { projects, projectOrder } = useProjects.getState();
+    return orderLibraryProjects(projects, projectOrder).filter(project => !project.archived).map(project => project.id);
+  });
+  assert.deepEqual(flat, custom, 'Flat and grouped views share the saved custom order');
+  assert.ok(await card(page, 'legacy-research').locator('.canvas-library-card-path').isVisible(), 'Flat view retains directory context');
   await library(page).locator('[data-library-view="folders"]').click();
   await folder(otherId).click();
   await search.fill('访谈提纲');
@@ -310,12 +311,12 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   assert.deepEqual(await inspectCatalog(page), stable, 'A foreign MIME payload alone does not authorize an internal move');
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   try {
-    await card(page, 'legacy-research').dispatchEvent('dragstart', { dataTransfer: transfer });
+    await row(researchId).dispatchEvent('dragstart', { dataTransfer: transfer });
     await transfer.evaluate(data => data.items.add(new File([
       JSON.stringify({ version: 1, name: 'Must not import during internal drag', nodes: [], edges: [] }),
     ], 'internal-drag-must-not-import.json', { type: 'application/json' })));
     await library(page).getByRole('main').dispatchEvent('drop', { dataTransfer: transfer });
-    await card(page, 'legacy-research').dispatchEvent('dragend', { dataTransfer: transfer });
+    await row(researchId).dispatchEvent('dragend', { dataTransfer: transfer });
     await page.waitForFunction(() => document.querySelector('[data-library-upload]')?.getAttribute('aria-busy') !== 'true');
     assert.notEqual(await library(page).getByRole('main').getAttribute('data-drag-active'), 'true');
     assert.deepEqual(await inspectCatalog(page), stable, 'Internal organization and external file importing are distinct routes');

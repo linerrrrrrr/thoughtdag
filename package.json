@@ -26,6 +26,8 @@
     "test:hierarchy-gate": "node scripts/test-page-hierarchy-gate.mjs",
     "test:hierarchy-ui": "node scripts/test-canvas-library-ui.mjs",
     "test:library-organization": "node --test scripts/canvas-library-organization.test.ts",
+    "test:library-geometry": "node --test scripts/canvas-library-geometry.test.ts",
+    "test:library-magnetic-ui": "node scripts/test-canvas-library-magnetic-ui.mjs",
     "spacing:check": "node scripts/check-settings-spacing.mjs",
     "spacing:sync": "node scripts/check-settings-spacing.mjs --write",
     "test:spacing-gate": "node scripts/test-settings-spacing-gate.mjs",

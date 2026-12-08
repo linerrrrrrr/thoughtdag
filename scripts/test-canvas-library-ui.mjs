@@ -147,19 +147,12 @@ async function checkPageInsets(page, label, inlineInset, requireScroll = false) 
       });
       const resultCards = [...el.querySelectorAll('[data-canvas-library-card]')];
       if (resultCards.length) {
-        const firstGrid = resultCards[0].parentElement;
-        const firstGridCards = [...firstGrid.querySelectorAll('[data-canvas-library-card]')];
-        const columns = getComputedStyle(firstGrid).gridTemplateColumns.split(' ').length;
         edges.push({ name: 'first card', left: resultCards[0].getBoundingClientRect().left - left });
-        if (firstGridCards.length >= columns) {
-          edges.push({ name: 'last card in first row', right: right - firstGridCards[columns - 1].getBoundingClientRect().right });
-        }
       }
       const firstInset = path.getBoundingClientRect().top - top;
       scrollTo(el.scrollHeight);
-      const lastBottom = resultCards.length
-        ? Math.max(...resultCards.map(card => card.getBoundingClientRect().bottom))
-        : results.getBoundingClientRect().bottom;
+      const contentEnd = el.querySelector('[data-collection-part="groups"]')?.lastElementChild;
+      const lastBottom = (contentEnd ?? results).getBoundingClientRect().bottom;
       return {
         edges, scale, top: firstInset, bottom: bottom - lastBottom,
         bottomPadding: parseFloat(getComputedStyle(el).paddingBottom) * scale, scrolled: el.scrollTop > 0,
@@ -190,8 +183,9 @@ async function checkCardSpacing(page, label) {
   await page.evaluate(() => document.fonts.ready);
   const samples = await cards(page).evaluateAll(items => items.map(item => {
     const rect = el => el.getBoundingClientRect();
-    const title = item.querySelector('[data-collection-part="item-title"]');
+    const title = item.querySelector('.canvas-library-card-name-row');
     const meta = item.querySelector('.canvas-library-card-meta');
+    const uuid = item.querySelector('.canvas-library-card-uuid');
     const body = item.querySelector('.canvas-library-card-body');
     const actions = item.querySelector('.canvas-library-card-actions');
     const path = item.querySelector('.canvas-library-card-path');
@@ -205,23 +199,27 @@ async function checkCardSpacing(page, label) {
     const lastBottom = Math.max(rect(meta).bottom, rect(actions).bottom, path ? rect(path).bottom : 0);
     return {
       id: item.dataset.canvasLibraryCard, top: rect(item).top, bottom: rect(item).bottom,
-      group: [...item.parentElement.parentElement.parentElement.querySelectorAll('[data-collection-part="items"]')].indexOf(item.parentElement),
-      gridGap: parseFloat(getComputedStyle(item.parentElement).rowGap) * scale,
-      nameGap: rect(meta).top - rect(title).bottom, gap,
+      group: item.closest('[data-collection-part="section"]').getAttribute('aria-labelledby'),
+      gridGap: parseFloat(getComputedStyle(item.closest('[data-collection-part="items"]')).rowGap) * scale,
+      nameGap: rect(uuid).top - rect(title).bottom, gap,
       bottomGap: rect(body).bottom - lastBottom,
       cardTail: rect(item).bottom - rect(body).bottom,
       border: parseFloat(getComputedStyle(item).borderBottomWidth) * scale,
       inset: parseFloat(getComputedStyle(body).paddingBottom) * scale,
       hasUuid: !!item.querySelector('[data-project-uuid]'),
       menuCount: item.querySelectorAll('[data-library-card-menu]').length,
+      directActions: actions.querySelectorAll('button').length,
+      ratio: rect(item).width / rect(item).height,
     };
   }));
   let rowTop = null, rowBottom = null, currentGroup = null;
   for (const sample of samples) {
     const { id, nameGap, gap, bottomGap, cardTail, border, inset } = sample;
     assert.ok(Math.abs(nameGap - gap) <= .5,
-      `${label} / ${id}: title → metadata ${nameGap}px, expected ${gap}px`);
-    assert.equal(sample.hasUuid, false, 'Canvas UUID belongs to the enlarged preview, not every collection card');
+      `${label} / ${id}: first row → second row ${nameGap}px, expected ${gap}px`);
+    assert.equal(sample.hasUuid, true, 'Every canvas card exposes its compact UUID');
+    assert.equal(sample.directActions, 3, 'Duplicate, move/restore and delete remain directly reachable');
+    assert.ok(Math.abs(sample.ratio - 5 / 3) < .015, 'Whole cards retain a 5:3 ratio');
     assert.equal(sample.menuCount, 1, 'Every card retains a discoverable more-actions entry');
     assert.ok(Math.abs(bottomGap - inset) <= .75,
       `${label} / ${id}: bottom inset after visible content ${bottomGap}px, expected ${inset}px`);
@@ -267,7 +265,11 @@ async function checkCollectionHierarchy(page, label) {
     [section.locator('.canvas-library-group-heading'), section, item, name, meta, header].map(target => target.boundingBox()));
   const groupGap = sectionBox.y - headerBox.y - headerBox.height;
   const headingGap = firstBox.y - headingBox.y - headingBox.height;
-  const detailGap = metaBox.y - nameBox.y - nameBox.height;
+  const detailGap = await item.evaluate(el => {
+    const first = el.querySelector('.canvas-library-card-name-row').getBoundingClientRect();
+    const second = el.querySelector('.canvas-library-card-uuid').getBoundingClientRect();
+    return second.top - first.bottom;
+  });
   await checkCardSpacing(page, label);
   assert.ok(groupGap > headingGap && headingGap > detailGap && detailGap > 0,
     `${label}: visible gaps must distinguish sections, their contents and related details; got ${[groupGap, headingGap, detailGap]}`);

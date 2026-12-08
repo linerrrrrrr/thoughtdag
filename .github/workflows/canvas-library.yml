@@ -1,0 +1,71 @@
+name: Canvas library interactions
+
+on:
+  pull_request:
+    paths:
+      - 'src/components/CanvasLibrary*'
+      - 'src/components/ProjectUuid.tsx'
+      - 'src/lib/*canvas-library*'
+      - 'src/store/projects.ts'
+      - 'src/i18n/**'
+      - 'scripts/*canvas-library*'
+      - 'package*.json'
+      - '.github/workflows/canvas-library.yml'
+  push:
+    branches: [main, codex/development]
+    paths:
+      - 'src/components/CanvasLibrary*'
+      - 'src/components/ProjectUuid.tsx'
+      - 'src/lib/*canvas-library*'
+      - 'src/store/projects.ts'
+      - 'src/i18n/**'
+      - 'scripts/*canvas-library*'
+      - 'package*.json'
+      - '.github/workflows/canvas-library.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canvas-library-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      THOUGHTDAG_DISK_STORAGE: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npx --yes npm@11.19.1 ci
+      - run: npm run test:library-organization
+      - run: npm run test:library-geometry
+      - run: npm run build
+      - name: Prepare browser layout checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Verify existing library workflows
+        run: npm run test:hierarchy-ui
+      - name: Verify magnetic sorting and resizing in IndexedDB
+        run: npm run test:library-magnetic-ui
+      - name: Verify magnetic sorting and resizing in SQLite
+        run: npm run test:library-magnetic-ui -- --sqlite
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-library-interactions
+          path: |
+            local-tests/library-magnetic-*/*.png
+            /tmp/thoughtdag-library-ui-*/*.png
+          if-no-files-found: ignore

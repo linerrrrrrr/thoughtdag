@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, Folder, FolderOpen, FolderPlus, GripVertical, Inbox, LayoutGrid, PanelLeftClose, PanelsTopLeft, Pencil, Workflow, X } from 'lucide-react';
-import { useId, useRef, useState, type DragEvent, type RefObject } from 'react';
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Folder, FolderInput, FolderOpen, FolderPlus, GripVertical, Inbox, LayoutGrid, PanelLeftClose, Pencil, Workflow, X } from 'lucide-react';
+import { useId, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import { fmt, useT } from '../i18n';
 import type { ProjectFolder, ProjectMeta } from '../store/projects';
 import CanvasLibraryMenu from './CanvasLibraryMenu';
@@ -26,6 +26,13 @@ interface Props {
   onReorderFolder: (folderId: string, targetId: string, placement: 'before' | 'after') => void;
   onCollapse: () => void;
   onCloseMobile: () => void;
+  onBack: () => void;
+  backDisabled?: boolean;
+  archivedCount?: number;
+  archivedActive?: boolean;
+  onArchived?: () => void;
+  onCanvasPointerDown?: (projectId: string, event: PointerEvent<HTMLElement>) => void;
+  draggingCanvasId?: string | null;
   onDragStart: (item: LibraryDrag, event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
   onDragOver: (folderId: string, event: DragEvent<HTMLElement>) => void;
@@ -44,20 +51,23 @@ export default function CanvasLibrarySidebar(props: Props) {
   const closeAndRun = (run: () => void, handoff = false) => { menuHandoff.current = handoff; setMenuFolderId(null); run(); };
   const rowDrop = (folderId: string) => drop?.folderId === folderId ? drop.placement : undefined;
   const canvasRows = (members: ProjectMeta[]) => members.map(project => <div key={project.id}
-    className="canvas-library-sidebar-canvas" draggable={!busy} data-cursor={busy ? 'neutral' : 'draggable'}
-    onDragStart={event => props.onDragStart({ kind: 'canvas', id: project.id }, event)} onDragEnd={props.onDragEnd}>
+    className="canvas-library-sidebar-canvas">
     <button type="button" className="canvas-library-nav-row" disabled={busy} data-library-sidebar-canvas={project.id}
+      draggable={false} data-cursor={busy ? 'neutral' : props.draggingCanvasId === project.id ? 'dragging' : props.onCanvasPointerDown ? 'draggable' : 'action'}
+      onPointerDown={event => { if (!busy) props.onCanvasPointerDown?.(project.id, event); }}
       aria-current={project.id === activeId ? 'page' : undefined} data-tooltip={project.name} data-tooltip-overflow
       onClick={event => props.onPreview(project.id, event.currentTarget)}><Workflow size={14} /><span>{project.name}</span></button>
     <button type="button" className="canvas-library-icon-button" disabled={busy}
       aria-label={fmt(t('library.moveCanvas'), { name: project.name })} onClick={event => props.onMove(project.id, event.currentTarget)}>
-      <Ellipsis size={14} />
+      <FolderInput size={14} aria-hidden />
     </button>
   </div>);
   return <>
     <aside ref={navRef} className="canvas-library-nav" aria-label={t('library.navigation')}>
       <header className="canvas-library-nav-header">
-        <PanelsTopLeft size={18} /><h2 className="text-title font-semibold">{t('library.title')}</h2>
+        <button type="button" className="canvas-library-return" data-library-back disabled={props.backDisabled} onClick={props.onBack}>
+          <ArrowLeft size={18} aria-hidden /><span>{t('library.back')}</span>
+        </button>
         <button type="button" className="canvas-library-icon-button canvas-library-desktop-only ml-auto"
           aria-label={t('library.collapseNavigation')} onClick={props.onCollapse}><PanelLeftClose size={16} /></button>
         <button type="button" className="canvas-library-icon-button canvas-library-mobile-only ml-auto"
@@ -115,6 +125,13 @@ export default function CanvasLibrarySidebar(props: Props) {
         </div>
         {expanded.has('') && <div className="canvas-library-folder-children">{canvasRows(grouped.get('') ?? [])}</div>}
       </section>
+      {props.onArchived && <section className="canvas-library-nav-footer">
+        <button type="button" className={`canvas-library-nav-row${props.archivedActive ? ' is-selected' : ''}`}
+          data-library-archived aria-pressed={props.archivedActive ?? false} onClick={props.onArchived}>
+          <Archive size={16} aria-hidden /><span>{t('library.archived')}</span>
+          <span className="canvas-library-nav-count text-meta font-normal">{props.archivedCount ?? 0}</span>
+        </button>
+      </section>}
     </aside>
     {menuFolder && <CanvasLibraryMenu id={menuId} label={fmt(t('library.folderActions'), { name: menuFolder.name })}
       anchorRef={menuButton} suppressRestoreRef={menuHandoff} onClose={() => setMenuFolderId(null)}>
