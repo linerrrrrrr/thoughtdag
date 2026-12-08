@@ -445,6 +445,46 @@ try {
   };
   const clickEquation = (frameElement, geometry, clickCount = 1, targetPage = page) =>
     clickNative(frameElement, geometry, geometry.equations[0], clickCount, targetPage);
+  const selectDenominator = async (nativeFrame, element, geometry, probe, targetPage = page) => {
+    const originalMath = (await nativeFrame.evaluate(nativeMathGeometry)).equations;
+    probe.selectionSteps = [];
+    const readStep = async action => {
+      const state = await nativeFrame.evaluate(nativeEditingState);
+      probe.selectionSteps.push({ action, state });
+      assert.equal(await element.evaluate(iframe => document.activeElement === iframe), true,
+        'Entering a denominator must keep keyboard focus in the actual native iframe');
+      assert.equal(state.inputId, 'area_id');
+      return state;
+    };
+    await clickNative(element, geometry, geometry.denominator, 2, targetPage);
+    const entry = await readStep('double-click-denominator');
+    assert.ok(entry.selectedTypes?.includes(entry.mathSelectionType), 'Double-clicking the fraction must enter native mathematics');
+    probe.doubleClickSelectedText = entry.selectedText;
+    // Fixed SDK 169 counts clicks itself within 500 ms and ignores DOM detail.
+    // Separate these two real gestures so the caret click is not a third click.
+    await targetPage.waitForTimeout(600);
+    // The native double-click can select the entire fraction. Place a real
+    // caret inside its denominator before selecting the character to replace.
+    const point = { x: Math.min(geometry.bar.right - .5, (geometry.denominator.x + geometry.bar.right) / 2), y: geometry.denominator.y };
+    assert.ok(point.x > geometry.bar.left && point.x < geometry.bar.right);
+    probe.caretPoint = point;
+    await clickNative(element, geometry, point, 1, targetPage);
+    await readStep('single-click-denominator-caret');
+    await targetPage.keyboard.press('Shift+ArrowLeft');
+    let selected = await readStep('select-left-character');
+    if (selected.selectedText?.trim() !== 'b') {
+      // A glyph hit may place the caret on either side. These keys change
+      // selection only; the final exact text check and saved m:den check remain.
+      await targetPage.keyboard.press('ArrowRight');
+      await readStep('collapse-left-selection');
+      await targetPage.keyboard.press('Shift+ArrowRight');
+      selected = await readStep('select-right-character');
+    }
+    assert.equal(selected.selectedText?.trim(), 'b', 'Real pointer and selection keys must select only the original denominator character');
+    assert.ok(selected.selectedTypes?.includes(selected.mathSelectionType));
+    assert.deepEqual((await nativeFrame.evaluate(nativeMathGeometry)).equations, originalMath, 'Locating the denominator must not modify the equation');
+    probe.before = selected;
+  };
   const openStandalone = async (name, bytes, viewport) => {
     const response = await fetch(controlUrl + '/api/office/sessions', { method: 'POST',
       headers: { 'content-type': 'application/json', 'x-thoughtdag-office': '1', origin: controlUrl },
@@ -860,11 +900,8 @@ try {
   await frame.waitForFunction(nativeFractionGeometry);
   const fractionPosition = await frame.evaluate(nativeFractionGeometry);
   report.interaction.fractionPosition = fractionPosition;
-  await clickNative(frameElement, fractionPosition, fractionPosition.denominator, 2);
-  const denominatorSelection = await frame.evaluate(nativeEditingState);
-  assert.ok(denominatorSelection.selectedTypes?.includes(denominatorSelection.mathSelectionType));
-  assert.equal(denominatorSelection.selectedText?.trim(), 'b', 'The real double-click must select the original denominator character');
-  report.interaction.denominator = { before: denominatorSelection };
+  report.interaction.denominator = {};
+  await selectDenominator(frame, frameElement, fractionPosition, report.interaction.denominator);
   await page.keyboard.type('\\lambda ', { delay: 75 });
   report.interaction.denominator.afterGreek = await frame.evaluate(nativeMathGeometry);
   await page.keyboard.type('_1 ', { delay: 90 });
@@ -887,9 +924,7 @@ try {
     try {
       await reference.frame.waitForFunction(nativeFractionGeometry);
       const target = await reference.frame.evaluate(nativeFractionGeometry);
-      await clickNative(reference.frameElement, target, target.denominator, 2, reference.page);
-      reference.report.before = await reference.frame.evaluate(nativeEditingState);
-      assert.equal(reference.report.before.selectedText?.trim(), 'b', 'The standalone reference must select the same denominator');
+      await selectDenominator(reference.frame, reference.frameElement, target, reference.report, reference.page);
       await reference.page.keyboard.type('\\lambda ', { delay: 75 });
       await reference.page.keyboard.type('_1 ', { delay: 90 });
       reference.report.after = await reference.frame.evaluate(nativeMathGeometry);
