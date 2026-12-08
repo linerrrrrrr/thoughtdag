@@ -50,31 +50,53 @@
 .agent-connection-state > svg { flex-shrink: 0; }
 .agent-connection-status[data-agent-connection-status="connected"] svg { color: var(--color-accent); }
 .agent-connection-model-count { padding-inline-start: var(--spacing-related); border-inline-start: 1px solid var(--color-line); }
-.agent-connection-message { margin-block-start: var(--settings-space-hint); overflow-wrap: anywhere; }
+.agent-connection-overview .agent-connection-message { margin-block-start: var(--settings-space-hint); overflow-wrap: anywhere; }
 
-/* Reuse the node's metadata disclosure and inline fields, including its
-   geometry and neutral states. Only the current setting needs extra layout. */
-.agent-connection-settings > .node-metadata { padding-inline: 0; }
-.agent-connection-settings > .node-metadata:last-child { border-bottom: 0; }
-.agent-connection-settings .node-metadata-toggle {
-  gap: var(--spacing-related);
-  padding-block: var(--spacing-section-gap);
-  color: var(--color-ink);
-}
-.agent-connection-settings .node-metadata-toggle > :is(svg, span:first-of-type) { flex-shrink: 0; }
-.agent-connection-settings .node-metadata-toggle > .agent-connection-setting-value:last-child {
-  flex: 1;
+/* Settings share the form's label/control columns; the metadata panels keep
+   their existing disclosure behavior and remain inside one dismissal boundary. */
+.agent-connection-fields {
+  display: grid;
+  row-gap: var(--settings-space-row);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: end;
+}
+.agent-connection-fields > .node-metadata { padding: 0; border: 0; min-width: 0; }
+.agent-connection-setting-toggle {
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  border-radius: var(--radius-control);
+}
+.agent-connection-setting-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-related);
+  min-width: 0;
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
   color: var(--color-ink-muted);
   font-size: var(--text-control);
   line-height: var(--text-control--line-height);
 }
+.agent-connection-setting-toggle:is(:hover, [aria-expanded="true"]) .agent-connection-setting-value {
+  color: var(--color-ink);
+  background: var(--color-wash);
+}
+.agent-connection-setting-menu {
+  margin-block-start: var(--settings-space-heading);
+  padding: 0;
+  gap: var(--spacing-control-gap);
+}
 .agent-connection-setting-menu > button { border-radius: var(--radius-control); overflow-wrap: anywhere; }
 .agent-connection button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+@container settings-fields (max-width: 28rem) {
+  .agent-connection-runtime { grid-template-columns: auto minmax(0, 1fr); }
+  .agent-connection-action { grid-column: 2; justify-self: start; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .agent-connection .animate-spin { animation: none; }

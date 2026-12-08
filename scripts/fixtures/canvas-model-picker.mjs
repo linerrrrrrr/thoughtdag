@@ -8,7 +8,7 @@ export async function assertSettingsModal(page) {
   const viewport = page.viewportSize();
   const scale = await dialog.evaluate(el => Number(getComputedStyle(el).getPropertyValue('--ui-scale')));
   const maxWidth = 1216 * scale;
-  const maxHeight = 1260 * scale;
+  const maxHeight = 880 * scale;
   const horizontalInsets = 2 * 32 * scale;
   const verticalInsets = 2 * 20 * scale;
   assert.ok(width >= Math.min(viewport.width - horizontalInsets, maxWidth) - 1 && width <= maxWidth + 1,

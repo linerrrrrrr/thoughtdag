@@ -103,8 +103,12 @@ try {
       '[data-default-model-settings]', '.settings-api-heading', '.settings-api');
     await openSettingsSection(page, 'agents');
     await panel.locator('[data-agent-connection-status]:not([data-agent-connection-status="pending"])').waitFor();
-    await gap('Agent connection and reasoning preference', 'section',
-      '[data-agent-connection-page]', '[data-agent-effort]', '.settings-section-divider:has([data-agent-effort])');
+    await gap('Agent connection and device defaults', 'section',
+      '[data-agent-connection-page]', '[data-agent-default-settings] h4', '[data-agent-default-settings]');
+    await gap('Device defaults heading and reasoning preference', 'heading',
+      '[data-agent-default-settings] h4', '[data-agent-effort]');
+    await gap('Reasoning control row and explanation', 'hint',
+      '[data-agent-effort] > .settings-field-row', '[data-agent-effort] > .settings-field-hint');
     await openSettingsSection(page, 'tools');
     const memory = '[data-picker-caps] + .settings-field-section';
     await gap('Tools and memory settings', 'section', '[data-picker-caps]', memory + ' .canvas-routing-toggle', memory);

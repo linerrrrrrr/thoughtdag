@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { clickSettingsBackdrop, openModelConnection, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { assertSettingsModal, clickSettingsBackdrop, openModelConnection, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 
 const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5185');
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(existsSync);
@@ -36,7 +37,10 @@ await page.addInitScript(() => {
     models: async runtime => {
       window.__connectionCalls.push({ type: 'models', runtime });
       return runtime === 'codex' && window.__codexAvailable
-        ? { installed: true, models: [{ provider: 'codex', id: 'fixture', name: 'fixture', vision: false }], default: 'codex/fixture' }
+        ? { installed: true, models: Array.from({ length: 8 }, (_, i) => ({
+          provider: 'codex', id: i ? `fixture-${i}` : 'fixture', name: `Fixture ${i + 1}`, vision: false,
+          efforts: ['low', 'high'], defaultEffort: 'low',
+        })), default: 'codex/fixture' }
         : { installed: false, models: [], default: null };
     },
     workspace: async () => 'D:/fixture-workspace',
@@ -53,6 +57,77 @@ const activeProject = () => page.evaluate(() => {
   return state.projects.find(project => project.id === state.activeId);
 });
 const pass = name => { checks.push(name); console.log('PASS', name); };
+async function checkAgentSettingsLayout() {
+  for (const [width, height, lang, theme] of [
+    [1440, 1000, 'zh', 'dark'], [1440, 1000, 'en', 'light'],
+    [480, 800, 'en', 'light'], [320, 700, 'zh', 'dark'], [320, 700, 'en', 'dark'],
+  ]) {
+    const scenario = `Agent settings ${width}x${height} ${lang} ${theme}`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async ({ lang, theme }) => {
+      (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang(lang);
+      (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme);
+    }, { lang, theme });
+    const panel = await assertSettingsModal(page);
+    const scroll = panel.locator('.settings-page-scroll');
+    await scroll.evaluate(element => { element.scrollTop = 0; });
+    assert.ok(await scroll.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
+      scenario + ': the form has no horizontal overflow');
+    assert.match(await panel.locator('.agent-connection-model-count').innerText(), /8/);
+    await assertControlLayout(panel.locator('.agent-connection-runtime'), scenario + ': connection action', {
+      selector: 'button', required: ['[data-agent-connect]'],
+    });
+    await assertControlLayout(item('agent-connection-settings'), scenario + ': canvas settings', {
+      selector: 'button', required: ['[data-agent-cwd]', '[data-agent-permission-chip]'],
+    });
+    const effort = item('agent-effort');
+    await effort.scrollIntoViewIfNeeded();
+    const field = await effort.locator('label.settings-field-row').boundingBox();
+    const hint = await effort.locator('.settings-field-hint').boundingBox();
+    const select = await item('agent-effort-select').boundingBox();
+    assert.ok(field && hint && select && hint.y >= select.y + select.height - 1,
+      scenario + ': the explanation follows the complete reasoning control row');
+    const hintSpacing = await effort.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { scale: Number(style.getPropertyValue('--ui-scale')),
+        expected: parseFloat(style.getPropertyValue('--settings-space-hint')) };
+    });
+    const hintGap = (hint.y - field.y - field.height) / hintSpacing.scale;
+    assert.ok(Math.abs(hintGap - hintSpacing.expected) < 0.25,
+      scenario + ': the reasoning explanation uses the registered hint spacing');
+    assert.ok(await item('agent-effort-select').evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const viewport = element.closest('.settings-page-scroll').getBoundingClientRect();
+      return bounds.left >= viewport.left && bounds.right <= viewport.right + 1
+        && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom + 1;
+    }), scenario + ': the reasoning control remains reachable');
+    await scroll.evaluate(element => { element.scrollTop = 0; });
+    await panel.screenshot({ path: `${out}/agent-layout-${width}-${lang}-${theme}.png`, animations: 'disabled' });
+
+    await item('agent-cwd').click();
+    const directory = item('agent-cwd-menu');
+    await item('agent-cwd-path').waitFor();
+    await directory.scrollIntoViewIfNeeded();
+    await assertControlLayout(directory, scenario + ': directory actions', { selector: 'button' });
+    await item('agent-permission-chip').click();
+    await item('agent-permission-menu').waitFor();
+    assert.equal(await directory.count(), 0, scenario + ': one click replaces the directory disclosure');
+    const approvals = item('agent-permission-menu');
+    await approvals.scrollIntoViewIfNeeded();
+    await assertControlLayout(approvals, scenario + ': approval choices', { selector: 'button' });
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.isVisible(), true, scenario + ': nested Escape keeps Settings open');
+    assert.ok(await item('agent-permission-chip').evaluate(element => element === document.activeElement),
+      scenario + ': nested Escape restores focus to the approval control');
+  }
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.evaluate(async () => {
+    (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('zh');
+    (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light');
+  });
+  await item('settings-panel').locator('.settings-page-scroll').evaluate(element => { element.scrollTop = 0; });
+  pass('Agent connection, canvas settings and device defaults remain readable and operable at desktop, narrow and 320px widths in both languages and themes');
+}
 async function checkModelCatalog() {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.evaluate(async () => {
@@ -205,6 +280,7 @@ try {
   assert.equal(await item('provider-add').count(), 0);
   assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type !== 'models').length), 0);
   pass('Codex connection reveals canvas settings only inside the Agent page, without starting a run or changing permissions');
+  await checkAgentSettingsLayout();
 
   await item('agent-cwd').click();
   const canvasPath = `D:/workspaces/${(await activeProject()).id}/external`;

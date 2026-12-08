@@ -47,15 +47,17 @@ export default function AgentPermissionChip({ open, onOpenChange, triggerRef }: 
     <div className="node-metadata">
       <button ref={triggerRef} type="button"
         onClick={(e) => { e.stopPropagation(); onOpenChange(!open); }}
-        className="node-metadata-toggle"
-        data-tooltip={t(LABEL[shown])} data-tooltip-overflow aria-label={`${t('connection.approvals')} · ${t(LABEL[shown])}`}
+        className="agent-connection-setting-toggle settings-field-row"
+        aria-label={`${t('connection.approvals')} · ${t(LABEL[shown])}`}
         data-agent-permission-chip={shown}
         aria-expanded={open}
         aria-controls={menuId}
       >
-        {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-        <span>{t('connection.approvals')}</span>
-        <span className="agent-connection-setting-value">{t(LABEL[shown])}</span>
+        <span className="settings-field-title">{t('connection.approvals')}</span>
+        <span className="agent-connection-setting-value">
+          <span>{t(LABEL[shown])}</span>
+          {open ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />}
+        </span>
       </button>
       {open && (
         <div id={menuId} ref={panelRef} tabIndex={-1} aria-label={t('connection.approvals')} className="node-metadata-fields agent-connection-setting-menu" onClick={(e) => e.stopPropagation()} data-agent-permission-menu>

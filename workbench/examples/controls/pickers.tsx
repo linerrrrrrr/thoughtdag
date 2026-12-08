@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import AgentConnectionSection from '../../../src/components/ui/AgentConnectionSection';
+import AgentConnectionSectionView from '../../../src/components/ui/AgentConnectionSection';
 import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
 import AgentPermissionChip from '../../../src/components/ui/AgentPermissionChip';
 import CanvasModelList from '../../../src/components/ui/CanvasModelList';
 import CanvasModelMenu from '../../../src/components/ui/CanvasModelMenu';
 import ModelPicker from '../../../src/components/ui/ModelPicker';
 import NodeExecutionPicker, { NodeExecutionBadge } from '../../../src/components/ui/NodeExecutionPicker';
-import { DefaultModelSettings, AgentEffortSettings, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
+import { DefaultModelSettings, AgentEffortSettings as AgentEffortSettingsView, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
 import JudgeSettings from '../../../src/components/ui/JudgeSettings';
 import SettingsNavigation from '../../../src/components/ui/SettingsNavigation';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
@@ -19,16 +19,35 @@ import GlobalTooltip from '../../../src/components/ui/GlobalTooltip';
 import RecallChip from '../../../src/components/ui/RecallChip';
 import ConfirmDialog from '../../../src/components/ui/ConfirmDialog';
 import { apiModel, agentModel, draftId, modelData } from './fixtures';
+import '../../../src/design-system/settings-spacing.css';
 
-export { AgentConnectionSection, ModelPicker, AgentEffortSettings, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
+export { ModelPicker, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
+
+// Inherit the settings tokens without adding the modal's frame geometry.
+function AgentSettingsExample({ children }: { children: ReactNode }) {
+  return <div className="workspace-settings" style={{ display: 'contents' }}>
+    <div style={{ container: 'settings-fields / inline-size' }}>{children}</div>
+  </div>;
+}
+
+export function AgentConnectionSection() {
+  return <AgentSettingsExample><AgentConnectionSectionView /></AgentSettingsExample>;
+}
+export function AgentEffortSettings() {
+  return <AgentSettingsExample><AgentEffortSettingsView /></AgentSettingsExample>;
+}
 
 export function Cwd() {
   const [open, setOpen] = useState(false);
-  return <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />;
+  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
+    <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
+  </div></AgentSettingsExample>;
 }
 export function Permission() {
   const [open, setOpen] = useState(false);
-  return <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />;
+  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
+    <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
+  </div></AgentSettingsExample>;
 }
 export function Models() {
   const [active, setActive] = useState(apiModel);

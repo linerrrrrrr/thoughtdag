@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
 import { AgentSourceIcon } from '../../lib/ui-icons';
 import { useT, fmt } from '../../i18n';
@@ -24,6 +24,8 @@ export default function AgentConnectionSection() {
   const hasCanvasWorkspace = diskStorageNamespace() !== 'browser' || !!window.desktopAgents?.canvasWorkspace;
   const [setting, setSetting] = useState<'cwd' | 'approvals'>('cwd');
   const [settingOpen, setSettingOpen] = useState(false);
+  const connectionHeadingId = useId();
+  const canvasHeadingId = useId();
   const settingsRef = useRef<HTMLDivElement>(null);
   const cwdTriggerRef = useRef<HTMLButtonElement>(null);
   const approvalsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -51,11 +53,12 @@ export default function AgentConnectionSection() {
   };
 
   return <div className="agent-connection" data-agent-connection-page>
-    <div className="agent-connection-overview">
+    <section className="agent-connection-overview settings-field-section" aria-labelledby={connectionHeadingId}>
+      <h4 id={connectionHeadingId} className="text-title font-semibold">{t('settings.agentConnection')}</h4>
       <div className="agent-connection-runtime">
         <span className="agent-connection-runtime-icon" aria-hidden="true"><AgentSourceIcon size={20} strokeWidth={1.75} /></span>
         <div className="min-w-0">
-          <p className="text-title font-semibold text-ink">Codex</p>
+          <p className="text-control font-medium text-ink">Codex</p>
           <div className="agent-connection-status text-control" role="status"
             data-agent-connection-status={pending ? 'pending' : connected ? 'connected' : 'disconnected'}>
             <span className="agent-connection-state">
@@ -77,10 +80,13 @@ export default function AgentConnectionSection() {
           ? t(canRetryAgentHost() ? 'connection.agentHostUnavailable' : 'connection.agentHostRequired')
           : status?.error || t('connection.agentUnavailable')}
       </p>}
-    </div>
-    {(hasCanvasWorkspace || connected) && <div ref={settingsRef} className="agent-connection-settings settings-section-divider" data-agent-connection-settings>
-      {hasCanvasWorkspace && <AgentCwdChip open={settingOpen && setting === 'cwd'} onOpenChange={open => showSetting('cwd', open)} triggerRef={cwdTriggerRef} />}
-      {connected && <AgentPermissionChip open={settingOpen && setting === 'approvals'} onOpenChange={open => showSetting('approvals', open)} triggerRef={approvalsTriggerRef} />}
+    </section>
+    {(hasCanvasWorkspace || connected) && <div ref={settingsRef} className="agent-connection-settings settings-field-section settings-section-divider" role="group" aria-labelledby={canvasHeadingId} data-agent-connection-settings>
+      <h4 id={canvasHeadingId} className="text-title font-semibold">{t('settings.agentCanvas')}</h4>
+      <div className="agent-connection-fields">
+        {hasCanvasWorkspace && <AgentCwdChip open={settingOpen && setting === 'cwd'} onOpenChange={open => showSetting('cwd', open)} triggerRef={cwdTriggerRef} />}
+        {connected && <AgentPermissionChip open={settingOpen && setting === 'approvals'} onOpenChange={open => showSetting('approvals', open)} triggerRef={approvalsTriggerRef} />}
+      </div>
     </div>}
   </div>;
 }

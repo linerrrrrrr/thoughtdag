@@ -31,11 +31,13 @@ export default function AgentCwdChip({ open, onOpenChange, triggerRef }: {
   const path = workspace?.canvasId === activeId ? workspace.path : null;
   return <div className="node-metadata">
     <button ref={triggerRef} type="button" onClick={() => onOpenChange(!open)}
-      className="node-metadata-toggle" data-agent-cwd="workspace"
+      className="agent-connection-setting-toggle settings-field-row" data-agent-cwd="workspace"
       data-tooltip={!open && path ? path : undefined} aria-expanded={open} aria-controls={menuId}>
-      {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-      <span>{t('agent.cwd')}</span>
-      <span className="agent-connection-setting-value">{t('agent.cwdWorkspace')}</span>
+      <span className="settings-field-title">{t('agent.cwd')}</span>
+      <span className="agent-connection-setting-value">
+        <span>{t('agent.cwdWorkspace')}</span>
+        {open ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />}
+      </span>
     </button>
     {open && <div id={menuId} ref={panelRef} tabIndex={-1} aria-label={t('agent.cwd')}
       className="node-metadata-fields agent-connection-setting-menu" data-agent-cwd-menu>

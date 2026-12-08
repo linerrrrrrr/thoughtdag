@@ -1,6 +1,6 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
-import { useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useRef, useEffect, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Loader2, Plus, Trash2, X, Pencil } from 'lucide-react';
 import { ImageInputIcon, JudgeIcon, SettingsIcon } from '../../lib/ui-icons';
@@ -28,6 +28,7 @@ import './WorkspaceSettings.css';
 
 export default function WorkspaceSettings() {
   const t = useT();
+  const agentDefaultsHeadingId = useId();
   const requestedOpen = useUiStore((s) => s.apiKeyModalOpen);
   const setOpen = useUiStore((s) => s.setApiKeyModalOpen);
   const open = useCanvasToolCard('settings', requestedOpen, () => setOpen(false), { placement: 'modal' });
@@ -288,7 +289,10 @@ export default function WorkspaceSettings() {
               {section === 'edges' && <EdgeRoutingControls />}
               {section === 'agents' && <>
                 <AgentConnectionSection />
-                <div className="settings-section-divider"><AgentEffortSettings /></div>
+                <section className="settings-field-section settings-section-divider" aria-labelledby={agentDefaultsHeadingId} data-agent-default-settings>
+                  <h4 id={agentDefaultsHeadingId} className="text-title font-semibold">{t('settings.agentDefaults')}</h4>
+                  <AgentEffortSettings />
+                </section>
               </>}
               {section === 'tools' && <ToolsSettings anysearchDraft={anysearchDraft} setAnysearchDraft={setAnysearchDraft} />}
               {section === 'judge' && <><JudgeToggle /><JudgeSettings /></>}
