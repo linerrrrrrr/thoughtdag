@@ -12,7 +12,8 @@ import { chromium } from 'playwright-core';
 import { DOMParser } from '@xmldom/xmldom';
 import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { alignOfficeCanvas, createOfficeDocumentFixture, createOfficeInteractionFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { nativeBodyTextGeometry, nativeFractionGeometry, nativeTableGeometry } from './fixtures/office-native-geometry.mjs';
 
 const documentServer = process.env.ONLYOFFICE_TEST_URL;
 assert.ok(documentServer, 'Set ONLYOFFICE_TEST_URL to a running real DocumentServer; use test-office-document-ui.mjs for the transport test.');
@@ -142,6 +143,7 @@ function nativeEditingState() {
     selectedTypes: Array.isArray(elements) ? elements.map(element => element.get_ObjectType?.()) : null,
     mathSelectionType: window.Asc?.c_oAscTypeSelectElement?.Math ?? null,
     currentParagraph: current?.GetCurrentParagraph?.()?.GetText?.() ?? null,
+    plainParagraph: current?.GetCurrentParagraph?.()?.GetText?.({ Math: false }) ?? null,
     settings };
 }
 
@@ -183,6 +185,34 @@ function middleDivisionAssessment(probe, before, after) {
     suffixStyle: JSON.stringify(after.suffix?.style) === JSON.stringify(before.suffix.style),
     markerOutsideSubscript: !after.marker?.ancestors.includes('sSub'),
     suffixOutsideSubscript: !after.suffix?.ancestors.includes('sSub'),
+  };
+}
+
+function interactionXml(source) {
+  const math = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const xml = new DOMParser().parseFromString(source, 'application/xml');
+  const text = (element, namespace) => element
+    ? Array.from(element.getElementsByTagNameNS(namespace, 't')).map(item => item.textContent).join('') : null;
+  const fraction = xml.getElementsByTagNameNS(math, 'f')[0];
+  const numerator = fraction?.getElementsByTagNameNS(math, 'num')[0];
+  const denominator = fraction?.getElementsByTagNameNS(math, 'den')[0];
+  const direct = (element, namespace, name) => Array.from(element.childNodes)
+    .filter(child => child.nodeType === 1 && child.namespaceURI === namespace && child.localName === name);
+  return {
+    fraction: { count: xml.getElementsByTagNameNS(math, 'f').length, numerator: text(numerator, math),
+      denominator: text(denominator, math),
+      denominatorSubscripts: Array.from(denominator?.getElementsByTagNameNS(math, 'sSub') ?? []).map(subscript => ({
+        base: text(subscript.getElementsByTagNameNS(math, 'e')[0], math),
+        subscript: text(subscript.getElementsByTagNameNS(math, 'sub')[0], math),
+      })) },
+    tables: Array.from(xml.getElementsByTagNameNS(word, 'tbl')).map(table => ({
+      layout: table.getElementsByTagNameNS(word, 'tblLayout')[0]?.getAttributeNS(word, 'type') ?? null,
+      grid: Array.from(table.getElementsByTagNameNS(word, 'gridCol')).map(column => Number(column.getAttributeNS(word, 'w'))),
+      cells: direct(table, word, 'tr').map(row => direct(row, word, 'tc').map(cell => text(cell, word))),
+      spans: direct(table, word, 'tr').map(row => direct(row, word, 'tc').map(cell =>
+        Number(cell.getElementsByTagNameNS(word, 'gridSpan')[0]?.getAttributeNS(word, 'val') || 1))),
+    })),
   };
 }
 
@@ -291,14 +321,14 @@ try {
   phase('open-original-docx-in-product');
   await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await seedOfficeDocument(page, original);
-  const getFrame = async () => {
-    const editor = page.locator('[data-office-document="office-file"]').first();
+  const getFrame = async (attachmentId = 'office-file') => {
+    const editor = page.locator(`[data-office-document="${attachmentId}"]`).first();
     await editor.waitFor();
     await alignOfficeCanvas(page);
     const open = editor.locator('[data-office-open]');
     if (await open.count()) await open.click();
-    await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'), undefined, { timeout: 120000 });
-    const frameElement = await page.locator('[data-office-frame="office-file"] iframe').first().elementHandle();
+    await page.waitForFunction(id => document.querySelector(`[data-office-document="${id}"][data-office-ready="true"]`), attachmentId, { timeout: 120000 });
+    const frameElement = await page.locator(`[data-office-frame="${attachmentId}"] iframe`).first().elementHandle();
     assert.ok(frameElement, 'The native editor must be embedded in the document surface');
     const frame = await frameElement.contentFrame();
     assert.ok(frame, 'The native editor browsing context must exist');
@@ -307,8 +337,8 @@ try {
     await frame.waitForFunction(nativeMathGeometry, { geometry: true }, { timeout: 120000 });
     return { frame, frameElement };
   };
-  const clickEquation = async (frameElement, geometry, clickCount = 1, targetPage = page) => {
-    const box = await frameElement.boundingBox(), point = geometry.equations[0];
+  const nativePoint = async (frameElement, geometry, point, targetPage = page) => {
+    const box = await frameElement.boundingBox();
     assert.ok(box && point && point.x > 0 && point.x < geometry.documentWidth
       && point.y > 0 && point.y < geometry.documentHeight, 'The native equation must be visible at the pointer target');
     // Native canvas coordinates are in the iframe's CSS viewport. The product
@@ -324,10 +354,16 @@ try {
       const element = document.elementFromPoint(x, y);
       return { tag: element?.tagName, id: element?.id };
     }, point);
-    (report.pointerTargets ??= []).push({ box, point, viewport: { width: geometry.documentWidth, height: geometry.documentHeight },
-      screenX, screenY, clickCount, parentTarget, nativeTarget });
-    await targetPage.mouse.click(screenX, screenY, { clickCount });
+    return { box, point, viewport: { width: geometry.documentWidth, height: geometry.documentHeight },
+      screenX, screenY, parentTarget, nativeTarget };
   };
+  const clickNative = async (frameElement, geometry, point, clickCount = 1, targetPage = page) => {
+    const position = await nativePoint(frameElement, geometry, point, targetPage);
+    (report.pointerTargets ??= []).push({ ...position, clickCount });
+    await targetPage.mouse.click(position.screenX, position.screenY, { clickCount });
+  };
+  const clickEquation = (frameElement, geometry, clickCount = 1, targetPage = page) =>
+    clickNative(frameElement, geometry, geometry.equations[0], clickCount, targetPage);
   const openStandalone = async (name, bytes, viewport) => {
     const response = await fetch(controlUrl + '/api/office/sessions', { method: 'POST',
       headers: { 'content-type': 'application/json', 'x-thoughtdag-office': '1', origin: controlUrl },
@@ -703,6 +739,218 @@ try {
   check('Native typed superscript and fraction shortcuts save as structured OMML instead of literal shortcut text');
   report.finalMath = structuresInspected.equations;
   report.finalStructures = structuresInspected.structures;
+
+  phase('open-anonymous-fraction-and-table-interaction-fixture');
+  const interactionId = 'office-interaction-file';
+  const interactionOriginal = await createOfficeInteractionFixture();
+  const interactionSource = await inspectOfficeDocument(interactionOriginal);
+  const initialInteraction = interactionXml(interactionSource.source);
+  await writeFile(path.join(path.dirname(output), 'interaction-original.docx'), interactionOriginal);
+  await seedOfficeDocument(page, interactionOriginal, { attachmentId: interactionId });
+  ({ frame, frameElement } = await getFrame(interactionId));
+  const interactionElement = frameElement;
+  report.interaction = { source: initialInteraction, tables: [], exits: {} };
+  const assertInteractionFocus = async () => {
+    assert.equal(await page.evaluate(id => document.activeElement === document.querySelector(`[data-office-frame="${id}"] iframe`), interactionId), true,
+      'The current document iframe must retain keyboard focus');
+    assert.equal(await interactionElement.evaluate((element, id) => element.isConnected
+      && element === document.querySelector(`[data-office-frame="${id}"] iframe`), interactionId), true,
+    'The native browsing context must remain the same throughout document interactions');
+    assert.equal((await frame.evaluate(nativeEditingState)).inputId, 'area_id');
+    assert.equal(await page.locator(`[data-office-document="${interactionId}"]`).first().getAttribute('data-office-ready'), 'true');
+  };
+  const saveInteraction = async name => {
+    await page.waitForFunction(id => document.querySelector(`[data-office-document="${id}"][data-office-dirty="true"]`), interactionId);
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(id => document.querySelector(`[data-office-document="${id}"][data-office-dirty="false"][data-office-saving="false"]`), interactionId, { timeout: 120000 });
+    await assertInteractionFocus();
+    const bytes = await readCommittedOfficeDocument(page, { attachmentId: interactionId });
+    const document = await inspectOfficeDocument(bytes);
+    const profile = interactionXml(document.source);
+    await writeFile(path.join(path.dirname(output), name + '.docx'), bytes);
+    await writeFile(path.join(path.dirname(output), name + '.xml'), document.source);
+    await page.screenshot({ path: path.join(path.dirname(output), name + '.png') });
+    assert.deepEqual(profile.tables.map(table => table.cells), initialInteraction.tables.map(table => table.cells), 'Saving must preserve all anonymous table cell text');
+    assert.deepEqual(profile.tables.map(table => table.spans), initialInteraction.tables.map(table => table.spans), 'Saving must preserve the fixed table merged header');
+    return { profile, revision: sha256(bytes) };
+  };
+
+  phase('type-greek-and-subscript-inside-the-native-denominator');
+  await frame.waitForFunction(nativeFractionGeometry);
+  const fractionPosition = await frame.evaluate(nativeFractionGeometry);
+  report.interaction.fractionPosition = fractionPosition;
+  await clickNative(frameElement, fractionPosition, fractionPosition.denominator, 2);
+  const denominatorSelection = await frame.evaluate(nativeEditingState);
+  assert.ok(denominatorSelection.selectedTypes?.includes(denominatorSelection.mathSelectionType));
+  assert.equal(denominatorSelection.selectedText?.trim(), 'b', 'The real double-click must select the original denominator character');
+  report.interaction.denominator = { before: denominatorSelection };
+  await page.keyboard.type('\\lambda ', { delay: 75 });
+  report.interaction.denominator.afterGreek = await frame.evaluate(nativeMathGeometry);
+  await page.keyboard.type('_1 ', { delay: 90 });
+  report.interaction.denominator.afterSubscript = await frame.evaluate(nativeMathGeometry);
+  await assertInteractionFocus();
+  const denominatorSaved = await saveInteraction('denominator-edited');
+  report.interaction.denominator.saved = denominatorSaved;
+  const denominatorResult = denominatorSaved.profile.fraction;
+  assert.equal(denominatorResult.count, 1, 'The original stacked fraction must remain native OMML');
+  assert.equal(denominatorResult.numerator, 'α', 'Typing in the denominator must preserve the numerator');
+  assert.ok(denominatorResult.denominator.includes('λ') || denominatorResult.denominator.includes('\\lambda'),
+    'The actual typed command must be saved inside m:den');
+  assert.ok(denominatorResult.denominator.includes('1'), 'The denominator must contain the actual typed subscript value');
+  const denominatorStructured = denominatorResult.denominatorSubscripts.some(item => normalizeMath(item.base) === 'λ' && normalizeMath(item.subscript) === '1');
+  if (denominatorStructured) {
+    report.capabilities.denominatorGreekSubscript = { status: 'supported' };
+    check('A real denominator click and typed Greek/subscript shortcuts save inside m:den while preserving the numerator and focus');
+  } else {
+    const reference = await openStandalone('denominator-end', interactionOriginal, fractionPosition);
+    try {
+      await reference.frame.waitForFunction(nativeFractionGeometry);
+      const target = await reference.frame.evaluate(nativeFractionGeometry);
+      await clickNative(reference.frameElement, target, target.denominator, 2, reference.page);
+      reference.report.before = await reference.frame.evaluate(nativeEditingState);
+      assert.equal(reference.report.before.selectedText?.trim(), 'b', 'The standalone reference must select the same denominator');
+      await reference.page.keyboard.type('\\lambda ', { delay: 75 });
+      await reference.page.keyboard.type('_1 ', { delay: 90 });
+      reference.report.after = await reference.frame.evaluate(nativeMathGeometry);
+      const saved = await reference.snapshot('saved');
+      reference.report.saved = interactionXml(saved.document.source).fraction;
+      await reference.screenshot('saved');
+      assert.deepEqual(reference.report.saved, denominatorResult, 'A product-only denominator failure must not be attributed to upstream');
+      recordUpstreamLimitation('denominatorGreekSubscript', 'The same typed denominator command remains unconverted in the standalone native editor.',
+        report.interaction.denominator, reference.report);
+    } finally { await reference.close(); }
+  }
+
+  const proveBodyCaret = async name => {
+    const previousMath = await frame.evaluate(nativeMathGeometry);
+    const previousState = await frame.evaluate(nativeEditingState);
+    await page.keyboard.type('Qxz', { delay: 60 });
+    const typedState = await frame.evaluate(nativeEditingState);
+    assert.ok(typedState.plainParagraph.includes('Qxz'), 'The marker must enter ordinary paragraph text outside mathematics');
+    assert.deepEqual((await frame.evaluate(nativeMathGeometry)).equations, previousMath.equations, 'Leaving a formula must route typing to the document text');
+    for (let index = 0; index < 3; index++) await page.keyboard.press('Backspace');
+    assert.equal((await frame.evaluate(nativeEditingState)).plainParagraph, previousState.plainParagraph, 'Backspace must restore the ordinary text after the caret probe');
+    assert.deepEqual((await frame.evaluate(nativeMathGeometry)).equations, previousMath.equations);
+    await assertInteractionFocus();
+    report.interaction.exits[name].bodyCaret = { before: previousState.plainParagraph, typed: typedState.plainParagraph };
+  };
+  phase('leave-native-math-with-direction-keys');
+  report.interaction.exits.arrow = { states: [] };
+  let exitState = await frame.evaluate(nativeEditingState);
+  assert.ok(exitState.selectedTypes?.includes(exitState.mathSelectionType), 'The direction-key probe must start inside the formula');
+  for (let count = 0; count < 12 && exitState.selectedTypes.includes(exitState.mathSelectionType); count++) {
+    await page.keyboard.press('ArrowRight');
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    exitState = await frame.evaluate(nativeEditingState);
+    report.interaction.exits.arrow.states.push(exitState);
+  }
+  assert.ok(!exitState.selectedTypes?.includes(exitState.mathSelectionType), 'Native direction keys must move the caret out of the mathematical input box');
+  await assertInteractionFocus();
+  await page.screenshot({ path: path.join(path.dirname(output), 'math-arrow-exit.png') });
+  await proveBodyCaret('arrow');
+  report.capabilities.arrowExitsMath = { status: 'supported' };
+  check('Native direction keys leave the equation box and continue ordinary text input inside the same document iframe');
+
+  phase('leave-native-math-by-clicking-document-text');
+  geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
+  await clickEquation(frameElement, geometry, 2);
+  const reentered = await frame.evaluate(nativeEditingState);
+  assert.ok(reentered.selectedTypes?.includes(reentered.mathSelectionType));
+  await frame.waitForFunction(nativeBodyTextGeometry);
+  const bodyPosition = await frame.evaluate(nativeBodyTextGeometry);
+  await clickNative(frameElement, bodyPosition, bodyPosition.target);
+  exitState = await frame.evaluate(nativeEditingState);
+  report.interaction.exits.click = { position: bodyPosition, state: exitState };
+  assert.ok(!exitState.selectedTypes?.includes(exitState.mathSelectionType), 'A real click on document text must leave the formula box');
+  assert.ok(exitState.plainParagraph.includes('INTERACTION document fixture.'), 'The click must land in the known ordinary paragraph');
+  await assertInteractionFocus();
+  await page.screenshot({ path: path.join(path.dirname(output), 'math-body-click-exit.png') });
+  await proveBodyCaret('click');
+  report.capabilities.bodyClickExitsMath = { status: 'supported' };
+  check('Clicking ordinary document text exits mathematical editing and keeps the caret and typing inside the document');
+
+  const waitForTable = async (tableIndex, condition = () => true) => {
+    for (const deadline = Date.now() + 15000; Date.now() < deadline;) {
+      const value = await frame.evaluate(nativeTableGeometry, { tableIndex });
+      if (value && condition(value)) return value;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('The fully visible native table borders and expected column widths did not stabilize');
+  };
+  const hoverTableEdge = async (table, edge) => {
+    const point = { x: edge === 'outer' ? table.borders.rightX : table.borders.dividerX, y: table.dragPoint.y };
+    const screen = await nativePoint(frameElement, table, point);
+    await page.mouse.move(screen.screenX, screen.screenY);
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const hover = await frame.evaluate(({ x, y }) => {
+      const result = [];
+      for (let element = document.elementFromPoint(x, y); element; element = element.parentElement)
+        result.push({ tag: element.tagName, id: element.id, cursor: getComputedStyle(element).cursor });
+      return result;
+    }, point);
+    assert.ok(hover.some(element => element.cursor === 'col-resize'), 'The real pointer must enter the native column-resize context before dragging');
+    return { ...screen, hover };
+  };
+  const verifySavedGrid = (saved, table, index) => {
+    assert.equal(saved.profile.tables[index].grid.length, table.widths.length);
+    for (let column = 0; column < table.widths.length; column++) assert.ok(
+      Math.abs(saved.profile.tables[index].grid[column] * 635 - table.widths[column]) <= 636,
+      'Saved tblGrid twips must match every observed native column width');
+  };
+  for (const [tableIndex, name, edge] of [[0, 'fixed-merged-table', 'inner'], [1, 'autofit-table', 'outer']]) {
+    phase('drag-and-restore-' + name);
+    let before = null;
+    for (let attempt = 0; attempt < 7 && !before; attempt++) {
+      before = await frame.evaluate(nativeTableGeometry, { tableIndex });
+      if (before) break;
+      const canvas = await frame.evaluate(() => {
+        const box = document.getElementById('id_viewer').getBoundingClientRect();
+        return { documentWidth: innerWidth, documentHeight: innerHeight, target: { x: box.left + box.width * .8, y: box.top + box.height * .7 } };
+      });
+      const scrollPoint = await nativePoint(frameElement, canvas, canvas.target);
+      await page.mouse.move(scrollPoint.screenX, scrollPoint.screenY);
+      await page.mouse.wheel(0, 90);
+      await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    assert.ok(before, 'The table must be fully visible and matched to its public table model before dragging');
+    const tableProbe = { name, edge, before };
+    report.interaction.tables.push(tableProbe);
+    const start = await hoverTableEdge(before, edge);
+    tableProbe.start = start;
+    await page.screenshot({ path: path.join(path.dirname(output), name + '-before.png') });
+    await page.mouse.down();
+    await page.mouse.move(start.screenX + 40, start.screenY, { steps: 8 });
+    await page.mouse.up();
+    const resized = await waitForTable(tableIndex, value => value.table.widths.some((width, column) => Math.abs(width - before.table.widths[column]) > 635));
+    tableProbe.resized = resized;
+    assert.equal(resized.table.id, before.table.id, 'A column resize must keep the native table identity');
+    assert.deepEqual(resized.table.cells, before.table.cells);
+    const newPoint = await nativePoint(frameElement, resized, { x: edge === 'outer' ? resized.borders.rightX : resized.borders.dividerX, y: resized.dragPoint.y });
+    assert.ok(Math.abs(newPoint.screenX - start.screenX) > 10, 'The actual table edge must move with the resize gesture');
+    const resizedSaved = await saveInteraction(name + '-resized');
+    tableProbe.resizedSaved = resizedSaved;
+    verifySavedGrid(resizedSaved, resized.table, tableIndex);
+
+    const refreshed = await waitForTable(tableIndex);
+    const returnStart = await hoverTableEdge(refreshed, edge);
+    tableProbe.returnStart = returnStart;
+    await page.mouse.down();
+    await page.mouse.move(start.screenX, returnStart.screenY, { steps: 8 });
+    await page.mouse.up();
+    const tableScreenWidth = (before.borders.rightX - before.borders.leftX) * start.box.width / before.documentWidth;
+    const tolerance = before.table.widths.reduce((sum, width) => sum + width, 0) / tableScreenWidth * 2 + 635;
+    const restoredTable = await waitForTable(tableIndex, value => value.table.widths.every((width, column) => Math.abs(width - before.table.widths[column]) <= tolerance));
+    tableProbe.restored = restoredTable;
+    tableProbe.restoreToleranceEmu = tolerance;
+    assert.equal(restoredTable.table.id, before.table.id);
+    assert.deepEqual(restoredTable.table.cells, before.table.cells);
+    const restoredSaved = await saveInteraction(name + '-restored');
+    tableProbe.restoredSaved = restoredSaved;
+    verifySavedGrid(restoredSaved, restoredTable.table, tableIndex);
+    await assertInteractionFocus();
+    report.capabilities[name] = { status: 'supported' };
+    check(`A real ${edge === 'outer' ? 'outer table edge' : 'internal column edge'} drag changes and restores ${name} column widths in saved DOCX without changing cell text`);
+  }
   assert.deepEqual(report.errors, []);
   await recordSdkDiagnostics(false);
   report.roundTripStatus = 'pass';

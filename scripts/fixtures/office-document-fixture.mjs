@@ -11,7 +11,7 @@ const escapeXml = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 // This deliberately small, independently authored package keeps the first
 // equation on the first page. Real-engine tests edit it with pointer/keyboard
 // input, then inspect the returned OOXML instead of trusting an editor event.
-export async function createOfficeDocumentFixture(label = 'ORIGINAL', equation = 'x=1') {
+export async function createOfficeDocumentFixture(label = 'ORIGINAL', equation = 'x=1', { fraction = false, tables = false } = {}) {
   const zip = new JSZip();
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -28,14 +28,31 @@ export async function createOfficeDocumentFixture(label = 'ORIGINAL', equation =
 </Relationships>`);
   zip.file('word/styles.xml', `<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
   zip.file('word/settings.xml', `<w:settings xmlns:w="${word}" xmlns:m="${math}"><m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr></w:settings>`);
+  const equationXml = fraction
+    ? '<m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>α</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>'
+    : `<m:r><m:t>${escapeXml(equation)}</m:t></m:r>`;
+  const cell = (text, span = 1) => `<w:tc><w:tcPr><w:tcW w:w="${1800 * span}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const row = cells => `<w:tr><w:trPr><w:trHeight w:val="480" w:hRule="exact"/></w:trPr>${cells}</w:tr>`;
+  const table = (layout, rows) => `<w:tbl><w:tblPr><w:tblW w:w="3600" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(edge => `<w:${edge} w:val="single" w:sz="8" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="${layout}"/><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="1800"/></w:tblGrid>${rows.join('')}</w:tbl>`;
+  const tablesXml = tables ? table('fixed', [row(cell('Fixed example', 2)), row(cell('A1') + cell('A2')), row(cell('B1') + cell('B2'))])
+    + '<w:p><w:r><w:t>AutoFit example</w:t></w:r></w:p>'
+    + table('autofit', [row(cell('C1') + cell('C2')), row(cell('D1') + cell('D2'))])
+    + '<w:p><w:r><w:t>Document end.</w:t></w:r></w:p>' : '';
   zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <w:document xmlns:w="${word}" xmlns:m="${math}"><w:body>
-<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><m:oMath><m:r><m:t>${escapeXml(equation)}</m:t></m:r></m:oMath></w:p>
+<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><m:oMath>${equationXml}</m:oMath></w:p>
 <w:p><w:r><w:t>${escapeXml(label)} document fixture. Native equation editing stays inside this page.</w:t></w:r></w:p>
 <w:p><w:r><w:t>Second paragraph. Saving must preserve ordinary text and an editable Office Math object.</w:t></w:r></w:p>
+${tablesXml}
 <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>
 </w:body></w:document>`);
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
+// Anonymous interaction examples only. These layouts do not copy a user's
+// document, text, table geometry or equations into public CI artifacts.
+export function createOfficeInteractionFixture() {
+  return createOfficeDocumentFixture('INTERACTION', '', { fraction: true, tables: true });
 }
 
 export async function inspectOfficeDocument(buffer) {

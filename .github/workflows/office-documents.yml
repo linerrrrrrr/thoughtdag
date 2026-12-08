@@ -15,7 +15,7 @@ on:
       - 'server.mjs'
       - 'package*.json'
       - 'vite.config.ts'
-      - 'scripts/fixtures/office-document-fixture.mjs'
+      - 'scripts/fixtures/office-*'
       - 'scripts/test-office-*'
       - 'scripts/test-onlyoffice-service.mjs'
       - 'deploy/onlyoffice/**'
