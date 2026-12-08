@@ -213,6 +213,12 @@ that also fails there is recorded as an upstream limitation, not a supported
 feature. Frame geometry, focus, file preservation and save/callback failures
 remain integration failures.
 
+The basic equation/save scenario and the denominator/table scenario each start
+in a fresh application browser context and still exercise the complete
+ThoughtDAG UI and real service. The [observed second-document startup failure](https://github.com/linerrrrrrr/thoughtdag/actions/runs/48151903666)
+remains a failed run. Isolated functional results do not establish reliable
+startup of multiple native editors on one page or excuse unknown startup errors.
+
 A separate DocsAPI browser context diagnoses startup causality by delaying only
 the original `BaseView.js` request, without rewriting its response. This
 deliberately changes timing and disables HTTP caching; it does not establish a

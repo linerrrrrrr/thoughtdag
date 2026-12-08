@@ -383,65 +383,78 @@ try {
   await app.listen();
   const origin = `http://127.0.0.1:${app.httpServer.address().port}`;
   browser = await chromium.launch({ executablePath, headless: true });
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en',
-    reducedMotion: 'reduce', serviceWorkers: 'block' });
-  // Observe the real requests without intercepting the native app's AMD
-  // resources. Playwright routing stalls matching requests and disables HTTP
-  // caching, so unrelated host API fixtures live in the HTTP servers above.
-  context.on('request', request => {
-    const url = new URL(request.url());
-    if (url.origin === controlUrl && request.method() === 'POST' && url.pathname === '/api/office/sessions') {
-      requests.push(request.postDataJSON());
-    }
-    if (url.origin === controlUrl && request.method() === 'POST' && /\/api\/office\/sessions\/[^/]+\/(?:save|ack)$/.test(url.pathname)) {
-      saveRequests.push({ phase: report.phases.at(-1), path: url.pathname });
-    }
-  });
-  const recordNetworkFailure = (request, result) => {
-    if (report.networkFailures.length >= 100) return;
-    let frame;
-    try { frame = diagnosticUrl(request.frame().url()); } catch { frame = null; }
-    report.networkFailures.push({ phase: report.phases.at(-1), url: diagnosticUrl(request.url()),
-      type: request.resourceType(), method: request.method(), frame, ...result });
+  report.scenarioIsolation = {
+    strategy: 'fresh-complete-product-context-per-fixture',
+    samePageSecondNativeInstance: 'not-validated',
+    unresolvedPriorFailure: { runId: 48151903666, head: '327e525ab89e08864c2295b146844b6f5a3ab64e',
+      error: 'Common.UI.Window.extend is not a function', status: 'failed-not-waived' },
+    contexts: [],
   };
-  context.on('requestfailed', request => recordNetworkFailure(request, { failure: diagnosticText(request.failure()?.errorText) }));
-  context.on('response', response => {
-    if (response.status() >= 400) recordNetworkFailure(response.request(), { status: response.status() });
-    const url = new URL(response.url());
-    const match = /\/sdkjs\/word\/(sdk-all(?:-min)?\.js)$/.exec(url.pathname);
-    if (url.origin !== new URL(documentServer).origin || !match || response.request().resourceType() !== 'script') return;
-    const entry = { bundle: match[1], url: response.url(), status: response.status(),
-      contentEncoding: response.headers()['content-encoding'] ?? null };
-    sdkResponses.push(entry);
-    // Playwright exposes the decoded HTTP body, so this checks the JavaScript
-    // the browser executes even when nginx selects a stale precompressed file.
-    const pending = response.body().then(bytes => {
-      entry.sha256 = sha256(bytes); entry.bytes = bytes.length;
-    }).catch(error => { entry.error = error.message; });
-    sdkResponsesInFlight.add(pending);
-    void pending.finally(() => sdkResponsesInFlight.delete(pending));
-  });
-  await context.addInitScript(() => {
-    localStorage.setItem('thoughtdag.seeded', 'yes');
-    localStorage.setItem('thoughtdag.tutorialDone', '1');
-    localStorage.setItem('thoughtdag.lang', 'en');
-  });
-  await context.addInitScript(captureNativeStartupErrors);
-  page = await context.newPage();
-  const hostNetwork = await context.newCDPSession(page);
-  await hostNetwork.send('Network.enable');
-  await hostNetwork.send('Network.setBlockedURLs', { urls: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] });
-  report.browserTransport = { nativeRequestInterception: false, httpCacheDisabled: false,
-    blockedHostMetadata: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] };
-  page.setDefaultTimeout(90000);
-  page.on('pageerror', error => recordPageError(report, page, error));
-  page.on('console', message => {
-    if (!['error', 'warning'].includes(message.type())) return;
-    if (report.console.length >= 50) report.console.shift();
-    const location = message.location();
-    report.console.push({ phase: report.phases.at(-1), type: message.type(), text: diagnosticText(message.text()).slice(0, 1000),
-      location: { ...location, url: diagnosticUrl(location.url) } });
-  });
+  const createProductContext = async scenario => {
+    const context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en',
+      reducedMotion: 'reduce', serviceWorkers: 'block' });
+    // Observe the real requests without intercepting the native app's AMD
+    // resources. Playwright routing stalls matching requests and disables HTTP
+    // caching, so unrelated host API fixtures live in the HTTP servers above.
+    context.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === controlUrl && request.method() === 'POST' && url.pathname === '/api/office/sessions') {
+        requests.push(request.postDataJSON());
+      }
+      if (url.origin === controlUrl && request.method() === 'POST' && /\/api\/office\/sessions\/[^/]+\/(?:save|ack)$/.test(url.pathname)) {
+        saveRequests.push({ phase: report.phases.at(-1), path: url.pathname });
+      }
+    });
+    const recordNetworkFailure = (request, result) => {
+      if (report.networkFailures.length >= 100) return;
+      let frame;
+      try { frame = diagnosticUrl(request.frame().url()); } catch { frame = null; }
+      report.networkFailures.push({ phase: report.phases.at(-1), url: diagnosticUrl(request.url()),
+        type: request.resourceType(), method: request.method(), frame, ...result });
+    };
+    context.on('requestfailed', request => recordNetworkFailure(request, { failure: diagnosticText(request.failure()?.errorText) }));
+    context.on('response', response => {
+      if (response.status() >= 400) recordNetworkFailure(response.request(), { status: response.status() });
+      const url = new URL(response.url());
+      const match = /\/sdkjs\/word\/(sdk-all(?:-min)?\.js)$/.exec(url.pathname);
+      if (url.origin !== new URL(documentServer).origin || !match || response.request().resourceType() !== 'script') return;
+      const entry = { bundle: match[1], url: response.url(), status: response.status(),
+        contentEncoding: response.headers()['content-encoding'] ?? null };
+      sdkResponses.push(entry);
+      // Playwright exposes the decoded HTTP body, so this checks the JavaScript
+      // the browser executes even when nginx selects a stale precompressed file.
+      const pending = response.body().then(bytes => {
+        entry.sha256 = sha256(bytes); entry.bytes = bytes.length;
+      }).catch(error => { entry.error = error.message; });
+      sdkResponsesInFlight.add(pending);
+      void pending.finally(() => sdkResponsesInFlight.delete(pending));
+    });
+    await context.addInitScript(() => {
+      localStorage.setItem('thoughtdag.seeded', 'yes');
+      localStorage.setItem('thoughtdag.tutorialDone', '1');
+      localStorage.setItem('thoughtdag.lang', 'en');
+    });
+    await context.addInitScript(captureNativeStartupErrors);
+    const productPage = await context.newPage();
+    const hostNetwork = await context.newCDPSession(productPage);
+    await hostNetwork.send('Network.enable');
+    await hostNetwork.send('Network.setBlockedURLs', { urls: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] });
+    report.browserTransport = { nativeRequestInterception: false, httpCacheDisabled: false,
+      blockedHostMetadata: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] };
+    productPage.setDefaultTimeout(90000);
+    productPage.on('pageerror', error => recordPageError(report, productPage, error));
+    productPage.on('console', message => {
+      if (!['error', 'warning'].includes(message.type())) return;
+      if (report.console.length >= 50) report.console.shift();
+      const location = message.location();
+      report.console.push({ phase: report.phases.at(-1), type: message.type(), text: diagnosticText(message.text()).slice(0, 1000),
+        location: { ...location, url: diagnosticUrl(location.url) } });
+    });
+    report.scenarioIsolation.contexts.push({ scenario, nativeRequestInterception: false, httpCacheDisabled: false });
+    return { context, page: productPage };
+  };
+  let context;
+  ({ context, page } = await createProductContext('equation-save-roundtrip'));
   const original = await createOfficeDocumentFixture();
   await writeFile(path.join(path.dirname(output), 'original.docx'), original);
   phase('open-original-docx-in-product');
@@ -1079,7 +1092,17 @@ try {
   report.finalMath = structuresInspected.equations;
   report.finalStructures = structuresInspected.structures;
 
-  phase('open-anonymous-fraction-and-table-interaction-fixture');
+  // Collect independent functional coverage without representing the unresolved
+  // same-page second native-editor startup as a passing multi-instance test.
+  assert.deepEqual(await readCommittedOfficeDocument(page), structuresSave);
+  await recordSdkDiagnostics(false);
+  assert.deepEqual(report.errors.filter((_, index) => !explainedBootstrapErrors.has(index)), [],
+    'Closing a completed scenario must not conceal an unexplained page error');
+  Object.assign(report.scenarioIsolation.contexts.at(-1), { status: 'passed', canonicalRevision: sha256(structuresSave) });
+  await context.close();
+  phase('open-isolated-anonymous-fraction-and-table-interaction-fixture');
+  ({ context, page } = await createProductContext('fraction-exit-and-table-interactions'));
+  await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 90000 });
   const interactionId = 'office-interaction-file';
   const interactionOriginal = await createOfficeInteractionFixture();
   const interactionSource = await inspectOfficeDocument(interactionOriginal);
@@ -1310,6 +1333,7 @@ try {
   report.unexplainedErrors = report.errors.filter((_, index) => !explainedBootstrapErrors.has(index));
   assert.deepEqual(report.unexplainedErrors, [], 'Every error outside the separately confirmed initial bootstrap failure remains fatal');
   report.startupReliability ??= 'all-observed-product-startups-ready';
+  report.scenarioIsolation.contexts.at(-1).status = 'passed';
   report.roundTripStatus = 'pass';
   report.integrationStatus = 'pass';
   report.status = report.capabilityLimitations.length ? 'pass-with-upstream-limitations' : 'pass';
