@@ -61,6 +61,7 @@ export const zh: Record<keyof typeof en, string> = {
   'documentChapters.selectHint': '选择章节，检查标题、层级和实际引用范围。',
   'documentChapters.noFreeBlock': '所有段落均已有章节起点，请选择现有章节进行编辑。',
   'documentChapters.draftHint': '关闭会保留草稿；应用后更新标尺及章节引用。',
+  'documentChapters.applyAfterGeneration': '该节点仍在生成内容。章节草稿已保留，生成结束后即可应用。',
   'documentChapters.discard': '取消更改',
   'documentChapters.apply': '应用章节',
   'canvasFiles.title': '画布文件',

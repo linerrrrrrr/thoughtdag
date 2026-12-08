@@ -128,6 +128,28 @@ try {
   assert.equal((await saved())?.chapters.length ?? 0, 0, 'AI proposals remain drafts until Apply');
   assert.match(await manager().locator('[data-document-chapter-excerpt]').textContent(), /Evidence belongs to chapter one/);
   assert.doesNotMatch(await manager().locator('[data-document-chapter-excerpt]').textContent(), /This paragraph belongs to chapter two/);
+  await page.evaluate(() => {
+    const apply = document.querySelector('[data-document-chapter-apply]');
+    window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === 'outline-file'
+      ? { ...node, data: { ...node.data, isLoading: true } } : node) }));
+    // Exercise a click before React has necessarily rendered the loading state.
+    apply.click();
+  });
+  await page.waitForFunction(() => document.querySelector('[data-document-chapter-apply]')?.disabled);
+  assert.match(await manager().locator('[data-document-chapter-apply-hint]').textContent(), /生成结束后即可应用/);
+  assert.equal((await saved())?.chapters.length ?? 0, 0, 'A live generation cannot commit a chapter draft');
+  assert.equal(await manager().locator('[data-document-chapter-read]').isDisabled(), false);
+  assert.equal(await manager().locator('[data-document-chapter-ai]').isDisabled(), false);
+  assert.equal(await manager().locator('[data-document-ruler-visible]').isDisabled(), false);
+  await page.keyboard.press('Escape');
+  await manager().waitFor({ state: 'detached' });
+  await open();
+  assert.equal(await rows().count(), 3, 'The chapter draft survives closing while its node generates');
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true);
+  await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === 'outline-file'
+    ? { ...node, data: { ...node.data, isLoading: false } } : node) })));
+  await page.waitForFunction(() => !document.querySelector('[data-document-chapter-apply]')?.disabled);
+  console.log('PASS generation blocks Apply without losing drafts; reading, AI and visibility stay available');
   await manager().locator('[data-document-chapter-apply]').click();
   await manager().waitFor({ state: 'detached' });
   assert.equal((await saved()).managed, true);

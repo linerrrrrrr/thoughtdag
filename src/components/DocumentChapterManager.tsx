@@ -44,7 +44,7 @@ function chapterError(error: unknown): MessageKey {
   return 'documentChapters.failed';
 }
 
-function DocumentBlockPicker({ label, blocks, value, onChange, automatic, disabled }: {
+export function DocumentBlockPicker({ label, blocks, value, onChange, automatic, disabled }: {
   label: string; blocks: DocumentOutlineBlock[]; value: string;
   onChange: (value: string) => void; automatic?: boolean; disabled: boolean;
 }) {
@@ -261,8 +261,9 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
       setError('documentChapters.outlineChanged'); return;
     }
     const store = useStore.getState();
+    if (store.nodes.find(node => node.id === nodeId)?.data.isLoading) return;
     store.pushHistory();
-    store.setAttachmentData(nodeId, attachment.id, { documentOutline: { ...outline, managed: true,
+    store.setAttachmentData(nodeId, attachment.id, { documentOutline: { ...outline, managed: true, managementRevision: crypto.randomUUID(),
       chapters: outline.chapters.map(chapter => ({ ...chapter, title: chapter.title.trim() })), updatedAt: new Date().toISOString() } });
     store.pushHistory();
     useUiStore.getState().setDraft(draftKey, '');
@@ -383,10 +384,12 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
         </div>
       </div>
       <footer className="document-chapter-footer">
-        <p className="text-meta text-ink-muted">{t('documentChapters.draftHint')}</p>
+        <p id={`${id}-apply-hint`} className="text-meta text-ink-muted" role={nodeData?.isLoading ? 'status' : undefined}
+          data-document-chapter-apply-hint>{t(nodeData?.isLoading ? 'documentChapters.applyAfterGeneration' : 'documentChapters.draftHint')}</p>
         <div className="document-chapter-actions">
           <button type="button" onClick={discard} disabled={busy} className="document-chapter-action" data-document-chapter-discard>{t('documentChapters.discard')}</button>
-          <button type="button" onClick={apply} disabled={busy || !outline || stale || conflict || !!validation.length}
+          <button type="button" onClick={apply} disabled={busy || !!nodeData?.isLoading || !outline || stale || conflict || !!validation.length}
+            aria-describedby={`${id}-apply-hint`}
             className="document-chapter-action document-chapter-action-primary" data-document-chapter-apply>{t('documentChapters.apply')}</button>
         </div>
       </footer>

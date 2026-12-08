@@ -61,6 +61,7 @@ export const en = {
   'documentChapters.selectHint': 'Select a chapter to check its title, level and exact reference range.',
   'documentChapters.noFreeBlock': 'Every paragraph already starts a chapter. Select an existing chapter to edit it.',
   'documentChapters.draftHint': 'Closing preserves your draft. Applying updates the ruler and chapter references.',
+  'documentChapters.applyAfterGeneration': 'This node is still generating. Your chapter draft is preserved; apply it when generation finishes.',
   'documentChapters.discard': 'Discard changes',
   'documentChapters.apply': 'Apply chapters',
   'canvasFiles.title': 'Canvas files',

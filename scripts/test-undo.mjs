@@ -28,6 +28,7 @@ const historySrc = process.env.HISTORY_SRC ? resolve(process.env.HISTORY_SRC) : 
 const STUBS = {
   'condense-guard': 'export const condenseGuard = () => false;',
   'ui-store': 'export const toast = (...a) => { (globalThis.__toasts ??= []).push(a); return ""; };',
+  'document-outline-source': 'export const extractDocumentOutline = async () => { throw new Error("Unexpected document read in history regression"); };',
   i18n: 'export const t = (k) => k; export const fmt = (s) => s;',
 };
 await build({
@@ -36,6 +37,7 @@ await build({
       import { create } from 'zustand';
       import * as h from ${JSON.stringify(historySrc)};
       export const sameGraph = h.sameGraph;
+      export { refreshDocumentOutline } from ${JSON.stringify(join(ROOT, 'src/lib/document-outline-cache.ts'))};
       export const makeStore = () => create((set, get, api) => ({
         ...h.createHistorySlice(set, get, api),
         nodes: [], edges: [], events: [],
@@ -49,12 +51,12 @@ await build({
   plugins: [{
     name: 'stubs',
     setup(b) {
-      b.onResolve({ filter: /(condense-guard|ui-store|i18n)$/ }, (a) => ({ path: a.path.split('/').pop(), namespace: 'stub' }));
+      b.onResolve({ filter: /(condense-guard|ui-store|i18n|document-outline-source)$/ }, (a) => ({ path: a.path.split('/').pop(), namespace: 'stub' }));
       b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({ contents: STUBS[a.path], loader: 'js' }));
     },
   }],
 });
-const { makeStore, sameGraph } = await import(pathToFileURL(bundle).href);
+const { makeStore, sameGraph, refreshDocumentOutline } = await import(pathToFileURL(bundle).href);
 rmSync(tmp, { recursive: true, force: true });
 
 // ── canvas fixtures ─────────────────────────────────────────────────────
@@ -201,6 +203,76 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   check('extracted text edited by hand is a step of its own', c.s().nodes[0].data.attachments?.[0]?.extractedText === 'machine text');
 }
 
+// Automatic document indexing belongs to the import/edit which requested it.
+// Explicit Apply remains an independent user step, even after native reindexing.
+{
+  const native = { version: 1, sourceKey: 'original-body', updatedAt: '2026-12-01T00:00:00.000Z',
+    blocks: [{ id: 'heading', text: 'Chapter', nativeBlockId: 'native-heading', headingLevel: 1 },
+      { id: 'body', text: 'Original body.', nativeBlockId: 'native-body' }],
+    chapters: [{ id: 'chapter', title: 'Chapter', depth: 1, startBlockId: 'heading', source: 'native' }] };
+  const file = { id: 'word', name: 'chapters.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size: 100, content: 'original-file-bytes' };
+  const next = { ...native, sourceKey: 'saved-body', updatedAt: '2026-12-02T00:00:00.000Z',
+    blocks: native.blocks.map(block => ({ ...block, id: `saved-${block.id}`, ...(block.id === 'body' ? { text: 'Edited body.' } : {}) })),
+    chapters: native.chapters.map(chapter => ({ ...chapter, startBlockId: 'saved-heading' })) };
+  const currentFile = c => c.s().nodes.find(node => node.id === 'f')?.data.attachments[0];
+  const putFile = (c, patch) => c.patch('f', { attachments: [{ ...currentFile(c), ...patch }] });
+  {
+    const c = start([q('a', 'A', 'answer A')]);
+    c.ops.both(() => c.mutate(nodes => [...nodes, q('f', '', '', 0, 400, { stepKind: 'file', attachments: [file] })]));
+    putFile(c, { documentOutline: native });
+    check('automatic chapter indexing is not a dirty import step', sameGraph(c.s().history[c.s().historyIndex], c.s()));
+    c.s().undo();
+    check('one undo after automatic chapter indexing removes the imported document node', !currentFile(c));
+    c.s().redo();
+    check('redo restores the imported bytes and completed native index together', currentFile(c)?.content === file.content
+      && currentFile(c)?.documentOutline === native && c.s().historyIndex === 1);
+  }
+  {
+    const c = start([q('f', '', '', 0, 0, { stepKind: 'file', attachments: [{ ...file, documentOutline: native }] })]);
+    const applied = { ...native, managed: true, managementRevision: 'apply-one',
+      chapters: native.chapters.map(chapter => ({ ...chapter, title: 'Reviewed title', hidden: true })) };
+    c.ops.both(() => putFile(c, { documentOutline: applied }));
+    c.s().undo();
+    check('explicit chapter Apply can be undone to the previous native list', !currentFile(c)?.documentOutline.managed
+      && currentFile(c)?.documentOutline.chapters[0].title === 'Chapter');
+    c.s().redo();
+    check('explicit chapter Apply can be redone with its title and visibility choice', currentFile(c)?.documentOutline.managementRevision === 'apply-one'
+      && currentFile(c)?.documentOutline.chapters[0].title === 'Reviewed title' && currentFile(c)?.documentOutline.chapters[0].hidden);
+    c.ops.both(() => putFile(c, { editedDocxRevision: 'saved-v2', editedDocxContent: 'edited-file-bytes' }));
+    const rebased = refreshDocumentOutline(applied, next);
+    putFile(c, { documentOutline: rebased });
+    check('managed chapter relocation preserves the applied identity without a new dirty step', rebased.managementRevision === 'apply-one'
+      && rebased.chapters[0].startBlockId === 'saved-heading' && sameGraph(c.s().history[c.s().historyIndex], c.s()));
+    c.s().undo();
+    check('one undo after relocation restores the actual document edit and its prior anchors', currentFile(c)?.editedDocxRevision === undefined
+      && currentFile(c)?.documentOutline.chapters[0].startBlockId === 'heading' && c.s().historyIndex === 1);
+    c.s().redo();
+    check('redo restores the edited bytes and relocated managed anchors', currentFile(c)?.editedDocxContent === 'edited-file-bytes'
+      && currentFile(c)?.documentOutline.chapters[0].startBlockId === 'saved-heading');
+    c.s().undo(); c.s().undo();
+    check('document edit and explicit chapter Apply remain separate undo steps', !currentFile(c)?.documentOutline.managed && c.s().historyIndex === 0);
+  }
+  {
+    const legacy = { ...native, managed: true };
+    const c = start([q('f', '', '', 0, 0, { stepKind: 'file', attachments: [{ ...file, documentOutline: legacy }] })]);
+    c.ops.both(() => putFile(c, { editedDocxRevision: 'saved-v2', editedDocxContent: 'edited-file-bytes' }));
+    const rebased = refreshDocumentOutline(legacy, next);
+    putFile(c, { documentOutline: rebased });
+    check('legacy managed lists retain their chapter-content identity through automatic relocation', rebased.managementRevision?.startsWith('legacy:')
+      && sameGraph(c.s().history[c.s().historyIndex], c.s()));
+    c.s().undo();
+    check('legacy automatic indexing does not consume the document edit undo', currentFile(c)?.editedDocxRevision === undefined
+      && currentFile(c)?.documentOutline === legacy);
+    const changed = { ...legacy, chapters: legacy.chapters.map(chapter => ({ ...chapter, title: 'Legacy hand edit' })) };
+    c.ops.both(() => putFile(c, { documentOutline: changed }));
+    c.s().undo();
+    check('older managed chapter changes without a revision still compare by chapter content', currentFile(c)?.documentOutline.chapters[0].title === 'Chapter');
+    c.s().redo();
+    check('legacy explicit chapter changes retain their redo path', currentFile(c)?.documentOutline.chapters[0].title === 'Legacy hand edit');
+  }
+}
+
 // ── choices for the next ask are settings, not steps ────────────────────
 {
   const c = start([q('a', 'A', 'answer A')]);
@@ -323,6 +395,23 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
   c.s().redo();
   const redone = c.s().nodes[0].data;
   check('redoing the split during generation preserves the latest stream', redone.questionHeightRatio === 0.7 && redone.response === 'latest streamed text' && redone.agentActivity === activity && redone.isLoading);
+}
+{
+  const c = start([q('a', 'A', '', 0, 0, { isLoading: true })]);
+  c.ops.both(() => c.patch('a', { overviewRulerHidden: true, overviewChaptersHidden: true, overviewHighlightsHidden: true }));
+  c.patch('a', { response: 'Latest text after hiding the ruler', reasoning: 'Live reasoning', agentActivity: [{ id: 'live', kind: 'message', text: 'Still generating' }] });
+  c.s().undo();
+  const undone = c.s().nodes[0].data;
+  check('ruler, chapter and highlight visibility changes are undoable during streaming', c.s().historyIndex === 0
+    && undone.overviewRulerHidden === undefined && undone.overviewChaptersHidden === undefined && undone.overviewHighlightsHidden === undefined);
+  check('undoing streaming ruler visibility preserves the current answer and generation state', undone.isLoading
+    && undone.response === 'Latest text after hiding the ruler' && undone.reasoning === 'Live reasoning'
+    && undone.agentActivity[0].text === 'Still generating' && globalThis.__toasts.length === 0);
+  c.s().redo();
+  const redone = c.s().nodes[0].data;
+  check('redo restores all ruler visibility choices without rewinding the live answer', redone.overviewRulerHidden
+    && redone.overviewChaptersHidden && redone.overviewHighlightsHidden && redone.isLoading
+    && redone.response === 'Latest text after hiding the ruler');
 }
 {
   const c = start([q('a', 'A', 'answer A')]);

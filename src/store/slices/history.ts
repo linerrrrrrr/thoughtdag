@@ -6,6 +6,7 @@ import { condenseGuard } from '../../lib/condense-guard';
 import { toast } from '../../lib/ui-store';
 import { t } from '../../i18n';
 import { intendedContentHeight, pixelDimension } from '../../lib/node-content-height';
+import { documentOutlineManagementRevision } from '../../lib/document-outline';
 
 // Undo snapshots are SHALLOW references, not deep copies. Every store
 // update is immutable (map + spread; React Flow's applyNodeChanges too),
@@ -72,6 +73,10 @@ function sameAttachment(a: Attachment, b: Attachment): boolean {
   const ao = a as unknown as Record<string, unknown>;
   const bo = b as unknown as Record<string, unknown>;
   for (const k of new Set([...Object.keys(ao), ...Object.keys(bo)])) {
+    if (k === 'documentOutline') {
+      if (documentOutlineManagementRevision(a.documentOutline) !== documentOutlineManagementRevision(b.documentOutline)) return false;
+      continue;
+    }
     if (k !== 'nodeFileRevision' && !ATT_MACHINE.has(k) && !same(ao[k], bo[k])) return false;
   }
   return true;
@@ -93,7 +98,9 @@ const sameVersion = (a: ThoughtData, b: ThoughtData) => VERSION.every((k) => sam
 function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
   return a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
     && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
-    && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent);
+    && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent)
+    && a.overviewRulerHidden === b.overviewRulerHidden && a.overviewChaptersHidden === b.overviewChaptersHidden
+    && a.overviewHighlightsHidden === b.overviewHighlightsHidden;
 }
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
@@ -101,7 +108,8 @@ function restoreReadingSettings(live: ThoughtData, target: ThoughtData): Thought
   return { ...live, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
     fitContentHeight: target.fitContentHeight, lockAspectRatio: target.lockAspectRatio,
     overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
-    contentHeightIntent: target.contentHeightIntent };
+    contentHeightIntent: target.contentHeightIntent, overviewRulerHidden: target.overviewRulerHidden,
+    overviewChaptersHidden: target.overviewChaptersHidden, overviewHighlightsHidden: target.overviewHighlightsHidden };
 }
 
 function sameNode(a: ThoughtNode, b: ThoughtNode): boolean {

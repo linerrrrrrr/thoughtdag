@@ -187,7 +187,9 @@ try {
     const groups = '[data-routing-settings] > section';
     await gap('Curve and obstacle avoidance sections', 'section', groups + ':first-of-type',
       groups + ':nth-of-type(2) .settings-route-controls', groups + ':nth-of-type(2)');
-    await gap('Curve parameter rows', 'row', '[data-routing-curvature]', '[data-routing-endpoint-perpendicularity]');
+    // Perpendicularity is conditional on a zero lead length. These two curve
+    // rows remain adjacent for the default routing settings as well.
+    await gap('Curve parameter rows', 'row', '[data-routing-lead-length]', '[data-routing-curvature]');
     const scroll = panel.locator('.settings-page-scroll');
     assert.ok(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Settings content fits the viewport width');
     console.log('PASS settings spacing', width, height, lang, theme, expected);

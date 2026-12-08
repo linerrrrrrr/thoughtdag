@@ -35,6 +35,8 @@ export interface DocumentOutline {
   model?: string;
   /** The user explicitly applied this list, including an intentionally empty list. */
   managed?: boolean;
+  /** Changes only when the person applies a chapter list, never on native refresh. */
+  managementRevision?: string;
 }
 
 export interface DocumentChapterRange {
@@ -71,6 +73,14 @@ export function outlineHash(value: string): string {
     digestCharacters += value.length;
   }
   return result;
+}
+
+/** History tracks the person's applied list independently of derived source
+ * blocks and anchors. Older managed lists use their chapter content until a
+ * refresh preserves that identity or the person applies a new revision. */
+export function documentOutlineManagementRevision(outline: DocumentOutline | undefined): string | undefined {
+  if (!outline?.managed) return;
+  return outline.managementRevision ?? `legacy:${outlineHash(JSON.stringify(outline.chapters))}`;
 }
 
 /** Freeze, marks, names, and the outline itself do not change the saved body. */
