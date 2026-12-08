@@ -64,6 +64,23 @@ try {
   await Promise.all(entries.filter(e => (e.isDirectory() || e.isSymbolicLink()) && (e.name === '.bin' || !e.name.startsWith('.')))
     .map(e => fs.symlink(path.join(packages, e.name), path.join(dependencies, e.name), 'junction')));
 
+  // Symlinked package assets resolve outside the private root. Allow only that
+  // dependency directory in the copied config, leaving product permissions intact.
+  const storybookConfig = path.join(fixture, '.storybook/main.ts');
+  const configSource = await fs.readFile(storybookConfig, 'utf8');
+  assert.ok(configSource.includes('export default config;'), 'The fixture must wrap the existing Storybook config.');
+  await fs.writeFile(storybookConfig, configSource.replace('export default config;', `
+const fixtureViteFinal = config.viteFinal;
+config.viteFinal = async (viteConfig, options) => {
+  const original = await fixtureViteFinal?.(viteConfig, options) ?? viteConfig;
+  const { mergeConfig } = await import('vite');
+  return mergeConfig(original, {
+    server: { fs: { allow: ${JSON.stringify([fixture, await fs.realpath(packages)])} } },
+  });
+};
+export default config;
+`));
+
   const startupFile = await probeFile('WorkbenchStartupProbe');
   server = spawn('npm', ['run', 'storybook', '--', '--port', String(port), '--exact-port', '--ci'], {
     cwd: fixture, detached: process.platform !== 'win32', windowsHide: true,
@@ -141,7 +158,17 @@ try {
   }
 
   const statusPage = await context.newPage();
-  await openStory(statusPage, 'parts-workspace--desktop-startup-error');
+  // Static HTML can be visible before its Vite client connects. Wait for the
+  // innermost page's actual handshake so the one-shot reload broadcast reaches it.
+  const statusHmrReady = statusPage.waitForEvent('console', {
+    timeout: 60000,
+    predicate: async message => {
+      if (message.type() !== 'debug' || message.text() !== '[vite] connected.') return false;
+      const value = message.args()[0];
+      return !!value && await value.evaluate(() => location.pathname === '/runtime/status-pages/startup-error.html').catch(() => false);
+    },
+  });
+  await Promise.all([openStory(statusPage, 'parts-workspace--desktop-startup-error'), statusHmrReady]);
   const status = statusPage.frameLocator('#storybook-preview-iframe').frameLocator('iframe.wb-product-frame')
     .frameLocator('iframe[title="桌面状态页"]').locator('body[data-type-surface="startup-error"] pre');
   await status.filter({ hasText: 'Check the terminal output.' }).waitFor({ timeout: 30000 });

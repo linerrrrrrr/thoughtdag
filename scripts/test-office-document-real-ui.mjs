@@ -1,7 +1,7 @@
 // Requires a real, separately running ONLYOFFICE DocumentServer. This file
 // deliberately never substitutes a mock when that service is unavailable.
-// The SDK's read-only layout inspection locates canvas ink for a real pointer
-// double-click; all document changes are made through browser keyboard input.
+// The public read-only document API and the rendered page canvas locate an
+// existing equation for real pointer input. All changes use the keyboard.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
@@ -39,35 +39,70 @@ const host = createOnlyOfficeHost({ dataRoot, saveTimeoutMs: 60000, env: {
   ONLYOFFICE_JWT_SECRET: secret,
 } });
 
-// DocumentServer paints equations into a canvas. Inspect only their layout to
-// choose pointer coordinates; never call SDK editing or selection methods.
-// Verified against ONLYOFFICE/sdkjs source: word/Editor/Math.js GetBounds()
-// returns line/range arrays of {X,Y,W,H,Page}; GetText(false) returns Unicode
-// math text. word/Drawing/DrawingDocument.js ConvertCoordsToCursor3(...,true)
-// includes WordControl and main-container offsets, so its output is relative
-// to the native iframe. These are test-only private helpers, not an application
-// API dependency; the pinned engine CI must catch any changes to their shape.
-function nativeMathGeometry() {
-  const wc = window.Asc?.editor?.WordControl || window.editor?.WordControl;
-  const logic = wc?.m_oLogicDocument, drawing = wc?.m_oDrawingDocument;
-  if (!logic || !drawing) return null;
+// Production SDK builds rename private WordControl / ParaMath properties.
+// Read the documented Office API instead; its string-exported methods are
+// verified in ONLYOFFICE/sdkjs word/apiBuilder.js. No connector, selection,
+// creation or editing API is called. HtmlPage.js identifies id_viewer as the
+// document canvas; this independent fixture's first paragraph is its equation.
+function nativeMathGeometry(requirements = {}) {
+  const api = window.AscBuilder?.Word?.Api || window.Api;
+  if (typeof api?.GetDocument !== 'function') return null;
+  let paragraphs;
+  try { paragraphs = api.GetDocument()?.GetAllParagraphs?.(); }
+  catch { return null; }
+  if (!Array.isArray(paragraphs)) return null;
   const equations = [];
-  for (const paragraph of logic.Content || []) {
-    for (const element of paragraph.Content || []) {
-      if (!element.Root || typeof element.GetBounds !== 'function') continue;
-      const bounds = element.GetBounds()?.flat?.().find(bounds => bounds && bounds.W > .001 && bounds.H > .001);
-      if (!bounds) continue;
-      const x = bounds.X + Math.min(bounds.W * .12, 1), y = bounds.Y + bounds.H * .5;
-      if (typeof drawing.ConvertCoordsToCursor3 !== 'function') throw new Error('Native test layout helper ConvertCoordsToCursor3 is unavailable');
-      const point = drawing.ConvertCoordsToCursor3(x, y, bounds.Page, true);
-      if (point.Error || !Number.isFinite(point.X) || !Number.isFinite(point.Y)) continue;
-      equations.push({ x: point.X, y: point.Y, page: bounds.Page, width: bounds.W, height: bounds.H,
-        text: typeof element.GetText === 'function' ? element.GetText(false) : null });
+  for (const paragraph of paragraphs) {
+    for (let index = 0; index < paragraph.GetElementsCount(); index++) {
+      const element = paragraph.GetElement(index);
+      if (element?.GetClassType?.() === 'math') equations.push({ text: element.GetText('unicode') });
     }
+  }
+  if (!equations.length || equations.length < (requirements.minimum ?? 1)
+    || (requirements.contains && !equations.some(equation => equation.text.includes(requirements.contains)))) return null;
+  if (requirements.geometry) {
+    const canvas = document.getElementById('id_viewer');
+    if (!(canvas instanceof HTMLCanvasElement) || !canvas.width || !canvas.height) return null;
+    const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const dark = (x, y) => {
+      const index = (y * canvas.width + x) * 4;
+      return pixels[index + 3] > 200 && pixels[index] < 90 && pixels[index + 1] < 90 && pixels[index + 2] < 90;
+    };
+    let ink;
+    let blankRows = 0;
+    for (let y = 2; y < canvas.height - 2; y++) {
+      let left = canvas.width, right = -1, count = 0;
+      for (let x = 8; x < canvas.width - 8; x++) if (dark(x, y)) { left = Math.min(left, x); right = x; count++; }
+      // Discard page borders and shadows; the first equation is a short ink
+      // band, unlike a full-width page edge or the following body paragraph.
+      if (count >= 3 && right - left < canvas.width * .45) {
+        ink ??= { left, right, top: y, bottom: y };
+        ink.left = Math.min(ink.left, left); ink.right = Math.max(ink.right, right); ink.bottom = y;
+        blankRows = 0;
+      } else if (ink && ++blankRows > 3) break;
+    }
+    if (!ink || ink.right <= ink.left || ink.bottom <= ink.top) return null;
+    const x = ink.left + Math.min((ink.right - ink.left) * .12, 5);
+    const y = (ink.top + ink.bottom) / 2;
+    equations[0] = { ...equations[0], x: box.left + x * box.width / canvas.width,
+      y: box.top + y * box.height / canvas.height, ink,
+      canvas: { left: box.left, top: box.top, width: box.width, height: box.height, pixelsWide: canvas.width, pixelsHigh: canvas.height } };
   }
   return { equations, version: window.Asc?.editor?.asc_getVersion?.() || null,
     input: document.activeElement?.tagName, inputId: document.activeElement?.id,
     documentWidth: innerWidth, documentHeight: innerHeight };
+}
+
+function nativeCapabilities() {
+  const api = window.AscBuilder?.Word?.Api || window.Api;
+  const editor = window.Asc?.editor || window.editor;
+  return { url: location.href, readyState: document.readyState, hasEditor: !!editor,
+    hasDocumentApi: typeof api?.GetDocument === 'function',
+    publicApiNames: api ? Object.keys(api).filter(name => /GetDocument|GetParagraph|GetText/.test(name)) : [],
+    editorNames: editor ? Object.keys(editor).slice(0, 60) : [],
+    canvases: [...document.querySelectorAll('canvas')].map(canvas => ({ id: canvas.id, width: canvas.width, height: canvas.height })) };
 }
 
 try {
@@ -139,12 +174,9 @@ try {
     assert.ok(frameElement, 'The native editor must be embedded in the document surface');
     const frame = await frameElement.contentFrame();
     assert.ok(frame, 'The native editor browsing context must exist');
-    await frame.waitForFunction(nativeMathGeometry, undefined, { timeout: 120000 });
-    await frame.waitForFunction(() => {
-      const wc = window.Asc?.editor?.WordControl || window.editor?.WordControl;
-      return (wc?.m_oLogicDocument?.Content || []).some(paragraph => (paragraph.Content || [])
-        .some(element => element.Root && typeof element.GetBounds === 'function' && element.GetBounds()?.flat?.().some(b => b.W > .001)));
-    });
+    (report.nativeCapabilities ??= []).push(await frame.evaluate(nativeCapabilities));
+    await page.screenshot({ path: path.join(path.dirname(output), `native-ready-${report.nativeCapabilities.length}.png`) });
+    await frame.waitForFunction(nativeMathGeometry, { geometry: true }, { timeout: 120000 });
     return { frame, frameElement };
   };
   const clickEquation = async (frameElement, geometry, clickCount = 1) => {
@@ -161,7 +193,7 @@ try {
     await page.mouse.click(screenX, screenY, { clickCount });
   };
   let { frame, frameElement } = await getFrame();
-  let geometry = await frame.evaluate(nativeMathGeometry);
+  let geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
   report.initialGeometry = geometry;
   assert.equal(geometry.equations.length, 1);
   assert.ok(geometry.equations[0].text?.includes('x=1'));
@@ -175,11 +207,7 @@ try {
   await page.keyboard.type('\\alpha ', { delay: 75 });
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="true"]'));
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME');
-  await frame.waitForFunction(() => {
-    const wc = window.Asc?.editor?.WordControl || window.editor?.WordControl;
-    return (wc?.m_oLogicDocument?.Content || []).some(paragraph => (paragraph.Content || [])
-      .some(element => element.Root && typeof element.GetText === 'function' && element.GetText(false).includes('α')));
-  });
+  await frame.waitForFunction(nativeMathGeometry, { contains: 'α' });
   assert.deepEqual(await readCommittedOfficeDocument(page), original, 'Typing still belongs to the recoverable draft');
   await page.screenshot({ path: path.join(path.dirname(output), 'equation-edit.png') });
   check('A real double-click enters the original formula; keyboard Math AutoCorrect converts a shortcut while focus stays in the native iframe');
@@ -205,7 +233,7 @@ try {
   await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
   await page.reload({ waitUntil: 'domcontentloaded' });
   ({ frame, frameElement } = await getFrame());
-  geometry = await frame.evaluate(nativeMathGeometry);
+  geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
   assert.equal(geometry.equations.length, 1);
   assert.ok(geometry.equations[0].text?.includes('α'));
   assert.equal(requests.at(-1).content, changed.toString('base64'));
@@ -219,12 +247,7 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.press('Alt+Equal');
   await page.keyboard.type('\\beta ', { delay: 75 });
-  await frame.waitForFunction(() => {
-    const wc = window.Asc?.editor?.WordControl || window.editor?.WordControl;
-    const maths = (wc?.m_oLogicDocument?.Content || []).flatMap(paragraph => paragraph.Content || [])
-      .filter(element => element.Root && typeof element.GetText === 'function');
-    return maths.length >= 2 && maths.some(element => element.GetText(false).includes('β'));
-  });
+  await frame.waitForFunction(nativeMathGeometry, { minimum: 2, contains: 'β' });
   // Exercise the editor's own Save shortcut as well as the application button.
   // The application observes its signed callback; it must not need a second
   // click on an external formula or parameter form to commit that snapshot.
@@ -249,11 +272,7 @@ try {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Alt+Equal');
     await page.keyboard.type(text, { delay: 90 });
-    await frame.waitForFunction(minimum => {
-      const wc = window.Asc?.editor?.WordControl || window.editor?.WordControl;
-      return (wc?.m_oLogicDocument?.Content || []).flatMap(paragraph => paragraph.Content || [])
-        .filter(element => element.Root && typeof element.GetText === 'function').length >= minimum;
-    }, minimumEquations);
+    await frame.waitForFunction(nativeMathGeometry, { minimum: minimumEquations });
   }
   const structuresSave = await save();
   const structuresInspected = await inspectOfficeDocument(structuresSave);
@@ -273,6 +292,7 @@ try {
   await page?.screenshot({ path: path.join(path.dirname(output), 'failure.png') }).catch(() => {});
   if (page) {
     report.frames = await Promise.all(page.frames().map(async frame => ({ url: frame.url(),
+      capabilities: await frame.evaluate(nativeCapabilities).catch(() => null),
       body: (await frame.locator('body').innerText().catch(() => '')).slice(0, 3000) })));
   }
   throw error;

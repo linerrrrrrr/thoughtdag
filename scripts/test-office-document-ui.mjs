@@ -72,6 +72,7 @@ function mockApi() {
       } else if (event.data.type === 'dirty') {
         events.push('dirty'); config.events?.onDocumentStateChange?.({ data: true });
       } else if (event.data.type === 'native-save') {
+        events.push('native-save');
         void window.__officeMockSave();
       }
     };
@@ -205,16 +206,34 @@ try {
   const native = page.frameLocator('iframe[data-mock-office-native]');
   const input = native.getByRole('textbox', { name: 'Document input' });
   const clickNative = async (target, clickCount = 1) => {
-    const local = await target.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      const x = box.left + Math.min(30, box.width / 2), y = box.top + Math.min(20, box.height / 2);
-      return { x, y, width: innerWidth, height: innerHeight,
-        hit: element.contains(document.elementFromPoint(x, y)) };
+    const measure = async () => ({
+      local: await target.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + Math.min(30, box.width / 2), y = box.top + Math.min(20, box.height / 2);
+        return { x, y, width: innerWidth, height: innerHeight,
+          hit: element.contains(document.elementFromPoint(x, y)) };
+      }),
+      outer: await page.locator('iframe[data-mock-office-native]').boundingBox(),
     });
-    const outer = await page.locator('iframe[data-mock-office-native]').boundingBox();
+    // A save error or status notice changes the owner host's top edge, and
+    // the body overlay follows on animation frames. Wait for the real frame
+    // and target geometry to settle before translating a native mouse click.
+    let previous = await measure(), current, stable = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      current = await measure();
+      if (JSON.stringify(previous) === JSON.stringify(current)) { stable = true; break; }
+      previous = current;
+    }
+    assert.ok(stable, 'The native target and overlay geometry must settle before the pointer action');
+    const { local, outer } = current;
     assert.ok(local.hit && outer, 'The native control owns its visible hit region');
-    await page.mouse.click(outer.x + local.x * outer.width / local.width,
-      outer.y + local.y * outer.height / local.height, { clickCount });
+    const x = outer.x + local.x * outer.width / local.width;
+    const y = outer.y + local.y * outer.height / local.height;
+    assert.ok(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('iframe[data-mock-office-native]'), { x, y }),
+      'The native iframe owns the outer pointer hit region');
+    (report.pointerTargets ??= []).push({ local, outer, x, y, clickCount });
+    await page.mouse.click(x, y, { clickCount });
   };
   await input.waitFor();
   assert.equal(await page.locator('[data-superdoc-editor="office-file"]').count(), 0);
@@ -341,8 +360,13 @@ try {
   await input.fill('A NEW UNSAVED EDIT');
   await page.evaluate(() => window.__officeMock.emit('onDocumentStateChange', false));
   failSave = true;
+  const failedResponse = page.waitForResponse(response => /\/api\/office\/sessions\/[^/]+\/save$/.test(response.url())
+    && response.request().method() === 'POST' && response.status() === 504);
   await page.locator('[data-office-save]:enabled').click();
+  await (await failedResponse).finished();
+  await waitForTransport(() => saves.length === 2);
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="true"][data-office-saving="false"]'));
+  await page.getByRole('alert').filter({ hasText: 'The file could not be saved.' }).first().waitFor();
   assert.deepEqual(await readCommittedOfficeDocument(page), saved);
   assert.equal(acknowledgements.length, 1);
   assert.equal(await input.inputValue(), 'A NEW UNSAVED EDIT');
@@ -352,6 +376,8 @@ try {
   failSave = false;
   nextSnapshot = laterDraft;
   await clickNative(native.getByRole('button', { name: 'Native Save' }));
+  await page.waitForFunction(() => window.__officeMock.events.includes('native-save'));
+  await waitForTransport(() => [...sessions.values()].some(session => session.explicitSaveRevision === revision(nativeSaved)));
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-saving="true"]'));
   await waitForTransport(() => saves.length === 3 && saveResponse);
   assert.deepEqual(await readCommittedOfficeDocument(page), saved);

@@ -48,6 +48,12 @@ Start the frontend in a second terminal:
 npm run dev
 ```
 
+The initial container startup generates fonts, themes and JavaScript caches,
+then restarts its document workers. The supplied health check waits until the
+pinned image's entrypoint reaches its final log-tail stage as well as passing
+the HTTP check. This prevents `up --wait` from returning during that restart.
+Revalidate this image-specific startup check when changing the image version.
+
 Open an existing DOCX attachment in the document reader, or double-click its
 canvas document surface to enter the embedded editor. Equations are edited in
 the document engine's own equation region. The host's save command waits for a

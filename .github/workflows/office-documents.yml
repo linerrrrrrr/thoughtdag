@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: office-documents-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   contract:
     name: Document sessions, callbacks and browser lifecycle
@@ -81,12 +85,15 @@ jobs:
           docker run -d --name thoughtdag-office-test --shm-size=1g \
             --add-host=host.docker.internal:host-gateway \
             -p 127.0.0.1:8080:80 \
+            -v "$PWD/deploy/onlyoffice/healthcheck.sh:/usr/local/bin/thoughtdag-office-healthcheck:ro" \
+            --health-cmd='bash /usr/local/bin/thoughtdag-office-healthcheck' \
+            --health-interval=5s --health-timeout=5s --health-retries=100 \
             -e JWT_ENABLED=true -e JWT_IN_BODY=true -e JWT_HEADER=Authorization \
             -e JWT_SECRET="$ONLYOFFICE_TEST_JWT_SECRET" \
             -e ALLOW_PRIVATE_IP_ADDRESS=true -e ALLOW_META_IP_ADDRESS=false \
             onlyoffice/documentserver:10.0.0.1
-          for office_attempt in {1..100}; do
-            if [[ "$(curl --max-time 5 -fsS http://127.0.0.1:8080/healthcheck || true)" == "true" ]]; then
+          for office_attempt in {1..160}; do
+            if [[ "$(docker inspect --format '{{.State.Health.Status}}' thoughtdag-office-test)" == "healthy" ]]; then
               exit 0
             fi
             sleep 3
