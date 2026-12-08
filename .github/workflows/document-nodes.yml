@@ -92,7 +92,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npx --yes npm@11.19.1 ci
       - name: Check annotation ordering and incremental highlight indexing
         if: matrix.script == 'scripts/test-docx-editing-ui.mjs'
         run: |
