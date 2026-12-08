@@ -1,22 +1,27 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { SuperDoc } from 'superdoc';
 import type { CommandId, SelectionCapture, SelectionSlice } from 'superdoc/ui';
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Columns3,
   FileDown, Eraser, ImagePlus, IndentDecrease, IndentIncrease, Italic,
   Link2, List, ListOrdered, Loader2, Merge, Minus, MoveHorizontal, Paintbrush, Pilcrow, Plus, Redo2, Rows3, Save, Split,
-  Strikethrough, Table2, Trash2, Type, Underline, Undo2, X, type LucideIcon,
+  Sigma, Strikethrough, Table2, Trash2, Type, Underline, Undo2, X, type LucideIcon,
 } from 'lucide-react';
 import { useT, type MessageKey } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { attachDocxHighlighter } from '../lib/docx-highlighter';
 import { flushDocxAnnotations, hasPendingDocxAnnotations } from '../lib/docx-annotation-queue';
+import { hasPendingDocxEquations } from '../lib/docx-equation-operations';
+import { captureDocxEquation, docxEquationAtPoint, DocxEquationError, hasSelectedDocxEquation, isDocxEquationElement, type DocxEquationCapture } from '../lib/docx-equation-native';
+import { isDocxInputTarget } from '../lib/docx-input-boundary';
 import { applyParagraphOperations, readDocxParagraphs, readDocxStyleCatalog } from '../lib/docx-paragraph';
 import type { createDocxViewport } from '../lib/docx-viewport';
 import DocxHighlighterButton from './DocxHighlighterButton';
 import DocxParagraphPanel from './DocxParagraphPanel';
 import './SuperDocToolbar.css';
+
+const DocxEquationEditor = lazy(() => import('./DocxEquationEditor'));
 
 type Props = {
   instance: SuperDoc;
@@ -25,6 +30,7 @@ type Props = {
   dirty: boolean;
   saving: boolean;
   canSave?: boolean;
+  equationDraftKey: string;
   readerStatus?: ReactNode;
   onSave: () => void;
   onExport: () => void;
@@ -85,7 +91,7 @@ function scalar(value: unknown): string {
 }
 
 /** One application-owned toolbar follows the active document without recreating its editor. */
-export default function SuperDocToolbar({ instance, viewport, name, dirty, saving, canSave = true, readerStatus, onSave, onExport, onHide }: Props) {
+export default function SuperDocToolbar({ instance, viewport, name, dirty, saving, canSave = true, equationDraftKey, readerStatus, onSave, onExport, onHide }: Props) {
   const t = useT();
   const ui = instance.ui;
   const snapshot = useSnapshot(ui.toolbar);
@@ -103,7 +109,14 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   }), [instance]);
   const fileRef = useRef<HTMLInputElement>(null);
   const selection = useRef<{ instance: SuperDoc; capture: SelectionCapture | null; slice: SelectionSlice } | null>(null);
-  const [panel, setPanel] = useState<'table' | 'link' | 'paragraph' | null>(null);
+  const [panel, setPanel] = useState<'table' | 'link' | 'paragraph' | 'equation' | null>(null);
+  const [equation, setEquation] = useState<DocxEquationCapture | null>(null);
+  const [equationOpening, setEquationOpening] = useState(false);
+  const [equationState, setEquationState] = useState({ dirty: false, applying: false });
+  const equationRequest = useRef(0);
+  const equationLoading = useRef(false);
+  const equationAbort = useRef<AbortController | null>(null);
+  const openEquationRef = useRef<(options?: Parameters<typeof captureDocxEquation>[1]) => void>(() => {});
   const [paragraphSelection, setParagraphSelection] = useState<SelectionSlice | null>(null);
   const [rows, setRows] = useState('3');
   const [columns, setColumns] = useState('3');
@@ -115,8 +128,20 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const [tab, setTab] = useState<Tab>('text');
   const tabsId = useId();
   const formatScroll = useFormatScroll(tab);
-  const selectTab = (next: Tab) => { setPanel(null); setTab(next); };
-  const penEnabled = !saving && snapshot.context !== 'viewing';
+  const stopEquationRead = useCallback(() => {
+    equationRequest.current++;
+    equationLoading.current = false;
+    equationAbort.current?.abort();
+    equationAbort.current = null;
+    setEquationOpening(false);
+  }, []);
+  const selectTab = (next: Tab) => {
+    if (equationState.applying || hasPendingDocxEquations(instance)) return;
+    stopEquationRead();
+    setPanel(null); setTab(next);
+  };
+  const nativeCommandsLocked = saving || equationState.applying;
+  const penEnabled = !nativeCommandsLocked && snapshot.context !== 'viewing';
   useEffect(() => {
     if (penActive && penEnabled) return attachDocxHighlighter(instance, penColor, () => setPenActive(false));
   }, [instance, penActive, penColor, penEnabled]);
@@ -166,11 +191,13 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   }, [instance, ui, penEnabled, snapshot.copyFormatActive]);
   useDismissableLayer({
     open: true, refs: [toolbarRef, editorRootRef],
+    dismissOnOutside: !equationState.applying, dismissOnEscape: !equationState.applying,
     // Other non-modal canvas panels must not shield this document from outside clicks.
     independentOutside: !(instance.element instanceof HTMLElement && instance.element.closest('[aria-modal="true"]')),
     onDismiss: reason => {
       if (reason === 'escape' && (painterRequest.current || ui.toolbar.getSnapshot().copyFormatActive)) { cancelPainter(); return; }
       if (reason === 'escape' && penActive) { setPenActive(false); return; }
+      stopEquationRead();
       if (reason === 'outside' && instance.element instanceof HTMLElement
         && document.activeElement instanceof HTMLElement && instance.element.contains(document.activeElement)) {
         document.activeElement.blur();
@@ -181,15 +208,19 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   });
   useDismissableLayer({
     open: panel !== null, refs: [panelRef],
-    onDismiss: reason => { setPanel(null); if (reason === 'escape') restore(); }, restoreFocus: false,
+    dismissOnOutside: !equationState.applying, dismissOnEscape: !equationState.applying,
+    onDismiss: reason => {
+      stopEquationRead();
+      setPanel(null); if (reason === 'escape') restore();
+    }, restoreFocus: false,
     ignoreOutside: event => event.target instanceof Element
       && !!event.target.closest(`[data-docx-panel-trigger="${panel}"]`),
   });
 
-  const saveSelection = () => {
+  const saveSelection = useCallback(() => {
     const slice = ui.selection.getSnapshot();
     selection.current = { instance, capture: ui.selection.capture(), slice };
-  };
+  }, [instance, ui]);
   const capture = () => {
     // Subsequent clicks within the toolbar must not replace the saved document range.
     if (toolbarRef.current?.contains(document.activeElement) && selection.current?.instance === instance) return;
@@ -205,12 +236,12 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   };
   const run = async (id: CommandId, payload?: unknown, target = instance, signal?: AbortSignal) => {
     try {
-      if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
+      if (nativeCommandsLocked || hasPendingDocxEquations(target) || !toolbarRef.current?.isConnected || signal?.aborted) return false;
       // A completed stroke must reach the native history before another
       // command restores its selection or changes the document.
       if (hasPendingDocxAnnotations(target)) {
         await flushDocxAnnotations(target);
-        if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
+        if (hasPendingDocxEquations(target) || !toolbarRef.current?.isConnected || signal?.aborted) return false;
       }
       const held = selection.current?.instance === target ? selection.current.slice : null;
       if (id === 'copy-format' && held?.selectionTarget && held.tableSelection?.selectionMode !== 'cells') {
@@ -218,7 +249,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
         const result = await target.ui.selection.applyAndWait(held.selectionTarget);
         if (!result.ok) throw new Error('Selection unavailable');
       } else if (!restore(target, false)) throw new Error('Selection unavailable');
-      if (!toolbarRef.current?.isConnected || signal?.aborted) return false;
+      if (hasPendingDocxEquations(target) || !toolbarRef.current?.isConnected || signal?.aborted) return false;
       const result = await target.ui.commands.executeAsync(id, payload);
       if (result === false || (typeof result === 'object' && !result.success)) {
         toast('error', t('nativeDocument.commandFailed'));
@@ -232,7 +263,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       return false;
     }
   };
-  const available = (id: CommandId) => !saving && !!snapshot.commands[id]?.enabled;
+  const available = (id: CommandId) => !nativeCommandsLocked && !!snapshot.commands[id]?.enabled;
   const active = (id: CommandId) => !!snapshot.commands[id]?.active;
   const value = (id: CommandId) => snapshot.commands[id]?.value;
   const tool = (id: CommandId, label: MessageKey, Icon: LucideIcon, payload?: unknown, pressed?: boolean) =>
@@ -255,15 +286,15 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
   const validLink = /^(https?:\/\/|mailto:|tel:|#)/i.test(url.trim());
   const applyStyle = async (styleId: string | null) => {
     const doc = instance.activeEditor?.doc;
-    if (!doc || !available('linked-style')) return;
+    if (!doc || !available('linked-style') || hasPendingDocxEquations(instance)) return;
     capture();
     try {
       if (hasPendingDocxAnnotations(instance)) {
         await flushDocxAnnotations(instance);
-        if (!toolbarRef.current?.isConnected) return;
+        if (hasPendingDocxEquations(instance) || !toolbarRef.current?.isConnected) return;
       }
       const { paragraphs } = await readDocxParagraphs(instance, selection.current?.slice ?? null);
-      if (!toolbarRef.current?.isConnected) return;
+      if (hasPendingDocxEquations(instance) || !toolbarRef.current?.isConnected) return;
       const success = await applyParagraphOperations(instance, paragraphs, [styleId === null
         ? { operationId: 'styles.paragraph.clearStyle', input: {} }
         : { operationId: 'styles.paragraph.setStyleRef', input: { styleId } }]);
@@ -306,6 +337,101 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
     finally { setUploading(false); }
   };
 
+  const openEquation = async (options?: Parameters<typeof captureDocxEquation>[1]) => {
+    if (!penEnabled || hasPendingDocxEquations(instance)) return;
+    const request = ++equationRequest.current;
+    equationAbort.current?.abort();
+    const controller = new AbortController();
+    equationAbort.current = controller;
+    equationLoading.current = true;
+    setEquationOpening(true);
+    cancelPainter();
+    setPenActive(false);
+    try {
+      if (hasPendingDocxAnnotations(instance)) await flushDocxAnnotations(instance);
+      if (!toolbarRef.current?.isConnected || request !== equationRequest.current) return;
+      // Toolbar focus must not replace the initiating native caret or atom.
+      if (!options?.element && !options?.point && !restore(instance)) throw new Error('Selection unavailable');
+      const captured = await captureDocxEquation(instance, { ...options, signal: controller.signal });
+      if (!captured) throw new Error('Equation unavailable');
+      if (!toolbarRef.current?.isConnected || request !== equationRequest.current) return;
+      // A page double-click may have activated another native story. Closing
+      // its editor must return there, not to an earlier toolbar command range.
+      saveSelection();
+      setEquation(captured);
+      setEquationState({ dirty: false, applying: false });
+      setTab('insert');
+      setPanel('equation');
+    } catch (error) {
+      if (toolbarRef.current?.isConnected && request === equationRequest.current) {
+        toast('error', t(error instanceof DocxEquationError && error.code === 'unsupported-story'
+          ? 'docxEquation.unsupportedStory' : 'docxEquation.openFailed'));
+      }
+    }
+    finally {
+      if (toolbarRef.current?.isConnected && request === equationRequest.current) {
+        equationLoading.current = false;
+        equationAbort.current = null;
+        setEquationOpening(false);
+      }
+    }
+  };
+  useLayoutEffect(() => { openEquationRef.current = options => { void openEquation(options); }; });
+  useEffect(() => {
+    const root = instance.element;
+    if (!(root instanceof HTMLElement) || !penEnabled) return;
+    const requests = equationRequest;
+    const aborts = equationAbort;
+    const owner = root.ownerDocument;
+    const cancelPending = () => {
+      if (!equationLoading.current) return;
+      stopEquationRead();
+    };
+    const doubleClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || !root.contains(target)) return;
+      const point = { x: event.clientX, y: event.clientY };
+      // Some native page painters route all ink hits through their viewport.
+      // Probe only the rendered page at this explicit double-click point.
+      const element = isDocxEquationElement(target) ? target : docxEquationAtPoint(instance, point);
+      if (!element) return;
+      // The native double-click must activate a header/footer story first.
+      // Capture records only the hit; the adapter waits for that exact story.
+      queueMicrotask(() => {
+        if (root.isConnected) openEquationRef.current({ element, point });
+      });
+    };
+    const keyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !isDocxInputTarget(instance, event.target)) return;
+      cancelPending();
+      const insert = event.altKey && !event.ctrlKey && !event.metaKey && event.key === '=';
+      const edit = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && (event.key === 'Enter' || event.key === 'F2') && hasSelectedDocxEquation(instance);
+      if (!insert && !edit) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      saveSelection();
+      openEquationRef.current(insert ? { insertion: true } : undefined);
+    };
+    root.addEventListener('dblclick', doubleClick, true);
+    owner.addEventListener('pointerdown', cancelPending, true);
+    owner.addEventListener('keydown', keyDown, true);
+    return () => {
+      requests.current++;
+      aborts.current?.abort();
+      root.removeEventListener('dblclick', doubleClick, true);
+      owner.removeEventListener('pointerdown', cancelPending, true);
+      owner.removeEventListener('keydown', keyDown, true);
+    };
+  }, [instance, penEnabled, saveSelection, stopEquationRead]);
+  const equationChanged = useCallback((state: { dirty: boolean; applying: boolean }) => setEquationState(state), []);
+  const closeEquation = () => {
+    if (equationState.applying || hasPendingDocxEquations(instance)) return;
+    stopEquationRead();
+    setPanel(null); setEquationState({ dirty: false, applying: false }); restore();
+  };
+  const equationPending = panel === 'equation';
+
   return <div ref={toolbarRef} className="native-document-toolbar nodrag nopan nowheel" data-docx-toolbar
     role="region" aria-label={`${t('nativeDocument.toolbar')} · ${name}`}
     onPointerDownCapture={event => { if (toolbarRef.current?.contains(event.target as Node)) capture(); }}
@@ -324,9 +450,10 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
       <div className="native-document-tabs" role="tablist" aria-label={t('nativeDocument.toolbar')}>
         {tabs.map((item, index) => <button key={item} type="button" role="tab" id={`${tabsId}-${item}`}
           data-docx-tab={item} aria-controls={`${tabsId}-panel`} aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}
+          disabled={equationState.applying}
           onPointerDown={event => event.preventDefault()} onClick={() => selectTab(item)}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || equationState.applying) return;
             let next: Tab;
             switch (event.key) {
               case 'ArrowRight': next = tabs[(index + 1) % tabs.length]; break;
@@ -348,12 +475,12 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
             setPenColor(color);
             if (color === null) setPenActive(true);
           }} onToggle={() => { cancelPainter(); setPenActive(enabled => !enabled); }} />
-        <button type="button" className="native-document-tool" disabled={!dirty || !canSave || saving || uploading}
-          aria-label={t('document.saveNode')} onClick={onSave} data-docx-save>
+        <button type="button" className="native-document-tool" disabled={!dirty || !canSave || saving || uploading || equationOpening || equationPending}
+          aria-label={t('document.saveNode')} data-tooltip={equationPending ? t('docxEquation.pending') : undefined} onClick={onSave} data-docx-save>
           {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
         </button>
-        <button type="button" className="native-document-tool" disabled={saving || uploading}
-          aria-label={t('richDocument.exportDocx')} onClick={onExport} data-docx-export>
+        <button type="button" className="native-document-tool" disabled={saving || uploading || equationOpening || equationPending}
+          aria-label={t('richDocument.exportDocx')} data-tooltip={equationPending ? t('docxEquation.pending') : undefined} onClick={onExport} data-docx-export>
           <FileDown size={16} />
         </button>
         <label className="native-document-tool native-document-fit" data-tooltip={t('nativeDocument.fitWidth')}>
@@ -367,7 +494,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
           </select>
         </label>
         {readerStatus && <button type="button" className="native-document-tool" data-docx-hide-tools
-          aria-label={t('nativeDocument.hideTools')} onClick={onHide}><X size={15} /></button>}
+          aria-label={t('nativeDocument.hideTools')} disabled={equationState.applying} onClick={onHide}><X size={15} /></button>}
       </div>
     </div>
     <div className="native-document-format-row" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
@@ -422,6 +549,11 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
             {tool('indent-decrease', 'richDocument.outdent', IndentDecrease)}{tool('indent-increase', 'richDocument.indent', IndentIncrease)}
           </>}
           {tab === 'insert' && <>
+            <button type="button" className="native-document-tool" disabled={!penEnabled || equationOpening || equationState.applying}
+              aria-label={t('docxEquation.open')} aria-expanded={panel === 'equation'} data-docx-equation data-docx-panel-trigger="equation"
+              onPointerDown={event => event.preventDefault()} onClick={() => {
+                if (panel === 'equation') closeEquation(); else void openEquation({ insertion: true });
+              }}>{equationOpening ? <Loader2 size={16} className="animate-spin" /> : <Sigma size={16} />}</button>
             <button type="button" className="native-document-tool" disabled={!available('link')}
               aria-label={t('richDocument.link')} aria-expanded={panel === 'link'}
               data-docx-panel-trigger="link" onPointerDown={event => event.preventDefault()}
@@ -454,7 +586,12 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
         if (file) void insertImage(file);
       }} />
     {panel && <div ref={panelRef} className="native-document-command-panel" data-docx-command-panel={panel}>
-      {panel === 'paragraph' ? <DocxParagraphPanel instance={instance} selection={paragraphSelection}
+      {panel === 'equation' && equation ? <Suspense fallback={<span role="status">{t('reader.loading')}</span>}><DocxEquationEditor key={equation.key} capture={equation} draftKey={equationDraftKey}
+        disabled={saving || snapshot.context === 'viewing'} onStateChange={equationChanged} onClose={closeEquation}
+        onApplied={() => {
+          setPanel(null); setEquationState({ dirty: false, applying: false });
+          instance.focus({ preventScroll: true, restoreSelection: true });
+        }} /></Suspense> : panel === 'paragraph' ? <DocxParagraphPanel instance={instance} selection={paragraphSelection}
         disabled={saving || snapshot.context === 'viewing'} onApplied={() => { setPanel(null); restore(); }}
         onCancel={() => { setPanel(null); restore(); }} /> : panel === 'table' ? <>
         <label>{t('nativeDocument.tableRows')}<input type="number" min={1} max={50} value={rows}
@@ -471,7 +608,7 @@ export default function SuperDocToolbar({ instance, viewport, name, dirty, savin
         <button type="button" className="native-document-text-action native-document-save" disabled={!validLink || saving}
           onClick={() => { void run('link', { href: url.trim() }).then(ok => { if (ok) setPanel(null); }); }}>{t('richDocument.applyLink')}</button>
       </>}
-      {panel !== 'paragraph' && <button type="button" className="native-document-text-action" onClick={() => setPanel(null)}>{t('common.cancel')}</button>}
+      {panel !== 'paragraph' && panel !== 'equation' && <button type="button" className="native-document-text-action" onClick={() => setPanel(null)}>{t('common.cancel')}</button>}
     </div>}
   </div>;
 }

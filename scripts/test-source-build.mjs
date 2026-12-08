@@ -61,7 +61,7 @@ try {
 
   // Native DOCX transforms affect the shipped editor even when their importer
   // stays unchanged. Both a new transform and a later edit need a fresh build.
-  for (const name of ['vite-docx-line-breaks.ts', 'vite-docx-capabilities.ts']) {
+  for (const name of ['vite-docx-line-breaks.ts', 'vite-docx-capabilities.ts', 'vite-docx-equations.ts']) {
     write('scripts/' + name, 'export const revision = 1;');
     assert.equal((await prepare()).built, true, 'A new DOCX transform invalidates the cache');
     assert.equal((await prepare()).built, false);

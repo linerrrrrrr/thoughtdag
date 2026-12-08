@@ -255,7 +255,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
         <button type="button" onClick={() => void startDocxSession(session, true)}>{t('docx.retry')}</button></div>}
     </div>
     {toolbarInstance && showToolbar && createPortal(<div ref={toolbarRef} className={`${compact ? 'docx-toolbar-dock' : 'docx-toolbar-inline'}${readerToolbar ? ' reader-column' : ''} nodrag nopan nowheel`} data-type-surface="portal" data-superdoc-toolbar>
-      <SuperDocToolbar key={toolbarInstance.superdocId} instance={toolbarInstance} viewport={session.viewport} name={attachment.name} dirty={needsSave} saving={session.saving} canSave={!session.conflict}
+      <SuperDocToolbar key={toolbarInstance.superdocId} instance={toolbarInstance} viewport={session.viewport} name={attachment.name} dirty={needsSave} saving={session.saving} canSave={!session.conflict} equationDraftKey={session.key}
         readerStatus={readerToolbar ? status : undefined}
         onSave={save} onExport={exportFile} onHide={hideToolbar} />
     </div>, readerToolbar ?? document.body)}
