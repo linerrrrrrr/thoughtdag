@@ -1,6 +1,7 @@
 import { appSettings } from '../lib/disk-storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { officeDocumentBoundaryRef } from '../lib/office-document-session';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import MarkdownViewportAnchor from './MarkdownViewportAnchor';
@@ -61,7 +62,7 @@ import './ReaderContent.css';
 // copy is the readable surface there; "Recognize" rewrites page images into
 // Markdown through the same visible-extraction channel image nodes use.
 
-const SuperDocEditor = lazy(() => import('./SuperDocEditor'));
+const DocumentEditor = lazy(() => import('./DocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
 const PAGE_MARK_SPLIT = /<!--\s*tdag-page:(\d+)\s*-->/;
@@ -202,6 +203,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const projectId = useProjects(s => s.activeId) ?? 'default';
   const draftPrefix = `reader:${projectId}:${node.id}`;
   const layerRef = useRef<HTMLDivElement>(null);
+  const officeFrameRef = useMemo(() => ({ get current() { return officeDocumentBoundaryRef(layerRef).current; } }), []);
   const data = node.data;
   const documentAttachment = activeAttachment && isEditableDocument(activeAttachment) ? activeAttachment : undefined;
   const editableAttachment = documentAttachment && isDocxDocument(documentAttachment) ? documentAttachment : undefined;
@@ -357,7 +359,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
 
   const handleMouseUp = (event: React.MouseEvent) => {
     if (isViewerMode || editingMarkdown || event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest('[data-superdoc-editor], [data-reader-markdown-editor]')) return;
+    if (event.target instanceof Element && event.target.closest('[data-superdoc-editor], [data-office-document], [data-reader-markdown-editor]')) return;
     if (materialHighlighter.active) {
       const content = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-highlight-content]') : null;
       const selection = window.getSelection();
@@ -912,7 +914,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // Docked reading is a workspace: canvas clicks keep it open. Child
   // editors and selection popups own their own Escape before this layer.
   useDismissableLayer({
-    open: !docked || !!threadId, refs: [layerRef], dismissOnOutside: false, modal: !docked,
+    open: !docked || !!threadId, refs: [layerRef, officeFrameRef], dismissOnOutside: false, modal: !docked,
     onDismiss: () => { if (threadId) setThreadId(null); else close(); },
   });
 
@@ -1366,7 +1368,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               ) : editableAttachment && !readDocumentCopy ? (
                 nativeDocx
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
-                    <SuperDocEditor key={documentVisit} nodeId={node.id} attachment={nativeDocx} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                    <DocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeDocx} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
                       onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>
                   : <DocumentRichBody attachment={editableAttachment} />

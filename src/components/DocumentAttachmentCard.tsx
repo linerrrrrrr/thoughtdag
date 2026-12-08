@@ -6,7 +6,7 @@ import { isViewerMode } from '../lib/viewer';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import DocumentFreezeButton from './DocumentFreezeButton';
 import DocumentRichBody from './DocumentRichBody';
-const SuperDocEditor = lazy(() => import('./SuperDocEditor'));
+const DocumentEditor = lazy(() => import('./DocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
 function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost }: {
@@ -43,7 +43,7 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
       {attachment.type === 'application/pdf'
         ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} toolsHost={toolsHost} />
         : nativeDocx
-          ? <SuperDocEditor nodeId={nodeId} attachment={attachment} compact readOnly={isViewerMode}
+          ? <DocumentEditor nodeId={nodeId} attachment={attachment} compact readOnly={isViewerMode}
             onEditingChange={onNativeEditingChange} actionsHost={actionsHost} statusHost={statusHost} />
           : <>
             {!isViewerMode && isDocx && <p className={`shrink-0 text-control text-ink-faint ${short ? 'truncate' : 'mb-3'}`}>{t('document.legacySource')}</p>}

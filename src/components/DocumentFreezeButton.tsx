@@ -28,12 +28,16 @@ export default function DocumentFreezeButton({ nodeId, attachment }: { nodeId: s
     setPending(true);
     try {
       if (!frozen && hasNativeDocxSource(attachment)) {
-        const { prepareDocxFreeze } = await import('../lib/docx-session');
-        const result = await prepareDocxFreeze(projectId, nodeId, attachment.id, false, commit);
+        const { discoverDocumentEngine } = await import('../lib/document-engine');
+        const engine = await discoverDocumentEngine();
+        const prepareFreeze = engine === 'office'
+          ? (await import('../lib/office-document-session')).prepareOfficeFreeze
+          : (await import('../lib/docx-session')).prepareDocxFreeze;
+        const result = await prepareFreeze(projectId, nodeId, attachment.id, false, commit);
         if (result === 'needs-save' && await confirmDialog({
           title: attachment.name, message: t('document.freezeUnsaved'), confirmLabel: t('document.saveAndFreeze'),
           cancelLabel: t('document.continueEditing'), initialFocus: 'cancel',
-        })) await prepareDocxFreeze(projectId, nodeId, attachment.id, true, commit);
+        })) await prepareFreeze(projectId, nodeId, attachment.id, true, commit);
       } else {
         if (!frozen && attachment.type === 'application/pdf') {
           const { isPdfDocumentSaving } = await import('../lib/pdf-document-cache');

@@ -1,0 +1,73 @@
+/* The application owns the shell; the native editor owns every document pixel. */
+.office-document-workspace {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  min-width: 0;
+  height: min(76vh, 920px);
+}
+.office-document-workspace--compact { height: 430px; }
+[data-document-fill] > .office-document-workspace,
+[data-reader-body] .office-document-workspace { flex: 1; min-height: 0; height: 100%; }
+.office-document-chrome,
+.office-document-actions { display: flex; align-items: center; gap: var(--spacing-related); flex-shrink: 0; }
+.office-document-chrome { justify-content: space-between; padding: var(--spacing-related); flex-wrap: wrap; }
+.office-document-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-tight);
+  min-width: var(--spacing-control-size);
+  min-height: var(--spacing-control-size);
+  padding-inline: var(--spacing-related);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+}
+.office-document-actions button:hover:not(:disabled) { color: var(--color-ink); background: var(--color-wash); }
+.office-document-actions button:disabled { opacity: .4; }
+.office-document-actions button:focus-visible,
+.office-document-open:focus-visible,
+.office-document-state button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.office-document-notice { flex-shrink: 0; padding: var(--spacing-tight) var(--spacing-related); color: var(--color-ink-muted); }
+.office-document-notice button { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
+.office-document-drafts { display: flex; gap: var(--spacing-related); flex-wrap: wrap; }
+.office-document-body { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
+.office-document-host { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-wash); outline: none; }
+.office-document-open {
+  position: absolute;
+  inset: auto var(--spacing-related) var(--spacing-related) auto;
+  max-width: calc(100% - 2 * var(--spacing-related));
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-tight) var(--spacing-related);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  background: var(--color-card);
+  box-shadow: var(--shadow-sm);
+}
+.office-document-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: var(--spacing-related);
+  padding: var(--spacing-inset);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+}
+.office-document-state button { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
+.office-native-frame {
+  position: fixed;
+  transform-origin: 0 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: white;
+  color: black;
+  color-scheme: light;
+}
+.office-native-frame[hidden] { display: none; }
+.office-native-frame > iframe { display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 720px) { .office-document-workspace:not(.office-document-workspace--compact) { height: 70vh; } }
