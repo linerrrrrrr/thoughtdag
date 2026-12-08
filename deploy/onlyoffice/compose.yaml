@@ -2,11 +2,7 @@ name: thoughtdag-documents
 
 services:
   documents:
-    image: ${ONLYOFFICE_IMAGE:-thoughtdag-onlyoffice:10.0.0.169-cursor1}
-    build:
-      context: .
-      dockerfile: Dockerfile
-    pull_policy: never
+    image: ${ONLYOFFICE_IMAGE:-onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ONLYOFFICE_HTTP_PORT:-8080}:80"
@@ -30,6 +26,7 @@ services:
       - document-data:/var/www/onlyoffice/Data
       - document-cache:/var/lib/onlyoffice
       - document-logs:/var/log/onlyoffice
+      - document-fonts:/usr/share/fonts/truetype/custom
     shm_size: "256mb"
     stop_grace_period: 5m
     healthcheck:
@@ -43,3 +40,4 @@ volumes:
   document-data:
   document-cache:
   document-logs:
+  document-fonts:

@@ -1,4 +1,2 @@
 # Docker mounts this Bash script from the checkout, including on Windows.
 deploy/onlyoffice/healthcheck.sh text eol=lf
-# Unified diffs retain a space prefix on blank and tab-indented context lines.
-deploy/onlyoffice/patches/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

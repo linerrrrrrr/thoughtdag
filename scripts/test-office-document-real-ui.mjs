@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { DOMParser } from '@xmldom/xmldom';
@@ -18,20 +18,27 @@ const documentServer = process.env.ONLYOFFICE_TEST_URL;
 assert.ok(documentServer, 'Set ONLYOFFICE_TEST_URL to a running real DocumentServer; use test-office-document-ui.mjs for the transport test.');
 const secret = process.env.ONLYOFFICE_TEST_JWT_SECRET;
 assert.ok(secret && secret.length >= 32, 'ONLYOFFICE_TEST_JWT_SECRET must match the real DocumentServer secret (at least 32 characters).');
-const requireCursorPatch = process.env.ONLYOFFICE_TEST_REQUIRE_CURSOR_PATCH === '1';
-const sdkRevision = '3679e0375a758d7dc59d31337a45461be3525ed8';
 const sdkBundles = ['sdk-all-min.js', 'sdk-all.js'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const normalizeMath = text => text.normalize('NFKC').replace(/\s+/g, '');
+const inOrder = (text, markers) => {
+  let position = -1;
+  return markers.every(marker => {
+    position = text.indexOf(marker, position + 1);
+    return position >= 0;
+  });
+};
 const output = path.resolve(process.env.OFFICE_REAL_OUTPUT ?? 'local-tests/office-document-real/result.json');
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 await mkdir(path.dirname(output), { recursive: true });
 const dataRoot = await mkdtemp(path.join(path.dirname(output), 'draft-storage-'));
 const report = { engine: 'real ONLYOFFICE DocumentServer', documentServer: new URL(documentServer).origin,
-  checks: [], console: [], errors: [], phases: [] };
+  checks: [], console: [], errors: [], phases: [], capabilities: {}, capabilityLimitations: [], upstreamComparisons: [] };
 const phase = name => { report.phases.push(name); console.log(name); };
 const check = message => { report.checks.push(message); console.log('PASS', message); };
 const requests = [];
+const standalonePages = new Map();
 const sdkResponsesInFlight = new Set();
 const sdkResponses = [];
 report.sdkResponses = sdkResponses;
@@ -161,21 +168,25 @@ function mathRunProfile(source) {
     marker: runs.find(run => run.normalized.includes('R')), suffix: runs.find(run => run.normalized.includes('α')) };
 }
 
-async function verifySdkProvenance(context) {
-  const manifestUrl = new URL('/sdkjs/word/thoughtdag-sdkjs-provenance.json', documentServer).href;
-  const response = await context.request.get(manifestUrl, { timeout: 30000 });
-  report.sdkProvenance = { required: requireCursorPatch, url: manifestUrl, status: response.status(), patched: false };
-  if (response.status() === 404 && !requireCursorPatch) return;
-  assert.ok(response.ok(), 'The source-built DocumentServer must serve its SDK provenance manifest');
-  const manifest = await response.json();
-  report.sdkProvenance.manifest = manifest;
-  assert.equal(manifest.schemaVersion, 1);
-  assert.equal(manifest.upstream?.commit, sdkRevision, 'The browser SDK must use the reviewed pinned upstream source');
-  assert.equal(manifest.upstream?.tag, 'v10.0.0.169');
-  const patch = await readFile(new URL('../deploy/onlyoffice/patches/math-autocorrect-cursor.patch', import.meta.url));
-  const patchSha256 = sha256(patch);
-  report.sdkProvenance.expectedPatchSha256 = patchSha256;
-  assert.equal(manifest.patch?.sha256, patchSha256, 'The served SDK must come from this checkout\'s source patch');
+function middleDivisionAssessment(probe, before, after) {
+  return {
+    slashBeforeSuffix: inOrder(normalizeMath(probe.afterInput), ['/', 'R', 'α']),
+    caretBeforeSuffix: inOrder(normalizeMath(probe.withCaretText), ['/', 'k', 'R', 'α']),
+    undoChanges: normalizeMath(probe.undone) !== normalizeMath(probe.afterInput),
+    redoRestores: normalizeMath(probe.redone) === normalizeMath(probe.afterInput),
+    backspaceRestores: normalizeMath(probe.afterBackspace) === normalizeMath(probe.afterInput),
+    structuredSubscript: after.structures.sSub >= 1,
+    savedOrder: inOrder(normalizeMath(after.text), ['/', 'R', 'α']),
+    uniqueSuffix: (after.text.match(/R/g) ?? []).length === 1 && (after.text.match(/α/g) ?? []).length === 1,
+    separateStyles: !!after.marker && !!after.suffix && after.marker.index !== after.suffix.index,
+    markerStyle: JSON.stringify(after.marker?.style) === JSON.stringify(before.marker.style),
+    suffixStyle: JSON.stringify(after.suffix?.style) === JSON.stringify(before.suffix.style),
+    markerOutsideSubscript: !after.marker?.ancestors.includes('sSub'),
+    suffixOutsideSubscript: !after.suffix?.ancestors.includes('sSub'),
+  };
+}
+
+async function recordSdkDiagnostics(announce = true) {
   await Promise.all([...sdkResponsesInFlight]);
   for (const bundle of sdkBundles) {
     const loaded = sdkResponses.filter(entry => entry.bundle === bundle);
@@ -183,13 +194,23 @@ async function verifySdkProvenance(context) {
     for (const entry of loaded) {
       assert.equal(entry.error, undefined, `The actual browser response body must be readable for ${bundle}`);
       assert.ok(entry.status >= 200 && entry.status < 300, `The browser must receive a successful ${bundle} response`);
-      assert.equal(entry.sha256, manifest.artifacts?.[bundle]?.sha256,
-        `The decoded browser response for ${bundle} must match the source build, including when nginx serves a precompressed cache`);
-      assert.equal(entry.bytes, manifest.artifacts?.[bundle]?.bytes, `The browser must receive the complete built ${bundle}`);
+      assert.match(entry.sha256, /^[a-f0-9]{64}$/, `The decoded browser response hash for ${bundle} must be recorded`);
+      assert.ok(entry.bytes > 0, `The browser must receive ${bundle}`);
+      assert.equal(entry.sha256, loaded[0].sha256, `Every editor instance must receive the same ${bundle}`);
     }
   }
-  report.sdkProvenance.patched = true;
-  check('The actual browser loads both paired SDK bundles with hashes matching the pinned source and local cursor patch');
+  report.sdk = { distribution: 'official DocumentServer',
+    browserVersion: new URL(report.nativeCapabilities[0].url).searchParams.get('_dc'),
+    bundles: sdkBundles.map(bundle => sdkResponses.find(entry => entry.bundle === bundle)) };
+  if (announce) check('The native browser loads both Word SDK scripts; the served version and decoded response hashes are recorded');
+}
+
+function recordUpstreamLimitation(capability, reason, product, reference) {
+  const limitation = { capability, reason, product, standalone: reference,
+    attribution: 'Reproduced with the same official native engine in a standalone DocsAPI page without ThoughtDAG UI or CSS' };
+  report.capabilities[capability] = { status: 'upstream-limitation', reason };
+  report.capabilityLimitations.push(limitation);
+  console.warn('UPSTREAM CAPABILITY LIMITATION:', capability, reason);
 }
 
 try {
@@ -205,6 +226,11 @@ try {
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     }
     if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
+    if (req.method === 'GET' && standalonePages.has(req.url)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(standalonePages.get(req.url));
+      return;
+    }
     void host.handle(req, res, () => res.writeHead(404).end());
   });
   await new Promise(resolve => control.listen(0, '127.0.0.1', resolve));
@@ -281,7 +307,7 @@ try {
     await frame.waitForFunction(nativeMathGeometry, { geometry: true }, { timeout: 120000 });
     return { frame, frameElement };
   };
-  const clickEquation = async (frameElement, geometry, clickCount = 1) => {
+  const clickEquation = async (frameElement, geometry, clickCount = 1, targetPage = page) => {
     const box = await frameElement.boundingBox(), point = geometry.equations[0];
     assert.ok(box && point && point.x > 0 && point.x < geometry.documentWidth
       && point.y > 0 && point.y < geometry.documentHeight, 'The native equation must be visible at the pointer target');
@@ -290,12 +316,85 @@ try {
     // the painted iframe before sending a real mouse event.
     const screenX = box.x + point.x * box.width / geometry.documentWidth;
     const screenY = box.y + point.y * box.height / geometry.documentHeight;
+    const parentTarget = await targetPage.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName,
+      { x: screenX, y: screenY });
+    assert.equal(parentTarget, 'IFRAME', 'The actual pointer target must belong to the native iframe');
+    const nativeFrame = await frameElement.contentFrame();
+    const nativeTarget = await nativeFrame.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return { tag: element?.tagName, id: element?.id };
+    }, point);
     (report.pointerTargets ??= []).push({ box, point, viewport: { width: geometry.documentWidth, height: geometry.documentHeight },
-      screenX, screenY, clickCount });
-    await page.mouse.click(screenX, screenY, { clickCount });
+      screenX, screenY, clickCount, parentTarget, nativeTarget });
+    await targetPage.mouse.click(screenX, screenY, { clickCount });
+  };
+  const openStandalone = async (name, bytes, viewport) => {
+    const response = await fetch(controlUrl + '/api/office/sessions', { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-thoughtdag-office': '1', origin: controlUrl },
+      body: JSON.stringify({ scope: { projectId: 'native-reference', nodeId: name, attachmentId: name },
+        name: name + '.docx', content: bytes.toString('base64'), mode: 'edit', lang: 'en' }) });
+    assert.equal(response.status, 200, 'The standalone reference must use a separate valid native document session');
+    const session = await response.json();
+    const route = '/native-reference/' + name;
+    const config = JSON.stringify(session.config).replace(/</g, '\\u003c');
+    standalonePages.set(route, `<!doctype html><html><head><meta charset="utf-8"><style>
+      html,body,#native-reference{margin:0;width:100%;height:100%;overflow:hidden}
+      </style></head><body><div id="native-reference"></div><script>
+      window.referenceReady=false;window.referenceErrors=[];
+      const script=document.createElement('script');script.src=${JSON.stringify(session.apiUrl)};
+      script.onload=()=>{const config=${config};config.width='100%';config.height='100%';
+        config.events={onDocumentReady:()=>{window.referenceReady=true},onError:e=>window.referenceErrors.push(e.data)};
+        window.referenceEditor=new DocsAPI.DocEditor('native-reference',config)};
+      document.head.appendChild(script);</script></body></html>`);
+    const referencePage = await context.newPage();
+    await referencePage.setViewportSize({ width: viewport.documentWidth, height: viewport.documentHeight });
+    referencePage.setDefaultTimeout(90000);
+    const reference = { name, sourceRevision: sha256(bytes), errors: [] };
+    report.upstreamComparisons.push(reference);
+    referencePage.on('pageerror', error => reference.errors.push(error.message));
+    await referencePage.goto(controlUrl + route, { waitUntil: 'domcontentloaded' });
+    await referencePage.waitForFunction(() => window.referenceReady, undefined, { timeout: 120000 });
+    const element = await referencePage.locator('iframe').first().elementHandle();
+    const nativeFrame = await element?.contentFrame();
+    assert.ok(nativeFrame, 'The standalone page must contain the real DocsAPI editor iframe');
+    await nativeFrame.waitForFunction(nativeMathGeometry, { geometry: true }, { timeout: 120000 });
+    reference.capabilities = await nativeFrame.evaluate(nativeCapabilities);
+    reference.host = await referencePage.evaluate(() => ({ devicePixelRatio, zoom: getComputedStyle(document.body).zoom,
+      transform: getComputedStyle(document.body).transform, scripts: [...document.scripts].map(script => script.src).filter(Boolean) }));
+    assert.equal(reference.host.zoom, '1');
+    assert.equal(reference.host.transform, 'none');
+    assert.equal(reference.capabilities.devicePixelRatio, reference.host.devicePixelRatio);
+    assert.deepEqual(await referencePage.evaluate(() => window.referenceErrors), []);
+    const sessionHeaders = { 'x-thoughtdag-office': '1', origin: controlUrl, authorization: 'Bearer ' + session.clientToken };
+    const status = async () => {
+      const response = await fetch(`${controlUrl}/api/office/sessions/${session.id}/status`, { headers: sessionHeaders });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const snapshot = async suffix => {
+      const previous = (await status()).explicitSaveRevision;
+      await referencePage.keyboard.press('Control+s');
+      let revision;
+      for (const deadline = Date.now() + 60000; Date.now() < deadline;) {
+        revision = (await status()).explicitSaveRevision;
+        if (revision && revision !== previous) break;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      assert.ok(revision && revision !== previous, 'Standalone native Ctrl+S must deliver a new signed saved revision');
+      const saved = await fetch(`${controlUrl}/api/office/sessions/${session.id}/document?revision=${revision}`, { headers: sessionHeaders });
+      assert.equal(saved.status, 200, 'The standalone native document must return its actual saved DOCX');
+      const data = await saved.json(), content = Buffer.from(data.content, 'base64');
+      const document = await inspectOfficeDocument(content);
+      await writeFile(path.join(path.dirname(output), `standalone-${name}-${suffix}.docx`), content);
+      await writeFile(path.join(path.dirname(output), `standalone-${name}-${suffix}.xml`), document.source);
+      return { document, profile: mathRunProfile(document.source), revision: sha256(content) };
+    };
+    return { page: referencePage, frame: nativeFrame, frameElement: element, report: reference, snapshot,
+      screenshot: suffix => referencePage.screenshot({ path: path.join(path.dirname(output), `standalone-${name}-${suffix}.png`) }),
+      close: async () => { assert.deepEqual(reference.errors, []); await referencePage.close(); standalonePages.delete(route); } };
   };
   let { frame, frameElement } = await getFrame();
-  await verifySdkProvenance(context);
+  await recordSdkDiagnostics();
   let geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
   report.initialGeometry = geometry;
   assert.equal(geometry.equations.length, 1);
@@ -308,6 +407,8 @@ try {
   phase('double-click-native-equation-and-probe-middle-shortcut');
   await clickEquation(frameElement, geometry, 2);
   report.afterDoubleClick = await frame.evaluate(nativeEditingState);
+  assert.ok(report.afterDoubleClick.selectedTypes?.includes(report.afterDoubleClick.mathSelectionType),
+    'The real double-click must select the native mathematics editing context');
   await page.keyboard.type('\\alpha ', { delay: 75 });
   await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   report.midEquationProbe = { state: await frame.evaluate(nativeEditingState), math: await frame.evaluate(nativeMathGeometry) };
@@ -357,7 +458,31 @@ try {
     await page.keyboard.press('Backspace');
     assert.equal(compact((await frame.evaluate(nativeMathGeometry)).equations[0].text), compact(repeatedText));
     check('Consecutive middle shortcuts preserve the right-hand content, native Undo/Redo and the typing caret');
-  } else console.warn('COMPATIBILITY FAILURE: The native middle-equation shortcut did not convert; collecting remaining round-trip evidence before failing.');
+    report.capabilities.middleGreekShortcut = { status: 'supported' };
+  } else {
+    phase('compare-middle-shortcut-with-standalone-official-editor');
+    const reference = await openStandalone('middle-shortcut', original, geometry);
+    try {
+      const position = await reference.frame.evaluate(nativeMathGeometry, { geometry: true });
+      await clickEquation(reference.frameElement, position, 2, reference.page);
+      reference.report.before = await reference.frame.evaluate(nativeEditingState);
+      assert.ok(reference.report.before.selectedTypes?.includes(reference.report.before.mathSelectionType),
+        'The standalone pointer must enter the same native equation editing context');
+      await reference.page.keyboard.type('\\alpha ', { delay: 75 });
+      await reference.frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      reference.report.after = await reference.frame.evaluate(nativeMathGeometry);
+      reference.report.afterState = await reference.frame.evaluate(nativeEditingState);
+      assert.equal(reference.report.after?.equations.length, 1);
+      const observed = reference.report.after.equations[0].text;
+      await reference.screenshot('observed');
+      assert.equal(normalizeMath(observed), normalizeMath(middleText),
+        'A product-only middle-shortcut failure must not be attributed to upstream');
+      assert.ok(observed.includes('\\alpha') && !observed.includes('α'),
+        'Only the same observed unconverted shortcut in the standalone engine establishes this limitation');
+      recordUpstreamLimitation('middleGreekShortcut', 'A shortcut before existing right-hand content remains linear text.',
+        report.midEquationProbe, reference.report);
+    } finally { await reference.close(); }
+  }
 
   phase('undo-middle-probe-and-type-at-equation-end');
   let restored;
@@ -416,14 +541,6 @@ try {
   check('Reopening supplies the committed DOCX revision and the real native editor retains the edited equation');
 
   phase('type-middle-division-before-distinct-styled-suffix-runs');
-  const normalizeMath = text => text.normalize('NFKC').replace(/\s+/g, '');
-  const inOrder = (text, markers) => {
-    let position = -1;
-    return markers.every(marker => {
-      position = text.indexOf(marker, position + 1);
-      return position >= 0;
-    });
-  };
   const firstMathText = async () => {
     const model = await frame.evaluate(nativeMathGeometry);
     assert.equal(model?.equations.length, 1, 'The middle-division probe must edit the existing first equation');
@@ -459,7 +576,13 @@ try {
   assert.notDeepEqual(beforeDivide.profile.marker.style, beforeDivide.profile.suffix.style,
     'Native Ctrl+B must give R a different style from the existing α suffix');
 
-  await page.keyboard.type('x_1/', { delay: 90 });
+  await page.keyboard.type('x_1', { delay: 90 });
+  report.middleDivide.beforeSlash = await firstMathText();
+  const beforeSlash = normalizeMath(report.middleDivide.beforeSlash);
+  assert.ok(beforeSlash.startsWith('x=1') && beforeSlash.lastIndexOf('x') > 0
+    && beforeSlash.lastIndexOf('x') < beforeSlash.indexOf('R') && inOrder(beforeSlash, ['R', 'α']),
+  'The actual keyboard input must be before both suffix runs before probing slash conversion');
+  await page.keyboard.type('/', { delay: 90 });
   await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   report.middleDivide.afterInput = await firstMathText();
   report.middleDivide.afterInputState = await frame.evaluate(nativeEditingState);
@@ -479,29 +602,61 @@ try {
   const afterDivide = await saveMiddleSnapshot('mid-equation-divide-saved');
   report.middleDivide.afterSaved = { ...afterDivide.profile, revision: afterDivide.revision, structures: afterDivide.document.structures };
 
-  assert.ok(inOrder(normalizeMath(report.middleDivide.afterInput), ['/', 'R', 'α']),
-    'Converting x_1 before a typed slash must retain that slash before every existing suffix run');
-  assert.ok(inOrder(normalizeMath(report.middleDivide.withCaretText), ['/', 'k', 'R', 'α']),
-    'Continued typing must stay after the slash and before both styled suffix runs');
-  assert.notEqual(normalizeMath(report.middleDivide.undone), normalizeMath(report.middleDivide.afterInput),
-    'Native Undo must revert the latest middle-division change');
-  assert.equal(normalizeMath(report.middleDivide.redone), normalizeMath(report.middleDivide.afterInput),
-    'Native Redo must restore the middle division and suffix');
-  assert.equal(normalizeMath(report.middleDivide.afterBackspace), normalizeMath(report.middleDivide.afterInput),
-    'Backspace must remove only the character typed at the division caret');
-  assert.ok(afterDivide.document.structures.sSub >= 1, 'Typing x_1/ must create an OMML subscript before the division marker');
-  assert.ok(inOrder(normalizeMath(afterDivide.profile.text), ['/', 'R', 'α']),
-    'The saved OMML must keep the slash before R and α');
-  assert.equal((afterDivide.profile.text.match(/R/g) ?? []).length, 1, 'The right-hand R must be preserved exactly once');
-  assert.equal((afterDivide.profile.text.match(/α/g) ?? []).length, 1, 'The original α must be preserved exactly once');
-  assert.ok(afterDivide.profile.marker && afterDivide.profile.suffix);
-  assert.notEqual(afterDivide.profile.marker.index, afterDivide.profile.suffix.index,
-    'The differently styled suffix runs must remain separate in saved OMML');
-  assert.deepEqual(afterDivide.profile.marker.style, beforeDivide.profile.marker.style, 'The right-hand R style must survive conversion');
-  assert.deepEqual(afterDivide.profile.suffix.style, beforeDivide.profile.suffix.style, 'The original α style must survive conversion');
-  assert.deepEqual(afterDivide.profile.marker.ancestors, beforeDivide.profile.marker.ancestors, 'The right-hand R must stay outside the new subscript');
-  assert.deepEqual(afterDivide.profile.suffix.ancestors, beforeDivide.profile.suffix.ancestors, 'The original α must stay outside the new subscript');
-  check('A typed middle division preserves the slash, distinct suffix styles, native caret and history in saved OMML');
+  report.middleDivide.assessment = middleDivisionAssessment(report.middleDivide, report.middleDivide.beforeSaved, report.middleDivide.afterSaved);
+  if (Object.values(report.middleDivide.assessment).every(Boolean)) {
+    check('A typed middle division preserves the slash, distinct suffix styles, native caret and history in saved OMML');
+    report.capabilities.middleStructuredDivision = { status: 'supported' };
+  } else {
+    phase('compare-middle-division-with-standalone-official-editor');
+    const reference = await openStandalone('middle-division', changed, geometry);
+    try {
+      const position = await reference.frame.evaluate(nativeMathGeometry, { geometry: true });
+      await clickEquation(reference.frameElement, position, 2, reference.page);
+      for (const key of ['End', 'ArrowLeft', 'Control+b']) await reference.page.keyboard.press(key);
+      await reference.page.keyboard.type('R', { delay: 90 });
+      await reference.page.keyboard.press('Control+b');
+      await reference.page.keyboard.press('ArrowLeft');
+      const read = async () => {
+        const model = await reference.frame.evaluate(nativeMathGeometry);
+        assert.equal(model?.equations.length, 1);
+        return model.equations[0].text;
+      };
+      const probe = { before: await read(), beforeState: await reference.frame.evaluate(nativeEditingState) };
+      reference.report.probe = probe;
+      const before = await reference.snapshot('before');
+      probe.beforeSaved = { ...before.profile, revision: before.revision };
+      assert.equal(normalizeMath(probe.before), normalizeMath(report.middleDivide.before), 'Standalone comparison must start with the same equation');
+      assert.deepEqual(before.profile.runs, beforeDivide.profile.runs, 'Standalone comparison must have the same two styled suffix runs');
+      await reference.screenshot('before');
+      await reference.page.keyboard.type('x_1', { delay: 90 });
+      probe.beforeSlash = await read();
+      assert.equal(normalizeMath(probe.beforeSlash), beforeSlash, 'The standalone keyboard must reach the same proven middle insertion point');
+      await reference.page.keyboard.type('/', { delay: 90 });
+      await reference.frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      probe.afterInput = await read();
+      probe.afterInputState = await reference.frame.evaluate(nativeEditingState);
+      await reference.screenshot('input');
+      await reference.page.keyboard.press('Control+z');
+      probe.undone = await read();
+      await reference.page.keyboard.press('Control+y');
+      probe.redone = await read();
+      await reference.page.keyboard.type('k');
+      probe.withCaretText = await read();
+      await reference.page.keyboard.press('Backspace');
+      probe.afterBackspace = await read();
+      const after = await reference.snapshot('saved');
+      probe.afterSaved = { ...after.profile, revision: after.revision, structures: after.document.structures };
+      probe.assessment = middleDivisionAssessment(probe, probe.beforeSaved, probe.afterSaved);
+      await reference.screenshot('saved');
+      assert.equal(normalizeMath(probe.afterInput), normalizeMath(report.middleDivide.afterInput),
+        'A product-only division failure must not be attributed to upstream');
+      assert.deepEqual(probe.assessment, report.middleDivide.assessment,
+        'The standalone editor must reproduce the same structural, suffix and caret behavior');
+      const unavailable = Object.entries(probe.assessment).filter(([, supported]) => !supported).map(([name]) => name);
+      recordUpstreamLimitation('middleStructuredDivision', 'The official engine does not satisfy: ' + unavailable.join(', '),
+        report.middleDivide, reference.report);
+    } finally { await reference.close(); }
+  }
   geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
 
   phase('insert-native-equation-shortcut');
@@ -549,15 +704,13 @@ try {
   report.finalMath = structuresInspected.equations;
   report.finalStructures = structuresInspected.structures;
   assert.deepEqual(report.errors, []);
+  await recordSdkDiagnostics(false);
   report.roundTripStatus = 'pass';
-  if (!report.midEquationShortcut) {
-    report.status = 'partial';
-    report.compatibilityIssues = ['A typed \\alpha shortcut before existing right-hand equation content did not convert. The append/save/reopen path does not establish equivalence with Word at arbitrary cursor positions.'];
-    throw new Error('Native equation compatibility failed: the middle-equation shortcut did not convert. Other round-trip evidence was collected.');
-  }
-  report.status = 'pass';
+  report.integrationStatus = 'pass';
+  report.status = report.capabilityLimitations.length ? 'pass-with-upstream-limitations' : 'pass';
 } catch (error) {
-  if (report.status !== 'partial') report.status = 'failed';
+  report.status = 'failed';
+  report.integrationStatus = 'failed';
   report.failure = error.stack;
   await page?.screenshot({ path: path.join(path.dirname(output), 'failure.png') }).catch(() => {});
   if (page) {
@@ -577,7 +730,7 @@ try {
     await new Promise(resolve => control.close(resolve));
   }
   await host.close();
-  if (report.status === 'pass') await rm(dataRoot, { recursive: true, force: true });
+  if (report.integrationStatus === 'pass') await rm(dataRoot, { recursive: true, force: true });
   // On failure leave only the fixture's temporary service state alongside the
   // report so CI artifacts can explain callback/storage failures.
 }

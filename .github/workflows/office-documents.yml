@@ -68,7 +68,6 @@ jobs:
       VITE_DOCX_ENGINE: onlyoffice
       ONLYOFFICE_TEST_URL: http://127.0.0.1:8080
       ONLYOFFICE_TEST_CALLBACK_BASE_URL: http://host.docker.internal:3002
-      ONLYOFFICE_TEST_REQUIRE_CURSOR_PATCH: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,9 +80,8 @@ jobs:
           office_test_secret="$(openssl rand -hex 32)"
           echo "::add-mask::$office_test_secret"
           echo "ONLYOFFICE_TEST_JWT_SECRET=$office_test_secret" >> "$GITHUB_ENV"
-      - name: Build and start the pinned native document engine
+      - name: Start the pinned official document server
         run: |
-          docker build --tag thoughtdag-office-test:local deploy/onlyoffice
           docker run -d --name thoughtdag-office-test --shm-size=1g \
             --add-host=host.docker.internal:host-gateway \
             -p 127.0.0.1:8080:80 \
@@ -94,7 +92,7 @@ jobs:
             -e JWT_SECRET="$ONLYOFFICE_TEST_JWT_SECRET" \
             -e ALLOW_PRIVATE_IP_ADDRESS=true -e ALLOW_META_IP_ADDRESS=false \
             -e PLUGINS_ENABLED=false -e EXAMPLE_ENABLED=false -e WOPI_ENABLED=false \
-            thoughtdag-office-test:local
+            onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
           for office_attempt in {1..160}; do
             if [[ "$(docker inspect --format '{{.State.Health.Status}}' thoughtdag-office-test)" == "healthy" ]]; then
               exit 0
@@ -111,6 +109,7 @@ jobs:
           docker logs thoughtdag-office-test > local-tests/office-document-real/service.log 2>&1 || true
           docker top thoughtdag-office-test -eo pid,ppid,args > local-tests/office-document-real/processes.log 2>&1 || true
           docker inspect --format '{{json .State.Health}}' thoughtdag-office-test > local-tests/office-document-real/health.json 2>&1 || true
+          docker image inspect --format '{{json .RepoDigests}}' onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3 > local-tests/office-document-real/image-digests.json 2>&1 || true
           docker cp thoughtdag-office-test:/var/log/onlyoffice/documentserver local-tests/office-document-real/service-logs || true
       - name: Keep native screenshots and round-trip documents
         if: always()
