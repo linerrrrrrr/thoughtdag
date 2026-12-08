@@ -986,11 +986,14 @@ try {
   check('Clicking ordinary document text exits mathematical editing and keeps the caret and typing inside the document');
 
   const waitForTable = async (tableIndex, condition = () => true) => {
+    let latest = null;
     for (const deadline = Date.now() + 15000; Date.now() < deadline;) {
       const value = await frame.evaluate(nativeTableGeometry, { tableIndex });
+      latest = value;
       if (value && condition(value)) return value;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
+    (report.tableWaitFailures ??= []).push({ tableIndex, latest });
     throw new Error('The fully visible native table borders and expected column widths did not stabilize');
   };
   const hoverTableEdge = async (table, edge) => {
@@ -1033,11 +1036,18 @@ try {
     report.interaction.tables.push(tableProbe);
     const start = await hoverTableEdge(before, edge);
     tableProbe.start = start;
+    const edgePosition = value => edge === 'outer' ? value.borders.rightX : value.borders.dividerX;
+    const screenScale = start.box.width / before.documentWidth;
+    const edgeDisplacement = value => Math.abs(edgePosition(value) - edgePosition(before)) * screenScale;
     await page.screenshot({ path: path.join(path.dirname(output), name + '-before.png') });
     await page.mouse.down();
     await page.mouse.move(start.screenX + 40, start.screenY, { steps: 8 });
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.mouse.up();
-    const resized = await waitForTable(tableIndex, value => value.table.widths.some((width, column) => Math.abs(width - before.table.widths[column]) > 635));
+    // The native model updates before the canvas repaints. Require both states
+    // to reflect the real gesture before checking or using the moved border.
+    const resized = await waitForTable(tableIndex, value => value.table.widths.some((width, column) => Math.abs(width - before.table.widths[column]) > 635)
+      && edgeDisplacement(value) > 10);
     tableProbe.resized = resized;
     assert.equal(resized.table.id, before.table.id, 'A column resize must keep the native table identity');
     assert.deepEqual(resized.table.cells, before.table.cells);
@@ -1050,22 +1060,32 @@ try {
     const refreshed = await waitForTable(tableIndex);
     const returnStart = await hoverTableEdge(refreshed, edge);
     tableProbe.returnStart = returnStart;
-    await page.mouse.down();
-    await page.mouse.move(start.screenX, returnStart.screenY, { steps: 8 });
-    await page.mouse.up();
+    // The native ruler snaps ordinary dragging to 2.5 mm. Use its real Alt
+    // precision gesture to return to a width that is not on that grid.
+    tableProbe.restoreModifier = 'Alt';
+    await page.keyboard.down('Alt');
+    try {
+      await page.mouse.down();
+      await page.mouse.move(start.screenX, returnStart.screenY, { steps: 8 });
+      await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.mouse.up();
+    } finally { await page.keyboard.up('Alt'); }
     const tableScreenWidth = (before.borders.rightX - before.borders.leftX) * start.box.width / before.documentWidth;
     const tolerance = before.table.widths.reduce((sum, width) => sum + width, 0) / tableScreenWidth * 2 + 635;
-    const restoredTable = await waitForTable(tableIndex, value => value.table.widths.every((width, column) => Math.abs(width - before.table.widths[column]) <= tolerance));
+    const restoredTable = await waitForTable(tableIndex, value => value.table.widths.every((width, column) => Math.abs(width - before.table.widths[column]) <= tolerance)
+      && edgeDisplacement(value) <= 2);
     tableProbe.restored = restoredTable;
     tableProbe.restoreToleranceEmu = tolerance;
     assert.equal(restoredTable.table.id, before.table.id);
     assert.deepEqual(restoredTable.table.cells, before.table.cells);
+    const restoredPoint = await nativePoint(frameElement, restoredTable, { x: edgePosition(restoredTable), y: restoredTable.dragPoint.y });
+    assert.ok(Math.abs(restoredPoint.screenX - start.screenX) <= 2, 'The actual table edge must return to its original screen position');
     const restoredSaved = await saveInteraction(name + '-restored');
     tableProbe.restoredSaved = restoredSaved;
     verifySavedGrid(restoredSaved, restoredTable.table, tableIndex);
     await assertInteractionFocus();
     report.capabilities[name] = { status: 'supported' };
-    check(`A real ${edge === 'outer' ? 'outer table edge' : 'internal column edge'} drag changes and restores ${name} column widths in saved DOCX without changing cell text`);
+    check(`A real ${edge === 'outer' ? 'outer table edge' : 'internal column edge'} drag changes ${name} widths and native Alt-drag restores them in saved DOCX without changing cell text`);
   }
   assert.deepEqual(report.errors, []);
   await recordSdkDiagnostics(false);
