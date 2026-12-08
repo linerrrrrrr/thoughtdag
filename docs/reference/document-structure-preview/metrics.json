@@ -1,0 +1,59 @@
+{
+  "metrics": {
+    "0": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 12,
+      "snippetCharacters": 0
+    },
+    "40": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 4,
+      "snippetCharacters": 921
+    },
+    "80": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 3,
+      "snippetCharacters": 1828
+    },
+    "120": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 3,
+      "snippetCharacters": 2738
+    },
+    "300": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 2,
+      "snippetCharacters": 6832
+    },
+    "600": {
+      "layout": "wide",
+      "width": 1200,
+      "height": 810,
+      "fits": true,
+      "overflow": false,
+      "visibleStructures": 2,
+      "snippetCharacters": 8827
+    }
+  },
+  "errors": []
+}

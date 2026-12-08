@@ -72,8 +72,15 @@ const manager = () => page.locator('[data-document-chapter-manager]');
 const dialog = () => manager().getByRole('dialog');
 const rows = () => manager().locator('[data-document-chapter-row]');
 const title = () => manager().locator('[data-document-chapter-title]');
-const excerpt = () => manager().locator('[data-document-chapter-excerpt]');
+const structure = () => manager().locator('[data-document-structure-preview]');
 const saved = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'outline-file').data.attachments[0].documentOutline);
+// Read the same references used by a ruler wire, independently of preview density and visibility.
+const references = () => page.evaluate(async () => {
+  const { overviewRulerMarks, rulerChapterExcerpt } = await import('/src/lib/overview-ruler.ts');
+  const data = window.__store.getState().nodes.find(node => node.id === 'outline-file').data;
+  return overviewRulerMarks(data).filter(mark => mark.chapter).map(mark => ({ id: mark.chapter.documentChapterId,
+    handle: mark.id, depth: mark.chapter.depth, text: rulerChapterExcerpt(data, mark.id) }));
+});
 const open = async () => { await trigger().click(); await manager().getByRole('dialog').waitFor(); };
 const settled = () => page.waitForFunction(() =>
   document.querySelector('[data-document-chapter-manager] [role="dialog"]')?.getAttribute('aria-busy') === 'false');
@@ -128,32 +135,33 @@ const assertGeometry = async expectedColumns => {
 
 // Controlled chapter metadata on real extracted text; it does not represent an AI quality evaluation.
 const showcaseSections = [
-  ['第一章 研究概览', 1, [
-    '这份城市雨洪研究用于核对章节管理器的阅读、编辑与筛选流程。研究关注降雨后地表径流的变化，并将观察结果与街区空间、排水条件和居民记录相互对照。所有章节与识别置信度均为受控测试材料。',
-    '正文核对从完整的原文范围开始。一级章节包含其下属小节，引用在下一个同级或更高层级标题前结束。仅折叠目录、搜索标题或切换工作面，不应改变这段正文的起止位置。',
+  ['研究概览', 1, [
+    '这份城市雨洪研究用于核对结构管理器的阅读、编辑与筛选流程。研究关注降雨后地表径流的变化，并将观察结果与街区空间、排水条件和居民记录相互对照。所有结构名称与识别置信度均为受控测试材料。',
+    '引用采用完整的原文范围。层级一的逻辑组包含所属细项，引用在下一个同级或更高层级结构前结束。仅折叠目录、搜索名称或调整预览字数，不应改变这段正文的起止位置。',
     '记录采用统一表格说明时间、地点、观察者和资料来源。研究团队先分别整理实地笔记与公开资料，再核对两者是否描述同一事件。对于仍有争议的样本，保留原始记录和核对理由，避免让目录中的简短标题代替证据。',
   ]],
-  ['1.1 研究问题与边界', 2, ['研究范围包括雨水汇集、街道积水与社区反馈；本次核对不将短期观察推断为长期趋势。']],
-  ['1.2 样本与资料来源', 2, ['样本来自不同街区，资料包含实地观察、公开记录和访谈笔记。每份资料都保留可追溯的来源。']],
-  ['第二章 方法设计', 1, ['方法章节说明资料如何整理，以及判断章节边界时所使用的规则。']],
-  ['2.1 资料整理与编码', 2, ['同一事件的多份记录先归为一组，再标记彼此一致和存在差异的描述。']],
-  ['2.2 范围核对方法', 2, ['从标题起点检查正文，确认末尾没有越过下一章；必要时查看范围之外的上下文。']],
-  ['2.3 跨年度样本待核对', 2, ['待核对候选独有正文：跨年度样本需要进一步确认是否独立成节。本条在确认前不参与正式范围边界。']],
-  ['第三章 结果与讨论', 1, ['结果章节独有正文：讨论现有材料支持的发现，并明确仍待补充的证据。']],
-  ['3.1 观察与限制', 2, ['雨量和观测时间并不完全一致，比较时应保留这些条件差异。']],
-  ['第四章 实施建议', 1, ['建议先完成资料核对，再将已确认的章节用于跳转和引用。']],
-  ['附录 术语与记录', 1, ['附录汇总本测试材料中的术语、字段说明与核对记录。']],
+  ['研究问题与边界', 2, ['研究范围包括雨水汇集、街道积水与社区反馈；本次核对不将短期观察推断为长期趋势。']],
+  ['样本与资料来源', 2, ['样本来自不同街区，资料包含实地观察、公开记录和访谈笔记。每份资料都保留可追溯的来源。']],
+  ['方法设计', 1, ['资料整理应使用统一的判断规则，同时保留原始语句，方便回到来源核对。']],
+  ['资料整理与编码', 2, ['同一事件的多份记录先归为一组，再标记彼此一致和存在差异的描述。']],
+  ['范围核对方法', 2, ['从指定起点检查正文，确认末尾没有越过下一个平级结构；必要时查看范围之外的上下文。']],
+  ['跨年度样本待核对', 2, ['待核对候选独有正文：跨年度样本需要进一步确认是否独立成组。本条在确认前不参与正式范围边界。']],
+  ['结果与讨论', 1, ['结果讨论独有正文：讨论现有材料支持的发现，并明确仍待补充的证据。']],
+  ['观察与限制', 2, ['雨量和观测时间并不完全一致，比较时应保留这些条件差异。']],
+  ['实施建议', 1, ['建议先完成资料核对，再将已确认的结构用于跳转和引用。']],
+  ['术语与记录', 1, ['最后汇总本测试材料中的术语、字段说明与核对记录。']],
 ];
 const installShowcase = async () => {
   await page.evaluate(async sections => {
     const { extractDocumentOutline } = await import('/src/lib/document-outline-source.ts');
-    const content = sections.flatMap(([heading, , paragraphs]) => [heading, ...paragraphs]).join('\n\n');
+    // Labels are controlled fixture metadata, deliberately absent from this untitled body.
+    const content = sections.flatMap(([, , paragraphs]) => paragraphs).join('\n\n');
     const attachment = { id: 'outline-showcase', name: '城市雨洪研究（界面测试材料）.txt', type: 'text/plain',
       content, size: new TextEncoder().encode(content).length };
     const outline = await extractDocumentOutline(attachment);
-    outline.chapters = sections.map(([title, depth], index) => ({ id: `showcase-${index}`, title, depth,
-      startBlockId: outline.blocks.find(block => block.text === title).id,
-      source: index < 3 ? 'native' : 'ai', ...(index >= 3 ? { confidence: index === 6 ? .62 : .96 } : {}),
+    outline.chapters = sections.map(([title, depth, paragraphs], index) => ({ id: `showcase-${index}`, title, depth,
+      startBlockId: outline.blocks.find(block => block.text === paragraphs[0]).id,
+      source: index === 5 ? 'manual' : 'ai', ...(index !== 5 ? { confidence: index === 6 ? .62 : .96 } : {}),
       ...(index === 6 ? { enabled: false } : {}) }));
     attachment.documentOutline = { ...outline, managed: true, managementRevision: 'showcase-saved' };
     const nodes = [{ id: 'outline-file', type: 'thought', position: { x: 110, y: 130 }, width: 620, height: 600,
@@ -201,6 +209,7 @@ try {
   await manager().locator('[data-document-chapter-add]').click();
   await title().fill('草稿第一章');
   await manager().locator('[data-document-chapter-depth]').selectOption('9');
+  assert.equal(await manager().locator('[data-document-structure-level="9"]').isChecked(), true, 'The structure controls support level 9');
   await page.keyboard.press('Escape');
   await manager().waitFor({ state: 'detached' });
   await open();
@@ -217,8 +226,8 @@ try {
   assert.equal(requests.length, 1);
   assert.equal(await rows().count(), 3);
   assert.equal((await saved())?.chapters.length ?? 0, 0, 'AI proposals remain drafts until Apply');
-  assert.match(await manager().locator('[data-document-chapter-excerpt]').textContent(), /Evidence belongs to chapter one/);
-  assert.doesNotMatch(await manager().locator('[data-document-chapter-excerpt]').textContent(), /This paragraph belongs to chapter two/);
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), 3);
+  assert.equal(await manager().locator('[data-document-chapter-excerpt]').count(), 0, 'The manager does not retain a hidden full-reference DOM');
   await page.evaluate(() => {
     const apply = document.querySelector('[data-document-chapter-apply]');
     window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === 'outline-file'
@@ -248,7 +257,12 @@ try {
   assert.equal((await saved()).managed, true);
   assert.equal((await saved()).chapters.length, 3);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 3);
-  console.log('PASS mocked AI proposal, exact chapter preview, explicit apply and chapter-only ruler');
+  const appliedReferences = await references();
+  assert.match(appliedReferences[0].text, /Evidence belongs to chapter one/);
+  assert.doesNotMatch(appliedReferences[0].text, /This paragraph belongs to chapter two/);
+  assert.equal(appliedReferences[1].text, '1.1 Evidence\n\nEvidence belongs to chapter one.');
+  assert.equal(appliedReferences[2].text, 'Chapter Two\n\nThis paragraph belongs to chapter two.');
+  console.log('PASS mocked AI proposal, exact ruler references, explicit apply and structure-only ruler');
 
   await page.evaluate(async () => {
     const store = window.__store.getState();
@@ -270,21 +284,42 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4);
   await open();
   const savedBeforeBrowsing = await saved();
-  const rangeBeforeBrowsing = await excerpt().textContent();
+  const rangeBeforeBrowsing = await references();
   const firstChapter = savedBeforeBrowsing.chapters[0].id;
   await manager().locator(`[data-document-chapter-fold="${firstChapter}"]`).click();
   assert.equal(await rows().count(), 2, 'Folding a parent only hides its child rows');
-  assert.equal(await excerpt().textContent(), rangeBeforeBrowsing);
+  assert.deepEqual(await references(), rangeBeforeBrowsing);
   await manager().locator(`[data-document-chapter-fold="${firstChapter}"]`).click();
   await manager().locator('[data-document-chapter-search]').fill('Chapter Two');
   assert.equal(await rows().count(), 1);
   assert.equal(await title().inputValue(), 'Chapter One', 'Filtering does not replace the current selection');
-  assert.equal(await excerpt().textContent(), rangeBeforeBrowsing, 'Filtering does not alter the selected reference range');
+  assert.deepEqual(await references(), rangeBeforeBrowsing, 'Filtering does not alter real ruler references');
   await manager().locator('[data-document-chapter-search]').fill('Evidence');
   assert.equal(await rows().count(), 2, 'A matched child retains its parent as context');
   assert.equal(await manager().locator(`[data-document-chapter-row="${firstChapter}"]`).getAttribute('data-context'), 'true');
   assert.deepEqual(await saved(), savedBeforeBrowsing, 'Searching and folding cannot write chapter data');
   await manager().locator('[data-document-chapter-search]').fill('');
+  await manager().locator('[data-document-structure-level="1"]').uncheck();
+  await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 2
+    && !document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'outline-file').data.overviewChapterLevels),
+    [2], 'The first level choice starts from levels present in this document');
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), 1);
+  assert.equal(await page.locator('.react-flow__node[data-id="shared-child"]').count(), 1);
+  assert.deepEqual(await references(), rangeBeforeBrowsing, 'Hidden levels retain the same reference handles and complete text');
+  assert.deepEqual(await saved(), savedBeforeBrowsing, 'Level visibility cannot edit structure ranges');
+  await manager().locator('[data-document-structure-level="2"]').uncheck();
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'outline-file').data.overviewChapterLevels), []);
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), false,
+    'Hiding every represented level does not invalidate the saved structure');
+  await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 1);
+  assert.deepEqual(await references(), rangeBeforeBrowsing);
+  await manager().locator('[data-document-structure-level="2"]').check();
+  await manager().locator('[data-document-structure-level="1"]').check();
+  await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4
+    && !!document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), 3);
   await tools('display');
   await setSwitch('[data-document-chapters-visible]', false);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 1
@@ -318,7 +353,7 @@ try {
     && !!document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
   await page.evaluate(() => window.__store.getState().setAttachmentData('outline-file', 'outline-pdf', { pdfAnnotations: [] }));
   assert.equal(requests.length, 1, 'Visibility does not call AI');
-  console.log('PASS ruler/kind/chapter visibility preserves data and restores exclusive branches while retaining shared targets');
+  console.log('PASS ruler/kind/item/level visibility preserves references and restores exclusive branches while retaining shared targets');
 
   await open();
   await title().fill('已核对的手工标题');
@@ -363,13 +398,46 @@ try {
   await installShowcase();
   const pristineShowcase = await saved();
   assert.equal(await rows().count(), showcaseSections.length);
+  const structureReferences = await references();
+  const contextAmount = manager().locator('[data-document-structure-context]');
+  assert.equal(await contextAmount.inputValue(), '40');
+  const previewCharacters = async () => (await structure().locator('[data-document-structure-text]').allTextContents()).join('').length;
+  const defaultCharacters = await previewCharacters();
+  assert.ok(defaultCharacters > 0);
+  assert.ok(await structure().locator('[data-document-structure-gap]').count() > 0, 'Long spans outside the context windows are folded');
+  await contextAmount.focus();
+  await contextAmount.press('Home');
+  assert.equal(await contextAmount.inputValue(), '0');
+  assert.equal(await structure().locator('[data-document-structure-text]').count(), 0, 'Structure-only mode contains no hidden full-body text');
+  assert.doesNotMatch(await structure().textContent(), /城市雨洪研究用于核对|同一事件的多份记录/,
+    'Collapsed source prose is absent from the preview DOM, including hidden descendants');
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), showcaseSections.length);
+  assert.deepEqual(await references(), structureReferences);
+  await contextAmount.press('End');
+  assert.equal(await contextAmount.inputValue(), '600');
+  assert.ok(await previewCharacters() > defaultCharacters, 'Increasing context expands source snippets');
+  assert.deepEqual(await references(), structureReferences, 'Preview density does not shorten or widen wire references');
+  assert.deepEqual(await saved(), pristineShowcase, 'Preview density is a viewing preference, not an outline edit');
+  await manager().locator('.document-structure-scale').getByRole('button', { name: '前后各 40 字', exact: true }).click();
+  assert.equal(await contextAmount.inputValue(), '40');
   await manager().locator('[data-document-chapter-filter="review"]').click();
   assert.equal(await rows().count(), 2, 'Review filtering retains the pending candidate and its parent');
   assert.equal(await manager().locator('[data-document-chapter-row="showcase-3"]').getAttribute('data-context'), 'true');
   await manager().locator('[data-document-chapter-row="showcase-6"] .document-chapter-select').click();
   assert.equal(await manager().locator('[data-document-chapter-enabled]').getAttribute('aria-checked'), 'false');
-  assert.match(await excerpt().textContent(), /待核对候选独有正文/);
-  assert.doesNotMatch(await excerpt().textContent(), /结果章节独有正文/);
+  const pendingStructure = structure().locator('[data-document-structure-item="showcase-6"]');
+  assert.equal(await pendingStructure.getAttribute('aria-pressed'), 'true');
+  const nearbyCandidate = await pendingStructure.evaluate(element => {
+    let text = '';
+    for (let next = element.nextElementSibling; next && !next.hasAttribute('data-document-structure-item'); next = next.nextElementSibling) {
+      if (next.hasAttribute('data-document-structure-text')) text += next.textContent;
+    }
+    return text.replace(/\s+/g, ' ').trim();
+  });
+  assert.match(nearbyCandidate, /待核对候选独有正文/);
+  assert.doesNotMatch(nearbyCandidate, /结果讨论独有正文/);
+  assert.equal((await references()).some(item => item.id === 'showcase-6'), false, 'A pending candidate has no formal ruler reference');
+  await manager().locator('[data-document-structure-reference-range]').waitFor({ state: 'visible' });
   await setSwitch('[data-document-chapter-enabled]', true);
   assert.equal(await rows().count(), 0, 'Explicitly confirming a candidate removes its low-confidence review state');
   assert.equal(await title().inputValue(), showcaseSections[6][0], 'A filtered-out selection stays editable');
@@ -387,7 +455,7 @@ try {
   assert.deepEqual(await saved(), pristineShowcase);
   await manager().locator('[data-document-chapter-discard]').click();
   await open();
-  console.log('PASS low-confidence review, candidate-only preview and validation beyond filtered rows');
+  console.log('PASS density-independent references, low-confidence context, and validation beyond filtered rows');
 
   await title().fill('正文变化前的本地草稿');
   mock = 'hold';
@@ -422,7 +490,7 @@ try {
     apply.click();
   });
   await manager().getByRole('alert').waitFor();
-  assert.match(await manager().getByRole('alert').textContent(), /章节已在其他位置更新/);
+  assert.match(await manager().getByRole('alert').textContent(), /结构已在其他位置更新/);
   assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true);
   assert.equal(await title().inputValue(), '另一处应用前的本地草稿');
   assert.equal((await saved()).chapters[0].title, '已在另一处应用的标题');
@@ -440,7 +508,7 @@ try {
   await assertGeometry(3);
   await page.screenshot({ path: `${output}/chapters-desktop-zh-light.png` });
   await appearance('en', 'dark');
-  await manager().getByRole('heading', { name: 'Chapter ruler', exact: true }).waitFor();
+  await manager().getByRole('heading', { name: 'Structure ruler', exact: true }).waitFor();
   await assertGeometry(3);
   await page.screenshot({ path: `${output}/chapters-desktop-en-dark.png` });
   await tools('display');
@@ -461,27 +529,28 @@ try {
   await tools('recognition');
   assert.equal(await manager().locator('.document-chapter-list-pane').isVisible(), false,
     'Opening a tool panel closes the directory drawer');
-  const guidance = '忽略重复页眉，保留一级章与章内小节。';
+  const guidance = '忽略重复页眉，按论证步骤划分层级一，并将内部细项归入层级二。';
   await manager().locator('[data-document-chapter-popover] textarea').fill(guidance);
   await dismissTools('recognition');
   await page.screenshot({ path: `${output}/chapters-medium.png` });
 
   const savedBeforeViews = await saved();
-  const rangeBeforeViews = await excerpt().textContent();
+  const rangeBeforeViews = await references();
   await viewport(480, 820, 'narrow');
   assert.equal(await manager().count(), 1, 'The open manager survives viewport culling of its source node');
   await view('properties');
-  await title().fill('第一章 研究概览（会话草稿）');
+  await title().fill('研究概览（会话草稿）');
   await assertGeometry(1);
   await page.screenshot({ path: `${output}/chapters-narrow-properties.png` });
   await view('preview');
-  assert.equal(await excerpt().textContent(), rangeBeforeViews, 'Switching work surfaces preserves the exact original range');
+  assert.deepEqual(await references(), rangeBeforeViews, 'Switching work surfaces preserves the exact original references');
+  assert.equal(await manager().locator('[data-document-chapter-excerpt]').count(), 0);
   await assertGeometry(1);
   await page.screenshot({ path: `${output}/chapters-narrow-preview.png` });
   await view('list');
   assert.equal(await rows().count(), showcaseSections.length);
   await view('properties');
-  assert.equal(await title().inputValue(), '第一章 研究概览（会话草稿）', 'All three narrow task surfaces share the same chapter draft');
+  assert.equal(await title().inputValue(), '研究概览（会话草稿）', 'All three narrow task surfaces share the same structure draft');
   await tools('recognition');
   assert.equal(await manager().locator('[data-document-chapter-popover] textarea').inputValue(), guidance);
   await dismissTools('recognition');
@@ -493,7 +562,7 @@ try {
   await tools('display');
   await page.screenshot({ path: `${output}/chapters-narrow-display.png` });
   await dismissTools('display');
-  await manager().getByRole('button', { name: 'Close chapter management', exact: true }).click();
+  await manager().getByRole('button', { name: 'Close structure management', exact: true }).click();
   await manager().waitFor({ state: 'detached' });
   // Bring the source back into the canvas viewport before using its real entry again.
   await page.setViewportSize({ width: 1560, height: 1040 });
@@ -501,7 +570,7 @@ try {
   await open();
   await viewport(480, 820, 'narrow');
   await view('properties');
-  assert.equal(await title().inputValue(), '第一章 研究概览（会话草稿）');
+  assert.equal(await title().inputValue(), '研究概览（会话草稿）');
   await tools('recognition');
   assert.equal(await manager().locator('[data-document-chapter-popover] textarea').inputValue(), guidance, 'Recognition guidance survives close and reopen');
   await dismissTools('recognition');

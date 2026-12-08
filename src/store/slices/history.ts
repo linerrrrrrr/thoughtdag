@@ -100,7 +100,7 @@ function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
     && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
     && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent)
     && a.overviewRulerHidden === b.overviewRulerHidden && a.overviewChaptersHidden === b.overviewChaptersHidden
-    && a.overviewHighlightsHidden === b.overviewHighlightsHidden;
+    && a.overviewHighlightsHidden === b.overviewHighlightsHidden && same(a.overviewChapterLevels, b.overviewChapterLevels);
 }
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
@@ -109,7 +109,8 @@ function restoreReadingSettings(live: ThoughtData, target: ThoughtData): Thought
     fitContentHeight: target.fitContentHeight, lockAspectRatio: target.lockAspectRatio,
     overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
     contentHeightIntent: target.contentHeightIntent, overviewRulerHidden: target.overviewRulerHidden,
-    overviewChaptersHidden: target.overviewChaptersHidden, overviewHighlightsHidden: target.overviewHighlightsHidden };
+    overviewChaptersHidden: target.overviewChaptersHidden, overviewHighlightsHidden: target.overviewHighlightsHidden,
+    overviewChapterLevels: target.overviewChapterLevels };
 }
 
 function sameNode(a: ThoughtNode, b: ThoughtNode): boolean {

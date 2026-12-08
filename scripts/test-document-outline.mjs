@@ -131,6 +131,50 @@ assert.equal(visibleOverviewRulerMarks({ ...highlightedData, overviewChaptersHid
   'Hiding chapter markers leaves highlight markers available');
 assert.equal(visibleOverviewRulerMarks({ ...highlightedData, overviewHighlightsHidden: true }).length, 3,
   'Hiding highlight markers leaves chapter markers available');
+for (const levels of [[], [1], [2], [1, 2], [3, 9]]) {
+  const filteredData = { ...data, overviewChapterLevels: levels };
+  assert.deepEqual(visibleOverviewRulerMarks(filteredData).map(mark => mark.id),
+    marks.filter(mark => levels.includes(mark.chapter.depth)).map(mark => mark.id));
+  assert.equal(rulerChapterExcerpt(filteredData, marks[1].id), ranges[1].text,
+    'Level selection is a display setting and leaves a filtered section reference active');
+  assert.equal(upstreamFingerprint(target.id, [{ ...source, data: filteredData }, target], [edge]), oldFingerprint);
+  assert.deepEqual(buildIncomingContext(target.id, [{ ...source, data: filteredData }, target], [edge]), context,
+    'Hiding any combination of heading depths does not change the downstream model context');
+}
+assert.equal(visibleOverviewRulerMarks({ ...highlightedData, overviewChapterLevels: [] }).length, 1,
+  'An empty level selection hides all structure tags while preserving the independent highlight');
+assert.deepEqual(visibleOverviewRulerMarks({ ...highlightedData, overviewChapterLevels: [], overviewHighlightsHidden: true }), []);
+assert.equal(visibleOverviewRulerMarks({ ...highlightedData, overviewChapterLevels: [2], overviewChaptersHidden: true }).length, 1,
+  'The chapter layer master switch still overrides an individual level selection');
+assert.deepEqual(visibleOverviewRulerMarks({ ...hiddenChapterData, overviewChapterLevels: [2] }), [],
+  'Selecting a level does not override a chapter that was individually hidden');
+assert.deepEqual(JSON.parse(JSON.stringify({ ...data, overviewChapterLevels: [] })).overviewChapterLevels, [],
+  'Portable JSON preserves an intentionally empty selection rather than restoring all levels');
+
+const levelBlocks = Array.from({ length: 9 }, (_, index) => [
+  { id: `level-${index + 1}`, text: `Heading at depth ${index + 1}` },
+  { id: `level-body-${index + 1}`, text: `Evidence at depth ${index + 1}` },
+]).flat();
+const levelChapters = Array.from({ length: 9 }, (_, index) => chapter(`level-chapter-${index + 1}`, `level-${index + 1}`,
+  `Heading at depth ${index + 1}`, index + 1));
+for (const type of [baseFile.type, 'application/pdf']) {
+  const levelBase = { ...baseFile, type, name: type === 'application/pdf' ? 'levels.pdf' : 'levels.docx' };
+  const levelFile = { ...levelBase, documentOutline: { ...outline, blocks: levelBlocks, chapters: levelChapters,
+    sourceKey: documentOutlineSourceKey(levelBase) } };
+  const levelData = { ...base, stepKind: 'file', attachments: [levelFile] };
+  const allLevelMarks = overviewRulerMarks(levelData);
+  assert.deepEqual(allLevelMarks.map(mark => mark.chapter.depth), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(visibleOverviewRulerMarks(levelData), allLevelMarks, 'Existing documents without the new field show every depth');
+  const originalOutline = JSON.stringify(levelFile.documentOutline);
+  for (let bits = 0; bits < 512; bits++) {
+    const levels = Array.from({ length: 9 }, (_, index) => index + 1).filter(level => bits & (1 << (level - 1)));
+    const filtered = { ...levelData, overviewChapterLevels: levels };
+    assert.deepEqual(visibleOverviewRulerMarks(filtered).map(mark => mark.chapter.depth), levels,
+      'All 512 independent depth selections work for saved DOCX and PDF outlines');
+    assert.deepEqual(overviewRulerMarks(filtered), allLevelMarks, 'Display filtering never changes a native range or chapter identity');
+  }
+  assert.equal(JSON.stringify(levelFile.documentOutline), originalOutline, 'Depth filtering does not mutate the saved outline');
+}
 const geometrySource = { ...source, position: { x: 0, y: 0 }, width: 400, height: 300 };
 const geometryTarget = { ...target, position: { x: 700, y: 0 }, width: 400, height: 300 };
 const visibleAnchor = resolveEdgeAnchors(edge, [geometrySource, geometryTarget]);
@@ -138,6 +182,8 @@ assert.equal(visibleAnchor.sourceHandle, marks[1].id);
 const hiddenAnchor = resolveEdgeAnchors(edge, [{ ...geometrySource, data: { ...data, overviewRulerHidden: true } }, geometryTarget]);
 assert.match(hiddenAnchor.sourceHandle, /^out-/, 'An existing wire falls back to a visible node port when the ruler is closed');
 assert.equal(edge.data.chapterHandle, marks[1].id, 'Geometry fallback never rewrites the saved chapter reference');
+assert.match(resolveEdgeAnchors(edge, [{ ...geometrySource, data: { ...data, overviewChapterLevels: [1] } }, geometryTarget]).sourceHandle,
+  /^out-/, 'A wire from a filtered level uses a regular geometric port while retaining chapter provenance');
 assert.deepEqual(resolveEdgeAnchors(edge, [geometrySource, geometryTarget]), visibleAnchor,
   'Reopening the ruler returns the existing wire to the same chapter endpoint');
 const changedBody = { ...file, documentOutline: { ...outline, blocks: blocks.map(block => block.id === 'detail-body'

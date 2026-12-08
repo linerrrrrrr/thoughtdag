@@ -1,6 +1,6 @@
 import type { ThoughtData, ThoughtEdge, ThoughtNode } from '../types';
 import { chapterReferenceHandle, isChapterRulerHandle } from './graph';
-import { isOverviewRulerHandle } from './overview-ruler';
+import { isOverviewRulerHandle, overviewChapterLevelFilter, overviewRulerMarks } from './overview-ruler';
 
 interface RulerVisibilityPolicy {
   all: boolean;
@@ -26,8 +26,17 @@ function policyFor(data: ThoughtData): RulerVisibilityPolicy | null {
       if (chapter.hidden) hiddenChapters.add(`ruler/chapter/${encodeURIComponent(attachment.id)}/attachment/${encodeURIComponent(chapter.id)}`);
     }
   }
-  const policy = data.overviewRulerHidden || data.overviewChaptersHidden || data.overviewHighlightsHidden || hiddenChapters.size
-    ? { all: !!data.overviewRulerHidden, chapters: !!data.overviewChaptersHidden,
+  const levels = overviewChapterLevelFilter(data);
+  const chapters = !!data.overviewChaptersHidden || levels?.size === 0;
+  if (levels?.size && !data.overviewRulerHidden && !chapters) {
+    // Resolve known depths through the same source index as the visible ruler.
+    // Unresolved/stale handles have no reliable depth and remain untouched.
+    for (const mark of overviewRulerMarks(data)) {
+      if (mark.chapter && !levels.has(mark.chapter.depth)) hiddenChapters.add(mark.id);
+    }
+  }
+  const policy = data.overviewRulerHidden || chapters || data.overviewHighlightsHidden || hiddenChapters.size
+    ? { all: !!data.overviewRulerHidden, chapters,
       highlights: !!data.overviewHighlightsHidden, hiddenChapters } : null;
   policies.set(data, policy);
   return policy;

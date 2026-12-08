@@ -241,6 +241,13 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   return marks;
 }
 
+/** Normalize only the display filter; the saved outline and its ranges stay intact. */
+export function overviewChapterLevelFilter(data: Pick<ThoughtData, 'overviewChapterLevels'>): ReadonlySet<number> | undefined {
+  if (!Array.isArray(data.overviewChapterLevels)) return;
+  const levels = new Set(data.overviewChapterLevels.filter(level => Number.isInteger(level) && level >= 1 && level <= 9));
+  return levels.size === 9 ? undefined : levels;
+}
+
 /** Visibility never changes reference identity or the text carried by a wire. */
 export function visibleOverviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   const cached = visibleCache.get(data);
@@ -251,8 +258,10 @@ export function visibleOverviewRulerMarks(data: ThoughtData): OverviewRulerMark[
       if (chapter.hidden) hiddenChapters.add(`${PREFIX}chapter/${encode(attachment.id)}/attachment/${encode(chapter.id)}`);
     }
   }
+  const levels = overviewChapterLevelFilter(data);
   const marks = data.overviewRulerHidden ? [] : overviewRulerMarks(data).filter(mark =>
-    mark.chapter ? !data.overviewChaptersHidden && !hiddenChapters.has(mark.id) : !data.overviewHighlightsHidden);
+    mark.chapter ? !data.overviewChaptersHidden && !hiddenChapters.has(mark.id) && (!levels || levels.has(mark.chapter.depth))
+      : !data.overviewHighlightsHidden);
   visibleCache.set(data, marks);
   return marks;
 }

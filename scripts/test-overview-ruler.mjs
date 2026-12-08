@@ -7,7 +7,7 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { setDraftDocxHighlights } from './src/lib/docx-highlight-drafts.ts';
   export { buildIncomingContext, upstreamFingerprint, upstreamParts } from './src/store/context-builder.ts';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false });
-const { overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
+const { overviewRulerMarks, visibleOverviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
   liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
   buildIncomingContext, upstreamFingerprint, upstreamParts } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
@@ -162,6 +162,15 @@ assert.match(rulerChapterExcerpt(material, detail.id), /Nested evidence\./);
 assert.doesNotMatch(rulerChapterExcerpt(material, detail.id), /Top-level text|Repeated sibling|Another parent/);
 assert.equal(rulerChapterExcerpt(material, duplicate.id), '### Detail / %\r\nRepeated sibling.');
 assert.equal(rulerChapterExcerpt(material, otherParent.id), '### Detail / %\r\nAnother parent.');
+for (const levels of [undefined, [], [2], [3], [4], [2, 4], [1, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]]) {
+  const filtered = { ...material, overviewChapterLevels: levels };
+  assert.deepEqual(visibleOverviewRulerMarks(filtered).map(mark => mark.id),
+    chapters.filter(mark => levels === undefined || levels.includes(mark.chapter.depth)).map(mark => mark.id),
+    'Legacy Markdown filters actual heading depths without rebasing them or requiring visible parents');
+  assert.deepEqual(overviewRulerMarks(filtered), chapters, 'Level filtering keeps all reference handles and positions intact');
+  assert.equal(rulerChapterExcerpt(filtered, detail.id), rulerChapterExcerpt(material, detail.id),
+    'A filtered Markdown section keeps its original quote, including its deeper headings');
+}
 const copied = { ...material, attachments: [{ ...file, id: 'copy/%文' }] };
 assert.deepEqual(overviewRulerMarks(copied).map(m => m.id),
   chapters.map(m => remapOverviewRulerHandle(m.id, new Map([[file.id, 'copy/%文']]), new Map())));

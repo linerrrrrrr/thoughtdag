@@ -12,6 +12,8 @@ import { documentChapterRanges, documentOutlineSourceKey, reconcileDocumentChapt
   type DocumentChapter, type DocumentOutline, type DocumentOutlineBlock } from '../lib/document-outline';
 import { extractDocumentOutline } from '../lib/document-outline-source';
 import { recognizeDocumentChapters } from '../lib/document-outline-ai';
+import { documentStructurePreview } from '../lib/document-structure-preview';
+import { overviewChapterLevelFilter, overviewRulerMarks } from '../lib/overview-ruler';
 import CanvasSettingSwitch from './CanvasSettingSwitch';
 import './DocumentChapterManager.css';
 
@@ -91,7 +93,13 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const projectId = useProjects(state => state.activeId);
   const nodeData = useStore(state => state.nodes.find(node => node.id === nodeId)?.data);
   const draftKey = nodeDraftKey('document-chapters', projectId, nodeId, attachment.id);
+  const previewKey = nodeDraftKey('document-structure-preview', projectId, nodeId, attachment.id);
   const [draft, setDraft] = useState(() => initialDraft(draftKey, attachment));
+  const [contextChars, setContextChars] = useState(() => {
+    const value = useUiStore.getState().drafts[previewKey];
+    const number = value === undefined || value === '' ? 40 : Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.min(600, Math.round(number / 20) * 20)) : 40;
+  });
   const [selectedId, setSelectedId] = useState(() => draft.outline?.chapters[0]?.id ?? '');
   const [progress, setProgress] = useState<Progress>();
   const [error, setError] = useState<MessageKey>();
@@ -112,6 +120,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const directoryRestoreFocus = useRef(true);
   const directory = useRef<HTMLElement>(null);
   const previewScroll = useRef<HTMLDivElement>(null);
+  const selectedPreview = useRef<HTMLButtonElement>(null);
   const selectedRow = useRef<HTMLLIElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const focusNewTitle = useRef(false);
@@ -144,6 +153,16 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const blockIndexes = useMemo(() => new Map(outline?.blocks.map((block, index) => [block.id, index]) ?? []), [outline]);
   const reviewCount = sorted.filter(needsReview).length;
   const selectionIndex = sorted.findIndex(chapter => chapter.id === selectedId);
+  const levelFilter = useMemo(() => overviewChapterLevelFilter({ overviewChapterLevels: nodeData?.overviewChapterLevels }), [nodeData?.overviewChapterLevels]);
+  const levels = useMemo(() => [...new Set([
+    ...sorted.map(chapter => chapter.depth),
+    ...(nodeData ? overviewRulerMarks(nodeData).flatMap(mark => mark.chapter ? [mark.chapter.depth] : []) : []),
+  ])].filter(level => level >= 1 && level <= 9).sort((a, b) => a - b), [sorted, nodeData]);
+  const preview = useMemo(() => outline ? documentStructurePreview(outline, {
+    contextChars, depths: levelFilter ? [...levelFilter] : undefined,
+  }) : null, [outline, contextChars, levelFilter]);
+  const previewCount = preview?.items.filter(item => item.kind === 'structure').length ?? 0;
+  const selectionLevelHidden = !!selected && !!levelFilter && !levelFilter.has(selected.depth);
   const filtered = !!query.trim() || filter !== 'all';
   const directoryEntries = useMemo(() => {
     const stack: DocumentChapter[] = [];
@@ -196,7 +215,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     if (revealRevision || directoryOpen) selectedRow.current?.scrollIntoView({ block: 'nearest' });
   }, [revealRevision, directoryOpen]);
   useEffect(() => {
-    previewScroll.current?.scrollTo({ top: 0 });
+    selectedPreview.current?.scrollIntoView({ block: 'nearest' });
     selectedRow.current?.scrollIntoView({ block: 'nearest' });
     if (focusNewTitle.current) {
       titleInput.current?.focus({ preventScroll: true });
@@ -237,6 +256,27 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     useStore.setState(state => ({ nodes: state.nodes.map(item => item.id === nodeId
       ? { ...item, data: { ...item.data, [field]: !visible } } : item) }));
     useStore.getState().pushHistory();
+  };
+  const setLevelVisible = (level: number, visible: boolean) => {
+    const projects = useProjects.getState();
+    if (projects.switching || projects.activeId !== projectId) return;
+    const store = useStore.getState();
+    const node = store.nodes.find(item => item.id === nodeId);
+    if (!node) return;
+    const current = overviewChapterLevelFilter(node.data) ?? new Set(levels);
+    if (current.has(level) === visible) return;
+    const next = new Set(current);
+    if (visible) next.add(level); else next.delete(level);
+    const overviewChapterLevels = next.size === 9 ? undefined : [...next].sort((a, b) => a - b);
+    store.pushHistory();
+    useStore.setState(state => ({ nodes: state.nodes.map(item => item.id === nodeId
+      ? { ...item, data: { ...item.data, overviewChapterLevels } } : item) }));
+    useStore.getState().pushHistory();
+  };
+  const setPreviewContext = (value: number) => {
+    const next = Math.max(0, Math.min(600, Math.round(value / 20) * 20));
+    setContextChars(next);
+    useUiStore.getState().setDraft(previewKey, String(next), true);
   };
 
   const read = async (withAi: boolean) => {
@@ -363,8 +403,6 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const warning = stale ? 'documentChapters.sourceChanged' : conflict ? 'documentChapters.outlineChanged'
     : error ?? (validation.length ? 'documentChapters.invalidRange' : undefined);
   const firstBlock = currentRange && outline?.blocks[currentRange.startBlock];
-  const endBlock = currentRange && outline?.blocks[currentRange.endBlock];
-  const previousBlock = currentRange && outline?.blocks[currentRange.startBlock - 1];
 
   return createPortal(<div className="document-chapter-backdrop nodrag nopan nowheel" data-document-chapter-manager data-type-surface="portal" data-export-omit="edit"
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
@@ -513,7 +551,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
                         : chapter.enabled === false && <span>{t('documentChapters.disabledChapter')}</span>}
                     </span>
                   </button>
-                  {chapter.hidden && <EyeOff className="document-chapter-hidden-mark" size={14} aria-label={t('documentChapters.hiddenChapter')} />}
+                  {(chapter.hidden || levelFilter && !levelFilter.has(chapter.depth)) && <EyeOff className="document-chapter-hidden-mark" size={14} aria-label={t('documentChapters.hiddenChapter')} />}
                 </div>
               </li>;
             })}
@@ -532,8 +570,8 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
         <section className="document-chapter-preview-pane" aria-label={t('documentChapters.content')}>
           <div className="document-chapter-preview-heading">
             <div className="min-w-0">
-              <p className="text-meta text-ink-muted">{t(selected?.enabled === false ? 'documentChapters.previewPending' : 'documentChapters.preview')}</p>
-              <h3 className="text-heading font-semibold">{selected?.title || t('documentChapters.content')}</h3>
+              <h3 className="text-title font-semibold">{t('documentChapters.content')}</h3>
+              <p className="text-meta text-ink-muted">{fmt(t('documentChapters.structureCount'), { count: previewCount })}</p>
             </div>
             <div className="document-chapter-preview-navigation">
               <button type="button" className="document-chapter-icon" aria-label={t('documentChapters.previous')} disabled={selectionIndex <= 0}
@@ -542,28 +580,65 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
                 onClick={() => selectChapter(sorted[selectionIndex + 1].id)}><ArrowDown size={16} aria-hidden="true" /></button>
             </div>
           </div>
-          <div ref={previewScroll} className="document-chapter-preview-scroll">
-            {selected && outline ? currentRange ? <>
-              <div className="document-chapter-range-summary text-meta text-ink-muted">
-                <span>{fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1, end: currentRange.endBlock, count: currentRange.text.length })}</span>
-                {firstBlock?.page && <span>{fmt(t('documentChapters.page'), { page: firstBlock.page })}</span>}
+          {!!sorted.length && <div className="document-structure-controls">
+            <div className="document-structure-context-label">
+              <label htmlFor={`${id}-context`} className="text-control font-medium">{t('documentChapters.contextAmount')}</label>
+              <output htmlFor={`${id}-context`} className="text-control tabular-nums" data-document-structure-context-value>
+                {contextChars ? fmt(t('documentChapters.contextCharacters'), { count: contextChars }) : t('documentChapters.structureOnly')}
+              </output>
+            </div>
+            <input id={`${id}-context`} type="range" min={0} max={600} step={20} value={contextChars}
+              onChange={event => setPreviewContext(Number(event.target.value))} data-document-structure-context
+              aria-valuetext={contextChars ? fmt(t('documentChapters.contextCharacters'), { count: contextChars }) : t('documentChapters.structureOnly')}
+              aria-describedby={`${id}-context-hint`} className="document-structure-context-slider" />
+            <div className="document-structure-scale" role="group" aria-label={t('documentChapters.contextPresets')}>
+              {[0, 40, 300, 600].map(value => <button key={value} type="button" aria-pressed={contextChars === value}
+                aria-label={value ? fmt(t('documentChapters.contextCharacters'), { count: value }) : t('documentChapters.structureOnly')}
+                className="text-meta tabular-nums" onClick={() => setPreviewContext(value)} style={{ insetInlineStart: `${value / 6}%` }}>
+                {value}
+              </button>)}
+            </div>
+            <p id={`${id}-context-hint`} className="text-meta text-ink-muted">{t('documentChapters.contextHint')}</p>
+            <fieldset className="document-structure-levels">
+              <legend className="text-control font-medium">{t('documentChapters.rulerLevels')}</legend>
+              <div className="document-structure-level-options">
+                {levels.map(level => <label key={level} className="document-structure-level-option text-control">
+                  <input type="checkbox" checked={!levelFilter || levelFilter.has(level)} onChange={event => setLevelVisible(level, event.target.checked)}
+                    data-document-structure-level={level} aria-label={fmt(t('documentChapters.showLevel'), { level })} />
+                  <span>{fmt(t('documentChapters.level'), { level })}</span>
+                </label>)}
               </div>
-              <div className="document-chapter-reference">
-                <div className="document-chapter-boundary text-meta text-ink-muted"><span>{t('documentChapters.referenceStart')}</span><span>{fmt(t('documentChapters.paragraph'), { index: currentRange.startBlock + 1 })}</span></div>
-                <pre className="document-chapter-excerpt text-body" data-document-chapter-excerpt>{currentRange.text}</pre>
-                <div className="document-chapter-boundary text-meta text-ink-muted"><span>{t('documentChapters.referenceEnd')}</span><span>{endBlock ? fmt(t('documentChapters.endBefore'), { index: currentRange.endBlock + 1 }) : t('documentChapters.documentEnd')}</span></div>
-              </div>
-              {(previousBlock || endBlock) && <details className="document-chapter-context">
-                <summary className="text-control">{t('documentChapters.context')}</summary>
-                {previousBlock && <div><h4 className="text-meta text-ink-muted">{t('documentChapters.beforeContext')}</h4><p className="text-body">{previousBlock.text}</p></div>}
-                {endBlock && <div><h4 className="text-meta text-ink-muted">{t('documentChapters.afterContext')}</h4><p className="text-body">{endBlock.text}</p></div>}
-              </details>}
-            </> : <div className="document-chapter-empty"><FileText size={28} strokeWidth={1.25} aria-hidden="true" /><p className="text-control text-ink-muted">{t('documentChapters.previewUnavailable')}</p></div>
-              : <div className="document-chapter-empty">
-                <ListTree size={32} strokeWidth={1.25} aria-hidden="true" />
-                <h3 className="text-section font-semibold">{t(sorted.length ? 'documentChapters.content' : 'documentChapters.emptyTitle')}</h3>
-                <p className="text-control text-ink-muted">{t(sorted.length ? 'documentChapters.workflowHint' : 'documentChapters.emptyBody')}</p>
-              </div>}
+            </fieldset>
+          </div>}
+          <div ref={previewScroll} className="document-chapter-preview-scroll" data-document-structure-preview>
+            {selectionLevelHidden && <p className="document-structure-selection-note text-control text-ink-muted" role="status">{t('documentChapters.selectedLevelHidden')}</p>}
+            {(nodeData?.overviewRulerHidden || nodeData?.overviewChaptersHidden) && <p className="document-structure-selection-note text-control text-ink-muted">
+              {t(nodeData.overviewRulerHidden ? 'documentChapters.rulerCurrentlyHidden' : 'documentChapters.structureCurrentlyHidden')}
+            </p>}
+            {preview && preview.items.length ? <div className="document-structure-flow">
+              {preview.items.map((item, index) => item.kind === 'structure' ? <button key={`structure-${item.chapterId}`} type="button"
+                ref={item.chapterId === selectedId ? selectedPreview : undefined} data-document-structure-item={item.chapterId}
+                data-depth={item.depth} data-selected={item.chapterId === selectedId || undefined} aria-pressed={item.chapterId === selectedId}
+                className="document-structure-heading" onClick={() => selectChapter(item.chapterId)}
+                style={{ paddingInlineStart: `${12 + Math.min(4, item.depth - 1) * 12}px` }}>
+                <span className={item.depth === 1 ? 'text-title font-semibold' : 'text-control font-medium'}>{item.title || t('documentChapters.untitled')}</span>
+                <span className="document-structure-heading-meta text-meta text-ink-muted">
+                  <span>{fmt(t('documentChapters.level'), { level: item.depth })}</span>
+                  {item.page && <span>{fmt(t('documentChapters.page'), { page: item.page })}</span>}
+                  {needsReview(item.chapter) && <span>{t('documentChapters.pendingReview')}</span>}
+                  {item.hidden && <EyeOff size={12} aria-label={t('documentChapters.hiddenChapter')} />}
+                </span>
+              </button> : item.kind === 'text' ? <p key={`text-${index}`} className="document-structure-text text-body" data-document-structure-text>
+                {preview.items[index - 1]?.kind === 'gap' ? '…' : ''}{item.text.replace(/\s+/gu, ' ').trim()}{preview.items[index + 1]?.kind === 'gap' ? '…' : ''}
+              </p>
+                : <div key={`gap-${index}`} className="document-structure-gap text-meta text-ink-faint" data-document-structure-gap>
+                  <span aria-hidden="true">···</span><span>{fmt(t('documentChapters.omittedCharacters'), { count: item.characters })}</span>
+                </div>)}
+            </div> : <div className="document-chapter-empty">
+              <ListTree size={32} strokeWidth={1.25} aria-hidden="true" />
+              <h3 className="text-section font-semibold">{t(sorted.length ? 'documentChapters.noVisibleLevels' : 'documentChapters.emptyTitle')}</h3>
+              <p className="text-control text-ink-muted">{t(sorted.length ? 'documentChapters.noVisibleLevelsHint' : 'documentChapters.emptyBody')}</p>
+            </div>}
           </div>
         </section>
 
@@ -597,7 +672,12 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
               </section>
               <section className="document-chapter-property-group">
                 <h4 className="text-control font-medium">{t('documentChapters.range')}</h4>
+                {currentRange && <p className="text-meta text-ink-muted" data-document-structure-reference-range>
+                  {fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1, end: currentRange.endBlock, count: currentRange.text.length })}
+                  {firstBlock?.page ? ` · ${fmt(t('documentChapters.page'), { page: firstBlock.page })}` : ''}
+                </p>}
                 <p className="text-meta text-ink-muted">{t(selected.endBlockId ? 'documentChapters.rangeManual' : 'documentChapters.rangeAutomatic')}</p>
+                <p className="text-control text-ink-muted">{t('documentChapters.referenceUnchanged')}</p>
                 <details className="document-chapter-range-editor">
                   <summary className="text-control" data-document-chapter-adjust-range>{t('documentChapters.adjustRange')}</summary>
                   <DocumentBlockPicker key={`start-${selected.id}`} label={t('documentChapters.start')} blocks={outline.blocks} value={selected.startBlockId}

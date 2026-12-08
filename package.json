@@ -52,7 +52,7 @@
     "test:source-build": "node scripts/test-source-build.mjs",
     "test:docx-omml": "node scripts/test-docx-omml-model.mjs && node scripts/test-docx-engine-choice.mjs && node scripts/test-docx-equation-drafts.mjs && node scripts/test-docx-equation-cache.mjs && node scripts/test-docx-equation-operations.mjs && node scripts/test-docx-equation-native.mjs",
     "test:docx-omml-ui": "node scripts/test-docx-omml-ui.mjs",
-    "test:document-chapters": "node scripts/test-document-outline-source.mjs && node scripts/test-document-outline-ai.mjs && node scripts/test-document-outline.mjs && node scripts/test-undo.mjs && node scripts/test-overview-ruler-visibility.mjs && node scripts/test-overview-ruler.mjs",
+    "test:document-chapters": "node scripts/test-document-outline-source.mjs && node scripts/test-document-outline-ai.mjs && node scripts/test-document-outline.mjs && node scripts/test-document-structure-preview.mjs && node scripts/test-undo.mjs && node scripts/test-overview-ruler-visibility.mjs && node scripts/test-overview-ruler.mjs",
     "test:document-chapters-ui": "node scripts/test-document-outline-ui.mjs && node scripts/test-document-outline-navigation-ui.mjs",
     "perf:docx-omml": "node scripts/benchmark-docx-omml-ui.mjs",
     "test:local-files": "node scripts/test-local-target.mjs && node scripts/test-local-files.mjs && node scripts/test-local-files-http.mjs && node scripts/test-named-canvas-folders.mjs && node scripts/test-canvas-file-tree.mjs",

@@ -366,6 +366,8 @@ export interface ThoughtData extends Record<string, unknown> {
   overviewRulerHidden?: boolean;
   overviewChaptersHidden?: boolean;
   overviewHighlightsHidden?: boolean;
+  /** Visible heading depths (1–9); absent means all, an empty list means none. */
+  overviewChapterLevels?: number[];
   /** Question's share of reading height, shared by the card and reading panel. */
   questionHeightRatio?: number;
   /** Explicit question-bubble view. Only this answer version may preview the session draft. */

@@ -147,8 +147,8 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
       const passage = excerpt.length > 160 ? excerpt.slice(0, 159) + '…' : excerpt || t('overviewRuler.area');
       const location = mark.page ? fmt(t('overviewRuler.page'), { page: mark.page, text: passage }) : passage;
       const kind = mark.chapter?.kind;
-      const readLabel = kind
-        ? fmt(t(kind === 'chapter' ? 'overviewRuler.jumpChapter' : 'overviewRuler.jumpSection'), { text: location })
+      const readLabel = mark.chapter
+        ? fmt(t('overviewRuler.jumpStructure'), { level: mark.chapter.depth, text: location })
         : fmt(t('overviewRuler.jump'), { text: location });
       const label = !connectable ? readLabel : kind ? fmt(t('overviewRuler.connectHeading'), { heading: readLabel })
         : fmt(t('overviewRuler.extend'), { text: location });

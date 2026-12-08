@@ -415,6 +415,54 @@ for (const [pattern, label] of [['both', 'recorded before and after'], ['before'
 }
 {
   const c = start([q('a', 'A', 'answer A')]);
+  c.ops.both(() => c.patch('a', { overviewChapterLevels: [1, 3, 9] }));
+  c.ops.both(() => c.patch('a', { overviewChapterLevels: [] }));
+  c.s().undo();
+  check('one undo restores the previous independent chapter-level selection', c.s().historyIndex === 1
+    && JSON.stringify(c.s().nodes[0].data.overviewChapterLevels) === '[1,3,9]');
+  c.s().undo();
+  check('a second undo restores the absent all-levels default', c.s().historyIndex === 0
+    && c.s().nodes[0].data.overviewChapterLevels === undefined);
+  c.s().redo(); c.s().redo();
+  check('redo preserves an intentionally empty level selection', c.s().historyIndex === 2
+    && c.s().nodes[0].data.overviewChapterLevels?.length === 0);
+}
+{
+  const c = start([q('a', 'A', '', 0, 0, { isLoading: true })]);
+  c.ops.both(() => c.patch('a', { overviewChapterLevels: [2, 9] }));
+  c.ops.both(() => c.patch('a', { overviewChapterLevels: [] }));
+  const activity = [{ id: 'live', kind: 'message', text: 'Latest activity after filtering levels' }];
+  c.patch('a', { response: 'Latest streamed answer', reasoning: 'Latest reasoning', agentActivity: activity });
+  c.s().undo();
+  const undone = c.s().nodes[0].data;
+  check('chapter-level changes remain separate undo steps while generating', c.s().historyIndex === 1
+    && JSON.stringify(undone.overviewChapterLevels) === '[2,9]');
+  check('undoing level selection keeps the current answer, reasoning and activity', undone.isLoading
+    && undone.response === 'Latest streamed answer' && undone.reasoning === 'Latest reasoning'
+    && undone.agentActivity === activity && globalThis.__toasts.length === 0);
+  c.s().undo();
+  check('streaming undo restores the all-levels default without replacing the stream', c.s().historyIndex === 0
+    && c.s().nodes[0].data.overviewChapterLevels === undefined && c.s().nodes[0].data.isLoading
+    && c.s().nodes[0].data.response === 'Latest streamed answer');
+  c.s().redo(); c.s().redo();
+  const redone = c.s().nodes[0].data;
+  check('streaming redo restores the empty filter and keeps live generation', c.s().historyIndex === 2
+    && redone.overviewChapterLevels?.length === 0 && redone.isLoading
+    && redone.response === 'Latest streamed answer' && redone.reasoning === 'Latest reasoning'
+    && redone.agentActivity === activity);
+  c.patch('a', { isLoading: false, response: 'Completed answer', responses: ['Completed answer'], responseIndex: 0 });
+  c.settle('a');
+  c.s().undo();
+  check('generation completion keeps the prior level choice and the completed answer',
+    JSON.stringify(c.s().nodes[0].data.overviewChapterLevels) === '[2,9]'
+    && c.s().nodes[0].data.response === 'Completed answer' && !c.s().nodes[0].data.isLoading);
+  c.s().redo();
+  check('redo after generation completion restores the empty filter without rewinding the answer',
+    c.s().nodes[0].data.overviewChapterLevels?.length === 0
+    && c.s().nodes[0].data.response === 'Completed answer' && !c.s().nodes[0].data.isLoading);
+}
+{
+  const c = start([q('a', 'A', 'answer A')]);
   c.ops.both(() => c.mutate((ns) => [...ns, q('b', 'B', '', 0, 400, { isLoading: true })]));
   c.ops.both(() => c.patch('b', { questionHeightRatio: 0.65 }));
   c.patch('b', { isLoading: false, response: 'complete B', responses: ['complete B'], responseIndex: 0 });
