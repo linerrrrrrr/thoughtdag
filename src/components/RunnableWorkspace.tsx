@@ -20,7 +20,7 @@ import './RunnableNode.css';
 const geometryControl = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('[data-runnable-divider], .react-flow__resize-control, .react-flow__controls, [data-panel-resize]');
 /** Only inert, bounded representations of a kernel's MIME bundle enter the page. */
-function RunnableOutput({ output, fallback }: { output?: RunOutput[]; fallback: string }) {
+export function RunnableOutput({ output, fallback }: { output?: RunOutput[]; fallback: string }) {
   const t = useT();
   const preview = runnableOutputPreview(output, fallback);
   return <>{preview.items.map((item, index) => {

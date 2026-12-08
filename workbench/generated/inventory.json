@@ -965,6 +965,24 @@
     "storyId": "parts-content--docx-card-preview"
   },
   {
+    "key": "DocxEquationEditor",
+    "file": "src/components/DocxEquationEditor.tsx",
+    "symbol": "DocxEquationEditor",
+    "group": "content",
+    "title": "DocxEquationEditor",
+    "preview": "product-page",
+    "storyId": "parts-content--docx-equation-editor"
+  },
+  {
+    "key": "DocxEquationSurface",
+    "file": "src/components/DocxEquationSurface.tsx",
+    "symbol": "DocxEquationSurface",
+    "group": "content",
+    "title": "DocxEquationSurface",
+    "preview": "product-page",
+    "storyId": "parts-content--docx-equation-surface"
+  },
+  {
     "key": "DocxHighlighterButton",
     "file": "src/components/DocxHighlighterButton.tsx",
     "symbol": "DocxHighlighterButton",
@@ -2516,6 +2534,33 @@
     "storyId": "parts-controls--rule-property-fields"
   },
   {
+    "key": "RunnableCodeEditor",
+    "file": "src/components/RunnableCodeEditor.tsx",
+    "symbol": "RunnableCodeEditor",
+    "group": "content",
+    "title": "RunnableCodeEditor",
+    "preview": "product-page",
+    "storyId": "parts-content--runnable-code-editor"
+  },
+  {
+    "key": "RunnableDetails",
+    "file": "src/components/RunnableDetails.tsx",
+    "symbol": "RunnableDetails",
+    "group": "content",
+    "title": "RunnableDetails",
+    "preview": "product-page",
+    "storyId": "parts-content--runnable-details"
+  },
+  {
+    "key": "RunnableEnvironmentPanel",
+    "file": "src/components/RunnableEnvironmentPanel.tsx",
+    "symbol": "RunnableEnvironmentPanel",
+    "group": "content",
+    "title": "RunnableEnvironmentPanel",
+    "preview": "product-page",
+    "storyId": "parts-content--runnable-environment-panel"
+  },
+  {
     "key": "RunnableNode",
     "file": "src/components/RunnableNode.tsx",
     "symbol": "RunnableNode",
@@ -2524,6 +2569,24 @@
     "category": "画布节点",
     "description": "查看 Notebook 单元格的代码与上次运行的结果，编辑并保存新的代码。",
     "storyId": "parts-canvas--runnable-node"
+  },
+  {
+    "key": "RunnableOutput",
+    "file": "src/components/RunnableWorkspace.tsx",
+    "symbol": "RunnableOutput",
+    "group": "content",
+    "title": "RunnableOutput",
+    "preview": "product-page",
+    "storyId": "parts-content--runnable-output"
+  },
+  {
+    "key": "RunnableWorkspace",
+    "file": "src/components/RunnableWorkspace.tsx",
+    "symbol": "RunnableWorkspace",
+    "group": "content",
+    "title": "RunnableWorkspace",
+    "preview": "product-page",
+    "storyId": "parts-content--runnable-workspace"
   },
   {
     "key": "S",
