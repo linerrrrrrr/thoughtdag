@@ -4,7 +4,7 @@ import { LAYOUT_V_GAP } from './constants';
 export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import { chapterReferenceHandle } from './graph';
-import { isOverviewRulerHandle, overviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
+import { isOverviewRulerHandle, visibleOverviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
 import { selectPortPair } from './edge-port-selection';
 import { normalizeEdgeRoutingSettings, resolveEdgeRoute, type Card, type EdgeRoutingSettings } from './edge-path-geometry';
 import { pixelDimension } from './node-content-height';
@@ -92,7 +92,7 @@ function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, t
 
 function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect): OverviewRulerTick | undefined {
   const handle = resolveRulerHandle(source.data, chapterReferenceHandle(edge) ?? edge.sourceHandle);
-  return handle ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, box.height - 2 * rulerGeometry.inset))
+  return handle ? overviewRulerTicks(visibleOverviewRulerMarks(source.data), Math.max(0, box.height - 2 * rulerGeometry.inset))
     .find(item => item.mark.id === handle) : undefined;
 }
 

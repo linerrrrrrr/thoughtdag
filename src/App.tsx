@@ -58,6 +58,7 @@ import { createEdgeAnchorResolver, handleSide, positionNodeAtConnectionEnd, supp
 import { createEdgeRoutingContext } from './lib/edge-path';
 import { docxHighlightsVersion, subscribeDocxHighlights } from './lib/docx-highlight-drafts';
 import { liveDocxRulerNode } from './lib/docx-ruler-data';
+import { overviewRulerVisibility } from './lib/overview-ruler-visibility';
 import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-context';
 import { useConnectionLayoutPreferences } from './lib/connection-layout-preferences';
 import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
@@ -1279,10 +1280,14 @@ function Canvas() {
     });
   }, [nodes, layoutPreview, groupOffset]);
 
+  // Ruler branches are a view projection: folding keeps their saved graph,
+  // drafts and reference context intact, including shared downstream nodes.
+  const rulerVisibility = useMemo(() => overviewRulerVisibility(nodes, edges), [nodes, edges]);
   const canvasNodesDraggable = !isViewerMode && !layoutPreview && !condenseBuilding;
   const displayNodes = useMemo((): typeof nodes => {
     const layers = nodeLayerIndices(renderNodes);
     let out = renderNodes.map(node => ({ ...node, zIndex: layers.get(node.id),
+      ...(rulerVisibility.hiddenNodeIds.has(node.id) ? { hidden: true } : {}),
       ...(node.data.stepKind === 'frame' ? { style: { ...node.style, pointerEvents: 'none' as const } } : {}) }));
     if (annotationsHidden) {
       out = out.map((n) => {
@@ -1328,7 +1333,7 @@ function Canvas() {
     // Per-node flags override React Flow's global setting. The rendered graph
     // must honor temporary locks even for an imported explicit draggable=true.
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
-  }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
+  }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds, rulerVisibility]);
 
   const scene = useMemo(() => documentScene(displayNodes, edges.length, activeProjectId), [displayNodes, edges.length, activeProjectId]);
   const [retainedScene, setRetainedScene] = useState<string | null>(null);
@@ -1390,10 +1395,12 @@ function Canvas() {
     anchorResolver.current.prune(highlightedEdges);
     const lookup = new Map(routingNodes.map((node) => [node.id, node]));
     return highlightedEdges.map((edge) => {
+      if (rulerVisibility.hiddenEdgeIds.has(edge.id)) return { ...edge, hidden: true };
+      if (edge.hidden) return edge;
       const anchors = anchorResolver.current.resolve(edge, lookup, undefined, fixedLayout, edgeRoutingSettings);
       return anchors ? { ...edge, sourceHandle: anchors.sourceHandle, targetHandle: anchors.targetHandle } : edge;
     });
-  }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings]);
+  }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings, rulerVisibility]);
   const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
 
   return (

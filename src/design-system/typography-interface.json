@@ -39,6 +39,9 @@
     "src/components/DocumentEditPreview.tsx": {
       ".docx-edit-preview-body": "native-document"
     },
+    "src/components/DocumentChapterManager.tsx": {
+      "[data-document-chapter-manager]": "portal"
+    },
     "src/components/DocumentRichBody.tsx": {
       "[data-document-rich-body]": "native-document"
     },

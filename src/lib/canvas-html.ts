@@ -19,7 +19,8 @@ import { useUiStore } from './ui-store';
 import { isContentKind } from './content';
 import { isFrameNode } from './frames';
 import { isStructuralEdge } from './graph';
-import { overviewRulerMarks } from './overview-ruler';
+import { visibleOverviewRulerMarks } from './overview-ruler';
+import { overviewRulerVisibility } from './overview-ruler-visibility';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
 import cursorStyles from '../../runtime/design-system/cursors.css?raw';
@@ -29,6 +30,9 @@ import navigation from 'virtual:thoughtdag-offline-canvas';
 /** Freeze the actual application at export time. The file carries its DOM and
  * styles, plus navigation code. Application event handlers never enter the file. */
 export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges: ThoughtEdge[], kind: 'chat' | 'paradigm' = 'chat'): Promise<string> {
+  const visibility = overviewRulerVisibility(nodes, edges);
+  if (visibility.hiddenNodeIds.size) nodes = nodes.map(node => visibility.hiddenNodeIds.has(node.id) ? { ...node, hidden: true } : node);
+  if (visibility.hiddenEdgeIds.size) edges = edges.map(edge => visibility.hiddenEdgeIds.has(edge.id) ? { ...edge, hidden: true } : edge);
   const lang = useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en';
   const assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark');
   const { readerMode, readerWidth, readerNodeId, wheelPans } = useUiStore.getState();
@@ -61,7 +65,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const relatedByParent = new Map<string, Set<ThoughtNode>>();
   for (const edge of edges) {
     const child = readableNodes.get(edge.target);
-    if (!child || child.data.digestOf || !isStructuralEdge(edge)) continue;
+    if (!child || edge.hidden || child.data.digestOf || !isStructuralEdge(edge)) continue;
     const related = relatedByParent.get(edge.source) ?? new Set<ThoughtNode>();
     related.add(child);
     relatedByParent.set(edge.source, related);
@@ -80,7 +84,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
         : markup;
       capturedReader.replaceWith(savedReader.content);
     }
-    const markIds = overviewRulerMarks(node.data).map(mark => mark.id);
+    const markIds = visibleOverviewRulerMarks(node.data).map(mark => mark.id);
     readers.push(`<template data-reading-node="${escapeHtml(node.id)}" data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
     const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock, relatedQuestions }));
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);

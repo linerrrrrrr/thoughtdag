@@ -19,7 +19,7 @@ import { carriesContext } from './graph';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
 import { useConnectionLayoutPreferences, type ConnectionLayout } from './connection-layout-preferences';
 import { CanvasEdgeRouting, CanvasConnectionLayout, StaticEdgeLabels } from './edge-routing-context';
-import { isOverviewRulerHandle, overviewRulerMarks, rulerGeometry } from './overview-ruler';
+import { isOverviewRulerHandle, visibleOverviewRulerMarks, rulerGeometry } from './overview-ruler';
 import { getNodeNameSource } from './node-display-name';
 import { activeSummary } from '../utils';
 import { t } from '../i18n';
@@ -116,7 +116,7 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
 function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolean) {
   element.dataset.exportNode = node.id;
   if (node.data.stepKind === 'frame') element.dataset.exportFrame = '';
-  const marks = overviewRulerMarks(node.data);
+  const marks = visibleOverviewRulerMarks(node.data);
   const indices = new Map(marks.map((mark, index) => [mark.id, index]));
   // After a card leaves the viewport its edge retains the last measured port.
   // Place the static tick at that same height, including when the text wraps.

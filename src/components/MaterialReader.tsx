@@ -37,6 +37,8 @@ import FileIdentity from './FileIdentity';
 import { fileSizeLabel } from '../lib/file-identity';
 import './MaterialReaderHeader.css';
 import DocumentFreezeButton from './DocumentFreezeButton';
+import DocumentChapterButton from './DocumentChapterButton';
+import { supportsDocumentOutline } from '../lib/document-outline';
 import SearchToggles from './ui/SearchToggles';
 import './ReaderQuestions.css';
 import HighlighterButton from './ui/HighlighterButton';
@@ -48,6 +50,7 @@ import { clampPanelWidth } from '../lib/constants';
 import { screenToUi, uiToScreen, uiViewport } from '../lib/ui-scale';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
+import { findDocumentChapterPassage } from '../lib/document-outline-navigation';
 import { findRichHighlightRange } from '../lib/document-highlights';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
 import { formatAnchorPages } from '../lib/pdf-mark';
@@ -848,7 +851,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     if (mark) {
       if (dock.collapsed) setExpandedForJump(true);
       // Legacy text highlights may refer to the extracted copy of a native file.
-      setReadDocumentCopy(!!editableAttachment && !mark.documentMarkId);
+      setReadDocumentCopy(!!editableAttachment && !mark.documentMarkId && !mark.documentAnchor);
       setView(mark.page ? 'original' : 'text');
     } else if (pdfAtt) setView('original');
     setLanding(mark ? { ...readerJump, rulerMark: { ...mark } } : readerJump);
@@ -858,15 +861,23 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const body = bodyRef.current;
     if (!landing || !body) return;
     const mark = landing.rulerMark;
-    if (nativeDocx && mark?.documentMarkId) return; // the native viewport owns its scrolling
+    if (nativeDocx && (mark?.documentMarkId || mark?.documentAnchor)) return; // the native viewport owns its scrolling
     const attempt = () => {
       let target: Range | Element | null;
       if (!mark) {
         target = body.querySelector(`[data-page="${landing.page}"]`);
-      } else if (mark.page && mark.documentMarkId) {
+      } else if (mark.page && (mark.documentMarkId || mark.documentAnchor)) {
         if (!revealMountedPdfHighlight(body, mark)) return false;
         setLanding(null);
         return true;
+      } else if (mark.documentAnchor) {
+        const selector = mark.attachmentId
+          ? `[data-reader-highlight-content][data-reading-attachment="${CSS.escape(mark.attachmentId)}"]`
+          : '[data-reader-highlight-content]:not([data-reading-attachment])';
+        const scopes = [...body.querySelectorAll<HTMLElement>(selector)];
+        const rich = editableAttachment?.id === mark.attachmentId && body.querySelector<HTMLElement>('[data-document-rich-body]');
+        if (rich) scopes.push(rich);
+        target = findDocumentChapterPassage(scopes, mark);
       } else if (mark.chapter) {
         const selector = mark.attachmentId
           ? `[data-reader-highlight-content][data-reading-attachment="${CSS.escape(mark.attachmentId)}"]`
@@ -879,7 +890,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           : findHighlightedPassage(body.querySelectorAll<HTMLElement>('[data-reader-highlight-content], [data-document-rich-body]'), mark.text, mark.occurrence);
       }
       if (!target) return false;
-      if (mark) revealHighlight(body, target, !!mark.documentMarkId);
+      if (mark) revealHighlight(body, target, !!(mark.documentMarkId || mark.documentAnchor));
       else if (target instanceof Element) target.scrollIntoView({ block: 'start' });
       setLanding(null);
       return true;
@@ -1135,6 +1146,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               </div>
               {!exportBody && !isViewerMode && documentAttachment &&
                 <DocumentFreezeButton nodeId={node.id} attachment={documentAttachment} />}
+              {!exportBody && !isViewerMode && activeAttachment && supportsDocumentOutline(activeAttachment) &&
+                <DocumentChapterButton nodeId={node.id} attachment={activeAttachment} />}
             </div>
             <div className="reader-heading-toolbar">
               {conversationTurn && !exportBody && (

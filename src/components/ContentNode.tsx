@@ -22,6 +22,8 @@ import OverviewRuler from './OverviewRuler';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import FileAttachmentHeader from './FileAttachmentHeader';
+import DocumentChapterButton from './DocumentChapterButton';
+import { supportsDocumentOutline } from '../lib/document-outline';
 import FileTextPreview from './FileTextPreview';
 import { HtmlMaterialView } from './HtmlMaterialView';
 import DocumentOriginalButton from './DocumentOriginalButton';
@@ -507,7 +509,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 </div>
               ) : (
                 <div key={att.id} className="flex-auto min-h-0 flex flex-col">
-                  <FileAttachmentHeader attachment={att} onRemove={() => removeAttachment(id, att.id)} />
+                  <FileAttachmentHeader attachment={att} onRemove={() => removeAttachment(id, att.id)}>
+                    {!isViewerMode && supportsDocumentOutline(att) && <DocumentChapterButton nodeId={id} attachment={att} />}
+                  </FileAttachmentHeader>
                   <FileTextPreview nodeId={id} attachment={att} fill={resized || fitContentHeight} />
                 </div>
               )

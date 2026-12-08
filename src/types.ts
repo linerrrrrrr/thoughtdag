@@ -54,6 +54,8 @@ export interface Attachment {
   pdfAnnotations?: PdfAnnotation[]; // local original-page marks; never included in model text implicitly
   /** Reading positions of explicit highlights in the saved document body. */
   documentHighlights?: DocumentHighlight[];
+  /** Confirmed structure of the saved body; independent of highlights and freeze mode. */
+  documentOutline?: import('./lib/document-outline').DocumentOutline;
   extractedBy?: string; // which model produced extractedText (extraction provenance)
   pageImages?: string[]; // rendered page images as base64 PNG (PDF)
   /** a notebook's figures, in output order — the image channel of a .ipynb
@@ -360,6 +362,10 @@ export interface ThoughtData extends Record<string, unknown> {
   nodeNumber?: number;
   /** Locked presentation detail; absent follows the global canvas preference. */
   detailLevel?: NodeDetailLevel;
+  /** Presentation-only ruler controls. Saved chapter references remain active. */
+  overviewRulerHidden?: boolean;
+  overviewChaptersHidden?: boolean;
+  overviewHighlightsHidden?: boolean;
   /** Question's share of reading height, shared by the card and reading panel. */
   questionHeightRatio?: number;
   /** Explicit question-bubble view. Only this answer version may preview the session draft. */

@@ -8,7 +8,7 @@ import { useT, fmt } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { documentWriteError } from '../lib/document-errors';
 import { useFileEditPreview } from '../lib/document-edit-preview';
-import { docxHighlightAddress, registerDocxRulerHost } from '../lib/docx-ruler-navigation';
+import { docxChapterAddress, docxHighlightAddress, registerDocxRulerHost } from '../lib/docx-ruler-navigation';
 import { anchorDocxToolbar } from '../lib/docx-toolbar-position';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import DocumentEditPreview from './DocumentEditPreview';
@@ -154,11 +154,13 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     if (!readyInstance) return;
     let request: AbortController | undefined;
     const reveal = (mark: OverviewRulerMark) => {
-      if (!mark.documentMarkId || session.attachment.id !== mark.attachmentId) return;
+      if ((!mark.documentMarkId && !mark.documentAnchor) || session.attachment.id !== mark.attachmentId) return;
       request?.abort();
       request = new AbortController();
       const signal = AbortSignal.any([request.signal, session.viewport.beginNavigation()]);
-      void docxHighlightAddress(readyInstance, session.attachment, mark.documentMarkId, signal).then(async target => {
+      const address = mark.documentAnchor ? docxChapterAddress(readyInstance, session.attachment, mark, signal)
+        : docxHighlightAddress(readyInstance, session.attachment, mark.documentMarkId!, signal);
+      void address.then(async target => {
         if (signal.aborted || !target || session.owner !== host) return;
         await readyInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
       }).catch(() => { /* The native session may be disposed while its query is running. */ });

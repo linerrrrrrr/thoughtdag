@@ -5,6 +5,7 @@ import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
 import { isViewerMode } from '../lib/viewer';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import DocumentFreezeButton from './DocumentFreezeButton';
+import DocumentChapterButton from './DocumentChapterButton';
 import DocumentRichBody from './DocumentRichBody';
 const SuperDocEditor = lazy(() => import('./SuperDocEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
@@ -36,7 +37,10 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     className={`flex min-w-0 min-h-0 flex-col ${fill ? 'flex-auto' : ''}`}
     onDoubleClick={event => event.stopPropagation()}>
     <FileAttachmentHeader attachment={attachment} onRemove={() => onRemove(nodeId, attachment.id)} statusRef={setStatusHost}>
-      {!isViewerMode && <DocumentFreezeButton nodeId={nodeId} attachment={attachment} />}
+      {!isViewerMode && <>
+        <DocumentFreezeButton nodeId={nodeId} attachment={attachment} />
+        <DocumentChapterButton nodeId={nodeId} attachment={attachment} />
+      </>}
       {short && !isViewerMode && attachment.type === 'application/pdf' && <div className="shrink-0 empty:hidden" ref={setToolsHost} />}
     </FileAttachmentHeader>
     <Suspense fallback={<p className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>

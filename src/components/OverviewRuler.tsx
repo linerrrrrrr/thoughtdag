@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Handle, Position, useStore as useFlowStore, useUpdateNodeInternals } from '@xyflow/react';
 import type { ThoughtData } from '../types';
 import { fmt, useT } from '../i18n';
-import { overviewRulerMarks, overviewRulerTicks, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
+import { visibleOverviewRulerMarks, overviewRulerTicks, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
 import { rulerDimensionStyles } from '../lib/canvas-dimensions';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
@@ -14,9 +14,14 @@ import { isDocxDocument } from '../lib/document-copy';
 import { useStore } from '../store';
 import { subscribeDocxHighlights } from '../lib/docx-highlight-drafts';
 import { liveDocxRulerData } from '../lib/docx-ruler-data';
+import { documentOutlineSourceKey, isDocumentOutlineCurrent } from '../lib/document-outline';
+import { refreshDocumentOutline, savedDocumentOutline } from '../lib/document-outline-cache';
+import { useProjects } from '../store/projects';
+import { findDocumentChapterPassage } from '../lib/document-outline-navigation';
 import './OverviewRuler.css';
 
 function findRulerPassage(scopes: Iterable<HTMLElement>, mark: OverviewRulerMark) {
+  if (mark.documentAnchor) return findDocumentChapterPassage(scopes, mark);
   if (!mark.chapter) return findHighlightedPassage(scopes, mark.text, mark.occurrence);
   const heading = indexRulerHeadings(scopes)(mark);
   return heading && rulerHeadingRange(heading);
@@ -49,12 +54,13 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
   if (card) {
     if (mark.attachmentId) {
       const doc = card.querySelector<HTMLElement>(`[data-document-card="${CSS.escape(mark.attachmentId)}"]`);
-      if (doc && mark.documentMarkId) {
+      if (doc && (mark.documentMarkId || mark.documentAnchor)) {
         if (revealMountedPdfHighlight(doc, mark) || revealMountedDocxHighlight(doc, mark)) return;
         const rich = doc.querySelector<HTMLElement>('[data-document-rich-body]');
         const scroller = rich?.closest<HTMLElement>('[data-content-body]');
         const saved = data.attachments.find(att => att.id === mark.attachmentId)?.documentHighlights?.find(item => item.id === mark.documentMarkId);
-        const range = rich && saved && findRichHighlightRange(rich, saved);
+        const range = rich && (saved ? findRichHighlightRange(rich, saved)
+          : mark.documentAnchor ? findDocumentChapterPassage([rich], mark) : null);
         if (range && scroller?.clientHeight) { revealHighlight(scroller, range, true); return; }
       }
     } else if (conversationTurn) {
@@ -73,7 +79,7 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
 export default function OverviewRuler({ id, data, textSurface }: { id: string; data: ThoughtData; textSurface?: RulerTextSurface }) {
   const t = useT();
   const rulerData = useSyncExternalStore(subscribeDocxHighlights, () => liveDocxRulerData(data), () => data);
-  const marks = useMemo(() => overviewRulerMarks(rulerData), [rulerData]);
+  const marks = useMemo(() => visibleOverviewRulerMarks(rulerData), [rulerData]);
   const rulerRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<RulerLayout>();
   useLayoutEffect(() => {
@@ -91,6 +97,26 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
         const current = state.nodes.find(node => node.id === id)?.data.attachments.find(item => item.id === att.id);
         if (active && current === att && documentHighlights) state.setAttachmentData(id, att.id, { documentHighlights });
       }).catch(() => { /* Unavailable legacy bytes still have a readable text copy. */ });
+    }
+    return () => { active = false; };
+  }, [id, data.attachments]);
+  useEffect(() => {
+    let active = true;
+    const projectId = useProjects.getState().activeId;
+    for (const attachment of data.attachments ?? []) {
+      if (attachment.isExtracting || isDocumentOutlineCurrent(attachment)
+        || (!isDocxDocument(attachment) && attachment.type !== 'application/pdf' && !attachment.documentOutline)) continue;
+      const sourceKey = documentOutlineSourceKey(attachment);
+      const previous = attachment.documentOutline;
+      void savedDocumentOutline(attachment).then(outline => {
+        const state = useStore.getState();
+        const projects = useProjects.getState();
+        const current = state.nodes.find(node => node.id === id)?.data.attachments.find(item => item.id === attachment.id);
+        if (!active || projects.switching || projects.activeId !== projectId || !current
+          || current.documentOutline !== previous || documentOutlineSourceKey(current) !== sourceKey) return;
+        const refreshed = refreshDocumentOutline(previous, outline);
+        if (refreshed) state.setAttachmentData(id, attachment.id, { documentOutline: refreshed });
+      }).catch(() => { /* The manager exposes a retry for unavailable original bytes. */ });
     }
     return () => { active = false; };
   }, [id, data.attachments]);

@@ -7,6 +7,7 @@ import { isPdfPointNote } from './pdf-mark';
 import { isChapterRulerHandle } from './graph';
 import { isMarkdownAttachment, markdownChapterMarks, type RulerChapter } from './ruler-chapters';
 import { rulerGeometry } from './canvas-dimensions';
+import { documentChapterRanges, isDocumentOutlineCurrent, validateDocumentChapters } from './document-outline';
 
 export { isChapterRulerHandle } from './graph';
 export { rulerGeometry } from './canvas-dimensions';
@@ -25,6 +26,8 @@ export interface OverviewRulerMark {
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
   chapter?: RulerChapter;
+  /** Verified saved-body destination, independent of whether any text is highlighted. */
+  documentAnchor?: { blockId?: string; text: string; prefix?: string; suffix?: string; y?: number; occurrence?: number; occurrences?: number };
 }
 
 export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number; width: number }
@@ -57,6 +60,7 @@ export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: numb
 
 const PREFIX = 'ruler/';
 const cache = new WeakMap<ThoughtData, OverviewRulerMark[]>();
+const visibleCache = new WeakMap<ThoughtData, OverviewRulerMark[]>();
 const encode = encodeURIComponent;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -148,6 +152,42 @@ function documentMarks(att: Attachment): OverviewRulerMark[] {
   return marks;
 }
 
+/** The hierarchy and the reference reader share exactly the same saved block ranges. */
+export function documentChapterMarks(att: Attachment): OverviewRulerMark[] {
+  if (!isDocumentOutlineCurrent(att)) return [];
+  const outline = att.documentOutline!;
+  if (validateDocumentChapters(outline.blocks, outline.chapters).length) return [];
+  const ranges = documentChapterRanges(outline);
+  const depth = Math.min(...ranges.filter(range => range.chapter.enabled !== false).map(range => range.chapter.depth));
+  const length = outline.blocks.reduce((size, block, i) => size + block.text.length + (i ? 2 : 0), 0);
+  const pages = outline.blocks.reduce((max, block) => Math.max(max, block.page ?? 1), Math.max(1, att.numPages ?? 0));
+  const ordinals = new Map<number, number>();
+  const totals = new Map<string, number>(), seen = new Map<string, number>();
+  for (const block of outline.blocks) totals.set(block.text, (totals.get(block.text) ?? 0) + 1);
+  const occurrences = outline.blocks.map(block => {
+    const occurrence = seen.get(block.text) ?? 0;
+    seen.set(block.text, occurrence + 1);
+    return occurrence;
+  });
+  return ranges.filter(range => range.chapter.enabled !== false).map(range => {
+    const { chapter, startBlock } = range;
+    const block = outline.blocks[startBlock];
+    const ordinal = ordinals.get(chapter.depth) ?? 0;
+    ordinals.set(chapter.depth, ordinal + 1);
+    const occurrence = occurrences[startBlock];
+    return {
+      id: `${PREFIX}chapter/${encode(att.id)}/attachment/${encode(chapter.id)}`,
+      text: chapter.title, attachmentId: att.id, page: block.page, occurrence,
+      fraction: block.page ? (block.page - 1 + (block.y ?? 0)) / pages : (length ? range.start / length : 0),
+      chapter: { kind: chapter.depth === depth ? 'chapter' as const : 'section' as const,
+        depth: chapter.depth, ordinal, start: range.start, end: range.end, documentChapterId: chapter.id },
+      documentAnchor: { blockId: block.nativeBlockId, text: block.text, y: block.y, occurrence,
+        occurrences: totals.get(block.text),
+        prefix: outline.blocks[startBlock - 1]?.text.slice(-80), suffix: outline.blocks[startBlock + 1]?.text.slice(0, 80) },
+    };
+  });
+}
+
 /** Conversation fallback for surfaces without mounted text. The question and
  * answer share a continuous reading order independent of attached documents. */
 function conversationMarks(data: ThoughtData, highlights: Highlight[]): OverviewRulerMark[] {
@@ -184,8 +224,11 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   }
   for (const att of data.attachments ?? []) {
     const source = attachmentText(att);
-    if (!source && !isEditableDocument(att)) continue;
-    const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : [];
+    if (!source && !isEditableDocument(att) && !att.documentOutline) continue;
+    // An explicit (even empty) outline owns this attachment's chapter policy.
+    // A stale outline must not fall through to unrelated projection offsets.
+    const chapters = att.documentOutline ? documentChapterMarks(att)
+      : isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : [];
     sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id, undefined, chapters).marks, ...documentMarks(att)]);
   }
   // Materials map each readable document to a span in node order. Conversation
@@ -198,12 +241,32 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   return marks;
 }
 
+/** Visibility never changes reference identity or the text carried by a wire. */
+export function visibleOverviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
+  const cached = visibleCache.get(data);
+  if (cached) return cached;
+  const hiddenChapters = new Set<string>();
+  for (const attachment of data.attachments ?? []) {
+    for (const chapter of attachment.documentOutline?.chapters ?? []) {
+      if (chapter.hidden) hiddenChapters.add(`${PREFIX}chapter/${encode(attachment.id)}/attachment/${encode(chapter.id)}`);
+    }
+  }
+  const marks = data.overviewRulerHidden ? [] : overviewRulerMarks(data).filter(mark =>
+    mark.chapter ? !data.overviewChaptersHidden && !hiddenChapters.has(mark.id) : !data.overviewHighlightsHidden);
+  visibleCache.set(data, marks);
+  return marks;
+}
+
 /** Read the live source so edits inside a linked chapter reach downstream context. */
 export function rulerChapterExcerpt(data: ThoughtData, handle: string): string | undefined {
   if (!isChapterRulerHandle(handle)) return;
   const mark = overviewRulerMarks(data).find(mark => mark.id === handle);
   if (!mark?.chapter) return;
   const attachment = mark.attachmentId && data.attachments?.find(att => att.id === mark.attachmentId);
+  if (attachment && mark.chapter.documentChapterId) {
+    if (!isDocumentOutlineCurrent(attachment)) return;
+    return documentChapterRanges(attachment.documentOutline!).find(range => range.chapter.id === mark.chapter!.documentChapterId)?.text;
+  }
   const source = attachment ? attachmentText(attachment) : mark.source === 'question' ? data.question : data.response;
   return source?.slice(mark.chapter.start, mark.chapter.end).trimEnd();
 }

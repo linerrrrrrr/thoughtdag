@@ -43,6 +43,8 @@ on:
       - 'scripts/test-superdoc-production-ui.mjs'
       - 'scripts/test-document-viewport-ui.mjs'
       - 'scripts/test-pdf-document-ui.mjs'
+      - 'scripts/test-document-outline*.mjs'
+      - 'scripts/test-overview-ruler-visibility.mjs'
       - '.github/workflows/document-nodes.yml'
 
 permissions:
@@ -78,6 +80,12 @@ jobs:
           - check: Continuous document zoom and pan
             script: scripts/test-document-zoom-pan.mjs
             server: standalone
+          - check: Chapter management, drafts and branch visibility
+            script: scripts/test-document-outline-ui.mjs
+            server: dev
+          - check: Native document chapter navigation and references
+            script: scripts/test-document-outline-navigation-ui.mjs
+            server: dev
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       THOUGHTDAG_DISK_STORAGE: '0'
@@ -90,6 +98,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check document structures, AI proposals and chapter references
+        if: matrix.script == 'scripts/test-document-outline-ui.mjs'
+        run: npm run test:document-chapters
       - name: Check annotation ordering and incremental highlight indexing
         if: matrix.script == 'scripts/test-docx-editing-ui.mjs'
         run: |

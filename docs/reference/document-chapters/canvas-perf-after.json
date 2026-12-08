@@ -1,0 +1,89 @@
+{
+  "scenario": "canvas-pan-edit/v1",
+  "environment": {
+    "browserVersion": "158.0.8127.0",
+    "platform": "linux 6.18.64",
+    "arch": "x64",
+    "cpuModel": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCpus": 9,
+    "viewport": {
+      "width": 1680,
+      "height": 1000
+    },
+    "appMode": "vite-dev/headless",
+    "nodeVersion": "v24.22.3",
+    "playwrightVersion": "1.61.1",
+    "scenarioHash": "49168bbf16634f2cbf26b82d4d73f5040a1d3933eaed33c2f911976029e8245a"
+  },
+  "runs": [
+    {
+      "panFrameP95Ms": 66.70000000000073,
+      "resumeInputMs": 356.80000000447035
+    },
+    {
+      "panFrameP95Ms": 66.70000000000073,
+      "resumeInputMs": 478
+    },
+    {
+      "panFrameP95Ms": 83.39999999999782,
+      "resumeInputMs": 518.6000000014901
+    },
+    {
+      "panFrameP95Ms": 83.39999999999782,
+      "resumeInputMs": 494.70000000298023
+    },
+    {
+      "panFrameP95Ms": 100.09999999999854,
+      "resumeInputMs": 780.6000000014901
+    },
+    {
+      "panFrameP95Ms": 83.30000000000291,
+      "resumeInputMs": 527.6999999955297
+    },
+    {
+      "panFrameP95Ms": 133.40000000000146,
+      "resumeInputMs": 535.5
+    }
+  ],
+  "summary": {
+    "panFrameP95Ms": {
+      "p25Ms": 75.00000000000182,
+      "medianMs": 83.39999999999782,
+      "p75Ms": 91.74999999999818
+    },
+    "resumeInputMs": {
+      "p25Ms": 486.3500000014901,
+      "medianMs": 518.6000000014901,
+      "p75Ms": 531.5999999977648
+    }
+  },
+  "recordedAt": "2026-12-08T12:24:33.582Z",
+  "source": {
+    "commit": "92cdd54bf2b973a65ec9191921726b239dfd504e",
+    "dirty": true
+  },
+  "comparison": {
+    "baselineSha256": "22dee44cd77e17f2f9c953476f3f2fb5eb349a65302e86644c381ae73bb8f9d4",
+    "status": "inconclusive",
+    "metrics": {
+      "panFrameP95Ms": {
+        "status": "inconclusive",
+        "baselineMedianMs": 99.89999999999782,
+        "currentMedianMs": 83.39999999999782,
+        "deltaMs": -16.5,
+        "budgetMs": 9.989999999999782,
+        "lowerDeltaMs": -41.599999999996726,
+        "upperDeltaMs": 25.049999999997453
+      },
+      "resumeInputMs": {
+        "status": "inconclusive",
+        "baselineMedianMs": 511.69999999552965,
+        "currentMedianMs": 518.6000000014901,
+        "deltaMs": 6.9000000059604645,
+        "budgetMs": 51.16999999955297,
+        "lowerDeltaMs": -60.19999999552965,
+        "upperDeltaMs": 75.44999999925494
+      }
+    }
+  }
+}

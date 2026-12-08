@@ -19,6 +19,8 @@ export interface RulerChapter {
   /** Half-open UTF-16 range including the heading and all its subsections. */
   start: number;
   end: number;
+  /** Address into an attachment's confirmed block index, not Markdown offsets. */
+  documentChapterId?: string;
 }
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);

@@ -31,7 +31,8 @@ import { remarkFileCitations } from './remark-file-citations';
 import { remarkSourceListNumbers } from './remark-source-list-numbers';
 import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
 import { findRichHighlightRange } from './document-highlights';
-import { overviewRulerMarks } from './overview-ruler';
+import { visibleOverviewRulerMarks } from './overview-ruler';
+import { findDocumentChapterPassage } from './document-outline-navigation';
 import { isMarkdownAttachment } from './ruler-chapters';
 import { indexRulerHeadings, remarkRulerHeadings, rulerHeadingAttributes } from './ruler-heading-navigation';
 import { attachmentHighlights, conversationHighlightTexts } from './highlight-match';
@@ -338,7 +339,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   const summary = data.displaySummary ?? activeSummary(data);
   if (summary?.trim()) body = disclosure(t('node.summaryLabel'), `<p class="reading-summary">${escapeHtml(summary)}</p>`) + body;
   if (!body) return `<p>${escapeHtml(t('reader.empty'))}</p>`;
-  const marks = overviewRulerMarks(data);
+  const marks = visibleOverviewRulerMarks(data);
   // Resolve the anchors while exporting, using the same passage matching as
   // the canvas. The standalone viewer only has to open and scroll to an anchor.
   const template = document.createElement('template');
@@ -346,6 +347,22 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   await assets.embed(template.content);
   const headingScopes = new Map<string, ReturnType<typeof indexRulerHeadings>>();
   marks.forEach((mark, index) => {
+    if (mark.documentAnchor && mark.attachmentId) {
+      const scope = template.content.querySelector<HTMLElement>(`[data-reading-file="${CSS.escape(mark.attachmentId)}"]`);
+      if (!scope) return;
+      const anchor = document.createElement('span');
+      anchor.dataset.rulerTarget = String(index);
+      const page = mark.page && scope.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
+      if (page) {
+        Object.assign(anchor.style, { position: 'absolute', left: '0',
+          top: `${Math.max(0, Math.min(1, mark.documentAnchor.y ?? 0)) * 100}%`, width: '1px', height: '1px' });
+        page.append(anchor);
+      } else {
+        const range = findDocumentChapterPassage([scope.querySelector<HTMLElement>('[data-pdf-text]') ?? scope], mark);
+        if (range) { range.collapse(true); range.insertNode(anchor); }
+      }
+      return;
+    }
     if (mark.chapter) {
       const selector = mark.attachmentId ? `[data-reading-file="${CSS.escape(mark.attachmentId)}"]`
         : data.stepKind === 'link' ? '[data-reading-markdown]'

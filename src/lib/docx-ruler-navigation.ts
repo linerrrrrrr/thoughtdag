@@ -2,6 +2,7 @@ import type { SuperDoc, TextAddress } from 'superdoc';
 import type { Attachment } from '../types';
 import type { OverviewRulerMark } from './overview-ruler';
 import { draftDocxHighlights } from './docx-highlight-drafts';
+import { isDocumentOutlineCurrent } from './document-outline';
 
 type Reveal = (mark: OverviewRulerMark) => void;
 const hosts = new WeakMap<HTMLElement, Reveal>();
@@ -14,7 +15,7 @@ export function registerDocxRulerHost(element: HTMLElement, reveal: Reveal) {
 /** The live editor moves between its canvas and reader hosts. Only its
  * current owner can scroll it; an unmounted or loading card opens the reader. */
 export function revealMountedDocxHighlight(card: HTMLElement, mark: OverviewRulerMark): boolean {
-  if (!mark.documentMarkId) return false;
+  if (!mark.documentMarkId && !mark.documentAnchor) return false;
   for (const host of card.querySelectorAll<HTMLElement>('[data-superdoc-scroll], [data-docx-preview-host]')) {
     const reveal = hosts.get(host);
     if ((host.dataset.superdocScroll ?? host.dataset.docxPreviewHost) !== mark.attachmentId || !reveal) continue;
@@ -22,6 +23,25 @@ export function revealMountedDocxHighlight(card: HTMLElement, mark: OverviewRule
     return true;
   }
   return false;
+}
+
+/** Saved body anchors work without character highlight formatting. Validate
+ * the native block's text because an editor can import different block IDs. */
+export async function docxChapterAddress(instance: SuperDoc, attachment: Attachment, mark: OverviewRulerMark, signal: AbortSignal): Promise<TextAddress | undefined> {
+  const anchor = mark.documentAnchor;
+  const doc = instance.activeEditor?.doc;
+  if (!anchor || !doc || !isDocumentOutlineCurrent(attachment)) return;
+  const { blocks } = await doc.extract({});
+  if (signal.aborted) return;
+  const normalize = (text: string) => text.replace(/[\t\n\r\v]/g, ' ').trim();
+  const needle = normalize(anchor.text);
+  const matches = blocks.filter(block => normalize(block.text) === needle);
+  const native = matches.find(block => block.nodeId === anchor.blockId);
+  const target = native ?? (matches.length === 1 && (anchor.occurrences ?? 1) === 1 ? matches[0]
+    : matches.length === anchor.occurrences ? matches[anchor.occurrence ?? 0] : undefined);
+  if (!target) return;
+  const start = target.text.search(/\S/);
+  return { kind: 'text', blockId: target.nodeId, range: { start: Math.max(0, start), end: Math.max(0, start) + Math.min(needle.length, 160) } };
 }
 
 /** Resolve against model text, including virtualized pages. The native query

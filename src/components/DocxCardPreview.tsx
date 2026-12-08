@@ -16,6 +16,7 @@ import { findRichHighlightRange, projectedHighlightOffset } from '../lib/documen
 import { revealHighlight } from '../lib/highlight-navigation';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import { defaultDocxPaper, DOCX_FIT_GUTTER, validDocxPaper } from '../lib/docx-paper';
+import { projectedDocumentChapterOffset } from '../lib/document-outline-navigation';
 
 const markdownPlugins = [remarkGfm];
 const positionPlugins = [() => rehypeSourcePositions([])];
@@ -104,17 +105,26 @@ export default function DocxCardPreview({ attachment, readOnly, opening, onOpen,
   [jump, attachment.id, attachment.documentHighlights]);
   const offset = useMemo(() => {
     if (!sourceText) return;
+    if (jump?.documentAnchor) return projectedDocumentChapterOffset(sourceText, jump);
     if (mark) return projectedHighlightOffset(sourceText, mark);
     if (restore?.target.passage) return locateDocxPassage(sourceText, restore.target.passage);
-  }, [sourceText, mark, restore]);
+  }, [sourceText, mark, restore, jump]);
   const hasMarkdown = !revised && draftText === undefined && savedText !== undefined;
   const blocks = useDocxPreviewBlocks(sourceText ?? '', tables, hasMarkdown, viewport, list, offset, mark?.text.length);
   useLayoutEffect(() => {
     const view = viewport.current;
-    if (!view || !sourceText || !view.clientHeight || (!restore && !mark)) return;
+    if (!view || !sourceText || !view.clientHeight || (!restore && !mark && !jump?.documentAnchor)) return;
     const visible = blocks.blocks.slice(blocks.first, blocks.end);
     if (offset !== undefined && !visible.some(block => block.start <= offset && offset < block.end)) return;
-    if (mark && jump) {
+    if (jump?.documentAnchor) {
+      if (offset !== undefined) {
+        const rect = renderedRect(view, sourceText, offset);
+        if (!rect) return;
+        alignViewportAnchor(view, rect, { y: .35 });
+      }
+      onRulerMarkHandled?.(jump);
+      setJump(undefined);
+    } else if (mark && jump) {
       const range = offset !== undefined ? findRichHighlightRange(view, mark, true) : null;
       if (range) revealHighlight(view, range);
       onRulerMarkHandled?.(jump);

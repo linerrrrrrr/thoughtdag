@@ -26,6 +26,8 @@ import { isFileMaterial } from '../lib/node-files';
 import { showQuestionBubble } from '../lib/question-presentation';
 import { confirmRunnableNodeDeletion } from '../lib/runnable-deletion';
 import { isRunnableKind } from '../types';
+import { overviewRulerMarks } from '../lib/overview-ruler';
+import { liveDocxRulerData } from '../lib/docx-ruler-data';
 
 // Right-click on a node: the app's own context menu (same visual language
 // as the toolbar's ⋯ menu). The browser menu stays available where it is
@@ -71,13 +73,16 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
     ? (kind === 'markdown' || kind === 'link' ? node.data.question : '')
     : node.data.response;
   const CopyContentIcon = isContent ? ClipboardCopy : Copy;
+  const hasRulerControls = !!(node.data.overviewRulerHidden || node.data.overviewChaptersHidden
+    || node.data.overviewHighlightsHidden || overviewRulerMarks(liveDocxRulerData(node.data)).length);
 
   const item = 'w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5';
   const icon = 'text-ink-faint shrink-0';
+  const rulerCheckbox = 'shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
   // Keep the menu inside the viewport (it renders at the pointer)
   const MENU_W = renaming ? 260 : 272;
-  const MENU_H = header ? 228 : renaming ? 190 : 640;
+  const MENU_H = (header ? 228 : renaming ? 190 : 640) + (hasRulerControls && !renaming ? 170 : 0);
   const viewport = uiViewport();
   const left = Math.max(8, Math.min(screenToUi(x), viewport.width - MENU_W - 8));
   const top = Math.max(8, Math.min(screenToUi(y), viewport.height - MENU_H - 8));
@@ -96,6 +101,36 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
     onClick={run(() => { void confirmRunnableNodeDeletion(nodeId); })}>
     <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('common.delete')}
   </button>;
+  const setRulerDisplay = (field: 'overviewRulerHidden' | 'overviewChaptersHidden' | 'overviewHighlightsHidden', visible: boolean) => {
+    const store = useStore.getState();
+    const current = store.nodes.find(item => item.id === nodeId);
+    if (!current || !!current.data[field] === !visible) return;
+    store.pushHistory();
+    useStore.setState(state => ({ nodes: state.nodes.map(item => item.id === nodeId
+      ? { ...item, data: { ...item.data, [field]: !visible } } : item) }));
+    useStore.getState().pushHistory();
+  };
+  const rulerControls = hasRulerControls && <fieldset className="border-y border-line py-2 my-1">
+    <legend className="px-3 text-meta text-ink-muted">{t('documentChapters.display')}</legend>
+    <label className={item}>
+      <input type="checkbox" className={rulerCheckbox} data-node-ruler-visible checked={!node.data.overviewRulerHidden}
+        onChange={event => setRulerDisplay('overviewRulerHidden', event.target.checked)} />
+      <span>{t('documentChapters.showRuler')}</span>
+    </label>
+    <label className={item + (node.data.overviewRulerHidden ? ' opacity-50' : '')}>
+      <input type="checkbox" className={rulerCheckbox} data-node-chapters-visible checked={!node.data.overviewChaptersHidden}
+        disabled={node.data.overviewRulerHidden}
+        onChange={event => setRulerDisplay('overviewChaptersHidden', event.target.checked)} />
+      <span>{t('documentChapters.showChapters')}</span>
+    </label>
+    <label className={item + (node.data.overviewRulerHidden ? ' opacity-50' : '')}>
+      <input type="checkbox" className={rulerCheckbox} data-node-highlights-visible checked={!node.data.overviewHighlightsHidden}
+        disabled={node.data.overviewRulerHidden}
+        onChange={event => setRulerDisplay('overviewHighlightsHidden', event.target.checked)} />
+      <span>{t('documentChapters.showHighlights')}</span>
+    </label>
+    <p className="px-3 pt-1 text-meta text-ink-faint">{t('documentChapters.displayHint')}</p>
+  </fieldset>;
 
   return createPortal((
     <div ref={ref} tabIndex={-1} data-type-surface="portal" data-node-context-menu data-selection-menu data-node-header-overflow={header ? true : undefined}
@@ -115,6 +150,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
         </button>
         <NodeDetailsButton nodeId={nodeId} label className={item + ' justify-start!'} onToggle={onClose} />
         {fileActions}
+        {rulerControls}
         {node.data.isLoading && <button type="button" className={item} onClick={run(() => useStore.getState().stopGeneration(nodeId))}>
           <Square size={14} /> {t('actions.stop')}
         </button>}
@@ -137,6 +173,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
         </form>
       ) : <>
       {kind !== 'frame' && <div className="px-3 py-2 border-b border-line mb-1"><NodeDetailControls nodeId={nodeId} /></div>}
+      {rulerControls}
       {conversationCanvas && (!kind || kind === 'human' || kind === 'prompt') && (
         <button type="button" className={item} onClick={run(() => {
           const card = document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"] [data-node-overview-surface]`);

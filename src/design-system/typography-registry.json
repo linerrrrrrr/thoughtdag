@@ -46,6 +46,8 @@
     "src/components/DocumentAttachmentCard.tsx": ["DocumentAttachmentCard"],
     "src/components/DocumentEditPreview.tsx": ["DocumentEditPreview", "markReplacement"],
     "src/components/DocumentFreezeButton.tsx": ["DocumentFreezeButton"],
+    "src/components/DocumentChapterButton.tsx": ["DocumentChapterButton"],
+    "src/components/DocumentChapterManager.tsx": ["DocumentChapterManager", "DocumentBlockPicker"],
     "src/components/DocumentOriginalButton.tsx": ["DocumentOriginalButton"],
     "src/components/DocumentRichBody.tsx": ["DocumentRichBody"],
     "src/components/DocxHighlighterButton.tsx": ["DocxHighlighterButton"],

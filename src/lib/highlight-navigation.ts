@@ -3,7 +3,7 @@ import type { OverviewRulerMark } from './overview-ruler';
 const BLOCK = /^(?:P|DIV|BLOCKQUOTE|LI|PRE|TABLE|TR|TD|TH|H[1-6]|BR)$/;
 const excludedPassageElements = 'script, style, button, .katex-mathml, [hidden]';
 
-function indexScope(scope: HTMLElement) {
+function indexScope(scope: HTMLElement, includePre: boolean) {
   const pieces: string[] = [];
   const chunks: { node: Text; start: number; end: number }[] = [];
   let length = 0;
@@ -17,7 +17,7 @@ function indexScope(scope: HTMLElement) {
       if (node.matches(excludedPassageElements)) return;
       const block = BLOCK.test(node.tagName);
       if (block) append(' ');
-      for (const child of node.childNodes) walk(child, code || node.tagName === 'PRE');
+      for (const child of node.childNodes) walk(child, code || (!includePre && node.tagName === 'PRE'));
       if (block) append(' ');
     }
   };
@@ -27,8 +27,8 @@ function indexScope(scope: HTMLElement) {
 
 /** Index one snapshot of the reading DOM. Each lookup may span inline nodes
  * and blocks within a scope. Occurrences follow the supplied scope order. */
-export function indexHighlightedPassages(scopes: Iterable<HTMLElement>): (text: string) => Iterable<Range> {
-  const sections = Array.from(scopes, indexScope);
+export function indexHighlightedPassages(scopes: Iterable<HTMLElement>, options: { includePre?: boolean } = {}): (text: string) => Iterable<Range> {
+  const sections = Array.from(scopes, scope => indexScope(scope, !!options.includePre));
   return function* (text) {
     const words = text.trim().split(/\s+/);
     if (!words[0]) return;
@@ -126,14 +126,39 @@ function showDestination(target: Range | Element, nativeFormatting = false, onCl
 /** A distant page has an estimated height until scrolling brings it into view.
  * Center its mark again when the reader measures the actual page. */
 export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRulerMark): boolean {
-  if (!mark.attachmentId || !mark.documentMarkId || !mark.page) return false;
+  if (!mark.attachmentId || (!mark.documentMarkId && !mark.documentAnchor) || !mark.page) return false;
   const selector = `[data-pdf-document="${CSS.escape(mark.attachmentId)}"]`;
   const pdf = host.matches(selector) ? host : host.querySelector<HTMLElement>(selector);
   if (!pdf) return false;
   const pages = pdf.querySelector<HTMLElement>('.pdf-page-viewport');
   const scroller = pdf.classList.contains('pdf-document-compact') ? pages : pdf.closest<HTMLElement>('[data-reader-body]');
   if (!scroller || !pages) return false;
-  const id = CSS.escape(mark.documentMarkId);
+  if (mark.documentAnchor) {
+    const page = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
+    if (!page) return false;
+    const center = () => {
+      const viewport = scroller.getBoundingClientRect(), box = page.getBoundingClientRect();
+      const scale = viewport.height / scroller.offsetHeight;
+      if (!scale || !box.height) return;
+      scroller.scrollTop += (box.top + box.height * (mark.documentAnchor?.y ?? 0) - viewport.top) / scale - scroller.clientHeight * .3;
+    };
+    center();
+    const observer = new ResizeObserver(center);
+    observer.observe(page);
+    // User gestures outrank late PDF sizing. Feedback owns this short-lived observer.
+    const interrupt = () => { observer.disconnect(); cleanup(); };
+    const cleanup = () => {
+      scroller.removeEventListener('pointerdown', interrupt);
+      scroller.removeEventListener('wheel', interrupt);
+      scroller.removeEventListener('keydown', interrupt);
+    };
+    scroller.addEventListener('pointerdown', interrupt, { once: true });
+    scroller.addEventListener('wheel', interrupt, { once: true, passive: true });
+    scroller.addEventListener('keydown', interrupt, { once: true });
+    showDestination(page, false, () => { observer.disconnect(); cleanup(); });
+    return true;
+  }
+  const id = CSS.escape(mark.documentMarkId!);
   const target = pdf.querySelector<HTMLElement>(`[data-pdf-fallback-annotation="${id}"], [data-pdf-annotation="${id}"]`);
   if (!target) return false;
   const page = target.closest<HTMLElement>('[data-pdf-page]');
