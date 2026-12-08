@@ -38,7 +38,7 @@ import { fileSizeLabel } from '../lib/file-identity';
 import './MaterialReaderHeader.css';
 import DocumentFreezeButton from './DocumentFreezeButton';
 import DocumentChapterButton from './DocumentChapterButton';
-import { supportsDocumentOutline } from '../lib/document-outline';
+import { documentOutlineSourceKey, supportsDocumentOutline } from '../lib/document-outline';
 import SearchToggles from './ui/SearchToggles';
 import './ReaderQuestions.css';
 import HighlighterButton from './ui/HighlighterButton';
@@ -877,7 +877,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         const scopes = [...body.querySelectorAll<HTMLElement>(selector)];
         const rich = editableAttachment?.id === mark.attachmentId && body.querySelector<HTMLElement>('[data-document-rich-body]');
         if (rich) scopes.push(rich);
-        target = findDocumentChapterPassage(scopes, mark);
+        const source = data.attachments.find(item => item.id === mark.attachmentId);
+        target = findDocumentChapterPassage(scopes, mark, source && documentOutlineSourceKey(source));
       } else if (mark.chapter) {
         const selector = mark.attachmentId
           ? `[data-reader-highlight-content][data-reading-attachment="${CSS.escape(mark.attachmentId)}"]`
@@ -900,7 +901,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const observer = new MutationObserver(() => { if (attempt()) observer.disconnect(); });
     observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-pdf-sized', 'style'] });
     return () => observer.disconnect();
-  }, [landing, nativeDocx, editableAttachment, view, collapsed]);
+  }, [landing, nativeDocx, editableAttachment, view, collapsed, data.attachments]);
 
   const canEditMarkdown = kind === 'markdown' && data.stepKind === 'markdown' && view === 'text' && !isViewerMode && !exportBody;
   useEffect(() => {

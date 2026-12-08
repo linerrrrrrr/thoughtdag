@@ -16,9 +16,15 @@ export interface DocumentChapter {
   id: string;
   title: string;
   depth: number;
+  /** Older saved structures are headings unless explicitly marked logical. */
+  kind?: 'heading' | 'logical';
   startBlockId: string;
+  /** UTF-16 position in the original start block; omitted means zero. */
+  startOffset?: number;
   /** Exclusive boundary; omitted means the next heading at this depth or above. */
   endBlockId?: string;
+  /** UTF-16 position in endBlockId; omitted means before that block. */
+  endOffset?: number;
   source: 'native' | 'ai' | 'manual';
   confidence?: number;
   enabled?: boolean;
@@ -41,10 +47,15 @@ export interface DocumentOutline {
 
 export interface DocumentChapterRange {
   chapter: DocumentChapter;
+  /** Absolute UTF-16 positions in outlineText(), with an exclusive end. */
   start: number;
   end: number;
   startBlock: number;
+  startOffset: number;
+  /** Block containing the exclusive boundary, or blocks.length at document end.
+   * Zero endOffset keeps the legacy meaning: the end block is excluded. */
   endBlock: number;
+  endOffset: number;
   text: string;
 }
 
@@ -113,8 +124,24 @@ export function outlineText(outline: Pick<DocumentOutline, 'blocks'>): string {
 
 function orderedChapters(blocks: readonly DocumentOutlineBlock[], chapters: readonly DocumentChapter[]) {
   const positions = new Map(blocks.map((block, index) => [block.id, index]));
-  return chapters.map(chapter => ({ chapter, at: positions.get(chapter.startBlockId) ?? -1 }))
-    .sort((a, b) => a.at - b.at || a.chapter.depth - b.chapter.depth);
+  return chapters.map(chapter => ({ chapter, at: positions.get(chapter.startBlockId) ?? -1, offset: chapter.startOffset ?? 0 }))
+    .sort((a, b) => a.at - b.at || a.offset - b.offset || a.chapter.depth - b.chapter.depth);
+}
+
+/** One structure address; a parent and its first child may share a position. */
+export function documentChapterAnchorKey(chapter: Pick<DocumentChapter, 'startBlockId' | 'startOffset' | 'depth'>): string {
+  return JSON.stringify([chapter.startBlockId, chapter.startOffset ?? 0, chapter.depth]);
+}
+
+function chapterPositionKey(chapter: Pick<DocumentChapter, 'startBlockId' | 'startOffset'>): string {
+  return JSON.stringify([chapter.startBlockId, chapter.startOffset ?? 0]);
+}
+
+function validBlockOffset(block: DocumentOutlineBlock | undefined, offset: number): boolean {
+  if (!block || typeof block.text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset > block.text.length) return false;
+  if (offset === 0 || offset === block.text.length) return true;
+  const before = block.text.charCodeAt(offset - 1), after = block.text.charCodeAt(offset);
+  return !(before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff);
 }
 
 /** Derive half-open ranges, including descendants, from the confirmed hierarchy. */
@@ -129,18 +156,23 @@ export function documentChapterRanges(outline: Pick<DocumentOutline, 'blocks' | 
   }
   offsets.push(length);
   const text = outlineText(outline);
-  const ordered = orderedChapters(blocks, options.includeDisabled ? outline.chapters : outline.chapters.filter(chapter => chapter.enabled !== false));
-  return ordered.flatMap(({ chapter, at }, index) => {
-    if (at < 0) return [];
+  const ordered = orderedChapters(blocks, options.includeDisabled ? outline.chapters : outline.chapters.filter(chapter => chapter.enabled !== false))
+    .filter(({ at, offset }) => validBlockOffset(blocks[at], offset));
+  return ordered.flatMap(({ chapter, at, offset: startOffset }, index) => {
+    if (chapter.endOffset !== undefined && chapter.endBlockId === undefined) return [];
     let next: typeof ordered[number] | undefined;
     for (let i = index + 1; i < ordered.length; i++) {
       if (ordered[i].chapter.depth <= chapter.depth) { next = ordered[i]; break; }
     }
     const endBlock = chapter.endBlockId !== undefined
       ? positions.get(chapter.endBlockId) ?? -1 : next?.at ?? blocks.length;
-    if (endBlock <= at || endBlock > blocks.length) return [];
-    const start = offsets[at], end = offsets[endBlock];
-    return [{ chapter, start, end, startBlock: at, endBlock, text: text.slice(start, end).trimEnd() }];
+    const endOffset = chapter.endBlockId !== undefined ? chapter.endOffset ?? 0 : next?.offset ?? 0;
+    if (endBlock === blocks.length ? endOffset !== 0 : !validBlockOffset(blocks[endBlock], endOffset)) return [];
+    const start = offsets[at] + startOffset, end = offsets[endBlock] + endOffset;
+    if (end <= start) return [];
+    const excerpt = text.slice(start, end).trimEnd();
+    if (!excerpt.trim()) return [];
+    return [{ chapter, start, end, startBlock: at, startOffset, endBlock, endOffset, text: excerpt }];
   });
 }
 
@@ -159,13 +191,21 @@ export function validateDocumentChapters(blocks: readonly DocumentOutlineBlock[]
     if (!chapter.title?.trim()) errors.add('empty-title');
     if (!Number.isInteger(chapter.depth) || chapter.depth < 1 || chapter.depth > 9) errors.add('invalid-depth');
     if (!['native', 'ai', 'manual'].includes(chapter.source)) errors.add('invalid-source');
+    if (chapter.kind !== undefined && !['heading', 'logical'].includes(chapter.kind)) errors.add('invalid-kind');
+    if (chapter.startOffset !== undefined && !Number.isInteger(chapter.startOffset)
+      || chapter.endOffset !== undefined && !Number.isInteger(chapter.endOffset)) errors.add('invalid-offset');
     const start = positions.get(chapter.startBlockId);
     if (start === undefined) errors.add('unknown-start');
-    if (starts.has(chapter.startBlockId)) errors.add('duplicate-start');
-    starts.add(chapter.startBlockId);
+    else if (!validBlockOffset(blocks[start], chapter.startOffset ?? 0)) errors.add('invalid-offset');
+    const anchor = documentChapterAnchorKey(chapter);
+    if (starts.has(anchor)) errors.add('duplicate-start');
+    starts.add(anchor);
+    if (chapter.endOffset !== undefined && chapter.endBlockId === undefined) errors.add('invalid-range');
     if (chapter.endBlockId !== undefined) {
       const end = positions.get(chapter.endBlockId);
-      if (end === undefined || start === undefined || end <= start) errors.add('invalid-range');
+      const endOffset = chapter.endOffset ?? 0;
+      if (end === undefined || start === undefined || end < start || end === start && endOffset <= (chapter.startOffset ?? 0)) errors.add('invalid-range');
+      if (end !== undefined && !validBlockOffset(blocks[end], endOffset)) errors.add('invalid-offset');
     }
     if (chapter.confidence !== undefined && (!Number.isFinite(chapter.confidence) || chapter.confidence < 0 || chapter.confidence > 1)) {
       errors.add('invalid-confidence');
@@ -173,13 +213,22 @@ export function validateDocumentChapters(blocks: readonly DocumentOutlineBlock[]
   }
   if (errors.size) return [...errors];
   const ranges = documentChapterRanges({ blocks: [...blocks], chapters: [...chapters] });
-  for (let i = 0; i < ranges.length; i++) {
-    const current = ranges[i];
-    for (let j = i + 1; j < ranges.length; j++) {
-      const later = ranges[j];
-      if (later.startBlock >= current.endBlock) break;
-      if (later.chapter.depth <= current.chapter.depth || later.endBlock > current.endBlock) errors.add('overlap');
+  if (ranges.length !== chapters.filter(chapter => chapter.enabled !== false).length) errors.add('invalid-range');
+  const disabled = chapters.filter(chapter => chapter.enabled === false);
+  if (disabled.length) {
+    const pendingRanges = new Set(documentChapterRanges({ blocks: [...blocks], chapters: [...chapters] }, { includeDisabled: true })
+      .map(range => range.chapter.id));
+    if (disabled.some(chapter => !pendingRanges.has(chapter.id))) errors.add('invalid-range');
+  }
+  const ancestors: DocumentChapterRange[] = [];
+  for (const current of ranges) {
+    while (ancestors.length && ancestors.at(-1)!.chapter.depth >= current.chapter.depth) {
+      if (ancestors.pop()!.end > current.start) errors.add('overlap');
     }
+    // Even a child starting after a manually shortened parent must remain
+    // inside that parent's range until the next peer or higher-level item.
+    if (ancestors.length && current.end > ancestors.at(-1)!.end) errors.add('overlap');
+    ancestors.push(current);
   }
   return [...errors];
 }
@@ -259,6 +308,32 @@ export function documentOutlineBlockRelocations(
   return resolved;
 }
 
+/** An interior offset remains meaningful only while its complete source block
+ * is unchanged. A stable native paragraph ID alone cannot verify that offset. */
+export function documentOutlineChapterRelocations(
+  chapters: readonly DocumentChapter[], previous: readonly DocumentOutlineBlock[], next: readonly DocumentOutlineBlock[],
+): Map<string, DocumentChapter> {
+  const relocated = documentOutlineBlockRelocations(previous, next);
+  const before = new Map(previous.map(block => [block.id, block]));
+  const after = new Map(next.map(block => [block.id, block]));
+  const boundary = (blockId: string, offset: number): string | undefined => {
+    const target = relocated.get(blockId);
+    const oldBlock = before.get(blockId), newBlock = target === undefined ? undefined : after.get(target);
+    if (!validBlockOffset(oldBlock, offset) || !validBlockOffset(newBlock, offset)) return;
+    if (offset !== 0 && oldBlock!.text !== newBlock!.text) return;
+    return target;
+  };
+  const result = new Map<string, DocumentChapter>();
+  for (const chapter of chapters) {
+    if (chapter.endOffset !== undefined && chapter.endBlockId === undefined) continue;
+    const startBlockId = boundary(chapter.startBlockId, chapter.startOffset ?? 0);
+    const endBlockId = chapter.endBlockId !== undefined ? boundary(chapter.endBlockId, chapter.endOffset ?? 0) : undefined;
+    if (startBlockId === undefined || chapter.endBlockId !== undefined && endBlockId === undefined) continue;
+    result.set(chapter.id, { ...chapter, startBlockId, ...(chapter.endBlockId !== undefined ? { endBlockId } : {}) });
+  }
+  return result;
+}
+
 /** Re-identification of one saved body can retain its existing addresses. When
  * previous blocks are supplied, only verified relocation may reuse a wire ID;
  * a title or a reused occurrence ID alone cannot establish cross-revision identity. */
@@ -268,18 +343,32 @@ export function reconcileDocumentChapters(
 ): DocumentChapter[] {
   const remaining = new Set(previous);
   const previousIds = new Set(previous.map(chapter => chapter.id));
-  const relocated = previousBlocks && documentOutlineBlockRelocations(previousBlocks, blocks);
+  const relocated = previousBlocks && documentOutlineChapterRelocations(previous, previousBlocks, blocks);
   const valid = new Set(blocks.map(block => block.id));
+  const ordered = orderedChapters(blocks, candidates).filter(item => valid.has(item.chapter.startBlockId));
+  const positioned = (chapter: DocumentChapter) => relocated ? relocated.get(chapter.id) : chapter;
+  const samePosition = (old: DocumentChapter, candidate: DocumentChapter) => {
+    const anchor = positioned(old);
+    return !!anchor && chapterPositionKey(anchor) === chapterPositionKey(candidate);
+  };
+  // An explicit edit may change a depth while retaining the person's ID.
+  // Reserve these matches before positional matching can claim a sibling ID.
+  const explicit = new Map<DocumentChapter, DocumentChapter>(), reserved = new Set<DocumentChapter>();
+  for (const { chapter } of ordered) {
+    if (candidates.filter(item => item.id === chapter.id).length !== 1) continue;
+    const match = previous.find(old => old.id === chapter.id && samePosition(old, chapter));
+    if (match) { explicit.set(chapter, match); reserved.add(match); }
+  }
   const used = new Set<string>();
   let revision: string | undefined;
-  return orderedChapters(blocks, candidates).filter(item => valid.has(item.chapter.startBlockId)).map(({ chapter }) => {
-    let match = [...remaining].find(old => (relocated ? relocated.get(old.startBlockId) : old.startBlockId) === chapter.startBlockId);
-    if (!match && !relocated) {
-      const same = [...remaining].filter(old => old.title === chapter.title && old.depth === chapter.depth);
-      if (same.length === 1 && candidates.filter(item => item.title === chapter.title && item.depth === chapter.depth).length === 1) match = same[0];
+  return ordered.map(({ chapter }) => {
+    let match = explicit.get(chapter) ?? [...remaining].find(old => !reserved.has(old) && samePosition(old, chapter) && old.depth === chapter.depth);
+    if (!match && candidates.filter(item => chapterPositionKey(item) === chapterPositionKey(chapter)).length === 1) {
+      const same = [...remaining].filter(old => !reserved.has(old) && samePosition(old, chapter));
+      if (same.length === 1) match = same[0];
     }
     if (match) remaining.delete(match);
-    let seed = match?.id ?? chapter.id ?? `chapter-${outlineHash(`${chapter.startBlockId}:${chapter.depth}:${chapter.title}`)}`;
+    let seed = match?.id ?? chapter.id ?? `chapter-${outlineHash(`${documentChapterAnchorKey(chapter)}:${chapter.kind ?? 'heading'}:${chapter.title}`)}`;
     if (!match && previousBlocks) {
       // A still-older dangling wire may not appear in the current chapter list.
       // Namespace new identities by this body so a default content ID cannot

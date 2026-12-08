@@ -17,14 +17,19 @@ const executablePath = process.env.CHROME_PATH ?? [
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser');
 const folder = 'local-tests/document-outline';
 await mkdir(folder, { recursive: true });
+const logicalWordText = 'Lead evidence 😀. '.repeat(8) + 'SECOND_UNIT has its own evidence. '
+  + 'Supporting facts remain inside this paragraph. '.repeat(3) + 'THIRD_UNIT concludes.';
+const logicalPdfText = 'A brief lead. LOGIC_TWO evidence. LOGIC_THREE closes.';
 
 const heading = (text, depth, pageBreakBefore = false) => new Paragraph({ text,
   heading: depth === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, pageBreakBefore });
 const sourceDocument = new Document({ sections: [{ children: [
   heading('Chapter Alpha', 1), new Paragraph('ALPHA_BODY stays in the first chapter.'),
+  new Paragraph(logicalWordText),
   heading('Shared methods', 2), new Paragraph('ALPHA_METHODS belongs to the first repeated section.'),
   ...Array.from({ length: 10 }, (_, index) => new Paragraph(`Alpha observation ${index + 1}.`)),
   heading('Chapter Beta', 1, true), new Paragraph('BETA_BODY belongs to the second chapter.'),
+  new Paragraph(logicalWordText),
   ...Array.from({ length: 12 }, (_, index) => new Paragraph(`Beta observation ${index + 1}.`)),
   heading('Shared methods', 2), new Paragraph('BETA_METHODS belongs to the later repeated section.'),
   new Paragraph('BETA_SECTION_END is the last paragraph of this section.'),
@@ -48,6 +53,7 @@ const pdfText = [
   [[1300, 'PDF Gamma'], [1250, 'PDF_GAMMA_ONLY']],
 ];
 pdfText.forEach((lines, index) => lines.forEach(([y, text]) => pages[index].drawText(text, { x: 40, y, size: 16 })));
+pages[1].drawText(logicalPdfText, { x: 40, y: 600, size: 12 });
 const root = pdf.context.obj({ Type: 'Outlines' });
 const rootRef = pdf.context.register(root);
 const bookmark = (title, page, top, parent) => {
@@ -151,6 +157,7 @@ try {
   await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
   await page.evaluate(async ({ docx, pdf }) => {
     const { readFileToAttachment } = await import('/src/lib/attachments.ts');
+    window.__isDocumentOutlineCurrent = (await import('/src/lib/document-outline.ts')).isDocumentOutlineCurrent;
     const asFile = (content, name, type) => new File([Uint8Array.from(atob(content), char => char.charCodeAt(0))], name, { type });
     const word = await readFileToAttachment(asFile(docx, 'native-headings.docx',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'outline-docx');
@@ -176,11 +183,10 @@ try {
   // transition. Let that one-time restoration finish before placing the fixture.
   await page.waitForTimeout(650);
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-  await page.waitForFunction(async () => {
-    const { isDocumentOutlineCurrent } = await import('/src/lib/document-outline.ts');
+  await page.waitForFunction(() => {
     return ['outline-word', 'outline-original'].every(id => {
       const attachment = window.__store.getState().nodes.find(node => node.id === id)?.data.attachments[0];
-      return attachment?.documentOutline?.chapters.length === 5 && isDocumentOutlineCurrent(attachment);
+      return attachment?.documentOutline?.chapters.length === 5 && window.__isDocumentOutlineCurrent(attachment);
     });
   });
   for (const id of ['outline-word', 'outline-original']) await card(id).locator('[data-overview-ruler-mark]').nth(4).waitFor();
@@ -341,6 +347,183 @@ try {
   assert.ok(Math.abs(exported.pdf.anchors[3].y - pdfMarks[3].documentAnchor.y) < .000001);
   assert.equal(exported.hiddenPdf.count, 0);
   console.log('PASS exported TXT and PDF reading anchors preserve visibility, page and in-page chapter positions');
+
+  const logical = await page.evaluate(async ({ wordText, pdfText }) => {
+    const { documentChapterMarks } = await import('/src/lib/overview-ruler.ts');
+    const { validateDocumentChapters } = await import('/src/lib/document-outline.ts');
+    const install = (nodeId, text, needles) => {
+      const state = window.__store.getState();
+      const attachment = state.nodes.find(node => node.id === nodeId).data.attachments[0];
+      const outline = attachment.documentOutline;
+      const blocks = outline.blocks.filter(block => block.text === text);
+      const block = blocks.at(-1);
+      if (!block) throw new Error(`The original ${nodeId} paragraph was not extracted`);
+      const chapters = [...outline.chapters, ...needles.map((needle, index) => ({ id: `logical-${index}`,
+        kind: 'logical', title: `Generated label ${index + 1}`, depth: 2, source: 'manual',
+        startBlockId: block.id, startOffset: text.indexOf(needle) }))];
+      const problems = validateDocumentChapters(outline.blocks, chapters);
+      if (problems.length) throw new Error(problems.join(','));
+      const next = { ...outline, chapters, managed: true };
+      state.setAttachmentData(nodeId, attachment.id, { documentOutline: next });
+      return { marks: documentChapterMarks({ ...attachment, documentOutline: next }).filter(mark => mark.chapter.documentChapterId.startsWith('logical-')),
+        duplicateCount: blocks.length };
+    };
+    return { word: install('outline-word', wordText, ['SECOND_UNIT', 'THIRD_UNIT']),
+      pdf: install('outline-original', pdfText, ['LOGIC_TWO', 'LOGIC_THREE']) };
+  }, { wordText: logicalWordText, pdfText: logicalPdfText });
+  assert.equal(logical.word.duplicateCount, 2, 'The DOCX fixture contains identical paragraphs on different pages');
+  for (const group of [logical.word, logical.pdf]) {
+    assert.equal(group.marks.length, 2);
+    assert.ok(group.marks.every(mark => mark.documentAnchor.offset > 0 && !mark.documentAnchor.text.includes('Generated label')));
+  }
+
+  await card('outline-word').locator('[data-document-freeze]').click();
+  // Unfreezing keeps the canvas preview until an explicit reading gesture
+  // claims the native editor again.
+  await tick('outline-word', logical.word.marks[0].id).evaluate(button => button.click());
+  await native.waitFor({ timeout: 90000 });
+  const nativeOffsets = await native.evaluate(async (element, marks) => {
+    const { docxChapterAddress } = await import('/src/lib/docx-ruler-navigation.ts');
+    const instance = element.__docxSession.instance;
+    const attachment = window.__store.getState().nodes.find(node => node.id === 'outline-word').data.attachments[0];
+    const destinations = await Promise.all(marks.map(mark => docxChapterAddress(instance, attachment, mark, new AbortController().signal)));
+    window.__chapterScrollTargets = [];
+    const original = instance.ui.viewport.scrollIntoView.bind(instance.ui.viewport);
+    instance.ui.viewport.scrollIntoView = options => {
+      window.__chapterScrollTargets.push(options.target);
+      return original(options);
+    };
+    const ambiguous = { ...marks[0], documentAnchor: { ...marks[0].documentAnchor, blockId: undefined, prefix: undefined, suffix: undefined } };
+    const refused = await docxChapterAddress(instance, attachment, ambiguous, new AbortController().signal);
+    return { destinations, refused };
+  }, logical.word.marks);
+  assert.equal(nativeOffsets.refused, undefined, 'A repeated paragraph without its native ID or unique context is safely refused');
+  for (const [index, mark] of logical.word.marks.entries()) {
+    assert.equal(nativeOffsets.destinations[index].range.start, mark.documentAnchor.offset);
+    assert.equal(nativeOffsets.destinations[index].blockId, mark.documentAnchor.blockId);
+    await tick('outline-word', mark.id).evaluate(button => button.click());
+    await page.waitForFunction(target => window.__chapterScrollTargets.some(item => item.blockId === target.blockId
+      && item.range.start === target.range.start && item.range.end === target.range.end), nativeOffsets.destinations[index]);
+    await assertNative(nativeOffsets.destinations[index]);
+  }
+  assert.equal(await native.evaluate(element => element.__docxSession.dirty), false);
+  console.log('PASS native DOCX paragraph offsets cross emoji and identify the correct repeated paragraph; ruler clicks send exact character addresses');
+
+  await card('outline-word').locator('[data-document-freeze]').click();
+  await card('outline-word').locator('.docx-frozen-reading').waitFor();
+  await page.evaluate(async () => {
+    const { projectedDocumentChapterOffset } = await import('/src/lib/document-outline-navigation.ts');
+    const { renderedRect } = await import('/src/lib/markdown-viewport.ts');
+    window.__chapterProjection = { projectedDocumentChapterOffset, renderedRect };
+  });
+  const frozenOffsets = [];
+  for (const mark of logical.word.marks) {
+    await tick('outline-word', mark.id).evaluate(button => button.click());
+    await page.waitForFunction(mark => {
+      const { projectedDocumentChapterOffset, renderedRect } = window.__chapterProjection;
+      const attachment = window.__store.getState().nodes.find(node => node.id === 'outline-word').data.attachments[0];
+      const view = document.querySelector('[data-document-card="outline-docx"] [data-docx-preview]');
+      const source = attachment.extractedText;
+      const offset = projectedDocumentChapterOffset(source, mark, attachment.documentOutline.sourceKey);
+      const rect = offset === undefined || !view ? undefined : renderedRect(view, source, offset, true);
+      if (!rect?.height) return false;
+      const bounds = view.getBoundingClientRect();
+      // Both offsets can already be visible. Wait for the requested reading
+      // alignment so this assertion cannot race the second React update.
+      return Math.abs(rect.top + rect.height / 2 - bounds.top - bounds.height * .35) < 2;
+    }, mark);
+    frozenOffsets.push(await page.evaluate(async mark => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const { projectedDocumentChapterOffset } = await import('/src/lib/document-outline-navigation.ts');
+      const { renderedRect } = await import('/src/lib/markdown-viewport.ts');
+      const attachment = window.__store.getState().nodes.find(node => node.id === 'outline-word').data.attachments[0];
+      const source = attachment.extractedText;
+      const offset = projectedDocumentChapterOffset(source, mark, attachment.documentOutline.sourceKey);
+      const view = document.querySelector('[data-document-card="outline-docx"] [data-docx-preview]');
+      const rect = renderedRect(view, source, offset, true), bounds = view.getBoundingClientRect();
+      return { top: view.scrollTop, offset, text: source.slice(offset, offset + 20),
+        y: rect && (rect.top + rect.height / 2 - bounds.top) / bounds.height,
+        height: view.clientHeight, total: view.scrollHeight };
+    }, mark));
+  }
+  assert.ok(frozenOffsets[1].top > frozenOffsets[0].top + 10,
+    `Frozen DOCX aligns different lines within the same paragraph: ${JSON.stringify(frozenOffsets)}`);
+  console.log('PASS frozen DOCX projects generated logical labels to distinct literal character positions without using the labels as source text');
+
+  await card('outline-original').locator('[data-document-freeze]').click();
+  const pdfLogicalLine = card('outline-original').locator('[data-page="2"] .tdag-textlayer [data-pdf-source-line]').filter({ hasText: logicalPdfText });
+  await pdfLogicalLine.waitFor();
+  async function pdfLogicalDestinations() {
+    const destinations = [];
+    for (const [index, mark] of logical.pdf.marks.entries()) {
+      await tick('outline-original', mark.id).evaluate(button => button.click());
+      const needle = index ? 'LOGIC_THREE' : 'LOGIC_TWO';
+      await page.waitForFunction(needle => [...(CSS.highlights.get('ruler-destination') ?? [])]
+        .some(range => range.startContainer.textContent.slice(range.startOffset).startsWith(needle)), needle);
+      destinations.push(await page.evaluate(() => {
+        const range = [...CSS.highlights.get('ruler-destination')][0];
+        const rect = range.getBoundingClientRect();
+        const sheet = range.startContainer.parentElement.closest('[data-pdf-page]');
+        const bounds = sheet.getBoundingClientRect();
+        return { text: range.toString(), offset: range.startOffset, page: Number(sheet.dataset.page),
+          x: (rect.left - bounds.left) / bounds.width, y: (rect.top - bounds.top) / bounds.height };
+      }));
+    }
+    assert.ok(destinations[1].x > destinations[0].x + .1, 'Same-line logical structures have distinct actual horizontal text positions');
+    assert.ok(Math.abs(destinations[1].y - destinations[0].y) < .001, 'Both anchors are on the same physical line');
+    assert.deepEqual(destinations.map(item => item.page), [2, 2]);
+    return destinations;
+  }
+  const nativePdfOffsets = await pdfLogicalDestinations();
+  await card('outline-original').locator('[data-document-freeze]').click();
+  await pdfLogicalLine.waitFor();
+  const frozenPdfOffsets = await pdfLogicalDestinations();
+  for (const [index, point] of frozenPdfOffsets.entries()) assert.ok(Math.abs(point.x - nativePdfOffsets[index].x) < .002);
+  const pdfRefusals = await page.evaluate(async mark => {
+    const { revealMountedPdfHighlight } = await import('/src/lib/highlight-navigation.ts');
+    const host = document.querySelector('.react-flow__node[data-id="outline-original"]');
+    const scroller = host.querySelector('.pdf-page-viewport');
+    const before = scroller.scrollTop;
+    const stale = revealMountedPdfHighlight(host, { ...mark, documentAnchor: { ...mark.documentAnchor, sourceKey: 'stale-source' } });
+    const changed = revealMountedPdfHighlight(host, { ...mark, documentAnchor: { ...mark.documentAnchor, text: mark.documentAnchor.text + ' changed' } });
+    const unknown = document.createElement('div');
+    unknown.innerHTML = `<div class="pdf-document-compact" data-pdf-document="${mark.attachmentId}"><div class="pdf-page-viewport"><div data-pdf-page data-page="2"></div></div></div>`;
+    const unrendered = revealMountedPdfHighlight(unknown, mark);
+    return { stale, changed, unrendered, unmoved: scroller.scrollTop === before };
+  }, logical.pdf.marks[0]);
+  assert.deepEqual(pdfRefusals, { stale: false, changed: false, unrendered: false, unmoved: true },
+    'An unresolved paragraph offset must not report a coarse page/y jump as successful');
+  assert.equal(await page.locator('[data-material-reader]').count(), 0);
+  console.log('PASS native and frozen PDF resolve two structures on the same line to different character ranges; stale and unrendered anchors safely fail');
+
+  const logicalExport = await page.evaluate(async () => {
+    const { renderNodeReadingHtml } = await import('/src/lib/canvas-html-content.tsx');
+    const { documentOutlineSourceKey } = await import('/src/lib/document-outline.ts');
+    const base = window.__store.getState().nodes.find(node => node.id === 'outline-original');
+    const attachment = base.data.attachments[0];
+    const render = async attachment => {
+      const html = await renderNodeReadingHtml({ ...base, data: { ...base.data, attachments: [attachment] } }, false, { embed: async () => {} });
+      const template = document.createElement('template'); template.innerHTML = html;
+      return [...template.content.querySelectorAll('[data-pdf-chapter-target][data-ruler-target]')].map(anchor => ({
+        page: Number(anchor.closest('[data-pdf-page]').dataset.page),
+        x: parseFloat(anchor.style.left) / 100, y: parseFloat(anchor.style.top) / 100,
+      }));
+    };
+    const canvas = document.createElement('canvas'); canvas.width = 20; canvas.height = 40;
+    const image = canvas.toDataURL('image/png').split(',')[1];
+    const unavailable = { id: 'preview-without-geometry', name: 'preview.pdf', type: 'application/pdf',
+      size: 0, content: '', numPages: 3, pageImages: [image, image, image] };
+    unavailable.documentOutline = { ...attachment.documentOutline, sourceKey: documentOutlineSourceKey(unavailable) };
+    return { exact: await render(attachment), unavailable: await render(unavailable) };
+  });
+  assert.equal(logicalExport.exact.length, 2, 'Original PDF export contains both precise logical anchors');
+  for (const [index, point] of logicalExport.exact.entries()) {
+    assert.equal(point.page, 2);
+    assert.ok(Math.abs(point.x - nativePdfOffsets[index].x) < .01, 'Export uses the same original text character geometry');
+    assert.ok(Math.abs(point.y - nativePdfOffsets[index].y) < .01);
+  }
+  assert.deepEqual(logicalExport.unavailable, [], 'Page-picture-only exports omit unresolvable paragraph positions');
+  console.log('PASS original PDF export preserves paragraph character positions; unavailable text geometry never falls back to a misleading page anchor');
   assert.deepEqual(modelCalls, [], 'Native chapter extraction and navigation never trigger a model request');
   assert.deepEqual(errors.filter(error => !/WebSocket/.test(error)), []);
   await page.screenshot({ path: `${folder}/chapter-rulers.png` });

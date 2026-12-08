@@ -1,5 +1,5 @@
 import type { Attachment } from '../types';
-import { documentOutlineBlockRelocations, documentOutlineManagementRevision, documentOutlineSourceKey, isDocumentOutlineCurrent, validateDocumentChapters, type DocumentOutline } from './document-outline';
+import { documentOutlineChapterRelocations, documentOutlineManagementRevision, documentOutlineSourceKey, isDocumentOutlineCurrent, reconcileDocumentChapters, validateDocumentChapters, type DocumentOutline } from './document-outline';
 
 const pending = new Map<string, Promise<DocumentOutline>>();
 // Local native parsing is serialized so loading a canvas does not decode every
@@ -29,22 +29,21 @@ export function refreshDocumentOutline(previous: DocumentOutline | undefined, ne
   if (!previous) return next;
   if (previous.managed && !previous.chapters.length) return { ...next, chapters: [], managed: true, model: previous.model,
     managementRevision: documentOutlineManagementRevision(previous) };
-  const relocated = documentOutlineBlockRelocations(previous.blocks, next.blocks);
+  const relocated = documentOutlineChapterRelocations(previous.chapters, previous.blocks, next.blocks);
   const preserved = [];
   for (const chapter of previous.chapters) {
-    const startBlockId = relocated.get(chapter.startBlockId);
-    const endBlockId = chapter.endBlockId ? relocated.get(chapter.endBlockId) : undefined;
-    if (!startBlockId || (chapter.endBlockId && !endBlockId)) return;
-    preserved.push({ ...chapter, startBlockId, ...(chapter.endBlockId ? { endBlockId } : {}) });
+    const nextChapter = relocated.get(chapter.id);
+    if (!nextChapter) return;
+    preserved.push(nextChapter);
   }
   if (previous.managed) {
     if (validateDocumentChapters(next.blocks, preserved).length) return;
     return { ...next, chapters: preserved, managed: true, model: previous.model,
       managementRevision: documentOutlineManagementRevision(previous) };
   }
-  const saved = new Map(preserved.map(chapter => [chapter.startBlockId, chapter]));
-  const chapters = next.chapters.map(chapter => {
-    const old = saved.get(chapter.startBlockId);
+  const saved = new Map(preserved.map(chapter => [chapter.id, chapter]));
+  const chapters = reconcileDocumentChapters(previous.chapters, next.chapters, next.blocks, previous.blocks).map(chapter => {
+    const old = saved.get(chapter.id);
     return old ? { ...chapter, id: old.id, enabled: old.enabled ?? chapter.enabled, hidden: old.hidden } : chapter;
   });
   if (validateDocumentChapters(next.blocks, chapters).length) return;

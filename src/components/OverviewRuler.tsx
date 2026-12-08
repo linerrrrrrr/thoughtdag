@@ -59,8 +59,9 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
         const rich = doc.querySelector<HTMLElement>('[data-document-rich-body]');
         const scroller = rich?.closest<HTMLElement>('[data-content-body]');
         const saved = data.attachments.find(att => att.id === mark.attachmentId)?.documentHighlights?.find(item => item.id === mark.documentMarkId);
+        const source = data.attachments.find(att => att.id === mark.attachmentId);
         const range = rich && (saved ? findRichHighlightRange(rich, saved)
-          : mark.documentAnchor ? findDocumentChapterPassage([rich], mark) : null);
+          : mark.documentAnchor ? findDocumentChapterPassage([rich], mark, source && documentOutlineSourceKey(source)) : null);
         if (range && scroller?.clientHeight) { revealHighlight(scroller, range, true); return; }
       }
     } else if (conversationTurn) {

@@ -112,7 +112,7 @@ function renderedPoint(scope: HTMLElement, source: string, x: number, y: number)
   return { offset: bounds(block).start, rect: block.getBoundingClientRect() };
 }
 
-export function renderedRect(scope: HTMLElement, source: string, offset: number) {
+export function renderedRect(scope: HTMLElement, source: string, offset: number, exact = false) {
   let block: HTMLElement | undefined;
   for (const el of scope.querySelectorAll<HTMLElement>('[data-md-source]')) {
     const { start, end } = bounds(el);
@@ -121,7 +121,9 @@ export function renderedRect(scope: HTMLElement, source: string, offset: number)
   }
   if (!block) return;
   const runs = literalRuns(block, source);
-  const run = runs.find(r => offset < r.end) ?? runs.at(-1);
+  const run = exact ? runs.find(r => r.start <= offset && offset < r.end)
+    : runs.find(r => offset < r.end) ?? runs.at(-1);
+  if (exact && !run) return;
   if (!run) return block.getBoundingClientRect();
   const index = run.positions?.findIndex(pos => pos >= offset);
   return characterRect(run.node, index === undefined ? offset - run.start : index < 0 ? run.node.length : index);

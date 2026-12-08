@@ -186,7 +186,7 @@
     "src/lib/canvas-html-content.tsx": ["anchorReadingRange", "attachmentBody", "conversation", "disclosure", "htmlMaterial", "imageHtml", "link", "readingMarkdown", "renderNodeReadingHtml", "richBody"],
     "src/lib/canvas-html-document-pages.ts": ["docxPagePictures", "htmlPagePictures", "pagePicture"],
     "src/lib/canvas-html-native-graph.tsx": ["fillNativeGraphReading", "markNativeNode", "missingNativeElements", "NativeEdge", "NativeNode"],
-    "src/lib/canvas-html-pdf.ts": ["pageFigure", "pageImage", "renderPdfReadingPages"],
+    "src/lib/canvas-html-pdf.ts": ["chapterPoints", "pageFigure", "pageImage", "renderPdfReadingPages"],
     "src/lib/canvas-html-readonly.ts": ["asLabel"],
     "src/lib/canvas-html-surface.ts": ["asPicture", "passiveCopy"],
     "src/lib/canvas-html-viewer.js": ["(module)"],

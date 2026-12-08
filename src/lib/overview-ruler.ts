@@ -27,7 +27,9 @@ export interface OverviewRulerMark {
   occurrence?: number;
   chapter?: RulerChapter;
   /** Verified saved-body destination, independent of whether any text is highlighted. */
-  documentAnchor?: { blockId?: string; text: string; prefix?: string; suffix?: string; y?: number; occurrence?: number; occurrences?: number };
+  documentAnchor?: { blockId?: string; outlineBlockId?: string; sourceKey?: string; text: string;
+    /** UTF-16 position in the original complete block text, never in its display title. */
+    offset?: number; page?: number; prefix?: string; suffix?: string; y?: number; occurrence?: number; occurrences?: number };
 }
 
 export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number; width: number }
@@ -181,7 +183,8 @@ export function documentChapterMarks(att: Attachment): OverviewRulerMark[] {
       fraction: block.page ? (block.page - 1 + (block.y ?? 0)) / pages : (length ? range.start / length : 0),
       chapter: { kind: chapter.depth === depth ? 'chapter' as const : 'section' as const,
         depth: chapter.depth, ordinal, start: range.start, end: range.end, documentChapterId: chapter.id },
-      documentAnchor: { blockId: block.nativeBlockId, text: block.text, y: block.y, occurrence,
+      documentAnchor: { blockId: block.nativeBlockId, outlineBlockId: block.id, sourceKey: outline.sourceKey,
+        text: block.text, offset: chapter.startOffset ?? 0, page: block.page, y: block.y, occurrence,
         occurrences: totals.get(block.text),
         prefix: outline.blocks[startBlock - 1]?.text.slice(-80), suffix: outline.blocks[startBlock + 1]?.text.slice(0, 80) },
     };

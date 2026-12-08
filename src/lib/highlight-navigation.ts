@@ -1,4 +1,6 @@
 import type { OverviewRulerMark } from './overview-ruler';
+import { findPdfChapterPassage } from './pdf-chapter-navigation';
+import { validDocumentTextOffset } from './document-anchor-offset';
 
 const BLOCK = /^(?:P|DIV|BLOCKQUOTE|LI|PRE|TABLE|TR|TD|TH|H[1-6]|BR)$/;
 const excludedPassageElements = 'script, style, button, .katex-mathml, [hidden]';
@@ -134,6 +136,9 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
   const scroller = pdf.classList.contains('pdf-document-compact') ? pages : pdf.closest<HTMLElement>('[data-reader-body]');
   if (!scroller || !pages) return false;
   if (mark.documentAnchor) {
+    const anchor = mark.documentAnchor;
+    if (anchor.sourceKey && pdf.dataset.documentSourceKey && anchor.sourceKey !== pdf.dataset.documentSourceKey) return false;
+    if (!validDocumentTextOffset(anchor.text, anchor.offset ?? 0)) return false;
     const page = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
     if (!page) return false;
     const center = () => {
@@ -142,6 +147,14 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
       if (!scale || !box.height) return;
       scroller.scrollTop += (box.top + box.height * (mark.documentAnchor?.y ?? 0) - viewport.top) / scale - scroller.clientHeight * .3;
     };
+    if (anchor.offset) {
+      const passage = findPdfChapterPassage(page, mark);
+      if (passage) { revealHighlight(scroller, passage, true); return true; }
+      // Bringing an unmounted page into view starts its existing lazy renderer.
+      // The reader retries after text arrives; this coarse move is not success.
+      if (!page.querySelector('.tdag-textlayer [data-pdf-source-line]')) center();
+      return false;
+    }
     center();
     const observer = new ResizeObserver(center);
     observer.observe(page);

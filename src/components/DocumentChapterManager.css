@@ -198,7 +198,8 @@
 .document-chapter-level { grid-template-columns: minmax(0, 1fr) 112px; align-items: center; gap: var(--spacing-related); }
 .document-chapter-input { width: 100%; min-width: 0; min-height: var(--spacing-control-size); padding: var(--spacing-control-gap) var(--spacing-related); border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-card); color: var(--color-ink); }
 .document-chapter-input:disabled { opacity: .6; }
-.document-chapter-block-preview { max-height: 4.5em; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; }
+.document-chapter-block-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.document-chapter-boundary-pin { color: var(--color-accent-strong); }
 .document-chapter-range-editor > :not(summary) { margin-block-start: var(--spacing-surface-inset); }
 .document-chapter-range-editor summary { color: var(--color-accent-strong); }
 .document-chapter-review-note { color: var(--color-accent-strong); }

@@ -7,6 +7,8 @@ import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
 import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
+import { annotatePdfChapterText, pdfDocumentTextLines } from '../lib/pdf-chapter-navigation';
+import { documentOutlineSourceKey } from '../lib/document-outline';
 import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-scheduler';
 import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-queue';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
@@ -384,7 +386,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     {statusHost && createPortal(status, statusHost)}
   </div>;
   return <div ref={root} className={`pdf-document-view nodrag nopan nowheel ${compact ? 'pdf-document-compact' : ''}`}
-    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => { selectedComment.current = false; pageQueue.prefer(view); }} onMouseUp={selectText}>
+    data-pdf-document={attachment.id} data-document-source-key={documentOutlineSourceKey(attachment)} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => { selectedComment.current = false; pageQueue.prefer(view); }} onMouseUp={selectText}>
     <div className="pdf-document-controls">
       {toolsHost ? createPortal(toolbar, toolsHost) : toolbar}
       {!isViewerMode && effectiveMode !== 'read' && <p className="pdf-document-mode-hint text-control text-ink-faint">{t(effectiveMode === 'highlight' ? 'pdfDocument.highlightHint' : 'pdfDocument.commentHint')}</p>}
@@ -592,6 +594,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         if (scheduler?.busy) await scheduler.wait(signal);
         if (signal.aborted) return;
         const text = await page.getTextContent();
+        const chapterLines = pdfDocumentTextLines(text.items, page.getViewport({ scale: 1 }));
         if (scheduler?.busy) await scheduler.wait(signal);
         if (signal.aborted) return;
         // PDF.js alternates font measurements with DOM inserts. Build outside
@@ -614,6 +617,7 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         }
         layer = new pdfjs.TextLayer({ textContentSource: text, container: stagedText, viewport });
         await layer.render();
+        annotatePdfChapterText(layer.textDivs, chapterLines);
         if (scheduler?.busy) await scheduler.wait(signal);
         if (signal.aborted) return;
         const items = text.items.filter(item => 'str' in item);

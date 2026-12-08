@@ -8,10 +8,11 @@ import { useProjects } from '../store/projects';
 import { nodeDraftKey } from '../lib/node-draft-key';
 import { useUiStore } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { documentChapterRanges, documentOutlineSourceKey, reconcileDocumentChapters, validateDocumentChapters,
+import { documentChapterAnchorKey, documentChapterRanges, documentOutlineSourceKey, reconcileDocumentChapters, validateDocumentChapters,
   type DocumentChapter, type DocumentOutline, type DocumentOutlineBlock } from '../lib/document-outline';
 import { extractDocumentOutline } from '../lib/document-outline-source';
 import { recognizeDocumentChapters } from '../lib/document-outline-ai';
+import { documentOutlineBoundaries } from '../lib/document-outline-boundaries';
 import { documentStructurePreview } from '../lib/document-structure-preview';
 import { overviewChapterLevelFilter, overviewRulerMarks } from '../lib/overview-ruler';
 import CanvasSettingSwitch from './CanvasSettingSwitch';
@@ -50,14 +51,44 @@ function chapterError(error: unknown): MessageKey {
   return 'documentChapters.failed';
 }
 
-export function DocumentBlockPicker({ label, blocks, value, onChange, automatic, disabled }: {
+function boundaryContext(text: string, offset: number, length: number) {
+  // Keep each option bounded even for a very long single-paragraph source.
+  const before = Array.from(text.slice(Math.max(0, offset - length * 2), offset)).slice(-length).join('');
+  const after = Array.from(text.slice(offset, offset + length * 2)).slice(0, length).join('');
+  return { before: `${offset > before.length ? '…' : ''}${before}`,
+    after: `${after}${offset + after.length < text.length ? '…' : ''}` };
+}
+
+export function DocumentBlockPicker({ label, blocks, value, onChange, offset = 0, onOffsetChange, automatic, disabled }: {
   label: string; blocks: DocumentOutlineBlock[]; value: string;
-  onChange: (value: string) => void; automatic?: boolean; disabled: boolean;
+  onChange: (value: string) => void; offset?: number; onOffsetChange: (offset: number) => void;
+  automatic?: boolean; disabled: boolean;
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
+  const [positionQuery, setPositionQuery] = useState('');
   const id = useId();
   const selected = blocks.find(block => block.id === value);
+  const positions = useMemo(() => {
+    if (!selected) return [];
+    const offsets = new Set(documentOutlineBoundaries([selected]).map(boundary => boundary.offset));
+    offsets.add(0);
+    // Saved positions remain editable even when they are not a suggested sentence boundary.
+    if (Number.isInteger(offset) && offset >= 0 && offset <= selected.text.length) offsets.add(offset);
+    if (automatic) offsets.add(selected.text.length);
+    return [...offsets].filter(position => automatic || position < selected.text.length).sort((a, b) => a - b);
+  }, [selected, offset, automatic]);
+  const context = selected && boundaryContext(selected.text, offset, 40);
+  const positionOptions = useMemo(() => {
+    const needle = positionQuery.trim().toLocaleLowerCase();
+    const matching = selected && needle ? positions.filter(position => {
+      const snippet = boundaryContext(selected.text, position, 80);
+      return `${snippet.before}${snippet.after}`.toLocaleLowerCase().includes(needle);
+    }) : positions;
+    const items = matching.slice(0, 100);
+    if (!items.includes(offset) && positions.includes(offset)) items.unshift(offset);
+    return { items, remaining: matching.length > 100 };
+  }, [selected, positions, positionQuery, offset]);
   const candidates = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     const matching = blocks.flatMap((block, index) => !needle || String(index + 1) === needle
@@ -72,7 +103,7 @@ export function DocumentBlockPicker({ label, blocks, value, onChange, automatic,
     <input type="search" value={query} onChange={event => setQuery(event.target.value)} disabled={disabled}
       aria-label={fmt(t('documentChapters.filterBlocks'), { field: label })}
       placeholder={t('documentChapters.filterPlaceholder')} className="document-chapter-input text-control" />
-    <select id={id} value={value} onChange={event => onChange(event.target.value)} disabled={disabled}
+    <select id={id} value={value} onChange={event => { setPositionQuery(''); onChange(event.target.value); }} disabled={disabled}
       aria-describedby={selected ? `${id}-preview` : undefined} className="document-chapter-input text-control">
       {automatic && <option value="">{t('documentChapters.automaticEnd')}</option>}
       {!automatic && !selected && <option value="">{t('documentChapters.chooseBlock')}</option>}
@@ -81,7 +112,25 @@ export function DocumentBlockPicker({ label, blocks, value, onChange, automatic,
       </option>)}
     </select>
     {candidates.remaining && <span className="text-meta text-ink-faint">{t('documentChapters.filterMore')}</span>}
-    {selected && <p id={`${id}-preview`} className="document-chapter-block-preview text-control text-ink-muted">{selected.text}</p>}
+    {selected && <>
+      <label htmlFor={`${id}-offset`} className="text-control">{t('documentChapters.withinParagraph')}</label>
+      {positions.length > 100 && <input type="search" value={positionQuery} disabled={disabled}
+        onChange={event => setPositionQuery(event.target.value)} aria-label={fmt(t('documentChapters.filterPositions'), { field: label })}
+        placeholder={t('documentChapters.positionPlaceholder')} className="document-chapter-input text-control" />}
+      <select id={`${id}-offset`} value={offset} disabled={disabled} onChange={event => onOffsetChange(Number(event.target.value))}
+        aria-label={fmt(t('documentChapters.positionWithin'), { field: label })} aria-describedby={`${id}-preview`}
+        className="document-chapter-input text-control" data-document-chapter-offset={automatic ? 'end' : 'start'}>
+        {positionOptions.items.map(position => {
+          const snippet = boundaryContext(selected.text, position, 24);
+          return <option key={position} value={position}>{position === 0 ? t('documentChapters.paragraphStart')
+            : position === selected.text.length ? t('documentChapters.paragraphEnd') : `${snippet.before} │ ${snippet.after}`}</option>;
+        })}
+      </select>
+      {positionOptions.remaining && <span className="text-meta text-ink-faint">{t('documentChapters.filterPositionsMore')}</span>}
+      <p id={`${id}-preview`} className="document-chapter-block-preview text-control text-ink-muted">
+        {context?.before}<span className="document-chapter-boundary-pin font-semibold" aria-hidden="true">│</span>{context?.after}
+      </p>
+    </>}
   </div>;
 }
 
@@ -148,7 +197,8 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const sorted = useMemo(() => {
     if (!outline) return [];
     const indexes = new Map(outline.blocks.map((block, index) => [block.id, index]));
-    return [...outline.chapters].sort((a, b) => (indexes.get(a.startBlockId) ?? -1) - (indexes.get(b.startBlockId) ?? -1));
+    return [...outline.chapters].sort((a, b) => (indexes.get(a.startBlockId) ?? -1) - (indexes.get(b.startBlockId) ?? -1)
+      || (a.startOffset ?? 0) - (b.startOffset ?? 0) || a.depth - b.depth);
   }, [outline]);
   const blockIndexes = useMemo(() => new Map(outline?.blocks.map((block, index) => [block.id, index]) ?? []), [outline]);
   const reviewCount = sorted.filter(needsReview).length;
@@ -314,8 +364,10 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
       }
       if (!withAi && outline?.sourceKey === expectedSource) {
         const manual = outline.chapters.filter(chapter => chapter.source === 'manual');
-        const starts = new Set(manual.map(chapter => chapter.startBlockId));
-        next = { ...next, chapters: [...next.chapters.filter(chapter => !starts.has(chapter.startBlockId)), ...manual] };
+        const starts = new Set(manual.map(documentChapterAnchorKey));
+        const ids = new Set(manual.map(chapter => chapter.id));
+        next = { ...next, chapters: [...next.chapters.filter(chapter => !ids.has(chapter.id)
+          && !starts.has(documentChapterAnchorKey(chapter))), ...manual] };
       }
       if (withAi) {
         setProgress({ stage: 'ai', done: 0, total: 0 });
@@ -345,11 +397,17 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
 
   const addChapter = () => {
     if (!outline || busy) return;
-    const used = new Set(outline.chapters.map(chapter => chapter.startBlockId));
-    const block = outline.blocks.find(item => !used.has(item.id));
-    if (!block) { setError('documentChapters.noFreeBlock'); return; }
-    const chapter: DocumentChapter = { id: `manual-${crypto.randomUUID()}`, title: block.text.replace(/\s+/g, ' ').slice(0, 120),
-      depth: 1, startBlockId: block.id, source: 'manual' };
+    const used = new Set(outline.chapters.map(documentChapterAnchorKey));
+    let position: { block: DocumentOutlineBlock; offset: number } | undefined;
+    for (const block of outline.blocks) {
+      const boundary = documentOutlineBoundaries([block]).find(item => item.offset < block.text.length
+        && !used.has(documentChapterAnchorKey({ startBlockId: block.id, startOffset: item.offset, depth: 1 })));
+      if (boundary) { position = { block, offset: boundary.offset }; break; }
+    }
+    if (!position) { setError('documentChapters.noFreeBlock'); return; }
+    const { block, offset } = position;
+    const chapter: DocumentChapter = { id: `manual-${crypto.randomUUID()}`, title: Array.from(block.text.slice(offset).replace(/\s+/g, ' ')).slice(0, 120).join(''),
+      depth: 1, startBlockId: block.id, startOffset: offset, kind: 'logical', source: 'manual' };
     persist({ ...draft, outline: { ...outline, chapters: [...outline.chapters, chapter] } });
     focusNewTitle.current = true;
     setSelectedId(chapter.id);
@@ -649,6 +707,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
               <section className="document-chapter-property-group">
                 <div className="document-chapter-provenance text-meta text-ink-muted">
                   <span>{t(`documentChapters.source.${selected.source}`)}</span>
+                  <span>{t(selected.kind === 'logical' ? 'documentChapters.kind.logical' : 'documentChapters.kind.heading')}</span>
                   {selected.confidence !== undefined && <span className="tabular-nums">{Math.round(selected.confidence * 100)}%</span>}
                 </div>
                 <label className="document-chapter-field text-control">{t('documentChapters.chapterTitle')}
@@ -673,7 +732,8 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
               <section className="document-chapter-property-group">
                 <h4 className="text-control font-medium">{t('documentChapters.range')}</h4>
                 {currentRange && <p className="text-meta text-ink-muted" data-document-structure-reference-range>
-                  {fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1, end: currentRange.endBlock, count: currentRange.text.length })}
+                  {fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1,
+                    end: currentRange.endBlock + (currentRange.endOffset > 0 ? 1 : 0), count: currentRange.text.length })}
                   {firstBlock?.page ? ` · ${fmt(t('documentChapters.page'), { page: firstBlock.page })}` : ''}
                 </p>}
                 <p className="text-meta text-ink-muted">{t(selected.endBlockId ? 'documentChapters.rangeManual' : 'documentChapters.rangeAutomatic')}</p>
@@ -681,9 +741,11 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
                 <details className="document-chapter-range-editor">
                   <summary className="text-control" data-document-chapter-adjust-range>{t('documentChapters.adjustRange')}</summary>
                   <DocumentBlockPicker key={`start-${selected.id}`} label={t('documentChapters.start')} blocks={outline.blocks} value={selected.startBlockId}
-                    onChange={startBlockId => patchChapter(selected.id, { startBlockId })} disabled={busy} />
+                    offset={selected.startOffset} onOffsetChange={startOffset => patchChapter(selected.id, { startOffset })}
+                    onChange={startBlockId => patchChapter(selected.id, { startBlockId, startOffset: undefined })} disabled={busy} />
                   <DocumentBlockPicker key={`end-${selected.id}`} label={t('documentChapters.end')} blocks={outline.blocks} value={selected.endBlockId ?? ''}
-                    onChange={endBlockId => patchChapter(selected.id, { endBlockId: endBlockId || undefined })} automatic disabled={busy} />
+                    offset={selected.endOffset} onOffsetChange={endOffset => patchChapter(selected.id, { endOffset })}
+                    onChange={endBlockId => patchChapter(selected.id, { endBlockId: endBlockId || undefined, endOffset: undefined })} automatic disabled={busy} />
                   <p className="text-control text-ink-muted">{t('documentChapters.rangeHint')}</p>
                 </details>
               </section>

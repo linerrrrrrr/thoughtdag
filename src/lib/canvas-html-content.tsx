@@ -33,6 +33,7 @@ import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigat
 import { findRichHighlightRange } from './document-highlights';
 import { visibleOverviewRulerMarks } from './overview-ruler';
 import { findDocumentChapterPassage } from './document-outline-navigation';
+import { documentOutlineSourceKey } from './document-outline';
 import { isMarkdownAttachment } from './ruler-chapters';
 import { indexRulerHeadings, remarkRulerHeadings, rulerHeadingAttributes } from './ruler-heading-navigation';
 import { attachmentHighlights, conversationHighlightTexts } from './highlight-match';
@@ -354,11 +355,18 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
       anchor.dataset.rulerTarget = String(index);
       const page = mark.page && scope.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
       if (page) {
+        if (mark.documentAnchor.offset) {
+          const exact = page.querySelector<HTMLElement>(`[data-pdf-chapter-target="${CSS.escape(mark.id)}"]`);
+          if (exact) exact.dataset.rulerTarget = String(index);
+          return;
+        }
         Object.assign(anchor.style, { position: 'absolute', left: '0',
           top: `${Math.max(0, Math.min(1, mark.documentAnchor.y ?? 0)) * 100}%`, width: '1px', height: '1px' });
         page.append(anchor);
       } else {
-        const range = findDocumentChapterPassage([scope.querySelector<HTMLElement>('[data-pdf-text]') ?? scope], mark);
+        const source = data.attachments.find(item => item.id === mark.attachmentId);
+        const range = findDocumentChapterPassage([scope.querySelector<HTMLElement>('[data-pdf-text]') ?? scope], mark,
+          source && documentOutlineSourceKey(source));
         if (range) { range.collapse(true); range.insertNode(anchor); }
       }
       return;

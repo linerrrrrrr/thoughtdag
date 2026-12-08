@@ -25,6 +25,21 @@ const page = await context.newPage();
 page.setDefaultTimeout(15000);
 page.setDefaultNavigationTimeout(60000);
 const errors = [], requests = [];
+const logicalParts = [
+  '连日降雨后，居民开始记录街道积水与出行变化。' + Array.from({ length: 10 }, (_, index) =>
+    `第${index + 1}份记录分别写明观察时间、路段和水位，并保留现场描述与照片之间的对应关系。`).join(''),
+  '现场记录显示，不同路段的排水表现存在差异。' + Array.from({ length: 10 }, (_, index) =>
+    `第${index + 1}组比较同时检查降雨量、观测时段和道路条件，不把一次观察直接推广为长期结论。`).join(''),
+  '下一步应先核对争议记录，再决定改造顺序。' + Array.from({ length: 10 }, (_, index) =>
+    `第${index + 1}项安排注明负责人员、复核时间与资料出处，并让后续观察检验现有解释是否成立。`).join(''),
+];
+const logicalBody = logicalParts.join('');
+const logicalStarts = [0, logicalParts[0].length, logicalParts[0].length + logicalParts[1].length];
+const logicalItems = [
+  { title: '研究过程', depth: 1, offset: 0 }, { title: '问题提出', depth: 2, offset: 0 },
+  { title: '证据分析', depth: 2, offset: logicalStarts[1] }, { title: '行动建议', depth: 1, offset: logicalStarts[2] },
+];
+const logicalRequests = [];
 let mock = 'valid';
 let held = [];
 let onHeld;
@@ -40,6 +55,17 @@ await context.route('**/api/**', async route => {
     assert.match(payload.messages[0].content, /Identify actual chapter/);
     const body = JSON.parse(payload.messages.at(-1).content);
     requests.push(body);
+    if (mock === 'logical') {
+      assert.match(payload.messages[0].content, /source-grounded structure/);
+      logicalRequests.push(body);
+      for (const block of body.blocks) assert.equal(block.text, logicalBody.slice(block.startOffset, block.startOffset + block.text.length));
+      const boundaries = body.blocks.flatMap(block => block.boundaries);
+      const items = logicalItems.flatMap(item => {
+        const boundary = boundaries.find(boundary => boundary.offset === item.offset);
+        return boundary ? [{ startBoundaryId: boundary.id, title: item.title, depth: item.depth, kind: 'logical', confidence: .96 }] : [];
+      });
+      return route.fulfill({ json: { text: JSON.stringify({ items, complete: true }), model: 'chapter-ui-fixture' } });
+    }
     const chapters = body.blocks.flatMap(block => {
       if (block.text === 'Chapter One' || block.text === 'Chapter Two') return [{ startBlockId: block.id, title: block.text, depth: 1, confidence: .96 }];
       if (block.text === '1.1 Evidence') return [{ startBlockId: block.id, title: block.text, depth: 2, confidence: .91 }];
@@ -649,6 +675,106 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 1);
   await page.keyboard.press('Escape');
   console.log('PASS conversation header overflow exposes the same ruler visibility controls');
+
+  // Exercise the actual new boundary-ID protocol on one continuous paragraph,
+  // including a parent and its first child starting at the same source position.
+  await page.setViewportSize({ width: 1560, height: 1040 });
+  await appearance('zh', 'light');
+  await page.evaluate(async content => {
+    const { extractDocumentOutline } = await import('/src/lib/document-outline-source.ts');
+    const attachment = { id: 'outline-logical', name: '连续无标题正文.txt', type: 'text/plain', content,
+      size: new TextEncoder().encode(content).length };
+    attachment.documentOutline = await extractDocumentOutline(attachment);
+    const nodes = [{ id: 'outline-file', type: 'thought', position: { x: 110, y: 130 }, width: 620, height: 600,
+      dragHandle: '.drag-handle', data: { question: '', response: '', responses: [], responseIndex: 0, tokenCount: 0,
+        highlights: [], highlightMode: 'off', detailLevel: 'full', stepKind: 'file', attachments: [attachment] } }];
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges: [] }], historyIndex: 0 });
+    window.__rf.setViewport({ x: 35, y: 20, zoom: 1 }, { duration: 0 });
+  }, logicalBody);
+  await trigger().waitFor();
+  await page.evaluate(() => window.__rf.setViewport({ x: 35, y: 20, zoom: 1 }, { duration: 0 }));
+  await open();
+  assert.equal((await saved()).blocks.length, 1, 'The paragraph is not rewritten into artificial saved blocks');
+  await tools('recognition');
+  const logicalGuidance = '按研究过程和行动建议分成层级 1；研究过程内按问题和证据分成层级 2。允许为没有标题的内容拟名。';
+  await manager().locator('[data-document-chapter-popover] textarea').fill(logicalGuidance);
+  await dismissTools('recognition');
+  mock = 'logical';
+  await manager().locator('[data-document-chapter-ai]').click();
+  await settled();
+  assert.equal(requests.at(-1).guidance, logicalGuidance);
+  assert.equal(logicalRequests.flatMap(request => request.blocks.map(block => block.text)).join(''), logicalBody,
+    'The complete original paragraph reaches the model exactly once, even if it needs several requests');
+  assert.equal(await rows().count(), 4);
+  assert.equal((await saved()).chapters.length, 0, 'Logical grouping also waits for explicit Apply');
+  assert.equal(await structure().locator('[data-document-structure-item]').count(), 4);
+  assert.ok((await structure().locator('[data-document-structure-text]').allTextContents()).join('').length < logicalBody.length / 2,
+    'The structure preview keeps only nearby flesh, including for a single long paragraph');
+  await structure().locator('[data-document-structure-item]').filter({ hasText: '证据分析' }).click();
+  assert.match(await manager().locator('[data-document-structure-reference-range]').textContent(), /第 1–1 段/);
+  assert.match(await manager().locator('.document-chapter-provenance').textContent(), /逻辑分组/);
+  await manager().locator('[data-document-chapter-adjust-range]').click();
+  assert.equal(await manager().locator('[data-document-chapter-offset="start"]').inputValue(), String(logicalStarts[1]));
+  assert.equal(await manager().locator('.document-chapter-block-preview').evaluate(element => element.scrollHeight > element.clientHeight + 1), false,
+    'The bounded boundary context does not clip the position into a nested scroller');
+  await assertGeometry(3);
+  await page.screenshot({ path: `${output}/logical-boundaries-zh-light.png` });
+  await viewport(480, 820, 'narrow');
+  await view('properties');
+  await assertGeometry(1);
+  assert.equal(await manager().locator('[data-document-chapter-offset="start"]').inputValue(), String(logicalStarts[1]));
+  await page.screenshot({ path: `${output}/logical-boundaries-narrow-zh-light.png` });
+  await appearance('en', 'dark');
+  await assertGeometry(1);
+  await page.screenshot({ path: `${output}/logical-boundaries-narrow-en-dark.png` });
+  await appearance('zh', 'light');
+  await viewport(1560, 1040, 'wide');
+  await page.evaluate(() => window.__rf.setViewport({ x: 35, y: 20, zoom: 1 }, { duration: 0 }));
+  await manager().locator('[data-document-chapter-apply]').click();
+  await manager().waitFor({ state: 'detached' });
+  const logicalSaved = await saved();
+  const logicalReferences = await references();
+  assert.deepEqual(logicalSaved.chapters.map(item => [item.title, item.depth, item.startOffset ?? 0, item.kind]),
+    logicalItems.map(item => [item.title, item.depth, item.offset, 'logical']));
+  assert.deepEqual(logicalReferences.map(item => item.text), [logicalBody.slice(0, logicalStarts[2]),
+    logicalParts[0], logicalParts[1], logicalParts[2]], 'Drag-wire excerpts follow the exact hierarchy and intra-paragraph positions');
+  const evidenceId = logicalSaved.chapters.find(item => item.title === '证据分析').id;
+
+  await open();
+  await structure().locator('[data-document-structure-item]').filter({ hasText: '证据分析' }).click();
+  await manager().locator('[data-document-chapter-adjust-range]').click();
+  const rangeEditor = manager().locator('.document-chapter-range-editor');
+  await rangeEditor.getByLabel('结束位置', { exact: true }).selectOption(logicalSaved.blocks[0].id);
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true, 'A same-paragraph end before its start is rejected');
+  const adjustedStart = logicalBody.indexOf('第1组比较');
+  const adjustedEnd = logicalBody.indexOf('第3组比较');
+  await manager().locator('[data-document-chapter-offset="end"]').selectOption(String(adjustedEnd));
+  await manager().locator('[data-document-chapter-offset="start"]').selectOption(String(adjustedStart));
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), false);
+  await manager().locator('[data-document-chapter-apply]').click();
+  await manager().waitFor({ state: 'detached' });
+  const revised = (await saved()).chapters.find(item => item.id === evidenceId);
+  assert.deepEqual([revised.startOffset, revised.endOffset, revised.endBlockId, revised.source, revised.kind],
+    [adjustedStart, adjustedEnd, logicalSaved.blocks[0].id, 'manual', 'logical']);
+  assert.equal((await references()).find(item => item.id === evidenceId).text, logicalBody.slice(adjustedStart, adjustedEnd));
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.deepEqual((await saved()).chapters, logicalSaved.chapters, 'Undo restores the complete previous structure and the same handles');
+  await page.evaluate(() => window.__store.getState().redo());
+  assert.equal((await references()).find(item => item.id === evidenceId).text, logicalBody.slice(adjustedStart, adjustedEnd));
+  await open();
+  await structure().locator('[data-document-structure-item]').filter({ hasText: '证据分析' }).click();
+  await manager().locator('[data-document-chapter-adjust-range]').click();
+  await manager().locator('.document-chapter-range-editor').getByLabel('结束位置', { exact: true }).selectOption('');
+  assert.equal(await manager().locator('[data-document-chapter-offset="end"]').count(), 0);
+  await manager().locator('[data-document-chapter-apply]').click();
+  await manager().waitFor({ state: 'detached' });
+  const automatic = (await saved()).chapters.find(item => item.id === evidenceId);
+  assert.equal(automatic.endBlockId, undefined);
+  assert.equal(automatic.endOffset, undefined, 'Returning to an automatic end clears the former intra-paragraph offset');
+  assert.equal((await references()).find(item => item.id === evidenceId).text, logicalBody.slice(adjustedStart, logicalStarts[2]));
+  mock = 'valid';
+  console.log('PASS new AI boundary protocol, untitled single-paragraph hierarchy, exact references, manual boundaries and undo/redo');
   assert.deepEqual(errors, []);
   console.log('PASS no browser exceptions');
 } catch (error) {

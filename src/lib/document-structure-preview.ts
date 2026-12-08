@@ -41,8 +41,6 @@ export interface DocumentStructurePreview {
 }
 
 interface Interval { start: number; end: number }
-// Optional anchor metadata can be consumed without changing the persisted core schema.
-type PositionedChapter = DocumentChapter & { startOffset?: number; kind?: 'heading' | 'logical' };
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
@@ -109,7 +107,7 @@ export function documentStructurePreview(
     const blockIndex = positions.get(chapter.startBlockId);
     if (blockIndex === undefined) return [];
     const block = outline.blocks[blockIndex];
-    const offset = (chapter as PositionedChapter).startOffset ?? 0;
+    const offset = chapter.startOffset ?? 0;
     if (!Number.isInteger(offset) || offset < 0 || offset > block.text.length) return [];
     const at = offsets[blockIndex] + offset;
     if (splitsCharacter(text, at)) return [];
@@ -130,7 +128,7 @@ export function documentStructurePreview(
     const label = headingLabel(chapter.title);
     // A title may wrap over three source blocks. Match complete source text,
     // never a paragraph prefix that merely resembles a generated summary.
-    if (label && (chapter as PositionedChapter).kind !== 'logical') {
+    if (label && chapter.kind !== 'logical') {
       const nextAnchor = nextStarts[index];
       for (let last = blockIndex; last < Math.min(blockIndex + 3, outline.blocks.length); last++) {
         const candidate = outline.blocks[last];

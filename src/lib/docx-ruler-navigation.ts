@@ -2,7 +2,8 @@ import type { SuperDoc, TextAddress } from 'superdoc';
 import type { Attachment } from '../types';
 import type { OverviewRulerMark } from './overview-ruler';
 import { draftDocxHighlights } from './docx-highlight-drafts';
-import { isDocumentOutlineCurrent } from './document-outline';
+import { documentOutlineSourceKey, isDocumentOutlineCurrent } from './document-outline';
+import { mapDocumentTextOffset, validDocumentTextOffset } from './document-anchor-offset';
 
 type Reveal = (mark: OverviewRulerMark) => void;
 const hosts = new WeakMap<HTMLElement, Reveal>();
@@ -31,15 +32,30 @@ export async function docxChapterAddress(instance: SuperDoc, attachment: Attachm
   const anchor = mark.documentAnchor;
   const doc = instance.activeEditor?.doc;
   if (!anchor || !doc || !isDocumentOutlineCurrent(attachment)) return;
+  if (anchor.sourceKey && anchor.sourceKey !== documentOutlineSourceKey(attachment)) return;
+  const offset = anchor.offset ?? 0;
+  if (!validDocumentTextOffset(anchor.text, offset)) return;
   const { blocks } = await doc.extract({});
   if (signal.aborted) return;
   const normalize = (text: string) => text.replace(/[\t\n\r\v]/g, ' ').trim();
   const needle = normalize(anchor.text);
   const matches = blocks.filter(block => normalize(block.text) === needle);
   const native = matches.find(block => block.nodeId === anchor.blockId);
+  const contextual = offset && (anchor.prefix || anchor.suffix) ? matches.filter(block => {
+    const index = blocks.indexOf(block);
+    return (!anchor.prefix || normalize(blocks[index - 1]?.text ?? '').endsWith(normalize(anchor.prefix)))
+      && (!anchor.suffix || normalize(blocks[index + 1]?.text ?? '').startsWith(normalize(anchor.suffix)));
+  }) : [];
   const target = native ?? (matches.length === 1 && (anchor.occurrences ?? 1) === 1 ? matches[0]
-    : matches.length === anchor.occurrences ? matches[anchor.occurrence ?? 0] : undefined);
+    : contextual.length === 1 ? contextual[0]
+    : !offset && matches.length === anchor.occurrences ? matches[anchor.occurrence ?? 0] : undefined);
   if (!target) return;
+  if (offset) {
+    const start = mapDocumentTextOffset(anchor.text, target.text, offset);
+    if (start === undefined) return;
+    const width = (target.text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
+    return { kind: 'text', blockId: target.nodeId, range: { start, end: Math.min(target.text.length, start + width) } };
+  }
   const start = target.text.search(/\S/);
   return { kind: 'text', blockId: target.nodeId, range: { start: Math.max(0, start), end: Math.max(0, start) + Math.min(needle.length, 160) } };
 }

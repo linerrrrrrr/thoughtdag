@@ -17,6 +17,7 @@ import { revealHighlight } from '../lib/highlight-navigation';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import { defaultDocxPaper, DOCX_FIT_GUTTER, validDocxPaper } from '../lib/docx-paper';
 import { projectedDocumentChapterOffset } from '../lib/document-outline-navigation';
+import { documentOutlineSourceKey } from '../lib/document-outline';
 
 const markdownPlugins = [remarkGfm];
 const positionPlugins = [() => rehypeSourcePositions([])];
@@ -105,10 +106,10 @@ export default function DocxCardPreview({ attachment, readOnly, opening, onOpen,
   [jump, attachment.id, attachment.documentHighlights]);
   const offset = useMemo(() => {
     if (!sourceText) return;
-    if (jump?.documentAnchor) return projectedDocumentChapterOffset(sourceText, jump);
+    if (jump?.documentAnchor) return projectedDocumentChapterOffset(sourceText, jump, documentOutlineSourceKey(attachment));
     if (mark) return projectedHighlightOffset(sourceText, mark);
     if (restore?.target.passage) return locateDocxPassage(sourceText, restore.target.passage);
-  }, [sourceText, mark, restore, jump]);
+  }, [sourceText, mark, restore, jump, attachment]);
   const hasMarkdown = !revised && draftText === undefined && savedText !== undefined;
   const blocks = useDocxPreviewBlocks(sourceText ?? '', tables, hasMarkdown, viewport, list, offset, mark?.text.length);
   useLayoutEffect(() => {
@@ -118,7 +119,7 @@ export default function DocxCardPreview({ attachment, readOnly, opening, onOpen,
     if (offset !== undefined && !visible.some(block => block.start <= offset && offset < block.end)) return;
     if (jump?.documentAnchor) {
       if (offset !== undefined) {
-        const rect = renderedRect(view, sourceText, offset);
+        const rect = renderedRect(view, sourceText, offset, !!jump.documentAnchor.offset);
         if (!rect) return;
         alignViewportAnchor(view, rect, { y: .35 });
       }

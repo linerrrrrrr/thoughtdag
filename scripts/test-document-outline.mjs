@@ -20,7 +20,8 @@ plugins: [{ name: 'mock-local-outline-source', setup(builder) {
 } }], });
 const {
   documentOutlineSourceKey, isDocumentOutlineCurrent, documentChapterRanges, validateDocumentChapters,
-  documentOutlineBlockRelocations, reconcileDocumentChapters, refreshDocumentOutline, savedDocumentOutline, projectedDocumentChapterOffset,
+  documentChapterAnchorKey, documentOutlineBlockRelocations, documentOutlineChapterRelocations,
+  reconcileDocumentChapters, buildDocumentOutline, refreshDocumentOutline, savedDocumentOutline, projectedDocumentChapterOffset,
   docxChapterAddress,
   overviewRulerMarks, visibleOverviewRulerMarks, documentChapterMarks, rulerChapterExcerpt, remapOverviewRulerHandle,
   buildIncomingContext, upstreamFingerprint,
@@ -73,6 +74,103 @@ assert.ok(validateDocumentChapters(blocks, [
 ]).includes('overlap'), 'A child cannot run past an explicitly shortened parent');
 assert.equal(documentChapterRanges({ blocks, chapters: [{ ...chapters[0], endBlockId: 'detail' }] })[0].text,
   '第一章 方法\n\nFirst chapter evidence.', 'An explicit end block is excluded from the quote');
+assert.deepEqual(ranges.map(range => [range.startOffset, range.endOffset]), [[0, 0], [0, 0], [0, 0]],
+  'Legacy block boundaries retain zero offsets and their exclusive end-block meaning');
+
+// Multiple real references can begin in one original paragraph. Keep its
+// bytes, Unicode characters, native identity and block array intact.
+const inlineText = '序言不引用。方法甲说明😀，需要核对。细节甲的原文。方法乙说明。结论独立。';
+const inlineBlocks = [
+  { id: 'inline', nativeBlockId: 'native-inline', text: inlineText },
+  { id: 'inline-tail', nativeBlockId: 'native-tail', text: '尾注属于末项。' },
+];
+const inlineAt = text => inlineText.indexOf(text);
+const inlineChapter = (id, label, startOffset, depth = 1, extra = {}) => ({
+  id, title: label, depth, kind: 'logical', source: 'manual', startBlockId: 'inline', startOffset, ...extra,
+});
+const inlineChapters = [
+  inlineChapter('method-a', '方法', inlineAt('方法甲')),
+  inlineChapter('method-a-first', '起始说明', inlineAt('方法甲'), 2),
+  inlineChapter('method-a-detail', '细节', inlineAt('细节甲'), 2),
+  inlineChapter('method-b', '方法', inlineAt('方法乙')),
+  inlineChapter('conclusion', '结论', inlineAt('结论')),
+];
+const inlineOutline = buildDocumentOutline(inlineBlocks, [...inlineChapters].reverse(), documentOutlineSourceKey(baseFile));
+const inlineRanges = documentChapterRanges(inlineOutline);
+assert.equal(inlineOutline.blocks, inlineBlocks, 'Offset support never splits or rewrites the saved body blocks');
+assert.deepEqual(inlineRanges.map(range => range.chapter.id), inlineChapters.map(item => item.id),
+  'Structures sort by block, then offset, then parent depth, independent of input order');
+assert.deepEqual(validateDocumentChapters(inlineBlocks, inlineChapters), []);
+assert.equal(inlineRanges[0].text, inlineText.slice(inlineAt('方法甲'), inlineAt('方法乙')));
+assert.equal(inlineRanges[1].text, inlineText.slice(inlineAt('方法甲'), inlineAt('细节甲')));
+assert.equal(inlineRanges[2].text, inlineText.slice(inlineAt('细节甲'), inlineAt('方法乙')));
+assert.equal(inlineRanges[3].text, inlineText.slice(inlineAt('方法乙'), inlineAt('结论')));
+assert.equal(inlineRanges[4].text, `${inlineText.slice(inlineAt('结论'))}\n\n尾注属于末项。`);
+assert.deepEqual(inlineRanges[0] && [inlineRanges[0].startBlock, inlineRanges[0].startOffset, inlineRanges[0].endBlock, inlineRanges[0].endOffset],
+  [0, inlineAt('方法甲'), 0, inlineAt('方法乙')], 'A same-paragraph range reports the real containing end block and offset');
+assert.deepEqual([inlineRanges.at(-1).endBlock, inlineRanges.at(-1).endOffset], [inlineBlocks.length, 0],
+  'Automatic document end keeps the legacy block-count sentinel');
+assert.notEqual(documentChapterAnchorKey(inlineChapters[0]), documentChapterAnchorKey(inlineChapters[1]),
+  'A parent and first child at the same character have separate structure addresses');
+assert.notEqual(documentChapterAnchorKey(inlineChapters[0]), documentChapterAnchorKey(inlineChapters[3]),
+  'Repeated labels in one paragraph are identified by position, not title');
+assert.equal(documentChapterAnchorKey(chapters[0]), documentChapterAnchorKey({ ...chapters[0], startOffset: 0 }));
+
+const explicitInline = { ...inlineChapters[0], endBlockId: 'inline', endOffset: inlineAt('细节甲') };
+assert.deepEqual(validateDocumentChapters(inlineBlocks, [explicitInline]), []);
+assert.equal(documentChapterRanges({ blocks: inlineBlocks, chapters: [explicitInline] })[0].text, inlineRanges[1].text,
+  'An explicit exclusive end inside the start paragraph quotes only the chosen segment');
+const intoTail = { ...inlineChapters[4], endBlockId: 'inline-tail', endOffset: 2 };
+const intoTailRange = documentChapterRanges({ blocks: inlineBlocks, chapters: [intoTail] })[0];
+assert.equal(intoTailRange.end, inlineText.length + 2 + 2, 'Cross-block offsets use the canonical two-newline separator');
+assert.equal(intoTailRange.text, `${inlineText.slice(inlineAt('结论'))}\n\n尾注`);
+assert.deepEqual([intoTailRange.endBlock, intoTailRange.endOffset], [1, 2]);
+assert.ok(validateDocumentChapters(inlineBlocks, [inlineChapters[0], { ...inlineChapters[0], id: 'same-depth-copy' }]).includes('duplicate-start'));
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...inlineChapters[0], kind: 'summary' }]).includes('invalid-kind'));
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...inlineChapters[0], endOffset: 0 }]).includes('invalid-range'),
+  'An end offset cannot silently attach to an automatic boundary');
+for (const offset of [-1, .5, inlineText.length + 1, NaN, Infinity, '2', null]) {
+  assert.ok(validateDocumentChapters(inlineBlocks, [{ ...inlineChapters[0], startOffset: offset }]).includes('invalid-offset'));
+  assert.ok(validateDocumentChapters(inlineBlocks, [{ ...explicitInline, endOffset: offset }]).includes('invalid-offset'));
+}
+const insideEmoji = inlineAt('😀') + 1;
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...inlineChapters[0], startOffset: insideEmoji }]).includes('invalid-offset'));
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...explicitInline, endOffset: insideEmoji }]).includes('invalid-offset'));
+assert.deepEqual(validateDocumentChapters(inlineBlocks, [{ ...explicitInline, startOffset: insideEmoji - 1, endOffset: insideEmoji + 1 }]), [],
+  'A full supplementary Unicode character is an addressable nonempty range');
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...explicitInline, endOffset: inlineChapters[0].startOffset }]).includes('invalid-range'));
+assert.ok(validateDocumentChapters(inlineBlocks, [explicitInline, inlineChapters[1], inlineChapters[2], inlineChapters[3]]).includes('overlap'),
+  'A child must fit its parent even when it starts exactly after a shortened explicit parent');
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...inlineChapters[0], endBlockId: 'inline', endOffset: inlineAt('结论') }, inlineChapters[3]]).includes('overlap'),
+  'Two same-depth ranges cannot cross inside one paragraph');
+const separatorOnly = [inlineChapter('separator-only', '空范围', inlineText.length),
+  { ...chapter('tail-start', 'inline-tail', '尾注'), startOffset: 0 }];
+assert.ok(validateDocumentChapters(inlineBlocks, separatorOnly).includes('invalid-range'));
+assert.equal(documentChapterRanges({ blocks: inlineBlocks, chapters: separatorOnly }).length, 1,
+  'The two separator newlines are never exposed as a valid reference');
+assert.ok(validateDocumentChapters(inlineBlocks, [{ ...chapter('past-end', 'inline-tail', '空范围'), startOffset: inlineBlocks[1].text.length }]).includes('invalid-range'));
+assert.equal(JSON.parse(JSON.stringify(inlineOutline)).chapters[2].startOffset, inlineChapters[2].startOffset,
+  'Portable outlines retain logical kind and exact offsets without changing version 1');
+
+for (const type of [baseFile.type, 'application/pdf']) {
+  const inlineFileBase = { ...baseFile, id: 'inline-file', type, name: type === 'application/pdf' ? 'inline.pdf' : 'inline.docx' };
+  const inlineFile = { ...inlineFileBase, documentOutline: { ...inlineOutline, sourceKey: documentOutlineSourceKey(inlineFileBase) } };
+  const inlineData = { ...base, stepKind: 'file', attachments: [inlineFile] };
+  const inlineMarks = documentChapterMarks(inlineFile);
+  assert.equal(inlineMarks.length, inlineChapters.length, 'Every inline structure has its own ruler handle');
+  assert.equal(new Set(inlineMarks.map(mark => mark.id)).size, inlineChapters.length);
+  const inlineSource = { id: 'inline-source', data: inlineData };
+  const inlineTarget = { id: 'inline-target', data: { ...base, question: 'Explain only this region.' } };
+  for (const [index, mark] of inlineMarks.entries()) {
+    assert.equal(rulerChapterExcerpt(inlineData, mark.id), inlineRanges[index].text);
+    const inlineEdge = { id: 'inline-reference', source: inlineSource.id, target: inlineTarget.id, sourceHandle: mark.id,
+      data: { isCrossLink: true, chapterHandle: mark.id } };
+    const inlineContext = buildIncomingContext(inlineTarget.id, [inlineSource, inlineTarget], [inlineEdge]);
+    assert.equal(inlineContext.messages.filter(message => message.canvasSource?.chapterHandle).map(message => message.content).join('\n'),
+      `[Reference]\n${inlineRanges[index].text}`, 'The model receives the exact same-paragraph range, never the whole source block');
+  }
+  assert.doesNotMatch(rulerChapterExcerpt(inlineData, inlineMarks[0].id), /序言不引用|方法乙|结论独立|尾注/);
+}
 
 const marks = overviewRulerMarks(data);
 assert.equal(marks.length, 3, 'Native headings render even without a single highlight');
@@ -224,6 +322,69 @@ const renamedNative = refreshDocumentOutline({ ...outline, chapters: [chapters[0
 });
 assert.equal(renamedNative.chapters[0].title, 'First chapter renamed in the document', 'Unmanaged native headings follow source edits');
 assert.equal(renamedNative.chapters[0].id, chapters[0].id);
+
+const inlineManaged = { ...inlineOutline, managed: true, managementRevision: 'inline-user-apply', model: 'test/logical' };
+const shiftedInlineBlocks = [{ id: 'new-preface', text: 'A new paragraph before the unchanged body.' },
+  ...inlineBlocks.map(block => ({ ...block, id: `saved:${block.id}` }))];
+const shiftedInline = { ...inlineOutline, sourceKey: 'inline-source-after-prefix', blocks: shiftedInlineBlocks,
+  chapters: [...inlineChapters].reverse().map((item, index) => ({ ...item, id: `fresh-inline-${index}`, startBlockId: 'saved:inline' })) };
+const movedInline = refreshDocumentOutline(inlineManaged, shiftedInline);
+assert.ok(movedInline);
+assert.deepEqual(movedInline.chapters.map(item => item.id), inlineChapters.map(item => item.id));
+assert.deepEqual(movedInline.chapters.map(item => item.startOffset), inlineChapters.map(item => item.startOffset),
+  'An unchanged paragraph can move while its interior UTF-16 addresses stay exact');
+assert.equal(movedInline.managementRevision, 'inline-user-apply');
+assert.equal(documentChapterRanges(movedInline)[0].text, inlineRanges[0].text);
+assert.equal(documentChapterRanges(movedInline)[0].start, shiftedInlineBlocks[0].text.length + 2 + inlineRanges[0].start);
+const inlinePreferences = { ...inlineOutline, chapters: inlineChapters.map((item, index) => ({ ...item,
+  hidden: index === 0, enabled: index !== 1 })) };
+const refreshedInline = refreshDocumentOutline(inlinePreferences, shiftedInline);
+assert.deepEqual(refreshedInline.chapters.map(item => [item.id, item.startOffset, item.hidden, item.enabled]),
+  inlinePreferences.chapters.map(item => [item.id, item.startOffset, item.hidden, item.enabled]),
+  'Unmanaged refresh keys preferences by the exact inline identity, including a coincident parent and child');
+const repeatedInline = reconcileDocumentChapters(inlineChapters, shiftedInline.chapters, shiftedInline.blocks, inlineBlocks);
+assert.deepEqual(repeatedInline.map(item => item.id), inlineChapters.map(item => item.id),
+  'Reordered candidates with repeated logical labels keep their own same-paragraph wire IDs');
+
+const changedDepths = reconcileDocumentChapters(inlineChapters.slice(0, 2), [
+  { ...inlineChapters[0], depth: 3, title: 'Renamed while changing depth' },
+  { ...inlineChapters[1], depth: 1 },
+], inlineBlocks, inlineBlocks);
+assert.deepEqual(changedDepths.map(item => [item.id, item.depth]), [['method-a-first', 1], ['method-a', 3]],
+  'Explicit manual IDs survive a coincident parent/child depth change without swapping their references');
+assert.equal(changedDepths.find(item => item.id === 'method-a').kind, 'logical', 'Renaming keeps the structure kind');
+assert.equal(reconcileDocumentChapters([inlineChapters[2]], [{ ...inlineChapters[2], id: 'fresh-depth', depth: 3 }], inlineBlocks, inlineBlocks)[0].id,
+  inlineChapters[2].id, 'A single verified structure may change depth without changing its reference ID');
+const reservedManualId = reconcileDocumentChapters(inlineChapters.slice(0, 2), [
+  { ...inlineChapters[1], id: 'new-unknown-parent', depth: 1 }, { ...inlineChapters[0], depth: 3 },
+], inlineBlocks, inlineBlocks);
+assert.equal(reservedManualId.find(item => item.depth === 3).id, 'method-a');
+assert.notEqual(reservedManualId.find(item => item.depth === 1).id, 'method-a',
+  'A new positional candidate cannot claim an ID reserved for an explicitly edited structure');
+
+const changedInterior = { ...inlineOutline, sourceKey: 'inline-changed-inside',
+  blocks: inlineBlocks.map(block => block.id === 'inline' ? { ...block, text: `${block.text}新增原文。` } : block) };
+assert.ok(!documentOutlineChapterRelocations(inlineChapters, inlineBlocks, changedInterior.blocks).has('method-a'),
+  'A native paragraph ID cannot certify an interior offset after its text changes');
+assert.equal(refreshDocumentOutline(inlineManaged, changedInterior), undefined,
+  'Changed source paragraphs leave managed interior ranges stale for explicit review');
+const reidentifiedInterior = reconcileDocumentChapters(inlineChapters, inlineChapters, changedInterior.blocks, inlineBlocks);
+assert.ok(reidentifiedInterior.every(item => !inlineChapters.some(old => old.id === item.id)),
+  'Fresh recognition cannot revive old wire identities merely by reusing numeric offsets in a changed paragraph');
+const otherParagraphChanged = { ...inlineOutline, sourceKey: 'tail-only-change',
+  blocks: inlineBlocks.map(block => block.id === 'inline-tail' ? { ...block, text: 'A changed tail after the same anchors.' } : block) };
+assert.equal(refreshDocumentOutline(inlineManaged, otherParagraphChanged).chapters[0].id, 'method-a',
+  'An edit outside the source anchor paragraph does not discard verified interior identities');
+
+const manualEnd = { ...inlineChapter('manual-end', '手工范围', 0), endBlockId: 'inline-tail', endOffset: 2 };
+const manualEndOutline = { ...inlineManaged, chapters: [manualEnd] };
+assert.equal(refreshDocumentOutline(manualEndOutline, otherParagraphChanged), undefined,
+  'A hand-set nonzero end offset also becomes stale when its own source paragraph changes');
+assert.notEqual(reconcileDocumentChapters([manualEnd], [manualEnd], otherParagraphChanged.blocks, inlineBlocks)[0].id, manualEnd.id,
+  'A changed interior end boundary cannot retain an old reference ID through a stable zero start');
+const movedManualEnd = refreshDocumentOutline(manualEndOutline, shiftedInline);
+assert.equal(movedManualEnd.chapters[0].endBlockId, 'saved:inline-tail');
+assert.equal(movedManualEnd.chapters[0].endOffset, 2, 'Unchanged explicit endpoint text permits exact offset relocation');
 assert.equal(refreshDocumentOutline(userManaged, { ...currentExtraction, blocks: blocks.filter(block => block.id !== 'one') }), undefined,
   'A lost start anchor leaves the old index stale for review');
 assert.equal(refreshDocumentOutline({ ...userManaged, chapters: [{ ...chapters[0], endBlockId: 'detail' }] },
@@ -282,6 +443,15 @@ const ambiguous = reconcileDocumentChapters([
   chapter('old-a', 'a', 'Repeated'), chapter('old-b', 'b', 'Repeated'),
 ], [chapter('new-c', 'c', 'Repeated')], [{ id: 'c', text: 'Repeated' }]);
 assert.equal(ambiguous[0].id, 'new-c', 'An ambiguous repeated title never borrows an unrelated wire identity');
+const sameBodyDuplicateNames = [{ id: 'earlier-name', text: 'Repeated' }, { id: 'later-name', text: 'Repeated' }];
+for (const kind of [undefined, 'heading', 'logical']) {
+  const earlier = { ...chapter('earlier-wire', 'earlier-name', 'Repeated'), kind };
+  const later = { ...chapter('later-candidate', 'later-name', 'Repeated'), kind };
+  assert.equal(reconcileDocumentChapters([earlier], [later], sameBodyDuplicateNames)[0].id, 'later-candidate',
+    'A unique old and new label in one unchanged body cannot move a reference between different source blocks');
+  assert.notEqual(reconcileDocumentChapters([earlier], [{ ...later, id: earlier.id }], sameBodyDuplicateNames)[0].id, earlier.id,
+    'Even an accidentally reused candidate ID cannot cross to another same-named source position');
+}
 
 // The original DOCX copy can be Markdown while later saves are plain text.
 const headingMark = { ...marks[0], documentAnchor: { text: 'Heading text', occurrences: 1, occurrence: 0 } };
@@ -322,4 +492,4 @@ await savedDocumentOutline(uncached);
 assert.equal(reads, 2, 'A successful extraction is reused');
 
 delete globalThis.__outlineCoreExtract;
-console.log('PASS document outlines: hierarchy, pending review, canonical references, stale rejection, managed refresh, remapping, frozen navigation, and extraction retry');
+console.log('PASS document outlines: inline UTF-16 ranges, coincident hierarchy, exact context references, conservative relocation, stable IDs, legacy compatibility, frozen navigation, and extraction retry');

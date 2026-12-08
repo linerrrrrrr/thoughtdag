@@ -6,8 +6,58 @@ import { fmt, t } from '../i18n';
 import type { Attachment, PdfAnnotation } from '../types';
 import { loadPdfjs, readPdfPageBytes } from './pdf-document-cache';
 import { isPdfPointNote } from './pdf-mark';
+import { documentChapterMarks, type OverviewRulerMark } from './overview-ruler';
+import { annotatePdfChapterText, findPdfChapterPassage, pdfDocumentTextLines } from './pdf-chapter-navigation';
 
-async function pageImage(page: PDFPageProxy) {
+type ChapterPoint = { id: string; x: number; y: number };
+
+/** Export already paints each original page. Its temporary text layer resolves
+ * character geometry for chapter anchors without adding a second reader. */
+async function chapterPoints(page: PDFPageProxy, pdfjs: Awaited<ReturnType<typeof loadPdfjs>>, marks: OverviewRulerMark[]): Promise<ChapterPoint[]> {
+  if (!marks.length) return [];
+  const viewport = page.getViewport({ scale: 1 });
+  const content = await page.getTextContent();
+  const lines = pdfDocumentTextLines(content.items, viewport);
+  if (page.userUnit !== 1) for (const item of content.items) {
+    if (!('str' in item)) continue;
+    item.transform = item.transform.map(value => value * page.userUnit);
+    item.width *= page.userUnit; item.height *= page.userUnit;
+  }
+  const sheet = document.createElement('div');
+  sheet.dataset.pdfPage = ''; sheet.dataset.page = String(page.pageNumber);
+  Object.assign(sheet.style, { position: 'fixed', left: '-100000px', top: '0', width: `${viewport.width}px`,
+    height: `${viewport.height}px`, pointerEvents: 'none', opacity: '0' });
+  sheet.setAttribute('aria-hidden', 'true');
+  const target = document.createElement('div');
+  target.className = 'tdag-textlayer'; target.dataset.typeSurface = 'native-document';
+  target.style.setProperty('--scale-factor', '1');
+  sheet.append(target); document.body.append(sheet);
+  const layer = new pdfjs.TextLayer({ textContentSource: content, container: target, viewport });
+  try {
+    await layer.render();
+    annotatePdfChapterText(layer.textDivs, lines);
+    content.items.filter(item => 'str' in item).forEach((item, index) => {
+      const span = layer.textDivs[index];
+      if (!span || !item.str) return;
+      const height = Math.hypot(item.transform[2], item.transform[3]);
+      span.style.setProperty('--pdf-run-font-size', `max(${span.style.fontSize}, ${height}px)`);
+      span.style.removeProperty('font-size');
+    });
+    const natural = page.getViewport({ scale: 1, rotation: 0 });
+    target.style.width = `${natural.width}px`; target.style.height = `${natural.height}px`;
+    const bounds = sheet.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return [];
+    return marks.flatMap(mark => {
+      const range = findPdfChapterPassage(sheet, mark);
+      const rect = range && [...range.getClientRects()].find(item => item.width > 0 && item.height > 0);
+      if (!rect) return [];
+      const x = (rect.left - bounds.left) / bounds.width, y = (rect.top - bounds.top) / bounds.height;
+      return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [{ id: mark.id, x, y }] : [];
+    });
+  } finally { layer.cancel(); sheet.remove(); }
+}
+
+async function pageImage(page: PDFPageProxy, pdfjs: Awaited<ReturnType<typeof loadPdfjs>>, chapters: OverviewRulerMark[]) {
   const natural = page.getViewport({ scale: 1 });
   const scale = Math.min(2, 2400 / Math.max(natural.width, natural.height));
   const viewport = page.getViewport({ scale });
@@ -18,14 +68,15 @@ async function pageImage(page: PDFPageProxy) {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Unable to render PDF page');
     await page.render({ canvasContext: context, viewport }).promise;
-    return { src: canvas.toDataURL('image/webp', 0.94), width: canvas.width, height: canvas.height };
+    const targets = await chapterPoints(page, pdfjs, chapters).catch(() => []);
+    return { src: canvas.toDataURL('image/webp', 0.94), width: canvas.width, height: canvas.height, targets };
   } finally {
     canvas.width = canvas.height = 0;
     page.cleanup();
   }
 }
 
-function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[], size?: { width: number; height: number }): string {
+function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[], size?: { width: number; height: number; targets?: ChapterPoint[] }): string {
   const figure = document.createElement('figure');
   figure.className = 'pdf-document-page-wrap';
   const label = fmt(t('pdfDocument.page'), { page });
@@ -44,6 +95,12 @@ function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[
     image.alt = label;
     image.loading = 'lazy';
     sheet.append(image);
+  }
+  for (const target of size?.targets ?? []) {
+    const anchor = document.createElement('span');
+    anchor.dataset.pdfChapterTarget = target.id;
+    Object.assign(anchor.style, { position: 'absolute', left: `${target.x * 100}%`, top: `${target.y * 100}%`, width: '1px', height: '1px' });
+    sheet.append(anchor);
   }
   for (const mark of marks) {
     let anchor: HTMLElement | undefined;
@@ -101,8 +158,9 @@ export async function renderPdfReadingPages(attachment: Attachment): Promise<str
       try {
         const doc = await task.promise;
         const figures: string[] = [];
+        const chapters = documentChapterMarks(attachment).filter(mark => !!mark.documentAnchor?.offset);
         for (let page = 1; page <= doc.numPages; page++) {
-          const image = await pageImage(await doc.getPage(page));
+          const image = await pageImage(await doc.getPage(page), pdfjs, chapters.filter(mark => mark.page === page));
           figures.push(pageFigure(page, image.src, marks.get(page) ?? [], image));
         }
         return figures.join('');

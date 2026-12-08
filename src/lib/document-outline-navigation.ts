@@ -1,7 +1,8 @@
 import type { OverviewRulerMark } from './overview-ruler';
 import { fuzzyHighlightRegex } from './highlight-match';
 import { markdownLabel } from './ruler-chapters';
-import { indexHighlightedPassages } from './highlight-navigation';
+import { highlightedTextRuns, indexHighlightedPassages } from './highlight-navigation';
+import { mapDocumentTextOffset, validDocumentTextOffset } from './document-anchor-offset';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { unified } from 'unified';
@@ -11,9 +12,12 @@ const normalized = (text: string) => markdownLabel(text).replace(/\s+/g, ' ').tr
 
 /** Locate a saved paragraph in a different text projection. Ordinal fallback is
  * allowed only when the count of whole-paragraph matches still agrees. */
-export function projectedDocumentChapterOffset(source: string, mark: OverviewRulerMark): number | undefined {
+export function projectedDocumentChapterOffset(source: string, mark: OverviewRulerMark, sourceKey?: string): number | undefined {
   const anchor = mark.documentAnchor;
   if (!anchor?.text.trim()) return;
+  if (sourceKey && anchor.sourceKey && sourceKey !== anchor.sourceKey) return;
+  const offset = anchor.offset ?? 0;
+  if (!validDocumentTextOffset(anchor.text, offset)) return;
   const pattern = fuzzyHighlightRegex(anchor.text);
   if (!pattern) return;
   const matches: { start: number; end: number }[] = [];
@@ -35,19 +39,29 @@ export function projectedDocumentChapterOffset(source: string, mark: OverviewRul
     if (before.trim() || after.trim()) continue;
     matches.push({ start, end });
   }
-  if (matches.length === 1 && (anchor.occurrences ?? 1) === 1) return matches[0].start;
+  const address = (match: typeof matches[number] | undefined) => {
+    if (!match) return;
+    if (!offset) return match.start;
+    const mapped = mapDocumentTextOffset(anchor.text, source.slice(match.start, match.end), offset);
+    return mapped === undefined ? undefined : match.start + mapped;
+  };
+  if (matches.length === 1 && (anchor.occurrences ?? 1) === 1) return address(matches[0]);
   const prefix = normalized(anchor.prefix ?? ''), suffix = normalized(anchor.suffix ?? '');
   const contextual = matches.filter(match => (!prefix || normalized(source.slice(Math.max(0, match.start - 500), match.start)).endsWith(prefix))
     && (!suffix || normalized(source.slice(match.end, match.end + 500)).startsWith(suffix)));
-  if ((prefix || suffix) && contextual.length === 1) return contextual[0].start;
-  if (matches.length === anchor.occurrences) return matches[anchor.occurrence ?? 0]?.start;
+  if ((prefix || suffix) && contextual.length === 1) return address(contextual[0]);
+  if (offset) return;
+  if (matches.length === anchor.occurrences) return address(matches[anchor.occurrence ?? 0]);
 }
 
 /** Whole blocks provide disambiguation; the rendered reader may remove inline
  * Markdown syntax. Never use a user-renamed title as the original destination. */
-export function findDocumentChapterPassage(scopes: Iterable<HTMLElement>, mark: OverviewRulerMark): Range | null {
+export function findDocumentChapterPassage(scopes: Iterable<HTMLElement>, mark: OverviewRulerMark, sourceKey?: string): Range | null {
   const anchor = mark.documentAnchor;
   if (!anchor) return null;
+  if (sourceKey && anchor.sourceKey && sourceKey !== anchor.sourceKey) return null;
+  const offset = anchor.offset ?? 0;
+  if (!validDocumentTextOffset(anchor.text, offset)) return null;
   const supplied = [...new Set(scopes)];
   const hosts = supplied.filter(host => !supplied.some(other => other !== host && other.contains(host)));
   const rendered = markdownLabel(anchor.text);
@@ -68,6 +82,25 @@ export function findDocumentChapterPassage(scopes: Iterable<HTMLElement>, mark: 
   });
   let matches = all(anchor.text);
   if (!matches.length && rendered !== anchor.text) matches = all(rendered);
+  const address = (range: Range | undefined): Range | null => {
+    if (!range || !offset) return range ?? null;
+    const runs = highlightedTextRuns(range, true);
+    const text = runs.map(run => run.text.data.slice(run.from, run.to)).join('');
+    let at = mapDocumentTextOffset(anchor.text, text, offset);
+    if (at === undefined) return null;
+    for (const run of runs) {
+      const length = run.to - run.from;
+      if (at < length) {
+        const start = run.from + at;
+        const target = run.text.ownerDocument.createRange();
+        target.setStart(run.text, start);
+        target.setEnd(run.text, Math.min(run.to, start + (run.text.data.codePointAt(start)! > 0xffff ? 2 : 1)));
+        return target;
+      }
+      at -= length;
+    }
+    return null;
+  };
   const prefix = (anchor.prefix ?? '').replace(/\s+/g, ' ').trim();
   const suffix = (anchor.suffix ?? '').replace(/\s+/g, ' ').trim();
   if (prefix || suffix) {
@@ -80,8 +113,9 @@ export function findDocumentChapterPassage(scopes: Iterable<HTMLElement>, mark: 
       return (!prefix || normalized(before.toString().slice(-500)).endsWith(normalized(prefix)))
         && (!suffix || normalized(after.toString().slice(0, 500)).startsWith(normalized(suffix)));
     });
-    if (contextual.length === 1) return contextual[0];
+    if (contextual.length === 1) return address(contextual[0]);
   }
-  if (matches.length === (anchor.occurrences ?? 1)) return matches[anchor.occurrence ?? 0] ?? null;
+  if (offset && matches.length > 1) return null;
+  if (matches.length === (anchor.occurrences ?? 1)) return address(matches[anchor.occurrence ?? 0]);
   return null;
 }
