@@ -191,7 +191,9 @@ try {
   assert.equal(await chosen('avoid'), 'on');
   assert.equal(await chosen('clearance'), '20');
   assert.equal(await chosen('curvature'), '25');
-  assert.equal(await chosen('endpoint-perpendicularity'), '100');
+  assert.equal(await chosen('lead-length'), '28');
+  assert.equal(await item('routing-endpoint-perpendicularity').count(), 0, 'straight leads enforce their port normals');
+  assert.equal(await item('routing-lead-hint').isVisible(), true);
   const panel = item('settings-panel');
   const fixedInputs = item('connection-layout-enabled');
   assert.equal(await fixedInputs.count(), 0);
@@ -211,7 +213,7 @@ try {
     assert.equal(await panel.getByRole('img', { name: /\S/ }).and(preview(kind)).count(), 1, kind + ' preview has an accessible name');
     assert.equal(await preview(kind).locator('text:visible').count(), 0, kind + ' preview contains only the diagram');
   }
-  for (const name of ['曲线弯曲', '端点垂直度', '避让距离']) {
+  for (const name of ['曲线弯曲', '直线引出长度', '避让距离']) {
     assert.equal(await panel.getByRole('spinbutton', { name, exact: true }).isVisible(), true, name + ' keeps its field label');
   }
   assert.equal(await panel.getByRole('slider').count(), 3, 'each routing value has one slider');
@@ -226,14 +228,23 @@ try {
   assert.equal(await preview('curve').count(), 0);
   assert.equal(await item('routing-curvature').count(), 0);
   assert.equal(await item('routing-endpoint-perpendicularity').count(), 0);
+  assert.equal(await chosen('corner-radius'), '12');
+  assert.equal(await preview('orthogonal').isVisible(), true);
   assert.match(await previewPath('avoidance'), /L/, 'the avoidance diagram shows the selected elbow route');
   const elbows = await paths();
   assert.match(elbows[0], /L/, 'an edge without an explicit route adopts the selected default');
   assert.equal(elbows[1], defaults[1].d, 'an explicitly styled edge keeps its route');
   assert.deepEqual(await graph(), originalGraph, 'changing the device default preserves graph and history');
   await choose('avoid', 'off');
-  assert.equal(await panel.getByRole('slider').count(), 0, 'closed groups and elbow mode expose no curve or clearance sliders');
-  assert.equal(await panel.getByRole('img').count(), 0, 'the fully collapsed panel contains no preview');
+  assert.equal(await panel.getByRole('slider').count(), 2, 'elbow mode retains its lead and corner controls with avoidance off');
+  assert.equal(await panel.getByRole('img').count(), 1, 'the path preview remains available with avoidance off');
+  const defaultElbow = await previewPath('orthogonal');
+  await choose('corner-radius', '0');
+  assert.doesNotMatch(await previewPath('orthogonal'), /[QC]/, 'zero radius renders sharp corners');
+  await choose('corner-radius', '24');
+  assert.notEqual(await previewPath('orthogonal'), defaultElbow, 'corner radius redraws the actual elbow preview');
+  assert.equal((await storedPreferences()).cornerRadius, 24);
+  await choose('corner-radius', '12');
   await panel.screenshot({ path: output + '/panel-collapsed-zh.png' });
   await choose('avoid', 'on');
   await close();
@@ -276,7 +287,8 @@ try {
   await open();
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['source-curve', 'target-curve']));
   await choose('avoid', 'off');
-  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1 });
+  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25,
+    endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
   assert.equal(await item('routing-clearance').count(), 0, 'closing avoidance removes its numeric and slider controls');
   assert.equal(await preview('avoidance').count(), 0, 'closing avoidance collapses its preview');
   await item('settings-panel').screenshot({ path: output + '/zh-disabled.png' });
@@ -356,7 +368,7 @@ try {
   assert.equal(await clearanceRange.inputValue(), '48', 'the slider shows the last effective value while text is invalid');
   await choose('curvature', '30');
   assert.equal((await storedPreferences()).curvature, 0.3, 'valid curvature remains live while clearance is invalid');
-  assert.equal(await previewPath('avoidance'), widePreviewPath, 'curve adjustments stay independent of the avoidance sample');
+  assert.notEqual(await previewPath('avoidance'), widePreviewPath, 'the avoidance sample uses the applied curve settings');
   await clearanceInput.fill('');
   await close();
   await open();
@@ -402,7 +414,26 @@ try {
   assert.notEqual(curved[0], shallow[0], 'curvature immediately changes a curved path');
   assert.equal(curved[1], shallow[1], 'curvature does not change an orthogonal path');
   assert.deepEqual(await graph(), curveGraph);
-  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 37.4, curvature: 73.2 / 100, endpointPerpendicularity: 1 });
+  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 37.4, curvature: 73.2 / 100,
+    endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
+  const leadPreview = await previewPath('curve');
+  assert.match(leadPreview, /^M\s+[-\d.e]+\s+[-\d.e]+\s+L\s/);
+  await choose('lead-length', '48');
+  assert.notEqual(await previewPath('curve'), leadPreview, 'straight lead length changes the rendered preview');
+  assert.equal((await storedPreferences()).leadLength, 48);
+  const leadInput = item('routing-lead-length').getByRole('spinbutton');
+  await leadInput.fill('121');
+  assert.equal(await leadInput.getAttribute('aria-invalid'), 'true');
+  assert.equal((await storedPreferences()).leadLength, 48);
+  await leadInput.fill('');
+  await close();
+  await open();
+  assert.equal(await chosen('lead-length'), '', 'incomplete lead length survives closing');
+  assert.equal((await storedPreferences()).leadLength, 48, 'an empty draft retains the applied lead');
+  await choose('lead-length', '0');
+  assert.equal(await item('routing-lead-hint').count(), 0);
+  assert.equal(await chosen('endpoint-perpendicularity'), '100');
+  const zeroLeadElbow = (await paths())[1];
   const field = 'endpoint-perpendicularity';
   await expectEndpointAngles(100);
   const sampleSelector = '[data-routing-curve-preview] [data-preview-route]';
@@ -418,7 +449,7 @@ try {
     controls.flatMap(control => [Number(control.getAttribute('cx')), Number(control.getAttribute('cy'))]));
   const pathCoordinates = halfCurvePreview.match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
   assert.deepEqual(controlPoints, pathCoordinates.slice(2, 6), 'both control markers coincide with the actual cubic controls');
-  assert.equal((await paths())[1], curved[1], 'endpoint direction leaves elbow geometry unchanged');
+  assert.equal((await paths())[1], zeroLeadElbow, 'endpoint direction leaves elbow geometry unchanged');
   const endpointInput = item('routing-' + field).getByRole('spinbutton');
   await endpointInput.fill('101');
   assert.equal(await previewPath('curve'), halfCurvePreview, 'an invalid angle keeps the last valid sample curve');
@@ -433,6 +464,8 @@ try {
   await ready();
   await open();
   assert.equal(await chosen('curvature'), '73.2');
+  assert.equal(await chosen('lead-length'), '0', 'zero lead persists as the natural curve style');
+  assert.equal((await storedPreferences()).cornerRadius, 12);
   assert.equal(await chosen(field), '50.1');
   await choose('avoid', 'on');
   check('both diagrams follow the applied sliders, including endpoint angles, obstacle clearance and disabled avoidance');
@@ -520,7 +553,7 @@ try {
     assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y + bounds.height <= height + 1,
       lang + '/' + theme + '/' + width + ': routing card fits viewport');
     const fields = item('routing-settings');
-    const groups = ['routing-mode', 'routing-curve-preview', 'routing-curvature', 'routing-endpoint-perpendicularity',
+    const groups = ['routing-mode', 'routing-curve-preview', 'routing-curvature', 'routing-lead-length', 'routing-endpoint-perpendicularity',
       'routing-avoid', 'routing-avoidance-preview', 'routing-clearance'];
     for (const group of groups) {
       const control = item(group);

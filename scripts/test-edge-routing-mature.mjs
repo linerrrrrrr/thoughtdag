@@ -167,7 +167,7 @@ try {
       for (const mode of ['auto', 'curve']) {
         for (const curvature of [0, 0.25, 1]) {
           const paths = [0, 0.4, 1].map((endpointPerpendicularity) => {
-            const context = createEdgeRoutingContext(cards, [e], { curvature, endpointPerpendicularity });
+            const context = createEdgeRoutingContext(cards, [e], { curvature, endpointPerpendicularity, leadLength: 0 });
             const result = route(cards, e, mode, context);
             geometry(result, cards, ...sides, endpointPerpendicularity);
             return result.path;
@@ -176,6 +176,90 @@ try {
         }
       }
     }
+  });
+  test('straight leads are real normal segments with smooth joins in every direction', () => {
+    const cases = [
+      { cards: [node('s', 0, 0), node('t', 800, 400)], sides: ['right', 'left'] },
+      { cards: [node('s', 686, 398, 328, 272), node('t', 1032, 788, 330, 234), node('near', 680, 788, 330, 304)], sides: ['bottom', 'left'] },
+      { cards: [node('s', 800, 400), node('t', 0, 0)], sides: ['left', 'bottom'] },
+      { cards: [node('s', 0, 700), node('t', 0, 0)], sides: ['top', 'bottom'] },
+      { cards: [node('s', 0, 0), node('t', 600, 400)], sides: ['top', 'bottom'] },
+      { cards: [node('s', 0, 0), node('t', 600, 400)], sides: ['right', 'right'] },
+      { cards: [node('s', 0, 0), node('t', 0, 900), node('block', -80, 260, 360, 200)], sides: ['bottom', 'top'] },
+    ];
+    for (const { cards, sides } of cases) for (const leadLength of [8, 28, 80, 120]) {
+      const e = edge('s-t', 's', 't', ...sides);
+      for (const mode of ['curve', 'orthogonal']) {
+        const context = createEdgeRoutingContext(cards, [e], { leadLength, endpointPerpendicularity: 0 });
+        const result = route(cards, e, mode, context), parts = segments(result.path);
+        geometry(result, cards, ...sides);
+        assert.equal(parts[0].command, 'L'); assert.equal(parts.at(-1).command, 'L');
+        assert.ok(distance(...parts[0].points) > 0 && distance(...parts[0].points) <= leadLength);
+        assert.ok(distance(...parts.at(-1).points) > 0 && distance(...parts.at(-1).points) <= leadLength);
+        if (cards.length === 2 && leadLength <= 28) {
+          assert.equal(distance(...parts[0].points), leadLength, 'available space preserves the requested lead');
+          assert.equal(distance(...parts.at(-1).points), leadLength);
+        }
+      }
+    }
+  });
+  test('straight leads compress safely in narrow gaps instead of reversing or crossing a card', () => {
+    for (const gap of [1, 2, 8, 30]) {
+      const cards = [node('s', 0, 0), node('t', 0, 700), node('tight', -60, 80 + gap, 320, 260)];
+      const e = edge('s-t', 's', 't', 'bottom', 'top');
+      for (const mode of ['curve', 'orthogonal']) {
+        const result = route(cards, e, mode, createEdgeRoutingContext(cards, [e], { leadLength: 120, cornerRadius: 64 }));
+        geometry(result, cards, 'bottom', 'top');
+        const first = segments(result.path)[0];
+        assert.equal(first.command, 'L');
+        assert.ok(distance(...first.points) < gap, 'the actual lead yields to the neighbor');
+      }
+    }
+  });
+  test('the skill-card gutter does not curl backward before the target lead', () => {
+    const cards = [node('s', 686, 398, 328, 272), node('t', 1032, 788, 330, 234), node('near', 680, 788, 330, 304)];
+    const e = edge('s-t', 's', 't', 'bottom', 'left');
+    for (const leadLength of [28, 80]) {
+      const context = createEdgeRoutingContext(cards, [e], { leadLength });
+      const points = geometry(route(cards, e, 'curve', context), cards, 'bottom', 'left');
+      assert.ok(points.every((p, i) => !i || (p.x >= points[i - 1].x - 1e-5 && p.y >= points[i - 1].y - 1e-5)),
+        'a forward connection should progress continuously through the narrow gutter');
+    }
+  });
+  test('orthogonal shared-port fans keep straight leads and respect zero or large corner radii', () => {
+    const cards = [node('s', 0, 300, 200, 140), node('a', 1400, 0), node('b', 1400, 600)];
+    const edges = [edge('s-a', 's', 'a'), edge('s-b', 's', 'b')];
+    for (const leadLength of [28, 100]) for (const cornerRadius of [0, 12, 64]) {
+      const context = createEdgeRoutingContext(cards, edges, { leadLength, cornerRadius });
+      for (const e of edges) {
+        const result = route(cards, e, 'orthogonal', context), parts = segments(result.path);
+        assert.equal(parts[0].command, 'L'); assert.equal(parts.at(-1).command, 'L');
+        assert.equal(distance(...parts[0].points), leadLength, 'fan-out starts after the lead');
+        assert.equal(distance(...parts.at(-1).points), leadLength, 'fan-in finishes before the lead');
+        if (cornerRadius === 0) assert.ok(parts.every(part => part.command === 'L'), 'zero radius also removes fan corners');
+        else geometry(result, cards, 'right', 'left');
+      }
+    }
+  });
+  test('sibling separation yields to a two-pixel corridor without dropping straight terminal segments', () => {
+    const cards = [node('s', 0, 0), node('t', 600, 300), node('tight', 50, 82, 300, 138)];
+    for (const targetSide of ['top', 'right', 'bottom', 'left']) for (const leadLength of [28, 120]) {
+      const e = edge('s-t', 's', 't', 'bottom', targetSide);
+      const context = createEdgeRoutingContext(cards, [e], { leadLength });
+      context.lanes.set(e.id, { sourceOffset: 20, targetOffset: -20, sourceStep: 14, targetStep: 28, obstacleOffset: 14 });
+      const result = route(cards, e, 'curve', context), parts = segments(result.path);
+      geometry(result, cards, 'bottom', targetSide);
+      assert.equal(parts[0].command, 'L');
+      assert.ok(Math.abs(distance(...parts[0].points) - 0.9) < 1e-6);
+    }
+  });
+  test('large radii change an open orthogonal bend without changing a curved connector', () => {
+    const cards = [node('s', 0, 0), node('t', 800, 400)], e = edge('s-t', 's', 't');
+    const small = createEdgeRoutingContext(cards, [e], { cornerRadius: 12 });
+    const large = createEdgeRoutingContext(cards, [e], { cornerRadius: 64 });
+    assert.notEqual(route(cards, e, 'orthogonal', small).path, route(cards, e, 'orthogonal', large).path);
+    assert.equal(route(cards, e, 'curve', small).path, route(cards, e, 'curve', large).path);
+    geometry(route(cards, e, 'orthogonal', large), cards, 'right', 'left');
   });
   for (const vertical of [false, true]) test(`long ${vertical ? 'vertical' : 'horizontal'} offset keeps a broad, natural S instead of a near-diagonal`, () => {
     const cards = vertical ? [node('s', 0, 0), node('t', 500, 1280)] : [node('s', 0, 0), node('t', 1400, 500)];

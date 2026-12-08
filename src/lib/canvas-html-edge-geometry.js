@@ -44,7 +44,7 @@ export function bindOfflineEdges(flow, world) {
     routes.forEach(({ edge, paths, arrow, label, order }, index) => {
       const [from, to] = tips[index];
       const { path, labelX, labelY } = routeMeasuredEdge(...from, ...to, edge.source, edge.target,
-        edge.mode, cards, plan.settings, edge.lane, plan.fixedPorts);
+        edge.mode, cards, plan.settings, edge.lane);
       for (const element of paths) element.setAttribute('d', path);
       placeLabel(label, labelX, labelY);
       if (!arrow && !order) return;

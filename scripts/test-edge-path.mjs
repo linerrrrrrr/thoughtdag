@@ -86,7 +86,7 @@ try {
   test('a reversed horizontal wire reaches both fixed ports on curved and orthogonal routes', () => {
     const cards = [node('s', 600, 0), node('t', 0, 30)];
     for (const mode of ['curve', 'orthogonal']) {
-      const route = routeEdge(800, 56, 'right', 0, 86, 'left', 's', 't', cards, mode, { fixedPorts: true });
+      const route = routeEdge(800, 56, 'right', 0, 86, 'left', 's', 't', cards, mode);
       const points = clear(route, cards);
       assert.deepEqual(points[0], { x: 800, y: 56 });
       assert.deepEqual(points.at(-1), { x: 0, y: 86 });
@@ -176,9 +176,9 @@ try {
     }
   });
   test('routing preferences normalize invalid and out-of-range restored values', () => {
-    assert.deepEqual(normalizeEdgeRoutingSettings(), { defaultRoute: 'curve', avoidObstacles: true, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1 });
+    assert.deepEqual(normalizeEdgeRoutingSettings(), { defaultRoute: 'curve', avoidObstacles: true, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
     assert.deepEqual(normalizeEdgeRoutingSettings({ avoidObstacles: false, obstacleClearance: NaN }),
-      { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1 });
+      { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
     assert.equal(normalizeEdgeRoutingSettings({ defaultRoute: 'auto' }).defaultRoute, 'curve');
     assert.equal(normalizeEdgeRoutingSettings({ defaultRoute: 'orthogonal' }).defaultRoute, 'orthogonal');
     assert.equal(normalizeEdgeRoutingSettings({ obstacleClearance: Infinity }).obstacleClearance, 20);
@@ -191,6 +191,14 @@ try {
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: -1 }).endpointPerpendicularity, 0);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: 2 }).endpointPerpendicularity, 1);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: 0.375 }).endpointPerpendicularity, 0.375);
+    for (const [key, maximum, fallback] of [['leadLength', 120, 28], ['cornerRadius', 64, 12]]) {
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: NaN })[key], fallback);
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: Infinity })[key], fallback);
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: -5 })[key], 0);
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: 1000 })[key], maximum);
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: 0 })[key], 0);
+      assert.equal(normalizeEdgeRoutingSettings({ [key]: 7.25 })[key], 7.25);
+    }
   });
   test('continuous curvature changes natural forward curves while preserving endpoint normals', () => {
     const cards = [node('s', 0, 0), node('t', 600, 600)];
@@ -341,7 +349,7 @@ try {
   });
   test('leftward reference links use facing sides', () => {
     const cards = [node('s', 500, 0), node('t', 0, 80)];
-    const route = routeEdge(700, 40, 'right', 0, 120, 'left', 's', 't', cards);
+    const route = routeEdge(500, 40, 'left', 200, 120, 'right', 's', 't', cards);
     const points = clear(route, cards);
     assert.deepEqual(points[0], { x: 500, y: 40 });
     assert.deepEqual(points.at(-1), { x: 200, y: 120 });
@@ -382,7 +390,8 @@ try {
     for (const gap of [2, 8, 30]) {
       const tight = [node('s', 0, 0), node('t', 0, 700), node('block', -60, 80 + gap, 320, 260)];
       const route = vertical(tight, 'curve');
-      assert.ok(!/[LQ]/.test(route.path));
+      assert.ok(!/Q/.test(route.path), 'curved detours remain splines between the two straight leads');
+      assert.equal((route.path.match(/L/g) ?? []).length, 2);
       clear(route, tight);
     }
   });
@@ -404,7 +413,7 @@ try {
       console.log(`  ${mode} shared trunk: ${before.toFixed(1)}px -> ${after.toFixed(1)}px`);
       assert.ok(after < Math.max(55, before * 0.3), `${mode}: shared length ${before.toFixed(1)} → ${after.toFixed(1)}`);
       assert.deepEqual(sample(routes[0].path)[0], { x: 200, y: 356 });
-      assert.ok(!/[LQ]/.test(routes[0].path) || mode !== 'curve');
+      assert.ok(!/Q/.test(routes[0].path) || mode !== 'curve');
     }
   });
   test('multi-input merges separate long incoming trunks without moving arrow endpoints', () => {

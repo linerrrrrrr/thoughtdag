@@ -1,129 +1,210 @@
 # Edge routing contract and references
 
-Connections preserve their endpoint direction and remain readable as nodes move.
-Facing, aligned ports connect straight. At the default endpoint perpendicularity,
-facing ports with a transverse offset use one continuous S-shaped cubic Bézier
-when the route is unobstructed. Curved mode
-does not add a decorative bow to an already aligned connection.
+Connections choose suitable ports, preserve their endpoint directions, and remain
+readable as nodes move. The default style leaves each port along a real straight
+segment before joining the curved or rounded route. Facing, aligned ports remain
+straight; curved mode does not add a decorative bow to an aligned connection.
 
-This is the geometry contract for the local React Flow edge renderer. It does not
-change the continuation/single-node-reference semantics, the connection editor,
-or the ordering of nodes in a conversation chain.
+This contract covers the editor, connection previews, and offline HTML reader.
+It does not change continuation/single-node-reference semantics, the connection
+editor's commit behavior, or the order of nodes in a conversation chain. Routing
+preferences change the view; they do not rewrite the model's context inputs.
+
+This document records the implementation decision and acceptance criteria. It
+does not claim that every obstacle, shared-port, or browser case has passed final
+verification.
+
+## Decision: preserve the canvas, replace the incomplete geometry contract
+
+The 2026-12-08 review retains React Flow and the existing local obstacle router.
+The project uses `@xyflow/react` 12.10.0 and calls `getBezierPath()` from the
+framework-independent `@xyflow/system` 0.0.74 package for natural curves. Its
+[official API](https://reactflow.dev/api-reference/utils/get-bezier-path) accepts
+endpoint coordinates and handle sides, returning an SVG path and label position.
+This is the maintained upstream geometry primitive; the local router owns port
+selection, straight leads, obstacle checks, and detours.
+
+The previous implementation had two separate gaps:
+
+- Automatic anchoring compared only horizontal opposing ports and vertical
+  opposing ports. A bottom-to-left connection was absent from the candidates,
+  even when it was shorter and had a clear route.
+- `PORT_LEAD` constrained search guide points, but the curve connector could
+  remove those points. A perpendicular Bézier tangent at the port did not create
+  a straight segment of measurable length.
+
+The local implementation already has a rectilinear visibility search, endpoint
+direction constraints, turn costs, local obstacle expansion, free-corridor
+detours, and collision checks on the interpolated curves. Replacing the canvas
+framework would not fix either missing contract by itself. Adding a second
+framework or a WebAssembly router would also require reconciling editor state,
+preview behavior, offline exports, and existing settings. This change therefore
+keeps the routing backend and makes its inputs and drawing guarantees explicit.
+
+## Three separate stages
+
+### 1. Resolve candidate endpoints
+
+Use displayed node bounds and actual port positions, including the side ports'
+offset near the heading. Source and target sides are independent candidates;
+automatic selection must allow mixed pairs such as bottom-to-left, not only
+right-to-left and bottom-to-top.
+
+Compare the cost of feasible routes for the candidate pairs, including departure
+and arrival directions and obstacles. Endpoint distance alone is a lower bound,
+not proof that a route is short or even usable. A cheap distance bound can prune
+candidates before routing them. Layout preference and stable previous choices
+may break close ties; they must not hide a clearly better feasible connection.
+
+Fixed connection layouts and ruler marks remain constraints. A ruler source
+stays attached to its selected mark, and a fixed input layout keeps its mounted
+input port. Ordinary legacy handle IDs remain geometry aliases, not evidence of
+the edge's purpose. No anchor rule infers continuation or reference semantics
+from the side on which a wire enters.
+
+Dragging must not make ports flicker between nearly equal candidates. A drag
+release or a material change to node geometry may reconsider the pair, while
+measurement noise must not rotate a stable connection. A clearly stale measured
+handle is reconciled with the displayed card boundary before pathfinding; normal
+handle protrusion is preserved.
 
 A wire released on empty canvas creates a continuation whose input endpoint
-stays at the release position. Placement uses the automatically facing port and
-its first measured bounds, while keeping the viewport and zoom unchanged. The
-measurement correction belongs to the same creation undo step.
+stays at the release position. Placement uses the selected port and first
+measured bounds, keeping viewport and zoom unchanged. Measurement correction
+belongs to the same creation undo step.
 
-## Direct implementation choice
+### 2. Find a safe corridor with endpoint leads
 
-Use `getBezierPath()` from the project's existing `@xyflow/react` dependency for
-natural connections. The [official API](https://reactflow.dev/api-reference/utils/get-bezier-path)
-accepts the endpoint coordinates and handle positions and returns the SVG path
-and label coordinates. This directly adopts the renderer's maintained Bézier
-utility; the local router remains responsible for obstacle checks and detours.
-The installed dependency inspected for this decision is `@xyflow/react` 12.10.0.
+For source point `S`, target point `T`, and their outward unit normals `ns` and
+`nt`, define lead endpoints:
 
-This document records the selected implementation and its acceptance criteria.
-It is not a statement that every obstacle, shared-port, or browser case has
-already passed final verification.
+```text
+A = S + sourceLead * ns
+B = T + targetLead * nt
+```
 
-## Separate routing from drawing
+The source lead travels from `S` to `A`; the target lead travels from `B` to `T`
+along `-nt`. Both straight segments are part of collision checking. The middle
+route connects `A` to `B` and must join the leads in their tangent directions.
 
-1. **Resolve endpoints.** Use the displayed node bounds and port sides to determine
-   the source point, target point, and outward normals. Geometry never determines
-   whether the edge continues context or references a single node.
-2. **Find a safe corridor when needed.** First test the natural curve against
-   obstacle bounds. Search for a detour only when that curve is obstructed. Search
-   results describe where an edge may travel, rather than prescribing its final
-   SVG shape.
-3. **Draw the selected connection style.** Curved routes use cubic Bézier segments
-   with continuous tangent directions. Elbow routes retain orthogonal segments
-   and round their corners. These are separate drawing strategies.
+Test the natural middle curve first. Search for a detour when that curve is
+blocked. Search results describe a safe corridor, not the final SVG shape. Keep
+the endpoint cards as obstacles even when avoidance of other cards is disabled.
 
-A curve obstacle fallback must remain a curve. Replacing long orthogonal lines
-with cubic commands whose controls are collinear, then rounding only their
-corners, still produces a rounded orthogonal route. The presence of `C` commands
-in the SVG is not sufficient evidence of curved routing.
+`leadLength` is a preferred geometric length, not permission to cross a card. In
+tight gaps, compress the available lead and clearance as necessary or select a
+better permitted port pair. Do not make a straight lead pass through a neighbor
+merely to reach the configured length. Completely overlapping cards can make a
+valid route physically impossible; the existing visible fallback is not evidence
+that such a route is collision-free.
 
-For cubic endpoints `P0` and `P3`, let `ns` and `nt` be their outward port normals.
-At 100% endpoint perpendicularity (the default), the controls have the form
-`C1 = P0 + hs * ns` and `C2 = P3 + ht * nt`. Thus the
-departure direction is `C1 - P0`, while the arrival direction is `P3 - C2`.
-At 0%, each endpoint follows the direction toward the adjacent waypoint or, on a
-direct connection, the opposite port. The direction stays on the outward side
-of the node. Intermediate percentages interpolate the angle to the port normal,
-so 50% halves the angular deviation at each end.
-Control distances follow the available span; a fixed small cap must not flatten
-the middle of a long, offset connection. A routed spline must be collision-tested
-after interpolation because smoothing safe waypoints can cut inside an obstacle.
+### 3. Draw and validate the selected style
 
-## Inspected open-source references
+With positive `leadLength`, curved output contains real SVG line segments around
+its middle curve, conceptually `M S L A C ... B L T`. Multiple cubic segments may
+be needed for a detour. The middle curve leaves `A` along `ns` and arrives at `B`
+along `-nt`, so the joins do not introduce a sharp angle.
 
-The following official documentation and source files were inspected on
-2026-11-04. Source links track upstream `main` or `master`; the algorithms and their
-applicability are recorded here so that a later upstream change is not mistaken
-for this project's contract.
+With `leadLength: 0`, retain the natural-curve behavior. For cubic endpoints `P0`
+and `P3`, 100% endpoint perpendicularity gives controls
+`C1 = P0 + hs * ns` and `C2 = P3 + ht * nt`. At 0%, the tangent follows the next
+waypoint or opposite port while staying on the node's outward side. Intermediate
+values interpolate the angle. Positive lead length takes precedence over this
+relaxed tangent setting: its straight segment and smooth join stay normal to the
+port side. The UI must make the applicable controls clear.
 
-| Reference | Verified behavior | Adopted principle |
+Control distances scale with the available span. A small fixed cap must not
+flatten the middle of a long offset connection. An obstructed curve remains a
+continuous curved route; changing orthogonal SVG commands into collinear cubic
+commands and rounding the corners does not create that style.
+
+Elbow routes retain orthogonal segments and use `cornerRadius` to round their
+corners. A corner radius must fit its adjacent segments and available clearance;
+rounding must also preserve the available straight lead before the first bend.
+An oversized setting cannot consume the entire lead or cut through an obstacle.
+
+Validate the final interpolated curves, not just the waypoint polygon or its
+endpoint chord. Smoothing a safe polyline can cut inside a card. Labels and edge
+actions must stay on the final rendered path. Shared endpoints keep deterministic
+edge order; separation responds to real overlap or crossing rather than adding
+a mandatory fan-out bend to every connection.
+
+## User-adjustable parameters
+
+Lengths are in canvas coordinates. The editor and offline reader use the same
+normalized values and geometry functions; exports must not implement a separate
+approximation of the route.
+
+| Setting | Default | Allowed values | Contract |
+| --- | --- | --- | --- |
+| `defaultRoute` | `curve` | `curve`, `orthogonal` | Local default; a saved edge or source-node route choice still takes precedence. |
+| `leadLength` | `28` | `0..120` | Preferred straight departure and arrival length. Zero restores natural endpoint tangent adjustment; positive values prioritize normal straight leads. Tight space may shorten the realized length. |
+| `cornerRadius` | `12` | `0..64` | Preferred elbow corner rounding. Zero keeps sharp corners; segment lengths, leads, and clearance limit the realized radius. |
+| `curvature` | `0.25` | `0..1` | Controls curved-route shape and control-arm lengths. |
+| `endpointPerpendicularity` | `1` | `0..1` | Natural endpoint tangent alignment when `leadLength` is zero. Positive leads require normal, tangent-continuous joins. |
+| `avoidObstacles` | `true` | Boolean | Whether other displayed cards participate in obstacle avoidance. Endpoint cards still constrain their own routes. |
+| `obstacleClearance` | `20` | `8..64` | Preferred spacing from other cards, with geometric compression for crowded arrangements. |
+
+Normalize restored values and one-off calls to finite bounded numbers. Old
+preferences that omit the new fields receive the defaults. Valid settings apply
+immediately; incomplete numeric input remains a session draft under the existing
+interaction contract. Do not mutate node positions or edge semantics while
+changing these controls.
+
+## Open-source review, 2026-12-08
+
+The following official documentation was inspected for this change. Links track
+upstream documentation and `main`/`master`; they describe the review evidence,
+not a promise that later upstream versions behave identically.
+
+| Project and source | Verified behavior | Decision for this project |
 | --- | --- | --- |
-| [React Flow `getBezierPath()`](https://reactflow.dev/api-reference/utils/get-bezier-path) | The public utility generates a cubic Bézier from endpoint coordinates and handle positions, with label coordinates returned alongside the path. | Call the existing dependency directly for natural edges rather than maintaining a competing control-point formula. |
-| Dify workflow [custom edge](https://github.com/langgenius/dify/blob/main/web/app/components/workflow/custom-edge.tsx) and [connection preview](https://github.com/langgenius/dify/blob/main/web/app/components/workflow/custom-connection-line.tsx) | Both components call React Flow's `getBezierPath()` with right-to-left handle directions and `curvature: 0.16`. The saved edge also applies its own endpoint offsets. | Treat this as a concrete behavior reference for whole-span curves and consistent connection previews. Do not copy its components, endpoint offsets, or horizontal-only assumptions into this canvas. |
-| [X6 `smooth` source](https://github.com/antvis/X6/blob/master/src/registry/connector/smooth.ts) and [connector documentation](https://x6.antv.antgroup.com/en/api/registry/connector/#smooth) | Without route points, horizontal control points share the midpoint X coordinate; vertical control points share midpoint Y. With route points, `Curve.throughPoints()` interpolates the complete route. | Use a whole-span cubic for an unobstructed offset connection. Naturally aligned endpoints remain straight. |
-| [X6 router documentation](https://x6.antv.antgroup.com/en/api/registry/router/) and [Manhattan options](https://github.com/antvis/X6/blob/master/src/registry/router/manhattan/options.ts) | Routers return intermediate points. `orth` creates orthogonal segments; `manhattan` additionally avoids obstacles and exposes padding and start/end direction constraints. | Keep obstacle search and final curve rendering separate; preserve explicit endpoint directions. |
-| [JointJS `curve` source](https://github.com/clientIO/joint/blob/master/packages/joint-core/src/connectors/curve.mjs) and [connector documentation](https://docs.jointjs.com/api/connectors/#curve) | `getSourceTangentDirection()` and `getTargetTangentDirection()` resolve endpoint directions. `createCatmullRomCurves()` computes internal tangents, and `catmullRomToBezier()` creates cubic segments. Tangent lengths scale with neighboring distances; `distanceCoefficient` defaults to `0.6`. | A detour curve needs coherent endpoint and internal tangents, not isolated rounded corners. The exact upstream spline implementation is a reference, not a requirement to copy it. |
-| [JointJS router documentation](https://docs.jointjs.com/api/routers/) and [Manhattan source](https://github.com/clientIO/joint/blob/master/packages/joint-core/src/routers/manhattan.mjs) | The Manhattan pathfinder uses obstacle bounds, direction constraints, turn penalties, and a bounded search. The curve connector itself does not promise obstacle avoidance. | Retain bounded collision-aware routing, then validate the generated curve. Do not assume that choosing a smooth connector makes an unsafe route safe. |
+| React Flow [`getBezierPath()`](https://reactflow.dev/api-reference/utils/get-bezier-path) and [`getSmoothStepPath()`](https://reactflow.dev/api-reference/utils/get-smooth-step-path) | Bézier and smooth-step utilities accept endpoints and sides. Smooth-step exposes `offset`, `borderRadius`, and `stepPosition`; these APIs do not take other-node obstacle geometry. | Continue calling the existing xyflow primitive. Port selection, fixed leads, and obstacle safety remain the application's responsibility. |
+| X6 [routers](https://x6.antv.antgroup.com/en/api/registry/router/) and [connectors](https://x6.antv.antgroup.com/en/api/registry/connector/) | Manhattan routing returns obstacle-avoiding points and supports start/end direction constraints and padding. A separate connector makes straight, smooth, or rounded paths. Manhattan can fall back to non-avoiding orthogonal routing. | Retain the endpoint/router/connector separation and verify fallback geometry. Importing another diagramming framework is unnecessary for this change. |
+| JointJS [routers](https://docs.jointjs.com/api/routers/) and [connectors](https://docs.jointjs.com/api/connectors/) | Manhattan routing has obstacle, direction, padding, and search-limit controls. Connectors render route points. Current documentation replaces deprecated `rounded` with `straight` using cubic corners. | Use the architecture as a reference; do not copy covered implementation or assume a smooth connector alone provides avoidance. |
+| [libavoid-js](https://github.com/Aksem/libavoid-js/blob/master/README.md), libavoid [connection pins](https://www.adaptagrams.org/documentation/classAvoid_1_1ShapeConnectionPin.html), and [routing parameters](https://www.adaptagrams.org/documentation/namespaceAvoid.html) | An incremental framework-independent orthogonal/polyline router compiled to WebAssembly. Pins with the same class ID provide endpoint candidates; direction constraints, checkpoints, clearance, and penalties are available. | A possible future routing backend if graph-wide routing demands justify it. This change does not add WASM loading, lifecycle, or deployment work while duplicating existing avoidance. Curved rendering and lead guarantees would still require an adapter. |
+| React Flow Smart Edge [API](https://tisoap.github.io/react-flow-smart-edge/docs/api/get-smart-edge/), [provider](https://tisoap.github.io/react-flow-smart-edge/docs/api/smart-edge-provider/), and [repository](https://github.com/tisoap/react-flow-smart-edge) | Grid-based pathfinding with padding, configurable drawing, floating endpoints, and current provider/Worker support. Native paths are used while pending or on failure; current defaults also skip routing for a clear direct line and during dragging. | Do not replace the local router: the default native fallbacks do not establish fixed straight leads or full-route port optimization, and existing offline rendering would need a second integration. |
+| ELK [layered layout](https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html), [port constraints](https://eclipse.dev/elk/reference/options/org-eclipse-elk-portConstraints.html), and [elkjs](https://github.com/kieler/elkjs) | A layout engine with orthogonal routing and configurable port constraints; elkjs computes diagram positions rather than rendering or styling them. | Keep layout decisions separate from rerouting a manually positioned canvas. Changing node placement is not a substitute for fixing automatic ports. |
 
-For the simple horizontal case, X6's controls are
-`C1 = ((sx + tx) / 2, sy)` and `C2 = ((sx + tx) / 2, ty)`.
-This is the useful baseline for assessing the visual result: the bend spans the
-connection, rather than appearing only beside a short vertical segment.
-Port directions, nearby obstacles, reversed connections, and tight gaps still
-require their own handling.
-
-React Flow can temporarily retain an old handle measurement when an offscreen
-node changes size. Before searching, reconcile a clearly stale endpoint with its
-displayed card boundary while keeping its chosen side. Normal handle protrusion
-is preserved. This prevents a start point inside its own card from making every
-detour fail and falling back to a curve through another visible card.
-
-Shared endpoints retain stable edge ordering. Separation should respond to an
-actual overlap or crossing; it should not insert a mandatory fan-out bend into
-every connection. Position changes and obstacle detours must not create loops at
-an endpoint, reverse an arrow's entry direction, or route through a node body.
+An upstream [libavoid issue about ignored pin costs](https://github.com/mjwybrow/adaptagrams/issues/86)
+was open at review time. It is a reported limitation, not a local reproduction.
+A future libavoid adoption must verify the selected version before depending on
+pin costs for preferred-side or previous-port stability.
 
 ## Licensing and adoption
 
-- `@xyflow/react` is covered by the project's upstream [MIT license](https://github.com/xyflow/xyflow/blob/main/LICENSE),
-  also present in the installed package. The direct call uses this existing
-  dependency under its license. Dify is a behavior reference only; its workflow
-  component source is not copied or incorporated.
-- X6 is [MIT licensed](https://github.com/antvis/X6/blob/master/LICENSE). Copying a
-  substantial implementation requires retaining its copyright and permission
-  notice.
-- JointJS core is [MPL-2.0 licensed](https://github.com/clientIO/joint/blob/master/LICENSE).
-  Copied or adapted covered source remains subject to that license's notice and
-  source-distribution requirements. Its geometry and architectural separation
-  inform an independent local implementation; no JointJS source is included by
-  this document.
-
-The direct adoption is React Flow's `getBezierPath()`. X6 and JointJS inform the
-endpoint/corridor/connector separation and detour handling. The existing canvas
-renderer and context compiler remain their respective owners; importing another
-diagramming framework is not required by this design.
+- xyflow and X6 use the [MIT](https://github.com/xyflow/xyflow/blob/main/LICENSE)
+  [license](https://github.com/antvis/X6/blob/master/LICENSE). The direct adoption
+  remains the existing `@xyflow/system` dependency; no X6 implementation is
+  included by this decision.
+- JointJS core uses [MPL-2.0](https://github.com/clientIO/joint/blob/master/LICENSE).
+  Its architectural separation informs the local implementation; no JointJS
+  source is copied or adapted here.
+- libavoid-js uses [LGPL-2.1](https://github.com/Aksem/libavoid-js/blob/master/LICENSE).
+  React Flow Smart Edge uses [MIT](https://github.com/tisoap/react-flow-smart-edge/blob/main/LICENSE),
+  and elkjs uses [EPL-2.0](https://github.com/kieler/elkjs/blob/master/LICENSE.md).
+  These alternatives were evaluated, not added as dependencies.
 
 ## Acceptance cases
 
-- A forward, aligned pair stays straight. At the default settings a long, offset
-  pair forms a continuous natural S curve.
-- At 100% endpoint perpendicularity, source and target tangents follow their
-  port normals, including on reverse and vertical connections. On an unobstructed
-  offset curve, lowering this value lets both ends meet their node edges at a slant.
-- Obstructed curved routes remain continuous curves; elbow routes remain
-  orthogonal apart from rounded corners. Neither crosses node interiors.
-- Tight gaps and changing node dimensions produce finite, visible paths with no
-  backward endpoint loops or abrupt changes caused by stale geometry.
-- Shared-source and shared-target connections are deterministic, with overlap
-  and crossing checks based on geometry rather than the number of SVG commands.
-- Changing route style does not move nodes, reorder context, or alter a model's
-  input content.
+- Reproduce the two skill-download cards with the intervening lower card. An
+  automatic bottom-to-left pair competes with opposing-side pairs using feasible
+  route cost, without passing through the intervening card.
+- Exercise all source and target side combinations, fixed input layouts, and
+  ruler sources. A port's side never changes an edge's context meaning.
+- Facing aligned endpoints stay straight. Offset curved routes have real normal
+  leads at positive `leadLength` and a smooth middle span, without endpoint loops.
+- Setting `leadLength` to zero restores natural endpoint tangent adjustment.
+  Increasing it preserves actual straight path segments when space permits;
+  narrow gaps compress them instead of forcing a collision.
+- Curvature, lead length, elbow radius, avoidance, and clearance changes have
+  their documented effect. Radius limits preserve leads and do not cut cards.
+- Interpolated curved detours and rounded elbow detours avoid node interiors in
+  geometrically feasible cases. Impossible overlaps remain a distinct fallback.
+- Moving or resizing cards gives finite visible paths, stable close ties, and
+  reconsideration when geometry changes enough to favor another port pair.
+- Shared-source and shared-target ordering is deterministic. Overlap and crossing
+  checks use geometry, not the number of commands in an SVG path.
+- The design preview, live canvas, and offline HTML reader use the same routing
+  settings and geometry. Legacy settings normalize without invalid coordinates.
+- Changing route style does not move nodes, reorder context, or alter model input.

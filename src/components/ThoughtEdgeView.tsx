@@ -2,7 +2,7 @@ import { useCallback, useContext, useMemo, useState, type CSSProperties, type Re
 import { BaseEdge, EdgeLabelRenderer, useStore as useFlowStore, type EdgeProps } from '@xyflow/react';
 import { bindMoveEdge, type BoundaryTranslation } from '../lib/selection-move';
 import { routeEdge } from '../lib/edge-path';
-import { CanvasConnectionLayout, CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
+import { CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
 import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { isViewerMode } from '../lib/viewer';
 import { useT } from '../i18n';
@@ -23,7 +23,7 @@ function LabelLayer({ children }: { children: ReactNode }) {
 /**
  * Custom edge registered under the 'smoothstep' type name (overrides the
  * built-in, so edges persisted before this component existed pick it up
- * with no migration). Clear connections use the standard whole-span Bezier;
+ * with no migration). Clear connections use a whole-span Bezier between their straight leads;
  * blocked curves use a smooth obstacle route, while elbow mode stays
  * orthogonal. Both preserve port directions (see lib/edge-path). Click an edge to select
  * it to edit in the inspector. No floating toolbar covers the route.
@@ -34,7 +34,6 @@ export default function ThoughtEdgeView({
 }: EdgeProps<ThoughtEdge>) {
   const requestProperties = useCanvasEditing((s) => s.requestProperties);
   const routingContext = useContext(CanvasEdgeRouting);
-  const fixedPorts = !!useContext(CanvasConnectionLayout);
   const visibleNodes = useFlowStore((s) => s.nodes as ThoughtNode[]);
   const edges = useFlowStore((s) => s.edges as ThoughtEdge[]);
   const zoom = useFlowStore((s) => s.transform[2]);
@@ -53,8 +52,8 @@ export default function ThoughtEdgeView({
     element ? bindMoveEdge(element, setTranslation) : undefined, []);
   const settledRoute = useMemo(
     () => routeEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode,
-      { edgeId: id, context: routingContext, fixedPorts, ...(!routingContext ? { edges } : {}) }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode, id, routingContext, fixedPorts, edges],
+      { edgeId: id, context: routingContext, ...(!routingContext ? { edges } : {}) }),
+    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode, id, routingContext, edges],
   );
 
   // During group motion only a crossing wire changes shape. Use its endpoint
@@ -70,7 +69,7 @@ export default function ThoughtEdgeView({
       card.id === movingId ? { ...card, x1: card.x1 + x, x2: card.x2 + x, y1: card.y1 + y, y2: card.y2 + y } : card) } : undefined;
     route = routeEdge(sourceX + (sourceMoves ? x : 0), sourceY + (sourceMoves ? y : 0), sourcePosition,
       targetX + (sourceMoves ? 0 : x), targetY + (sourceMoves ? 0 : y), targetPosition,
-      source, target, visibleNodes, routeMode, { edgeId: id, context, fixedPorts: true });
+      source, target, visibleNodes, routeMode, { edgeId: id, context });
   }
   const { path, labelX, labelY } = route;
 

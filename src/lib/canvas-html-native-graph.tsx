@@ -189,14 +189,18 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
     return { ...node, initialWidth: size.width, initialHeight: size.height, measured: size, handles };
   });
   const byId = new Map(nodes.map(node => [node.id, node]));
+  const settings = useEdgeRoutingPreferences.getState().settings;
   const edges = inputEdges.flatMap<ThoughtEdge>(edge => {
     const source = byId.get(edge.source), target = byId.get(edge.target);
     if (!source || !target || source.hidden || target.hidden || edge.hidden) return [];
-    const anchors = resolveEdgeAnchors(edge, byId, undefined, undefined, layout);
+    const anchors = resolveEdgeAnchors(edge, byId, undefined, undefined, layout, settings);
     if (!anchors) return [];
     const { sourceAnchor, targetAnchor, sourceSide, targetSide } = anchors;
-    const sourceHandle = isOverviewRulerHandle(edge.sourceHandle) ? anchors.sourceHandle : edge.sourceHandle || anchors.sourceHandle;
-    const targetHandle = edge.targetHandle || anchors.targetHandle;
+    // Mounted edges already have the canvas resolver's stable display ports.
+    // Unmounted snapshots must resolve ordinary legacy IDs through the same
+    // candidate planner rather than pinning them to yesterday's geometry.
+    const sourceHandle = flow && !isOverviewRulerHandle(edge.sourceHandle) ? edge.sourceHandle || anchors.sourceHandle : anchors.sourceHandle;
+    const targetHandle = flow ? edge.targetHandle || anchors.targetHandle : anchors.targetHandle;
     for (const [node, type, id, point, side] of [[source, 'source', sourceHandle, sourceAnchor, sourceSide],
       [target, 'target', targetHandle, targetAnchor, targetSide]] as const) {
       if (!node.handles.some(handle => handle.type === type && handle.id === id)) {
@@ -315,7 +319,7 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     mount(root: HTMLElement, readings?: ReadonlyMap<string, string>) {
       const viewport = root.querySelector('.react-flow__viewport');
       const canvas = viewport?.closest<HTMLElement>('.react-flow');
-      if (canvas) canvas.dataset.exportRoutes = JSON.stringify({ settings: routing.settings, fixedPorts: !!layout, edges: wireGeometry });
+      if (canvas) canvas.dataset.exportRoutes = JSON.stringify({ settings: routing.settings, edges: wireGeometry });
       const ordered = nodes.flatMap(node => copies.has(node.id) ? [copies.get(node.id)!] : []);
       viewport?.querySelector(nodeLayer)?.replaceChildren(...ordered);
       viewport?.querySelector(edgeLayer)?.replaceChildren(...wires.filter((el): el is Element => !!el));

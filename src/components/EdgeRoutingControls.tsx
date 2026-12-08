@@ -8,9 +8,10 @@ import EdgeAvoidancePreview from './EdgeAvoidancePreview';
 import EdgeCurvePreview from './EdgeCurvePreview';
 
 const DRAFT_KEY = 'canvas-edge-routing-inputs';
-const fields = ['clearance', 'curvature', 'endpointPerpendicularity'] as const;
+const fields = ['clearance', 'curvature', 'endpointPerpendicularity', 'leadLength', 'cornerRadius'] as const;
 type RoutingInputs = Record<typeof fields[number], string>;
-const limits = { clearance: [8, 64], curvature: [0, 100], endpointPerpendicularity: [0, 100] } as const;
+const limits = { clearance: [8, 64], curvature: [0, 100], endpointPerpendicularity: [0, 100],
+  leadLength: [0, 120], cornerRadius: [0, 64] } as const;
 const percent = (value: number) => Number((value * 100).toFixed(4));
 const validNumber = (text: string, min: number, max: number) => text.trim() !== ''
   && Number.isFinite(Number(text)) && Number(text) >= min && Number(text) <= max;
@@ -55,6 +56,8 @@ export default function EdgeRoutingControls() {
       clearance: restore('clearance', applied.obstacleClearance),
       curvature: restore('curvature', percent(applied.curvature)),
       endpointPerpendicularity: restore('endpointPerpendicularity', percent(applied.endpointPerpendicularity)),
+      leadLength: restore('leadLength', applied.leadLength),
+      cornerRadius: restore('cornerRadius', applied.cornerRadius),
     };
   });
   const changeValue = (key: keyof RoutingInputs, value: string) => {
@@ -68,7 +71,8 @@ export default function EdgeRoutingControls() {
     if (!validInput(key, value)) return;
     const preferences = useEdgeRoutingPreferences.getState();
     preferences.setSettings({ ...preferences.settings,
-      ...(key === 'clearance' ? { obstacleClearance: Number(value) } : { [key]: Number(value) / 100 }) });
+      ...(key === 'clearance' ? { obstacleClearance: Number(value) }
+        : { [key]: Number(value) / (key === 'curvature' || key === 'endpointPerpendicularity' ? 100 : 1) }) });
   };
   const changeAvoidance = () => {
     const preferences = useEdgeRoutingPreferences.getState();
@@ -83,15 +87,21 @@ export default function EdgeRoutingControls() {
             const preferences = useEdgeRoutingPreferences.getState();
             preferences.setSettings({ ...preferences.settings, defaultRoute });
           }} />
+        <RoutingValue name="lead-length" label={t('edgeRouting.leadLength')} value={inputs.leadLength} applied={settings.leadLength}
+          min={0} max={120} unit="px" invalidHint={t('edgeRouting.leadLengthInvalid')} onChange={value => changeValue('leadLength', value)} />
         {settings.defaultRoute === 'curve' && <>
           <RoutingValue name="curvature" label={t('edgeRouting.curvature')} value={inputs.curvature} applied={settings.curvature * 100}
             min={0} max={100} unit="%" invalidHint={t('edgeRouting.percentInvalid')} onChange={value => changeValue('curvature', value)} />
-          <RoutingValue name="endpoint-perpendicularity" label={t('edgeRouting.endpointPerpendicularity')}
+          {settings.leadLength === 0 ? <RoutingValue name="endpoint-perpendicularity" label={t('edgeRouting.endpointPerpendicularity')}
             value={inputs.endpointPerpendicularity} applied={settings.endpointPerpendicularity * 100}
             min={0} max={100} unit="%" invalidHint={t('edgeRouting.percentInvalid')} onChange={value => changeValue('endpointPerpendicularity', value)} />
+            : <p className="settings-field-hint" data-routing-lead-hint>{t('edgeRouting.leadLengthHint')}</p>}
         </>}
+        {settings.defaultRoute === 'orthogonal' && <RoutingValue name="corner-radius" label={t('edgeRouting.cornerRadius')}
+          value={inputs.cornerRadius} applied={settings.cornerRadius} min={0} max={64} unit="px"
+          invalidHint={t('edgeRouting.cornerRadiusInvalid')} onChange={value => changeValue('cornerRadius', value)} />}
       </div>
-      {settings.defaultRoute === 'curve' && <EdgeCurvePreview settings={settings} />}
+      <EdgeCurvePreview settings={settings} routeMode={settings.defaultRoute} />
     </section>
     <section className="canvas-routing-group settings-section-divider" aria-label={t('edgeRouting.avoid')}>
       <div className="settings-route-controls">
@@ -104,7 +114,7 @@ export default function EdgeRoutingControls() {
             min={8} max={64} unit="px" invalidHint={t('edgeRouting.clearanceInvalid')} onChange={value => changeValue('clearance', value)} />
         </div>}
       </div>
-      {settings.avoidObstacles && <EdgeAvoidancePreview routeMode={settings.defaultRoute} obstacleClearance={settings.obstacleClearance} />}
+      {settings.avoidObstacles && <EdgeAvoidancePreview routeMode={settings.defaultRoute} obstacleClearance={settings.obstacleClearance} settings={settings} />}
     </section>
   </div>;
 }

@@ -725,7 +725,8 @@ function Canvas() {
         }
         const handles = rfInstance.current?.getInternalNode(id)?.internals.handleBounds?.target;
         if (!node.measured?.width || !node.measured.height || !handles?.length) continue;
-        const position = positionNodeAtConnectionEnd(liveDocxRulerNode(parent), node, pending.end, handles, fixedLayout, pending.sourceHandle);
+        const position = positionNodeAtConnectionEnd(liveDocxRulerNode(parent), node, pending.end, handles, fixedLayout,
+          pending.sourceHandle, useEdgeRoutingPreferences.getState().settings);
         next = next.map(item => item.id === id ? { ...item, position } : item);
         settled.set(pending.node, position);
         pendingConnectionDrops.current.delete(id);
@@ -1366,15 +1367,15 @@ function Canvas() {
 
   const highlightsVersion = useSyncExternalStore(subscribeDocxHighlights, docxHighlightsVersion);
   const routingNodes = useMemo(() => displayNodes.map(node => liveDocxRulerNode(node, highlightsVersion)), [displayNodes, highlightsVersion]);
+  const edgeRoutingSettings = useEdgeRoutingPreferences(state => state.settings);
   const displayEdges = useMemo(() => {
     anchorResolver.current.prune(highlightedEdges);
     const lookup = new Map(routingNodes.map((node) => [node.id, node]));
     return highlightedEdges.map((edge) => {
-      const anchors = anchorResolver.current.resolve(edge, lookup, undefined, fixedLayout);
+      const anchors = anchorResolver.current.resolve(edge, lookup, undefined, fixedLayout, edgeRoutingSettings);
       return anchors ? { ...edge, sourceHandle: anchors.sourceHandle, targetHandle: anchors.targetHandle } : edge;
     });
-  }, [highlightedEdges, routingNodes, fixedLayout]);
-  const edgeRoutingSettings = useEdgeRoutingPreferences(state => state.settings);
+  }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings]);
   const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
 
   return (

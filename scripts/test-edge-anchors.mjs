@@ -19,7 +19,7 @@ const node = (id, x, y, width = 520, height = 240, data = {}) => ({
 const edge = (source = 'a', target = 'b', data = {}) => ({ id: `${source}-${target}`, source, target, data });
 try {
   buildSync({ entryPoints: ['src/lib/edge-anchors.ts'], bundle: true, platform: 'node', format: 'esm',
-    loader: { '.css': 'empty' }, outfile: bundle, logLevel: 'silent' });
+    define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, outfile: bundle, logLevel: 'silent' });
   const { resolveEdgeAnchors, createEdgeAnchorResolver, positionNodeAtConnectionEnd, sideAnchorOffset, handleSide } = await import(pathToFileURL(bundle).href);
   const sides = (result) => [result?.sourceSide, result?.targetSide];
   test('an aligned vertical chain remains bottom to top', () => {
@@ -46,6 +46,42 @@ try {
     const nodes = [node('a', 0, 0), node('b', 680, 0), node('c', 680, 500)];
     assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['right', 'left']);
     assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'c'), nodes)), ['bottom', 'top']);
+  });
+  test('the skill-download screenshot uses the short bottom-to-left connection', () => {
+    const nodes = [node('a', 686, 398, 328, 272), node('b', 1032, 788, 330, 234),
+      node('neighbor', 680, 788, 330, 304)];
+    const wire = { ...edge(), sourceHandle: 'out-right', targetHandle: 'in-left', data: { isCrossLink: true } };
+    const snapshot = structuredClone(wire);
+    const anchors = resolveEdgeAnchors(wire, nodes);
+    assert.deepEqual(sides(anchors), ['bottom', 'left']);
+    assert.deepEqual(anchors.sourceAnchor, { x: 850, y: 670 });
+    assert.deepEqual(anchors.targetAnchor, { x: 1032, y: 844 });
+    assert.deepEqual(wire, snapshot, 'automatic geometry must not edit context semantics or saved handles');
+    assert.deepEqual(resolveEdgeAnchors(wire, [...nodes].reverse()), anchors, 'node order cannot select a different route');
+  });
+  test('diagonal pairs use mixed faces in all four quadrants', () => {
+    const original = [node('a', 686, 398, 328, 272), node('b', 1032, 788, 330, 234),
+      node('neighbor', 680, 788, 330, 304)];
+    // Side ports stay near the header, so a vertical reflection changes their
+    // relative offsets as well as the source/target quadrant.
+    for (const [mx, my, expected] of [[1, 1, ['bottom', 'left']], [-1, 1, ['bottom', 'right']],
+      [1, -1, ['right', 'bottom']], [-1, -1, ['left', 'bottom']]]) {
+      const nodes = original.map(n => ({ ...n, position: {
+        x: mx > 0 ? n.position.x : -n.position.x - n.measured.width,
+        y: my > 0 ? n.position.y : -n.position.y - n.measured.height,
+      } }));
+      assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), expected);
+    }
+  });
+  test('a covered port cannot win on endpoint distance alone', () => {
+    const nodes = [node('a', 0, 0, 200, 200), node('b', 400, 400, 200, 200)];
+    const blocker = node('obstacle', 60, 115, 200, 240);
+    assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['bottom', 'left']);
+    assert.deepEqual(sides(resolveEdgeAnchors(edge(), [...nodes, blocker])), ['right', 'top']);
+    assert.deepEqual(resolveEdgeAnchors(edge(), [...nodes, { ...blocker, hidden: true }]), resolveEdgeAnchors(edge(), nodes));
+    assert.deepEqual(resolveEdgeAnchors(edge(), [...nodes, { ...blocker, data: { stepKind: 'frame' } }]), resolveEdgeAnchors(edge(), nodes));
+    assert.deepEqual(resolveEdgeAnchors(edge(), [...nodes, blocker], undefined, undefined, undefined, { avoidObstacles: false }),
+      resolveEdgeAnchors(edge(), nodes));
   });
   test('unmounted ruler wires start at distinct heights on the common right tip', () => {
     const source = node('a', 10, 20, 200, 100, { stepKind: 'markdown', question: 'marked',
@@ -76,8 +112,13 @@ try {
       node('c', 0, 1000, 520, 240, { stepKind: 'prompt' })];
     const resolver = createEdgeAnchorResolver();
     assert.deepEqual(sides(resolver.resolve(edge('a', 'b'), nodes, undefined, 'sidebar')), ['bottom', 'left']);
-    assert.deepEqual(sides(resolver.resolve(edge('b', 'c'), nodes, undefined, 'sidebar')), ['right', 'top']);
-    assert.deepEqual(sides(resolver.resolve(edge('a', 'c'), nodes, undefined, 'sidebar')), ['bottom', 'top']);
+    // The fixed source exits right. Staying outside that column and entering
+    // the workflow's right side is shorter than going around the source body
+    // and then back toward the target's top-center port.
+    assert.deepEqual(sides(resolver.resolve(edge('b', 'c'), nodes, undefined, 'sidebar')), ['right', 'right']);
+    assert.deepEqual(sides(resolver.resolve(edge('a', 'c'), nodes.filter(n => n.id !== 'b'), undefined, 'sidebar')), ['bottom', 'top']);
+    assert.deepEqual(sides(resolver.resolve(edge('a', 'c'), nodes, undefined, 'sidebar')), ['bottom', 'right'],
+      'the intervening card makes a side entry shorter than returning to the center column');
   });
   test('new fixed-input cards stay anchored at the release point after the first measurement', () => {
     const source = node('a', 700, 500), child = node('b', 0, 0, 300, 150), end = { x: 203, y: 181 };
@@ -92,8 +133,19 @@ try {
         layout === 'top' ? { x: 55, y: 186 } : { x: 208, y: 127 });
     }
   });
+  test('new automatic cards settle on the released port using the active route settings', () => {
+    const source = node('a', 0, 0, 520, 240), child = node('b', 0, 0, 300, 150);
+    for (const settings of [{ leadLength: 120, defaultRoute: 'orthogonal', avoidObstacles: false },
+      { leadLength: 0, defaultRoute: 'curve', obstacleClearance: 64 }]) {
+      for (const end of [{ x: 750, y: 400 }, { x: -320, y: 540 }, { x: 130, y: -330 }]) {
+        const position = positionNodeAtConnectionEnd(source, child, end, undefined, undefined, undefined, settings);
+        const anchors = resolveEdgeAnchors(edge(), [source, { ...child, position }], undefined, undefined, undefined, settings);
+        assert.deepEqual(anchors.targetAnchor, end);
+      }
+    }
+  });
   test('direction preference breaks ambiguous diagonal ties', () => {
-    const nodes = [node('a', 0, 0, 200, 200), node('b', 400, 400, 200, 200)];
+    const nodes = [node('a', 0, 0, 112, 112), node('b', 400, 400, 112, 112)];
     const a = resolveEdgeAnchors(edge(), nodes, 'horizontal');
     const b = resolveEdgeAnchors(edge(), nodes, 'vertical');
     assert.ok(a && b);
@@ -160,6 +212,84 @@ try {
     const nodes = [node('a', 0, 0, 100, 80), node('b', 180, 0, 100, 80)];
     resolver.resolve(edge(), nodes.map(({ measured, ...n }) => n));
     assert.deepEqual(resolver.resolve(edge(), nodes), resolveEdgeAnchors(edge(), nodes));
+  });
+  test('moving an obstacle re-evaluates otherwise stationary endpoints', () => {
+    const resolver = createEdgeAnchorResolver();
+    const nodes = [node('a', 0, 0, 200, 200), node('b', 400, 400, 200, 200), node('obstacle', 60, 115, 200, 240)];
+    assert.deepEqual(sides(resolver.resolve(edge(), nodes)), ['right', 'top']);
+    const moved = nodes.map(n => n.id === 'obstacle' ? { ...n, position: { x: -1000, y: 115 } } : n);
+    assert.deepEqual(sides(resolver.resolve(edge(), moved)), ['bottom', 'left']);
+  });
+  test('explicit dimensions re-evaluate ports while cosmetic route controls do not', () => {
+    const resolver = createEdgeAnchorResolver();
+    const nodes = [node('a', 0, 0, 520, 1200), node('b', 680, 1400, 520, 240)];
+    const first = resolver.resolve(edge(), nodes);
+    const resized = nodes.map(n => ({ ...n, height: 80, measured: { width: 520, height: 80 } }));
+    assert.notDeepEqual(sides(resolver.resolve(edge(), resized)), sides(first));
+    assert.deepEqual(resolver.resolve(edge(), resized), resolveEdgeAnchors(edge(), resized));
+    for (const curvature of [0, 0.5, 1]) {
+      assert.deepEqual(resolver.resolve(edge(), resized, undefined, undefined, { curvature, endpointPerpendicularity: 1 - curvature }),
+        resolveEdgeAnchors(edge(), resized));
+    }
+  });
+  test('a resize commit followed by its DOM measurement re-evaluates the final geometry', () => {
+    for (const field of ['height', 'overviewResizeHeight', 'styleHeight']) {
+      const resolver = createEdgeAnchorResolver();
+      const nodes = [node('a', 0, 0, 520, 1200), node('b', 680, 1400, 520, 240)];
+      const before = resolver.resolve(edge(), nodes);
+      const committed = nodes.map(n => field === 'height' ? { ...n, height: 80 }
+        : field === 'overviewResizeHeight' ? { ...n, data: { ...n.data, overviewResizeHeight: 80 } }
+          : { ...n, style: { height: '80px' } });
+      assert.deepEqual(sides(resolver.resolve(edge(), committed)), sides(before), 'the old rendered dimensions are still in use');
+      const measured = committed.map(n => ({ ...n, measured: { width: 520, height: 80 } }));
+      const after = resolver.resolve(edge(), measured);
+      assert.notDeepEqual(sides(after), sides(before));
+      assert.deepEqual(after, resolveEdgeAnchors(edge(), measured), `${field}: the resize observer must finish the port decision`);
+      const zoomed = measured.map((n, i) => ({ ...n, measured: nodes[i].measured }));
+      assert.deepEqual(sides(resolver.resolve(edge(), zoomed)), sides(after), 'later semantic zoom must not be mistaken for another resize');
+    }
+  });
+  test('a neighboring obstacle resize also waits for the resulting measured box', () => {
+    const resolver = createEdgeAnchorResolver();
+    const nodes = [node('a', 0, 0, 200, 200), node('b', 400, 400, 200, 200), node('obstacle', 60, 115, 200, 240)];
+    assert.deepEqual(sides(resolver.resolve(edge(), nodes)), ['right', 'top']);
+    const committed = nodes.map(n => n.id === 'obstacle' ? { ...n, height: 20 } : n);
+    resolver.resolve(edge(), committed);
+    const measured = committed.map(n => n.id === 'obstacle' ? { ...n, measured: { width: 200, height: 20 } } : n);
+    assert.deepEqual(sides(resolver.resolve(edge(), measured)), ['bottom', 'left']);
+  });
+  test('candidate costs follow the effective edge, source and global route preference', () => {
+    const nodes = [node('a', 0, 0, 200, 200), node('b', 120, 400, 200, 200)];
+    const curved = resolveEdgeAnchors(edge(), nodes);
+    const orthogonal = resolveEdgeAnchors(edge(), nodes, undefined, undefined, undefined, { defaultRoute: 'orthogonal' });
+    assert.notDeepEqual(sides(curved), sides(orthogonal), 'the fixture must distinguish the two route costs');
+    const sourceDefault = nodes.map(n => n.id === 'a' ? { ...n, data: { edgeRouteDefault: 'orthogonal' } } : n);
+    assert.deepEqual(resolveEdgeAnchors(edge(), sourceDefault), orthogonal);
+    assert.deepEqual(resolveEdgeAnchors(edge('a', 'b', { route: 'curve' }), sourceDefault), curved);
+    const resolver = createEdgeAnchorResolver();
+    assert.deepEqual(resolver.resolve(edge(), sourceDefault), orthogonal);
+    assert.deepEqual(resolver.resolve(edge('a', 'b', { route: 'curve' }), sourceDefault), curved,
+      'changing the saved route invalidates an otherwise stationary cached pair');
+    assert.deepEqual(resolver.resolve(edge('a', 'b', { route: 'auto' }), sourceDefault), orthogonal);
+  });
+  test('the initial candidate search and cached display updates remain interactive for 200 edges', () => {
+    const nodes = [], edges = [];
+    for (let i = 0; i < 100; i++) {
+      nodes.push(node(`s${i}`, 0, i * 500, 200, 80), node(`a${i}`, 900, i * 500, 200, 80),
+        node(`b${i}`, 900, i * 500 + 200, 200, 80));
+      for (const suffix of ['a', 'b']) edges.push(edge(`s${i}`, `${suffix}${i}`));
+    }
+    const byId = new Map(nodes.map(n => [n.id, n])), resolver = createEdgeAnchorResolver();
+    let started = performance.now();
+    const initial = edges.map(wire => resolver.resolve(wire, byId));
+    const firstElapsed = performance.now() - started;
+    started = performance.now();
+    const cached = edges.map(wire => resolver.resolve(wire, byId));
+    const cachedElapsed = performance.now() - started;
+    assert.deepEqual(cached, initial);
+    console.log(`  200 edge port pairs: ${firstElapsed.toFixed(1)}ms initial, ${cachedElapsed.toFixed(1)}ms cached`);
+    assert.ok(firstElapsed < 1500, 'candidate selection must not build an all-canvas routing grid for each pair');
+    assert.ok(cachedElapsed < 100, 'cached display updates must not repeat the path search');
   });
 } finally {
   unlinkSync(bundle); rmdirSync(temporary);

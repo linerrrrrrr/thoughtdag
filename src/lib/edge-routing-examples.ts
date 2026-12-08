@@ -1,5 +1,5 @@
 import { Position } from '@xyflow/react';
-import { normalizeEdgeRoutingSettings, routeEdge, type EdgeRouteMode, type EdgeRoutingContext } from './edge-path';
+import { normalizeEdgeRoutingSettings, routeEdge, type EdgeRouteMode, type EdgeRoutingContext, type EdgeRoutingSettings } from './edge-path';
 
 const source = { x: 8, y: 111, width: 96, height: 48 };
 const target = { x: 536, y: 111, width: 96, height: 48 };
@@ -16,8 +16,9 @@ const cards = Object.entries({ source, target, obstacle }).map(([id, { x, y, wid
 }));
 const lanes: EdgeRoutingContext['lanes'] = new Map();
 
-export function avoidanceExamplePath(routeMode: Exclude<EdgeRouteMode, 'auto'>, obstacleClearance: number): string {
-  const settings = normalizeEdgeRoutingSettings({ avoidObstacles: true, obstacleClearance });
+export function avoidanceExamplePath(routeMode: Exclude<EdgeRouteMode, 'auto'>, obstacleClearance: number,
+  preferences?: Partial<EdgeRoutingSettings>): string {
+  const settings = normalizeEdgeRoutingSettings({ ...preferences, avoidObstacles: true, obstacleClearance });
   return routeEdge(start.x, start.y, Position.Right, end.x, end.y, Position.Left,
     'source', 'target', [], routeMode, { context: { settings, cards, lanes } }).path;
 }

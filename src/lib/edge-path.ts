@@ -16,8 +16,6 @@ export interface EdgeRoutingContext {
 export interface EdgeRouteOptions {
   edgeId?: string;
   context?: EdgeRoutingContext;
-  /** Fixed input layouts route all the way to their mounted handle, even across a reversed pair. */
-  fixedPorts?: boolean;
   /** Convenience for one-off routes. Memoize createEdgeRoutingContext for a graph. */
   edges?: readonly ThoughtEdge[];
   settings?: Partial<EdgeRoutingSettings>;
@@ -33,6 +31,7 @@ function visibleCards(nodes: readonly ThoughtNode[]): Card[] {
 
 /** Per-canvas immutable plan; geometric order avoids crossed fan-outs. */
 export function createEdgeRoutingContext(nodes: readonly ThoughtNode[], edges: readonly ThoughtEdge[], settings?: Partial<EdgeRoutingSettings>): EdgeRoutingContext {
+  const normalizedSettings = normalizeEdgeRoutingSettings(settings);
   const cards = visibleCards(nodes), visible = new Set(cards.map((card) => card.id));
   const cardById = new Map(cards.map((card) => [card.id, card]));
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -46,7 +45,8 @@ export function createEdgeRoutingContext(nodes: readonly ThoughtNode[], edges: r
   for (const edge of edges) {
     if (edge.hidden || !visible.has(edge.source) || !visible.has(edge.target)) continue;
     const markId = rulerSourceHandle(edge.sourceHandle);
-    const fallback = (markId || !handleSide(edge.sourceHandle) || !handleSide(edge.targetHandle)) ? resolveEdgeAnchors(edge, nodeById) : null;
+    const fallback = (markId || !handleSide(edge.sourceHandle) || !handleSide(edge.targetHandle))
+      ? resolveEdgeAnchors(edge, nodeById, undefined, undefined, undefined, normalizedSettings) : null;
     const sourceSide = (markId ? fallback?.sourceSide : handleSide(edge.sourceHandle)) ?? fallback?.sourceSide ?? 'bottom';
     const targetSide = handleSide(edge.targetHandle) ?? fallback?.targetSide ?? 'top';
     const source = markId && fallback ? fallback.sourceAnchor : anchor(edge.source, sourceSide), target = anchor(edge.target, targetSide);
@@ -73,7 +73,7 @@ export function createEdgeRoutingContext(nodes: readonly ThoughtNode[], edges: r
       lane.obstacleOffset = Math.max(lane.obstacleOffset, index * 14);
     }
   }
-  return { cards, lanes, settings: normalizeEdgeRoutingSettings(settings) };
+  return { cards, lanes, settings: normalizedSettings };
 }
 
 /** Route one rendered edge; a shared context separates port and obstacle lanes. */
@@ -92,6 +92,6 @@ export function routeEdge(
   return routeMeasuredEdge(
     sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sourceId, targetId,
     routeMode, context?.cards ?? visibleCards(nodes), settings,
-    options.edgeId ? context?.lanes.get(options.edgeId) : undefined, options.fixedPorts,
+    options.edgeId ? context?.lanes.get(options.edgeId) : undefined,
   );
 }

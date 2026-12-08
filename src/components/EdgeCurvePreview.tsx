@@ -1,20 +1,37 @@
 import { Position } from '@xyflow/react';
 import { useId } from 'react';
 import { fmt, useT } from '../i18n';
-import { nativeBezier, type EdgeRoutingSettings } from '../lib/edge-path';
+import { routeMeasuredEdge, type EdgeRouteMode, type EdgeRoutingSettings } from '../lib/edge-path-geometry';
 
 const start = { x: 48, y: 18 };
 const end = { x: 232, y: 110 };
+const cards = [{ id: 'source', x1: 2, y1: 6, x2: 48, y2: 30 }, { id: 'target', x1: 232, y1: 98, x2: 278, y2: 122 }];
 
-export default function EdgeCurvePreview({ settings }: { settings: EdgeRoutingSettings }) {
+export default function EdgeCurvePreview({ settings, routeMode = 'curve' }: {
+  settings: EdgeRoutingSettings; routeMode?: Exclude<EdgeRouteMode, 'auto'>;
+}) {
   const t = useT();
   const descriptionId = useId();
-  const { route, curve: [, first, last] } = nativeBezier(start, end, Position.Right, Position.Left, settings);
+  const route = routeMeasuredEdge(start.x, start.y, Position.Right, end.x, end.y, Position.Left,
+    'source', 'target', routeMode, cards, settings);
+  // Guides follow the rendered path: a straight lead has a real waypoint,
+  // while a zero-length lead exposes the cubic's endpoint controls.
+  const segments = (route.path.match(/[MLCQ][^MLCQ]*/g) ?? []).map(segment => ({
+    command: segment[0], coordinates: (segment.slice(1).match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number),
+  }));
+  const firstCoordinates = segments[1]?.coordinates ?? [start.x, start.y];
+  const tail = segments.at(-1);
+  const lastCoordinates = tail?.command === 'L' ? segments.at(-2)?.coordinates.slice(-2)
+    : tail?.command === 'C' ? tail.coordinates.slice(2, 4) : tail?.coordinates.slice(0, 2);
+  const first = { x: firstCoordinates[0], y: firstCoordinates[1] };
+  const last = { x: lastCoordinates?.[0] ?? end.x, y: lastCoordinates?.[1] ?? end.y };
   const angle = Math.atan2(first.y - start.y, first.x - start.x) * 180 / Math.PI;
   const angleLabel = fmt(t('edgeRouting.previewAngle'), { angle: Number(angle.toFixed(1)) });
 
-  return <figure className="canvas-routing-preview" data-routing-preview="curve">
-    <svg viewBox="0 0 280 128" role="img" data-routing-curve-preview aria-label={t('edgeRouting.curvePreview')}
+  return <figure className="canvas-routing-preview" data-routing-preview={routeMode}>
+    <svg viewBox="0 0 280 128" role="img" data-routing-curve-preview={routeMode === 'curve' ? '' : undefined}
+      data-routing-orthogonal-preview={routeMode === 'orthogonal' ? '' : undefined}
+      aria-label={t(routeMode === 'curve' ? 'edgeRouting.curvePreview' : 'edgeRouting.orthogonalPreview')}
       aria-describedby={descriptionId}>
       <desc id={descriptionId} data-preview-angle>{angleLabel}</desc>
       <rect className="routing-preview-node" x="2" y="6" width="46" height="24" rx="4" />

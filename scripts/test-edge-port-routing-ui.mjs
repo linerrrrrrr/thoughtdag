@@ -1,0 +1,276 @@
+// The reported skill-card arrangement, verified against rendered SVG and DOM
+// geometry. Preferences never mutate stored handles or conversation semantics.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { createTestServer } from './fixtures/vite-test-server.mjs';
+
+const executablePath = process.env.CHROME_PATH ?? [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome',
+].find(existsSync);
+assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
+const output = 'local-tests/edge-port-routing';
+await mkdir(output, { recursive: true });
+process.env.THOUGHTDAG_DISK_STORAGE = '0';
+const vite = process.env.APP_URL ? null : await createTestServer({
+  cacheDir: 'node_modules/.vite-edge-port-routing', server: { open: false, hmr: false, watch: null }, logLevel: 'error',
+});
+const started = performance.now(), checks = [], errors = [], writes = [], cases = [];
+const near = (actual, expected, message, tolerance = 0.6) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} != ${expected}`);
+const check = name => { checks.push(name); console.log(`PASS ${name}`); };
+let browser, page, passed = false;
+try {
+  await vite?.listen();
+  const appUrl = process.env.APP_URL ?? vite.resolvedUrls.local[0];
+  browser = await chromium.launch({ executablePath, headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1040 }, locale: 'zh-CN',
+    reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await context.route('**/*', route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+        writes.push(url.pathname);
+        return route.abort('blockedbyclient');
+      }
+      return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
+    }
+    return url.origin === new URL(appUrl).origin ? route.continue() : route.abort('blockedbyclient');
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('thoughtdag.seeded', 'yes');
+    localStorage.setItem('thoughtdag.tutorialDone', '1');
+    localStorage.setItem('thoughtdag.lang', 'zh');
+    localStorage.setItem('thoughtdag.lighting', 'dark');
+  });
+  page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.routeWebSocket('**', socket => socket.close());
+  await page.goto(appUrl, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing,
+    undefined, { timeout: 120000 });
+  await page.evaluate(async () => {
+    const load = path => import([...performance.getEntriesByType('resource')].reverse()
+      .find(entry => new URL(entry.name).pathname === path)?.name ?? path);
+    window.__portRouting = (await load('/src/lib/edge-routing-preferences.ts')).useEdgeRoutingPreferences;
+    window.__portLayout = (await load('/src/lib/connection-layout-preferences.ts')).useConnectionLayoutPreferences;
+    window.__portExport = (await load('/src/lib/canvas-html.ts')).buildCanvasHtml;
+    window.__portContext = (await load('/src/store/context-builder.ts')).buildContext;
+    window.__portLayout.getState().setSettings({ enabled: false });
+    window.__canvasEditing.getState().reset();
+    const make = (id, x, y, width, height, name) => ({ id, type: 'thought', position: { x, y }, width, height,
+      measured: { width, height }, dragHandle: '.drag-handle', data: {
+        question: name, displayName: name, response: `${name}：用于验证节点连线的方向、避障和引出长度。`.repeat(8),
+        responses: [`${name}：用于验证节点连线的方向、避障和引出长度。`.repeat(8)], responseIndex: 0,
+        summaries: [], detailLevel: 'full', isCollapsed: false, isEditing: false, isEditingResponse: false,
+        isLoading: false, tokenCount: 60, highlights: [], attachments: [], layoutDirection: 'vertical',
+      } });
+    const nodes = [make('source', 686, 398, 328, 272, '上方 skill 下载'),
+      make('target', 1032, 788, 330, 234, '下方 skill 下载'),
+      make('neighbor', 680, 788, 330, 304, 'skill 调用说明')];
+    const edges = [
+      { id: 'download', source: 'source', target: 'target', sourceHandle: 'out-right', targetHandle: 'in-left' },
+      { id: 'usage', source: 'source', target: 'neighbor', sourceHandle: 'out-bottom', targetHandle: 'in-top' },
+    ].map(edge => ({ ...edge, type: 'smoothstep', data: {}, style: { stroke: '#a99af3', strokeWidth: 2 } }));
+    window.__store.setState({ nodes, edges, selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges }], historyIndex: 0 });
+    const ui = window.__ui.getState();
+    ui.setPanelOpen(false); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setCanvasDetail('full');
+    window.__rf.setViewport({ x: -480, y: -230, zoom: 1 }, { duration: 0 });
+  });
+  const settle = () => page.waitForTimeout(250);
+  await settle();
+  const graph = () => page.evaluate(() => {
+    const state = window.__store.getState();
+    return { edges: state.edges.map(({ id, source, target, sourceHandle, targetHandle, data }) =>
+      ({ id, source, target, sourceHandle, targetHandle, data })),
+      nodes: state.nodes.map(({ id, position, width, height, data }) => ({ id, position, width, height, data })),
+      historyIndex: state.historyIndex, historyLength: state.history.length,
+      context: JSON.stringify(window.__portContext('target', state.nodes, state.edges).messages) };
+  });
+  const original = await graph();
+  const settings = async (mode, leadLength) => {
+    await page.evaluate(({ mode, leadLength }) => {
+      const preferences = window.__portRouting.getState();
+      preferences.setSettings({ ...preferences.settings, defaultRoute: mode, leadLength,
+        cornerRadius: 12, curvature: 0.25, endpointPerpendicularity: 1, avoidObstacles: true, obstacleClearance: 20 });
+    }, { mode, leadLength });
+    await settle();
+  };
+  const geometry = (surface = page) => surface.evaluate(() => {
+    const plan = document.querySelector('[data-export-routes]')?.dataset.exportRoutes;
+    const edges = window.__rf?.getEdges() ?? JSON.parse(plan).edges;
+    const nodes = [...document.querySelectorAll('.react-flow__node[data-id]')];
+    return edges.map(edge => {
+      const path = document.querySelector(`[data-graph-edge="${edge.id}"] .react-flow__edge-path`);
+      if (!path) return { id: edge.id, absent: true };
+      const d = path.getAttribute('d'), length = path.getTotalLength(), matrix = path.getScreenCTM();
+      const at = distance => { const p = path.getPointAtLength(Math.max(0, Math.min(length, distance))); return { x: p.x, y: p.y }; };
+      const start = at(0), end = at(length);
+      const samples = Array.from({ length: 1201 }, (_, i) => at(length * i / 1200));
+      const screenSamples = samples.map(point => new DOMPoint(point.x, point.y).matrixTransform(matrix));
+      const hits = nodes.filter(node => {
+        const r = node.getBoundingClientRect();
+        return screenSamples.some(p => p.x > r.left + 0.6 && p.x < r.right - 0.6 && p.y > r.top + 0.6 && p.y < r.bottom - 0.6);
+      }).map(node => node.dataset.id);
+      const side = handle => handle.replace(/^(in|out)-/, '');
+      const tip = (id, handle) => {
+        const element = nodes.find(node => node.dataset.id === id).querySelector(`[data-handleid="${handle}"]`);
+        const r = element.getBoundingClientRect(), s = side(handle);
+        const x = s === 'left' ? r.left : s === 'right' ? r.right : r.left + r.width / 2;
+        const y = s === 'top' ? r.top : s === 'bottom' ? r.bottom : r.top + r.height / 2;
+        const p = new DOMPoint(x, y).matrixTransform(matrix.inverse());
+        return { x: p.x, y: p.y };
+      };
+      const segments = (d.match(/[MLCQ][^MLCQ]*/g) ?? []).map(segment => ({ command: segment[0],
+        numbers: (segment.slice(1).match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number) }));
+      const firstLine = segments[1]?.command === 'L' ? { x: segments[1].numbers[0], y: segments[1].numbers[1] } : null;
+      const beforeLast = segments.at(-1)?.command === 'L' ? segments.at(-2)?.numbers.slice(-2) : null;
+      const lastLine = beforeLast ? { x: beforeLast[0], y: beforeLast[1] } : null;
+      const arrow = document.querySelector(`[data-edge-direction="${edge.id}"]`);
+      const arrowMatrix = matrix.inverse().multiply(arrow.getScreenCTM());
+      const arrowPoint = { x: arrowMatrix.e, y: arrowMatrix.f };
+      const closest = samples.reduce((best, point, index) => Math.hypot(point.x - arrowPoint.x, point.y - arrowPoint.y)
+        < Math.hypot(samples[best].x - arrowPoint.x, samples[best].y - arrowPoint.y) ? index : best, 0);
+      const arrowBefore = at(length * closest / 1200 - 1), arrowAfter = at(length * closest / 1200 + 1);
+      const actualAngle = Math.atan2(arrowMatrix.b, arrowMatrix.a), expectedAngle = Math.atan2(arrowAfter.y - arrowBefore.y, arrowAfter.x - arrowBefore.x);
+      const arrowError = Math.abs(Math.atan2(Math.sin(actualAngle - expectedAngle), Math.cos(actualAngle - expectedAngle))) * 180 / Math.PI;
+      return { id: edge.id, sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle, d, length, start, end,
+        sourceTip: tip(edge.source, edge.sourceHandle), targetTip: tip(edge.target, edge.targetHandle),
+        afterStart: at(0.1), beforeEnd: at(length - 0.1), firstLine, lastLine, hits, arrowError,
+        samples: Array.from({ length: 51 }, (_, i) => at(length * i / 50)), scale: matrix.a };
+    });
+  });
+  const normals = { top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
+  const assertRoute = (route, leadLength) => {
+    assert.equal(route.absent, undefined);
+    assert.ok(Number.isFinite(route.length) && route.length > 0);
+    assert.deepEqual(route.hits, [], `${route.id} must clear each actual rendered card`);
+    near(route.start.x, route.sourceTip.x, 'source handle x'); near(route.start.y, route.sourceTip.y, 'source handle y');
+    near(route.end.x, route.targetTip.x, 'target handle x'); near(route.end.y, route.targetTip.y, 'target handle y');
+    for (const [port, next, handle] of [[route.start, route.afterStart, route.sourceHandle], [route.end, route.beforeEnd, route.targetHandle]]) {
+      const normal = normals[handle.replace(/^(in|out)-/, '')], dx = next.x - port.x, dy = next.y - port.y;
+      assert.ok(dx * normal.x + dy * normal.y > 0, `${handle} must point outward from the card`);
+      assert.ok(Math.abs(dx * normal.y - dy * normal.x) < 0.015, `${handle} must preserve its normal`);
+    }
+    assert.ok(route.arrowError < 2, `${route.id}: arrow follows the rendered curve (${route.arrowError}°)`);
+    if (leadLength > 0) {
+      assert.ok(route.firstLine && route.lastLine, 'both endpoints have real straight segments');
+      for (const [a, b] of [[route.start, route.firstLine], [route.lastLine, route.end]]) {
+        const lead = Math.hypot(b.x - a.x, b.y - a.y);
+        assert.ok(lead > 0 && lead <= leadLength + 0.01, 'lead shortens only within the requested bound');
+      }
+    }
+  };
+  const record = (name, routes) => cases.push({ name, routes: routes.map(({ samples, ...route }) => route) });
+  for (const mode of ['curve', 'orthogonal']) for (const leadLength of [0, 28, 80]) {
+    await settings(mode, leadLength);
+    const routes = await geometry(), download = routes.find(route => route.id === 'download');
+    record(`${mode}-${leadLength}`, routes);
+    assert.equal(download.sourceHandle, 'out-bottom');
+    assert.equal(download.targetHandle, 'in-left');
+    for (const route of routes) assertRoute(route, leadLength);
+    if (leadLength === 28) near(Math.hypot(download.firstLine.x - download.start.x, download.firstLine.y - download.start.y), 28, 'source lead remains a full 28 canvas units', 0.01);
+    assert.deepEqual(await graph(), original, 'display routing must leave stored handles, context, positions and history unchanged');
+    await page.screenshot({ path: `${output}/${mode}-${leadLength}.png` });
+  }
+  check('the skill-card arrangement chooses bottom-to-left and remains clear in both styles at 0, 28 and 80 px');
+
+  for (const [mode, leadLength] of [['curve', 28], ['orthogonal', 80]]) {
+    await settings(mode, leadLength);
+    const before = await geometry();
+    const html = await page.evaluate(async () => {
+      const { nodes, edges } = window.__store.getState();
+      return window.__portExport('连线回归示例', nodes, edges);
+    });
+    const offlineContext = await browser.newContext({ viewport: { width: 1440, height: 1040 }, serviceWorkers: 'block' });
+    await offlineContext.setOffline(true);
+    const offline = await offlineContext.newPage();
+    offline.on('pageerror', error => errors.push(`offline: ${error.message}`));
+    await offline.setContent(html, { waitUntil: 'load' });
+    await offline.evaluate(() => document.fonts.ready);
+    await offline.waitForTimeout(300);
+    const savedSettings = await offline.locator('[data-export-routes]').evaluate(flow => JSON.parse(flow.dataset.exportRoutes).settings);
+    assert.equal(savedSettings.leadLength, leadLength); assert.equal(savedSettings.cornerRadius, 12);
+    const after = await geometry(offline);
+    for (const route of after) {
+      const expected = before.find(item => item.id === route.id);
+      assertRoute(route, leadLength);
+      assert.equal(route.sourceHandle, expected.sourceHandle); assert.equal(route.targetHandle, expected.targetHandle);
+      route.samples.forEach((point, index) => {
+        near(point.x, expected.samples[index].x, 'offline path x', 1);
+        near(point.y, expected.samples[index].y, 'offline path y', 1);
+      });
+    }
+    record(`offline-${mode}-${leadLength}`, after);
+    await offline.screenshot({ path: `${output}/offline-${mode}-${leadLength}.png` });
+    await offlineContext.close();
+  }
+  check('standalone offline HTML retains the chosen ports, straight leads, style and rendered geometry');
+
+  await settings('curve', 28);
+  for (const [layout, sourceHandle, targetHandle] of [['sidebar', 'out-right', 'in-left'], ['top', 'out-bottom', 'in-top']]) {
+    await page.evaluate(layout => window.__portLayout.getState().setSettings({ enabled: true, layout }), layout);
+    await settle();
+    const routes = await geometry(), download = routes.find(route => route.id === 'download');
+    assert.equal(download.sourceHandle, sourceHandle); assert.equal(download.targetHandle, targetHandle);
+    for (const route of routes) assertRoute(route, 28);
+    assert.deepEqual(await graph(), original, 'fixed port preferences keep graph semantics unchanged');
+    record(`fixed-${layout}`, routes);
+  }
+  await page.evaluate(() => window.__portLayout.getState().setSettings({ enabled: false }));
+  await settle();
+  check('fixed input layouts retain their specified ports instead of being overridden by automatic routing');
+
+  const dragPoint = await page.locator('.react-flow__node[data-id="target"] [data-node-details-header]').evaluate(header => {
+    const r = header.getBoundingClientRect();
+    for (const y of [r.top + 4, r.bottom - 4]) for (const x of [r.left + r.width * 0.4, r.left + r.width * 0.6]) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit?.closest('.drag-handle') === header && !hit.closest('button,input,textarea,.nodrag')) return { x, y };
+    }
+    throw new Error('No unblocked header drag point');
+  });
+  const scale = (await geometry())[0].scale;
+  await page.mouse.move(dragPoint.x, dragPoint.y);
+  await page.mouse.down();
+  await page.mouse.move(dragPoint.x + 188 * scale, dragPoint.y - 390 * scale, { steps: 16 });
+  await page.waitForFunction(() => window.__rf.getNode('target')?.dragging === true);
+  await page.mouse.up();
+  await settle();
+  const moved = (await geometry()).find(route => route.id === 'download');
+  assert.equal(moved.sourceHandle, 'out-right'); assert.equal(moved.targetHandle, 'in-left');
+  assertRoute(moved, 28);
+  assert.deepEqual((await graph()).edges, original.edges, 'dragging a card must not rewrite edge semantics or persisted handle aliases');
+  record('drag-released', await geometry());
+  check('a real header drag recomputes port orientation on release and keeps the wire attached');
+
+  const source = page.locator('.react-flow__node[data-id="source"]');
+  const beforeResize = await source.boundingBox();
+  const resizePoint = { x: beforeResize.x + beforeResize.width, y: beforeResize.y + beforeResize.height * 0.65 };
+  await page.mouse.move(resizePoint.x, resizePoint.y);
+  await page.mouse.down();
+  await page.mouse.move(resizePoint.x + 70 * scale, resizePoint.y, { steps: 8 });
+  await page.mouse.up();
+  await settle();
+  const afterResize = await source.boundingBox();
+  assert.ok(afterResize.width > beforeResize.width + 50 * scale, 'the actual right resize handle changes card width');
+  const resized = (await geometry()).find(route => route.id === 'download');
+  assertRoute(resized, 28);
+  assert.notEqual(resized.d, moved.d, 'resizing redraws the route against the measured card boundary');
+  assert.deepEqual((await graph()).edges, original.edges);
+  record('resized', await geometry());
+  await page.screenshot({ path: `${output}/drag-and-resize.png` });
+  check('resizing a node reconciles the actual handle measurement without crossing a card');
+  assert.deepEqual(errors, []); assert.deepEqual(writes, []);
+  passed = true;
+} finally {
+  if (!passed && page) await page.screenshot({ path: `${output}/failure.png` }).catch(() => {});
+  const elapsedMs = performance.now() - started;
+  await writeFile(`${output}/results.json`, JSON.stringify({ checks, errors, writes, elapsedMs, cases }, null, 2));
+  console.log(`Routing browser checks: ${(elapsedMs / 1000).toFixed(1)}s`);
+  await browser?.close();
+  await vite?.close();
+}

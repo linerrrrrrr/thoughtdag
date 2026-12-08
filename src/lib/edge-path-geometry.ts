@@ -20,6 +20,10 @@ export interface EdgeRoutingSettings {
   curvature: number;
   /** 1 aligns both endpoint tangents with their port normals. */
   endpointPerpendicularity: number;
+  /** Visible straight distance along each port normal, in canvas units. Zero enables free endpoint angles. */
+  leadLength: number;
+  /** Preferred radius of orthogonal bends; limited by the available safe corridor. */
+  cornerRadius: number;
 }
 
 export const DEFAULT_EDGE_ROUTING_SETTINGS: Readonly<EdgeRoutingSettings> = {
@@ -28,6 +32,8 @@ export const DEFAULT_EDGE_ROUTING_SETTINGS: Readonly<EdgeRoutingSettings> = {
   obstacleClearance: CLEARANCE,
   curvature: 0.25,
   endpointPerpendicularity: 1,
+  leadLength: PORT_LEAD,
+  cornerRadius: CORNER_RADIUS,
 };
 
 /** Keep restored preferences and one-off route calls finite and bounded. */
@@ -41,6 +47,10 @@ export function normalizeEdgeRoutingSettings(settings: Partial<EdgeRoutingSettin
       ? Math.max(0, Math.min(1, settings.curvature)) : 0.25,
     endpointPerpendicularity: typeof settings.endpointPerpendicularity === 'number' && Number.isFinite(settings.endpointPerpendicularity)
       ? Math.max(0, Math.min(1, settings.endpointPerpendicularity)) : DEFAULT_EDGE_ROUTING_SETTINGS.endpointPerpendicularity,
+    leadLength: typeof settings.leadLength === 'number' && Number.isFinite(settings.leadLength)
+      ? Math.max(0, Math.min(120, settings.leadLength)) : PORT_LEAD,
+    cornerRadius: typeof settings.cornerRadius === 'number' && Number.isFinite(settings.cornerRadius)
+      ? Math.max(0, Math.min(64, settings.cornerRadius)) : CORNER_RADIUS,
   };
 }
 
@@ -302,6 +312,40 @@ function lineHits(a: Pt, b: Pt, box: Box): boolean {
   return lo < hi - 1e-10;
 }
 
+/** Inspect the actual connector, not the chord between its ports. The same
+ * collision predicate is used by candidate selection and final smoothing. */
+export function measureRoute(path: string, cards: readonly Card[]): { length: number; blocked: boolean } {
+  const tokens = path.match(/[MLQC]|[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi) ?? [];
+  let index = 0, cursor: Pt = { x: 0, y: 0 }, length = 0, blocked = false;
+  const read = (): Pt => ({ x: Number(tokens[index++]), y: Number(tokens[index++]) });
+  const curveLength = (curve: Cubic, depth = 0): number => {
+    const [a, b, c, d] = curve;
+    const chord = distance(a, d), polygon = distance(a, b) + distance(b, c) + distance(c, d);
+    if (depth === 10 || polygon - chord < 0.05) return (chord + polygon) / 2;
+    const ab = midpoint(a, b), bc = midpoint(b, c), cd = midpoint(c, d);
+    const abc = midpoint(ab, bc), bcd = midpoint(bc, cd), center = midpoint(abc, bcd);
+    return curveLength([a, ab, abc, center], depth + 1) + curveLength([center, bcd, cd, d], depth + 1);
+  };
+  while (index < tokens.length) {
+    const command = tokens[index++];
+    const a = cursor, b = read();
+    if (command === 'M') { cursor = b; continue; }
+    if (command === 'L') {
+      length += distance(a, b);
+      blocked ||= cards.some(card => lineHits(a, b, card));
+      cursor = b;
+    } else if (command === 'Q' || command === 'C') {
+      const c = read();
+      const curve: Cubic = command === 'Q'
+        ? [a, lerp(a, b, 2 / 3), lerp(c, b, 2 / 3), c] : [a, b, c, read()];
+      length += curveLength(curve);
+      blocked ||= cards.some(card => curveHits(curve, card));
+      cursor = curve[3];
+    } else return { length: Infinity, blocked: true };
+  }
+  return { length: Number.isFinite(length) ? length : Infinity, blocked: blocked || !Number.isFinite(length) };
+}
+
 /** Any-angle visibility routing, separate from the SVG connector. Corners are
  * clearance guides, not a Manhattan path to disguise with rounded elbows.
  * The router/connector split follows React Flow Smart Edge (MIT):
@@ -366,7 +410,7 @@ function normalRoom(port: Pt, side: Position, cards: readonly Card[], ownId: str
  * https://docs.jointjs.com/api/connectors/#curve
  */
 function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Position,
-  cards: readonly Card[], sourceId: string, targetId: string, { curvature, endpointPerpendicularity }: EdgeRoutingSettings): RoutedPath | null {
+  cards: readonly Card[], sourceId: string, targetId: string, { curvature, endpointPerpendicularity, leadLength }: EdgeRoutingSettings): RoutedPath | null {
   const simple = points.filter((point, index) => !index || distance(point, points[index - 1]) > EPSILON);
   if (simple.length < 2) return null;
   const directions = simple.map((point, index) => {
@@ -386,7 +430,19 @@ function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Positi
       const after = index + 1 < simple.length ? distance(point, simple[index + 1]) : Infinity;
       const amount = Math.min(Math.min(before, after) * tension * curvatureScale(curvature),
         !index ? sourceRoom : index === simple.length - 1 ? targetRoom : Infinity);
-      return { x: directions[index].x * amount, y: directions[index].y * amount };
+      const tangent = { x: directions[index].x * amount, y: directions[index].y * amount };
+      if (leadLength > 0 && index > 0 && index + 1 < simple.length) {
+        // A narrow final corridor must not overshoot its entry and curl back
+        // before the straight lead. Limit shared tangents on monotone axes;
+        // both adjacent cubics retain the same tangent at their join.
+        for (const axis of ['x', 'y'] as const) {
+          const before = point[axis] - simple[index - 1][axis];
+          const after = simple[index + 1][axis] - point[axis];
+          if (before * after > 0) tangent[axis] = Math.sign(tangent[axis])
+            * Math.min(Math.abs(tangent[axis]), Math.abs(before) / 2, Math.abs(after) / 2);
+        }
+      }
+      return tangent;
     });
     const curves: Cubic[] = simple.slice(1).map((point, index) => [simple[index],
       { x: simple[index].x + tangents[index].x, y: simple[index].y + tangents[index].y },
@@ -398,7 +454,7 @@ function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Positi
   return null;
 }
 
-function roundedPath(points: Pt[], clearance: number): RoutedPath {
+function roundedPath(points: Pt[], cornerRadius = CORNER_RADIUS, cards: readonly Box[] = []): RoutedPath {
   const simple = simplify(points);
   let path = `M ${simple[0].x} ${simple[0].y}`;
   // Keep edge actions on the path, near its length midpoint.
@@ -413,7 +469,17 @@ function roundedPath(points: Pt[], clearance: number): RoutedPath {
   };
   for (let i = 1; i < simple.length - 1; i++) {
     const a = simple[i - 1], b = simple[i], c = simple[i + 1];
-    const radius = Math.min(CORNER_RADIUS, clearance * 0.6, distance(a, b) / 2, distance(b, c) / 2);
+    let radius = Math.min(cornerRadius, distance(a, b) / 2, distance(b, c) / 2);
+    // A larger corner may cut into the inside of an obstacle. Restrict this
+    // corner by its actual geometry, not by a global cap that makes the upper
+    // half of the radius control ineffective even on an empty canvas.
+    while (radius > EPSILON) {
+      const entry = lerp(b, a, radius / distance(a, b)), exit = lerp(b, c, radius / distance(b, c));
+      const curve: Cubic = [entry, lerp(entry, b, 2 / 3), lerp(exit, b, 2 / 3), exit];
+      if (!cards.some(card => curveHits(curve, card))) break;
+      radius /= 2;
+    }
+    if (radius <= EPSILON) { lineTo(b); continue; }
     const entry = lerp(b, a, radius / distance(a, b)), exit = lerp(b, c, radius / distance(b, c));
     lineTo(entry);
     path += ` Q ${b.x} ${b.y} ${exit.x} ${exit.y}`;
@@ -436,7 +502,7 @@ function roundedPath(points: Pt[], clearance: number): RoutedPath {
   return { path, labelX: cursor.x, labelY: cursor.y };
 }
 
-function routeSingleEdge(
+function routeCorridor(
   sourceX: number, sourceY: number, sourcePosition: Position | undefined,
   targetX: number, targetY: number, targetPosition: Position | undefined,
   sourceId: string, targetId: string,
@@ -454,7 +520,9 @@ function routeSingleEdge(
   const natural = native.route;
   // Tight hand-placed gaps may need less breathing room, rather than a
   // fallback that cuts through the card because its padded box blocks a port.
-  for (const clearance of [preferredClearance, 8, 2, 0.5]) {
+  const tightClearance = Math.min(0.5, normalRoom(start, sourcePosition, cards, sourceId) * 0.2,
+    normalRoom(end, targetPosition, cards, targetId) * 0.2);
+  for (const clearance of [...new Set([preferredClearance, 8, 2, 0.5, Math.max(EPSILON, tightClearance)])]) {
     const siblingClearance = clearance + obstacleOffset * clearance / CLEARANCE;
     const obstacles = cards.map((card) => ({ ...inflate(card, card.id === sourceId || card.id === targetId ? 0 : siblingClearance), id: card.id }));
     const sourceGap = dot(subtract(end, start), normal(sourcePosition));
@@ -467,7 +535,7 @@ function routeSingleEdge(
     const blocked = obstacles.filter((box) => directPoints
       ? directPoints.some((p, i) => i > 0 && segmentHits(directPoints[i - 1], p, box))
       : curveHits(native.curve, box));
-    if (!blocked.length) return directPoints ? roundedPath(directPoints, clearance) : natural;
+    if (!blocked.length) return directPoints ? roundedPath(directPoints, settings.cornerRadius, cards) : natural;
     const exit = extend(start, sourcePosition, lead), entry = extend(end, targetPosition, lead);
     if (obstacles.some((box) => (box.id !== sourceId && segmentHits(start, exit, box))
       || (box.id !== targetId && segmentHits(entry, end, box)))) continue;
@@ -476,13 +544,21 @@ function routeSingleEdge(
     // Grow the routing region only if a detour meets another card. Distant
     // canvas nodes do not multiply grid coordinates for a local connection.
     for (;;) {
-      const boxes = cards.filter((b) => relevant.has(b.id)).map((b) => inflate(b, b.id === sourceId || b.id === targetId ? clearance : siblingClearance));
+      const boxes = cards.filter((b) => relevant.has(b.id)).map((b) => {
+        // The routed middle starts at the end of a real lead. Include that
+        // endpoint in its routing outline so reverse-facing visibility paths
+        // have a forward corner to reach before turning around the card.
+        const terminal = b.id === sourceId ? start : b.id === targetId ? end : undefined;
+        const outline = terminal ? { x1: Math.min(b.x1, terminal.x), y1: Math.min(b.y1, terminal.y),
+          x2: Math.max(b.x2, terminal.x), y2: Math.max(b.y2, terminal.y) } : b;
+        return inflate(outline, terminal ? clearance : siblingClearance);
+      });
       const detour = routeMode === 'orthogonal' ? findDetour(exit, entry, start, end, boxes) : findFreeDetour(exit, entry, start, end, boxes);
       if (!detour) break;
       const hits = obstacles.filter((box) => !relevant.has(box.id)
         && detour.some((p, i) => i > 0 && lineHits(detour[i - 1], p, box)));
       if (!hits.length) {
-        if (routeMode === 'orthogonal') return roundedPath([start, ...detour, end], clearance);
+        if (routeMode === 'orthogonal') return roundedPath([start, ...detour, end], settings.cornerRadius, cards);
         // Endpoint guides constrain routing, but are not forced short SVG
         // segments: the connector can span the entire free corridor.
         const connected = connectFreeRoute([start, ...detour.slice(1, -1), end], sourcePosition, targetPosition, cards, sourceId, targetId, settings)
@@ -495,8 +571,25 @@ function routeSingleEdge(
   }
   // Physically overlapping cards can cover a port completely; preserve the
   // connection until the user separates them instead of losing the edge.
-  return routeMode === 'orthogonal' ? roundedPath(orthogonalPoints(start, end, sourcePosition, targetPosition, PORT_LEAD), CLEARANCE) : natural;
+  return routeMode === 'orthogonal' ? roundedPath(orthogonalPoints(start, end, sourcePosition, targetPosition, PORT_LEAD), settings.cornerRadius, cards) : natural;
 }
+
+/** Reserve actual straight terminal segments before constructing the middle
+ * connector. A Bézier tangent alone does not provide a visible straight lead.
+ * Shorten a requested lead only when nearby geometry leaves insufficient room. */
+function terminalPoints(start: Pt, end: Pt, sourcePosition: Position, targetPosition: Position,
+  sourceId: string, targetId: string, cards: readonly Card[], requestedLead: number): { exit: Pt; entry: Pt } {
+  const sourceGap = dot(subtract(end, start), normal(sourcePosition));
+  const targetGap = dot(subtract(start, end), normal(targetPosition));
+  // Reserve a middle corridor on forward-facing pairs, including a narrow
+  // axial gap with a large sideways offset. The two terminals never reverse.
+  const forwardRoom = sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) * 0.45 : Infinity;
+  const sourceLead = Math.min(requestedLead, forwardRoom, normalRoom(start, sourcePosition, cards, sourceId) * 0.45);
+  const targetLead = Math.min(requestedLead, forwardRoom, normalRoom(end, targetPosition, cards, targetId) * 0.45);
+  return { exit: extend(start, sourcePosition, sourceLead), entry: extend(end, targetPosition, targetLead) };
+}
+
+const continuation = (path: string) => path.replace(/^M\s*[-+\d.e]+[\s,]+[-+\d.e]+/i, '');
 
 interface PortFan { point: Pt; points: Pt[] }
 function portFan(port: Pt, side: Position, offset: number, reach: number): PortFan {
@@ -505,6 +598,39 @@ function portFan(port: Pt, side: Position, offset: number, reach: number): PortF
   const point = shift(extend(port, side, reach));
   const lead = extend(port, side, Math.min(12, reach / 3));
   return { point, points: [port, lead, shift(lead), point] };
+}
+
+/** Route and separate the middle corridor. Terminal leads are assembled by
+ * the caller, so neither smoothing nor a shared-port fan can consume them. */
+function routeMiddle(start: Pt, end: Pt, sourcePosition: Position, targetPosition: Position,
+  sourceId: string, targetId: string, routeMode: EdgeRouteMode, cards: readonly Card[],
+  clearance: number, settings: Readonly<EdgeRoutingSettings>, lane?: EdgeLane): RoutedPath {
+  const single = (from: Pt, to: Pt, offset = lane?.obstacleOffset) => routeCorridor(from.x, from.y,
+    sourcePosition, to.x, to.y, targetPosition, sourceId, targetId, routeMode, cards, offset, clearance, settings);
+  if (routeMode !== 'orthogonal' || !lane || (!lane.sourceOffset && !lane.targetOffset)) {
+    const route = single(start, end);
+    // Separating siblings is optional; an obstacle contour must never make a
+    // feasible tight corridor fail and fall back through a neighboring card.
+    return lane?.obstacleOffset && measureRoute(route.path, cards).blocked ? single(start, end, 0) : route;
+  }
+  const sourceGap = dot(subtract(end, start), normal(sourcePosition));
+  const targetGap = dot(subtract(start, end), normal(targetPosition));
+  const gap = sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) : distance(start, end);
+  const reach = Math.min(52, gap / 4);
+  const safe = (fan: PortFan, endpointId: string) => !cards.some((card) =>
+    fan.points.some((point, index) => index > 0 && segmentHits(fan.points[index - 1], point, card.id === endpointId ? card : inflate(card, 6))));
+  for (const scale of [1, 0.65, 0.35, 0.15]) {
+    const from = portFan(start, sourcePosition, lane.sourceOffset * scale, Math.min(reach + lane.sourceStep, gap * 0.4) * scale);
+    const to = portFan(end, targetPosition, lane.targetOffset * scale, Math.min(reach + lane.targetStep, gap * 0.4) * scale);
+    if (!safe(from, sourceId) || !safe(to, targetId)) continue;
+    const middle = single(from.point, to.point, lane.obstacleOffset * scale);
+    const first = roundedPath(from.points, settings.cornerRadius, cards);
+    const last = roundedPath([...to.points].reverse(), settings.cornerRadius, cards);
+    const combined = { ...middle, path: first.path + continuation(middle.path) + continuation(last.path) };
+    if (!measureRoute(combined.path, cards).blocked) return combined;
+  }
+  // A blocked port has no safe fan-out; keep the shortest valid route visible.
+  return single(start, end, 0);
 }
 
 /** React Flow may retain an offscreen handle measurement after a card resize
@@ -532,8 +658,9 @@ export function routeMeasuredEdge(
   sourceX: number, sourceY: number, sourcePosition: Position | undefined,
   targetX: number, targetY: number, targetPosition: Position | undefined,
   sourceId: string, targetId: string, routeMode: EdgeRouteMode, visible: readonly Card[],
-  settings: Readonly<EdgeRoutingSettings>, lane?: EdgeLane, fixedPorts = false,
+  settings: Readonly<EdgeRoutingSettings>, lane?: EdgeLane,
 ): RoutedPath {
+  settings = normalizeEdgeRoutingSettings(settings);
   // Endpoint cards still constrain their own ports when other obstacles are
   // ignored. Keep the context's full card list for stable shared-port lanes.
   let cards = settings.avoidObstacles ? visible : visible.filter((card) => card.id === sourceId || card.id === targetId);
@@ -552,35 +679,13 @@ export function routeMeasuredEdge(
   const targetPort = coherentPort({ x: targetX, y: targetY }, targetPosition, targetCard);
   sourceX = sourcePort.x; sourceY = sourcePort.y;
   targetX = targetPort.x; targetY = targetPort.y;
-  // Legacy side handles can still be restored before the display mapper runs.
-  if (!fixedPorts && !lane?.rulerSource && sourcePosition === 'right' && targetPosition === 'left' && sourceCard && targetCard
-    && targetCard.x1 + targetCard.x2 < sourceCard.x1 + sourceCard.x2) {
-    sourceX = sourceCard.x1 + sourceCard.x2 - sourceX;
-    targetX = targetCard.x1 + targetCard.x2 - targetX;
-    sourcePosition = 'left' as Position;
-    targetPosition = 'right' as Position;
-  }
-  if (routeMode !== 'orthogonal' || !lane || (!lane.sourceOffset && !lane.targetOffset)) {
-    return routeSingleEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sourceId, targetId, routeMode, cards, lane?.obstacleOffset, clearance, settings);
-  }
+  // Port selection is the anchor planner's responsibility. Preserve these
+  // exact sides even while a drag carries a target behind its source.
   const start = { x: sourceX, y: sourceY }, end = { x: targetX, y: targetY };
-  const sourceGap = dot(subtract(end, start), normal(sourcePosition));
-  const targetGap = dot(subtract(start, end), normal(targetPosition));
-  const gap = sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) : distance(start, end);
-  const reach = Math.min(52, gap / 4);
-  const safe = (fan: PortFan, endpointId: string) => !cards.some((card) =>
-    fan.points.some((point, index) => index > 0 && segmentHits(fan.points[index - 1], point, card.id === endpointId ? card : inflate(card, 6))));
-  for (const scale of [1, 0.65, 0.35, 0.15]) {
-    const from = portFan(start, sourcePosition, lane.sourceOffset * scale, Math.min(reach + lane.sourceStep, gap * 0.4) * scale);
-    const to = portFan(end, targetPosition, lane.targetOffset * scale, Math.min(reach + lane.targetStep, gap * 0.4) * scale);
-    if (!safe(from, sourceId) || !safe(to, targetId)) continue;
-    const middle = routeSingleEdge(from.point.x, from.point.y, sourcePosition, to.point.x, to.point.y, targetPosition,
-      sourceId, targetId, routeMode, cards, lane.obstacleOffset * scale, clearance, settings);
-    const first = roundedPath(from.points, CLEARANCE);
-    const last = roundedPath([...to.points].reverse(), CLEARANCE);
-    const continuation = (path: string) => path.replace(/^M\s+\S+\s+\S+/, '');
-    return { ...middle, path: first.path + continuation(middle.path) + continuation(last.path) };
-  }
-  // A blocked port has no safe fan-out; keep the shortest valid route visible.
-  return routeSingleEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sourceId, targetId, routeMode, cards, 0, clearance, settings);
+  if (settings.leadLength <= EPSILON) return routeMiddle(start, end, sourcePosition, targetPosition,
+    sourceId, targetId, routeMode, cards, clearance, settings, lane);
+  const { exit, entry } = terminalPoints(start, end, sourcePosition, targetPosition, sourceId, targetId, cards, settings.leadLength);
+  const middle = routeMiddle(exit, entry, sourcePosition, targetPosition, sourceId, targetId, routeMode,
+    cards, clearance, { ...settings, endpointPerpendicularity: 1 }, lane);
+  return { ...middle, path: `M ${start.x} ${start.y} L ${exit.x} ${exit.y}` + continuation(middle.path) + ` L ${end.x} ${end.y}` };
 }

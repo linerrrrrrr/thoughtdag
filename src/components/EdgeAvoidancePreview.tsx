@@ -1,14 +1,14 @@
 import { useId, useMemo } from 'react';
 import { useT } from '../i18n';
 import { avoidanceExample, avoidanceExamplePath } from '../lib/edge-routing-examples';
-import type { EdgeRouteMode } from '../lib/edge-path';
+import type { EdgeRouteMode, EdgeRoutingSettings } from '../lib/edge-path';
 
-export default function EdgeAvoidancePreview({ obstacleClearance, routeMode }: {
-  obstacleClearance: number; routeMode: Exclude<EdgeRouteMode, 'auto'>;
+export default function EdgeAvoidancePreview({ obstacleClearance, routeMode, settings }: {
+  obstacleClearance: number; routeMode: Exclude<EdgeRouteMode, 'auto'>; settings?: EdgeRoutingSettings;
 }) {
   const t = useT();
   const descriptionId = useId();
-  const path = useMemo(() => avoidanceExamplePath(routeMode, obstacleClearance), [routeMode, obstacleClearance]);
+  const path = useMemo(() => avoidanceExamplePath(routeMode, obstacleClearance, settings), [routeMode, obstacleClearance, settings]);
   const { viewBox, source, target, obstacle, start, end } = avoidanceExample;
   const guideY = obstacle.y - obstacleClearance;
   return <figure className="canvas-routing-preview">

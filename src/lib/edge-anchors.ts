@@ -5,6 +5,9 @@ export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import { chapterReferenceHandle } from './graph';
 import { isOverviewRulerHandle, overviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
+import { selectPortPair } from './edge-port-selection';
+import { normalizeEdgeRoutingSettings, resolveEdgeRoute, type Card, type EdgeRoutingSettings } from './edge-path-geometry';
+import { pixelDimension } from './node-content-height';
 
 export type LayoutDirection = 'horizontal' | 'vertical';
 export type AnchorSide = 'top' | 'right' | 'bottom' | 'left';
@@ -87,6 +90,25 @@ function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, t
   };
 }
 
+function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect): OverviewRulerTick | undefined {
+  const handle = resolveRulerHandle(source.data, chapterReferenceHandle(edge) ?? edge.sourceHandle);
+  return handle ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, box.height - 2 * rulerGeometry.inset))
+    .find(item => item.mark.id === handle) : undefined;
+}
+
+function routingCards(nodes: NodeCollection): Card[] {
+  return [...nodes.values()].filter(node => !node.hidden && node.data.stepKind !== 'frame').map(node => {
+    const box = rect(node);
+    return { id: node.id, x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height };
+  });
+}
+
+function effectiveRoutingSettings(edge: ThoughtEdge, source: ThoughtNode, preferences?: Partial<EdgeRoutingSettings>) {
+  const settings = normalizeEdgeRoutingSettings(preferences);
+  settings.defaultRoute = resolveEdgeRoute(edge.data?.route, source.data.edgeRouteDefault, settings.defaultRoute);
+  return settings;
+}
+
 /** Pure geometry resolution. Content, reference and workflow semantics stay on the edge. */
 export function resolveEdgeAnchors(
   edge: ThoughtEdge,
@@ -94,36 +116,26 @@ export function resolveEdgeAnchors(
   preference?: LayoutDirection,
   previous?: EdgeAnchors,
   fixedLayout?: ConnectionLayout,
+  routingSettings?: Partial<EdgeRoutingSettings>,
 ): EdgeAnchors | null {
   const source = findNode(nodes, edge.source), target = findNode(nodes, edge.target);
   if (!source || !target || source.id === target.id || source.data.stepKind === 'frame'
     || target.data.stepKind === 'frame' || MATERIAL_KINDS.has(target.data.stepKind ?? '')) return null;
   const a = rect(source), b = rect(target);
-  const handle = resolveRulerHandle(source.data, chapterReferenceHandle(edge) ?? edge.sourceHandle);
-  const tick = handle
-    ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, a.height - 2 * rulerGeometry.inset))
-      .find(item => item.mark.id === handle) : undefined;
+  const tick = sourceRulerTick(edge, source, a);
   const fixed = fixedLayout && fixedConnectionSides(fixedLayout);
   const out = tick ? 'right' : supportsFixedPorts(source.data.stepKind) ? fixed?.source : undefined;
   const input = supportsFixedPorts(target.data.stepKind) ? fixed?.target : undefined;
   if (out && input) return resultFor(a, b, out, input, tick);
   const preferred = preference ?? (source.data.layoutDirection === 'horizontal' || target.data.layoutDirection === 'horizontal'
     ? 'horizontal' : 'vertical');
-  const rightward = b.x + b.width / 2 >= a.x + a.width / 2;
-  const downward = b.y + sideAnchorOffset(b.height) >= a.y + sideAnchorOffset(a.height);
-  const horizontal = resultFor(a, b, out ?? (rightward ? 'right' : 'left'), input ?? (rightward ? 'left' : 'right'), tick);
-  const vertical = resultFor(a, b, out ?? (downward ? 'bottom' : 'top'), input ?? (downward ? 'top' : 'bottom'), tick);
-  const gapX = Math.max(b.x - a.x - a.width, a.x - b.x - b.width);
-  const gapY = Math.max(b.y - a.y - a.height, a.y - b.y - b.height);
-
-  // An unambiguous row/column wins even on a manually arranged old canvas.
-  if (gapX >= 0 && gapY < 0) return horizontal;
-  if (gapY >= 0 && gapX < 0) return vertical;
-  const cost = (candidate: EdgeAnchors) => Math.abs(candidate.sourceAnchor.x - candidate.targetAnchor.x)
-    + Math.abs(candidate.sourceAnchor.y - candidate.targetAnchor.y)
-    + (candidate.axis === preferred ? 0 : AXIS_BIAS)
-    + (previous && candidate.axis !== previous.axis ? AXIS_BIAS : 0);
-  return cost(horizontal) < cost(vertical) ? horizontal : vertical;
+  // Source and target faces are independent choices. In particular, a card
+  // below and to the right can be reached from bottom to left without the
+  // long side-to-side bend produced by choosing one shared axis first.
+  const outputs = out ? [out] : [...SIDES], inputs = input ? [input] : [...SIDES];
+  const candidates = outputs.flatMap(sourceSide => inputs.map(targetSide => resultFor(a, b, sourceSide, targetSide, tick)));
+  return selectPortPair(candidates, routingCards(nodes), source.id, target.id, preferred, previous,
+    effectiveRoutingSettings(edge, source, routingSettings), !!tick);
 }
 
 /** Place a new card with its rendered input at the released wire tip. */
@@ -132,6 +144,7 @@ export function positionNodeAtConnectionEnd(
   targetHandles?: readonly { id?: string | null; x: number; y: number; width: number; height: number }[],
   fixedLayout?: ConnectionLayout,
   sourceHandle?: string | null,
+  routingSettings?: Partial<EdgeRoutingSettings>,
 ): { x: number; y: number } {
   const box = { ...rect(target), x: 0, y: 0 };
   const edge: ThoughtEdge = { id: '', source: source.id, target: target.id, sourceHandle };
@@ -152,7 +165,7 @@ export function positionNodeAtConnectionEnd(
   const candidates = (['top', 'left', 'bottom', 'right'] as const).map(side => {
     const offset = offsetFor(side);
     const position = { x: end.x - offset.x, y: end.y - offset.y };
-    const anchors = resolveEdgeAnchors(edge, [source, { ...target, position }], undefined, undefined, fixedLayout)!;
+    const anchors = resolveEdgeAnchors(edge, [source, { ...target, position }], undefined, undefined, fixedLayout, routingSettings)!;
     const resolvedOffset = offsetFor(anchors.targetSide);
     return {
       position,
@@ -196,6 +209,7 @@ interface CachedAnchors {
   sourceId: string; targetId: string;
   sx: number; sy: number; tx: number; ty: number;
   preference: string;
+  scene: string;
   dragging: boolean;
   measured: boolean;
   anchors: EdgeAnchors;
@@ -204,36 +218,93 @@ interface CachedAnchors {
 /** One resolver per mounted canvas. Clear on project changes; no global state. */
 export function createEdgeAnchorResolver() {
   const cache = new Map<string, CachedAnchors>();
+  let lastNodes: NodeCollection | undefined, scene = '';
+  type GeometrySample = {
+    width?: number; height?: number; overviewHeight?: number;
+    heightMode: string; measured: string;
+  };
+  let samples = new Map<string, GeometrySample>();
+  const pendingMeasurements = new Map<string, string>();
+  let measuredResizeRevision = 0;
+  const sceneKey = (nodes: NodeCollection) => {
+    if (nodes !== lastNodes) {
+      lastNodes = nodes;
+      // Measured dimensions can change during semantic zoom. Explicit stored
+      // sizes, positions, visibility and membership are geometry decisions.
+      const nextSamples = new Map<string, GeometrySample>();
+      const entries = [...nodes.values()].filter(node => !node.hidden && node.data.stepKind !== 'frame').map(node => {
+        const sample: GeometrySample = {
+          width: pixelDimension(node.width) ?? pixelDimension(node.style?.width),
+          height: pixelDimension(node.height) ?? pixelDimension(node.style?.height),
+          overviewHeight: pixelDimension(node.data.overviewResizeHeight),
+          heightMode: `${!!node.data.keepOverviewHeight}:${!!node.data.fitContentHeight}`,
+          measured: `${node.measured?.width}:${node.measured?.height}`,
+        };
+        const prior = samples.get(node.id);
+        if (prior && (prior.width !== sample.width || prior.height !== sample.height
+          || prior.overviewHeight !== sample.overviewHeight || prior.heightMode !== sample.heightMode)) {
+          const awaitingSize = (prior.width !== sample.width && sample.width !== node.measured?.width)
+            || (prior.height !== sample.height && sample.height !== node.measured?.height)
+            || (prior.overviewHeight !== sample.overviewHeight && sample.overviewHeight !== node.measured?.height)
+            || prior.heightMode !== sample.heightMode;
+          // A resize commit can arrive before its ResizeObserver delivery.
+          // Remember that delivery instead of freezing the route computed
+          // against the old measured box. Already measured edits need no wait.
+          if (awaitingSize && prior.measured === sample.measured) pendingMeasurements.set(node.id, sample.measured);
+          else pendingMeasurements.delete(node.id);
+        }
+        const pending = pendingMeasurements.get(node.id);
+        if (pending !== undefined && pending !== sample.measured) {
+          pendingMeasurements.delete(node.id);
+          measuredResizeRevision++;
+        }
+        nextSamples.set(node.id, sample);
+        return [node.id, node.position.x, node.position.y, sample.width, sample.height,
+          sample.overviewHeight, sample.heightMode].join(':');
+      });
+      for (const id of pendingMeasurements.keys()) if (!nextSamples.has(id)) pendingMeasurements.delete(id);
+      samples = nextSamples;
+      scene = `${measuredResizeRevision}|${entries.sort().join('|')}`;
+    }
+    return scene;
+  };
   return {
-    clear() { cache.clear(); },
+    clear() {
+      cache.clear(); samples.clear(); pendingMeasurements.clear();
+      lastNodes = undefined; scene = ''; measuredResizeRevision = 0;
+    },
     prune(edges: readonly ThoughtEdge[]) {
       const live = new Set(edges.map((edge) => edge.id));
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
     },
-    resolve(edge: ThoughtEdge, nodes: NodeCollection, preference?: LayoutDirection, fixedLayout?: ConnectionLayout): EdgeAnchors | null {
+    resolve(edge: ThoughtEdge, nodes: NodeCollection, preference?: LayoutDirection, fixedLayout?: ConnectionLayout,
+      routingSettings?: Partial<EdgeRoutingSettings>): EdgeAnchors | null {
       const source = findNode(nodes, edge.source), target = findNode(nodes, edge.target);
+      if (!source || !target) { cache.delete(edge.id); return null; }
       const prior = cache.get(edge.id);
+      const settings = effectiveRoutingSettings(edge, source, routingSettings);
+      const tick = sourceRulerTick(edge, source, rect(source));
       const preferenceKey = [fixedLayout, preference, source?.data.layoutDirection, target?.data.layoutDirection,
-        source?.data.stepKind, target?.data.stepKind].join(':');
+        source?.data.stepKind, target?.data.stepKind, tick?.mark.id,
+        settings.defaultRoute, settings.avoidObstacles, settings.obstacleClearance, settings.leadLength].join(':');
       const compatible = !!prior && prior.sourceId === edge.source && prior.targetId === edge.target && prior.preference === preferenceKey;
-      const fresh = resolveEdgeAnchors(edge, nodes, preference, compatible ? prior.anchors : undefined, fixedLayout);
-      if (!fresh || !source || !target) { cache.delete(edge.id); return fresh; }
       const dragging = !!source.dragging || !!target.dragging;
       const measured = !!source.measured?.width && !!source.measured?.height && !!target.measured?.width && !!target.measured?.height;
       const unmoved = compatible && prior.sx === source.position.x && prior.sy === source.position.y
         && prior.tx === target.position.x && prior.ty === target.position.y;
       // ResizeObserver/semantic zoom may change the body height, but should
       // not rotate the wire. Drag release is an explicit geometry decision.
-      const preserveSides = compatible && rulerSourceHandle(prior.anchors.sourceHandle) === rulerSourceHandle(fresh.sourceHandle)
-        && (dragging || (unmoved && !prior.dragging && (prior.measured || !measured)));
-      const anchors = preserveSides ? resultFor(rect(source), rect(target), prior.anchors.sourceSide, prior.anchors.targetSide) : fresh;
-      if (preserveSides && isOverviewRulerHandle(fresh.sourceHandle)) {
-        anchors.sourceHandle = fresh.sourceHandle;
-        anchors.sourceAnchor = fresh.sourceAnchor;
-      }
+      const currentScene = sceneKey(nodes);
+      const preserveSides = compatible && (dragging
+        || (unmoved && prior.scene === currentScene && !prior.dragging && (prior.measured || !measured)));
+      // Cached display changes update endpoints without running the candidate
+      // router again. Release, explicit sizing and moved obstacles re-evaluate.
+      const anchors = preserveSides ? resultFor(rect(source), rect(target), prior.anchors.sourceSide, prior.anchors.targetSide, tick)
+        : resolveEdgeAnchors(edge, nodes, preference, compatible ? prior.anchors : undefined, fixedLayout, settings);
+      if (!anchors) { cache.delete(edge.id); return null; }
       cache.set(edge.id, { sourceId: edge.source, targetId: edge.target,
         sx: source.position.x, sy: source.position.y, tx: target.position.x, ty: target.position.y,
-        preference: preferenceKey, dragging, measured, anchors });
+        preference: preferenceKey, scene: currentScene, dragging, measured, anchors });
       return anchors;
     },
   };
