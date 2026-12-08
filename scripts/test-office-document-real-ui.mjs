@@ -299,6 +299,13 @@ try {
       res.end(standalonePages.get(req.url));
       return;
     }
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (pathname.startsWith('/api/') && !pathname.startsWith('/api/office')) {
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ models: [], providers: [], sessions: [] }));
+      return;
+    }
     void host.handle(req, res, () => res.writeHead(404).end());
   });
   await new Promise(resolve => control.listen(0, '127.0.0.1', resolve));
@@ -308,14 +315,30 @@ try {
   process.env.THOUGHTDAG_DISK_STORAGE = '0';
   process.env.VITE_DOCX_ENGINE = 'onlyoffice';
   process.env.VITE_API_BASE = controlUrl;
-  app = await createTestServer({ logLevel: 'error',
+  app = await createTestServer({ logLevel: 'error', plugins: [{
+    name: 'office-fixture-browser-storage', enforce: 'pre',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.startsWith('/__thoughtdag_')) { res.writeHead(404).end(); return; }
+        next();
+      });
+    },
+  }],
     server: { hmr: false, watch: null, open: false } });
   await app.listen();
   const origin = `http://127.0.0.1:${app.httpServer.address().port}`;
-  const allowed = new Set([origin, controlUrl, new URL(documentServer).origin]);
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en',
     reducedMotion: 'reduce', serviceWorkers: 'block' });
+  // Observe the real requests without intercepting the native app's AMD
+  // resources. Playwright routing stalls matching requests and disables HTTP
+  // caching, so unrelated host API fixtures live in the HTTP servers above.
+  context.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === controlUrl && request.method() === 'POST' && url.pathname === '/api/office/sessions') {
+      requests.push(request.postDataJSON());
+    }
+  });
   const recordNetworkFailure = (request, result) => {
     if (report.networkFailures.length >= 100) return;
     let frame;
@@ -359,17 +382,12 @@ try {
         column: event.colno, stack: safeText(event.error?.stack) });
     });
   });
-  await context.route('**/*', route => {
-    const request = route.request(), url = new URL(request.url());
-    if (url.origin === controlUrl && url.pathname.startsWith('/api/office/')) {
-      if (request.method() === 'POST' && url.pathname === '/api/office/sessions') requests.push(request.postDataJSON());
-      return route.continue();
-    }
-    if (url.origin === controlUrl && url.pathname.startsWith('/api/')) return route.fulfill({ json: { models: [], providers: [], sessions: [] } });
-    if (url.pathname.startsWith('/__thoughtdag_')) return route.fulfill({ status: 404 });
-    return allowed.has(url.origin) ? route.continue() : route.abort();
-  });
   page = await context.newPage();
+  const hostNetwork = await context.newCDPSession(page);
+  await hostNetwork.send('Network.enable');
+  await hostNetwork.send('Network.setBlockedURLs', { urls: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] });
+  report.browserTransport = { nativeRequestInterception: false, httpCacheDisabled: false,
+    blockedHostMetadata: ['https://api.github.com/repos/chenxiachan/thoughtdag*'] };
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => recordPageError(report, page, error));
   page.on('console', message => {
