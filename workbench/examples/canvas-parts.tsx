@@ -24,7 +24,7 @@ function OpenControl({ selector, children, portal = false }: { selector: string;
       const control = element?.querySelector<HTMLButtonElement>(selector);
       if (control) { observer.disconnect(); if (control.getAttribute('aria-expanded') !== 'true') control.click(); }
     }
-    observer.observe(element, { childList: true, subtree: true });
+    observer.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
     open();
     return () => observer.disconnect();
   }, [selector, portal]);
@@ -42,7 +42,7 @@ export function FrameNameExample() { return <div className="wb-fixture-frame-nam
 export function AppearanceExample() { return <div className="wb-fixture-appearance"><InterfacePreferences /></div>; }
 export function RoutingValueExample() { return <div className="wb-fixture-routing"><EdgeRoutingControls /></div>; }
 export function LibraryNavigationExample() {
-  return <div className="wb-library-narrow"><OpenControl selector="[data-library-nav-toggle]" portal><LibraryExample /></OpenControl></div>;
+  return <div className="wb-library-narrow"><OpenControl selector={'[data-library-nav-toggle][aria-expanded="false"]'} portal><LibraryExample /></OpenControl></div>;
 }
 export function PaletteDragExample() {
   useEffect(() => {

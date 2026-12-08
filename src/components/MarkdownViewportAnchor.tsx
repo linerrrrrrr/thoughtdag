@@ -8,6 +8,7 @@ interface Props {
   editor: string;
   source: string;
   editing: boolean;
+  streaming?: boolean;
   memoryKey?: string;
   covered?: boolean;
   point?: RefObject<ReadingPoint | undefined>;
@@ -51,7 +52,7 @@ export default class MarkdownViewportAnchor extends Component<Props> {
 
   // Only a surface that has actually been scrolled tracks subsequent reflow.
   private rememberReading = (event: Event) => {
-    if (this.props.covered || this.stop || !(event.target instanceof HTMLElement)) return;
+    if (this.props.covered || this.props.streaming || this.stop || !(event.target instanceof HTMLElement)) return;
     const surface = this.surface(this.props);
     if (!surface || !event.target.contains(surface)) return;
     const view = readingScrollport(surface);
@@ -66,7 +67,7 @@ export default class MarkdownViewportAnchor extends Component<Props> {
   private watchReading(surface: HTMLElement, view: HTMLElement, source: string, bookmark: MarkdownBookmark) {
     this.stopResizing();
     this.resize = new ResizeObserver(() => {
-      if (!this.props.covered && this.props.source === source && surface.isConnected && !surface.closest('[data-reading-zoom-pending]')) {
+      if (!this.props.covered && !this.props.streaming && this.props.source === source && surface.isConnected && !surface.closest('[data-reading-zoom-pending]')) {
         restoreMarkdown(surface, source, bookmark, false);
       }
     });
@@ -76,7 +77,7 @@ export default class MarkdownViewportAnchor extends Component<Props> {
 
   private restoreMemory() {
     const { memoryKey, covered, source } = this.props;
-    const saved = memoryKey && !covered && rememberedMarkdownLine(memoryKey, source);
+    const saved = memoryKey && !covered && !this.props.streaming && rememberedMarkdownLine(memoryKey, source);
     if (saved) this.restore(saved, false);
   }
 
@@ -85,6 +86,12 @@ export default class MarkdownViewportAnchor extends Component<Props> {
   }
 
   getSnapshotBeforeUpdate(prev: Props) {
+    if (prev.streaming && !this.props.streaming && !this.props.editing) {
+      // The final work summary and diagram can change content above the
+      // reader. Capture before React replaces the live answer's DOM.
+      const surface = this.surface(prev);
+      return surface ? captureMarkdown(surface, prev.source) ?? null : null;
+    }
     if (!prev.covered && this.props.covered && prev.memoryKey) {
       const surface = this.surface(prev);
       const reading = surface && captureMarkdown(surface, prev.source);
@@ -122,6 +129,16 @@ export default class MarkdownViewportAnchor extends Component<Props> {
   }
 
   componentDidUpdate(prev: Props, _state: unknown, bookmark: MarkdownBookmark | null) {
+    if (!prev.streaming && this.props.streaming) {
+      this.stop?.();
+      this.stopResizing();
+      return;
+    }
+    if (prev.streaming && !this.props.streaming) {
+      this.stopResizing();
+      if (bookmark) this.restore(bookmark, false);
+      return;
+    }
     if (prev.covered && !this.props.covered) { queueMicrotask(() => { if (this.mounted) this.restoreMemory(); }); }
     if (prev.editing === this.props.editing) return;
     this.stopResizing();

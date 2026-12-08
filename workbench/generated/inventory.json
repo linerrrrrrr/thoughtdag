@@ -491,15 +491,51 @@
     "storyId": "parts-canvas--canvas-library-dialog"
   },
   {
+    "key": "CanvasLibraryMenu",
+    "file": "src/components/CanvasLibraryMenu.tsx",
+    "symbol": "CanvasLibraryMenu",
+    "group": "canvas",
+    "title": "CanvasLibraryMenu",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-library-menu"
+  },
+  {
     "key": "CanvasLibraryNavigation",
-    "file": "src/components/CanvasLibrary.tsx",
-    "symbol": "CanvasLibrary",
+    "file": "src/components/CanvasLibrarySidebar.tsx",
+    "symbol": "CanvasLibrarySidebar",
     "marker": "ref={navRef}",
     "group": "canvas",
     "title": "画布库窄屏导航抽屉",
     "category": "画布库",
     "description": "在已打开的窄屏导航中选择文件夹，或收起后从标题栏再次打开。",
     "storyId": "parts-canvas--canvas-library-navigation"
+  },
+  {
+    "key": "CanvasLibraryPreview",
+    "file": "src/components/CanvasLibraryPreview.tsx",
+    "symbol": "CanvasLibraryPreview",
+    "group": "canvas",
+    "title": "CanvasLibraryPreview",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-library-preview"
+  },
+  {
+    "key": "CanvasLibraryPreviewDialog",
+    "file": "src/components/CanvasLibraryPreviewDialog.tsx",
+    "symbol": "CanvasLibraryPreviewDialog",
+    "group": "canvas",
+    "title": "CanvasLibraryPreviewDialog",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-library-preview-dialog"
+  },
+  {
+    "key": "CanvasLibrarySidebar",
+    "file": "src/components/CanvasLibrarySidebar.tsx",
+    "symbol": "CanvasLibrarySidebar",
+    "group": "canvas",
+    "title": "CanvasLibrarySidebar",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-library-sidebar"
   },
   {
     "key": "CanvasMiniMap",

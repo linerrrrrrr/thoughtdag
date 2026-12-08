@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Grid2X2 } from 'lucide-react';
 import { Panel, useNodesInitialized, useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../../src/store';
-import { useProjects } from '../../src/store/projects';
+import { moveProjectToFolder, useProjects } from '../../src/store/projects';
+import { useT } from '../../src/i18n';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
 import { useProjectActions } from '../../src/lib/use-project-actions';
 import { nodeDetailScope } from '../../src/lib/node-detail';
@@ -20,6 +21,7 @@ import CanvasLayoutPanel from '../../src/components/CanvasLayoutPanel';
 import CanvasLibrary from '../../src/components/CanvasLibrary';
 import CanvasLibraryCard from '../../src/components/CanvasLibraryCard';
 import CanvasLibraryDialog, { type LibraryAction } from '../../src/components/CanvasLibraryDialog';
+import CanvasLibraryPreviewDialog from '../../src/components/CanvasLibraryPreviewDialog';
 import CanvasToolbarOverflowAction from '../../src/components/CanvasToolbarOverflowAction';
 import CanvasWheelZoom from '../../src/components/CanvasWheelZoom';
 import ConnectionProperties from '../../src/components/ConnectionProperties';
@@ -95,21 +97,38 @@ export function LibraryExample() {
     {open && <CanvasLibrary triggerRef={trigger} onClose={() => setOpen(false)} onSwitched={() => {}} />}</>;
 }
 export function LibraryCardExample() {
+  const t = useT();
   const [action, setAction] = useState<LibraryAction | null>(null);
+  const [preview, setPreview] = useState(false);
   const [opened, setOpened] = useState(false);
+  const previewOpener = useRef<HTMLElement | null>(null);
+  const actionOpener = useRef<HTMLElement | null>(null);
   const project = useProjects(state => state.projects.find(p => p.id === state.activeId));
+  const folder = useProjects(state => state.folders.find(item => item.id === project?.folderId));
   const projectActions = useProjectActions(() => setOpened(false));
   if (!project) return null;
-  return <><CanvasLibraryCard project={project} active busy={projectActions.busy} onOpen={() => setOpened(true)}
-    onMove={() => setAction({ type: 'move', projectId: project.id })} onManage={action => void projectActions.run(project, action)} />
+  const move = (opener: HTMLElement | null) => {
+    actionOpener.current = opener;
+    setAction({ type: 'move', projectId: project.id });
+  };
+  return <><CanvasLibraryCard project={project} active busy={projectActions.busy} onOpen={opener => {
+    previewOpener.current = opener;
+    setPreview(true);
+  }} onMove={move} onManage={action => void projectActions.run(project, action)} />
     {opened && <><Diagram /><button className="wb-canvas-trigger" onClick={() => setOpened(false)}>收起画布</button></>}
-    {action && <CanvasLibraryDialog action={action} onClose={() => setAction(null)} onFolderCreated={() => setAction(null)} />}</>;
+    {preview && <CanvasLibraryPreviewDialog project={project} active folderName={folder?.name ?? t('library.unfiled')}
+      busy={projectActions.busy} restoreFocusRef={previewOpener} onClose={() => setPreview(false)} onMove={move}
+      onEnter={() => { setPreview(false); setOpened(true); }} />}
+    {action && <CanvasLibraryDialog action={action} restoreFocusRef={actionOpener} onMove={moveProjectToFolder}
+      onClose={() => setAction(null)} onFolderCreated={() => setAction(null)} />}</>;
 }
 export function LibraryDialogExample() {
   const [open, setOpen] = useState(true);
+  const trigger = useRef<HTMLButtonElement>(null);
   const folders = useProjects(s => s.folders);
-  return <><button className="wb-canvas-trigger" onClick={() => setOpen(true)}>新建文件夹</button>
-    {open ? <CanvasLibraryDialog action={{ type: 'new-folder' }} onClose={() => setOpen(false)} onFolderCreated={() => setOpen(false)} />
+  return <><button ref={trigger} className="wb-canvas-trigger" onClick={() => setOpen(true)}>新建文件夹</button>
+    {open ? <CanvasLibraryDialog action={{ type: 'new-folder' }} restoreFocusRef={trigger} onMove={moveProjectToFolder}
+      onClose={() => setOpen(false)} onFolderCreated={() => setOpen(false)} />
       : <ul>{folders.map(f => <li key={f.id}>{f.name}</li>)}</ul>}</>;
 }
 export function OverflowExample() {

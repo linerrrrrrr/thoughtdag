@@ -69,6 +69,7 @@ import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
 import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
+import { useStreamFollow } from '../lib/use-stream-follow';
 
 // Camera and resize controls change presentation, not the active editing task.
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
@@ -102,6 +103,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const projectId = useProjects(state => state.activeId);
   const questionEditKey = nodeDraftKey('question-edit', projectId, id);
   const responseEditKey = nodeDraftKey('response-edit', projectId, id);
+  const streamRef = useStreamFollow(data.isLoading, responseEditKey);
   const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.initialDraftText ?? data.question);
   const [editResponseValue, setEditResponseValue] = useSessionDraft(responseEditKey, data.response);
   const [metadataEditing, setMetadataEditing] = useState(false);
@@ -698,7 +700,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-user-message]" editor="[data-canvas-question-editor]"
             editing={!!editingQuestionHere} source={editingQuestionHere || draftBubble ? editValue : displayedQuestion} />
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
-            editing={!!editingResponseHere} source={editingResponseHere ? editResponseValue : data.response} />
+            editing={!!editingResponseHere} streaming={data.isLoading} source={editingResponseHere ? editResponseValue : data.response} />
           <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere && !isHuman}
             answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
               readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
@@ -789,10 +791,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 )}
               </div>
             ) : data.response && !data.restreaming ? (
-              // Fitted cards grow with the stream; other cards show its live tail.
-              <div data-conversation-answer className={`conversation-answer text-body text-ink flex flex-col justify-end whitespace-pre-wrap break-words ${fitContentHeight ? '' : 'max-h-[180px] overflow-hidden'}`}>
-                {!fitContentHeight && data.response.length > 400 ? '…' + data.response.slice(-400) : data.response}
-                <span className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none" />
+              // The shared pane bounds the view; Markdown needs the full source.
+              <div ref={streamRef} data-conversation-answer aria-busy="true" onClick={handleCitationClick}
+                data-cursor="text" className="conversation-answer markdown-body text-body text-ink nopan nodrag nowheel">
+                <AnswerMarkdown data={data} diagrams="placeholder" />
+                <span aria-hidden="true" className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none ml-0.5 align-text-bottom" />
               </div>
             ) : data.toolProgress || data.reasoning ? (
               <div className="flex flex-col gap-1.5">

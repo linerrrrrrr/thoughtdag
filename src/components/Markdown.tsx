@@ -84,7 +84,7 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
 // reader, viewer). A canvas card draws a fixed-height stand-in instead:
 // the card's height is what layout spaced the nodes below by, and a
 // diagram arriving after the first paint would grow the card into them.
-type DiagramMode = 'render' | 'placeholder';
+type DiagramMode = 'render' | 'placeholder' | 'deferred';
 const DiagramContext = createContext<DiagramMode>('render');
 
 const textOf = (n: ElementContent): string => (n.type === 'text' ? n.value : 'children' in n ? n.children.map(textOf).join('') : '');
@@ -133,11 +133,11 @@ function MermaidBlock({ code, source, sourceBounds }: { code: string; source: Re
   );
 }
 
-function DiagramPlaceholder({ sourceBounds }: { sourceBounds?: string }) {
+function DiagramPlaceholder({ sourceBounds, pending = false }: { sourceBounds?: string; pending?: boolean }) {
   const t = useT();
   return (
     <div className="h-12 my-2 flex items-center justify-center gap-1.5 rounded-content border border-dashed border-line text-control text-ink-faint select-none" data-diagram-placeholder data-md-source={sourceBounds}>
-      <Workflow size={13} strokeWidth={1.75} /> {t('md.diagramPlaceholder')}
+      <Workflow size={13} strokeWidth={1.75} /> {t(pending ? 'md.diagramPending' : 'md.diagramPlaceholder')}
     </div>
   );
 }
@@ -151,7 +151,7 @@ function Pre({ node, ...props }: React.HTMLAttributes<HTMLPreElement> & ExtraPro
   const mode = useContext(DiagramContext);
   const code = mermaidSource(node);
   if (code === null) return <CodePre {...props} />;
-  return mode === 'placeholder' ? <DiagramPlaceholder sourceBounds={sourceBounds(node)} />
+  return mode !== 'render' ? <DiagramPlaceholder sourceBounds={sourceBounds(node)} pending={mode === 'deferred'} />
     : <MermaidBlock code={code} source={<CodePre {...props} />} sourceBounds={sourceBounds(node)} />;
 }
 
@@ -293,13 +293,16 @@ function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
   return true;
 }
 
+/** Node answers share one semantic pipeline in every phase. A live answer
+ * keeps its complete source; only asynchronous diagram drawing is deferred. */
 export function AnswerMarkdown({ data, text = data.response, highlights, diagrams }: {
   data: ThoughtData; text?: string; highlights?: Set<string>; diagrams?: DiagramMode;
 }) {
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
   const visuals = isCodexVisualAnswer(data) ? activeCodexVisuals(data) : undefined;
   const references = activeWebReferences(data);
+  const diagramMode = data.isLoading ? 'deferred' : diagrams;
   return highlights?.size
-    ? <HighlightedMarkdown content={text} base={base} diagrams={diagrams} highlights={highlights} visuals={visuals} references={references} />
-    : <Markdown base={base} diagrams={diagrams} visuals={visuals} references={references}>{text}</Markdown>;
+    ? <HighlightedMarkdown content={text} base={base} diagrams={diagramMode} highlights={highlights} visuals={visuals} references={references} />
+    : <Markdown base={base} diagrams={diagramMode} visuals={visuals} references={references}>{text}</Markdown>;
 }

@@ -15,6 +15,12 @@ import { ensureCanvasWorkspace } from '../lib/canvas-workspace';
 import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
 import { ensureAgentHost } from '../lib/agents/host';
 import { drainPromptImports, reviewPromptReceipts, suspendPromptQueues, watchPromptRuns } from './prompt-queues';
+import {
+  applyLibraryOrganizationUndo, applyProjectFolderMove, applyProjectFolderOrder, LibraryOrganizationError,
+  type FolderOrderPlacement, type LibraryOrganizationUndo, type LibraryOrganizationUndoStatus,
+} from '../lib/canvas-library-organization';
+
+export type { FolderOrderPlacement, LibraryOrganizationUndo, LibraryOrganizationUndoStatus } from '../lib/canvas-library-organization';
 
 // Project layer: each canvas persists under its own storage key; this
 // module owns the metadata list and the switching choreography.
@@ -47,6 +53,8 @@ export interface ProjectMeta {
       Tidying and destroying are different verbs. */
   archived?: boolean;
   folderId?: string;
+  /** A placement-only revision prevents an old undo from overwriting another window's move. */
+  folderPlacementRevision?: string;
   fileFolders?: string[];
 }
 
@@ -84,12 +92,22 @@ export const useProjects = create<ProjectsState>(() => ({
   switching: false,
 }));
 
-type ProjectIndex = { projects: ProjectMeta[]; folders?: ProjectFolder[]; activeId: string };
+type ProjectIndex = {
+  projects: ProjectMeta[];
+  folders?: ProjectFolder[];
+  activeId: string;
+  /** Optional for older catalogs; updated by every explicit folder reorder. */
+  folderOrderRevision?: string;
+};
 
 async function editIndex(change: (index: ProjectIndex) => ProjectIndex): Promise<ProjectIndex> {
   const saved = await updateStoredValue<ProjectIndex>(META_KEY, current => {
     if (!current) throw new Error('Canvas catalog is unavailable');
-    return change(current);
+    try { return change(current); }
+    catch (error) {
+      if (error instanceof LibraryOrganizationError) throw new Error(t('library.actionFailed'));
+      throw error;
+    }
   });
   useProjects.setState({ projects: saved.projects, folders: saved.folders ?? [] });
   return saved;
@@ -252,22 +270,62 @@ export async function createProjectFolder(name: string): Promise<string> {
   return folder.id;
 }
 
+export async function renameProjectFolder(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error(t('library.nameRequired'));
+  await editIndex(index => {
+    const folders = index.folders ?? [];
+    const folder = folders.find(item => item.id === id);
+    if (!folder) throw new Error(t('library.actionFailed'));
+    if (folder.name === trimmed) return index;
+    return { ...index, folders: folders.map(item => item.id === id ? { ...item, name: trimmed } : item) };
+  });
+}
+
 function checkFolder(index: ProjectIndex, folderId: string | null | undefined) {
   if (folderId != null && !index.folders?.some(folder => folder.id === folderId)) throw new Error(t('library.actionFailed'));
 }
 
 export async function moveProjectToFolder(id: string, folderId: string | null): Promise<void> {
+  await moveProjectToFolderWithUndo(id, folderId);
+}
+
+/** The receipt is for the most recent organization action in this UI session. */
+export async function moveProjectToFolderWithUndo(id: string, folderId: string | null): Promise<LibraryOrganizationUndo | null> {
+  const revision = crypto.randomUUID();
+  let undo: LibraryOrganizationUndo | null = null;
   await editIndex(index => {
-    checkFolder(index, folderId);
-    if (!index.projects.some(project => project.id === id)) throw new Error(t('library.actionFailed'));
-    return { ...index, projects: index.projects.map(project => {
-      if (project.id !== id) return project;
-      const moved = { ...project };
-      if (folderId === null) delete moved.folderId;
-      else moved.folderId = folderId;
-      return moved;
-    }) };
+    const result = applyProjectFolderMove(index, id, folderId, revision);
+    // updateStoredValue may retry against a newer catalog. Keep only that attempt's receipt.
+    undo = result.undo;
+    return result.index;
   });
+  return undo;
+}
+
+export async function reorderProjectFolder(
+  folderId: string, targetId: string, placement: FolderOrderPlacement,
+): Promise<LibraryOrganizationUndo | null> {
+  const revision = crypto.randomUUID();
+  let undo: LibraryOrganizationUndo | null = null;
+  await editIndex(index => {
+    const result = applyProjectFolderOrder(index, folderId, targetId, placement, revision);
+    undo = result.undo;
+    return result.index;
+  });
+  return undo;
+}
+
+/** Resolve conflicts without discarding unrelated renames, creations, or graph edits. */
+export async function undoLibraryOrganization(undo: LibraryOrganizationUndo): Promise<LibraryOrganizationUndoStatus> {
+  const revision = crypto.randomUUID();
+  let status: LibraryOrganizationUndoStatus = 'conflict';
+  await editIndex(index => {
+    const result = applyLibraryOrganizationUndo(index, undo, revision);
+    status = result.status;
+    return result.index;
+  });
+  return status;
 }
 
 export async function setProjectAgentCwd(id: string, cwd: string | undefined): Promise<void> {

@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef } from 'react';
 import MarkdownViewportAnchor from '../MarkdownViewportAnchor';
 import { useProjects } from '../../store/projects';
 import { nodeDraftKey } from '../../lib/node-draft-key';
@@ -23,7 +23,7 @@ import { AgentRerunButton } from '../ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
 import type { ThoughtData } from '../../types';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
-import { screenToUi } from '../../lib/ui-scale';
+import { useStreamFollow } from '../../lib/use-stream-follow';
 
 const isConversationResizeTarget = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('[data-conversation-divider]');
@@ -75,58 +75,7 @@ export default function ResponseSection({
     ignoreOutside: event => isConversationResizeTarget(event.target),
     ignoreFocusOutside: isConversationResizeTarget,
   });
-  const streamRef = useRef<HTMLDivElement>(null);
-  const followingStreamRef = useRef(true);
-
-  // Follow the stream — but only while the reader is at the bottom. Scroll
-  // up during generation and the view stays put (read from the top while
-  // the rest streams in); return to the live tail to re-engage following.
-  useEffect(() => {
-    if (!data.isLoading) { followingStreamRef.current = true; return; }
-    const content = streamRef.current;
-    const el = content?.closest<HTMLElement>('[data-conversation-split-answer]') ?? content;
-    if (!content || !el) return;
-    // Follow only the live text inside its pane; the surrounding panel and
-    // the separate metadata and inspection regions stay stationary.
-    const tailScrollTop = () => Math.max(0, el === content
-      ? el.scrollHeight - el.clientHeight
-      : screenToUi(content.getBoundingClientRect().bottom - el.getBoundingClientRect().top) + el.scrollTop - el.clientHeight);
-    const atTail = () => Math.abs(tailScrollTop() - el.scrollTop) <= 1;
-    let previousScrollTop = el.scrollTop;
-    let upwardWheelPending = false;
-    // Upward intent suspends following before the browser scrolls, including
-    // tiny movements in a short answer pane. Only an actual return resumes it.
-    const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey
-        || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      if (event.deltaY < 0) {
-        followingStreamRef.current = false;
-        upwardWheelPending = true;
-      } else if (event.deltaY > 0) {
-        upwardWheelPending = false;
-        if (atTail()) followingStreamRef.current = true;
-      }
-    };
-    // Track the reader before the next chunk changes the scroll height.
-    const onScroll = () => {
-      const movedDown = el.scrollTop > previousScrollTop;
-      if (!atTail()) {
-        followingStreamRef.current = false;
-        upwardWheelPending = false;
-      } else if (!upwardWheelPending && movedDown) {
-        followingStreamRef.current = true;
-      }
-      previousScrollTop = el.scrollTop;
-    };
-    if (followingStreamRef.current) el.scrollTop = tailScrollTop();
-    previousScrollTop = el.scrollTop;
-    el.addEventListener('wheel', onWheel, { passive: true, capture: true });
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      el.removeEventListener('wheel', onWheel, { capture: true });
-      el.removeEventListener('scroll', onScroll);
-    };
-  }, [data.isLoading, data.response, data.reasoning, data.toolProgress]);
+  const streamRef = useStreamFollow(data.isLoading, draftKey);
 
   // Button-triggered (see ThoughtNode): double-click stays a text gesture.
   const startEditResponse = () => {
@@ -156,8 +105,8 @@ export default function ResponseSection({
 
   return (
     <section ref={sectionRef} className="focus-response-section" aria-label={t('panel.response')} data-conversation-answer>
-      <MarkdownViewportAnchor root={sectionRef} reading={'[data-highlight-turn="response"]'} editor=".focus-message-editor textarea"
-        editing={!!editingHere} source={editingHere ? editResponseValue : data.response} />
+      <MarkdownViewportAnchor root={sectionRef} reading=".focus-assistant-message" editor=".focus-message-editor textarea"
+        editing={!!editingHere} streaming={data.isLoading} source={editingHere ? editResponseValue : data.response} />
 
       {data.isLoading && !!data.pendingApprovals?.length && (
         <div className="py-1 flex flex-col gap-1.5">{data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={nodeId} request={req} />)}</div>
@@ -185,9 +134,9 @@ export default function ResponseSection({
         </div>
         )
       ) : data.isLoading && data.response && !data.restreaming ? (
-        <div ref={streamRef} className="focus-assistant-message markdown-body text-body text-ink">
+        <div ref={streamRef} aria-busy="true" onClick={handleCitationClick} data-cursor="text" className="focus-assistant-message markdown-body text-body text-ink">
           <AnswerMarkdown data={data} />
-          <span className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none ml-0.5 align-text-bottom" />
+          <span aria-hidden="true" className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none ml-0.5 align-text-bottom" />
         </div>
       ) : editingHere ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor">

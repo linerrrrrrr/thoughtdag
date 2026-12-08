@@ -371,9 +371,12 @@ try {
     const library = q('[data-canvas-library]');
     await library.waitFor();
     await scan('overlay:library',{pointer:true});
-    for (const [action,trigger] of [['new-folder','[data-library-new-folder]'],['new-canvas','[data-library-new-canvas]'],
-      ['move','.canvas-library-card-move']]) {
+    for (const [action,trigger] of [['new-folder','[data-library-new-folder]'],['new-canvas','[data-library-new-canvas]']]) {
       await overlay('library:'+action,library.locator(trigger).first(),q('[data-library-dialog="'+action+'"]'),q('[data-library-dismiss]'));
+    }
+    if (wants('library:move')) {
+      await library.locator('[data-library-card-menu]').first().click();
+      await overlay('library:move',q('[role="menu"] .canvas-library-card-move'),q('[data-library-dialog="move"]'),q('[data-library-dismiss]'));
     }
     if (wants('library:export')) {
       await library.locator('[data-library-new-folder]').click();

@@ -8,6 +8,7 @@ description: Stable facts, supported formats, and current product boundaries.
 - [Supported inputs](./supported-inputs)
 - [Keyboard shortcuts](./shortcuts)
 - [Privacy and storage](./privacy-storage)
+- [Answer rendering contract](./answer-rendering)
 - [Troubleshooting](./troubleshooting)
 - [Feature status and documentation labels](./feature-status)
 - [Complete feature index](/features)
