@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { initNodePickerFixture } from './fixtures/node-picker.mjs';
 
 const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5173');
@@ -26,7 +27,7 @@ const catalog = {
 };
 const agentModel = 'codex/codex/codex-fixture-agent';
 
-async function checkFirstQuestion(kind, width, lang) {
+async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
   const page = await browser.newPage({
     viewport: { width, height: 900 }, locale: lang === 'zh' ? 'zh-CN' : 'en-US',
     serviceWorkers: 'block', reducedMotion: 'reduce',
@@ -106,6 +107,8 @@ async function checkFirstQuestion(kind, width, lang) {
     const trigger = picker.locator('[data-model-picker-trigger]');
     const scale = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')));
     const checkMenuSide = async (opener, menu, expectedGap) => {
+      await menu.waitFor();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const anchor = await opener.boundingBox();
       const popup = await menu.boundingBox();
       const opensBelow = page.viewportSize().height - anchor.y - anchor.height >= anchor.y;
@@ -278,11 +281,51 @@ async function checkFirstQuestion(kind, width, lang) {
     } else {
       assert.ok(modelBox.y >= modeBox.y + modeBox.height, 'The model picker wraps below the execution switch on narrow screens.');
     }
-    for (const tool of [landing.locator('.question-attach-button'), landing.locator('[data-recall-toggle]')]) {
-      const box = await tool.boundingBox();
-      assert.ok(box.y + box.height <= execution.y, 'Attachments and Recall sit above the execution options.');
-    }
     const sendBox = await send.boundingBox();
+    const tools = [
+      ['Attachments', landing.locator('.question-attach-button')],
+      ['Web search', landing.locator('[data-web-toggle]')],
+      ['Scholar search', landing.locator('[data-scholar-toggle]')],
+      ['Recall', landing.locator('[data-recall-toggle]')],
+    ];
+    assert.ok(await tools[0][1].isVisible(), 'The attachment action remains available.');
+    assert.ok(await tools[3][1].isVisible(), 'The fixture recall action remains available.');
+    for (const [label, control] of tools) {
+      if (!await control.isVisible()) continue;
+      const box = await control.boundingBox();
+      if (toolsLayout === 'inline') {
+        assert.ok(box.x + box.width <= execution.x + 1,
+          label + ' leaves the execution controls independently clickable.');
+      } else {
+        assert.ok(box.y + box.height <= execution.y,
+          label + ' sits above the execution options in this stacked fixture.');
+      }
+    }
+    if (toolsLayout === 'inline') {
+      const rowControls = [
+        ...tools,
+        ['API source', option('api')],
+        ['Agent source', option('codex')],
+        ['Model', trigger],
+        ['Send', send],
+      ];
+      const centerY = sendBox.y + sendBox.height / 2;
+      for (const [label, control] of rowControls) {
+        if (!await control.isVisible()) continue;
+        const box = await control.boundingBox();
+        assert.ok(Math.abs(box.y + box.height / 2 - centerY) <= 1,
+          label + ' shares the vertical center of the inline composer row.');
+      }
+    }
+    const footer = landing.locator('.landing-composer-footer');
+    await assertControlLayout(footer, `Landing composer / ${width} / ${lang}`, {
+      selector: 'button',
+      required: ['.question-attach-button', '[data-recall-toggle]', '[data-node-execution-option="api"]',
+        '[data-node-execution-option="codex"]', '[data-model-picker-trigger]', '.landing-send'],
+    });
+    for (const [button, label] of [[option('api'), 'API'], [option('codex'), 'Agent']]) {
+      assert.ok(await button.getByText(label, { exact: true }).isVisible(), `${label} remains visible beside the connection name.`);
+    }
     const rightInset = composer.x + composer.width - sendBox.x - sendBox.width;
     const bottomInset = composer.y + composer.height - sendBox.y - sendBox.height;
     assert.ok(rightInset > 0 && Math.abs(rightInset - bottomInset) <= 1, 'Send stays in the lower-right corner.');
@@ -329,9 +372,16 @@ async function checkFirstQuestion(kind, width, lang) {
   } finally { await page.close(); }
 }
 
+// Layout is an explicit fixture expectation: a single-column page can have
+// a wider composer than a two-column page at a larger viewport.
+const scenarios = [
+  { kind: 'codex', width: 1440, lang: 'zh', toolsLayout: 'inline' },
+  { kind: 'api', width: 1280, lang: 'en', toolsLayout: 'inline' },
+  { kind: 'api', width: 390, lang: 'en', toolsLayout: 'stacked' },
+  { kind: 'codex', width: 390, lang: 'en', toolsLayout: 'stacked' },
+  { kind: 'codex', width: 320, lang: 'zh', toolsLayout: 'stacked' },
+];
+
 try {
-  await checkFirstQuestion('codex', 1440, 'zh');
-  await checkFirstQuestion('api', 390, 'en');
-  await checkFirstQuestion('codex', 390, 'en');
-  await checkFirstQuestion('codex', 320, 'zh');
+  for (const scenario of scenarios) await checkFirstQuestion(scenario);
 } finally { await browser.close(); }

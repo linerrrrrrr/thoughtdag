@@ -69,14 +69,14 @@ export default function LandingPage({
         <div className="landing-workspace">
           <header className="landing-intro">
             <h1 id="landing-title" className="welcome-title" data-type-surface="entry-display">ThoughtDAG</h1>
-            <p className="text-section">{t('landing.tagline')}</p>
+            <p className="text-body">{t('landing.tagline')}</p>
           </header>
 
           <div className="landing-composer">
             <QuestionAttachmentTray source={{ kind: 'landing' }} files={attachments} pendingFiles={pendingFiles}
               onRemove={onRemoveAttachment} />
             <textarea
-              className="text-body" rows={3} autoFocus={autoFocusQuestion}
+              className="text-body" rows={2} autoFocus={autoFocusQuestion}
               value={question} onChange={event => onQuestionChange(event.target.value)}
               aria-label={t('landing.placeholder')} placeholder={t('landing.placeholder')}
               onKeyDown={event => {
@@ -93,23 +93,25 @@ export default function LandingPage({
                 }
               }}
             />
-            <div className="landing-composer-tools">
-              <QuestionFilePicker onAttach={onAttach} />
-              <SearchToggles draftExecution={{ kind, model }} />
-            </div>
-            <div className="landing-composer-actions">
-              <div className="landing-execution" data-landing-execution>
-                <DraftExecutionPicker variant="landing" kind={kind} models={choices}
-                  value={choice?.model} inheritedModel={inheritedModel ?? undefined} agentOptions={choice?.agentOptions}
-                  onPick={id => setChoice(previous => ({ model: id,
-                    agentOptions: modelExecutionKind(id) === 'codex'
-                      ? supportedAgentOptions(previous?.agentOptions, catalogModel(choices, id)) : undefined }))}
-                  onAgentOptionsChange={agentOptions => { if (model) setChoice({ model, agentOptions }); }} />
+            <div className="landing-composer-footer">
+              <div className="landing-composer-tools">
+                <QuestionFilePicker onAttach={onAttach} />
+                <SearchToggles draftExecution={{ kind, model }} />
               </div>
-              <button type="button" className="landing-send text-control" onClick={submit} disabled={!canSend}>
-                {extracting ? t('landing.extracting') : t('landing.send')}
-                {extracting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} strokeWidth={1.75} aria-hidden />}
-              </button>
+              <div className="landing-composer-actions">
+                <div className="landing-execution" data-landing-execution>
+                  <DraftExecutionPicker variant="landing" kind={kind} models={choices}
+                    value={choice?.model} inheritedModel={inheritedModel ?? undefined} agentOptions={choice?.agentOptions}
+                    onPick={id => setChoice(previous => ({ model: id,
+                      agentOptions: modelExecutionKind(id) === 'codex'
+                        ? supportedAgentOptions(previous?.agentOptions, catalogModel(choices, id)) : undefined }))}
+                    onAgentOptionsChange={agentOptions => { if (model) setChoice({ model, agentOptions }); }} />
+                </div>
+                <button type="button" className="landing-send text-control" onClick={submit} disabled={!canSend}>
+                  {extracting ? t('landing.extracting') : t('landing.send')}
+                  {extracting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={16} strokeWidth={1.75} aria-hidden />}
+                </button>
+              </div>
             </div>
           </div>
 

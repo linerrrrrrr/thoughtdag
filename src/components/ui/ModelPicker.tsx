@@ -337,20 +337,21 @@ export function DraftExecutionPicker({
     if (!split) return followAnchoredMenu(anchor, menu, atModelButton ? 'end' : 'start', 6, canvas);
 
     const composer = anchor.closest<HTMLElement>('.landing-composer, .node-question-composer, .focus-message-editor') ?? document.documentElement;
-    let previousLayout: { width: number; scale: number } | undefined;
+    let previousLayout: { width: number; scale: number; landingViewportWidth?: number } | undefined;
     let centerFraction = 0.5;
     return followAnchoredMenu(anchor, menu, (rect, width, scale) => {
       // A new model name can move the button to another row. Follow its near
       // edge vertically, keeping the panel steady horizontally until resize or zoom.
       const bounds = composer.getBoundingClientRect();
+      const landingViewportWidth = variant === 'landing' ? window.innerWidth : undefined;
       if (bounds.width > 0 && (!previousLayout || previousLayout.scale !== scale
-        || Math.abs(previousLayout.width - bounds.width) > .1)) {
-        previousLayout = { width: bounds.width, scale };
+        || previousLayout.landingViewportWidth !== landingViewportWidth || Math.abs(previousLayout.width - bounds.width) > .1)) {
+        previousLayout = { width: bounds.width, scale, landingViewportWidth };
         centerFraction = (rect.left + rect.width / 2 - bounds.left) / bounds.width;
       }
       return bounds.left + centerFraction * bounds.width - width / 2;
     }, 6, canvas);
-  }, [view, atModelButton, canvasHost, split]);
+  }, [view, atModelButton, canvasHost, split, variant]);
 
   useEffect(() => {
     if (!open) return;
@@ -384,7 +385,10 @@ export function DraftExecutionPicker({
           className={variant === 'landing' ? 'draft-execution-button text-control' : 'draft-execution-button h-8 px-2.5 rounded-control text-control transition-colors ' + selectedStyle}
           onClick={event => browse(event, option)}>
           {variant !== 'landing' && <SourceIcon className="hidden" size={15} strokeWidth={1.75} aria-hidden />}
-          <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>
+          {variant === 'landing' ? <span className="landing-execution-caption">
+            <span>{shortLabel}</span>
+            {sourceLabel && <span className="draft-execution-label">{' · '}{sourceLabel}</span>}
+          </span> : <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>}
           <ChevronDown className="draft-execution-chevron shrink-0" size={12} strokeWidth={1.75} aria-hidden />
         </button>;
       })}

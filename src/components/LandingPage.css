@@ -5,8 +5,8 @@
   position: absolute;
   inset: var(--landing-toolbar-clearance) 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1120px);
-  /* The bottom track shares the free space above the main row and can grow to fit the footer. */
+  grid-template-columns: minmax(0, 1216px);
+  /* The footer can take up more space on short screens while the main row stays reachable. */
   grid-template-rows: minmax(0, 1fr) auto 1fr;
   justify-content: center;
   overflow-y: auto;
@@ -19,16 +19,18 @@
 .landing-layout {
   grid-row: 2;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr);
-  column-gap: clamp(24px, 4%, 40px);
-  align-items: center;
+  grid-template-columns: minmax(0, min(55%, 624px)) minmax(0, 1fr);
+  column-gap: 32px;
+  align-items: end;
+  padding-block-end: var(--landing-section-gap);
+  border-block-end: 1px solid var(--color-line);
 }
 
 .landing-layout > * { min-width: 0; pointer-events: auto; }
-.landing-intro { margin-bottom: 30px; }
+.landing-intro { margin-bottom: 24px; }
 .landing-intro h1 { margin: 0; font-weight: 620; letter-spacing: -0.065em; color: var(--color-ink); }
 .landing-intro p {
-  max-width: 38ch;
+  max-width: 100%;
   margin: 12px 0 0;
   font-weight: 450;
   line-height: 1.55;
@@ -36,6 +38,7 @@
   text-wrap: pretty;
 }
 .landing-composer {
+  container: landing-composer / inline-size;
   padding: 18px;
   border: 1px solid var(--conversation-line, var(--color-line));
   border-radius: var(--radius-node);
@@ -53,7 +56,18 @@
 }
 .landing-composer textarea::placeholder { color: var(--color-ink-faint); }
 .landing-execution, .landing-execution-options { display: flex; align-items: center; gap: 4px; }
-.landing-execution { min-width: 0; flex-wrap: wrap; gap: 8px; }
+.landing-execution { flex: 1 1 16rem; min-width: 0; gap: 8px; }
+/* The connection name can shorten, while the API or Agent label stays visible. */
+.landing-execution .landing-execution-options {
+  flex: 0 1 auto;
+  min-width: calc(8.75rem + 8px);
+  max-width: 100%;
+}
+.landing-execution-options > button { min-width: 4.75rem; }
+.landing-execution-options > [data-node-execution-option="api"] { min-width: 4rem; }
+.landing-execution-caption { display: inline-flex; align-items: center; min-width: 0; gap: .2em; white-space: nowrap; }
+.landing-execution-options .draft-execution-label { min-width: 0; }
+.landing-execution .draft-model-trigger-anchor { flex: 0 1 auto; min-width: 6rem; }
 .landing-execution > * { min-width: 0; max-width: 100%; }
 .landing-execution [data-model-picker-trigger] { width: 100%; }
 .landing-execution-options {
@@ -70,13 +84,31 @@
 .landing-execution-options button {
   /* The group inset contributes to the compact model picker's py-2 padding. */
   padding-block: calc(2 * var(--spacing) - var(--segment-inset));
+  padding-inline: 8px;
 }
 .landing-execution-options button:hover { color: var(--color-ink); }
 .landing-execution-options button[aria-pressed="true"] { color: var(--color-accent); background: var(--color-card); }
 .landing-connect { color: var(--color-accent); }
 .landing-connect:hover { background: var(--color-wash); }
-.landing-composer-tools { display: flex; align-items: center; gap: 4px; margin-top: 10px; min-height: 36px; flex-wrap: wrap; }
-.landing-composer-actions { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.landing-composer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.landing-composer-tools { display: flex; flex: none; max-width: 100%; align-items: center; gap: 4px; min-height: 36px; flex-wrap: wrap; }
+/* Long names and busy labels may wrap before consuming another action's hit area. */
+.landing-composer-actions { display: flex; flex: 1 1 22rem; min-width: 0; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+
+/* Measure the composer's logical content width, including interface density. */
+@container landing-composer (max-width: 540px) {
+  .landing-composer-footer { flex-flow: column nowrap; align-items: stretch; }
+  .landing-composer-actions { flex: 0 1 auto; }
+}
+@container landing-composer (max-width: 360px) {
+  .landing-execution { flex-basis: 11rem; flex-direction: column; align-items: flex-start; }
+}
 .landing-send {
   display: inline-flex;
   align-items: center;
@@ -134,9 +166,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  margin-block-start: var(--landing-section-gap);
   padding-top: 14px;
-  border-top: 1px solid var(--color-line);
   pointer-events: auto;
 }
 .landing-models, .landing-models-label, .landing-tutorial { display: flex; align-items: center; }

@@ -1,8 +1,8 @@
 .landing-example {
+  --landing-example-inset: clamp(16px, 4cqi, 24px);
   display: block;
   width: 100%;
   min-width: 0;
-  align-self: center;
   container-type: inline-size;
   overflow: hidden;
   text-align: start;
@@ -18,7 +18,7 @@
 
 .landing-example-sheet {
   display: block;
-  padding: clamp(18px, 5cqi, 28px);
+  padding: var(--landing-example-inset);
   background-color: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface));
   background-image: radial-gradient(color-mix(in srgb, var(--color-accent) 23%, transparent) 1px, transparent 1px);
   background-size: 16px 16px;
@@ -34,7 +34,7 @@
 }
 .landing-example-caption svg { color: var(--color-accent); }
 
-.landing-example-map { display: block; margin-block: clamp(24px, 8cqi, 44px) clamp(18px, 6cqi, 30px); }
+.landing-example-map { display: block; margin-block: var(--landing-example-inset); }
 .landing-example-node {
   position: relative;
   display: block;
@@ -46,13 +46,13 @@
 .landing-example-root {
   width: 76%;
   margin-inline-start: 2%;
-  padding: clamp(14px, 4cqi, 22px);
+  padding: clamp(10px, 2.5cqi, 14px);
   border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-line));
 }
 .landing-example-question {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-weight: 600;
   text-wrap: pretty;
 }
@@ -60,16 +60,16 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-content);
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-card));
   color: var(--color-accent-strong);
 }
 .landing-example-answer {
   display: block;
-  margin-top: 12px;
-  padding-top: 10px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--color-line);
   color: var(--color-ink-muted);
   text-wrap: pretty;
@@ -87,11 +87,11 @@
   background: var(--color-card);
   z-index: 1;
 }
-.landing-example-wires { display: block; width: 100%; height: clamp(40px, 13cqi, 64px); overflow: visible; }
+.landing-example-wires { display: block; width: 100%; height: clamp(36px, 10cqi, 56px); overflow: visible; }
 .landing-example-wires path { stroke: var(--color-accent); stroke-width: 1.7px; vector-effect: non-scaling-stroke; }
 .landing-example-leaves { display: grid; grid-template-columns: 47% 47%; justify-content: space-between; }
 .landing-example-leaf {
-  padding: clamp(12px, 3.2cqi, 18px);
+  padding: clamp(8px, 2cqi, 12px);
   font-weight: 600;
   text-wrap: pretty;
 }
@@ -108,7 +108,7 @@
 }
 .landing-example-excerpt {
   display: block;
-  margin-top: 7px;
+  margin-top: 4px;
   color: var(--color-ink-muted);
   font-weight: 400;
 }
@@ -122,7 +122,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 14px;
-  padding: 14px clamp(18px, 5cqi, 28px);
+  padding: 8px var(--landing-example-inset);
   border-top: 1px solid var(--color-line);
 }
 .landing-example-action { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }

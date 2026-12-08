@@ -60,7 +60,14 @@ try {
       await page.locator('#root').waitFor({ state: 'attached' });
       await checkPaint(waiting, 'Initial HTML before the app module loads');
       releaseEntry();
-      await page.getByRole('heading', { name: 'Opening local data' }).waitFor();
+      const heading = page.getByRole('heading', { name: 'Opening local data' });
+      await heading.waitFor();
+      const offset = await heading.evaluate(element => {
+        const { left, right, top, bottom } = element.parentElement.getBoundingClientRect();
+        return { x: (left + right - innerWidth) / 2, y: (top + bottom - innerHeight) / 2 };
+      });
+      assert.ok(Math.abs(offset.x) <= 1 && Math.abs(offset.y) <= 1,
+        `The startup card is centered in the viewport (offset: ${offset.x}, ${offset.y})`);
       await checkPaint(waiting, 'Waiting for the database');
       await whileWaiting?.();
     } finally {
@@ -120,7 +127,7 @@ try {
   });
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.evaluate(key => localStorage.getItem(key), cacheKey), 'light', 'A transient preview keeps the saved startup preference');
-  console.log('PASS startup paints before modules, during database connection, and after hydration for saved light, dark and system themes');
+  console.log('PASS startup paint, loading card alignment, and theme hydration for saved light, dark and system themes');
 } finally {
   await browser?.close();
   await server?.close();
