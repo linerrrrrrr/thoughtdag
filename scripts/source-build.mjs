@@ -10,7 +10,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const webInputs = ['index.html', 'src', 'public', 'runtime', 'vendor/design-references',
   'vite.config.ts', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'package.json', 'package-lock.json',
   'node_modules/.package-lock.json', 'scripts/vite-rendering.ts',
-  'scripts/vite-docx-line-breaks.ts', 'scripts/vite-docx-capabilities.ts', 'scripts/design-registry-vite.ts',
+  'scripts/vite-docx-line-breaks.ts', 'scripts/vite-docx-capabilities.ts', 'scripts/vite-docx-equations.ts', 'scripts/design-registry-vite.ts',
   'scripts/source-build.mjs', 'scripts/source-build-paths.cjs', 'scripts/source-build-vite.ts'];
 
 function filesIn(dir) {

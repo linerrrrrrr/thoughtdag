@@ -1,0 +1,89 @@
+.docx-equation-editor {
+  display: grid;
+  gap: var(--spacing-related);
+  width: 100%;
+  min-width: 0;
+  max-height: min(26rem, 48vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.docx-equation-heading,
+.docx-equation-history,
+.docx-equation-field-row,
+.docx-equation-field-navigation,
+.docx-equation-properties,
+.docx-equation-actions,
+.docx-equation-feedback {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  min-width: 0;
+}
+.docx-equation-heading h3 { flex: 1; margin: 0; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
+.docx-equation-history { gap: var(--spacing-control-gap); }
+.docx-equation-preview {
+  display: grid;
+  place-items: center;
+  min-height: calc(2 * var(--spacing-control-size));
+  max-height: 9rem;
+  padding: var(--spacing-related);
+  overflow: auto;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.docx-equation-preview math {
+  margin: 0;
+  max-width: 100%;
+  /* This is an editing diagram: keep inline fractions legible and their
+     slots easy to hit without changing the saved equation's font or layout. */
+  math-style: normal;
+}
+.docx-equation-preview math,
+.docx-equation-preview [mathcolor] {
+  /* The editing diagram follows the UI theme. Word colors remain in the
+     source tree and the native document, including explicit black runs. */
+  color: inherit;
+}
+.docx-equation-preview [data-omml-field] { border-radius: var(--radius-tag); }
+.docx-equation-preview [data-omml-field]:hover { background: var(--color-wash); }
+.docx-equation-preview [data-omml-field][data-omml-active="true"] {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.docx-equation-templates,
+.docx-equation-symbols { display: flex; flex-wrap: wrap; gap: var(--spacing-control-gap); }
+.docx-equation-symbols { padding-block: var(--spacing-control-gap); border-block: 1px solid var(--color-line); }
+.docx-equation-templates .native-document-tool { color: var(--color-ink); font-size: var(--text-body); }
+.docx-equation-templates .native-document-tool span { line-height: 1; }
+.native-document-command-panel .docx-equation-field { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: var(--spacing-control-gap); min-width: 0; }
+.docx-equation-field input { width: 100%; font-size: var(--text-body); line-height: var(--text-body--line-height); }
+.docx-equation-field-navigation { flex: none; gap: var(--spacing-control-gap); align-self: end; }
+.docx-equation-properties { flex-wrap: wrap; }
+.docx-equation-properties label { min-width: 0; flex-wrap: wrap; }
+.docx-equation-properties .native-document-select { max-width: 100%; }
+.docx-equation-properties .docx-equation-symbol { width: 3.5em; min-width: 0; }
+.docx-equation-editor .editor-hint,
+.docx-equation-editor .editor-error { margin: 0; }
+.docx-equation-feedback { flex-wrap: wrap; }
+.docx-equation-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--color-line);
+  padding-top: var(--spacing-related);
+  background: var(--color-card);
+}
+.docx-equation-actions-space { flex: 1; }
+@container (max-width: 360px) {
+  .docx-equation-field-row { flex-wrap: wrap; }
+  .docx-equation-field-navigation { margin-inline-start: auto; }
+  .docx-equation-actions-space { display: none; }
+  .docx-equation-actions { justify-content: flex-end; }
+  .docx-equation-delete { margin-inline-end: auto; }
+}

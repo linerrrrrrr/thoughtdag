@@ -16,9 +16,10 @@ import { onCanvasDocumentMotion } from './canvas-document-motion';
 import { createDocxViewport } from './docx-viewport';
 import { validDocxPaper } from './docx-paper';
 import { blockWindowUnload } from './window-exit';
-import { needsDocxCjkLayout } from './docx-cjk-layout';
+import { getDocxEngineChoice } from './docx-engine-choice';
 import { cancelDocxAnnotations, flushDocxAnnotations, hasPendingDocxAnnotations } from './docx-annotation-queue';
 import { isDocxInputTarget } from './docx-input-boundary';
+import { flushDocxEquations, hasPendingDocxEquations } from './docx-equation-operations';
 import { toast } from './ui-store';
 
 export interface DocxSession {
@@ -90,10 +91,17 @@ function cancelRelease(session: DocxSession) {
 }
 
 function hasDocxDraft(session: DocxSession) {
-  if (session.instance && hasPendingDocxAnnotations(session.instance)) return true;
+  if (session.instance && (hasPendingDocxAnnotations(session.instance) || hasPendingDocxEquations(session.instance))) return true;
   return session.status === 'ready' && session.instance
     ? session.instance.ui.document.getSnapshot().dirty
     : session.dirty;
+}
+
+async function flushNativeEdits(instance: SuperDoc) {
+  do {
+    await flushDocxAnnotations(instance);
+    await flushDocxEquations(instance);
+  } while (hasPendingDocxAnnotations(instance) || hasPendingDocxEquations(instance));
 }
 
 function currentAttachment(projectId: string, nodeId: string, attachmentId: string) {
@@ -159,16 +167,17 @@ function observeDocxInput(session: DocxSession) {
       handleDismissableLayerKeyDown(event);
       return;
     }
-    if (!hasPendingDocxAnnotations(instance) || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    if ((!hasPendingDocxAnnotations(instance) && !hasPendingDocxEquations(instance))
+      || event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
     const command = key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && !event.shiftKey ? 'redo' : null;
     if (!command) return;
-    // Native keyboard history must observe completed strokes in their original
-    // order. Blocking the shortcut also prevents a browser history beforeinput.
+    // Native keyboard history must observe completed strokes and equation
+    // applications. Blocking also prevents a browser history beforeinput.
     event.preventDefault();
     event.stopImmediatePropagation();
     const generation = session.generation;
-    void flushDocxAnnotations(instance).then(async () => {
+    void flushNativeEdits(instance).then(async () => {
       if (session.instance !== instance || session.generation !== generation || !element.isConnected
         || ownerIsReadOnly(session) || instance.config.documentMode === 'viewing') return;
       const result = await instance.ui.commands.executeAsync(command);
@@ -356,8 +365,8 @@ export async function startDocxSession(session: DocxSession, reload = false) {
     if (!content) throw new Error('Document bytes are unavailable');
     const bytes = decodeBytes(content);
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Invalid DOCX');
-    const cjk = await needsDocxCjkLayout(bytes);
-    const open = cjk ? (await import('./docx-cjk-editor')).openDocxCjkEditor
+    const choice = await getDocxEngineChoice(bytes);
+    const open = choice.engine === 'legacy' ? (await import('./docx-cjk-editor')).openDocxCjkEditor
       : await Promise.all([import('superdoc'), import('superdoc/style.layered.css')]).then(([{ SuperDoc }]) =>
         (_element: HTMLElement, options: ConstructorParameters<typeof SuperDoc>[0]) => new SuperDoc(options));
     if (generation !== session.generation) return;
@@ -465,7 +474,7 @@ export async function prepareDocxFreeze(projectId: string, nodeId: string, attac
     }
   };
   assertCurrent();
-  if (session?.instance) { await flushDocxAnnotations(session.instance); assertCurrent(); }
+  if (session?.instance) { await flushNativeEdits(session.instance); assertCurrent(); }
   if (session && hasDocxDraft(session)) {
     if (!saveDraft) return 'needs-save';
     await saveDocxSession(session, true);
@@ -495,7 +504,7 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
   session.saving = true;
   emit();
   try {
-    await flushDocxAnnotations(instance);
+    await flushNativeEdits(instance);
     if (session.instance !== instance || generation !== session.generation) throw new DocumentSourceError('document.editChanged');
     const version = instance.ui.document.getVersion();
     if (version === null) throw new Error('The document version is unavailable.');
@@ -540,7 +549,10 @@ export async function saveDocxSession(session: DocxSession, allowDetached = fals
 }
 
 export async function exportDocxSession(session: DocxSession) {
-  if (session.instance) await flushDocxAnnotations(session.instance);
+  const instance = session.instance;
+  const generation = session.generation;
+  if (instance) await flushNativeEdits(instance);
+  if (session.instance !== instance || session.generation !== generation) throw new DocumentSourceError('document.editChanged');
   let blob: Blob;
   if (!hasDocxDraft(session)) {
     // The saved package already includes all authored parts. Return it
