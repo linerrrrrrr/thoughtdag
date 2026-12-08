@@ -1,5 +1,6 @@
 import { appSettings } from './disk-storage';
 import { create } from 'zustand';
+import type { RefObject } from 'react';
 import { browserRenderStore } from './browser-render-store';
 import type { NodeDetailLevel } from '../types';
 import type { QuestionExecutionSelection } from './node-execution';
@@ -12,6 +13,14 @@ interface ReaderJump {
   attachmentId?: string;
   rulerMark?: OverviewRulerMark;
   conversationTurn?: 'question' | 'response';
+}
+
+export interface DocumentChapterTarget {
+  projectId: string | null;
+  nodeId: string;
+  attachmentId: string;
+  dialogId: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
 }
 
 // Transient UI state (toasts, confirm dialog) — deliberately separate from
@@ -90,6 +99,9 @@ interface UiState {
   setCanvasDetail: (detail: 'auto' | NodeDetailLevel) => void;
   /** Reading target is independent of the canvas selection. */
   attachmentTarget: import('./attachment-open-target').AttachmentOpenTarget | null;
+  /** Chapter editing survives canvas-node virtualization and responsive layout changes. */
+  documentChapterTarget: DocumentChapterTarget | null;
+  setDocumentChapterTarget: (target: DocumentChapterTarget | null) => void;
   panelOpen: boolean;
   panelNodeId: string | null;
   /** Half-typed inputs keyed by surface (e.g. follow:<nodeId>) — survive
@@ -274,6 +286,8 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     set({ canvasDetail });
   },
   attachmentTarget: null,
+  documentChapterTarget: null,
+  setDocumentChapterTarget: (documentChapterTarget) => set({ documentChapterTarget }),
   panelOpen: false,
   panelNodeId: null,
   panelWidth: (() => { const raw = appSettings.getItem('thoughtdag.panelWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : 520; })(),

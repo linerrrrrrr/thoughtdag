@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, ListTree, LoaderCircle, Plus, Sparkles, Square, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, FileText, ListTree, LoaderCircle, Plus, Search, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react';
 import type { Attachment } from '../types';
 import { fmt, useT, type MessageKey } from '../i18n';
 import { useStore } from '../store';
@@ -12,10 +12,14 @@ import { documentChapterRanges, documentOutlineSourceKey, reconcileDocumentChapt
   type DocumentChapter, type DocumentOutline, type DocumentOutlineBlock } from '../lib/document-outline';
 import { extractDocumentOutline } from '../lib/document-outline-source';
 import { recognizeDocumentChapters } from '../lib/document-outline-ai';
+import CanvasSettingSwitch from './CanvasSettingSwitch';
 import './DocumentChapterManager.css';
 
 interface ChapterDraft { outline: DocumentOutline | null; instructions: string; baseline: string | null }
 type Progress = { stage: 'read' | 'ai'; done: number; total: number };
+type WorkView = 'list' | 'preview' | 'properties';
+type Layout = 'wide' | 'medium' | 'narrow';
+const needsReview = (chapter: DocumentChapter) => chapter.confidence !== undefined && chapter.confidence < .8;
 
 function managedSignature(outline?: DocumentOutline): string | null {
   return outline?.managed ? JSON.stringify([outline.sourceKey, outline.updatedAt, outline.chapters]) : null;
@@ -92,6 +96,25 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   const [progress, setProgress] = useState<Progress>();
   const [error, setError] = useState<MessageKey>();
   const [notice, setNotice] = useState<MessageKey>();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'review'>('all');
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [workView, setWorkView] = useState<WorkView>('list');
+  const [layout, setLayout] = useState<Layout>('wide');
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [utility, setUtility] = useState<'recognition' | 'display' | null>(null);
+  const [revealRevision, setRevealRevision] = useState(0);
+  const tools = useRef<HTMLDivElement>(null);
+  const guidanceTrigger = useRef<HTMLButtonElement>(null);
+  const displayTrigger = useRef<HTMLButtonElement>(null);
+  const utilityTrigger = useRef<HTMLButtonElement>(null);
+  const directoryTrigger = useRef<HTMLButtonElement>(null);
+  const directoryRestoreFocus = useRef(true);
+  const directory = useRef<HTMLElement>(null);
+  const previewScroll = useRef<HTMLDivElement>(null);
+  const selectedRow = useRef<HTMLLIElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const focusNewTitle = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
   const requestSource = useRef<string | undefined>(undefined);
@@ -118,6 +141,28 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     const indexes = new Map(outline.blocks.map((block, index) => [block.id, index]));
     return [...outline.chapters].sort((a, b) => (indexes.get(a.startBlockId) ?? -1) - (indexes.get(b.startBlockId) ?? -1));
   }, [outline]);
+  const blockIndexes = useMemo(() => new Map(outline?.blocks.map((block, index) => [block.id, index]) ?? []), [outline]);
+  const reviewCount = sorted.filter(needsReview).length;
+  const selectionIndex = sorted.findIndex(chapter => chapter.id === selectedId);
+  const filtered = !!query.trim() || filter !== 'all';
+  const directoryEntries = useMemo(() => {
+    const stack: DocumentChapter[] = [];
+    const entries = sorted.map((chapter, index) => {
+      while (stack.length && stack.at(-1)!.depth >= chapter.depth) stack.pop();
+      const ancestors = stack.map(parent => parent.id);
+      stack.push(chapter);
+      return { chapter, ancestors, children: (sorted[index + 1]?.depth ?? 0) > chapter.depth };
+    });
+    const needle = query.trim().toLocaleLowerCase();
+    const matches = new Set(entries.filter(({ chapter }) => (!needle || chapter.title.toLocaleLowerCase().includes(needle))
+      && (filter === 'all' || needsReview(chapter))).map(({ chapter }) => chapter.id));
+    const context = new Set(entries.filter(({ chapter }) => matches.has(chapter.id)).flatMap(entry => entry.ancestors));
+    return entries.filter(entry => filtered ? matches.has(entry.chapter.id) || context.has(entry.chapter.id)
+      : !entry.ancestors.some(parent => collapsed.has(parent))).map(entry => ({ ...entry, match: matches.has(entry.chapter.id) }));
+  }, [sorted, query, filter, filtered, collapsed]);
+  const selectionHidden = !!selected && !directoryEntries.some(entry => entry.chapter.id === selected.id);
+  const hasChanges = useMemo(() => outline?.sourceKey !== attachment.documentOutline?.sourceKey
+    || JSON.stringify(outline?.chapters ?? []) !== JSON.stringify(attachment.documentOutline?.chapters ?? []), [outline, attachment.documentOutline]);
 
   const persist = (value: ChapterDraft) => {
     setDraft(value);
@@ -132,6 +177,32 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
   };
   useDismissableLayer({ open: true, refs: [panel], modal: true, restoreFocusRef: triggerRef,
     onDismiss: close });
+  useDismissableLayer({ open: !!utility, refs: [tools],
+    restoreFocusRef: utilityTrigger, onDismiss: () => setUtility(null) });
+  useDismissableLayer({ open: directoryOpen && layout === 'medium', refs: [directory, directoryTrigger],
+    restoreFocusRef: directoryTrigger, restoreFocus: directoryRestoreFocus.current,
+    onDismiss: () => setDirectoryOpen(false) });
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!element) return;
+    const measure = () => setLayout(element.clientWidth < 800 ? 'narrow' : element.clientWidth < 1200 ? 'medium' : 'wide');
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => { if (layout !== 'medium') setDirectoryOpen(false); }, [layout]);
+  useEffect(() => {
+    if (revealRevision || directoryOpen) selectedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [revealRevision, directoryOpen]);
+  useEffect(() => {
+    previewScroll.current?.scrollTo({ top: 0 });
+    selectedRow.current?.scrollIntoView({ block: 'nearest' });
+    if (focusNewTitle.current) {
+      titleInput.current?.focus({ preventScroll: true });
+      focusNewTitle.current = false;
+    }
+  }, [selectedId]);
   useEffect(() => {
     alive.current = true;
     panel.current?.focus({ preventScroll: true });
@@ -184,6 +255,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     };
     setError(undefined);
     setNotice(undefined);
+    setUtility(null);
     setProgress({ stage: 'read', done: 0, total: 0 });
     try {
       let next = withAi && outline?.sourceKey === expectedSource && outline.blocks.length
@@ -219,6 +291,7 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
       next = { ...next, chapters: reconcileDocumentChapters(previous?.chapters ?? [], next.chapters, next.blocks, previous?.blocks) };
       persist({ ...draft, outline: next });
       setSelectedId(next.chapters.some(chapter => chapter.id === selectedId) ? selectedId : next.chapters[0]?.id ?? '');
+      setWorkView('preview');
       setNotice(next.chapters.length ? 'documentChapters.reviewBeforeApply' : 'documentChapters.noHeadings');
     } catch (caught) {
       if (stillCurrent()) setError(chapterError(caught));
@@ -238,7 +311,13 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     const chapter: DocumentChapter = { id: `manual-${crypto.randomUUID()}`, title: block.text.replace(/\s+/g, ' ').slice(0, 120),
       depth: 1, startBlockId: block.id, source: 'manual' };
     persist({ ...draft, outline: { ...outline, chapters: [...outline.chapters, chapter] } });
+    focusNewTitle.current = true;
     setSelectedId(chapter.id);
+    setQuery('');
+    setFilter('all');
+    setWorkView('properties');
+    directoryRestoreFocus.current = false;
+    setDirectoryOpen(false);
   };
   const removeChapter = () => {
     if (!outline || !selected || busy) return;
@@ -270,127 +349,286 @@ export default function DocumentChapterManager({ id, nodeId, attachment, trigger
     close();
   };
 
+  const selectChapter = (chapterId: string) => {
+    setSelectedId(chapterId);
+    setWorkView('preview');
+    directoryRestoreFocus.current = false;
+    setDirectoryOpen(false);
+  };
+  const clearFilter = () => { setQuery(''); setFilter('all'); };
+  const revealSelection = () => { clearFilter(); setCollapsed(new Set()); setRevealRevision(value => value + 1); };
+  const stop = () => {
+    request.current?.abort(); request.current = null; setProgress(undefined); setNotice('documentChapters.cancelled');
+  };
+  const warning = stale ? 'documentChapters.sourceChanged' : conflict ? 'documentChapters.outlineChanged'
+    : error ?? (validation.length ? 'documentChapters.invalidRange' : undefined);
+  const firstBlock = currentRange && outline?.blocks[currentRange.startBlock];
+  const endBlock = currentRange && outline?.blocks[currentRange.endBlock];
+  const previousBlock = currentRange && outline?.blocks[currentRange.startBlock - 1];
+
   return createPortal(<div className="document-chapter-backdrop nodrag nopan nowheel" data-document-chapter-manager data-type-surface="portal" data-export-omit="edit"
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-    <div ref={panel} id={id} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}
-      className="document-chapter-manager text-control text-ink" onClick={event => event.stopPropagation()}>
+    <div ref={panel} id={id} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-busy={busy} tabIndex={-1}
+      className="document-chapter-manager text-control text-ink" data-layout={layout} onClick={event => event.stopPropagation()}>
       <header className="document-chapter-header">
-        <ListTree size={18} strokeWidth={1.75} aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <h2 id={`${id}-title`} className="text-heading font-semibold">{t('documentChapters.title')}</h2>
-          <p className="truncate text-meta text-ink-muted" data-tooltip={attachment.name} data-tooltip-overflow>{attachment.name}</p>
+        <div className="document-chapter-identity">
+          <ListTree size={18} strokeWidth={1.75} aria-hidden="true" />
+          <h2 id={`${id}-title`} className="text-section font-semibold">{t('documentChapters.title')}</h2>
+          <span className="document-chapter-file text-control text-ink-muted" data-tooltip={attachment.name} data-tooltip-overflow>{attachment.name}</span>
         </div>
         <button type="button" onClick={close} className="document-chapter-icon" aria-label={t('documentChapters.close')}><X size={16} aria-hidden="true" /></button>
       </header>
-      <div className="document-chapter-content">
-        <section className="document-chapter-display" aria-label={t('documentChapters.display')}>
-          <h3 className="text-title font-semibold">{t('documentChapters.display')}</h3>
-          <label className="text-control"><input type="checkbox" checked={!nodeData?.overviewRulerHidden}
-            onChange={event => setDisplay('overviewRulerHidden', event.target.checked)} data-document-ruler-visible />{t('documentChapters.showRuler')}</label>
-          <div className="document-chapter-display-kinds">
-            <label className="text-control"><input type="checkbox" checked={!nodeData?.overviewChaptersHidden} disabled={nodeData?.overviewRulerHidden}
-              onChange={event => setDisplay('overviewChaptersHidden', event.target.checked)} data-document-chapters-visible />{t('documentChapters.showChapters')}</label>
-            <label className="text-control"><input type="checkbox" checked={!nodeData?.overviewHighlightsHidden} disabled={nodeData?.overviewRulerHidden}
-              onChange={event => setDisplay('overviewHighlightsHidden', event.target.checked)} data-document-highlights-visible />{t('documentChapters.showHighlights')}</label>
-          </div>
-          <p className="text-meta text-ink-muted">{t('documentChapters.displayHint')}</p>
-        </section>
-        <section className="document-chapter-setup" aria-label={t('documentChapters.recognition')}>
-          <p className="text-control text-ink-muted">{t('documentChapters.saveFirst')}</p>
-          {stale && <p role="status" className="document-chapter-warning text-control">{t('documentChapters.sourceChanged')}</p>}
-          {conflict && <p role="status" className="document-chapter-warning text-control">{t('documentChapters.outlineChanged')}</p>}
-          <div className="document-chapter-actions">
-            <button type="button" onClick={() => void read(false)} disabled={busy} data-document-chapter-read className="document-chapter-action">
-              <FileText size={15} strokeWidth={1.75} aria-hidden="true" />{t('documentChapters.readNative')}
-            </button>
-            <button type="button" onClick={() => void read(true)} disabled={busy} data-document-chapter-ai className="document-chapter-action document-chapter-action-primary">
-              <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />{t('documentChapters.recognize')}
-            </button>
-            {busy && <button type="button" onClick={() => { request.current?.abort(); request.current = null; setProgress(undefined); setNotice('documentChapters.cancelled'); }}
-              className="document-chapter-action" data-document-chapter-stop><Square size={13} aria-hidden="true" />{t('documentChapters.stop')}</button>}
-          </div>
-          <details className="document-chapter-instructions">
-            <summary>{t('documentChapters.instructions')}</summary>
-            <label htmlFor={`${id}-instructions`} className="sr-only">{t('documentChapters.instructions')}</label>
-            <textarea id={`${id}-instructions`} value={draft.instructions} disabled={busy} rows={2} maxLength={4000}
-              placeholder={t('documentChapters.instructionsPlaceholder')} className="document-chapter-input text-control"
-              onChange={event => persist({ ...draft, instructions: event.target.value })} />
-            <p className="text-meta text-ink-muted">{t('documentChapters.aiHint')}</p>
-          </details>
-          {progress && <p role="status" className="document-chapter-status text-control"><LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-            {t(progress.stage === 'read' ? 'documentChapters.reading' : 'documentChapters.recognizing')}
-            {progress.total > 0 && <span className="tabular-nums">{progress.done} / {progress.total}</span>}
-          </p>}
-          {error && <p role="alert" className="document-chapter-warning text-control">{t(error)}</p>}
-          {!error && notice && <p role="status" className="text-control text-ink-muted">{t(notice)}</p>}
-          {!!validation.length && <p role="alert" className="document-chapter-warning text-control">{t('documentChapters.invalidRange')}</p>}
-        </section>
-        <div className="document-chapter-workspace">
-          <section className="document-chapter-list-pane" aria-label={t('documentChapters.list')}>
-            <div className="document-chapter-list-heading">
-              <h3 className="text-title font-semibold">{t('documentChapters.list')}</h3>
-              <span className="text-meta text-ink-muted">{fmt(t('documentChapters.count'), { count: enabledCount })}</span>
-              <button type="button" className="document-chapter-icon" onClick={addChapter} disabled={busy || !outline?.blocks.length}
-                aria-label={t('documentChapters.add')} data-document-chapter-add><Plus size={16} aria-hidden="true" /></button>
-            </div>
-            {!sorted.length && <p className="document-chapter-empty text-control text-ink-muted">{t(outline?.blocks.length ? 'documentChapters.noHeadings' : 'documentChapters.empty')}</p>}
-            <ul className="document-chapter-list">
-              {sorted.map(chapter => <li key={chapter.id} data-document-chapter-row={chapter.id} data-selected={selectedId === chapter.id || undefined}>
-                <input type="checkbox" checked={chapter.enabled !== false} disabled={busy}
-                  aria-label={fmt(t('documentChapters.enable'), { title: chapter.title || t('documentChapters.untitled') })}
-                  onChange={event => patchChapter(chapter.id, { enabled: event.target.checked })} />
-                <button type="button" onClick={() => setSelectedId(chapter.id)} aria-current={selectedId === chapter.id ? 'true' : undefined}
-                  style={{ paddingInlineStart: `${Math.min(5, Math.max(0, chapter.depth - 1)) * 12}px` }}>
-                  <span className="document-chapter-list-title text-control">{chapter.title || t('documentChapters.untitled')}</span>
-                  <span className="text-meta text-ink-muted">{fmt(t('documentChapters.level'), { level: chapter.depth })} · {t(`documentChapters.source.${chapter.source}`)}
-                    {chapter.confidence !== undefined && ` · ${Math.round(chapter.confidence * 100)}%`}</span>
-                  {chapter.confidence !== undefined && chapter.confidence < .8 && <span className="text-meta text-ink-muted">{t('documentChapters.needsReview')}</span>}
-                </button>
-              </li>)}
-            </ul>
-          </section>
-          <section className="document-chapter-detail" aria-label={t('documentChapters.edit')}>
-            {selected && outline ? <>
-              <div className="document-chapter-detail-heading">
-                <h3 className="text-title font-semibold">{t('documentChapters.edit')}</h3>
-                <button type="button" onClick={removeChapter} disabled={busy} className="document-chapter-icon object-action-danger"
-                  aria-label={fmt(t('documentChapters.remove'), { title: selected.title })} data-document-chapter-remove><Trash2 size={15} aria-hidden="true" /></button>
-              </div>
-              {selected.confidence !== undefined && selected.confidence < .8 && <p className="text-control text-ink-muted">{t('documentChapters.reviewRangeHint')}</p>}
-              <label className="document-chapter-field text-control">{t('documentChapters.chapterTitle')}
-                <input type="text" value={selected.title} disabled={busy} className="document-chapter-input text-control" data-document-chapter-title
-                  onChange={event => patchChapter(selected.id, { title: event.target.value })} />
-              </label>
-              <label className="document-chapter-field text-control">{t('documentChapters.depth')}
-                <select value={selected.depth} disabled={busy} className="document-chapter-input text-control" data-document-chapter-depth
-                  onChange={event => patchChapter(selected.id, { depth: Number(event.target.value) })}>
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(level => <option value={level} key={level}>{fmt(t('documentChapters.level'), { level })}</option>)}
-                </select>
-              </label>
-              <label className="document-chapter-display-single text-control"><input type="checkbox" checked={!selected.hidden} disabled={busy}
-                onChange={event => patchChapter(selected.id, { hidden: !event.target.checked }, false)} data-document-chapter-visible />{t('documentChapters.showChapter')}</label>
-              <DocumentBlockPicker key={`start-${selected.id}`} label={t('documentChapters.start')} blocks={outline.blocks} value={selected.startBlockId}
-                onChange={startBlockId => patchChapter(selected.id, { startBlockId })} disabled={busy} />
-              <DocumentBlockPicker key={`end-${selected.id}`} label={t('documentChapters.end')} blocks={outline.blocks} value={selected.endBlockId ?? ''}
-                onChange={endBlockId => patchChapter(selected.id, { endBlockId: endBlockId || undefined })} automatic disabled={busy} />
-              <p className="text-meta text-ink-muted">{t('documentChapters.rangeHint')}</p>
-              {currentRange && <section className="document-chapter-excerpt" aria-label={t('documentChapters.preview')}>
-                <h4 className="text-control font-medium">{t(selected.enabled === false ? 'documentChapters.previewPending' : 'documentChapters.preview')}</h4>
-                <p className="text-meta text-ink-muted">{fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1, end: currentRange.endBlock, count: currentRange.text.length })}</p>
-                <pre className="text-body" data-document-chapter-excerpt>{currentRange.text}</pre>
-              </section>}
-            </> : <p className="document-chapter-empty text-control text-ink-muted">{t('documentChapters.selectHint')}</p>}
-          </section>
+
+      <div ref={tools} className="document-chapter-tools">
+        <div className="document-chapter-tool-group">
+          <button type="button" onClick={() => void read(false)} disabled={busy} data-document-chapter-read className="document-chapter-action"
+            aria-label={t('documentChapters.readNative')} data-tooltip-icon-only>
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span className="document-chapter-tool-label">{t('documentChapters.readNative')}</span>
+          </button>
+          <button type="button" onClick={() => void read(true)} disabled={busy} data-document-chapter-ai className="document-chapter-action">
+            <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />{t('documentChapters.recognize')}
+          </button>
+          <button ref={guidanceTrigger} type="button" onClick={event => {
+            utilityTrigger.current = event.currentTarget; setDirectoryOpen(false);
+            setUtility(value => value === 'recognition' ? null : 'recognition');
+          }}
+            aria-expanded={utility === 'recognition'} aria-controls={utility === 'recognition' ? `${id}-utility` : undefined}
+            aria-label={t('documentChapters.guidance')} data-tooltip-icon-only data-document-chapter-tools="recognition"
+            className="document-chapter-action document-chapter-action-plain">
+            <Settings2 size={16} strokeWidth={1.75} aria-hidden="true" /><span className="document-chapter-tool-label">{t('documentChapters.guidance')}</span>
+          </button>
         </div>
+        <button ref={displayTrigger} type="button" onClick={event => {
+          utilityTrigger.current = event.currentTarget; setDirectoryOpen(false);
+          setUtility(value => value === 'display' ? null : 'display');
+        }}
+          aria-expanded={utility === 'display'} aria-controls={utility === 'display' ? `${id}-utility` : undefined}
+          aria-label={t('documentChapters.display')} data-tooltip-icon-only data-document-chapter-tools="display"
+          className="document-chapter-action document-chapter-action-plain">
+          {nodeData?.overviewRulerHidden ? <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={16} strokeWidth={1.75} aria-hidden="true" />}
+          <span className="document-chapter-tool-label">{t('documentChapters.display')}</span><ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {utility && <section id={`${id}-utility`} className="document-chapter-popover" data-panel={utility} data-document-chapter-popover
+          aria-label={t(utility === 'display' ? 'documentChapters.display' : 'documentChapters.guidance')}>
+          <div className="document-chapter-popover-heading">
+            <h3 className="text-title font-semibold">{t(utility === 'display' ? 'documentChapters.display' : 'documentChapters.guidance')}</h3>
+            {utility === 'display' && <span className="text-meta text-ink-muted">{t('documentChapters.immediate')}</span>}
+          </div>
+          {utility === 'display' ? <>
+            <CanvasSettingSwitch label={t('documentChapters.displayRuler')} checked={!nodeData?.overviewRulerHidden}
+              onChange={() => setDisplay('overviewRulerHidden', !!nodeData?.overviewRulerHidden)} data-document-ruler-visible />
+            <div className="document-chapter-display-kinds">
+              <CanvasSettingSwitch label={t('documentChapters.displayChapters')} checked={!nodeData?.overviewChaptersHidden} disabled={nodeData?.overviewRulerHidden}
+                onChange={() => setDisplay('overviewChaptersHidden', !!nodeData?.overviewChaptersHidden)} data-document-chapters-visible />
+              <CanvasSettingSwitch label={t('documentChapters.displayHighlights')} checked={!nodeData?.overviewHighlightsHidden} disabled={nodeData?.overviewRulerHidden}
+                onChange={() => setDisplay('overviewHighlightsHidden', !!nodeData?.overviewHighlightsHidden)} data-document-highlights-visible />
+            </div>
+            <p className="text-control text-ink-muted">{t('documentChapters.displayHint')}</p>
+          </> : <>
+            <p className="text-control text-ink-muted">{t('documentChapters.saveFirst')}</p>
+            <label htmlFor={`${id}-instructions`} className="text-control font-medium">{t('documentChapters.instructions')}</label>
+            <textarea id={`${id}-instructions`} value={draft.instructions} disabled={busy} rows={4} maxLength={4000}
+              placeholder={t('documentChapters.instructionsPlaceholder')} className="document-chapter-input text-body"
+              onChange={event => persist({ ...draft, instructions: event.target.value })} />
+            <p className="text-control text-ink-muted">{t('documentChapters.aiHint')}</p>
+          </>}
+        </section>}
       </div>
+
+      {(progress || warning || notice) && <div className="document-chapter-feedback" data-warning={!!warning || undefined}>
+        {progress ? <>
+          <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+          <p role="status" data-document-chapter-progress className="text-control">
+            {t(progress.stage === 'read' ? 'documentChapters.reading' : 'documentChapters.recognizing')}
+            {progress.total > 0 && <span className="tabular-nums"> {progress.done} / {progress.total}</span>}
+          </p>
+          <progress max={progress.total || 1} value={progress.total ? progress.done : undefined} aria-label={t('documentChapters.recognition')} />
+          <button type="button" onClick={stop} className="document-chapter-action document-chapter-action-plain" data-document-chapter-stop>
+            <Square size={13} aria-hidden="true" />{t('documentChapters.stop')}
+          </button>
+        </> : <p role={warning ? 'alert' : 'status'} className="text-control">{t(warning ?? notice!)}</p>}
+        {warning && filtered && <button type="button" onClick={revealSelection} className="document-chapter-action document-chapter-action-plain">{t('documentChapters.clearFilter')}</button>}
+      </div>}
+
+      <nav className="document-chapter-view-nav" aria-label={t('documentChapters.title')}>
+        <button ref={directoryTrigger} type="button" className="document-chapter-action document-chapter-directory-trigger"
+          aria-expanded={directoryOpen} aria-controls={`${id}-directory`} onClick={() => {
+            setUtility(null); directoryRestoreFocus.current = true; setDirectoryOpen(value => !value);
+          }} data-document-chapter-directory>
+          <ListTree size={16} strokeWidth={1.75} aria-hidden="true" />{t('documentChapters.outline')}
+          <span className="text-meta text-ink-muted tabular-nums">{sorted.length}</span>
+        </button>
+        <div className="document-chapter-view-tabs">
+          {(['list', 'preview', 'properties'] as const).map(view => <button key={view} type="button" aria-pressed={workView === view}
+            onClick={() => setWorkView(view)} data-document-chapter-view={view}>
+            {t(view === 'list' ? 'documentChapters.outline' : view === 'preview' ? 'documentChapters.content' : 'documentChapters.properties')}
+          </button>)}
+        </div>
+        <span className="document-chapter-view-selection text-control text-ink-muted">{selected?.title || t('documentChapters.selectHint')}</span>
+      </nav>
+
+      <div className="document-chapter-workspace" data-view={workView} data-directory-open={directoryOpen || undefined}>
+        <section ref={directory} id={`${id}-directory`} className="document-chapter-list-pane" aria-label={t('documentChapters.outline')}>
+          <div className="document-chapter-pane-heading">
+            <h3 className="text-title font-semibold">{t('documentChapters.outline')}</h3>
+            <span className="text-meta text-ink-muted tabular-nums">{sorted.length}</span>
+            <button type="button" className="document-chapter-icon" onClick={addChapter} disabled={busy || !outline?.blocks.length}
+              aria-label={t('documentChapters.add')} data-document-chapter-add><Plus size={16} aria-hidden="true" /></button>
+            <button type="button" className="document-chapter-icon document-chapter-directory-close" onClick={() => setDirectoryOpen(false)}
+              aria-label={t('documentChapters.closeOutline')}><X size={16} aria-hidden="true" /></button>
+          </div>
+          <div className="document-chapter-directory-controls">
+            <div className="document-chapter-search">
+              <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+              <input type="search" value={query} onChange={event => setQuery(event.target.value)} data-document-chapter-search
+                aria-label={t('documentChapters.search')} placeholder={t('documentChapters.search')} className="text-control" />
+            </div>
+            <div className="document-chapter-filters" role="group" aria-label={t('documentChapters.list')}>
+              {(['all', 'review'] as const).map(value => <button type="button" key={value} aria-pressed={filter === value}
+                data-document-chapter-filter={value} onClick={() => setFilter(value)}>
+                {t(value === 'all' ? 'documentChapters.all' : 'documentChapters.review')}
+                <span className="text-meta tabular-nums">{value === 'all' ? sorted.length : reviewCount}</span>
+              </button>)}
+            </div>
+          </div>
+          <ul className="document-chapter-list">
+            {directoryEntries.map(({ chapter, ancestors, children, match }) => {
+              const blockIndex = blockIndexes.get(chapter.startBlockId);
+              const page = blockIndex === undefined ? undefined : outline?.blocks[blockIndex]?.page;
+              return <li key={chapter.id} ref={selectedId === chapter.id ? selectedRow : undefined} data-document-chapter-row={chapter.id}
+                data-selected={selectedId === chapter.id || undefined} data-context={filtered && !match || undefined}>
+                <div className="document-chapter-row-content" style={{ paddingInlineStart: `${Math.min(4, ancestors.length) * 12}px` }}>
+                  {children ? <button type="button" className="document-chapter-fold" data-document-chapter-fold={chapter.id}
+                    aria-expanded={filtered || !collapsed.has(chapter.id)} aria-label={fmt(t(collapsed.has(chapter.id) && !filtered ? 'documentChapters.expand' : 'documentChapters.collapse'), { title: chapter.title })}
+                    disabled={filtered} onClick={() => setCollapsed(current => { const next = new Set(current); if (next.has(chapter.id)) next.delete(chapter.id); else next.add(chapter.id); return next; })}>
+                    {collapsed.has(chapter.id) && !filtered ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                  </button> : <span className="document-chapter-fold-space" aria-hidden="true" />}
+                  <button type="button" className="document-chapter-select" onClick={() => selectChapter(chapter.id)}
+                    aria-current={selectedId === chapter.id ? 'true' : undefined}>
+                    <span className="document-chapter-list-title text-control" data-tooltip={chapter.title} data-tooltip-overflow>{chapter.title || t('documentChapters.untitled')}</span>
+                    <span className="document-chapter-row-meta text-meta text-ink-muted">
+                      <span>{fmt(t('documentChapters.level'), { level: chapter.depth })}</span>
+                      {page ? <span>{fmt(t('documentChapters.page'), { page })}</span> : blockIndex !== undefined && <span>{fmt(t('documentChapters.paragraph'), { index: blockIndex + 1 })}</span>}
+                      {needsReview(chapter) ? <span className="document-chapter-review-mark">{t('documentChapters.pendingReview')}</span>
+                        : chapter.enabled === false && <span>{t('documentChapters.disabledChapter')}</span>}
+                    </span>
+                  </button>
+                  {chapter.hidden && <EyeOff className="document-chapter-hidden-mark" size={14} aria-label={t('documentChapters.hiddenChapter')} />}
+                </div>
+              </li>;
+            })}
+            {!directoryEntries.length && <li className="document-chapter-directory-empty">
+              <p className="text-control text-ink-muted">{t(sorted.length ? 'documentChapters.noMatches' : outline?.blocks.length ? 'documentChapters.noHeadings' : 'documentChapters.empty')}</p>
+              {filtered && <button type="button" onClick={clearFilter} className="document-chapter-action document-chapter-action-plain">{t('documentChapters.clearFilter')}</button>}
+            </li>}
+          </ul>
+          <div className="document-chapter-directory-foot">
+            {selectionHidden ? <><p className="text-meta text-ink-muted">{t('documentChapters.selectionFiltered')}</p>
+              <button type="button" onClick={revealSelection} className="document-chapter-action document-chapter-action-plain">{t('documentChapters.revealSelected')}</button></>
+              : <span className="text-meta text-ink-muted">{fmt(t('documentChapters.count'), { count: enabledCount })}</span>}
+          </div>
+        </section>
+
+        <section className="document-chapter-preview-pane" aria-label={t('documentChapters.content')}>
+          <div className="document-chapter-preview-heading">
+            <div className="min-w-0">
+              <p className="text-meta text-ink-muted">{t(selected?.enabled === false ? 'documentChapters.previewPending' : 'documentChapters.preview')}</p>
+              <h3 className="text-heading font-semibold">{selected?.title || t('documentChapters.content')}</h3>
+            </div>
+            <div className="document-chapter-preview-navigation">
+              <button type="button" className="document-chapter-icon" aria-label={t('documentChapters.previous')} disabled={selectionIndex <= 0}
+                onClick={() => selectChapter(sorted[selectionIndex - 1].id)}><ArrowUp size={16} aria-hidden="true" /></button>
+              <button type="button" className="document-chapter-icon" aria-label={t('documentChapters.next')} disabled={selectionIndex < 0 || selectionIndex >= sorted.length - 1}
+                onClick={() => selectChapter(sorted[selectionIndex + 1].id)}><ArrowDown size={16} aria-hidden="true" /></button>
+            </div>
+          </div>
+          <div ref={previewScroll} className="document-chapter-preview-scroll">
+            {selected && outline ? currentRange ? <>
+              <div className="document-chapter-range-summary text-meta text-ink-muted">
+                <span>{fmt(t('documentChapters.rangeSummary'), { start: currentRange.startBlock + 1, end: currentRange.endBlock, count: currentRange.text.length })}</span>
+                {firstBlock?.page && <span>{fmt(t('documentChapters.page'), { page: firstBlock.page })}</span>}
+              </div>
+              <div className="document-chapter-reference">
+                <div className="document-chapter-boundary text-meta text-ink-muted"><span>{t('documentChapters.referenceStart')}</span><span>{fmt(t('documentChapters.paragraph'), { index: currentRange.startBlock + 1 })}</span></div>
+                <pre className="document-chapter-excerpt text-body" data-document-chapter-excerpt>{currentRange.text}</pre>
+                <div className="document-chapter-boundary text-meta text-ink-muted"><span>{t('documentChapters.referenceEnd')}</span><span>{endBlock ? fmt(t('documentChapters.endBefore'), { index: currentRange.endBlock + 1 }) : t('documentChapters.documentEnd')}</span></div>
+              </div>
+              {(previousBlock || endBlock) && <details className="document-chapter-context">
+                <summary className="text-control">{t('documentChapters.context')}</summary>
+                {previousBlock && <div><h4 className="text-meta text-ink-muted">{t('documentChapters.beforeContext')}</h4><p className="text-body">{previousBlock.text}</p></div>}
+                {endBlock && <div><h4 className="text-meta text-ink-muted">{t('documentChapters.afterContext')}</h4><p className="text-body">{endBlock.text}</p></div>}
+              </details>}
+            </> : <div className="document-chapter-empty"><FileText size={28} strokeWidth={1.25} aria-hidden="true" /><p className="text-control text-ink-muted">{t('documentChapters.previewUnavailable')}</p></div>
+              : <div className="document-chapter-empty">
+                <ListTree size={32} strokeWidth={1.25} aria-hidden="true" />
+                <h3 className="text-section font-semibold">{t(sorted.length ? 'documentChapters.content' : 'documentChapters.emptyTitle')}</h3>
+                <p className="text-control text-ink-muted">{t(sorted.length ? 'documentChapters.workflowHint' : 'documentChapters.emptyBody')}</p>
+              </div>}
+          </div>
+        </section>
+
+        <section className="document-chapter-detail" aria-label={t('documentChapters.properties')}>
+          <div className="document-chapter-pane-heading"><h3 className="text-title font-semibold">{t('documentChapters.properties')}</h3></div>
+          <div className="document-chapter-detail-scroll">
+            {selected && outline ? <>
+              <section className="document-chapter-property-group">
+                <div className="document-chapter-provenance text-meta text-ink-muted">
+                  <span>{t(`documentChapters.source.${selected.source}`)}</span>
+                  {selected.confidence !== undefined && <span className="tabular-nums">{Math.round(selected.confidence * 100)}%</span>}
+                </div>
+                <label className="document-chapter-field text-control">{t('documentChapters.chapterTitle')}
+                  <input ref={titleInput} type="text" value={selected.title} disabled={busy} className="document-chapter-input text-control" data-document-chapter-title
+                    onChange={event => patchChapter(selected.id, { title: event.target.value })} />
+                </label>
+                <label className="document-chapter-field document-chapter-level text-control">{t('documentChapters.depth')}
+                  <select value={selected.depth} disabled={busy} className="document-chapter-input text-control" data-document-chapter-depth
+                    onChange={event => patchChapter(selected.id, { depth: Number(event.target.value) })}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(level => <option value={level} key={level}>{fmt(t('documentChapters.level'), { level })}</option>)}
+                  </select>
+                </label>
+              </section>
+              <section className="document-chapter-property-group">
+                <CanvasSettingSwitch label={t('documentChapters.include')} description={t('documentChapters.includeHint')} checked={selected.enabled !== false} disabled={busy}
+                  aria-label={fmt(t('documentChapters.enable'), { title: selected.title || t('documentChapters.untitled') })}
+                  onChange={() => patchChapter(selected.id, { enabled: selected.enabled === false })} data-document-chapter-enabled />
+                <CanvasSettingSwitch label={t('documentChapters.showChapter')} description={t('documentChapters.visibleHint')} checked={!selected.hidden} disabled={busy}
+                  onChange={() => patchChapter(selected.id, { hidden: !selected.hidden }, false)} data-document-chapter-visible />
+                {needsReview(selected) && <p className="document-chapter-review-note text-control">{t('documentChapters.reviewRangeHint')}</p>}
+              </section>
+              <section className="document-chapter-property-group">
+                <h4 className="text-control font-medium">{t('documentChapters.range')}</h4>
+                <p className="text-meta text-ink-muted">{t(selected.endBlockId ? 'documentChapters.rangeManual' : 'documentChapters.rangeAutomatic')}</p>
+                <details className="document-chapter-range-editor">
+                  <summary className="text-control" data-document-chapter-adjust-range>{t('documentChapters.adjustRange')}</summary>
+                  <DocumentBlockPicker key={`start-${selected.id}`} label={t('documentChapters.start')} blocks={outline.blocks} value={selected.startBlockId}
+                    onChange={startBlockId => patchChapter(selected.id, { startBlockId })} disabled={busy} />
+                  <DocumentBlockPicker key={`end-${selected.id}`} label={t('documentChapters.end')} blocks={outline.blocks} value={selected.endBlockId ?? ''}
+                    onChange={endBlockId => patchChapter(selected.id, { endBlockId: endBlockId || undefined })} automatic disabled={busy} />
+                  <p className="text-control text-ink-muted">{t('documentChapters.rangeHint')}</p>
+                </details>
+              </section>
+              <button type="button" onClick={removeChapter} disabled={busy} className="document-chapter-action document-chapter-remove object-action-danger"
+                aria-label={fmt(t('documentChapters.remove'), { title: selected.title })} data-document-chapter-remove>
+                <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />{t('documentChapters.removeShort')}
+              </button>
+            </> : <p className="document-chapter-empty-hint text-control text-ink-muted">{t('documentChapters.selectHint')}</p>}
+          </div>
+        </section>
+      </div>
+
       <footer className="document-chapter-footer">
-        <p id={`${id}-apply-hint`} className="text-meta text-ink-muted" role={nodeData?.isLoading ? 'status' : undefined}
-          data-document-chapter-apply-hint>{t(nodeData?.isLoading ? 'documentChapters.applyAfterGeneration' : 'documentChapters.draftHint')}</p>
+        <div className="document-chapter-save-state">
+          <span className="document-chapter-draft-status text-control" data-pending={hasChanges || undefined}>
+            {hasChanges ? <span className="document-chapter-draft-dot" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+            {t(hasChanges ? 'documentChapters.draftPending' : 'documentChapters.draftCurrent')}
+          </span>
+          <p id={`${id}-apply-hint`} className="text-meta text-ink-muted" role={nodeData?.isLoading ? 'status' : undefined}
+            data-document-chapter-apply-hint>{t(nodeData?.isLoading ? 'documentChapters.applyAfterGeneration' : 'documentChapters.draftHint')}</p>
+        </div>
         <div className="document-chapter-actions">
-          <button type="button" onClick={discard} disabled={busy} className="document-chapter-action" data-document-chapter-discard>{t('documentChapters.discard')}</button>
+          <button type="button" onClick={discard} disabled={busy} className="document-chapter-action document-chapter-action-plain" data-document-chapter-discard>{t('documentChapters.discard')}</button>
           <button type="button" onClick={apply} disabled={busy || !!nodeData?.isLoading || !outline || stale || conflict || !!validation.length}
-            aria-describedby={`${id}-apply-hint`}
-            className="document-chapter-action document-chapter-action-primary" data-document-chapter-apply>{t('documentChapters.apply')}</button>
+            aria-describedby={`${id}-apply-hint`} className="document-chapter-action document-chapter-action-primary" data-document-chapter-apply>{t('documentChapters.apply')}</button>
         </div>
       </footer>
     </div>

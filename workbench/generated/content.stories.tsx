@@ -29,6 +29,7 @@ export const DocumentAttachmentCard = { ...componentStory('DocumentAttachmentCar
 export const DocumentBlockPicker = { ...componentStory('DocumentBlockPicker'), name: "DocumentBlockPicker" };
 export const DocumentChapterButton = { ...componentStory('DocumentChapterButton'), name: "DocumentChapterButton" };
 export const DocumentChapterManager = { ...componentStory('DocumentChapterManager'), name: "DocumentChapterManager" };
+export const DocumentChapterManagerHost = { ...componentStory('DocumentChapterManagerHost'), name: "DocumentChapterManagerHost" };
 export const DocumentEditPreview = { ...componentStory('DocumentEditPreview'), name: "文档替换预览" };
 export const DocumentFreezeButton = { ...componentStory('DocumentFreezeButton'), name: "DocumentFreezeButton" };
 export const DocumentOriginalButton = { ...componentStory('DocumentOriginalButton'), name: "下载原件按钮" };

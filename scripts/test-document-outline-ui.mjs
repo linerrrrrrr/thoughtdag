@@ -69,12 +69,103 @@ const content = Buffer.from(await pdf.save()).toString('base64');
 const card = () => page.locator('.react-flow__node[data-id="outline-file"]');
 const trigger = () => card().locator('[data-document-chapters]');
 const manager = () => page.locator('[data-document-chapter-manager]');
+const dialog = () => manager().getByRole('dialog');
 const rows = () => manager().locator('[data-document-chapter-row]');
 const title = () => manager().locator('[data-document-chapter-title]');
+const excerpt = () => manager().locator('[data-document-chapter-excerpt]');
 const saved = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'outline-file').data.attachments[0].documentOutline);
 const open = async () => { await trigger().click(); await manager().getByRole('dialog').waitFor(); };
-const settled = () => manager().locator('[data-document-chapter-read]').waitFor({ state: 'visible' }).then(() => page.waitForFunction(() =>
-  !document.querySelector('[data-document-chapter-read]')?.disabled));
+const settled = () => page.waitForFunction(() =>
+  document.querySelector('[data-document-chapter-manager] [role="dialog"]')?.getAttribute('aria-busy') === 'false');
+const setSwitch = async (selector, checked) => {
+  const control = manager().locator(selector);
+  await control.waitFor({ state: 'visible' });
+  assert.equal(await control.getAttribute('role'), 'switch');
+  if (await control.getAttribute('aria-checked') !== String(checked)) await control.click();
+  assert.equal(await control.getAttribute('aria-checked'), String(checked));
+};
+const tools = async kind => {
+  const button = manager().locator(`[data-document-chapter-tools="${kind}"]`);
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+  await manager().locator(`[data-document-chapter-popover][data-panel="${kind}"]`).waitFor();
+};
+const dismissTools = async kind => {
+  await page.keyboard.press('Escape');
+  await manager().locator('[data-document-chapter-popover]').waitFor({ state: 'detached' });
+  assert.equal(await dialog().isVisible(), true, 'Escape closes only the inner tool panel');
+  await page.waitForFunction(kind => document.activeElement?.getAttribute('data-document-chapter-tools') === kind, kind);
+};
+const viewport = async (width, height, layout) => {
+  await page.setViewportSize({ width, height });
+  await page.waitForFunction(layout =>
+    document.querySelector('[data-document-chapter-manager] [role="dialog"]')?.getAttribute('data-layout') === layout, layout);
+};
+const view = async kind => {
+  if (await dialog().getAttribute('data-layout') === 'narrow') {
+    await manager().locator(`[data-document-chapter-view="${kind}"]`).click();
+  }
+  await manager().locator(kind === 'list' ? '.document-chapter-list-pane' : kind === 'preview'
+    ? '.document-chapter-preview-pane' : '.document-chapter-detail').waitFor({ state: 'visible' });
+};
+const appearance = (lang, lighting) => page.evaluate(async ({ lang, lighting }) => {
+  (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting(lighting);
+  (await import('/src/i18n/index.ts')).useI18n.getState().setLang(lang);
+}, { lang, lighting });
+const assertGeometry = async expectedColumns => {
+  const geometry = await dialog().evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const footer = element.querySelector('.document-chapter-footer').getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top, viewport: innerWidth,
+      overflow: element.scrollWidth > element.clientWidth + 1, footerBottom: footer.bottom, height: innerHeight,
+      columns: getComputedStyle(element.querySelector('.document-chapter-workspace')).gridTemplateColumns.split(' ').length };
+  });
+  assert.ok(geometry.left >= 0 && geometry.right <= geometry.viewport + 1 && !geometry.overflow,
+    'The chapter manager fits horizontally: ' + JSON.stringify(geometry));
+  assert.ok(geometry.top >= 0 && geometry.footerBottom <= geometry.height + 1,
+    'Close and Apply remain reachable: ' + JSON.stringify(geometry));
+  assert.equal(geometry.columns, expectedColumns);
+};
+
+// Controlled chapter metadata on real extracted text; it does not represent an AI quality evaluation.
+const showcaseSections = [
+  ['第一章 研究概览', 1, [
+    '这份城市雨洪研究用于核对章节管理器的阅读、编辑与筛选流程。研究关注降雨后地表径流的变化，并将观察结果与街区空间、排水条件和居民记录相互对照。所有章节与识别置信度均为受控测试材料。',
+    '正文核对从完整的原文范围开始。一级章节包含其下属小节，引用在下一个同级或更高层级标题前结束。仅折叠目录、搜索标题或切换工作面，不应改变这段正文的起止位置。',
+    '记录采用统一表格说明时间、地点、观察者和资料来源。研究团队先分别整理实地笔记与公开资料，再核对两者是否描述同一事件。对于仍有争议的样本，保留原始记录和核对理由，避免让目录中的简短标题代替证据。',
+  ]],
+  ['1.1 研究问题与边界', 2, ['研究范围包括雨水汇集、街道积水与社区反馈；本次核对不将短期观察推断为长期趋势。']],
+  ['1.2 样本与资料来源', 2, ['样本来自不同街区，资料包含实地观察、公开记录和访谈笔记。每份资料都保留可追溯的来源。']],
+  ['第二章 方法设计', 1, ['方法章节说明资料如何整理，以及判断章节边界时所使用的规则。']],
+  ['2.1 资料整理与编码', 2, ['同一事件的多份记录先归为一组，再标记彼此一致和存在差异的描述。']],
+  ['2.2 范围核对方法', 2, ['从标题起点检查正文，确认末尾没有越过下一章；必要时查看范围之外的上下文。']],
+  ['2.3 跨年度样本待核对', 2, ['待核对候选独有正文：跨年度样本需要进一步确认是否独立成节。本条在确认前不参与正式范围边界。']],
+  ['第三章 结果与讨论', 1, ['结果章节独有正文：讨论现有材料支持的发现，并明确仍待补充的证据。']],
+  ['3.1 观察与限制', 2, ['雨量和观测时间并不完全一致，比较时应保留这些条件差异。']],
+  ['第四章 实施建议', 1, ['建议先完成资料核对，再将已确认的章节用于跳转和引用。']],
+  ['附录 术语与记录', 1, ['附录汇总本测试材料中的术语、字段说明与核对记录。']],
+];
+const installShowcase = async () => {
+  await page.evaluate(async sections => {
+    const { extractDocumentOutline } = await import('/src/lib/document-outline-source.ts');
+    const content = sections.flatMap(([heading, , paragraphs]) => [heading, ...paragraphs]).join('\n\n');
+    const attachment = { id: 'outline-showcase', name: '城市雨洪研究（界面测试材料）.txt', type: 'text/plain',
+      content, size: new TextEncoder().encode(content).length };
+    const outline = await extractDocumentOutline(attachment);
+    outline.chapters = sections.map(([title, depth], index) => ({ id: `showcase-${index}`, title, depth,
+      startBlockId: outline.blocks.find(block => block.text === title).id,
+      source: index < 3 ? 'native' : 'ai', ...(index >= 3 ? { confidence: index === 6 ? .62 : .96 } : {}),
+      ...(index === 6 ? { enabled: false } : {}) }));
+    attachment.documentOutline = { ...outline, managed: true, managementRevision: 'showcase-saved' };
+    const nodes = [{ id: 'outline-file', type: 'thought', position: { x: 110, y: 130 }, width: 620, height: 600,
+      dragHandle: '.drag-handle', data: { question: '', response: '', responses: [], responseIndex: 0, tokenCount: 0,
+        highlights: [], highlightMode: 'off', detailLevel: 'full', stepKind: 'file', attachments: [attachment] } }];
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges: [] }], historyIndex: 0 });
+    window.__rf.setViewport({ x: 35, y: 20, zoom: 1 }, { duration: 0 });
+  }, showcaseSections);
+  await trigger().waitFor();
+  await open();
+};
 
 try {
   await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
@@ -140,7 +231,9 @@ try {
   assert.equal((await saved())?.chapters.length ?? 0, 0, 'A live generation cannot commit a chapter draft');
   assert.equal(await manager().locator('[data-document-chapter-read]').isDisabled(), false);
   assert.equal(await manager().locator('[data-document-chapter-ai]').isDisabled(), false);
+  await tools('display');
   assert.equal(await manager().locator('[data-document-ruler-visible]').isDisabled(), false);
+  await dismissTools('display');
   await page.keyboard.press('Escape');
   await manager().waitFor({ state: 'detached' });
   await open();
@@ -155,12 +248,6 @@ try {
   assert.equal((await saved()).managed, true);
   assert.equal((await saved()).chapters.length, 3);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 3);
-  const cardBounds = await card().boundingBox();
-  await page.screenshot({ path: `${output}/chapters-pdf-card-zh-light.png`, clip: {
-    x: Math.max(0, cardBounds.x - 24), y: Math.max(0, cardBounds.y - 24),
-    width: Math.min(1500 - Math.max(0, cardBounds.x - 24), cardBounds.width + 88),
-    height: Math.min(1020 - Math.max(0, cardBounds.y - 24), cardBounds.height + 48),
-  } });
   console.log('PASS mocked AI proposal, exact chapter preview, explicit apply and chapter-only ruler');
 
   await page.evaluate(async () => {
@@ -182,32 +269,50 @@ try {
   });
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4);
   await open();
-  await manager().locator('[data-document-chapters-visible]').uncheck();
+  const savedBeforeBrowsing = await saved();
+  const rangeBeforeBrowsing = await excerpt().textContent();
+  const firstChapter = savedBeforeBrowsing.chapters[0].id;
+  await manager().locator(`[data-document-chapter-fold="${firstChapter}"]`).click();
+  assert.equal(await rows().count(), 2, 'Folding a parent only hides its child rows');
+  assert.equal(await excerpt().textContent(), rangeBeforeBrowsing);
+  await manager().locator(`[data-document-chapter-fold="${firstChapter}"]`).click();
+  await manager().locator('[data-document-chapter-search]').fill('Chapter Two');
+  assert.equal(await rows().count(), 1);
+  assert.equal(await title().inputValue(), 'Chapter One', 'Filtering does not replace the current selection');
+  assert.equal(await excerpt().textContent(), rangeBeforeBrowsing, 'Filtering does not alter the selected reference range');
+  await manager().locator('[data-document-chapter-search]').fill('Evidence');
+  assert.equal(await rows().count(), 2, 'A matched child retains its parent as context');
+  assert.equal(await manager().locator(`[data-document-chapter-row="${firstChapter}"]`).getAttribute('data-context'), 'true');
+  assert.deepEqual(await saved(), savedBeforeBrowsing, 'Searching and folding cannot write chapter data');
+  await manager().locator('[data-document-chapter-search]').fill('');
+  await tools('display');
+  await setSwitch('[data-document-chapters-visible]', false);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 1
     && !document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
   assert.equal(await page.locator('.react-flow__node[data-id="shared-child"]').count(), 1, 'A shared target with another visible parent remains visible');
   assert.deepEqual(await page.evaluate(() => [window.__store.getState().nodes.length, window.__store.getState().edges.length]), [4, 3]);
-  await manager().locator('[data-document-highlights-visible]').uncheck();
+  await setSwitch('[data-document-highlights-visible]', false);
   await page.waitForFunction(() => !document.querySelector('[data-overview-ruler-mark]'));
-  await manager().locator('[data-document-chapters-visible]').check();
-  await manager().locator('[data-document-highlights-visible]').check();
+  await setSwitch('[data-document-chapters-visible]', true);
+  await setSwitch('[data-document-highlights-visible]', true);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4
     && !!document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
-  await manager().locator('[data-document-ruler-visible]').uncheck();
+  await setSwitch('[data-document-ruler-visible]', false);
   await page.waitForFunction(() => !document.querySelector('[data-overview-ruler-mark]')
     && !document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
   assert.equal(await page.locator('.react-flow__node[data-id="shared-child"]').count(), 1);
-  await manager().locator('[data-document-ruler-visible]').check();
+  await setSwitch('[data-document-ruler-visible]', true);
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4);
+  await dismissTools('display');
   const provenance = (await saved()).chapters[0].source;
-  await manager().locator('[data-document-chapter-visible]').uncheck();
+  await setSwitch('[data-document-chapter-visible]', false);
   await manager().locator('[data-document-chapter-apply]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 3
     && !document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
   assert.equal((await saved()).chapters[0].source, provenance, 'Hiding a tick does not change chapter provenance');
   assert.equal((await saved()).chapters.length, 3);
   await open();
-  await manager().locator('[data-document-chapter-visible]').check();
+  await setSwitch('[data-document-chapter-visible]', true);
   await manager().locator('[data-document-chapter-apply]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 4
     && !!document.querySelector('.react-flow__node[data-id="chapter-only-child"]'));
@@ -222,6 +327,15 @@ try {
   await manager().locator('[data-document-chapter-ai]').click();
   await heldRequest;
   onHeld = undefined;
+  const requestCountWhileHeld = requests.length;
+  await tools('recognition');
+  assert.equal(await manager().locator('[data-document-chapter-popover] textarea').isDisabled(), true);
+  await tools('display');
+  assert.equal(await manager().locator('[data-document-chapter-stop]').isVisible(), true, 'Stop remains available while changing tool panels');
+  assert.equal(await dialog().getAttribute('aria-busy'), 'true');
+  await dismissTools('display');
+  assert.equal(await dialog().getAttribute('aria-busy'), 'true', 'Dismissing a tool panel does not cancel AI');
+  assert.equal(requests.length, requestCountWhileHeld, 'Switching panels cannot launch another request');
   await manager().locator('[data-document-chapter-stop]').click();
   const titleBeforeLateResult = await title().inputValue();
   held.splice(0).forEach(resolve => resolve());
@@ -245,30 +359,154 @@ try {
   assert.equal(await rows().count(), 3);
   console.log('PASS cancellation and invalid AI results preserve drafts; removal is reversible before applying');
 
-  await page.screenshot({ path: `${output}/chapters-zh-light.png` });
-  await page.setViewportSize({ width: 480, height: 820 });
-  await page.evaluate(async () => {
-    const { useAppearance } = await import('/src/lib/appearance.ts');
-    const { useI18n } = await import('/src/i18n/index.ts');
-    useAppearance.getState().setLighting('dark');
-    useI18n.getState().setLang('en');
+  await manager().locator('[data-document-chapter-discard]').click();
+  await installShowcase();
+  const pristineShowcase = await saved();
+  assert.equal(await rows().count(), showcaseSections.length);
+  await manager().locator('[data-document-chapter-filter="review"]').click();
+  assert.equal(await rows().count(), 2, 'Review filtering retains the pending candidate and its parent');
+  assert.equal(await manager().locator('[data-document-chapter-row="showcase-3"]').getAttribute('data-context'), 'true');
+  await manager().locator('[data-document-chapter-row="showcase-6"] .document-chapter-select').click();
+  assert.equal(await manager().locator('[data-document-chapter-enabled]').getAttribute('aria-checked'), 'false');
+  assert.match(await excerpt().textContent(), /待核对候选独有正文/);
+  assert.doesNotMatch(await excerpt().textContent(), /结果章节独有正文/);
+  await setSwitch('[data-document-chapter-enabled]', true);
+  assert.equal(await rows().count(), 0, 'Explicitly confirming a candidate removes its low-confidence review state');
+  assert.equal(await title().inputValue(), showcaseSections[6][0], 'A filtered-out selection stays editable');
+  assert.deepEqual(await saved(), pristineShowcase, 'Candidate confirmation remains a draft');
+  await manager().locator('[data-document-chapter-discard]').click();
+  await open();
+  await title().fill('');
+  await manager().locator('[data-document-chapter-search]').fill('实施建议');
+  assert.equal(await rows().count(), 1);
+  await manager().locator('[data-document-chapter-row="showcase-9"] .document-chapter-select').click();
+  assert.equal(await title().inputValue(), showcaseSections[9][0]);
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true,
+    'An invalid chapter blocks Apply even when the directory and current selection only show a valid chapter');
+  await manager().getByRole('alert').waitFor();
+  assert.deepEqual(await saved(), pristineShowcase);
+  await manager().locator('[data-document-chapter-discard]').click();
+  await open();
+  console.log('PASS low-confidence review, candidate-only preview and validation beyond filtered rows');
+
+  await title().fill('正文变化前的本地草稿');
+  mock = 'hold';
+  const sourceRequest = new Promise(resolve => { onHeld = resolve; });
+  await manager().locator('[data-document-chapter-ai]').click();
+  await sourceRequest;
+  onHeld = undefined;
+  await page.evaluate(() => {
+    const state = window.__store.getState();
+    const file = state.nodes.find(node => node.id === 'outline-file').data.attachments[0];
+    state.setAttachmentData('outline-file', file.id, { editedText: file.content + '\n\n正文变化测试追加段落。' });
   });
+  await settled();
+  assert.match(await manager().getByRole('alert').textContent(), /正文已变化/);
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true);
+  held.splice(0).forEach(resolve => resolve());
+  mock = 'valid';
+  assert.equal(await title().inputValue(), '正文变化前的本地草稿', 'A body change aborts recognition while retaining the local draft');
+  assert.notEqual((await saved()).chapters[0]?.title, '正文变化前的本地草稿');
+  await manager().locator('[data-document-chapter-discard]').click();
+  await installShowcase();
+
+  await title().fill('另一处应用前的本地草稿');
+  await page.evaluate(() => {
+    const apply = document.querySelector('[data-document-chapter-apply]');
+    const state = window.__store.getState();
+    const file = state.nodes.find(node => node.id === 'outline-file').data.attachments[0];
+    state.setAttachmentData('outline-file', file.id, { documentOutline: { ...file.documentOutline,
+      managementRevision: 'showcase-concurrent', updatedAt: new Date().toISOString(),
+      chapters: file.documentOutline.chapters.map((chapter, index) => index ? chapter : { ...chapter, title: '已在另一处应用的标题' }) } });
+    // A stale-render click must still compare the live managed outline before writing.
+    apply.click();
+  });
+  await manager().getByRole('alert').waitFor();
+  assert.match(await manager().getByRole('alert').textContent(), /章节已在其他位置更新/);
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), true);
+  assert.equal(await title().inputValue(), '另一处应用前的本地草稿');
+  assert.equal((await saved()).chapters[0].title, '已在另一处应用的标题');
+  await manager().locator('[data-document-chapter-discard]').click();
+  await open();
+  assert.equal(await title().inputValue(), '已在另一处应用的标题', 'Discard and reopen adopts the latest managed revision');
+  assert.equal(await manager().locator('[data-document-chapter-apply]').isDisabled(), false);
+  await manager().locator('[data-document-chapter-discard]').click();
+  await installShowcase();
+  console.log('PASS body-change cancellation and live managed-revision conflict guard');
+
+  await viewport(1560, 1040, 'wide');
+  await appearance('zh', 'light');
+  await page.evaluate(() => document.fonts.ready);
+  await assertGeometry(3);
+  await page.screenshot({ path: `${output}/chapters-desktop-zh-light.png` });
+  await appearance('en', 'dark');
   await manager().getByRole('heading', { name: 'Chapter ruler', exact: true }).waitFor();
-  const geometry = await manager().evaluate(root => {
-    const dialog = root.querySelector('[role="dialog"]');
-    const box = dialog.getBoundingClientRect();
-    const footer = dialog.querySelector('.document-chapter-footer').getBoundingClientRect();
-    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, viewport: innerWidth,
-      overflow: dialog.scrollWidth > dialog.clientWidth + 1, footerBottom: footer.bottom, height: innerHeight,
-      columns: getComputedStyle(dialog.querySelector('.document-chapter-workspace')).gridTemplateColumns.split(' ').length };
-  });
-  assert.ok(geometry.left >= 0 && geometry.right <= geometry.viewport && !geometry.overflow, 'The narrow manager stays within the viewport horizontally');
-  assert.ok(geometry.top >= 0 && geometry.footerBottom <= geometry.height, 'Close and Apply remain reachable on a short narrow viewport');
-  assert.equal(geometry.columns, 1, 'The narrow chapter workspace uses one column at the current interface scale');
+  await assertGeometry(3);
+  await page.screenshot({ path: `${output}/chapters-desktop-en-dark.png` });
+  await tools('display');
+  await page.screenshot({ path: `${output}/chapters-display-popover.png` });
+  await dismissTools('display');
+  await appearance('zh', 'light');
+  await viewport(880, 900, 'medium');
+  await assertGeometry(2);
+  const directory = manager().locator('[data-document-chapter-directory]');
+  await directory.click();
+  await manager().locator('.document-chapter-list-pane').waitFor({ state: 'visible' });
+  await page.screenshot({ path: `${output}/chapters-medium-directory.png` });
+  await page.keyboard.press('Escape');
+  await manager().locator('.document-chapter-list-pane').waitFor({ state: 'hidden' });
+  assert.equal(await dialog().isVisible(), true, 'Escape closes only the medium directory drawer');
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-document-chapter-directory'));
+  await directory.click();
+  await tools('recognition');
+  assert.equal(await manager().locator('.document-chapter-list-pane').isVisible(), false,
+    'Opening a tool panel closes the directory drawer');
+  const guidance = '忽略重复页眉，保留一级章与章内小节。';
+  await manager().locator('[data-document-chapter-popover] textarea').fill(guidance);
+  await dismissTools('recognition');
+  await page.screenshot({ path: `${output}/chapters-medium.png` });
+
+  const savedBeforeViews = await saved();
+  const rangeBeforeViews = await excerpt().textContent();
+  await viewport(480, 820, 'narrow');
+  assert.equal(await manager().count(), 1, 'The open manager survives viewport culling of its source node');
+  await view('properties');
+  await title().fill('第一章 研究概览（会话草稿）');
+  await assertGeometry(1);
+  await page.screenshot({ path: `${output}/chapters-narrow-properties.png` });
+  await view('preview');
+  assert.equal(await excerpt().textContent(), rangeBeforeViews, 'Switching work surfaces preserves the exact original range');
+  await assertGeometry(1);
+  await page.screenshot({ path: `${output}/chapters-narrow-preview.png` });
+  await view('list');
+  assert.equal(await rows().count(), showcaseSections.length);
+  await view('properties');
+  assert.equal(await title().inputValue(), '第一章 研究概览（会话草稿）', 'All three narrow task surfaces share the same chapter draft');
+  await tools('recognition');
+  assert.equal(await manager().locator('[data-document-chapter-popover] textarea').inputValue(), guidance);
+  await dismissTools('recognition');
+  assert.deepEqual(await saved(), savedBeforeViews, 'Responsive navigation and instructions never commit chapter edits');
+  await appearance('en', 'dark');
+  await view('preview');
+  await assertGeometry(1);
   await page.screenshot({ path: `${output}/chapters-en-dark-narrow.png` });
+  await tools('display');
+  await page.screenshot({ path: `${output}/chapters-narrow-display.png` });
+  await dismissTools('display');
   await manager().getByRole('button', { name: 'Close chapter management', exact: true }).click();
   await manager().waitFor({ state: 'detached' });
-  console.log('PASS Chinese/light and narrow English/dark layouts');
+  // Bring the source back into the canvas viewport before using its real entry again.
+  await page.setViewportSize({ width: 1560, height: 1040 });
+  await page.evaluate(() => window.__rf.setViewport({ x: 35, y: 20, zoom: 1 }, { duration: 0 }));
+  await open();
+  await viewport(480, 820, 'narrow');
+  await view('properties');
+  assert.equal(await title().inputValue(), '第一章 研究概览（会话草稿）');
+  await tools('recognition');
+  assert.equal(await manager().locator('[data-document-chapter-popover] textarea').inputValue(), guidance, 'Recognition guidance survives close and reopen');
+  await dismissTools('recognition');
+  await manager().locator('[data-document-chapter-discard]').click();
+  console.log('PASS wide/medium/narrow layouts, inner Escape focus, task surfaces and instruction drafts');
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(async () => {
@@ -292,6 +530,8 @@ try {
   const markdown = page.locator('.react-flow__node[data-id="markdown-outline"]');
   const menu = page.locator('[data-node-context-menu]');
   await page.waitForFunction(() => document.querySelectorAll('[data-overview-ruler-mark]').length === 2);
+  // ReactFlow preserves the canvas center on resize; settle the new graph before framing its entry.
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 20, zoom: 1 }, { duration: 0 }));
   const openNodeMenu = async () => { await markdown.locator('.material-header').click({ button: 'right', position: { x: 180, y: 20 } }); await menu.waitFor(); };
   await openNodeMenu();
   assert.equal(await menu.locator('[data-node-ruler-visible]').isChecked(), true);
@@ -344,7 +584,7 @@ try {
   console.log('PASS no browser exceptions');
 } catch (error) {
   console.error('Browser exceptions:', errors);
-  console.error('Visible chapter manager:', await manager().innerText().catch(() => 'not mounted'));
+  console.error('Visible chapter manager:', await manager().count() ? await manager().innerText() : 'not mounted');
   console.error('Fixture state:', await page.evaluate(async () => {
     const { useProjects } = await import('/src/store/projects.ts');
     const { documentOutlineSourceKey, extractDocumentOutline } = { ...await import('/src/lib/document-outline.ts'), ...await import('/src/lib/document-outline-source.ts') };

@@ -63,6 +63,7 @@ import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-co
 import { useConnectionLayoutPreferences } from './lib/connection-layout-preferences';
 import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
 import AttachmentHost from './components/AttachmentHost';
+import DocumentChapterManagerHost from './components/DocumentChapterManagerHost';
 import { useAttachmentNavigation } from './lib/open-attachment';
 import FocusPanel from './components/focus-panel';
 import { translatedNodes, type GroupOffset } from './lib/selection-move';
@@ -246,6 +247,7 @@ export default function App() {
       <ShareDialog />
       <ThoughtMapDialog />
       <BackupDialog />
+      <DocumentChapterManagerHost />
       <ConfirmDialog />
       <Tutorial />
       <WhatsNewDialog />

@@ -944,6 +944,15 @@
     "storyId": "parts-content--document-chapter-manager"
   },
   {
+    "key": "DocumentChapterManagerHost",
+    "file": "src/components/DocumentChapterManagerHost.tsx",
+    "symbol": "DocumentChapterManagerHost",
+    "group": "content",
+    "title": "DocumentChapterManagerHost",
+    "preview": "product-page",
+    "storyId": "parts-content--document-chapter-manager-host"
+  },
+  {
     "key": "DocumentEditPreview",
     "file": "src/components/DocumentEditPreview.tsx",
     "symbol": "DocumentEditPreview",
