@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { DOMParser } from '@xmldom/xmldom';
 import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
@@ -135,6 +136,29 @@ function nativeEditingState() {
     mathSelectionType: window.Asc?.c_oAscTypeSelectElement?.Math ?? null,
     currentParagraph: current?.GetCurrentParagraph?.()?.GetText?.() ?? null,
     settings };
+}
+
+function mathRunProfile(source) {
+  const math = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const xml = new DOMParser().parseFromString(source, 'application/xml');
+  const equation = xml.getElementsByTagNameNS(math, 'oMath')[0];
+  assert.ok(equation, 'The saved first equation must remain Office Math');
+  const toggle = (run, name) => {
+    const element = run.getElementsByTagNameNS(word, name)[0];
+    if (!element) return null;
+    return !['0', 'off', 'false'].includes(element.getAttributeNS(word, 'val'));
+  };
+  const runs = Array.from(equation.getElementsByTagNameNS(math, 'r')).map((run, index) => {
+    const text = Array.from(run.getElementsByTagNameNS(math, 't')).map(element => element.textContent).join('');
+    const ancestors = [];
+    for (let element = run.parentNode; element && element !== equation; element = element.parentNode) ancestors.unshift(element.localName);
+    return { index, text, normalized: text.normalize('NFKC'), ancestors,
+      style: { mathStyle: run.getElementsByTagNameNS(math, 'sty')[0]?.getAttributeNS(math, 'val') ?? null,
+        wordBold: toggle(run, 'b'), wordItalic: toggle(run, 'i') } };
+  });
+  return { text: runs.map(run => run.normalized).join(''), runs,
+    marker: runs.find(run => run.normalized.includes('R')), suffix: runs.find(run => run.normalized.includes('α')) };
 }
 
 async function verifySdkProvenance(context) {
@@ -390,6 +414,95 @@ try {
   assert.equal(requests.at(-1).content, changed.toString('base64'));
   await page.screenshot({ path: path.join(path.dirname(output), 'reopened.png') });
   check('Reopening supplies the committed DOCX revision and the real native editor retains the edited equation');
+
+  phase('type-middle-division-before-distinct-styled-suffix-runs');
+  const normalizeMath = text => text.normalize('NFKC').replace(/\s+/g, '');
+  const inOrder = (text, markers) => {
+    let position = -1;
+    return markers.every(marker => {
+      position = text.indexOf(marker, position + 1);
+      return position >= 0;
+    });
+  };
+  const firstMathText = async () => {
+    const model = await frame.evaluate(nativeMathGeometry);
+    assert.equal(model?.equations.length, 1, 'The middle-division probe must edit the existing first equation');
+    return model.equations[0].text;
+  };
+  const saveMiddleSnapshot = async name => {
+    await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="true"]'));
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="false"][data-office-saving="false"]'), undefined, { timeout: 120000 });
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'Saving the probe must preserve its native document caret');
+    const bytes = await readCommittedOfficeDocument(page);
+    const document = await inspectOfficeDocument(bytes);
+    await writeFile(path.join(path.dirname(output), name + '.docx'), bytes);
+    await writeFile(path.join(path.dirname(output), name + '.xml'), document.source);
+    await page.screenshot({ path: path.join(path.dirname(output), name + '.png') });
+    return { document, profile: mathRunProfile(document.source), revision: sha256(bytes) };
+  };
+  await clickEquation(frameElement, geometry, 2);
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.type('R', { delay: 90 });
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ArrowLeft');
+  report.middleDivide = { before: await firstMathText(), beforeState: await frame.evaluate(nativeEditingState) };
+  assert.ok(inOrder(normalizeMath(report.middleDivide.before), ['x=1', 'R', 'α']),
+    'The real keyboard setup must insert R before the existing α suffix');
+  const beforeDivide = await saveMiddleSnapshot('mid-equation-divide-before');
+  report.middleDivide.beforeSaved = { ...beforeDivide.profile, revision: beforeDivide.revision };
+  assert.ok(beforeDivide.profile.marker && beforeDivide.profile.suffix);
+  assert.notEqual(beforeDivide.profile.marker.index, beforeDivide.profile.suffix.index,
+    'The setup must create separate right-hand R and α math runs');
+  assert.notDeepEqual(beforeDivide.profile.marker.style, beforeDivide.profile.suffix.style,
+    'Native Ctrl+B must give R a different style from the existing α suffix');
+
+  await page.keyboard.type('x_1/', { delay: 90 });
+  await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  report.middleDivide.afterInput = await firstMathText();
+  report.middleDivide.afterInputState = await frame.evaluate(nativeEditingState);
+  await page.screenshot({ path: path.join(path.dirname(output), 'mid-equation-divide-input.png') });
+  // Collect the native history, caret and saved XML before enforcing ordering.
+  // A misplaced operator must leave concrete evidence, rather than stopping
+  // before the signed callback has returned the resulting DOCX.
+  await page.keyboard.press('Control+z');
+  report.middleDivide.undone = await firstMathText();
+  await page.keyboard.press('Control+y');
+  report.middleDivide.redone = await firstMathText();
+  await page.keyboard.type('k');
+  report.middleDivide.withCaretText = await firstMathText();
+  await page.screenshot({ path: path.join(path.dirname(output), 'mid-equation-divide-caret.png') });
+  await page.keyboard.press('Backspace');
+  report.middleDivide.afterBackspace = await firstMathText();
+  const afterDivide = await saveMiddleSnapshot('mid-equation-divide-saved');
+  report.middleDivide.afterSaved = { ...afterDivide.profile, revision: afterDivide.revision, structures: afterDivide.document.structures };
+
+  assert.ok(inOrder(normalizeMath(report.middleDivide.afterInput), ['/', 'R', 'α']),
+    'Converting x_1 before a typed slash must retain that slash before every existing suffix run');
+  assert.ok(inOrder(normalizeMath(report.middleDivide.withCaretText), ['/', 'k', 'R', 'α']),
+    'Continued typing must stay after the slash and before both styled suffix runs');
+  assert.notEqual(normalizeMath(report.middleDivide.undone), normalizeMath(report.middleDivide.afterInput),
+    'Native Undo must revert the latest middle-division change');
+  assert.equal(normalizeMath(report.middleDivide.redone), normalizeMath(report.middleDivide.afterInput),
+    'Native Redo must restore the middle division and suffix');
+  assert.equal(normalizeMath(report.middleDivide.afterBackspace), normalizeMath(report.middleDivide.afterInput),
+    'Backspace must remove only the character typed at the division caret');
+  assert.ok(afterDivide.document.structures.sSub >= 1, 'Typing x_1/ must create an OMML subscript before the division marker');
+  assert.ok(inOrder(normalizeMath(afterDivide.profile.text), ['/', 'R', 'α']),
+    'The saved OMML must keep the slash before R and α');
+  assert.equal((afterDivide.profile.text.match(/R/g) ?? []).length, 1, 'The right-hand R must be preserved exactly once');
+  assert.equal((afterDivide.profile.text.match(/α/g) ?? []).length, 1, 'The original α must be preserved exactly once');
+  assert.ok(afterDivide.profile.marker && afterDivide.profile.suffix);
+  assert.notEqual(afterDivide.profile.marker.index, afterDivide.profile.suffix.index,
+    'The differently styled suffix runs must remain separate in saved OMML');
+  assert.deepEqual(afterDivide.profile.marker.style, beforeDivide.profile.marker.style, 'The right-hand R style must survive conversion');
+  assert.deepEqual(afterDivide.profile.suffix.style, beforeDivide.profile.suffix.style, 'The original α style must survive conversion');
+  assert.deepEqual(afterDivide.profile.marker.ancestors, beforeDivide.profile.marker.ancestors, 'The right-hand R must stay outside the new subscript');
+  assert.deepEqual(afterDivide.profile.suffix.ancestors, beforeDivide.profile.suffix.ancestors, 'The original α must stay outside the new subscript');
+  check('A typed middle division preserves the slash, distinct suffix styles, native caret and history in saved OMML');
+  geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
 
   phase('insert-native-equation-shortcut');
   await clickEquation(frameElement, geometry);
