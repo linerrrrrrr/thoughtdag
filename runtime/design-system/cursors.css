@@ -55,10 +55,10 @@ pre[tabindex], [data-cursor="text"], [data-markdown-edit-surface] > .material-co
 body[data-palette-dragging], body[data-palette-dragging] *,
 body[data-minimap-dragging], body[data-minimap-dragging] * { cursor: grabbing !important; }
 
-/* Library gestures own their pointer across neighboring cards and the exposed
-   canvas. Publish once per gesture rather than rewriting every card's role. */
-.canvas-library-page[data-library-dragging], .canvas-library-page[data-library-dragging] *,
-.canvas-library-page[data-library-dragging] + .canvas-library-side-dismiss { cursor: grabbing !important; }
+/* Each library surface publishes its own gesture without changing the other
+   surface's cursor. */
+.canvas-library-nav[data-library-dragging], .canvas-library-nav[data-library-dragging] *,
+.canvas-library-main[data-library-dragging], .canvas-library-main[data-library-dragging] * { cursor: grabbing !important; }
 .canvas-library-page[data-library-resizing], .canvas-library-page[data-library-resizing] *,
 .canvas-library-page[data-library-resizing] + .canvas-library-side-dismiss { cursor: ew-resize !important; }
 

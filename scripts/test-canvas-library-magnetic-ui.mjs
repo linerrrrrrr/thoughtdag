@@ -13,6 +13,7 @@ const library = page => page.locator('[data-canvas-library]');
 const main = page => library(page).locator('main');
 const card = (page, id) => main(page).locator(`[data-canvas-library-card="${id}"]`);
 const folder = (page, id) => library(page).locator(`aside [data-library-folder="${id}"]`);
+const sidebarCanvas = (page, id) => library(page).locator(`aside [data-library-sidebar-canvas="${id}"]`);
 const clone = value => JSON.parse(JSON.stringify(value));
 const nearly = (actual, expected, label, tolerance = 1.5) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected}, received ${actual}`);
@@ -73,12 +74,13 @@ async function dimensions(page) {
   });
 }
 
-async function pointerDrag(page, source, destination, { release = true } = {}) {
+async function pointerDrag(page, source, destination, { release = true, hold = 0 } = {}) {
   const bounds = await source.boundingBox();
   assert.ok(bounds, 'The real drag source has a rendered rectangle');
   const start = { x: bounds.x + bounds.width * .45, y: bounds.y + Math.min(bounds.height * .3, 55) };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
+  if (hold) await page.waitForTimeout(hold);
   await page.mouse.move(start.x + 12, start.y + 3, { steps: 3 });
   await page.locator('.canvas-library-drag-preview').waitFor();
   const target = typeof destination === 'function' ? await destination() : destination;
@@ -89,6 +91,204 @@ async function pointerDrag(page, source, destination, { release = true } = {}) {
     await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
     await frames(page);
   }
+}
+
+async function cardLayout(page) {
+  return main(page).locator('[data-canvas-library-card]').evaluateAll(elements => elements.map(element => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { id: element.dataset.canvasLibraryCard, x, y, width, height, visibility: getComputedStyle(element).visibility };
+  }));
+}
+
+async function checkSidebarAvatar(page, sourceBounds, sourceRow) {
+  const preview = page.locator('.canvas-library-drag-preview');
+  assert.equal(await preview.locator('.canvas-library-sidebar-canvas').count(), 1, 'A directory drag keeps its directory-row appearance');
+  assert.equal(await preview.locator('.canvas-library-card').count(), 0, 'A directory drag never becomes an overview card');
+  const bounds = await preview.boundingBox();
+  nearly(bounds.width, sourceBounds.width, 'The directory avatar keeps the directory row width');
+  nearly(bounds.height, sourceBounds.height, 'The directory avatar keeps the directory row height');
+  const measure = row => [...row.children].map(button => {
+    const { width, height } = button.getBoundingClientRect(), style = getComputedStyle(button);
+    return { width, height, fontSize: style.fontSize, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight };
+  });
+  assert.deepEqual(await preview.locator('.canvas-library-sidebar-canvas').evaluate(measure), await sourceRow.evaluate(measure),
+    'The detached directory avatar preserves both the name and action button geometry');
+}
+
+async function checkDragSurfaceIsolation(page, ids, output) {
+  const nav = library(page).locator('aside');
+  await folder(page, ids.folder).click();
+  await frames(page);
+  const before = await catalog(page), mainBefore = await cardLayout(page);
+  const row = sidebarCanvas(page, ids.source).locator('..');
+  const sourceBounds = await row.boundingBox();
+  const targetBounds = await sidebarCanvas(page, ids.target).boundingBox();
+  const target = { x: targetBounds.x + targetBounds.width * .55, y: targetBounds.y + targetBounds.height * .85 };
+  await pointerDrag(page, sidebarCanvas(page, ids.source), target, { release: false, hold: 400 });
+  await checkSidebarAvatar(page, sourceBounds, row);
+  assert.equal(await nav.getAttribute('data-library-dragging'), ids.source, 'The directory owns its active pointer gesture');
+  assert.equal(await main(page).getAttribute('data-library-dragging'), null, 'The main pane does not adopt a directory gesture');
+  assert.equal(await main(page).locator('.is-drag-placeholder').count(), 0, 'A directory preview does not hide any overview card');
+  assert.deepEqual(await cardLayout(page), mainBefore, 'A directory preview does not rearrange the main pane');
+  assert.deepEqual(await catalog(page), before, 'Directory magnetic previews do not save until release');
+  if (output) await page.screenshot({ path: join(output, 'magnetic-sidebar-drag.png') });
+  await page.keyboard.press('Escape'); await page.mouse.up();
+  await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+  assert.equal(await nav.locator('.is-drag-placeholder').count(), 0, 'Directory cancellation removes its placeholder');
+  assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Long-press cancellation suppresses the release click');
+  assert.deepEqual(await catalog(page), before);
+  assert.ok(await library(page).isVisible(), 'Directory Escape cancels only the gesture');
+  await sidebarCanvas(page, ids.source).click();
+  await page.locator(`[data-library-preview-dialog="${ids.source}"]`).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-library-preview-dialog]').waitFor({ state: 'hidden' });
+
+  await pointerDrag(page, sidebarCanvas(page, ids.source), target);
+  await page.waitForFunction(({ source, target }) => {
+    const order = window.__projects.getState().projectOrder;
+    return order && order.indexOf(source) > order.indexOf(target);
+  }, ids);
+  assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Directory sorting does not open the source canvas');
+  await library(page).locator('[data-library-undo]').click();
+  await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll('[data-canvas-library] main [data-canvas-library-card]')]
+    .map(element => element.dataset.canvasLibraryCard)) === JSON.stringify(expected), mainBefore.map(item => item.id));
+
+  // The directory still owns the same source when the main pane shows a
+  // different folder and has no matching overview card to clone.
+  await folder(page, ids.otherFolder).click();
+  await frames(page);
+  assert.equal(await card(page, ids.source).count(), 0);
+  const filteredLayout = await cardLayout(page);
+  const filteredSource = await row.boundingBox();
+  const filteredTarget = await sidebarCanvas(page, ids.target).boundingBox();
+  await pointerDrag(page, sidebarCanvas(page, ids.source), {
+    x: filteredTarget.x + filteredTarget.width * .55, y: filteredTarget.y + filteredTarget.height * .85,
+  }, { release: false });
+  await checkSidebarAvatar(page, filteredSource, row);
+  assert.deepEqual(await cardLayout(page), filteredLayout, 'Directory preview is independent of the main folder filter');
+  assert.equal(await main(page).locator('.is-drag-placeholder').count(), 0);
+  await page.keyboard.press('Escape'); await page.mouse.up();
+  await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+
+  // A short viewport makes both panes genuinely scrollable. Hovering at the
+  // other pane's bottom must neither auto-scroll it nor accept the placement.
+  await page.setViewportSize({ width: 1874, height: 360 });
+  await sidebarCanvas(page, ids.source).scrollIntoViewIfNeeded();
+  await main(page).evaluate(el => { el.scrollTop = 0; });
+  await frames(page);
+  assert.ok(await main(page).evaluate(el => el.scrollHeight > el.clientHeight + 20), 'The foreign main pane can scroll in this fixture');
+  const beforeCrossing = await catalog(page), mainBounds = await main(page).boundingBox();
+  await pointerDrag(page, sidebarCanvas(page, ids.source), {
+    x: mainBounds.x + mainBounds.width * .6, y: mainBounds.y + mainBounds.height - 10,
+  }, { release: false });
+  await frames(page, 12);
+  assert.equal(await main(page).evaluate(el => el.scrollTop), 0, 'A directory gesture cannot auto-scroll the main pane');
+  assert.equal(await main(page).getAttribute('data-library-dragging'), null);
+  assert.equal(await main(page).locator('.is-drag-placeholder').count(), 0);
+  assert.equal(await nav.locator('[data-library-drop]').count(), 0, 'Leaving the directory clears its magnetic destination');
+  await page.mouse.up();
+  await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+  assert.deepEqual(await catalog(page), beforeCrossing, 'Dropping a directory row in the main pane cancels the placement');
+
+  await folder(page, ids.folder).click();
+  await card(page, ids.source).scrollIntoViewIfNeeded();
+  await nav.evaluate(el => { el.scrollTop = 0; });
+  await frames(page);
+  assert.ok(await nav.evaluate(el => el.scrollHeight > el.clientHeight + 20), 'The foreign directory can scroll in this fixture');
+  const beforeCardCrossing = await catalog(page), navBounds = await nav.boundingBox();
+  await pointerDrag(page, card(page, ids.source), {
+    x: navBounds.x + navBounds.width * .6, y: navBounds.y + navBounds.height - 10,
+  }, { release: false });
+  await frames(page, 12);
+  assert.equal(await page.locator('.canvas-library-drag-preview .canvas-library-card').count(), 1, 'A main-pane gesture keeps its overview-card appearance');
+  assert.equal(await nav.evaluate(el => el.scrollTop), 0, 'A main-pane gesture cannot auto-scroll the directory');
+  assert.equal(await nav.getAttribute('data-library-dragging'), null, 'The directory does not adopt a main-pane gesture');
+  assert.equal(await nav.locator('.is-drag-placeholder,[data-library-drop]').count(), 0, 'A main-pane gesture creates no directory placeholder or target');
+  assert.equal(await sidebarCanvas(page, ids.source).evaluate(el => getComputedStyle(el).visibility), 'visible');
+  await page.mouse.up();
+  await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+  assert.deepEqual(await catalog(page), beforeCardCrossing, 'Dropping an overview card in the directory cancels the placement');
+  assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Cross-pane cancellation suppresses preview clicks');
+  await page.setViewportSize({ width: 1874, height: 988 });
+  await main(page).evaluate(el => { el.scrollTop = 0; });
+  await nav.evaluate(el => { el.scrollTop = 0; });
+  await frames(page);
+  console.log('PASS independent directory/card avatars, local sorting and undo, filtered sources, cross-pane cancellation and scroll isolation');
+}
+
+async function checkSidebarDropTargets(page, ids) {
+  const nav = library(page).locator('aside');
+  await folder(page, ids.folder).click();
+  for (const { folderId, expanded, label, emptyHint = false } of [
+    { folderId: ids.otherFolder, expanded: true, label: 'expanded header' },
+    { folderId: ids.otherFolder, expanded: false, label: 'collapsed header' },
+    { folderId: ids.emptyFolder, expanded: true, label: 'empty header' },
+    { folderId: ids.emptyFolder, expanded: true, label: 'empty directory hint', emptyHint: true },
+  ]) {
+    const targetRow = nav.locator(`[data-library-folder-row="${folderId}"]`);
+    const toggle = targetRow.locator('button[aria-expanded]').first();
+    if (await toggle.getAttribute('aria-expanded') !== String(expanded)) await toggle.click();
+    await frames(page);
+    const target = emptyHint ? nav.locator(`[data-library-sidebar-group="${folderId}"] .canvas-library-empty-children`) : targetRow;
+    const before = await catalog(page), beforeLayout = await cardLayout(page), targetBounds = await target.boundingBox();
+    if (emptyHint) {
+      assert.ok(before.projects.filter(project => !project.archived && project.folderId === ids.folder).length >= 2,
+        'The source directory retains other rows after moving one into the empty destination');
+      assert.equal(before.projects.filter(project => !project.archived && project.folderId === folderId).length, 0);
+    }
+    await pointerDrag(page, sidebarCanvas(page, ids.source), {
+      x: targetBounds.x + targetBounds.width * (emptyHint ? .5 : .6), y: targetBounds.y + targetBounds.height / 2,
+    }, { release: false });
+    if (emptyHint) await frames(page, 5); // Keep the pointer stationary through layout updates before release.
+    const hoveringBounds = await target.boundingBox();
+    for (const dimension of ['x', 'y', 'width', 'height']) {
+      nearly(hoveringBounds[dimension], targetBounds[dimension], `The ${label} keeps its ${dimension} while hovering`);
+    }
+    assert.equal(await targetRow.getAttribute('data-library-drop'), 'inside', `The ${label} identifies the correct magnetic destination`);
+    assert.equal(await nav.locator(`[data-library-sidebar-group="${ids.folder}"] .is-drag-placeholder`).count(), 1,
+      'Directory hovering preserves the source slot in its original directory');
+    assert.equal(await nav.locator(`[data-library-sidebar-group="${folderId}"] .is-drag-placeholder`).count(), 0,
+      'Directory hovering does not insert a row below the destination');
+    assert.deepEqual(await cardLayout(page), beforeLayout, 'Directory hovering leaves the overview layout untouched');
+    assert.deepEqual(await catalog(page), before, `Hovering the ${label} does not write directory membership`);
+    await page.mouse.up();
+    await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+    await page.waitForFunction(({ source, folderId }) => window.__projects.getState().projects.find(project => project.id === source)?.folderId === folderId,
+      { source: ids.source, folderId });
+    assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, `A short drop onto the ${label} moves without opening a preview`);
+    const after = await catalog(page);
+    assert.deepEqual(after.projects.filter(project => project.id !== ids.source), before.projects.filter(project => project.id !== ids.source),
+      'Dropping into this directory preserves every other canvas, including the following directory');
+    assert.deepEqual(after.folders, before.folders, 'Dropping a canvas does not reorder or modify directory metadata');
+    await library(page).locator('[data-library-undo]').click();
+    await page.waitForFunction(({ source, folder }) => window.__projects.getState().projects.find(project => project.id === source)?.folderId === folder, ids);
+    assert.deepEqual((await cardLayout(page)).map(item => item.id), beforeLayout.map(item => item.id), 'Undo restores the original directory order');
+  }
+
+  for (const cancellation of ['pointercancel', 'blur']) {
+    const before = await catalog(page), targetBounds = await sidebarCanvas(page, ids.target).boundingBox();
+    await page.evaluate(() => {
+      document.addEventListener('pointerdown', event => { window.__libraryPointerId = event.pointerId; }, { capture: true, once: true });
+    });
+    await pointerDrag(page, sidebarCanvas(page, ids.source), {
+      x: targetBounds.x + targetBounds.width * .55, y: targetBounds.y + targetBounds.height * .85,
+    }, { release: false });
+    await nav.evaluate((el, kind) => {
+      if (kind === 'pointercancel') el.dispatchEvent(new PointerEvent('pointercancel', {
+        bubbles: true, pointerId: window.__libraryPointerId, pointerType: 'mouse', isPrimary: true,
+      }));
+      else window.dispatchEvent(new Event('blur'));
+      delete window.__libraryPointerId;
+    }, cancellation);
+    await page.mouse.up();
+    await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+    assert.equal(await nav.locator('.is-drag-placeholder,[data-library-drop]').count(), 0, `${cancellation} clears directory previews and targets`);
+    assert.equal(await nav.getAttribute('data-library-dragging'), null, `${cancellation} releases directory ownership`);
+    assert.deepEqual(await catalog(page), before, `${cancellation} never saves the pending directory order`);
+    assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, `${cancellation} suppresses the release click`);
+    assert.ok(await library(page).isVisible());
+  }
+  console.log('PASS stable expanded/collapsed/empty directory targets and hints, stationary drops and undo, pointercancel and blur');
 }
 
 async function resizeDrag(page, target, delta, { cancel = false } = {}) {
@@ -204,6 +404,8 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await panelResize.dblclick();
   console.log('PASS navigation and panel resizing, bounds, cancel and reset');
 
+  await checkDragSurfaceIsolation(page, ids, output);
+  await checkSidebarDropTargets(page, ids);
   await folder(page, ids.folder).click();
   const sourceBefore = (await catalog(page)).projects.find(project => project.id === ids.source);
   const sourceGraphBefore = await storedGraph(page, ids.source);
@@ -232,6 +434,9 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   assert.equal(await main(page).locator('.is-drag-placeholder').count(), 1, 'Exactly one invisible source slot reserves layout');
   const avatar = await page.locator('.canvas-library-drag-preview').boundingBox();
   nearly(avatar.width, initial.card.width, 'The dragged canvas keeps its real card dimensions', 3);
+  assert.equal(await library(page).locator('aside').getAttribute('data-library-dragging'), null, 'Overview sorting remains owned by the main pane');
+  assert.equal(await sidebarCanvas(page, ids.source).evaluate(el => getComputedStyle(el).visibility), 'visible',
+    'Dragging an overview card leaves the matching directory row visible');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Pointer dragging does not open a card preview');
   await page.mouse.up();
   await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
@@ -287,7 +492,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
 
   const destination = library(page).locator(`aside [data-library-folder-row="${ids.otherFolder}"]`);
   const destinationBounds = await destination.boundingBox();
-  await pointerDrag(page, card(page, ids.source), {
+  await pointerDrag(page, sidebarCanvas(page, ids.source), {
     x: destinationBounds.x + destinationBounds.width * .6,
     y: destinationBounds.y + destinationBounds.height / 2,
   });
@@ -309,7 +514,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await card(page, ids.source).waitFor();
   assert.equal(await card(page, ids.source).locator('time').getAttribute('datetime'), new Date(sourceBefore.createdAt).toISOString(),
     'The displayed card date is the original creation date');
-  console.log('PASS magnetic slots, pointer and keyboard sorting, cross-folder move, pending/active Escape, UUID/date and reload persistence');
+  console.log('PASS magnetic slots, pointer and keyboard sorting, directory-owned cross-folder move, pending/active Escape, UUID/date and reload persistence');
 
   await page.evaluate(() => {
     window.__magneticClipboard = [];

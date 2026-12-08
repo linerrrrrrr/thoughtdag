@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  constrainLibraryPanels, libraryContainsPoint, libraryEdgeVelocity, libraryInsertionIndex, libraryPanelLimits,
+  constrainLibraryPanels, libraryContainsPoint, libraryEdgeVelocity, libraryInsertionIndex, libraryListInsertionIndex, libraryPanelLimits,
   libraryScrollportRect, previewLibraryPlacement, resizeLibraryPanel, sameLibraryGroups,
   type LibraryDragGroup, type LibraryPanelMetrics, type LibrarySlotRect,
 } from '../src/lib/canvas-library-geometry.ts';
@@ -57,6 +57,27 @@ test('one-column, partially filled and empty grids share the same insertion cont
 test('screen-pixel geometry is invariant under 0.75 and 1.25 UI density', () => {
   for (const scale of [.75, 1, 1.25]) {
     assert.equal(libraryInsertionIndex({ x: 600 * scale, y: 330 * scale }, slots(['a', 'b', 'c', 'd', 'e'], ['c'], 3, scale)), 4);
+  }
+});
+test('directory insertion follows vertical row centers and remains stable over the hidden source slot', () => {
+  let ids = ['a', 'b', 'c', 'd'];
+  for (let pass = 0; pass < 10; pass++) {
+    const others = ids.filter(id => id !== 'b');
+    const layout = ids.map((id, index) => ({ x: 0, y: index * 32, width: 240, height: 32, otherIndex: others.indexOf(id) }));
+    const at = libraryListInsertionIndex(98, layout);
+    assert.equal(at, 2); others.splice(at, 0, 'b'); ids = others;
+  }
+  assert.deepEqual(ids, ['a', 'c', 'b', 'd']);
+});
+test('directory insertion supports reverse motion, the final row and empty folders at each UI density', () => {
+  for (const scale of [.75, 1, 1.25]) {
+    const ids = ['a', 'c', 'b', 'd'], others = ids.filter(id => id !== 'b');
+    const layout = ids.map((id, index) => ({ x: 180 * scale, y: index * 32 * scale,
+      width: 240 * scale, height: 32 * scale, otherIndex: others.indexOf(id) }));
+    assert.equal(libraryListInsertionIndex(5 * scale, layout), 0);
+    assert.equal(libraryListInsertionIndex(125 * scale, layout), 3);
+    assert.equal(libraryListInsertionIndex(25 * scale, []), 0);
+    assert.equal(libraryListInsertionIndex(25 * scale, [{ ...layout[0], otherIndex: -1 }]), 0);
   }
 });
 test('preview changes only ID projections, produces anchor intent and leaves catalog data untouched', () => {
