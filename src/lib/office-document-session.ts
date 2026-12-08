@@ -9,7 +9,6 @@ import { DOCX_MIME_TYPE } from './document-copy';
 import { DocumentSourceError } from './document-errors';
 import { docxRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
-import { uiScale } from './ui-scale';
 import { blockWindowUnload } from './window-exit';
 import {
   acknowledgeOfficeDocument, loadOfficeApi, officeDocumentSnapshot as requestSnapshot, officeSessionStatus, openOfficeDocument, reopenOfficeDocument,
@@ -172,14 +171,16 @@ function placeOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
       if (clipY) { top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
     }
     if (right <= left || bottom <= top || width <= 0 || height <= 0) { session.root.hidden = true; return; }
-    const scale = uiScale();
     const scaleX = box.width / width, scaleY = box.height / height;
     const reader = host.closest('[data-material-reader]');
     const readerZ = reader ? Number.parseInt(getComputedStyle(reader).zIndex, 10) : 0;
     Object.assign(session.root.style, {
-      left: `${box.left / scale}px`, top: `${box.top / scale}px`,
+      // CSS zoom on this fixed root cancels the application's body density.
+      // Its coordinates are screen pixels; transform carries only the host's
+      // canvas scale, so the iframe keeps the browser's device pixel ratio.
+      left: `${box.left}px`, top: `${box.top}px`,
       width: `${width}px`, height: `${height}px`,
-      transform: `scale(${scaleX / scale}, ${scaleY / scale})`,
+      transform: `scale(${scaleX}, ${scaleY})`,
       clipPath: `inset(${Math.max(0, (top - box.top) / scaleY)}px ${Math.max(0, (box.right - right) / scaleX)}px ${Math.max(0, (box.bottom - bottom) / scaleY)}px ${Math.max(0, (left - box.left) / scaleX)}px)`,
       zIndex: `${Number.isFinite(readerZ) && readerZ > 0 ? readerZ + 1 : 4}`,
     });

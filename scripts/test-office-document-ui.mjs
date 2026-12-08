@@ -316,17 +316,50 @@ try {
   assert.equal(await input.inputValue(), 'EDITED IN READER');
   check('Canvas and reader reuse the same iframe browsing context, selection surface, and uncommitted session');
 
-  await page.evaluate(() => window.__rf.setViewport({ x: 55, y: 65, zoom: .75 }, { duration: 0 }));
-  await page.waitForFunction(() => {
-    const host = document.querySelector('[data-office-host]');
-    const frame = document.querySelector('[data-office-frame="office-file"]');
-    if (!host || !frame) return false;
-    const h = host.getBoundingClientRect(), f = frame.getBoundingClientRect();
-    return Math.abs(h.left - f.left) < 2 && Math.abs(h.top - f.top) < 2 && Math.abs(h.width - f.width) < 2;
-  });
-  assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
+  report.nativeScaling = [];
+  for (const zoom of [.65, 1, 1.4]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 55, y: 65, zoom }, { duration: 0 }), zoom);
+    await page.waitForFunction(() => {
+      const host = document.querySelector('[data-office-host]');
+      const frame = document.querySelector('[data-office-frame="office-file"]');
+      if (!host || !frame) return false;
+      const h = host.getBoundingClientRect(), f = frame.getBoundingClientRect();
+      return Math.abs(h.left - f.left) < 2 && Math.abs(h.top - f.top) < 2 && Math.abs(h.width - f.width) < 2;
+    });
+    const parentDpr = await page.evaluate(() => devicePixelRatio);
+    const childDpr = await input.evaluate(() => devicePixelRatio);
+    assert.ok(Math.abs(parentDpr - childDpr) < .001,
+      'Interface zoom must not change the native iframe pixel ratio or trigger the document engine’s own scaling compensation');
+    await clickNative(input);
+    assert.ok(await input.evaluate(element => document.activeElement === element), 'A real pointer still reaches the native input after canvas zoom');
+    assert.ok(await instanceHandle.evaluate(element => element.isConnected));
+    assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
+    report.nativeScaling.push({ zoom, parentDpr, childDpr,
+      frame: await page.locator('iframe[data-mock-office-native]').boundingBox(),
+      clipPath: await page.locator('[data-office-frame="office-file"]').evaluate(element => getComputedStyle(element).clipPath) });
+  }
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
-  check('The iframe follows canvas geometry without recreating the native document during zoom');
+  await page.waitForFunction(() => {
+    const host = document.querySelector('[data-office-host]')?.getBoundingClientRect();
+    const frame = document.querySelector('[data-office-frame="office-file"]')?.getBoundingClientRect();
+    return host && frame && frame.right < 1350 && Math.abs(host.left - frame.left) < 2
+      && Math.abs(host.top - frame.top) < 2 && Math.abs(host.width - frame.width) < 2;
+  });
+  check('The iframe follows canvas zoom at 0.65, 1 and 1.4 while preserving its pixel ratio, real pointer hit region and browsing context');
+
+  assert.equal(await page.evaluate(() => document.elementFromPoint(1400, 600)?.tagName), 'DIV',
+    'The outside pointer must land on the canvas after its viewport and native overlay settle');
+  await page.mouse.click(1400, 600);
+  await page.waitForFunction(() => document.querySelector('[data-office-frame="office-file"]')?.hidden);
+  assert.deepEqual(await readCommittedOfficeDocument(page), original);
+  assert.equal(saves.length, 0);
+  assert.equal(acknowledgements.length, 0);
+  await page.locator('[data-office-open]').click();
+  await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
+  assert.ok(await instanceHandle.evaluate(element => element.isConnected));
+  assert.equal(await input.inputValue(), 'EDITED IN READER');
+  assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
+  check('A real outside click parks the native document without publishing, and reopening retains the same iframe and draft');
 
   report.sourceBeforeSave = await page.evaluate(async () => {
     const attachment = window.__store.getState().nodes.find(node => node.id === 'office-node').data.attachments[0];

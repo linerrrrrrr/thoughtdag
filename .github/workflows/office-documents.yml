@@ -68,6 +68,7 @@ jobs:
       VITE_DOCX_ENGINE: onlyoffice
       ONLYOFFICE_TEST_URL: http://127.0.0.1:8080
       ONLYOFFICE_TEST_CALLBACK_BASE_URL: http://host.docker.internal:3002
+      ONLYOFFICE_TEST_REQUIRE_CURSOR_PATCH: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,8 +81,9 @@ jobs:
           office_test_secret="$(openssl rand -hex 32)"
           echo "::add-mask::$office_test_secret"
           echo "ONLYOFFICE_TEST_JWT_SECRET=$office_test_secret" >> "$GITHUB_ENV"
-      - name: Start the pinned official document server
+      - name: Build and start the pinned native document engine
         run: |
+          docker build --tag thoughtdag-office-test:local deploy/onlyoffice
           docker run -d --name thoughtdag-office-test --shm-size=1g \
             --add-host=host.docker.internal:host-gateway \
             -p 127.0.0.1:8080:80 \
@@ -92,7 +94,7 @@ jobs:
             -e JWT_SECRET="$ONLYOFFICE_TEST_JWT_SECRET" \
             -e ALLOW_PRIVATE_IP_ADDRESS=true -e ALLOW_META_IP_ADDRESS=false \
             -e PLUGINS_ENABLED=false -e EXAMPLE_ENABLED=false -e WOPI_ENABLED=false \
-            onlyoffice/documentserver:10.0.0.1
+            thoughtdag-office-test:local
           for office_attempt in {1..160}; do
             if [[ "$(docker inspect --format '{{.State.Health.Status}}' thoughtdag-office-test)" == "healthy" ]]; then
               exit 0

@@ -9,8 +9,12 @@ remain DOCX packages.
 The Compose file is a local development deployment. The document service is a
 separate process; adding an npm package alone does not provide its conversion,
 collaboration and save services. See the official [integration architecture],
-[Docker setup] and [Docker tags]. The default image is pinned to
-`onlyoffice/documentserver:10.0.0.1`; update and revalidate it deliberately.
+[Docker setup] and [Docker tags]. The default local image is
+`thoughtdag-onlyoffice:10.0.0.169-cursor1`. It adds a source-built Word SDK to
+the fixed upstream `onlyoffice/documentserver:10.0.0.1` image. The source patch
+addresses UnicodeMath autocorrection at a caret with existing equation content
+to its right. Its implementation and build inputs are retained in this
+directory; validation must use the exact resulting image.
 
 ## Start
 
@@ -38,7 +42,7 @@ ONLYOFFICE_JWT_SECRET=replace-with-the-generated-private-key
 Then run:
 
 ```sh
-docker compose --env-file .env -f deploy/onlyoffice/compose.yaml up -d --wait
+docker compose --env-file .env -f deploy/onlyoffice/compose.yaml up -d --build --wait
 npm run server
 ```
 
@@ -57,6 +61,12 @@ Automatic plugin installation is disabled so startup does not wait on external
 plugin catalogs. Document and equation editing are provided by the built-in
 engine and do not need that installer.
 
+The first build downloads the fixed SDK source and installs Git in a disposable
+build stage. It needs access to GitHub and the base image's Ubuntu package
+repositories. The build context is only `deploy/onlyoffice`; application data,
+credentials and `node_modules` are outside that context. Compose uses a local
+image tag and does not pull an unrelated image under that tag.
+
 Open an existing DOCX attachment in the document reader, or double-click its
 canvas document surface to enter the embedded editor. Equations are edited in
 the document engine's own equation region. The host's save command waits for a
@@ -74,6 +84,82 @@ and this Compose file enables token validation for browser, command and
 callback requests. The service uses body tokens for `/command` and accepts
 verified callback signatures in either the body or `Authorization` header.
 See the official [signature guide] and [token transport].
+
+## Source-built Word SDK
+
+The build pins both upstream inputs:
+
+| Input | Fixed value |
+| --- | --- |
+| Document Server image | `onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3` |
+| SDK source | `ONLYOFFICE/sdkjs` commit `3679e0375a758d7dc59d31337a45461be3525ed8`, tag `v10.0.0.169` |
+| Reviewed change | `patches/math-autocorrect-cursor.patch` |
+| Official build entry point | `python3 build/build.py --product word` |
+
+The matching [SDK build instructions] and [SDK build script] support building
+only the Word product. This version concatenates its source files; the
+`sdk-all-min.js` filename does not mean this public build minifies its output.
+The helper uses the image's Python, and installs no JavaScript compiler or C++
+toolchain. The upstream [JavaScript build orchestration] calls this same Python
+entry point.
+
+`build-sdk.py` verifies the fetched commit, builds an unmodified baseline,
+checks and applies the source patch with Git, then rebuilds the paired
+`sdk-all-min.js` and `sdk-all.js` files. It preserves version `10.0.0`, build
+`169` and the upstream copyright header. Both matching `.gz` files are rebuilt
+with deterministic gzip headers. The final layer copies only the paired Word
+bundles, their compressed forms and source/provenance files into the SDK's
+Word directory. The document services, converter binaries, fonts and entrypoint
+come from the fixed base image.
+
+Build the same image directly for CI:
+
+```sh
+docker build --tag thoughtdag-onlyoffice:10.0.0.169-cursor1 deploy/onlyoffice
+```
+
+The builder output is `/build/output/word/`. The final image keeps a complete
+archive of the patched SDK's tracked source, its `LICENSE`, the exact patch,
+this Docker recipe and offline Python rebuild instructions. With the default
+local address, the corresponding source and provenance are available at:
+
+- `http://127.0.0.1:8080/sdkjs/word/thoughtdag-sdkjs-source.tar.gz`
+- `http://127.0.0.1:8080/sdkjs/word/thoughtdag-sdkjs-provenance.json`
+- `http://127.0.0.1:8080/sdkjs/word/thoughtdag-sdkjs-LICENSE.txt`
+
+The provenance records the upstream commit, patched Git tree, patch hash,
+recipe hashes, Python/Git versions, unpatched bundle hashes and installed
+artifact/source hashes. It has no document content or application credentials.
+The same files can be extracted from
+`/var/www/onlyoffice/documentserver/sdkjs/word/` using `docker cp`.
+
+This is a public-source SDK build, not a claim of byte-for-byte equivalence to
+the vendor's packaged JavaScript. Packaging may include branding or addon
+differences. The paired SDK files also participate in document conversion, so
+real-service acceptance must cover opening, caret movement, shortcut expansion,
+Undo, saving and reopening the resulting DOCX. After changing images at the
+same address, reload the editor with a fresh browser cache so an older SDK
+cannot be reused under the unchanged upstream version URL.
+
+### Compare with the unmodified upstream image
+
+For an explicit comparison, first finish active saves. Pull the exact original
+image:
+
+```sh
+docker pull onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+```
+
+Set `ONLYOFFICE_IMAGE` in `.env` to that full image reference, then run without
+building:
+
+```sh
+docker compose --env-file .env -f deploy/onlyoffice/compose.yaml up -d --no-build --wait
+```
+
+The original image does not contain this source patch. Remove the
+`ONLYOFFICE_IMAGE` override and use `up -d --build --wait` to return to the local
+patched image. Use a fresh browser context for each comparison.
 
 ## Three addresses, two listeners
 
@@ -194,12 +280,13 @@ service cache and ThoughtDAG draft directory until recovery has been verified.
 
 ## Distribution
 
-This deployment file does not bundle document-server binaries or modify their
-branding. The upstream Community distribution has its own [license and
-editions]. Choose a distribution and integration license appropriate to the
-deployment before redistributing or offering a hosted service. This file is not
-a conclusion that a third-party license is interchangeable with ThoughtDAG's
-license.
+This recipe locally builds a derived document-server image and changes upstream
+SDK source. The repository does not publish a prebuilt image. The full patched
+SDK source and its upstream [SDK license] are retained in the image as described
+above; keep that corresponding source available with any distribution or
+deployment of the modified SDK. Existing copyright and license notices are
+preserved. The base image's original notices and [license and editions] also
+remain applicable; ThoughtDAG's own license does not replace them.
 
 [integration architecture]: https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/
 [Docker setup]: https://github.com/ONLYOFFICE/Docker-DocumentServer
@@ -209,3 +296,7 @@ license.
 [save callbacks]: https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/
 [force-save command]: https://api.onlyoffice.com/docs/docs-api/additional-api/command-service/forcesave/
 [license and editions]: https://github.com/ONLYOFFICE/DocumentServer#onlyoffice-docs-editions
+[SDK build instructions]: https://github.com/ONLYOFFICE/sdkjs/blob/3679e0375a758d7dc59d31337a45461be3525ed8/build/Readme.md
+[SDK build script]: https://github.com/ONLYOFFICE/sdkjs/blob/3679e0375a758d7dc59d31337a45461be3525ed8/build/build.py
+[SDK license]: https://github.com/ONLYOFFICE/sdkjs/blob/3679e0375a758d7dc59d31337a45461be3525ed8/LICENSE
+[JavaScript build orchestration]: https://github.com/ONLYOFFICE/build_tools/blob/3d60b4cc5a9c776a35e7c28fb5ddb73b24960725/scripts/build_js.py

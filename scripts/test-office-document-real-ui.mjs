@@ -3,9 +3,10 @@
 // The public read-only document API and the rendered page canvas locate an
 // existing equation for real pointer input. All changes use the keyboard.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
@@ -16,6 +17,10 @@ const documentServer = process.env.ONLYOFFICE_TEST_URL;
 assert.ok(documentServer, 'Set ONLYOFFICE_TEST_URL to a running real DocumentServer; use test-office-document-ui.mjs for the transport test.');
 const secret = process.env.ONLYOFFICE_TEST_JWT_SECRET;
 assert.ok(secret && secret.length >= 32, 'ONLYOFFICE_TEST_JWT_SECRET must match the real DocumentServer secret (at least 32 characters).');
+const requireCursorPatch = process.env.ONLYOFFICE_TEST_REQUIRE_CURSOR_PATCH === '1';
+const sdkRevision = '3679e0375a758d7dc59d31337a45461be3525ed8';
+const sdkBundles = ['sdk-all-min.js', 'sdk-all.js'];
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const output = path.resolve(process.env.OFFICE_REAL_OUTPUT ?? 'local-tests/office-document-real/result.json');
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
@@ -26,6 +31,9 @@ const report = { engine: 'real ONLYOFFICE DocumentServer', documentServer: new U
 const phase = name => { report.phases.push(name); console.log(name); };
 const check = message => { report.checks.push(message); console.log('PASS', message); };
 const requests = [];
+const sdkResponsesInFlight = new Set();
+const sdkResponses = [];
+report.sdkResponses = sdkResponses;
 let app;
 let control;
 let browser;
@@ -99,10 +107,65 @@ function nativeCapabilities() {
   const api = window.AscBuilder?.Word?.Api || window.Api;
   const editor = window.Asc?.editor || window.editor;
   return { url: location.href, readyState: document.readyState, hasEditor: !!editor,
+    devicePixelRatio, bodyZoom: getComputedStyle(document.body).zoom, rootZoom: getComputedStyle(document.documentElement).zoom,
+    visualViewportScale: visualViewport?.scale ?? null,
     hasDocumentApi: typeof api?.GetDocument === 'function',
     publicApiNames: api ? Object.keys(api).filter(name => /GetDocument|GetParagraph|GetText/.test(name)) : [],
     editorNames: editor ? Object.keys(editor).slice(0, 60) : [],
     canvases: [...document.querySelectorAll('canvas')].map(canvas => ({ id: canvas.id, width: canvas.width, height: canvas.height })) };
+}
+
+function nativeEditingState() {
+  const api = window.AscBuilder?.Word?.Api || window.Api;
+  const editor = window.Asc?.editor || window.editor;
+  const current = api?.GetDocument?.();
+  const read = (name, ...args) => {
+    try { return typeof editor?.[name] === 'function' ? editor[name](...args) : null; }
+    catch (error) { return { unavailable: error.message }; }
+  };
+  const elements = read('getSelectedElements');
+  const settings = Object.fromEntries(Object.keys(localStorage).filter(key => /equation|math|autocorrect/i.test(key))
+    .map(key => [key, localStorage.getItem(key)]));
+  return { activeElement: document.activeElement?.tagName, inputId: document.activeElement?.id,
+    inputMode: read('asc_GetMathInputType'), selectedText: read('asc_GetSelectedText', false),
+    autoConvert: window.AscMath?.GetAutoConvertation?.() ?? null,
+    autoCorrectAllowed: window.AscMath?.GetIsAllowAutoCorrect?.() ?? null,
+    selectionBounds: read('asc_GetSelectionBounds'),
+    selectedTypes: Array.isArray(elements) ? elements.map(element => element.get_ObjectType?.()) : null,
+    mathSelectionType: window.Asc?.c_oAscTypeSelectElement?.Math ?? null,
+    currentParagraph: current?.GetCurrentParagraph?.()?.GetText?.() ?? null,
+    settings };
+}
+
+async function verifySdkProvenance(context) {
+  const manifestUrl = new URL('/sdkjs/word/thoughtdag-sdkjs-provenance.json', documentServer).href;
+  const response = await context.request.get(manifestUrl, { timeout: 30000 });
+  report.sdkProvenance = { required: requireCursorPatch, url: manifestUrl, status: response.status(), patched: false };
+  if (response.status() === 404 && !requireCursorPatch) return;
+  assert.ok(response.ok(), 'The source-built DocumentServer must serve its SDK provenance manifest');
+  const manifest = await response.json();
+  report.sdkProvenance.manifest = manifest;
+  assert.equal(manifest.schemaVersion, 1);
+  assert.equal(manifest.upstream?.commit, sdkRevision, 'The browser SDK must use the reviewed pinned upstream source');
+  assert.equal(manifest.upstream?.tag, 'v10.0.0.169');
+  const patch = await readFile(new URL('../deploy/onlyoffice/patches/math-autocorrect-cursor.patch', import.meta.url));
+  const patchSha256 = sha256(patch);
+  report.sdkProvenance.expectedPatchSha256 = patchSha256;
+  assert.equal(manifest.patch?.sha256, patchSha256, 'The served SDK must come from this checkout\'s source patch');
+  await Promise.all([...sdkResponsesInFlight]);
+  for (const bundle of sdkBundles) {
+    const loaded = sdkResponses.filter(entry => entry.bundle === bundle);
+    assert.ok(loaded.length, `The native browser must actually load ${bundle}`);
+    for (const entry of loaded) {
+      assert.equal(entry.error, undefined, `The actual browser response body must be readable for ${bundle}`);
+      assert.ok(entry.status >= 200 && entry.status < 300, `The browser must receive a successful ${bundle} response`);
+      assert.equal(entry.sha256, manifest.artifacts?.[bundle]?.sha256,
+        `The decoded browser response for ${bundle} must match the source build, including when nginx serves a precompressed cache`);
+      assert.equal(entry.bytes, manifest.artifacts?.[bundle]?.bytes, `The browser must receive the complete built ${bundle}`);
+    }
+  }
+  report.sdkProvenance.patched = true;
+  check('The actual browser loads both paired SDK bundles with hashes matching the pinned source and local cursor patch');
 }
 
 try {
@@ -135,6 +198,21 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en',
     reducedMotion: 'reduce', serviceWorkers: 'block' });
+  context.on('response', response => {
+    const url = new URL(response.url());
+    const match = /\/sdkjs\/word\/(sdk-all(?:-min)?\.js)$/.exec(url.pathname);
+    if (url.origin !== new URL(documentServer).origin || !match || response.request().resourceType() !== 'script') return;
+    const entry = { bundle: match[1], url: response.url(), status: response.status(),
+      contentEncoding: response.headers()['content-encoding'] ?? null };
+    sdkResponses.push(entry);
+    // Playwright exposes the decoded HTTP body, so this checks the JavaScript
+    // the browser executes even when nginx selects a stale precompressed file.
+    const pending = response.body().then(bytes => {
+      entry.sha256 = sha256(bytes); entry.bytes = bytes.length;
+    }).catch(error => { entry.error = error.message; });
+    sdkResponsesInFlight.add(pending);
+    void pending.finally(() => sdkResponsesInFlight.delete(pending));
+  });
   await context.addInitScript(() => {
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
@@ -193,6 +271,7 @@ try {
     await page.mouse.click(screenX, screenY, { clickCount });
   };
   let { frame, frameElement } = await getFrame();
+  await verifySdkProvenance(context);
   let geometry = await frame.evaluate(nativeMathGeometry, { geometry: true });
   report.initialGeometry = geometry;
   assert.equal(geometry.equations.length, 1);
@@ -202,15 +281,86 @@ try {
   await page.screenshot({ path: path.join(path.dirname(output), 'original.png') });
   check('Real DocumentServer opens the original Office Math equation in the product document surface');
 
-  phase('double-click-native-equation-and-type-shortcut');
+  phase('double-click-native-equation-and-probe-middle-shortcut');
   await clickEquation(frameElement, geometry, 2);
+  report.afterDoubleClick = await frame.evaluate(nativeEditingState);
   await page.keyboard.type('\\alpha ', { delay: 75 });
+  await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  report.midEquationProbe = { state: await frame.evaluate(nativeEditingState), math: await frame.evaluate(nativeMathGeometry) };
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME');
+  assert.equal(report.midEquationProbe.math?.equations.length, 1, 'The original equation must remain a native math object');
+  const middleText = report.midEquationProbe.math.equations[0].text;
+  assert.ok(middleText.trimEnd().endsWith('1'), 'The middle-insertion probe must retain the original right-hand equation text');
+  report.midEquationShortcut = middleText.includes('α') && !middleText.includes('\\alpha');
+  await page.screenshot({ path: path.join(path.dirname(output), 'mid-equation-shortcut.png') });
+  if (report.midEquationShortcut) {
+    check('A double-click enters the existing equation and a typed shortcut converts before existing right-hand content');
+    await page.keyboard.type('k');
+    const afterCaret = await frame.evaluate(nativeMathGeometry);
+    const compact = text => text.replace(/\s+/g, '');
+    assert.equal(compact(afterCaret.equations[0].text), compact(middleText).replace('α', 'αk'),
+      'Typing after conversion must insert immediately after α and preserve the original right-hand content');
+    report.midEquationCaret = { before: middleText, after: afterCaret.equations[0].text, preserved: true };
+    await page.screenshot({ path: path.join(path.dirname(output), 'mid-equation-caret.png') });
+    await page.keyboard.press('Backspace');
+    assert.equal(compact((await frame.evaluate(nativeMathGeometry)).equations[0].text), compact(middleText),
+      'Native Backspace must remove only the character just entered at the converted math caret');
+    check('The converted shortcut retains its native caret before existing right-hand content for typing and Backspace');
+
+    await page.keyboard.type('\\beta ', { delay: 75 });
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const repeated = await frame.evaluate(nativeMathGeometry);
+    assert.equal(repeated?.equations.length, 1);
+    const repeatedText = repeated.equations[0].text;
+    report.midEquationRepeatedShortcut = { before: middleText, after: repeatedText, state: await frame.evaluate(nativeEditingState) };
+    assert.equal(compact(repeatedText), compact(middleText).replace('α', 'αβ'),
+      'A second shortcut at the same middle caret must convert and preserve all existing right-hand content');
+    await page.screenshot({ path: path.join(path.dirname(output), 'mid-equation-repeated-shortcut.png') });
+
+    await page.keyboard.press('Control+z');
+    const undoneText = (await frame.evaluate(nativeMathGeometry)).equations[0].text;
+    assert.notEqual(compact(undoneText), compact(repeatedText), 'Native Undo must revert the latest middle-shortcut change');
+    await page.keyboard.press('Control+y');
+    const redoneText = (await frame.evaluate(nativeMathGeometry)).equations[0].text;
+    assert.equal(compact(redoneText), compact(repeatedText), 'Native Redo must restore the second conversion and original suffix');
+    report.midEquationRepeatedShortcut.history = { undone: undoneText, redone: redoneText };
+
+    await page.keyboard.type('k');
+    const repeatedCaret = (await frame.evaluate(nativeMathGeometry)).equations[0].text;
+    assert.equal(compact(repeatedCaret), compact(repeatedText).replace('β', 'βk'),
+      'Typing after Redo must keep the native caret immediately after β and before the original suffix');
+    report.midEquationRepeatedShortcut.caret = repeatedCaret;
+    await page.keyboard.press('Backspace');
+    assert.equal(compact((await frame.evaluate(nativeMathGeometry)).equations[0].text), compact(repeatedText));
+    check('Consecutive middle shortcuts preserve the right-hand content, native Undo/Redo and the typing caret');
+  } else console.warn('COMPATIBILITY FAILURE: The native middle-equation shortcut did not convert; collecting remaining round-trip evidence before failing.');
+
+  phase('undo-middle-probe-and-type-at-equation-end');
+  let restored;
+  report.probeUndoCount = 0;
+  for (; report.probeUndoCount < 32; report.probeUndoCount++) {
+    restored = await frame.evaluate(nativeMathGeometry);
+    if (restored?.equations.length === 1 && restored.equations[0].text === geometry.equations[0].text) break;
+    await page.keyboard.press('Control+z');
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  }
+  restored = await frame.evaluate(nativeMathGeometry);
+  assert.equal(restored?.equations[0]?.text, geometry.equations[0].text,
+    'Native Undo must restore the original equation before testing the append path');
+  // Collapse the native selection at the equation's end and introduce a
+  // normal token boundary. The shortcut must be typed as a fresh math token,
+  // rather than replacing the middle of an already selected equation token.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Space');
+  report.beforeShortcut = await frame.evaluate(nativeEditingState);
+  await page.keyboard.type('\\alpha ', { delay: 75 });
+  report.afterShortcut = { state: await frame.evaluate(nativeEditingState), math: await frame.evaluate(nativeMathGeometry) };
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="true"]'));
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME');
   await frame.waitForFunction(nativeMathGeometry, { contains: 'α' });
   assert.deepEqual(await readCommittedOfficeDocument(page), original, 'Typing still belongs to the recoverable draft');
   await page.screenshot({ path: path.join(path.dirname(output), 'equation-edit.png') });
-  check('A real double-click enters the original formula; keyboard Math AutoCorrect converts a shortcut while focus stays in the native iframe');
+  check('Keyboard Math AutoCorrect converts an appended shortcut inside the existing formula while focus stays in the native iframe');
 
   const save = async () => {
     await page.locator('[data-office-save]').first().click();
@@ -223,6 +373,7 @@ try {
   const inspected = await inspectOfficeDocument(changed);
   assert.equal(inspected.equations.length, 1);
   assert.ok(inspected.equations[0].includes('α'));
+  assert.ok(inspected.equations[0].includes('x=1'), 'Appending the shortcut must preserve the original equation text');
   assert.ok(!inspected.equations[0].includes('\\alpha'));
   assert.ok(inspected.text.includes('ORIGINAL document fixture.'));
   assert.ok(inspected.text.includes('Second paragraph.'));
@@ -285,14 +436,22 @@ try {
   report.finalMath = structuresInspected.equations;
   report.finalStructures = structuresInspected.structures;
   assert.deepEqual(report.errors, []);
+  report.roundTripStatus = 'pass';
+  if (!report.midEquationShortcut) {
+    report.status = 'partial';
+    report.compatibilityIssues = ['A typed \\alpha shortcut before existing right-hand equation content did not convert. The append/save/reopen path does not establish equivalence with Word at arbitrary cursor positions.'];
+    throw new Error('Native equation compatibility failed: the middle-equation shortcut did not convert. Other round-trip evidence was collected.');
+  }
   report.status = 'pass';
 } catch (error) {
-  report.status = 'failed';
+  if (report.status !== 'partial') report.status = 'failed';
   report.failure = error.stack;
   await page?.screenshot({ path: path.join(path.dirname(output), 'failure.png') }).catch(() => {});
   if (page) {
     report.frames = await Promise.all(page.frames().map(async frame => ({ url: frame.url(),
       capabilities: await frame.evaluate(nativeCapabilities).catch(() => null),
+      editing: await frame.evaluate(nativeEditingState).catch(() => null),
+      math: await frame.evaluate(nativeMathGeometry).catch(() => null),
       body: (await frame.locator('body').innerText().catch(() => '')).slice(0, 3000) })));
   }
   throw error;

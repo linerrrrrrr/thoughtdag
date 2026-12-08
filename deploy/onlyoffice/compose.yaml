@@ -2,7 +2,11 @@ name: thoughtdag-documents
 
 services:
   documents:
-    image: ${ONLYOFFICE_IMAGE:-onlyoffice/documentserver:10.0.0.1}
+    image: ${ONLYOFFICE_IMAGE:-thoughtdag-onlyoffice:10.0.0.169-cursor1}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: never
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ONLYOFFICE_HTTP_PORT:-8080}:80"

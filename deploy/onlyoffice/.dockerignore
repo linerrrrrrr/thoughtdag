@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!.dockerignore
+!build-sdk.py
+!README.md
+!compose.yaml
+!healthcheck.sh
+!patches/
+!patches/math-autocorrect-cursor.patch
