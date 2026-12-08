@@ -199,9 +199,10 @@ The real-service browser test must run with a live document server. Its runner
 creates an independent DOCX formula fixture, drives the actual editor and
 inspects the returned DOCX. Use the environment documented by
 `scripts/test-office-document-real-ui.mjs`; a passed real-service run and its
-artifacts are the evidence for that exact image. A user's original DOCX is still
-needed to validate its particular equations, fonts, numbering and page layout.
-Do not infer full desktop Word parity from the integration tests.
+artifacts are the evidence for that exact image. Private, document-specific
+acceptance is separate from these synthetic CI fixtures and must check the
+document's equations, fonts, numbering and page layout. Do not infer full
+desktop Word parity from the integration tests.
 
 Equation input, table resizing and leaving a math region are tested with real
 keyboard and pointer events. A standalone DocsAPI page using the same official

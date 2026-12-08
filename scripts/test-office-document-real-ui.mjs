@@ -35,9 +35,24 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 await mkdir(path.dirname(output), { recursive: true });
 const dataRoot = await mkdtemp(path.join(path.dirname(output), 'draft-storage-'));
 const report = { engine: 'real ONLYOFFICE DocumentServer', documentServer: new URL(documentServer).origin,
-  checks: [], console: [], errors: [], phases: [], capabilities: {}, capabilityLimitations: [], upstreamComparisons: [] };
+  checks: [], console: [], errors: [], errorDetails: [], networkFailures: [], phases: [], capabilities: {}, capabilityLimitations: [], upstreamComparisons: [] };
 const phase = name => { report.phases.push(name); console.log(name); };
 const check = message => { report.checks.push(message); console.log('PASS', message); };
+const diagnosticUrl = value => {
+  try { const url = new URL(value); return url.origin + url.pathname.replace(/(\/office\/(?:files|callback)\/)[^/]+\/[^/]+/, '$1<session>/<redacted>'); }
+  catch { return ''; }
+};
+const diagnosticText = value => String(value ?? '')
+  .replace(/https?:\/\/[^\s"'<>]+/g, value => {
+    const position = value.match(/:\d+:\d+(?=\)?$)/)?.[0] ?? '';
+    return diagnosticUrl(position ? value.replace(position, '') : value) + position;
+  })
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '<redacted-jwt>');
+const recordPageError = (target, targetPage, error) => {
+  target.errors.push(diagnosticText(error.message));
+  (target.errorDetails ??= []).push({ phase: report.phases.at(-1), message: diagnosticText(error.message),
+    stack: diagnosticText(error.stack), frames: targetPage.frames().map(frame => diagnosticUrl(frame.url())) });
+};
 const requests = [];
 const standalonePages = new Map();
 const sdkResponsesInFlight = new Set();
@@ -145,6 +160,29 @@ function nativeEditingState() {
     currentParagraph: current?.GetCurrentParagraph?.()?.GetText?.() ?? null,
     plainParagraph: current?.GetCurrentParagraph?.()?.GetText?.({ Math: false }) ?? null,
     settings };
+}
+
+// Read loader state only after a failure. In particular, distinguish an app
+// dependency failure before the full SDK from a DOCX/content startup failure.
+function nativeStartupDiagnostics() {
+  const safeUrl = value => { try { const url = new URL(value, location.href); return url.origin + url.pathname.replace(/(\/office\/(?:files|callback)\/)[^/]+\/[^/]+/, '$1<session>/<redacted>'); } catch { return ''; } };
+  const context = window.requirejs?.s?.contexts?._;
+  const defined = Object.keys(context?.defined ?? {}).sort();
+  const pending = Object.entries(context?.registry ?? {}).map(([name, module]) => ({ name,
+    dependencies: module.depMaps?.map(dependency => typeof dependency === 'string' ? dependency : dependency?.id),
+    initialized: !!module.inited, enabled: !!module.enabled, defined: !!module.defined,
+    hasError: !!module.error }));
+  return { frame: safeUrl(location.href), errors: window.__officeTestStartupErrors ?? [],
+    globals: { jquery: typeof window.jQuery, underscore: typeof window._, backbone: typeof window.Backbone,
+      backboneView: typeof window.Backbone?.View, backboneViewExtend: typeof window.Backbone?.View?.extend, common: typeof window.Common,
+      commonUi: Object.keys(window.Common?.UI ?? {}).sort().slice(0, 120),
+      docsApi: typeof window.DocsAPI, asc: typeof window.Asc },
+    scripts: [...document.scripts].filter(script => script.src).map(script => ({ url: safeUrl(script.src),
+      async: script.async, defer: script.defer, module: script.dataset.requiremodule ?? null,
+      context: script.dataset.requirecontext ?? null })),
+    requireJs: { available: typeof window.requirejs === 'function', definedCount: defined.length,
+      defined: defined.slice(0, 500), pendingCount: pending.length, pending: pending.slice(0, 100),
+      fetched: Object.keys(context?.urlFetched ?? {}).map(safeUrl).slice(0, 200) } };
 }
 
 function mathRunProfile(source) {
@@ -278,7 +316,16 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en',
     reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const recordNetworkFailure = (request, result) => {
+    if (report.networkFailures.length >= 100) return;
+    let frame;
+    try { frame = diagnosticUrl(request.frame().url()); } catch { frame = null; }
+    report.networkFailures.push({ phase: report.phases.at(-1), url: diagnosticUrl(request.url()),
+      type: request.resourceType(), method: request.method(), frame, ...result });
+  };
+  context.on('requestfailed', request => recordNetworkFailure(request, { failure: diagnosticText(request.failure()?.errorText) }));
   context.on('response', response => {
+    if (response.status() >= 400) recordNetworkFailure(response.request(), { status: response.status() });
     const url = new URL(response.url());
     const match = /\/sdkjs\/word\/(sdk-all(?:-min)?\.js)$/.exec(url.pathname);
     if (url.origin !== new URL(documentServer).origin || !match || response.request().resourceType() !== 'script') return;
@@ -297,6 +344,20 @@ try {
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
     localStorage.setItem('thoughtdag.lang', 'en');
+    // Preserve the originating iframe when Playwright's pageerror event only
+    // exposes a stack. Do not record script bodies, editor config or URL tokens.
+    const safeText = value => String(value ?? '').replace(/https?:\/\/[^\s"'<>]+/g, value => {
+      const position = value.match(/:\d+:\d+(?=\)?$)/)?.[0] ?? '';
+      try { const url = new URL(position ? value.replace(position, '') : value); return url.origin + url.pathname.replace(/(\/office\/(?:files|callback)\/)[^/]+\/[^/]+/, '$1<session>/<redacted>') + position; }
+      catch { return ''; }
+    }).replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '<redacted-jwt>');
+    window.__officeTestStartupErrors = [];
+    window.addEventListener('error', event => {
+      if (window.__officeTestStartupErrors.length >= 20) return;
+      window.__officeTestStartupErrors.push({ frame: location.origin + location.pathname,
+        message: safeText(event.message), source: safeText(event.filename), line: event.lineno,
+        column: event.colno, stack: safeText(event.error?.stack) });
+    });
   });
   await context.route('**/*', route => {
     const request = route.request(), url = new URL(request.url());
@@ -310,11 +371,13 @@ try {
   });
   page = await context.newPage();
   page.setDefaultTimeout(90000);
-  page.on('pageerror', error => report.errors.push(error.message));
+  page.on('pageerror', error => recordPageError(report, page, error));
   page.on('console', message => {
     if (!['error', 'warning'].includes(message.type())) return;
     if (report.console.length >= 50) report.console.shift();
-    report.console.push({ type: message.type(), text: message.text().slice(0, 1000) });
+    const location = message.location();
+    report.console.push({ phase: report.phases.at(-1), type: message.type(), text: diagnosticText(message.text()).slice(0, 1000),
+      location: { ...location, url: diagnosticUrl(location.url) } });
   });
   const original = await createOfficeDocumentFixture();
   await writeFile(path.join(path.dirname(output), 'original.docx'), original);
@@ -387,7 +450,7 @@ try {
     referencePage.setDefaultTimeout(90000);
     const reference = { name, sourceRevision: sha256(bytes), errors: [] };
     report.upstreamComparisons.push(reference);
-    referencePage.on('pageerror', error => reference.errors.push(error.message));
+    referencePage.on('pageerror', error => recordPageError(reference, referencePage, error));
     await referencePage.goto(controlUrl + route, { waitUntil: 'domcontentloaded' });
     await referencePage.waitForFunction(() => window.referenceReady, undefined, { timeout: 120000 });
     const element = await referencePage.locator('iframe').first().elementHandle();
@@ -964,6 +1027,7 @@ try {
   if (page) {
     report.frames = await Promise.all(page.frames().map(async frame => ({ url: frame.url(),
       capabilities: await frame.evaluate(nativeCapabilities).catch(() => null),
+      startup: await frame.evaluate(nativeStartupDiagnostics).catch(() => null),
       editing: await frame.evaluate(nativeEditingState).catch(() => null),
       math: await frame.evaluate(nativeMathGeometry).catch(() => null),
       body: (await frame.locator('body').innerText().catch(() => '')).slice(0, 3000) })));
