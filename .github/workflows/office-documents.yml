@@ -11,7 +11,9 @@ on:
       - 'src/design-system/**'
       - 'src/i18n/**'
       - 'runtime/onlyoffice-service.mjs'
+      - 'runtime/desktop-office-config.cjs'
       - 'runtime/storage-lock.cjs'
+      - 'desktop/main.js'
       - 'server.mjs'
       - 'package*.json'
       - 'vite.config.ts'
@@ -54,12 +56,49 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: office-document-lifecycle
-          path: local-tests/office-document-ui/
+          path: |
+            local-tests/office-document-ui/
+            local-tests/office-document-preview-ui/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  canvas-performance:
+    name: Compare canvas panning and return to editing
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      THOUGHTDAG_DISK_STORAGE: '0'
+      BASELINE_REF: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npx --yes npm@11.19.1 ci
+      - name: Prepare the base with identical dependencies
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/thoughtdag-canvas-baseline" "$BASELINE_REF"
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/thoughtdag-canvas-baseline/node_modules"
+      - name: Measure the same canvas traversal before and after
+        run: |
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --project "$RUNNER_TEMP/thoughtdag-canvas-baseline" --output local-tests/canvas-perf/before.json
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --baseline local-tests/canvas-perf/before.json --output local-tests/canvas-perf/after.json
+      - name: Keep comparable performance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-canvas-performance
+          path: local-tests/canvas-perf/
           if-no-files-found: ignore
           retention-days: 7
 
   native:
-    name: Real document service, equation typing and DOCX round trip
+    name: Real conversion, equation typing and DOCX round trip
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -100,6 +139,8 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Convert a styled DOCX into a revision-bound reading projection
+        run: npm run test:office-preview-real
       - name: Type in native equations and save the original DOCX
         run: CHROME_PATH="$(command -v google-chrome)" npm run test:office-documents-real
       - name: Collect native service diagnostics
@@ -116,7 +157,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: office-document-native-roundtrip
-          path: local-tests/office-document-real/
+          path: |
+            local-tests/office-document-real/
+            local-tests/office-document-preview-real/
           if-no-files-found: ignore
           retention-days: 7
       - name: Stop the isolated document server

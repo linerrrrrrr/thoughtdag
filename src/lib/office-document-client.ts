@@ -131,6 +131,7 @@ export async function openOfficeDocument(input: {
   name: string;
   content: string;
   mode: 'edit' | 'view';
+  previewOnly?: boolean;
   lang: 'zh-CN' | 'en';
   baseRevision?: string;
 }, signal?: AbortSignal): Promise<OfficeRemoteSession> {
@@ -156,10 +157,16 @@ export async function officeSessionStatus(session: OfficeSessionAccess): Promise
   return result as unknown as OfficeSessionStatus;
 }
 
-export async function officeDocumentSnapshot(session: OfficeSessionAccess, save: boolean, savedRevision?: string): Promise<OfficeDocumentSnapshot> {
+export async function officeDocumentSnapshot(session: OfficeSessionAccess, save: boolean, savedRevision?: string,
+  purpose: 'commit' | 'reading' = 'commit'): Promise<OfficeDocumentSnapshot> {
   if (savedRevision && !revision.test(savedRevision)) throw new OfficeDocumentError(400, 'invalid-revision');
-  const suffix = save ? 'save' : `document${savedRevision ? `?revision=${encodeURIComponent(savedRevision)}` : ''}`;
-  const result = await request(sessionPath(session, suffix), { session, ...(save ? { body: {} } : {}) });
+  const query = new URLSearchParams();
+  if (savedRevision) query.set('revision', savedRevision);
+  if (purpose === 'reading') query.set('purpose', 'reading');
+  const suffix = save ? 'save' : `document${query.size ? `?${query}` : ''}`;
+  const result = await request(sessionPath(session, suffix), {
+    session, ...(save ? { body: purpose === 'reading' ? { purpose } : {} } : {}),
+  });
   if (!isObject(result) || typeof result.baseRevision !== 'string' || !revision.test(result.baseRevision)
     || typeof result.draftRevision !== 'string' || !revision.test(result.draftRevision)
     || typeof result.content !== 'string' || !result.content) {

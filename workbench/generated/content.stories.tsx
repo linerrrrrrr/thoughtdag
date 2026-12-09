@@ -66,6 +66,7 @@ export const NodeInfoLine = { ...componentStory('NodeInfoLine'), name: "节点�
 export const NotebookCells = { ...componentStory('NotebookCells'), name: "笔记本单元格" };
 export const NotebookView = { ...componentStory('NotebookView'), name: "笔记本文档" };
 export const OfficeDocumentEditor = { ...componentStory('OfficeDocumentEditor'), name: "OfficeDocumentEditor" };
+export const OfficeDocumentPreview = { ...componentStory('OfficeDocumentPreview'), name: "OfficeDocumentPreview" };
 export const OfficeDocumentView = { ...componentStory('OfficeDocumentView'), name: "OfficeDocumentView" };
 export const OfflineCanvas = { ...componentStory('OfflineCanvas'), name: "导出的离线画布" };
 export const OfflineDetails = { ...componentStory('OfflineDetails'), name: "离线节点详情" };

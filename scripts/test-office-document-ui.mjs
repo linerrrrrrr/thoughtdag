@@ -6,23 +6,45 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import JSZip from 'jszip';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { alignOfficeCanvas, createOfficeDocumentFixture, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
 
 const output = path.resolve(process.env.OFFICE_UI_OUTPUT ?? 'local-tests/office-document-ui/result.json');
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
+async function highlightedFixture(label, equation) {
+  const archive = await JSZip.loadAsync(await createOfficeDocumentFixture(label, equation));
+  const xml = await archive.file('word/document.xml').async('string');
+  assert.ok(xml.includes('<w:r><w:t>Second paragraph.'), 'The transport fixture must contain the highlight target');
+  archive.file('word/document.xml', xml.replace('<w:r><w:t>Second paragraph.',
+    '<w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>Second paragraph.</w:t></w:r><w:r><w:t xml:space="preserve">'));
+  return archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+async function previewFixture(bytes) {
+  const document = await PDFDocument.create();
+  const font = await document.embedFont(StandardFonts.Helvetica);
+  const page = document.addPage([595, 842]);
+  const { text } = await inspectOfficeDocument(bytes);
+  page.drawRectangle({ x: 40, y: 40, width: 515, height: 762, borderWidth: 1, borderColor: rgb(.3, .4, .7) });
+  page.drawText(text, { x: 60, y: 760, size: 12, lineHeight: 18, maxWidth: 470, font });
+  return Buffer.from(await document.save());
+}
 const original = await createOfficeDocumentFixture();
-const saved = await createOfficeDocumentFixture('SAVED', 'x=1+α');
-const nativeSaved = await createOfficeDocumentFixture('NATIVE-SAVED', 'x=1+α+β');
-const laterDraft = await createOfficeDocumentFixture('LATER-DRAFT', 'x=1+α+β+γ');
+const saved = await highlightedFixture('SAVED', 'x=1+α');
+const nativeSaved = await highlightedFixture('NATIVE-SAVED', 'x=1+α+β');
+const laterDraft = await highlightedFixture('LATER-DRAFT', 'x=1+α+β+γ');
 const revision = buffer => createHash('sha256').update(buffer).digest('hex');
+const snapshots = new Map([original, saved, nativeSaved, laterDraft].map(bytes => [revision(bytes), bytes]));
+const previews = new Map(await Promise.all([...snapshots].map(async ([revision, bytes]) => [revision, await previewFixture(bytes)])));
 const mockOrigin = 'https://document-service.test';
 const apiPath = '/web-apps/apps/api/documents/api.js';
 const sessions = new Map();
 const requests = [];
 const saves = [];
+const draftSaves = [];
 const acknowledgements = [];
 const report = { engine: 'DocsAPI transport double; no native equation or layout claims', checks: [], errors: [] };
 const check = message => { report.checks.push(message); console.log('PASS', message); };
@@ -112,7 +134,7 @@ try {
     localStorage.setItem('thoughtdag.lang', 'en');
   });
   await context.exposeBinding('__officeMockSave', () => {
-    const session = [...sessions.values()][0];
+    const session = [...sessions.values()].find(session => session.mode === 'edit');
     session.content = nativeSaved.toString('base64');
     session.draftRevision = revision(nativeSaved);
     session.explicitSaveRevision = session.draftRevision;
@@ -130,14 +152,15 @@ try {
     }
     if (url.pathname.startsWith('/api/office/')) {
       const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type,x-thoughtdag-office,authorization',
-        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Credentials': 'true' };
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Expose-Headers': 'x-document-revision' };
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       requests.push({ method: request.method(), path: url.pathname, headers: request.headers(), body: request.postDataJSON() });
       const json = (body, status = 200) => route.fulfill({ status, headers, json: body });
       if (url.pathname === '/api/office/health') return json({ configured: true, available: true });
       if (url.pathname === '/api/office/sessions' && request.method() === 'POST') {
         const body = request.postDataJSON();
-        const key = JSON.stringify([body.scope, body.mode]);
+        const key = JSON.stringify([body.scope, body.mode, body.mode === 'view' ? revision(Buffer.from(body.content, 'base64')) : '']);
         let session = sessions.get(key);
         if (!session) {
           session = { id: 'session-' + (sessions.size + 1), clientToken: 'fixture-client-token-' + (sessions.size + 1),
@@ -162,11 +185,15 @@ try {
         recoveredDraft: session.draftRevision !== session.baseRevision, hasDraft: session.draftRevision !== session.baseRevision,
         ...(session.explicitSaveRevision ? { explicitSaveRevision: session.explicitSaveRevision } : {}) });
       if (action === 'save') {
-        saves.push(request.postDataJSON());
-        if (failSave) return json({ error: 'Document service did not return a snapshot', code: 'save_timeout' }, 504);
-        await new Promise(resolve => { saveResponse = resolve; });
-        session.content = nextSnapshot.toString('base64');
-        session.draftRevision = revision(nextSnapshot);
+        const explicit = request.postDataJSON()?.purpose !== 'reading';
+        (explicit ? saves : draftSaves).push(request.postDataJSON());
+        if (explicit && failSave) return json({ error: 'Document service did not return a snapshot', code: 'save_timeout' }, 504);
+        // Background assembly is immediately available and never counts as
+        // an explicit attachment commit. Only the deliberate save gate waits.
+        const snapshot = nextSnapshot;
+        if (explicit) await new Promise(resolve => { saveResponse = resolve; });
+        session.content = snapshot.toString('base64');
+        session.draftRevision = revision(snapshot);
         session.recoveredDraft = true;
         return json({ baseRevision: session.baseRevision, draftRevision: session.draftRevision, content: session.content });
       }
@@ -182,9 +209,15 @@ try {
       }
       if (action === 'document') {
         const wanted = url.searchParams.get('revision');
-        const bytes = wanted ? [saved, nativeSaved, laterDraft].find(bytes => revision(bytes) === wanted) : Buffer.from(session.content, 'base64');
+        const bytes = wanted ? snapshots.get(wanted) : Buffer.from(session.content, 'base64');
         assert.ok(bytes, 'The client may only fetch an existing immutable snapshot');
         return json({ baseRevision: session.baseRevision, draftRevision: revision(bytes), content: bytes.toString('base64') });
+      }
+      if (action === 'preview') {
+        const wanted = url.searchParams.get('revision');
+        const bytes = previews.get(wanted);
+        assert.ok(bytes, 'A reading projection must identify an existing immutable DOCX revision');
+        return route.fulfill({ headers: { ...headers, 'x-document-revision': wanted }, contentType: 'application/pdf', body: bytes });
       }
       return json({ error: 'Unhandled mock endpoint' }, 404);
     }
@@ -200,6 +233,12 @@ try {
   const document = page.locator('[data-office-document="office-file"]').first();
   await document.waitFor();
   await alignOfficeCanvas(page);
+  await document.locator(`[data-office-preview-revision="${revision(original)}"] .tdag-textlayer`).waitFor();
+  assert.equal(await page.locator('iframe[data-mock-office-native]').count(), 0,
+    'Reading a document uses converted pages without creating an editor iframe');
+  assert.equal(await document.locator('[data-docx-preview]').count(), 0,
+    'The office provider must not display the old extracted-text preview');
+  check('An unopened document paints an authenticated PDF reading projection without starting the native editor');
   const open = document.locator('[data-office-open]');
   if (await open.count()) await open.click();
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
@@ -238,7 +277,7 @@ try {
   await input.waitFor();
   assert.equal(await page.locator('[data-superdoc-editor="office-file"]').count(), 0);
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
-  const sessionRequest = requests.find(request => request.method === 'POST' && request.path === '/api/office/sessions');
+  const sessionRequest = requests.find(request => request.method === 'POST' && request.path === '/api/office/sessions' && request.body.mode === 'edit');
   assert.equal(sessionRequest.body.content, original.toString('base64'));
   assert.equal(sessionRequest.body.mode, 'edit');
   assert.ok(sessionRequest.body.scope.projectId && sessionRequest.body.scope.nodeId === 'office-node'
@@ -267,6 +306,28 @@ try {
   assert.equal(saves.length, 0);
   assert.equal(acknowledgements.length, 0);
   check('Native iframe typing owns focus; transmission completion and outside focus do not commit the attachment');
+
+  const ruler = page.locator('[data-overview-ruler-mark][data-ruler-kind="highlight"]').first();
+  await ruler.waitFor();
+  const draftRulerHandle = await ruler.getAttribute('data-overview-ruler-mark');
+  assert.ok(draftRulerHandle.startsWith('ruler/mark/office-file/'));
+  assert.ok(draftSaves.length > 0, 'The sent edit is assembled through the reading-only snapshot request');
+  assert.equal(acknowledgements.length, 0);
+  assert.deepEqual(await readCommittedOfficeDocument(page), original);
+  await ruler.click();
+  await page.waitForFunction(() => document.querySelector('[data-office-frame="office-file"]')?.hidden);
+  await document.locator(`[data-office-preview-revision="${revision(saved)}"] .tdag-textlayer`).waitFor();
+  await page.waitForFunction(() => [...(CSS.highlights?.get('ruler-destination') ?? [])]
+    .map(range => range.toString()).join('').replace(/\s+/g, '').includes('Secondparagraph.'));
+  assert.equal(await document.locator('[data-pdf-mode], [data-pdf-save], [data-pdf-comment-pin]').count(), 0,
+    'The DOCX reading projection cannot create a second PDF annotation store');
+  assert.deepEqual(await readCommittedOfficeDocument(page), original);
+  assert.equal(acknowledgements.length, 0);
+  await page.locator('[data-office-open]').click();
+  await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
+  assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
+  assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT');
+  check('A native draft highlight appears on the node ruler, opens the matching PDF passage, and returns to the same unsaved editor');
 
   for (const storage of ['inline', 'vault']) {
     const migration = await page.evaluate(async storage => {
@@ -349,17 +410,35 @@ try {
 
   assert.equal(await page.evaluate(() => document.elementFromPoint(1400, 600)?.tagName), 'DIV',
     'The outside pointer must land on the canvas after its viewport and native overlay settle');
+  await page.waitForFunction(async () => {
+    const { getOfficeSession } = await import('/src/lib/office-document-session.ts');
+    const attachment = window.__store.getState().nodes.find(node => node.id === 'office-node').data.attachments[0];
+    const session = getOfficeSession(window.__projects.getState().activeId, 'office-node', attachment);
+    return !session.readingTask && session.readingEpoch === session.epoch;
+  });
+  const snapshotsBeforeOutside = saves.length + draftSaves.length;
   await page.mouse.click(1400, 600);
   await page.waitForFunction(() => document.querySelector('[data-office-frame="office-file"]')?.hidden);
   assert.deepEqual(await readCommittedOfficeDocument(page), original);
   assert.equal(saves.length, 0);
   assert.equal(acknowledgements.length, 0);
+  assert.equal(saves.length + draftSaves.length, snapshotsBeforeOutside, 'Outside dismissal itself does not assemble another snapshot');
   await page.locator('[data-office-open]').click();
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
   assert.ok(await instanceHandle.evaluate(element => element.isConnected));
   assert.equal(await input.inputValue(), 'EDITED IN READER');
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
   check('A real outside click parks the native document without publishing, and reopening retains the same iframe and draft');
+  const snapshotsBeforeEscape = saves.length + draftSaves.length;
+  await document.locator('[data-office-host]').focus();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('[data-office-frame="office-file"]')?.hidden);
+  assert.deepEqual(await readCommittedOfficeDocument(page), original);
+  assert.equal(acknowledgements.length, 0);
+  assert.equal(saves.length + draftSaves.length, snapshotsBeforeEscape, 'Escape dismisses without a new snapshot or attachment commit');
+  await page.locator('[data-office-open]').click();
+  await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
+  check('Escape parks the editor and preserves the draft without issuing a save');
 
   report.sourceBeforeSave = await page.evaluate(async () => {
     const attachment = window.__store.getState().nodes.find(node => node.id === 'office-node').data.attachments[0];
@@ -386,6 +465,8 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-dirty="true"][data-office-saving="false"]'));
   assert.deepEqual(await readCommittedOfficeDocument(page), saved);
   assert.equal(acknowledgements.length, 1);
+  assert.equal(await ruler.getAttribute('data-overview-ruler-mark'), draftRulerHandle,
+    'Saving a highlighted DOCX preserves the live ruler handle and its graph connections');
   assert.equal(await input.inputValue(), 'TYPED WHILE THE SNAPSHOT WAS SAVING');
   assert.ok(await input.evaluate(element => document.activeElement === element));
   check('Explicit Save waits for its persisted snapshot while continued native typing keeps focus and remains an unsaved draft');

@@ -8,7 +8,15 @@
 
 默认部署使用按镜像摘要固定的官方文档服务，直接使用其完整编辑引擎。宿主负责文件会话、界面位置与保存回写；公式转换、表格操作和公式框的进入/退出由官方引擎处理。验收对照不含 ThoughtDAG 组件或样式的独立 DocsAPI 页面：同一操作在独立页面也不支持时，记录为上游能力限制；接入引起的坐标、焦点或保存差异仍须修复。本接入不维护上游公式转换器分支。
 
-现有静态站点和离线安装默认继续使用内置编辑器。按照[部署说明](../../deploy/onlyoffice/README.md)配置服务，并设置 `VITE_DOCX_ENGINE=onlyoffice` 后，画布文件卡、阅读器和附件详情统一进入完整编辑器。选择后服务连接失败会显示重试入口，不能静默换回另一个引擎。`VITE_DOCX_ENGINE=auto` 是可选的服务发现方式：后端明确未配置时使用内置编辑器；发现失败时显示错误。
+静态站点默认继续使用内置编辑器；浏览器服务部署可按[部署说明](../../deploy/onlyoffice/README.md)设置 `VITE_DOCX_ENGINE=onlyoffice`，或用 `auto` 显式启用服务发现。桌面安装版直接发现本地宿主的运行时配置，不依赖前端构建选项：后端明确未配置时使用内置编辑器，配置后画布文件卡、阅读器和附件详情统一进入完整编辑器。服务连接或发现失败显示错误与重试入口，不能静默换回另一个引擎。
+
+## exe 分发与运行时配置
+
+安装版将 ThoughtDAG 前端、本机宿主和 Electron 窗口一起打包；文档服务仍是独立组件。在当前 `userData` 目录（与 `shell-prefs.json` 同级）放置 `office-config.json` 后，完全退出并重启应用即可生效，不需要重新编译 exe。该文件只接受版本、文档服务地址、共享密钥和专用回调监听等固定字段，由主进程传给后端；渲染进程只查询服务是否配置，不接收共享密钥。格式、优先级和完整示例见[安装版配置](../../deploy/onlyoffice/README.md#installed-desktop-app)。
+
+界面内嵌不等于引擎离线化。官方 [DocsAPI](https://api.onlyoffice.com/docs/docs-api/usage-api/doceditor/) 加载文档服务提供的 iframe；[Nextcloud](https://github.com/ONLYOFFICE/onlyoffice-nextcloud) 和 [Seafile](https://manual.seafile.com/latest/extension/only_office/) 的标准接入同样保留独立文档服务。远端服务必须能够下载文件并回调专用入口，不能访问用户电脑自己的 `localhost`，也不能通过开放整个应用控制 API 来代替文件网关。
+
+完全本地编辑有可研究的实现：[官方 Desktop Editors](https://github.com/ONLYOFFICE/DesktopEditors) 包含原生桌面及本地转换组件；社区 [OnlyofficePersonal](https://github.com/fernfei/OnlyofficePersonal) 将编辑器资源与 `x2t.wasm` 静态分发，并通过 `postMessage` 返回完整文件字节。当前改动没有捆绑这些引擎，也没有完成其 Windows 兼容验收。未来接入本地引擎时，应将保存结果交给同一 DOCX 版本、预览及高亮索引流程，使引擎切换只改变打开与保存的传输方式。各组件发行许可独立核对，详见[分发方案](../../deploy/onlyoffice/README.md#distribution)。
 
 ## 文件与编辑状态
 
@@ -26,6 +34,36 @@
 
 明确重新打开已保存文件后，旧草稿的下载入口保留在当前应用会话中。旧 DOCX 快照仍在后端持久保存，但目前没有跨刷新展示这些历史分叉的列表；关闭应用前应下载需要单独保留的旧副本。当前活动文档草稿的重开恢复不受此限制。
 
+## 同一修订的阅读页与概览标记
+
+此前编辑器保存完整 DOCX，而画布退出编辑后用 `editedText` 和简化表格重建页面。这条纯文字路径没有 DOCX 字体、段落样式、公式和分页信息。原生编辑事件也没有进入既有 `docx-highlight-drafts`，因此编辑中看得到荧光笔颜色，节点侧边却没有对应标记。
+
+现在 DOCX 字节是唯一的文档内容来源，阅读页和概览索引都是带修订号的派生结果：
+
+```mermaid
+flowchart TD
+  Editor["原生编辑器"] --> Draft["已回传的 DOCX 草稿修订"]
+  Draft --> Preview["同引擎 PDF 阅读页"]
+  Draft --> Marks["DOCX 高亮索引"]
+  Preview --> Window["可见页绘制与文字层"]
+  Marks --> Ruler["既有概览标尺与连线句柄"]
+  Ruler --> Window
+  Draft --> Save["显式保存"]
+  Save --> File["正式 DOCX 附件"]
+```
+
+- 原生输入送达后防抖组装草稿，读取用途明确标为 `purpose: reading`。它不执行附件写回或确认；外点、收起和 Esc 本身没有增加提交动作。画布显示草稿状态，阅读副本尚未更新时显示同步状态或重试入口。
+- `OfficeDocumentPreview` 请求指定 SHA-256 修订的 PDF，后端调用同一服务的转换 API。页面保留该引擎实际生成的文字、表格、图片、公式和分页；不再经过 `DocxCardPreview` 的纯文字重排。没有转换结果时显示错误与重试，不把纯文字当作保真结果。
+- PDF 阅读复用现有 `PdfDocumentView` 的可见页窗口、画布位图预算和文字层。DOM 中保留轻量页占位，真正绘制与选字层仅存在于可见窗口；解析 DOCX、服务端转换和 PDF 的文字索引仍可能遍历整份文档。这是绘制虚拟化，不是只读取可见 DOCX 字节。
+- DOCX 高亮复用 `docxHighlights` 与既有草稿覆盖层，进入 `50520658` 的相同概览数据模型。改色、擦除、撤销和保存尽量保持原有标记身份；保存不会另建一套标签或连线端点。
+- 点击概览标签进入相同修订的阅读页，通过文字及前后文定位，再等待目标页文字层就绪。重复文字无法唯一确认时提示无法定位；不根据不同文档表示的百分比猜测段落。当前不承诺在跨域原生编辑 iframe 内选中段落，返回编辑会继续使用原 iframe 与撤销状态。
+
+PDF 是只读投影，拥有独立的临时缓存身份，不进入画布附件或 DOCX 保存管线。初次预览使用 `previewOnly` 会话，和真正的原生只读窗口分开；这类可再生成的会话按访问及容量回收，无需等待不存在的 iframe 关闭回调。转换中的源文件不可回收。
+
+自动阅读产生的完整 DOCX 快照不取得显式确认权限，只保留有限的历史阅读版本。正式版本、初始源、当前草稿、原生显式保存、明确导出/保留的快照以及正在转换的修订受到保护。PDF 缓存也有独立预算，不能挤占用户保存 DOCX 所需的空间。
+
+用户验收路径是：打开带样式、表格和公式的 DOCX → 荧光笔勾画 → 节点侧边出现概览标记 → 外点收起 → 在原排版阅读页中点击标记 → 返回原生编辑 → 显式保存并重开。首次阅读的成本转移到服务端 DOCX→PDF 转换；首次定位长文标记需要建立 PDF 文字索引。缓存命中与重复定位复用相同修订，不能用绘制页数少来推断首次转换已经变快。
+
 ## 窗口、焦点与画布
 
 一个文档会话持有一个稳定的 iframe。画布和阅读器之间转移时只更新宿主位置和裁剪范围，不移动 iframe DOM，不重新建立浏览上下文。宿主及原生视图声明 `native-document` 字体边界；应用控件使用现有设计 token。原生文档的字体和公式尺寸由其自身内容决定。
@@ -41,7 +79,7 @@
 - 支持本地源码应用和本地后端服务；文档服务可以使用部署说明中的 Docker 配置。
 - 前端编辑入口、草稿、附件写回、导出当前 DOCX、冻结和退出窗口检查接入现有应用。
 - 文档内使用编辑器自带的工具栏、数学输入和撤销。原来的公式覆盖层不会叠加到新编辑器上。
-- 既有画布高亮标尺的精确原生位置跳转、离线 HTML 的页面快照以及跨域 iframe 内选区到提问流程，尚未迁移为该引擎的公共 API。这些能力不能从原编辑器的测试结果推断为已支持。
+- 既有画布高亮标尺接入草稿和正式修订，跳转目标为同引擎生成的阅读页。原生 iframe 内精确光标跳转、离线 HTML 的页面快照以及跨域选区到提问流程仍未迁移，不能从原编辑器的测试结果推断为已支持。
 - 静态浏览器演示不能仅靠 npm 依赖运行完整文档服务。远程多用户服务还需要独立的账户、鉴权、文件存储和部署设计；本实现的控制 API 限制为本机应用。
 - 接入完整引擎不等于每一种桌面 Word 行为和排版都相同。特定字体、公式编号、表格、页眉页脚和复杂 OMML 必须以实际 DOCX 验证。
 
@@ -50,12 +88,17 @@
 ```sh
 npm run test:office-documents
 npm run test:office-documents-ui
+npm run test:office-preview-real
 npm run test:office-documents-real
+node scripts/test-office-runtime-config.mjs
 ```
 
 | 验证层 | 所能证明的内容 |
 | --- | --- |
-| 后端 HTTP / 文件系统测试 | 原始字节、签名、专用回调监听、只读隔离、不可变快照、确认竞态、持久草稿、冲突、错误与配额。 |
+| 后端 HTTP / 文件系统测试 | 原始字节、签名、专用回调监听、只读隔离、不可变快照、确认竞态、持久草稿、冲突、PDF 转换、可回收预览和有界阅读草稿。 |
+| 高亮与阅读投影单元测试 | 真实 DOCX 草稿的颜色、擦除、撤销与稳定标记 ID；投影的修订缓存、取消、错误重试和重复段落定位。 |
+| 真实服务转换测试 | 将含原生分数、表格和高亮的 DOCX 经生产转换桥生成可解析 PDF，检查精确修订响应、缓存复用、原始 DOCX 字节及显式保存权限保持不变；无需浏览器。它不替代视觉排版验收。 |
+| PDF 阅读浏览器测试 | 真实 PDF.js 保留测试 PDF 的字体颜色、表格线与页图，按实际可见页绘制；长文跳页和修订更换不写回 DOCX。它不证明文档服务把任意 DOCX 转换得完全正确。 |
 | 主应用浏览器契约测试 | 使用明确标记的 DocsAPI 替身，验证真实组件、iframe 生命周期、焦点边界、画布与阅读器切换及保存流程。它不能证明外部编辑器的公式排版。 |
 | 真实服务浏览器测试 | 使用摘要固定的官方镜像，记录实际 SDK；鼠标双击公式并键入希腊字母、分母等结构，验证原生光标、撤销、方向键与正文点击退出，以及表格列宽拖动和反向拖动还原。保存后独立检查 DOCX XML 并重开。公式中间转换与独立 DocsAPI 页面进行能力对照，上游限制单独列出；不支持项不会被当作已通过功能。测试不使用 SDK API 写入公式或设置列宽。 |
 | 用户原文档验收 | 用原始 DOCX 比对公式、编号、字体、行距与分页，并在桌面 Word 中确认保存后的公式仍可编辑。截图不足以替代这一步。 |
@@ -74,6 +117,8 @@ npm run test:office-documents-real
 - [公式编辑和数学自动更正](https://helpcenter.onlyoffice.com/docs/userguides/document-editor/insert-equation)
 - [回调状态、显式 Save 类型和 userdata](https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/)
 - [命令服务与 force-save](https://api.onlyoffice.com/docs/docs-api/additional-api/command-service/)
+- [DOCX 转 PDF 请求](https://api.onlyoffice.com/docs/docs-api/additional-api/conversion-api/request/)
+- [转换完成与文件地址](https://api.onlyoffice.com/docs/docs-api/additional-api/conversion-api/response/)
 - [JWT 请求传输](https://api.onlyoffice.com/docs/docs-api/additional-api/signature/request/token-in-body/)
 
 仓库接入代码遵循本仓库许可；独立部署的第三方服务有其自身许可和发行版本要求，详见[部署说明](../../deploy/onlyoffice/README.md#distribution)。

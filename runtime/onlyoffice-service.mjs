@@ -215,15 +215,19 @@ function identity(body) {
 /** The control API stays on the app's loopback listener. The separate ingress
  * accepts only signed callbacks and capability-scoped source downloads, so a
  * container never needs network access to the process-capable application API. */
-export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = fetch, now = Date.now, saveTimeoutMs = 30000 } = {}) {
+export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = fetch, now = Date.now,
+  saveTimeoutMs = 30000, previewTimeoutMs = 60000 } = {}) {
   if (!path.isAbsolute(dataRoot || '')) throw new Error('An absolute document data root is required');
   const root = path.join(dataRoot, 'office-sessions'), options = configuration(env);
-  const pending = new Map(), saveFlights = new Map(), callbackQueues = new Map();
+  const pending = new Map(), saveFlights = new Map(), callbackQueues = new Map(), previewFlights = new Map();
+  const shutdown = new AbortController();
   let ingress, startup, startupError, stopped = false;
   const sessionDir = id => path.join(root, id);
   const metadataFile = id => path.join(sessionDir(id), 'session.json');
   const slotFile = (scope, mode) => path.join(root, `${scope}-${mode}.json`);
   const revisionFile = (id, revision) => path.join(sessionDir(id), `${revision}.docx`);
+  const previewFile = (id, revision) => path.join(sessionDir(id), `${revision}.pdf`);
+  const previewActive = id => [...previewFlights.keys()].some(key => key.startsWith(id + ':'));
   const locked = async action => { await directory(root); return storageLock.withStorageLock(root, action); };
   const persist = session => atomicWrite(metadataFile(session.id), JSON.stringify(session));
 
@@ -237,39 +241,108 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
     if (session.version !== 1 || session.id !== id || !CAPABILITY.test(session.clientToken) || !CAPABILITY.test(session.fileToken)
       || !CAPABILITY.test(session.callbackToken) || !REVISION.test(session.baseRevision) || !REVISION.test(session.draftRevision)
       || !REVISION.test(session.initialRevision) || !REVISION.test(session.scope) || !/^[\w.-]{1,128}$/.test(session.key)
+      || (session.previewOnly !== undefined && typeof session.previewOnly !== 'boolean')
+      || (session.previewOnly && (session.mode !== 'view' || session.baseRevision !== session.draftRevision))
       || !['edit', 'view'].includes(session.mode) || !session.revisions || !session.revisions[session.draftRevision]) throw fail(500, 'invalid_storage');
     return session;
   }
 
-  async function quota(extra, newSession = false) {
-    let count = 0, size = 0;
+  async function removePreviewSession(session) {
+    if (!session.previewOnly || previewActive(session.id)) return false;
+    // A newer canonical revision may already own the slot. Removing an older
+    // disposable projection must not remove that newer source's locator.
+    const slot = slotFile(session.scope, 'preview');
+    try {
+      const selected = JSON.parse((await readFile(slot, 1024)).toString('utf8'));
+      if (selected.id === session.id) await fs.rm(slot, { force: true });
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    await fs.rm(sessionDir(session.id), { recursive: true, force: true });
+    return true;
+  }
+
+  async function quota(extra, newSession = false, preview = false) {
+    let count = 0, size = 0, previewSize = 0;
+    const previews = [], disposable = [], removed = new Set();
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !ID.test(entry.name)) continue;
       let session;
       try { session = await sessionById(entry.name); }
       catch (error) { if (error.code !== 'session_missing') throw error; }
-      if (session?.closed && session.draftRevision === session.baseRevision && now() - session.touchedAt > options.retentionMs && !pending.has(session.id)) {
-        await fs.rm(sessionDir(session.id), { recursive: true });
+      if (session?.closed && session.draftRevision === session.baseRevision && now() - session.touchedAt > options.retentionMs
+        && !pending.has(session.id) && !saveFlights.has(session.id) && !previewActive(session.id)) {
+        if (session.previewOnly) await removePreviewSession(session);
+        else await fs.rm(sessionDir(session.id), { recursive: true });
         continue;
       }
       count++;
+      const entrySize = { session, bytes: 0, pdfBytes: 0 };
       // A process can stop between writing a source and its metadata. Keep
       // those bytes counted without making every later session unavailable.
       for (const item of await fs.readdir(sessionDir(entry.name), { withFileTypes: true })) {
-        if (item.isFile() && /^[a-f0-9]{64}\.docx$/.test(item.name)) size += (await fs.lstat(path.join(sessionDir(entry.name), item.name))).size;
+        if (!item.isFile() || !/^[a-f0-9]{64}\.(docx|pdf)$/.test(item.name)) continue;
+        const file = path.join(sessionDir(entry.name), item.name), stat = await fs.lstat(file);
+        size += stat.size;
+        entrySize.bytes += stat.size;
+        if (item.name.endsWith('.pdf')) {
+          previewSize += stat.size; entrySize.pdfBytes += stat.size;
+          previews.push({ file, sessionId: entry.name, size: stat.size, time: stat.mtimeMs });
+        }
       }
+      if (session?.previewOnly && !previewActive(session.id)) disposable.push(entrySize);
     }
+    // A PDF-only reader has no native frame that could send a close callback.
+    // Its source is reproducible from the attachment and may yield space to
+    // another reader or a real editing session. Native view/edit sessions are
+    // never candidates for this quota eviction.
+    for (const candidate of disposable.sort((a, b) => a.session.touchedAt - b.session.touchedAt)) {
+      if ((!newSession || count < options.maxSessions) && size + extra <= options.quotaBytes) break;
+      if (!await removePreviewSession(candidate.session)) continue;
+      removed.add(candidate.session.id);
+      count--; size -= candidate.bytes; previewSize -= candidate.pdfBytes;
+    }
+    // Reading copies are disposable. They must never consume the space needed
+    // to acknowledge a user's DOCX save. Keep a separate, bounded PDF budget.
+    const previewBudget = Math.min(options.quotaBytes / 4, 256 * 1024 * 1024);
+    for (const cached of previews.sort((a, b) => a.time - b.time)) {
+      if (removed.has(cached.sessionId)) continue;
+      if (size + extra <= options.quotaBytes && (!preview || previewSize + extra <= previewBudget)) break;
+      await fs.rm(cached.file, { force: true });
+      size -= cached.size; previewSize -= cached.size;
+    }
+    if (preview && previewSize + extra > previewBudget) throw fail(507, 'preview_storage_full');
     if ((newSession && count >= options.maxSessions) || size + extra > options.quotaBytes) throw fail(507, 'draft_storage_full');
   }
 
   async function writeRevision(session, bytes) {
     const revision = hash(bytes);
     if (!session.revisions[revision]) {
+      await pruneReadingRevisions(session);
       await quota(bytes.length);
       await atomicWrite(revisionFile(session.id, revision), bytes);
       session.revisions[revision] = { size: bytes.length, createdAt: now(), issued: false };
     }
     return revision;
+  }
+
+  async function pruneReadingRevisions(session) {
+    const protectedRevisions = new Set([session.baseRevision, session.initialRevision, session.draftRevision,
+      session.explicitSaveRevision, pending.get(session.id)?.revision, saveFlights.get(session.id)?.revision]);
+    const candidates = Object.entries(session.revisions).reverse().filter(([revision, detail]) =>
+      !detail.issued && !protectedRevisions.has(revision) && !previewFlights.has(`${session.id}:${revision}`))
+      .sort((left, right) => right[1].createdAt - left[1].createdAt);
+    // Reading/indexing is frequent and reconstructible; exporting, explicitly
+    // saving and retaining a recovery snapshot pin their exact bytes instead.
+    // Keep two previous unissued revisions for a just-switched reading host.
+    const expired = candidates.slice(2);
+    if (!expired.length) return;
+    for (const [revision] of expired) delete session.revisions[revision];
+    // Remove reachability atomically before deleting derived data. A crash may
+    // leave unreferenced bytes, but never metadata claiming a deleted snapshot.
+    await persist(session);
+    for (const [revision] of expired) {
+      await fs.rm(revisionFile(session.id, revision), { force: true });
+      await fs.rm(previewFile(session.id, revision), { force: true });
+    }
   }
 
   function status(session) {
@@ -279,11 +352,12 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
       ...(session.error && { error: session.error }) };
   }
 
-  async function snapshot(id, revision, issue = true) {
+  async function snapshot(id, revision, issue = true, onSelected) {
     return locked(async () => {
       const session = await sessionById(id);
       const selected = revision || session.draftRevision;
       if (!REVISION.test(selected) || !session.revisions[selected]) throw fail(404, 'snapshot_missing');
+      onSelected?.(selected);
       const bytes = await readFile(revisionFile(id, selected), options.maxBytes);
       if (hash(bytes) !== selected) throw fail(500, 'invalid_storage');
       if (issue) { session.revisions[selected].issued = true; session.touchedAt = now(); await persist(session); }
@@ -332,16 +406,17 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
   async function freshSession(scope, mode, body, bytes, sourceRevision) {
     await quota(bytes.length, true);
     const id = random(16);
-    const session = { version: 1, id, scope, name: body.name, mode,
+    const previewOnly = body.previewOnly === true;
+    const session = { version: 1, id, scope, name: body.name, mode, ...(previewOnly && { previewOnly: true }),
       key: `td-${id}-${random(8)}`, clientToken: random(32), fileToken: random(32), callbackToken: random(32),
       baseRevision: sourceRevision, draftRevision: sourceRevision, initialRevision: sourceRevision,
       revisions: { [sourceRevision]: { size: bytes.length, createdAt: now(), issued: false } },
-      createdAt: now(), touchedAt: now(), closed: false };
+      createdAt: now(), touchedAt: now(), closed: previewOnly };
     await directory(sessionDir(id));
     try {
       await atomicWrite(revisionFile(id, sourceRevision), bytes);
       await persist(session);
-      await atomicWrite(slotFile(scope, mode), JSON.stringify({ id }));
+      await atomicWrite(slotFile(scope, previewOnly ? 'preview' : mode), JSON.stringify({ id }));
     } catch (error) {
       // No configuration for this unpublished key has escaped to an editor.
       await fs.rm(sessionDir(id), { recursive: true, force: true }).catch(() => {});
@@ -353,16 +428,22 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
   async function createSession(body) {
     const scope = identity(body), { bytes, sourceRevision } = sourceDocument(body);
     if (!['edit', 'view'].includes(body.mode)) throw fail(400, 'invalid_document_mode');
+    if (body.previewOnly !== undefined && (typeof body.previewOnly !== 'boolean' || (body.previewOnly && body.mode !== 'view'))) {
+      throw fail(400, 'invalid_document_mode');
+    }
     const open = () => locked(async () => {
       let session;
       try {
-        const slot = JSON.parse((await readFile(slotFile(scope, body.mode), 1024)).toString('utf8'));
+        const slot = JSON.parse((await readFile(slotFile(scope, body.previewOnly ? 'preview' : body.mode), 1024)).toString('utf8'));
         session = await sessionById(slot.id);
       } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'session_missing') throw error; }
       if (session && session.baseRevision !== sourceRevision) {
         // An acknowledgement can be retried after the app committed successfully
         // but its response was lost. Only an issued immutable snapshot qualifies.
-        if (session.mode === 'edit' && session.revisions[sourceRevision]?.issued) {
+        if (session.previewOnly) {
+          await removePreviewSession(session);
+          session = undefined;
+        } else if (session.mode === 'edit' && session.revisions[sourceRevision]?.issued) {
           session.baseRevision = sourceRevision;
         } else if (session.mode === 'edit' && session.draftRevision !== session.baseRevision) {
           throw recoveryFailure(session, 'source_changed_with_draft');
@@ -373,7 +454,7 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
       if (!session) {
         session = await freshSession(scope, body.mode, body, bytes, sourceRevision);
       } else {
-        if (session.closed) {
+        if (session.closed && !session.previewOnly) {
           session.key = `td-${session.id}-${random(8)}`;
           session.initialRevision = session.draftRevision;
           session.closed = false;
@@ -426,8 +507,8 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
     throw fail(400, 'invalid_download_url');
   }
 
-  async function download(raw) {
-    const response = await fetchImpl(downloadUrl(raw), { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  async function download(raw, kind = 'docx', signal = AbortSignal.timeout(30000)) {
+    const response = await fetchImpl(downloadUrl(raw), { redirect: 'error', signal });
     if (!response.ok || Number(response.headers.get('content-length')) > options.maxBytes) throw fail(502, 'document_download_failed');
     const chunks = [];
     let length = 0;
@@ -436,7 +517,71 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
       if (length > options.maxBytes) throw fail(413, 'document_too_large');
       chunks.push(chunk);
     }
-    return validateOfficeDocx(Buffer.concat(chunks), options.maxBytes);
+    const bytes = Buffer.concat(chunks);
+    if (kind === 'docx') return validateOfficeDocx(bytes, options.maxBytes);
+    if (bytes.length < 12 || bytes.subarray(0, 5).toString('ascii') !== '%PDF-') throw fail(502, 'invalid_preview');
+    return bytes;
+  }
+
+  async function convertPreview(id, revision) {
+    const session = await locked(async () => {
+      const current = await sessionById(id);
+      if (!REVISION.test(revision || '') || !current.revisions[revision]) throw fail(404, 'snapshot_missing');
+      if (current.previewOnly) { current.touchedAt = now(); await persist(current); }
+      return current;
+    });
+    // Never convert a moving session key or acknowledge a draft as a side
+    // effect of reading. Both the input capability and cache name pin bytes.
+    const source = await readFile(revisionFile(id, revision), options.maxBytes);
+    if (hash(source) !== revision) throw fail(500, 'invalid_storage');
+    const file = previewFile(id, revision);
+    try {
+      const cached = await readFile(file, options.maxBytes);
+      if (cached.length >= 12 && cached.subarray(0, 5).toString('ascii') === '%PDF-') return cached;
+      await fs.rm(file, { force: true });
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(previewTimeoutMs)]);
+    const key = `td-pdf-${id}-${revision}`;
+    const command = { async: true, filetype: 'docx', outputtype: 'pdf', key,
+      title: session.name, url: new URL(`office/files/${id}/${session.fileToken}/${revision}`, options.callbackUrl).href };
+    const target = new URL('converter', options.internalUrl);
+    target.searchParams.set('shardkey', key);
+    const body = JSON.stringify({ ...command, token: sign(command, options.secret, now()) });
+    let bytes;
+    try {
+      for (;;) {
+        const response = await fetchImpl(target, { method: 'POST', redirect: 'error', signal,
+          headers: { 'content-type': 'application/json', accept: 'application/json' }, body });
+        if (!response.ok) throw fail(502, 'preview_conversion_failed');
+        const answer = await response.json();
+        if (!answer || typeof answer !== 'object' || (answer.error !== undefined && answer.error !== 0)) throw fail(502, 'preview_conversion_failed');
+        if (answer.endConvert === true) {
+          if (typeof answer.fileUrl !== 'string' || (answer.fileType !== undefined && answer.fileType !== 'pdf')) throw fail(502, 'invalid_preview');
+          bytes = await download(answer.fileUrl, 'pdf', signal);
+          break;
+        }
+        if (answer.endConvert !== false) throw fail(502, 'invalid_preview');
+        await delay(500, undefined, { signal });
+      }
+    } catch (error) {
+      if (signal.aborted) throw fail(504, 'preview_conversion_timeout');
+      throw error;
+    }
+    await locked(async () => {
+      // A full draft store still permits reading a freshly converted copy.
+      try { await quota(bytes.length, false, true); }
+      catch (error) { if (error.status === 507) return; throw error; }
+      await atomicWrite(file, bytes);
+    });
+    return bytes;
+  }
+
+  function preview(id, revision) {
+    const key = `${id}:${revision}`;
+    if (previewFlights.has(key)) return previewFlights.get(key);
+    const task = convertPreview(id, revision).finally(() => { if (previewFlights.get(key) === task) previewFlights.delete(key); });
+    previewFlights.set(key, task);
+    return task;
   }
 
   function authenticatedCallback(req, body) {
@@ -454,6 +599,7 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
   async function processCallback(id, capability, body) {
     const current = await sessionById(id);
     if (!equalSecret(capability, current.callbackToken) || body.key !== current.key) throw fail(403, 'invalid_callback_session');
+    if (current.previewOnly) throw fail(403, 'preview_only_session');
     if ([2, 6].includes(body.status) && current.mode !== 'edit') throw fail(403, 'read_only_session');
     if (body.filetype !== undefined && body.filetype !== 'docx') throw fail(400, 'invalid_docx');
     const bytes = [2, 6].includes(body.status) ? await download(body.url) : null;
@@ -477,7 +623,7 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
     });
     const waiting = pending.get(id);
     if (waiting && body.userdata === waiting.requestId) {
-      if (savedRevision) waiting.resolve(savedRevision);
+      if (savedRevision) { waiting.revision = savedRevision; waiting.resolve(savedRevision); }
       else if ([3, 7].includes(body.status)) waiting.reject(fail(502, 'document_save_failed'));
     }
   }
@@ -539,7 +685,7 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
     } catch { return { configured: true, available: false, reason: 'document_service_unavailable' }; }
   }
 
-  async function saveOperation(id) {
+  async function saveOperation(id, markRevision) {
     const session = await sessionById(id);
     if (session.mode !== 'edit') throw fail(403, 'read_only_session');
     const requestId = random(16);
@@ -566,10 +712,12 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
         if (answer.error === 4) {
           // An earlier manual/autosave callback may still be downloading.
           await callbackQueues.get(id)?.catch(() => {});
-          return snapshot(id);
+          return await snapshot(id, undefined, false, markRevision);
         }
         if (answer.error !== 0) throw fail(502, 'document_save_failed');
-        return snapshot(id, await completion);
+        const revision = await completion;
+        markRevision(revision);
+        return await snapshot(id, revision, false);
       } finally {
         clearTimeout(timer);
         if (pending.get(id) === waiting) pending.delete(id);
@@ -578,11 +726,22 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
     return waiting.result;
   }
 
-  function save(id) {
-    if (saveFlights.has(id)) return saveFlights.get(id);
-    const result = saveOperation(id).finally(() => { if (saveFlights.get(id) === result) saveFlights.delete(id); });
-    saveFlights.set(id, result);
-    return result;
+  function save(id, issue = true) {
+    let flight = saveFlights.get(id);
+    if (!flight) {
+      flight = { readers: 0, revision: undefined, promise: undefined };
+      saveFlights.set(id, flight);
+      flight.promise = saveOperation(id, revision => { flight.revision = revision; });
+    }
+    flight.readers++;
+    // Retain the assembled revision until every caller has read it and an
+    // explicit caller has acquired acknowledgement authority. A later callback
+    // may otherwise prune it between assembly and the second storage lock.
+    return flight.promise.then(assembled => issue ? snapshot(id, assembled.draftRevision) : assembled)
+      .finally(() => {
+        flight.readers--;
+        if (!flight.readers && saveFlights.get(id) === flight) saveFlights.delete(id);
+      });
   }
 
   async function handle(req, res, next = () => { res.writeHead(404); res.end(); }) {
@@ -599,21 +758,41 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
         send(res, 200, await createSession(body));
         return;
       }
-      const route = new RegExp(`^${PREFIX}/sessions/([a-f0-9]{32})/(status|document|save|ack|reopen)$`).exec(url.pathname);
+      const route = new RegExp(`^${PREFIX}/sessions/([a-f0-9]{32})/(status|document|preview|save|ack|reopen)$`).exec(url.pathname);
       if (!route) throw fail(404, 'not_found');
       const session = await sessionById(route[1]);
       if (!equalSecret(req.headers.authorization, `Bearer ${session.clientToken}`)) throw fail(403, 'invalid_session_token');
       const action = route[2];
       if (action === 'status' && req.method === 'GET') { send(res, 200, status(session)); return; }
-      if (action === 'document' && req.method === 'GET') { send(res, 200, await snapshot(session.id, url.searchParams.get('revision') || undefined)); return; }
+      if (action === 'document' && req.method === 'GET') {
+        if (url.searchParams.has('purpose') && url.searchParams.get('purpose') !== 'reading') throw fail(400, 'invalid_snapshot_purpose');
+        send(res, 200, await snapshot(session.id, url.searchParams.get('revision') || undefined, url.searchParams.get('purpose') !== 'reading'));
+        return;
+      }
+      if (action === 'preview' && req.method === 'GET') {
+        const revision = url.searchParams.get('revision');
+        if (!REVISION.test(revision || '')) throw fail(400, 'invalid_revision');
+        const bytes = await preview(session.id, revision);
+        if (res.destroyed || res.writableEnded) return;
+        res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': bytes.length,
+          'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'x-document-revision': revision,
+          'access-control-expose-headers': 'x-document-revision' });
+        res.end(bytes);
+        return;
+      }
       if (action === 'reopen' && req.method === 'POST') {
         const body = await jsonBody(req, Math.ceil(options.maxBytes * 4 / 3) + 16384);
         send(res, 200, await reopenSession(session.id, body));
         return;
       }
       if (action === 'save' && req.method === 'POST') {
-        await jsonBody(req, 16384);
-        send(res, 200, await save(session.id));
+        const body = await jsonBody(req, 16384);
+        if (!body || typeof body !== 'object' || Array.isArray(body)
+          || (body.purpose !== undefined && body.purpose !== 'reading')) throw fail(400, 'invalid_snapshot_purpose');
+        // Coalesced reading and explicit-save callers share assembly, but only
+        // an explicit caller receives acknowledgement/retention authority.
+        const result = await save(session.id, body.purpose !== 'reading');
+        send(res, 200, result);
         return;
       }
       if (action === 'ack' && req.method === 'POST') {
@@ -638,6 +817,7 @@ export function createOnlyOfficeHost({ dataRoot, env = process.env, fetchImpl = 
 
   async function close() {
     stopped = true;
+    shutdown.abort();
     for (const item of pending.values()) item.reject(fail(503, 'document_service_stopped'));
     if (ingress?.listening) {
       const closed = new Promise(resolve => ingress.close(resolve));

@@ -38,7 +38,7 @@ Branch a side question, connect the paths you need, and choose what the model se
 
 The [browser demo](https://app.thoughtdag.workers.dev) opens an example canvas without an API key. Local sessions and recall need the desktop app or a local run.
 
-For equations edited directly in original DOCX pages, connect **ONLYOFFICE Docs** using the [deployment guide](deploy/onlyoffice/README.md) and set `VITE_DOCX_ENGINE=onlyoffice`. The full editor owns pages, equation carets and mathematical input; saved files return to their canvas attachments. This mode needs the local backend and is not included in the static browser demo. See the [integration and acceptance notes](docs/reference/office-document-integration.md).
+For equations edited directly in original DOCX pages, connect **ONLYOFFICE Docs** using the [deployment guide](deploy/onlyoffice/README.md). Source deployments select it with `VITE_DOCX_ENGINE=onlyoffice`; installed desktop copies read their service settings at startup. The full editor owns pages, equation carets and mathematical input; revision-bound reading pages and highlight overview marks use the same DOCX bytes. Saved files return to their canvas attachments. This mode needs the local backend and a document service, which the static browser demo does not include. See the [integration and acceptance notes](docs/reference/office-document-integration.md).
 
 ## Research
 

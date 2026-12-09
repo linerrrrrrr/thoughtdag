@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { createOnlyOfficeHost, validateOfficeDocx } from '../runtime/onlyoffice-service.mjs';
+import storageLock from '../runtime/storage-lock.cjs';
 
 const SECRET = 'test-only-office-key-never-used-outside-this-process-0123456789';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -43,13 +44,65 @@ async function body(req) {
 }
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Hold a snapshot before it obtains the storage lock, while authenticated
+// callbacks remain free to advance the same session. This makes the otherwise
+// timing-dependent assembly/issuance garbage-collection windows deterministic.
+function deferSnapshotLock(dataRoot, ordinal) {
+  const previous = storageLock.withStorageLock;
+  let announce, release, calls = 0;
+  const entered = new Promise(resolve => { announce = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const wrapper = async (root, action) => {
+    if (root === path.join(dataRoot, 'office-sessions')
+      && String(action).includes('const selected = revision || session.draftRevision') && ++calls === ordinal) {
+      announce();
+      await gate;
+    }
+    return previous(root, action);
+  };
+  storageLock.withStorageLock = wrapper;
+  return {
+    async entered() {
+      let timer;
+      try {
+        await Promise.race([entered, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Snapshot did not reach its controlled storage delay')), 3000);
+        })]);
+      } finally { clearTimeout(timer); }
+    },
+    release,
+    restore() { release(); storageLock.withStorageLock = previous; },
+  };
+}
+
 async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'thoughtdag-office-'));
-  const files = new Map(), commands = [], callbacks = [], registered = new Map();
-  let mode = 'manual', healthText = 'true', clock = Date.now();
+  const files = new Map(), commands = [], callbacks = [], registered = new Map(), conversions = [];
+  let mode = 'manual', previewMode = 'ready', healthText = 'true', clock = Date.now();
   const engine = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthcheck') { res.end(healthText); return; }
+    if (url.pathname === '/converter' && req.method === 'POST') {
+      const request = await body(req), command = decoded(request.token);
+      for (const key of ['async', 'key', 'filetype', 'outputtype', 'url', 'title']) assert.equal(request[key], command[key]);
+      assert.equal(req.headers.accept, 'application/json');
+      assert.equal(command.filetype, 'docx');
+      assert.equal(command.outputtype, 'pdf');
+      assert.equal(command.async, true);
+      assert.equal(url.searchParams.get('shardkey'), command.key);
+      const source = Buffer.from(await (await fetch(command.url)).arrayBuffer());
+      assert.ok(command.key.endsWith(digest(source)), 'The converter key identifies the actual immutable input bytes');
+      conversions.push({ ...command, source });
+      res.setHeader('content-type', 'application/json');
+      if (previewMode === 'error') { res.end(JSON.stringify({ error: -3 })); return; }
+      if (previewMode === 'pending') { previewMode = 'ready'; res.end(JSON.stringify({ endConvert: false, percent: 30 })); return; }
+      const file = `/files/${command.key}.pdf`;
+      files.set(file, previewMode === 'invalid' ? '<html>not a PDF</html>' : `%PDF-1.7\n${digest(source)}\n%%EOF\n`);
+      res.end(JSON.stringify({ endConvert: true, fileType: 'pdf',
+        fileUrl: previewMode === 'external' ? 'https://untrusted.example/preview.pdf'
+          : previewMode === 'redirect' ? engineUrl + '/redirect.docx' : engineUrl + file }));
+      return;
+    }
     if (url.pathname === '/command' && req.method === 'POST') {
       const request = await body(req), command = decoded(request.token);
       for (const key of ['c', 'key', 'userdata', 'operation']) assert.equal(request[key], command[key]);
@@ -84,7 +137,8 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
       headers: { 'x-thoughtdag-office': '1', Origin: api, ...(data === undefined ? {} : { 'content-type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
-    return { status: response.status, result: await response.json() };
+    return { status: response.status, result: response.headers.get('content-type') === 'application/pdf'
+      ? Buffer.from(await response.arrayBuffer()) : await response.json(), headers: response.headers };
   }
   async function callback(session, payload, { headers = {}, raw } = {}) {
     const response = await fetch(session.config.editorConfig.callbackUrl, { method: 'POST',
@@ -100,8 +154,9 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
     if (result.status === 200) registered.set(result.result.config.document.key, result.result);
     return result;
   }
-  return { dataRoot, api, engineUrl, ingressUrl, files, commands, callbacks, request, callback, create,
+  return { dataRoot, api, engineUrl, ingressUrl, files, commands, callbacks, conversions, request, callback, create,
     setMode(value) { mode = value; }, setHealth(value) { healthText = value; }, advance(ms) { clock += ms; },
+    setPreviewMode(value) { previewMode = value; },
     route(session, action, init = {}) { return request(`/sessions/${session.id}/${action}`, { token: session.clientToken, ...init }); },
     async restart() { await host.close(); host = createOnlyOfficeHost({ dataRoot, env, now: () => clock, saveTimeoutMs }); await host.start(); },
     async close() { await host.close(); await close(control); await close(engine); await rm(dataRoot, { recursive: true, force: true }); },
@@ -313,6 +368,48 @@ try {
   assert.equal((await example.create(newer, { scope: lateScope })).result.id, forked.id);
   assert.equal((await example.route(recovery, 'status')).result.draftRevision, digest(lateBytes));
   pass('old final callbacks and restart retain old snapshots without changing the new canonical session slot');
+
+  const beforePreview = (await example.route(forked, 'status')).result;
+  const commandCount = example.commands.length;
+  assert.equal((await example.route(forked, 'preview')).status, 400);
+  assert.equal((await example.route(forked, 'preview?revision=../file')).status, 400);
+  assert.equal((await example.route(forked, `preview?revision=${digest(newer)}`, { token: 'invalid' })).status, 403);
+  assert.equal((await example.route(forked, `preview?revision=${'0'.repeat(64)}`)).status, 404);
+  example.setPreviewMode('pending');
+  const copies = await Promise.all([1, 2].map(() => example.route(forked, `preview?revision=${digest(newer)}`)));
+  for (const copy of copies) {
+    assert.equal(copy.status, 200);
+    assert.equal(copy.headers.get('x-document-revision'), digest(newer));
+    assert.equal(copy.headers.get('access-control-expose-headers'), 'x-document-revision',
+      'The separate localhost development origin must be able to verify the PDF revision');
+    assert.equal(copy.headers.get('cache-control'), 'private, no-store');
+    assert.ok(copy.result.toString().includes(digest(newer)));
+  }
+  assert.equal(example.conversions.length, 2, 'Concurrent readers share one async conversion and one polling sequence');
+  assert.deepEqual(example.conversions[0].source, newer);
+  assert.deepEqual((await example.route(forked, 'status')).result, beforePreview);
+  assert.equal(example.commands.length, commandCount, 'A preview never force-saves or acknowledges an edit');
+  const metadata = JSON.parse(await readFile(path.join(example.dataRoot, 'office-sessions', forked.id, 'session.json'), 'utf8'));
+  assert.equal(metadata.revisions[digest(newer)].issued, false, 'Reading does not grant canonical commit authority');
+  await example.restart();
+  example.setPreviewMode('error');
+  assert.equal((await example.route(forked, `preview?revision=${digest(newer)}`)).status, 200);
+  assert.equal(example.conversions.length, 2, 'The exact PDF survives restart without calling an unavailable converter');
+  pass('immutable authenticated PDF projections coalesce, cache across restarts, and never commit or save edits');
+
+  for (const failure of ['external', 'invalid', 'error', 'redirect']) {
+    const freshView = (await example.create(original, { mode: 'view', scope: { projectId: `preview-${failure}`, nodeId: 'n', attachmentId: 'a' } })).result;
+    example.setPreviewMode(failure);
+    assert.notEqual((await example.route(freshView, `preview?revision=${digest(original)}`)).status, 200, failure);
+    example.setPreviewMode('ready');
+    const retry = await example.route(freshView, `preview?revision=${digest(original)}`);
+    assert.equal(retry.status, 200, `${failure} must not poison a subsequent retry`);
+    assert.ok(retry.result.toString().includes(digest(original)));
+  }
+  example.setPreviewMode('ready');
+  assert.equal((await example.route(recovery, `preview?revision=${digest(edited)}`)).status, 200);
+  assert.equal((await example.route(recovery, 'status')).result.draftRevision, digest(lateBytes));
+  pass('view sessions and retained revisions render; foreign URLs, redirects and non-PDF/error outputs never become cached pages');
 } finally { await example.close(); }
 
 for (const [env, configured] of [[{ ONLYOFFICE_URL: '', ONLYOFFICE_CALLBACK_BASE_URL: '', ONLYOFFICE_JWT_SECRET: '' }, false], [{ ONLYOFFICE_JWT_SECRET: 'too-short' }, true]]) {
@@ -335,5 +432,172 @@ try {
   assert.equal((await quota.route(first, 'status')).status, 404);
 } finally { await quota.close(); }
 pass('quota blocks new sessions and expiration removes only closed, fully acknowledged sessions');
+
+const readers = await fixture({ env: { ONLYOFFICE_MAX_SESSIONS: '2', ONLYOFFICE_CLEAN_RETENTION_DAYS: '1' } });
+try {
+  assert.equal((await readers.create(original, { previewOnly: true })).status, 400, 'Disposable projections are never editing sessions');
+  assert.equal((await readers.create(original, { mode: 'view', previewOnly: 'true' })).status, 400);
+  const native = (await readers.create(original, { mode: 'view' })).result;
+  let preview = (await readers.create(original, { mode: 'view', previewOnly: true })).result;
+  assert.notEqual(preview.id, native.id, 'The PDF-only slot cannot share a native readonly frame session');
+  let metadata = JSON.parse(await readFile(path.join(readers.dataRoot, 'office-sessions', preview.id, 'session.json'), 'utf8'));
+  assert.equal(metadata.previewOnly, true);
+  assert.equal(metadata.closed, true, 'A PDF-only reader does not wait for a nonexistent frame close callback');
+  assert.equal((await readers.callback(preview, { key: preview.config.document.key, status: 1 })).status, 403,
+    'An incidental native callback cannot turn a disposable projection into an active native session');
+  for (let i = 0; i < 6; i++) {
+    const previous = preview;
+    const bytes = await document(`preview revision ${i}`);
+    const created = await readers.create(bytes, { mode: 'view', previewOnly: true });
+    assert.equal(created.status, 200, 'Replacing a canonical PDF projection must not consume another permanent session slot');
+    preview = created.result;
+    assert.notEqual(preview.id, previous.id);
+    assert.equal((await readers.route(previous, 'status')).status, 404);
+    assert.equal((await readers.route(native, 'status')).status, 200, 'Native readonly frames are never evicted as preview caches');
+    assert.equal((await readers.route(preview, `preview?revision=${digest(bytes)}`)).status, 200);
+  }
+  await readers.restart();
+  readers.advance(2 * 86400000);
+  assert.equal((await readers.route(preview, `preview?revision=${preview.baseRevision}`)).status, 200);
+  metadata = JSON.parse(await readFile(path.join(readers.dataRoot, 'office-sessions', preview.id, 'session.json'), 'utf8'));
+  assert.ok(metadata.touchedAt > metadata.createdAt, 'Reading a cached PDF refreshes the disposable session access time');
+  assert.equal(metadata.closed, true);
+  const edit = await readers.create(original);
+  assert.equal(edit.status, 200, 'A real editor may reclaim an idle PDF-only cache when session quota is full');
+  assert.equal((await readers.route(preview, 'status')).status, 404);
+  assert.equal((await readers.route(native, 'status')).status, 200);
+  assert.equal((await readers.create(original, { mode: 'view' })).result.id, native.id);
+  assert.equal((await readers.create(original, { mode: 'view', previewOnly: true })).status, 507,
+    'Neither a real editing session nor a native readonly frame may be discarded to make a new preview');
+} finally { await readers.close(); }
+pass('PDF-only sessions have isolated slots, replace old revisions, renew on reads and yield quota without evicting native view/edit sessions');
+
+const activePreview = await fixture({ env: { ONLYOFFICE_MAX_SESSIONS: '1' } });
+try {
+  const first = (await activePreview.create(original, { mode: 'view', previewOnly: true })).result;
+  activePreview.setPreviewMode('pending');
+  const painting = activePreview.route(first, `preview?revision=${digest(original)}`);
+  const deadline = Date.now() + 2000;
+  while (!activePreview.conversions.length && Date.now() < deadline) await pause(5);
+  assert.equal(activePreview.conversions.length, 1);
+  assert.equal((await activePreview.create(edited, { mode: 'view', previewOnly: true })).status, 507,
+    'Quota pressure cannot remove a source while the converter is reading it');
+  assert.equal((await activePreview.route(first, 'status')).status, 200);
+  assert.equal((await painting).status, 200);
+  assert.equal((await activePreview.create(edited, { mode: 'view', previewOnly: true })).status, 200);
+  assert.equal((await activePreview.route(first, 'status')).status, 404);
+} finally { await activePreview.close(); }
+pass('in-flight PDF conversion protects its source until it completes, after which replacement can reclaim the slot');
+
+const readingDrafts = await fixture();
+try {
+  const session = (await readingDrafts.create(original)).result;
+  readingDrafts.setMode('auto');
+  const revisions = [];
+  let retained;
+  for (let i = 0; i < 12; i++) {
+    readingDrafts.advance(1);
+    const bytes = await document(`reading draft ${i}`);
+    readingDrafts.files.set('/files/current.docx', bytes);
+    const assembled = await readingDrafts.route(session, 'save', { method: 'POST', data: { purpose: 'reading' } });
+    assert.equal(assembled.status, 200);
+    assert.equal(assembled.result.draftRevision, digest(bytes));
+    revisions.push(digest(bytes));
+    const ack = await readingDrafts.route(session, 'ack', { method: 'POST', data: { revision: digest(bytes), baseRevision: digest(original) } });
+    assert.equal(ack.result.error, 'snapshot_not_issued', 'A reading snapshot cannot acknowledge itself as a canonical save');
+    if (i === 1) {
+      retained = (await readingDrafts.route(session, `document?revision=${digest(bytes)}`)).result;
+    }
+  }
+  const metadata = JSON.parse(await readFile(path.join(readingDrafts.dataRoot, 'office-sessions', session.id, 'session.json'), 'utf8'));
+  assert.ok(Object.keys(metadata.revisions).length <= 6, 'Repeated reading sync retains a bounded number of full DOCX drafts');
+  assert.equal(metadata.baseRevision, digest(original));
+  assert.equal(metadata.draftRevision, revisions.at(-1));
+  assert.equal(metadata.revisions[revisions.at(-1)].issued, false);
+  assert.equal(metadata.revisions[retained.draftRevision].issued, true);
+  assert.equal((await readingDrafts.route(session, `document?revision=${revisions[0]}&purpose=reading`)).status, 404);
+  assert.equal((await readingDrafts.route(session, `document?revision=${retained.draftRevision}&purpose=reading`)).status, 200,
+    'Explicitly retained/exportable snapshots survive automatic reading garbage collection');
+  await readingDrafts.restart();
+  const current = await readingDrafts.route(session, `document?revision=${revisions.at(-1)}&purpose=reading`);
+  assert.equal(current.status, 200);
+  assert.equal((await readingDrafts.route(session, 'ack', { method: 'POST', data: { revision: current.result.draftRevision } })).status, 409);
+  const explicit = await readingDrafts.route(session, `document?revision=${current.result.draftRevision}`);
+  assert.equal((await readingDrafts.route(session, 'ack', { method: 'POST', data: { revision: explicit.result.draftRevision,
+    baseRevision: explicit.result.baseRevision } })).status, 200);
+} finally { await readingDrafts.close(); }
+pass('automatic reading snapshots are bounded and unissued; canonical, current and explicitly retained revisions survive collection/restart');
+
+for (const stage of ['assembly', 'issuance']) {
+  const delayed = await fixture();
+  const gate = deferSnapshotLock(delayed.dataRoot, stage === 'assembly' ? 1 : 2);
+  let saving;
+  try {
+    const session = (await delayed.create(original)).result;
+    const requested = await document(`snapshot waiting for ${stage}`), revision = digest(requested);
+    const advanceDrafts = async label => {
+      for (let i = 0; i < 6; i++) {
+        delayed.advance(1);
+        delayed.files.set('/files/current.docx', await document(`${label} ${i}`));
+        assert.equal((await delayed.callback(session, { key: session.config.document.key, status: 6,
+          filetype: 'docx', forcesavetype: 2, url: delayed.engineUrl + '/files/current.docx' })).status, 200);
+      }
+    };
+    delayed.files.set('/files/current.docx', requested);
+    delayed.setMode('auto');
+    saving = delayed.route(session, 'save', {
+      method: 'POST', data: stage === 'assembly' ? { purpose: 'reading' } : {},
+    });
+    await gate.entered();
+    await advanceDrafts(`callbacks during ${stage}`);
+    let metadata = JSON.parse(await readFile(path.join(delayed.dataRoot, 'office-sessions', session.id, 'session.json'), 'utf8'));
+    assert.ok(metadata.revisions[revision], `The requested ${stage} revision stays reachable while snapshot delivery waits`);
+    assert.equal(metadata.revisions[revision].issued, false, 'A temporary in-flight pin does not grant commit authority');
+    gate.release();
+    const saved = await saving;
+    assert.equal(saved.status, 200);
+    assert.equal(saved.result.draftRevision, revision);
+    assert.deepEqual(Buffer.from(saved.result.content, 'base64'), requested);
+
+    // Releasing the last caller must also release the shared flight. A fresh
+    // request assembles new bytes rather than inheriting an obsolete result.
+    const next = await document(`new assembly after ${stage}`);
+    delayed.files.set('/files/current.docx', next);
+    const nextReading = await delayed.route(session, 'save', { method: 'POST', data: { purpose: 'reading' } });
+    assert.equal(nextReading.status, 200);
+    assert.equal(nextReading.result.draftRevision, digest(next));
+    assert.equal(delayed.commands.length, 2);
+    await advanceDrafts(`callbacks after ${stage}`);
+    metadata = JSON.parse(await readFile(path.join(delayed.dataRoot, 'office-sessions', session.id, 'session.json'), 'utf8'));
+    if (stage === 'assembly') {
+      assert.equal(metadata.revisions[revision], undefined, 'A completed reading snapshot releases its temporary retention pin');
+    } else {
+      assert.equal(metadata.revisions[revision].issued, true, 'A delivered explicit snapshot remains available for acknowledgement/export');
+    }
+    assert.equal(metadata.revisions[digest(next)], undefined, 'Later reading snapshots are also eligible for garbage collection');
+  } finally { gate.restore(); await saving?.catch(() => {}); await delayed.close(); }
+  pass(`snapshot ${stage} survives concurrent callback garbage collection and releases temporary pins after delivery`);
+}
+
+const mixedSave = await fixture();
+try {
+  const session = (await mixedSave.create(original)).result;
+  mixedSave.files.set('/files/current.docx', edited);
+  const reading = mixedSave.route(session, 'save', { method: 'POST', data: { purpose: 'reading' } });
+  const committing = mixedSave.route(session, 'save', { method: 'POST', data: {} });
+  for (let i = 0; i < 50 && mixedSave.commands.length === 0; i++) await pause(10);
+  await pause(30);
+  assert.equal(mixedSave.commands.length, 1);
+  assert.equal((await mixedSave.callback(session, mixedSave.callbacks.at(-1))).status, 200);
+  const [read, commit] = await Promise.all([reading, committing]);
+  assert.equal(read.status, 200);
+  assert.equal(commit.status, 200);
+  assert.deepEqual(read.result, commit.result);
+  assert.equal(commit.result.draftRevision, digest(edited));
+  assert.equal((await mixedSave.route(session, 'ack', { method: 'POST', data: {
+    revision: commit.result.draftRevision, baseRevision: commit.result.baseRevision,
+  } })).status, 200);
+} finally { await mixedSave.close(); }
+pass('reading and explicit callers share document assembly without losing the explicit caller acknowledgement authority');
 
 console.log(`Completed ${passed} ONLYOFFICE backend contract groups. Engine layout/keyboard fidelity requires the real-service test.`);

@@ -212,6 +212,10 @@ async function waitReady(port, tries = 120) {
 }
 
 async function boot() {
+  // Installed copies read office connection settings on each launch. Keeping
+  // these outside the bundled payload also preserves them across app updates.
+  const { loadDesktopOfficeEnvironment } = require(path.join(ROOT, 'runtime', 'desktop-office-config.cjs'));
+  const officeEnvironment = await loadDesktopOfficeEnvironment(app.getPath('userData'));
   const webDir = app.isPackaged ? path.join(ROOT, 'dist')
     : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs')).desktopWebDir(ROOT);
   // Direct launches (including electron .) must prepare the checkout as well.
@@ -240,7 +244,7 @@ async function boot() {
     // connects to 127.0.0.1, so the bundled server must never bind anything
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
-    env: { ...process.env, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
+    env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
       THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',

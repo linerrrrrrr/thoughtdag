@@ -33,6 +33,18 @@
 .office-document-drafts { display: flex; gap: var(--spacing-related); flex-wrap: wrap; }
 .office-document-body { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
 .office-document-host { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-wash); outline: none; }
+.office-document-reading-status {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related);
+  color: var(--color-ink-muted);
+  background: var(--color-card);
+}
+.office-document-reading-status button { color: var(--color-accent); text-decoration: underline; }
 .office-document-open {
   position: absolute;
   inset: auto var(--spacing-related) var(--spacing-related) auto;

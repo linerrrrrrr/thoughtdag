@@ -38,7 +38,7 @@
 
 [在线体验](https://app.thoughtdag.workers.dev)可以打开示例画布，不需要 API key。本机会话和回忆功能需要桌面版或本地运行。
 
-需要在原始 DOCX 页面内编辑公式时，可接入 **ONLYOFFICE Docs**：页面、公式光标和数学输入由完整文档编辑器处理，保存仍回到原画布附件。按[部署与启用说明](deploy/onlyoffice/README.md)启动文档服务，并设置 `VITE_DOCX_ENGINE=onlyoffice`；该模式需要本地后端，纯静态在线体验不包含文档服务。接入边界与验收记录见[文档编辑集成](docs/reference/office-document-integration.md)。
+需要在原始 DOCX 页面内编辑公式时，可接入 **ONLYOFFICE Docs**。按[部署与启用说明](deploy/onlyoffice/README.md)启动文档服务；源码部署设置 `VITE_DOCX_ENGINE=onlyoffice`，安装版桌面应用在启动时读取服务配置。页面、公式光标和数学输入由完整文档编辑器处理，阅读页面与高亮概览使用同一修订的 DOCX 字节，保存仍回到原画布附件。该模式需要本地后端和文档服务，纯静态在线体验不包含文档服务。接入边界与验收记录见[文档编辑集成](docs/reference/office-document-integration.md)。
 
 ## 研究
 

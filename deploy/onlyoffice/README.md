@@ -67,9 +67,63 @@ completed DOCX callback, then commits the returned file through the existing
 attachment storage pipeline. The editor's explicit Save action is also tracked
 separately from automatic draft callbacks.
 
-`VITE_DOCX_ENGINE` selects the document engine at frontend build/start time;
-restart the Vite process (or rebuild the production bundle) after changing it.
-Without that opt-in, existing installations keep their current editor.
+For browser deployments, `VITE_DOCX_ENGINE` selects the document engine at
+frontend build/start time; restart Vite or rebuild after changing it. A static
+website without that opt-in keeps its current editor. The installed desktop
+app instead discovers its local host at runtime, as described below.
+
+## Installed desktop app
+
+The packaged app includes the ThoughtDAG host, but not Document Server. Its
+frontend does not need to be rebuilt to configure a document service. Create
+`office-config.json` in the current Electron `userData` directory, next to
+`shell-prefs.json`. On Windows this profile is under `%APPDATA%` unless a data
+location was explicitly selected. An existing `--user-data-dir` profile uses
+that directory; a configured data root may use its `desktop-profile` directory.
+Use the active profile so existing canvases and drafts remain in place.
+
+For the local Docker deployment above, the file is:
+
+```json
+{
+  "version": 1,
+  "url": "http://127.0.0.1:8080",
+  "internalUrl": "http://127.0.0.1:8080",
+  "jwtSecret": "replace-with-the-same-generated-private-key",
+  "callbackBaseUrl": "http://host.docker.internal:3002",
+  "callbackHost": "0.0.0.0",
+  "callbackPort": 3002
+}
+```
+
+Replace `jwtSecret` with the same key used by Document Server, then fully quit
+and restart the desktop app. Hiding its window to the tray does not restart the
+host. The main process validates this file and supplies only the fixed document
+service settings to its child process. Nothing in this file is exposed through
+the renderer bridge, and it is outside the app payload so application updates
+do not replace it. Keep the file private to the current OS user.
+
+`version`, `url`, `jwtSecret` and `callbackBaseUrl` are required. `internalUrl`
+defaults to `url`; `callbackHost` defaults to `127.0.0.1`; `callbackPort` defaults
+to `3002`. URLs must be HTTP(S), without embedded credentials, query or fragment.
+The callback listener may bind an IP address or `localhost`, with a port from
+1 to 65535. The shared key must contain at least 32 characters. Unsupported
+fields, malformed JSON and invalid values produce an explicit startup error
+that names the configuration file without repeating its contents.
+
+These file settings override the corresponding inherited environment values.
+With no file, the existing environment configuration still works. The desktop
+renderer asks `/api/office/health`: an unconfigured host selects the built-in
+editor; a configured host selects the document service even when it is
+unavailable, so failures show the existing error/retry flow. A failed discovery
+request also remains an error. `VITE_DOCX_ENGINE` cannot override this desktop
+runtime choice. The pure static demo retains the browser behavior above.
+
+The three addresses still need to be mutually reachable. A remote Document
+Server cannot download from or post callbacks to a user's `localhost`; it
+needs a deliberately provisioned document gateway reachable from that server.
+This configuration does not create a tunnel or publish ThoughtDAG's control
+API. A local service remains the supported out-of-the-box desktop arrangement.
 
 ### Document fonts
 
@@ -186,6 +240,7 @@ redirects and stale document keys.
 ```sh
 npm run test:office-documents
 npm run test:office-documents-ui
+node scripts/test-office-runtime-config.mjs
 ```
 
 The first test uses real HTTP and filesystem persistence with a controlled
@@ -230,8 +285,15 @@ or an unsuccessful retry still fail acceptance. These rules describe the test
 design; passing results require the actual run and its artifacts.
 
 ```sh
+npm run test:office-preview-real
 npm run test:office-documents-real
 ```
+
+The conversion test runs without a browser against the same live service. It
+converts a DOCX containing a native fraction, tables and highlighting, parses
+the returned PDF, and verifies exact revision binding, cache reuse and unchanged
+source/save authority. Its artifacts are in `local-tests/office-document-preview-real/`.
+Visual layout still requires the browser and original-document checks above.
 
 Before stopping or upgrading an active document server, complete explicit
 saves. The official [Docker setup] also documents
@@ -240,12 +302,35 @@ service cache and ThoughtDAG draft directory until recovery has been verified.
 
 ## Distribution
 
-This deployment file does not bundle document-server binaries or modify their
+An exe can embed the editor UI while a separate service performs document
+conversion and saves. The current integration follows that model. The official
+[DocEditor API] creates an iframe served by Document Server; copying `api.js`
+into the desktop bundle does not make the engine work offline.
+
+Other open-source projects use both approaches:
+
+| Project | How it handles deployment and saving |
+| --- | --- |
+| [Nextcloud connector] | A connector manages files and callbacks while a separately deployed Document Server provides editing; both services must reach each other. |
+| [Seafile integration] | Runs Document Server alongside Seafile with Compose, or on another reachable machine. |
+| [Nextcloud Community Documentserver] | Packages a simplified service for home use. Its documented platform is x86-64 Linux/glibc, with lower scalability than the full service; it is not a Windows embedding library. |
+| [ONLYOFFICE Desktop Editors] | Bundles native desktop and conversion components for local editing. Reusing those components is a separate desktop-engine integration, not the Docs API build used here. |
+| [OnlyofficePersonal] | A community static/WASM implementation packages editor resources and `x2t.wasm`, then returns file bytes to its host over `postMessage` instead of using server callbacks. |
+
+The native and community WASM routes show that local embedding is possible,
+but neither is included or validated in this change. An offline adapter would
+need a complete local resource bundle, target-WebView tests and verified DOCX
+round trips. It should hand its saved DOCX bytes to the same attachment revision,
+preview and highlight pipeline, without maintaining another copy of document
+content. [Document Builder] can automate conversion and generate previews, but
+does not provide the interactive editor UI.
+
+This deployment does not bundle third-party engine binaries or modify their
 branding. The upstream Community distribution has its own [license and
-editions]. Choose a distribution and integration license appropriate to the
-deployment before redistributing or offering a hosted service. This file is not
-a conclusion that a third-party license is interchangeable with ThoughtDAG's
-license.
+editions], and the Desktop Editors repository states AGPL-3.0. A static/WASM
+wrapper does not replace its upstream components' license requirements. Select
+the applicable distribution and integration license before shipping those
+components; the [Developer edition] is a separate official integration option.
 
 [integration architecture]: https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/
 [Docker setup]: https://github.com/ONLYOFFICE/Docker-DocumentServer
@@ -256,3 +341,11 @@ license.
 [save callbacks]: https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/
 [force-save command]: https://api.onlyoffice.com/docs/docs-api/additional-api/command-service/forcesave/
 [license and editions]: https://github.com/ONLYOFFICE/DocumentServer#onlyoffice-docs-editions
+[DocEditor API]: https://api.onlyoffice.com/docs/docs-api/usage-api/doceditor/
+[Nextcloud connector]: https://github.com/ONLYOFFICE/onlyoffice-nextcloud
+[Seafile integration]: https://manual.seafile.com/latest/extension/only_office/
+[Nextcloud Community Documentserver]: https://github.com/nextcloud/documentserver_community
+[ONLYOFFICE Desktop Editors]: https://github.com/ONLYOFFICE/DesktopEditors
+[OnlyofficePersonal]: https://github.com/fernfei/OnlyofficePersonal
+[Document Builder]: https://api.onlyoffice.com/docs/document-builder/get-started/overview/
+[Developer edition]: https://www.onlyoffice.com/for-developers

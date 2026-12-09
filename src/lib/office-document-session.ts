@@ -10,9 +10,10 @@ import { DocumentSourceError } from './document-errors';
 import { docxRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
 import { blockWindowUnload } from './window-exit';
+import { createOfficeHighlightIndex } from './office-document-highlights';
 import {
   acknowledgeOfficeDocument, loadOfficeApi, officeDocumentSnapshot as requestSnapshot, officeSessionStatus, openOfficeDocument, reopenOfficeDocument,
-  OfficeDocumentError, type NativeOfficeEditor, type OfficeRecoverySession, type OfficeRemoteSession,
+  OfficeDocumentError, type NativeOfficeEditor, type OfficeDocumentSnapshot, type OfficeRecoverySession, type OfficeRemoteSession,
 } from './office-document-client';
 
 export interface OfficeDocumentSession {
@@ -52,6 +53,13 @@ export interface OfficeDocumentSession {
   sourceCheck?: Promise<void>;
   sourceCandidate?: Attachment;
   sourceCheckVersion?: number;
+  /** Last assembled revision for reading; it never replaces the canonical attachment. */
+  readingSnapshot?: OfficeDocumentSnapshot;
+  readingError?: unknown;
+  readingEpoch?: number;
+  readingTask?: Promise<OfficeDocumentSnapshot | undefined>;
+  readingTimer?: ReturnType<typeof setTimeout>;
+  highlightIndex?: ReturnType<typeof createOfficeHighlightIndex>;
 }
 
 const sessions = new Map<string, OfficeDocumentSession>();
@@ -120,6 +128,14 @@ export function getOfficeSession(projectId: string, nodeId: string, attachment: 
 
 function destroyNative(session: OfficeDocumentSession) {
   session.generation++;
+  clearTimeout(session.readingTimer);
+  session.readingTimer = undefined;
+  session.readingTask = undefined;
+  session.readingEpoch = undefined;
+  session.readingSnapshot = undefined;
+  session.readingError = undefined;
+  session.highlightIndex?.dispose();
+  session.highlightIndex = undefined;
   clearTimeout(session.readyTimer);
   session.readyTimer = undefined;
   clearTimeout(session.statusTimer);
@@ -276,6 +292,7 @@ export function updateOfficeAttachment(session: OfficeDocumentSession, attachmen
       if (current) sourceDigests.set(current, after);
       if (before === after) {
         session.attachment = current ?? attachment;
+        session.highlightIndex?.setAttachment(session.attachment);
         if (session.remote && !session.recovery) session.conflict = false;
       } else if (session.dirty || session.pendingInput || session.saving || session.ackRevision) {
         session.conflict = true;
@@ -303,9 +320,84 @@ export function updateOfficeAttachment(session: OfficeDocumentSession, attachmen
   const digest = sourceDigests.get(session.attachment);
   if (digest) sourceDigests.set(attachment, digest);
   session.attachment = attachment;
+  session.highlightIndex?.setAttachment(attachment);
   const resolvedConflict = session.conflict && !!session.remote && !session.recovery;
   if (resolvedConflict) session.conflict = false;
   if (checking || resolvedConflict) emit();
+}
+
+function scheduleOfficeReading(session: OfficeDocumentSession) {
+  clearTimeout(session.readingTimer);
+  session.readingTimer = undefined;
+  if (session.readOnly || session.revoked || session.pendingInput || session.saving || session.conflict || !session.dirty
+    || session.status !== 'ready' || session.readingEpoch === session.epoch || session.readingTask) return;
+  if (session.readingError !== undefined) { session.readingError = undefined; emit(); }
+  // Assemble once after a burst of sent edits. Typing itself and the status
+  // poll never convert the document, and hiding a host does not commit it.
+  session.readingTimer = setTimeout(() => {
+    session.readingTimer = undefined;
+    void refreshOfficeDocumentSnapshot(session).catch(() => {
+      // The next status poll can retry; a failed projection cannot discard
+      // the native draft or turn it into a successful canonical save.
+    });
+  }, 1200);
+}
+
+/** Obtain the exact service revision used by both the reading projection and
+ * the ruler. Force-save here only assembles a durable service draft; no
+ * attachment write or acknowledgement is allowed in this path. */
+export function refreshOfficeDocumentSnapshot(session: OfficeDocumentSession, savedRevision?: string): Promise<OfficeDocumentSnapshot | undefined> {
+  if (session.readingTask) return session.readingTask;
+  const remote = session.remote;
+  if (!remote || session.status !== 'ready' || session.conflict || session.saving) return Promise.resolve(undefined);
+  if (!savedRevision && session.readingSnapshot && session.readingEpoch === session.epoch
+    && session.readingSnapshot.baseRevision === remote.baseRevision) return Promise.resolve(session.readingSnapshot);
+  if (session.readingError !== undefined) { session.readingError = undefined; emit(); }
+  const generation = session.generation;
+  const source = session.attachment;
+  let epoch = session.epoch;
+  const current = () => {
+    const attachment = currentAttachment(session);
+    return generation === session.generation && session.remote === remote && !session.revoked && !session.conflict && !session.saving
+      && !!attachment && (session.readOnly || !attachment.documentFrozen) && sameSource(source, attachment)
+      && session.epoch === epoch && !session.pendingInput;
+  };
+  const task = (async () => {
+    await waitForSentInput(session);
+    while (session.sourceCheck) await session.sourceCheck;
+    epoch = session.epoch;
+    if (!current()) return;
+    const snapshot = await requestSnapshot(remote, !savedRevision && !session.readOnly && session.dirty, savedRevision, 'reading');
+    if (!current()) return;
+    if (!session.readOnly) {
+      const index = session.highlightIndex ??= createOfficeHighlightIndex(session.attachment);
+      if (!(await index.read(snapshot, () => current() && session.highlightIndex === index))) return;
+    }
+    if (!current()) return;
+    session.readingSnapshot = snapshot;
+    session.readingError = undefined;
+    remote.draftRevision = snapshot.draftRevision;
+    // A previously assembled revision cannot prove that newer browser edits
+    // were included. A force-save or a recovered session can settle the epoch.
+    if (!savedRevision || !session.dirty || epoch === 0) session.readingEpoch = epoch;
+    emit();
+    return snapshot;
+  })().catch(error => {
+    if (generation === session.generation && session.remote === remote) {
+      session.readingError = error;
+      emit();
+    }
+    throw error;
+  }).finally(() => {
+    if (session.readingTask === task) {
+      session.readingTask = undefined;
+      // Edits arriving during extraction need a new snapshot, not publication
+      // of the earlier paragraph coordinates under the latest document.
+      if (session.epoch !== epoch) scheduleOfficeReading(session);
+    }
+  });
+  session.readingTask = task;
+  return task;
 }
 
 export function startOfficeSession(session: OfficeDocumentSession, suppliedRemote?: OfficeRemoteSession): Promise<void> {
@@ -353,6 +445,7 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
       session.status = 'ready';
       session.root.querySelectorAll('iframe').forEach(iframe => { iframe.title = attachment.name; iframe.tabIndex = 0; });
       if (!session.readOnly) pollOfficeStatus(session, generation);
+      if (remote.recoveredDraft) void refreshOfficeDocumentSnapshot(session, remote.draftRevision).catch(() => {});
       emit();
       // An explicit open may wait for a slow service. Return focus only while
       // the person is still waiting in that host, never after another action.
@@ -371,6 +464,7 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
           session.pendingInput = event.data;
           if (event.data) { session.dirty = true; session.epoch++; }
           // false means sent to the document service, not committed to the canvas.
+          scheduleOfficeReading(session);
           emit();
         },
         onError: event => {
@@ -442,7 +536,13 @@ function pollOfficeStatus(session: OfficeDocumentSession, generation: number) {
           session.nativeSaveFailed = status.explicitSaveRevision;
           session.error = error;
         }
+      } else if (status.hasDraft && !session.pendingInput && !session.conflict) {
+        if (session.epoch > 0 && session.readingEpoch !== session.epoch) scheduleOfficeReading(session);
+        else if (status.draftRevision !== session.readingSnapshot?.draftRevision) {
+          await refreshOfficeDocumentSnapshot(session, status.draftRevision);
+        }
       }
+      if (session.dirty && !session.pendingInput) scheduleOfficeReading(session);
       emit();
     } catch { /* A transient poll failure cannot discard the native editing session. */ }
     finally {
@@ -455,6 +555,9 @@ function pollOfficeStatus(session: OfficeDocumentSession, generation: number) {
 export async function saveOfficeSession(session: OfficeDocumentSession, allowDetached = false, explicitRevision?: string) {
   if (session.saving || (!session.dirty && !session.ackRevision)) return;
   while (session.sourceCheck) await session.sourceCheck;
+  // The server coalesces simultaneous force-saves. Finish an earlier reading
+  // snapshot before an explicit save requests its own up-to-date snapshot.
+  await session.readingTask?.catch(() => {});
   if (session.saving) return;
   if (!session.remote || session.status !== 'ready' || session.readOnly || isViewerMode
     || (!session.owner && !allowDetached) || session.conflict) throw new DocumentSourceError('document.editChanged');
@@ -467,6 +570,8 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
       || session.conflict || !sameSource(source, current)) throw new DocumentSourceError('document.editChanged');
   };
   assertCurrent();
+  clearTimeout(session.readingTimer);
+  session.readingTimer = undefined;
   session.saving = true;
   emit();
   try {
@@ -492,7 +597,8 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
     while (session.sourceCheck) await session.sourceCheck;
     assertCurrent();
     const blob = new Blob([decodeBytes(snapshot.content)], { type: DOCX_MIME_TYPE });
-    const [patch, { saveNodeFile }] = await Promise.all([docxRevisionPatch(source, blob), import('./node-files')]);
+    const indexedSource = session.highlightIndex ? { ...source, documentHighlights: session.highlightIndex.marks() } : source;
+    const [patch, { saveNodeFile }] = await Promise.all([docxRevisionPatch(indexedSource, blob), import('./node-files')]);
     while (session.sourceCheck) await session.sourceCheck;
     assertCurrent();
     await saveNodeFile(session.projectId, session.nodeId, source, snapshot.content, assertCurrent, diskRevision => {
@@ -507,7 +613,14 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
       state.pushHistory();
       state.setAttachmentData(session.nodeId, source.id, patch);
       const published = currentAttachment(session);
-      if (published) sourceDigests.set(published, snapshot.draftRevision);
+      if (published) {
+        sourceDigests.set(published, snapshot.draftRevision);
+        session.attachment = published;
+        session.highlightIndex?.saved(published, snapshot.draftRevision);
+      }
+      session.readingSnapshot = { ...snapshot, baseRevision: snapshot.draftRevision };
+      session.readingError = undefined;
+      session.readingEpoch = epoch;
       state.pushHistory();
     });
     await acknowledgeOfficeDocument(remote, snapshot.draftRevision, snapshot.baseRevision);
@@ -516,6 +629,7 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
     remote.baseRevision = snapshot.draftRevision;
     remote.draftRevision = latest.draftRevision;
     session.dirty = session.epoch !== epoch || session.pendingInput || latest.draftRevision !== snapshot.draftRevision;
+    if (session.dirty) session.readingEpoch = undefined;
     session.recoveredDraft = false;
     session.error = undefined;
     session.nativeSaveFailed = undefined;
@@ -524,6 +638,7 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
     throw error;
   } finally {
     session.saving = false;
+    scheduleOfficeReading(session);
     scheduleRelease(session);
     emit();
   }
@@ -671,6 +786,8 @@ if (import.meta.hot) import.meta.hot.dispose(() => {
     clearTimeout(session.releaseTimer);
     clearTimeout(session.readyTimer);
     clearTimeout(session.statusTimer);
+    clearTimeout(session.readingTimer);
+    session.highlightIndex?.dispose();
     session.stopPlacement?.();
     session.instance?.destroyEditor();
     session.root.remove();

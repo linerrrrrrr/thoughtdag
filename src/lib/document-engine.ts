@@ -6,14 +6,18 @@ let discovered: Promise<DocumentEngine> | undefined;
 
 /** An explicitly selected service must never silently open a second editor. */
 export function configuredDocumentEngine(): DocumentEngine | undefined {
+  // The installed app reads its service settings at launch. A frontend build
+  // flag must not override that user's runtime configuration after packaging.
+  if (typeof window !== 'undefined' && window.desktop) return undefined;
   const setting = import.meta.env.VITE_DOCX_ENGINE;
   if (setting === 'onlyoffice') return 'office';
   if (setting !== 'auto') return 'builtin';
   return undefined;
 }
 
-/** Auto discovery is opt-in. Existing static/offline installations keep their
- * built-in engine; service deployments pin their choice and fail visibly offline. */
+/** Desktop discovers its bundled host at runtime; static sites opt in explicitly.
+ * A configured but unavailable service remains selected, so connection failures
+ * never silently open a second editor with a different document model. */
 export function discoverDocumentEngine(retry = false): Promise<DocumentEngine> {
   const configured = configuredDocumentEngine();
   if (configured) return Promise.resolve(configured);

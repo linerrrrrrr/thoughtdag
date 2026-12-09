@@ -1947,6 +1947,15 @@
     "storyId": "parts-content--office-document-editor"
   },
   {
+    "key": "OfficeDocumentPreview",
+    "file": "src/components/OfficeDocumentPreview.tsx",
+    "symbol": "OfficeDocumentPreview",
+    "group": "content",
+    "title": "OfficeDocumentPreview",
+    "preview": "product-page",
+    "storyId": "parts-content--office-document-preview"
+  },
+  {
     "key": "OfficeDocumentView",
     "file": "src/components/OfficeDocumentEditor.tsx",
     "symbol": "OfficeDocumentView",

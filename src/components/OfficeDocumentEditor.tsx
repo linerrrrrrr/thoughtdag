@@ -7,12 +7,12 @@ import { useProjects } from '../store/projects';
 import { useT } from '../i18n';
 import { confirmDialog, toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { registerDocxRulerHost } from '../lib/docx-ruler-navigation';
 import {
   attachOfficeHost, claimOfficeHost, exportOfficeSession, exportRetainedOfficeDraft, getOfficeSession, hideOfficeSession,
-  officeDocumentSnapshot, reopenOfficeSession, saveOfficeSession, startOfficeSession, subscribeOfficeDocuments, updateOfficeAttachment,
+  officeDocumentSnapshot, refreshOfficeDocumentSnapshot, reopenOfficeSession, saveOfficeSession, startOfficeSession, subscribeOfficeDocuments, updateOfficeAttachment,
 } from '../lib/office-document-session';
-import DocxCardPreview from './DocxCardPreview';
-import './SuperDocEditor.css';
+import OfficeDocumentPreview from './OfficeDocumentPreview';
 import './OfficeDocumentEditor.css';
 
 export interface OfficeDocumentEditorProps {
@@ -43,18 +43,28 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   useSyncExternalStore(subscribeOfficeDocuments, officeDocumentSnapshot);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [landing, setLanding] = useState<OverviewRulerMark>();
   const rootRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const nativeRef = useMemo(() => ({ current: session.root }), [session]);
   useEffect(() => updateOfficeAttachment(session, attachment), [session, attachment]);
   useEffect(() => {
     if (!host) return;
-    const detach = attachOfficeHost(session, host, !compact);
-    if (!compact) void startOfficeSession(session);
+    const detach = attachOfficeHost(session, host, !compact && !readOnly);
+    if (!compact && !readOnly) void startOfficeSession(session);
     return detach;
-  }, [session, host, compact]);
+  }, [session, host, compact, readOnly]);
   const ownsView = !!host && session.owner === host;
   const active = ownsView && session.status === 'ready';
+  useEffect(() => { if (rulerMark) setLanding(rulerMark); }, [rulerMark]);
+  useEffect(() => {
+    if (host) return registerDocxRulerHost(host, mark => setLanding({ ...mark }));
+  }, [host]);
+  useEffect(() => {
+    // The public editor API cannot address a native paragraph. The same
+    // immutable revision's selectable reading pages own ruler navigation.
+    if (landing && ownsView && !session.saving) hideOfficeSession(session, host);
+  }, [landing, ownsView, session, host, session.saving]);
   useEffect(() => {
     onEditingChange?.(attachment.id, ownsView && !readOnly && (session.status !== 'idle' || session.dirty || session.saving));
     return () => onEditingChange?.(attachment.id, false);
@@ -68,12 +78,13 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   });
   const open = () => {
     if (!host) return;
+    setLanding(undefined);
     claimOfficeHost(session, host);
     host.focus({ preventScroll: true });
     void startOfficeSession(session);
   };
   const save = async () => {
-    try { await saveOfficeSession(session); }
+    try { await saveOfficeSession(session, true); }
     catch { toast('error', t('officeDocument.saveFailed')); }
   };
   const exportFile = async () => {
@@ -95,7 +106,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   )}</span>;
   const actions = <div ref={actionsRef} className="office-document-actions" data-type-surface="portal" data-export-omit="files">
     {!readOnly && <button type="button" data-office-save className="text-control" onPointerDown={event => event.preventDefault()} onClick={() => void save()}
-      disabled={!active || session.saving || session.conflict || (!session.dirty && !session.ackRevision)}
+      disabled={session.status !== 'ready' || session.saving || session.conflict || (!session.dirty && !session.ackRevision)}
       aria-label={t('officeDocument.save')}><Save size={15} /><span>{t('officeDocument.save')}</span></button>}
     <button type="button" data-office-export className="text-control" onClick={() => void exportFile()}
       disabled={session.saving || exporting || (session.dirty && session.status !== 'ready' && !session.recovery)}
@@ -125,10 +136,24 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     {!!session.error && session.status === 'ready' && <p className="office-document-notice text-control" role="alert">{t('officeDocument.saveFailed')}</p>}
     {!readOnly && ownsView && <p className="office-document-notice text-control">{t('officeDocument.nativeSaveHint')}</p>}
     <div className="office-document-body">
-      <div ref={setHost} className="office-document-host" data-office-host data-type-surface="native-document" tabIndex={-1}
+      <div ref={setHost} className="office-document-host" data-office-host data-office-ruler-host={attachment.id} data-type-surface="native-document" tabIndex={-1}
         aria-label={attachment.name}>
-        {!ownsView && <DocxCardPreview attachment={attachment} readOnly opening={false}
-          rulerMark={rulerMark} onRulerMarkHandled={onRulerMarkHandled} />}
+        {!ownsView && <>
+          {(!session.dirty || session.readingSnapshot || session.conflict) && <OfficeDocumentPreview projectId={projectId} nodeId={nodeId}
+            attachment={session.conflict ? attachment : session.attachment}
+            source={!session.conflict && session.remote && session.readingSnapshot
+              ? { access: session.remote, revision: session.readingSnapshot.draftRevision } : undefined}
+            rulerMark={landing} onRulerMarkHandled={mark => {
+              setLanding(current => current === mark ? undefined : current);
+              onRulerMarkHandled?.(mark);
+            }} onOpen={open} />}
+          {session.dirty && !session.conflict && session.readingEpoch !== session.epoch &&
+            <div className="office-document-reading-status text-control" role="status">
+              {t(session.readingError ? 'officeDocument.previewSyncFailed' : 'officeDocument.previewUpdating')}
+              {!!session.readingError && <button type="button" data-office-reading-retry
+                onClick={() => { void refreshOfficeDocumentSnapshot(session).catch(() => {}); }}>{t('officeDocument.retry')}</button>}
+            </div>}
+        </>}
       </div>
       {!ownsView && <button type="button" data-office-open data-office-claim={session.owner ? '' : undefined}
         className="office-document-open text-control" onClick={open}>{t(session.owner ? 'officeDocument.claim'

@@ -15,9 +15,9 @@ export function registerDocxRulerHost(element: HTMLElement, reveal: Reveal) {
  * current owner can scroll it; an unmounted or loading card opens the reader. */
 export function revealMountedDocxHighlight(card: HTMLElement, mark: OverviewRulerMark): boolean {
   if (!mark.documentMarkId) return false;
-  for (const host of card.querySelectorAll<HTMLElement>('[data-superdoc-scroll], [data-docx-preview-host]')) {
+  for (const host of card.querySelectorAll<HTMLElement>('[data-superdoc-scroll], [data-docx-preview-host], [data-office-ruler-host]')) {
     const reveal = hosts.get(host);
-    if ((host.dataset.superdocScroll ?? host.dataset.docxPreviewHost) !== mark.attachmentId || !reveal) continue;
+    if ((host.dataset.superdocScroll ?? host.dataset.docxPreviewHost ?? host.dataset.officeRulerHost) !== mark.attachmentId || !reveal) continue;
     reveal(mark);
     return true;
   }

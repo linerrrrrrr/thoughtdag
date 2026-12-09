@@ -46,6 +46,7 @@
     "src/components/DocumentAttachmentCard.tsx": ["DocumentAttachmentCard"],
     "src/components/DocumentEditor.tsx": ["DocumentEditor"],
     "src/components/OfficeDocumentEditor.tsx": ["OfficeDocumentEditor", "OfficeDocumentView"],
+    "src/components/OfficeDocumentPreview.tsx": ["OfficeDocumentPreview"],
     "src/components/DocumentEditPreview.tsx": ["DocumentEditPreview", "markReplacement"],
     "src/components/DocumentFreezeButton.tsx": ["DocumentFreezeButton"],
     "src/components/DocumentOriginalButton.tsx": ["DocumentOriginalButton"],
