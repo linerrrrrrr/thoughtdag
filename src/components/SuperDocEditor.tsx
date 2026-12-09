@@ -8,7 +8,7 @@ import { useT, fmt } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { documentWriteError } from '../lib/document-errors';
 import { useFileEditPreview } from '../lib/document-edit-preview';
-import { docxChapterAddress, docxHighlightAddress, registerDocxRulerHost } from '../lib/docx-ruler-navigation';
+import { docxChapterAddress, docxHighlightAddress, registerDocxRulerHost, revealDocxChapterAddress } from '../lib/docx-ruler-navigation';
 import { anchorDocxToolbar } from '../lib/docx-toolbar-position';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import DocumentEditPreview from './DocumentEditPreview';
@@ -151,7 +151,7 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
     void startDocxSession(session);
   };
   useEffect(() => {
-    if (!readyInstance) return;
+    if (!readyInstance || !host) return;
     let request: AbortController | undefined;
     const reveal = (mark: OverviewRulerMark) => {
       if ((!mark.documentMarkId && !mark.documentAnchor) || session.attachment.id !== mark.attachmentId) return;
@@ -162,7 +162,10 @@ function LiveDocxEditor({ nodeId, attachment, compact, readOnly, onEditingChange
         : docxHighlightAddress(readyInstance, session.attachment, mark.documentMarkId!, signal);
       void address.then(async target => {
         if (signal.aborted || !target || session.owner !== host) return;
-        await readyInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
+        if (mark.documentAnchor) {
+          await revealDocxChapterAddress(readyInstance, target, host, signal,
+            () => session.owner === host && session.instance === readyInstance);
+        } else await readyInstance.ui.viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' });
       }).catch(() => { /* The native session may be disposed while its query is running. */ });
     };
     const unregister = registerDocxRulerHost(session.element, reveal);

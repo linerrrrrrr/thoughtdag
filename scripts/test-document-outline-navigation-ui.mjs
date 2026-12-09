@@ -233,6 +233,49 @@ try {
   assert.equal(await page.locator('[data-material-reader]').count(), 0);
   console.log('PASS native DOCX chapter navigation disambiguates repeated headings across pages without changing the document');
 
+  await tick('outline-word', wordMarks[1].id).click();
+  await assertNative(addresses[0]);
+  await native.evaluate(element => {
+    const instance = element.__docxSession.instance;
+    const viewport = instance.ui.viewport, host = instance.activeEditor.host;
+    const scroll = viewport.scrollIntoView.bind(viewport), nativeScroll = host.scrollTargetIntoView.bind(host);
+    const zoom = instance.activeEditor.pageMetrics.getSnapshot().zoom.percent;
+    const trace = window.__chapterRevealRetry = { calls: [], geometry: 0 };
+    const stop = viewport.observe(() => { trace.geometry++; });
+    let pending = true;
+    // Model the native host's documented transient failure while retaining the
+    // real public SDK call and a real page-geometry change after that failure.
+    host.scrollTargetIntoView = input => {
+      if (!pending) return nativeScroll(input);
+      pending = false;
+      requestAnimationFrame(() => instance.activeEditor.pageMetrics.setZoom(zoom - 1));
+      return { success: false, reason: 'not-mounted' };
+    };
+    viewport.scrollIntoView = async input => {
+      const result = await scroll(input);
+      trace.calls.push({ target: input.target, success: result.success, geometry: trace.geometry });
+      return result;
+    };
+    window.__stopChapterRevealRetry = () => {
+      viewport.scrollIntoView = scroll; host.scrollTargetIntoView = nativeScroll;
+      instance.activeEditor.pageMetrics.setZoom(zoom); stop();
+    };
+  });
+  await tick('outline-word', wordMarks[3].id).click();
+  await assertNative(addresses[1]);
+  await page.waitForFunction(() => window.__chapterRevealRetry.calls.some(call => call.success));
+  const retried = await page.evaluate(() => {
+    window.__stopChapterRevealRetry();
+    return window.__chapterRevealRetry;
+  });
+  assert.equal(retried.calls[0].success, false, 'The real public SDK reports the injected temporarily unmounted host');
+  assert.ok(retried.calls.length >= 2 && retried.calls.length <= 4);
+  assert.ok(retried.calls.every(call => JSON.stringify(call.target) === JSON.stringify(addresses[1])),
+    'The geometry retry retains the same verified late-chapter address');
+  assert.ok(retried.geometry > 0, 'A real native page-geometry notification resumes the pending jump');
+  assert.equal(await native.evaluate(element => element.__docxSession.dirty), false);
+  console.log('PASS native chapter navigation recovers from a temporary host failure after native geometry changes, using the same exact target');
+
   await card('outline-word').locator('[data-document-freeze]').click();
   await card('outline-word').locator('.docx-frozen-reading').waitFor();
   await tick('outline-word', wordMarks[1].id).click();

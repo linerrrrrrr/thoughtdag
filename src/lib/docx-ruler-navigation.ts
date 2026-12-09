@@ -26,6 +26,74 @@ export function revealMountedDocxHighlight(card: HTMLElement, mark: OverviewRule
   return false;
 }
 
+/** A cold native editor can repaginate between resolving a target and scrolling
+ * to it. Retain that verified address across a short geometry-driven retry;
+ * an issued SDK call cannot be cancelled, but no later retry survives abort. */
+export function revealDocxChapterAddress(instance: SuperDoc, target: TextAddress, host: HTMLElement,
+  signal: AbortSignal, isCurrent: () => boolean): Promise<boolean> {
+  const active = () => !signal.aborted && host.isConnected && isCurrent();
+  if (!active()) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const viewport = instance.ui.viewport;
+    let finished = false, inFlight = false, successful = false;
+    let attempts = 0, geometry = 0, attemptedGeometry = -1, frame = 0;
+    let stableFrames = 0, previousRect = '';
+    let stopObserving = () => {};
+    const finish = (success: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(deadline);
+      if (frame) cancelAnimationFrame(frame);
+      stopObserving();
+      signal.removeEventListener('abort', abort);
+      resolve(success);
+    };
+    const abort = () => finish(false);
+    const deadline = setTimeout(abort, 3000);
+    const schedule = () => {
+      if (finished || frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; check(); });
+    };
+    const check = () => {
+      if (finished) return;
+      if (!active()) { finish(false); return; }
+      if (inFlight) return;
+      let rect;
+      try { rect = viewport.getRect({ target }).rect; }
+      catch { finish(false); return; }
+      const bounds = host.getBoundingClientRect();
+      if (successful && rect && rect.height > 0 && bounds.height > 0
+        && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1) {
+        const key = `${rect.top}:${rect.bottom}:${bounds.top}:${bounds.bottom}`;
+        stableFrames = previousRect === key ? stableFrames + 1 : 0;
+        previousRect = key;
+        if (stableFrames >= 2) finish(true);
+        else schedule();
+        return;
+      }
+      stableFrames = 0; previousRect = '';
+      if (attempts >= 4) { finish(false); return; }
+      if (geometry === attemptedGeometry) return;
+      attemptedGeometry = geometry;
+      attempts++; inFlight = true;
+      void (async () => {
+        try { successful = (await viewport.scrollIntoView({ target, block: 'center', behavior: 'instant' })).success; }
+        catch { successful = false; }
+        inFlight = false;
+        check();
+      })();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      stopObserving = viewport.observe(() => {
+        geometry++; stableFrames = 0; previousRect = '';
+        schedule();
+      });
+    } catch { finish(false); return; }
+    check();
+  });
+}
+
 /** Saved body anchors work without character highlight formatting. Validate
  * the native block's text because an editor can import different block IDs. */
 export async function docxChapterAddress(instance: SuperDoc, attachment: Attachment, mark: OverviewRulerMark, signal: AbortSignal): Promise<TextAddress | undefined> {
