@@ -1,0 +1,43 @@
+name: thoughtdag-documents
+
+services:
+  documents:
+    image: ${ONLYOFFICE_IMAGE:-onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ONLYOFFICE_HTTP_PORT:-8080}:80"
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?Set ONLYOFFICE_JWT_SECRET in the repository .env file}
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "true"
+      # Local-only development: the dedicated callback listener is on the host.
+      # This does not expose the application's process-capable API to Docker.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      ALLOW_META_IP_ADDRESS: "false"
+      EXAMPLE_ENABLED: "false"
+      WOPI_ENABLED: "false"
+      # Keep initialization independent of external plugin catalogs.
+      PLUGINS_ENABLED: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./healthcheck.sh:/usr/local/bin/thoughtdag-office-healthcheck:ro
+      - document-data:/var/www/onlyoffice/Data
+      - document-cache:/var/lib/onlyoffice
+      - document-logs:/var/log/onlyoffice
+      - document-fonts:/usr/share/fonts/truetype/custom
+    shm_size: "256mb"
+    stop_grace_period: 5m
+    healthcheck:
+      test: ["CMD", "bash", "/usr/local/bin/thoughtdag-office-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+volumes:
+  document-data:
+  document-cache:
+  document-logs:
+  document-fonts:

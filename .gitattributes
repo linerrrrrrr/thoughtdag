@@ -1,0 +1,2 @@
+# Docker mounts this Bash script from the checkout, including on Windows.
+deploy/onlyoffice/healthcheck.sh text eol=lf

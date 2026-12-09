@@ -38,6 +38,8 @@ Branch a side question, connect the paths you need, and choose what the model se
 
 The [browser demo](https://app.thoughtdag.workers.dev) opens an example canvas without an API key. Local sessions and recall need the desktop app or a local run.
 
+For equations edited directly in original DOCX pages, connect **ONLYOFFICE Docs** using the [deployment guide](deploy/onlyoffice/README.md) and set `VITE_DOCX_ENGINE=onlyoffice`. The full editor owns pages, equation carets and mathematical input; saved files return to their canvas attachments. This mode needs the local backend and is not included in the static browser demo. See the [integration and acceptance notes](docs/reference/office-document-integration.md).
+
 ## Research
 
 A model's next answer depends on the context it reads in that turn, including tool output, thinking and what earlier turns left behind. These reports measure that context, and ThoughtDAG makes it editable. Methods, data and scripts are public. [All research →](https://chenxiachan.github.io/thoughtdag/research/)

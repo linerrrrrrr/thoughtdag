@@ -936,7 +936,7 @@ try {
   for (const zoom of [.5, 1, 2]) {
     await setZoom(zoom);
     for (const [node, selector] of [['markdown', '.markdown-body'], ['link', '.material-link-title'],
-      ['file', '.material-file-name'], ['python', '.runnable-source-view'], ['python', '.runnable-stdout']]) {
+      ['file', '.material-file-name'], ['python', '[data-runnable-source-view]'], ['python', '.runnable-stdout']]) {
       near(await screenFont(card(node).locator(selector)), 16 * Math.min(1, zoom), node + ' reading role at ' + zoom);
     }
     near(await screenFont(originalText), 20 * zoom, 'Authored document size at ' + zoom);

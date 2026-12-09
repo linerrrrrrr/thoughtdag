@@ -8,6 +8,12 @@
   --ui-vh: 1vh;
   --ui-dvh: 1dvh;
 }
+/* A persistent native document iframe starts in unscaled screen coordinates.
+   Transform-only density compensation changes its device pixel ratio and can
+   make the embedded editor rescale its own UI and pointer coordinates. */
+[data-office-frame][data-type-surface='native-document'] {
+  zoom: calc(1 / var(--ui-scale));
+}
 [data-type-surface='canvas-viewport'] [data-type-surface='canvas-screen-tools'],
 [data-type-surface='canvas-controls'] > .react-flow__controls {
   zoom: var(--ui-scale);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { useT } from '../i18n';
 import type { Attachment } from '../types';
@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { useUiStore } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { officeDocumentBoundaryRef } from '../lib/office-document-session';
 import { discardAttachmentDraft, resolveOpenFile, useAttachmentContent, type useAttachmentNavigation } from '../lib/open-attachment';
 import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
 import { isHtmlFile, TEXT_EXTENSIONS } from '../lib/attachments';
@@ -21,7 +22,7 @@ import { HtmlMaterialView } from './HtmlMaterialView';
 import { Markdown } from './Markdown';
 
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
-const SuperDocEditor = lazy(() => import('./SuperDocEditor'));
+const DocumentEditor = lazy(() => import('./DocumentEditor'));
 
 export default function AttachmentHost({ navigation: { target, resolved }, landingFiles, updateLanding }: {
   navigation: ReturnType<typeof useAttachmentNavigation>;
@@ -55,7 +56,8 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
   const { attachment, draftKey, onClose } = props;
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
-  useDismissableLayer({ open: true, refs: [panel], dismissOnOutside: false, onDismiss: () => {
+  const officeFrameRef = useMemo(() => ({ get current() { return officeDocumentBoundaryRef(panel).current; } }), []);
+  useDismissableLayer({ open: true, refs: [panel, officeFrameRef], dismissOnOutside: false, onDismiss: () => {
     discardAttachmentDraft(draftKey);
     onClose();
   } });
@@ -76,7 +78,7 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
 function AttachmentBody({ nodeId, attachment }: { nodeId?: string; attachment: Attachment }) {
   const t = useT();
   if (nodeId && attachment.type === 'application/pdf') return <PdfDocumentView nodeId={nodeId} attachment={attachment} readOnly />;
-  if (nodeId && hasNativeDocxSource(attachment)) return <SuperDocEditor nodeId={nodeId} attachment={attachment} readOnly />;
+  if (nodeId && hasNativeDocxSource(attachment)) return <DocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
   if (isDocxDocument(attachment)) {
     if (attachment.editedHtml || attachment.documentHtml || attachment.editedText || attachment.extractedText || attachment.content)
       return <DocumentRichBody attachment={attachment} />;

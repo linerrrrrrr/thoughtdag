@@ -1,0 +1,124 @@
+name: Native office document integration
+
+on:
+  pull_request:
+    paths:
+      - 'src/components/**'
+      - 'src/lib/**/*document*'
+      - 'src/lib/**/*attachment*'
+      - 'src/lib/node-file*'
+      - 'src/lib/office-*'
+      - 'src/design-system/**'
+      - 'src/i18n/**'
+      - 'runtime/onlyoffice-service.mjs'
+      - 'runtime/storage-lock.cjs'
+      - 'server.mjs'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - 'scripts/fixtures/office-*'
+      - 'scripts/test-office-*'
+      - 'scripts/test-onlyoffice-service.mjs'
+      - 'deploy/onlyoffice/**'
+      - '.github/workflows/office-documents.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: office-documents-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: Document sessions, callbacks and browser lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      THOUGHTDAG_DISK_STORAGE: '0'
+      VITE_DOCX_ENGINE: onlyoffice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npx --yes npm@11.19.1 ci
+      - run: npm run test:office-documents
+      - run: node node_modules/typescript/bin/tsc -b
+      - name: Exercise the product with a DocsAPI transport double
+        run: CHROME_PATH="$(command -v google-chrome)" npm run test:office-documents-ui
+      - name: Keep transport and lifecycle diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-document-lifecycle
+          path: local-tests/office-document-ui/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  native:
+    name: Real document service, equation typing and DOCX round trip
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=3072
+      THOUGHTDAG_DISK_STORAGE: '0'
+      VITE_DOCX_ENGINE: onlyoffice
+      ONLYOFFICE_TEST_URL: http://127.0.0.1:8080
+      ONLYOFFICE_TEST_CALLBACK_BASE_URL: http://host.docker.internal:3002
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npx --yes npm@11.19.1 ci
+      - name: Create an isolated service secret for this job
+        run: |
+          office_test_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$office_test_secret"
+          echo "ONLYOFFICE_TEST_JWT_SECRET=$office_test_secret" >> "$GITHUB_ENV"
+      - name: Start the pinned official document server
+        run: |
+          docker run -d --name thoughtdag-office-test --shm-size=1g \
+            --add-host=host.docker.internal:host-gateway \
+            -p 127.0.0.1:8080:80 \
+            -v "$PWD/deploy/onlyoffice/healthcheck.sh:/usr/local/bin/thoughtdag-office-healthcheck:ro" \
+            --health-cmd='bash /usr/local/bin/thoughtdag-office-healthcheck' \
+            --health-interval=5s --health-timeout=5s --health-retries=100 \
+            -e JWT_ENABLED=true -e JWT_IN_BODY=true -e JWT_HEADER=Authorization \
+            -e JWT_SECRET="$ONLYOFFICE_TEST_JWT_SECRET" \
+            -e ALLOW_PRIVATE_IP_ADDRESS=true -e ALLOW_META_IP_ADDRESS=false \
+            -e PLUGINS_ENABLED=false -e EXAMPLE_ENABLED=false -e WOPI_ENABLED=false \
+            onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+          for office_attempt in {1..160}; do
+            if [[ "$(docker inspect --format '{{.State.Health.Status}}' thoughtdag-office-test)" == "healthy" ]]; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+      - name: Type in native equations and save the original DOCX
+        run: CHROME_PATH="$(command -v google-chrome)" npm run test:office-documents-real
+      - name: Collect native service diagnostics
+        if: always()
+        run: |
+          mkdir -p local-tests/office-document-real
+          docker logs thoughtdag-office-test > local-tests/office-document-real/service.log 2>&1 || true
+          docker top thoughtdag-office-test -eo pid,ppid,args > local-tests/office-document-real/processes.log 2>&1 || true
+          docker inspect --format '{{json .State.Health}}' thoughtdag-office-test > local-tests/office-document-real/health.json 2>&1 || true
+          docker image inspect --format '{{json .RepoDigests}}' onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3 > local-tests/office-document-real/image-digests.json 2>&1 || true
+          docker cp thoughtdag-office-test:/var/log/onlyoffice/documentserver local-tests/office-document-real/service-logs || true
+      - name: Keep native screenshots and round-trip documents
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-document-native-roundtrip
+          path: local-tests/office-document-real/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the isolated document server
+        if: always()
+        run: docker rm -f thoughtdag-office-test || true

@@ -39,6 +39,11 @@
     "src/components/DocumentEditPreview.tsx": {
       ".docx-edit-preview-body": "native-document"
     },
+    "src/components/OfficeDocumentEditor.tsx": {
+      "[data-office-status]": "portal",
+      ".office-document-actions": "portal",
+      "[data-office-host]": "native-document"
+    },
     "src/components/DocumentRichBody.tsx": {
       "[data-document-rich-body]": "native-document"
     },

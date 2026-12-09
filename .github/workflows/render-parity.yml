@@ -32,7 +32,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             desktop/package-lock.json
-      - run: npm ci
+      - run: npx --yes npm@11.19.1 ci
       - run: npm ci --prefix desktop
       - name: Verify application icons against the source SVG
         if: runner.os == 'Windows'

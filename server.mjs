@@ -27,6 +27,7 @@ import path from 'path';
 import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { createOnlyOfficeHost } from './runtime/onlyoffice-service.mjs';
 
 // ─── Environment ────────────────────────────────────────────────
 // Minimal .env loader (avoids dotenv dependency and Node --env-file version quirks)
@@ -599,13 +600,20 @@ if (storage) {
   process.env.THOUGHTDAG_DISK_STORAGE = '1';
   app.use(localRequire('./runtime/browser-storage.cjs').createBrowserStorage(storage));
 }
+const officeHost = createOnlyOfficeHost({
+  dataRoot: storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag'),
+});
+// Keep uploads and signed callbacks outside the general JSON parser. The
+// document container reaches only the separate capability-scoped ingress.
+app.use(officeHost.handle);
+await officeHost.start();
 const nodeRunRoot = process.env.THOUGHTDAG_RUN_WORKSPACES ||
   path.join(storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag'), 'workspaces');
 const nodeRunHost = localRequire('./runtime/node-run-http.cjs').createNodeRunHost(nodeRunRoot);
 app.use(nodeRunHost.handle);
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
-    await Promise.all([nodeRunHost.close(), ...mcpClients.map((c) => c.close().catch(() => {}))]);
+    await Promise.all([nodeRunHost.close(), officeHost.close(), ...mcpClients.map((c) => c.close().catch(() => {}))]);
     process.exit(0);
   });
 }
@@ -1365,3 +1373,4 @@ const httpServer = app.listen(PORT, HOST, () => {
   }
 });
 httpServer.once('close', nodeRunHost.close);
+httpServer.once('close', officeHost.close);
