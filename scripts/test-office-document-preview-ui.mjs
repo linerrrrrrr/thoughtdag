@@ -12,7 +12,7 @@ import { createOfficeDocumentFixture } from './fixtures/office-document-fixture.
 
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
-const output = path.resolve('local-tests/office-document-preview');
+const output = path.resolve('local-tests/office-document-preview-ui');
 const docx = await createOfficeDocumentFixture();
 const canonicalDocx = await createOfficeDocumentFixture('CANONICAL');
 const revision = createHash('sha256').update(docx).digest('hex');
@@ -105,12 +105,12 @@ function holdRevision(revision) {
     finally { clearTimeout(timeout); }
   } };
 }
-let browser;
+let browser, page;
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1 });
+  page = await browser.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1 });
   page.on('pageerror', error => report.errors.push(String(error)));
   await page.route('**/api/office/**', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -138,7 +138,7 @@ try {
   });
   await page.goto(origin + '/office-preview-fixture.html');
   const preview = page.locator('[data-office-preview="preview-file"]');
-  await preview.locator('[data-pdf-page=""][data-page="1"] .tdag-textlayer').waitFor();
+  await preview.locator('[data-pdf-page][data-page="1"] .tdag-textlayer').waitFor();
   await page.waitForFunction(() => document.querySelector('[data-page="1"] .tdag-textlayer')?.textContent.includes('ORIGINAL styled heading'));
   async function visibleWindow() {
     return preview.evaluate(host => {
@@ -206,6 +206,17 @@ try {
   assert.deepEqual(report.errors, []);
   await mkdir(output, { recursive: true });
   await page.screenshot({ path: path.join(output, 'preview.png') });
+} catch (error) {
+  report.failure = error instanceof Error ? error.stack : String(error);
+  await mkdir(output, { recursive: true });
+  if (page) {
+    const diagnostics = await Promise.allSettled([
+      page.screenshot({ path: path.join(output, 'failure.png'), timeout: 5000 }),
+      page.content().then(html => writeFile(path.join(output, 'failure.html'), html)),
+    ]);
+    report.diagnosticErrors = diagnostics.filter(result => result.status === 'rejected').map(result => String(result.reason));
+  }
+  throw error;
 } finally {
   gates.forEach(gate => gate.release());
   await mkdir(output, { recursive: true });
