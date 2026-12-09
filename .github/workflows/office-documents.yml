@@ -86,8 +86,8 @@ jobs:
           ln -s "$PWD/node_modules" "$RUNNER_TEMP/thoughtdag-canvas-baseline/node_modules"
       - name: Measure the same canvas traversal before and after
         run: |
-          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --project "$RUNNER_TEMP/thoughtdag-canvas-baseline" --output local-tests/canvas-perf/before.json
-          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --baseline local-tests/canvas-perf/before.json --output local-tests/canvas-perf/after.json
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --runs 21 --project "$RUNNER_TEMP/thoughtdag-canvas-baseline" --output local-tests/canvas-perf/before.json
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --runs 21 --baseline local-tests/canvas-perf/before.json --output local-tests/canvas-perf/after.json
       - name: Keep comparable performance reports
         if: always()
         uses: actions/upload-artifact@v4

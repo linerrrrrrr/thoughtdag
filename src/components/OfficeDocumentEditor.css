@@ -31,8 +31,12 @@
 .office-document-notice { flex-shrink: 0; padding: var(--spacing-tight) var(--spacing-related); color: var(--color-ink-muted); }
 .office-document-notice button { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
 .office-document-drafts { display: flex; gap: var(--spacing-related); flex-wrap: wrap; }
-.office-document-body { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
+.office-document-body { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; isolation: isolate; }
 .office-document-host { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-wash); outline: none; }
+/* Keep document layers below the host's editing and recovery controls. */
+.office-document-reading-status,
+.office-document-open,
+.office-document-state { z-index: 1; }
 .office-document-reading-status {
   position: absolute;
   inset: 0 0 auto;
