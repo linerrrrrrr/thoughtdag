@@ -11,6 +11,7 @@ export interface OfficeScope {
   nodeId: string;
   attachmentId: string;
   namespace?: string;
+  fileId?: string;
 }
 
 export interface OfficeEditorConfig {
@@ -24,6 +25,8 @@ export interface OfficeEditorConfig {
 export interface OfficeSessionAccess {
   id: string;
   clientToken: string;
+  embeddedOrigin?: string;
+  native?: boolean;
 }
 
 export interface OfficeRecoverySession extends OfficeSessionAccess {
@@ -68,7 +71,9 @@ export class OfficeDocumentError extends Error {
   }
 }
 
-const api = `${API_BASE}/api/office`;
+// Desktop sessions (including discovery and recovery) belong to the host
+// that opened this window, independent of the model endpoint at build time.
+export const officeApiBase = `${typeof window !== 'undefined' && window.desktop && window.location ? '' : API_BASE}/api/office`;
 const revision = /^[a-f\d]{64}$/;
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -78,7 +83,7 @@ async function request(path: string, options: { body?: unknown; session?: Office
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(45_000)])
     : AbortSignal.timeout(45_000);
-  const response = await fetch(`${api}${path}`, {
+  const response = await fetch(`${officeApiBase}${path}`, {
     method: options.body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin', cache: 'no-store', signal,
     headers: {
@@ -109,13 +114,67 @@ export async function officeHealth(signal?: AbortSignal): Promise<OfficeHealth> 
   return { configured: result.configured, available: result.available, ...(typeof result.reason === 'string' ? { reason: result.reason } : {}) };
 }
 
-function remoteSession(result: unknown, mode: 'edit' | 'view'): OfficeRemoteSession {
+export type OfficeMode = 'local' | 'server';
+export type DeploymentAction = 'install' | 'offline' | 'start' | 'stop' | 'restart' | 'remove' | 'upgrade';
+export interface OfficeDeployment {
+  engine: 'ready' | 'missing' | 'unavailable' | 'unsupported';
+  state: 'absent' | 'running' | 'stopped' | 'conflict';
+  healthy: boolean;
+  offline: boolean;
+  external: boolean;
+  action?: DeploymentAction;
+  error?: string;
+  version: string;
+  updateAvailable?: boolean;
+}
+
+export async function officeDeployment(signal?: AbortSignal) {
+  const result = await request('/deployment', { signal });
+  if (!isObject(result) || typeof result.external !== 'boolean' || typeof result.version !== 'string'
+    || typeof result.offline !== 'boolean' || typeof result.healthy !== 'boolean'
+    || !['ready', 'missing', 'unavailable', 'unsupported'].includes(String(result.engine))
+    || !['absent', 'running', 'stopped', 'conflict'].includes(String(result.state))) {
+    throw new OfficeDocumentError(502, 'invalid-response');
+  }
+  return result as unknown as OfficeDeployment;
+}
+
+export async function manageOfficeDeployment(action: DeploymentAction) {
+  const result = await request('/deployment', { body: { action, confirm: true } });
+  if (!isObject(result) || result.action !== action) throw new OfficeDocumentError(502, 'invalid-response');
+}
+
+export interface OfficeRuntime {
+  mode: OfficeMode;
+  local: OfficeHealth;
+  server: OfficeHealth;
+  editors: { id: string; name: string; hasDraft: boolean }[];
+}
+
+export async function officeRuntime(mode?: OfficeMode, signal?: AbortSignal): Promise<OfficeRuntime> {
+  const result = await request('/runtime', { signal, body: mode ? { mode } : undefined });
+  if (!isObject(result) || (result.mode !== 'local' && result.mode !== 'server') || (mode && result.mode !== mode)
+    || ![result.local, result.server].every(item => isObject(item)
+      && typeof item.available === 'boolean' && typeof item.configured === 'boolean')
+    || !Array.isArray(result.editors) || result.editors.some(item => !isObject(item)
+      || typeof item.name !== 'string' || typeof item.id !== 'string' || typeof item.hasDraft !== 'boolean')) {
+    throw new OfficeDocumentError(502, 'invalid-response');
+  }
+  return result as unknown as OfficeRuntime;
+}
+
+function remoteSession(result: unknown, mode: 'edit' | 'view', name: string): OfficeRemoteSession {
+  const format = name.split('.').pop()?.toLowerCase();
+  const type = format === 'docx' ? 'word' : format === 'xlsx' ? 'cell' : format === 'pptx' ? 'slide' : undefined;
   if (!isObject(result) || typeof result.id !== 'string' || !result.id
     || typeof result.clientToken !== 'string' || !result.clientToken
     || typeof result.apiUrl !== 'string' || !isObject(result.config)
+    || (result.embeddedOrigin !== undefined && (typeof result.embeddedOrigin !== 'string'
+      || !/^http:\/\/127\.0\.0\.1:\d+$/.test(result.embeddedOrigin) || result.apiUrl !== ''))
     || !isObject(result.config.document) || typeof result.config.document.key !== 'string'
     || typeof result.config.document.title !== 'string' || typeof result.config.document.url !== 'string'
-    || result.config.document.fileType !== 'docx' || result.config.documentType !== 'word'
+    || !type || result.config.document.fileType !== format || result.config.documentType !== type
+    || (result.native !== undefined && (result.native !== true || !result.embeddedOrigin))
     || !isObject(result.config.editorConfig) || result.config.editorConfig.mode !== mode
     || typeof result.config.token !== 'string'
     || typeof result.baseRevision !== 'string' || !revision.test(result.baseRevision)
@@ -136,15 +195,31 @@ export async function openOfficeDocument(input: {
   baseRevision?: string;
 }, signal?: AbortSignal): Promise<OfficeRemoteSession> {
   const result = await request('/sessions', { body: input, signal });
-  return remoteSession(result, input.mode);
+  return remoteSession(result, input.mode, input.name);
 }
 
 const sessionPath = (session: OfficeSessionAccess, suffix: string) => `/sessions/${encodeURIComponent(session.id)}/${suffix}`;
 
 export async function reopenOfficeDocument(session: OfficeSessionAccess, input: {
   name: string; content: string; lang: 'zh-CN' | 'en'; expectedBaseRevision?: string;
+  expectedDraftRevision?: string;
 }): Promise<OfficeRemoteSession> {
-  return remoteSession(await request(sessionPath(session, 'reopen'), { session, body: input }), 'edit');
+  return remoteSession(await request(sessionPath(session, 'reopen'), { session, body: input }), 'edit', input.name);
+}
+
+export async function storeOfficeDraft(session: OfficeSessionAccess, content: string, expectedDraftRevision: string) {
+  const result = await request(sessionPath(session, 'draft'), { session, body: { content, expectedDraftRevision } });
+  if (!isObject(result) || typeof result.draftRevision !== 'string' || !revision.test(result.draftRevision)) {
+    throw new OfficeDocumentError(502, 'invalid-response');
+  }
+  return result.draftRevision;
+}
+
+export async function closeOfficeDocument(session: OfficeSessionAccess, status: OfficeSessionStatus, discard: boolean) {
+  const result = await request(sessionPath(session, 'close'), { session, body: {
+    discard, expectedBaseRevision: status.baseRevision, expectedDraftRevision: status.draftRevision,
+  } });
+  if (!isObject(result) || result.closed !== true) throw new OfficeDocumentError(502, 'invalid-response');
 }
 
 export async function officeSessionStatus(session: OfficeSessionAccess): Promise<OfficeSessionStatus> {
@@ -158,14 +233,14 @@ export async function officeSessionStatus(session: OfficeSessionAccess): Promise
 }
 
 export async function officeDocumentSnapshot(session: OfficeSessionAccess, save: boolean, savedRevision?: string,
-  purpose: 'commit' | 'reading' = 'commit'): Promise<OfficeDocumentSnapshot> {
+  purpose: 'commit' | 'reading' = 'commit', signal?: AbortSignal): Promise<OfficeDocumentSnapshot> {
   if (savedRevision && !revision.test(savedRevision)) throw new OfficeDocumentError(400, 'invalid-revision');
   const query = new URLSearchParams();
   if (savedRevision) query.set('revision', savedRevision);
   if (purpose === 'reading') query.set('purpose', 'reading');
   const suffix = save ? 'save' : `document${query.size ? `?${query}` : ''}`;
   const result = await request(sessionPath(session, suffix), {
-    session, ...(save ? { body: purpose === 'reading' ? { purpose } : {} } : {}),
+    session, signal, ...(save ? { body: purpose === 'reading' ? { purpose } : {} } : {}),
   });
   if (!isObject(result) || typeof result.baseRevision !== 'string' || !revision.test(result.baseRevision)
     || typeof result.draftRevision !== 'string' || !revision.test(result.draftRevision)
@@ -180,7 +255,21 @@ export async function acknowledgeOfficeDocument(session: OfficeSessionAccess, sa
   await request(sessionPath(session, 'ack'), { session, body: { revision: savedRevision, baseRevision } });
 }
 
+export interface OfficeEditorSelection {
+  text: string;
+  anchor?: string;
+  page?: number;
+  sheet?: string;
+  range?: string;
+  formula?: string;
+}
+
 export interface NativeOfficeEditor {
+  navigate?(target: { page?: number; sheet?: string; range?: string }): Promise<void>;
+  getSelection?(): Promise<OfficeEditorSelection>;
+  replaceSelection?(before: OfficeEditorSelection, text: string): Promise<void>;
+  flushDraft?(purpose?: 'reading' | 'commit'): Promise<string>;
+  exportLocalCopy?(): Promise<string>;
   destroyEditor(): void;
   requestClose(): void;
   denyEditingRights(message?: string): void;
@@ -230,4 +319,19 @@ export function loadOfficeApi(apiUrl: string): Promise<NativeOfficeApi> {
   loaded.set(url.href, pending);
   void pending.catch(() => { loaded.delete(url.href); if (!loaded.size) activeApiUrl = undefined; });
   return pending;
+}
+
+export async function nativeOfficeConversion(session: OfficeSessionAccess, input: {
+  action: 'open' | 'pdf' | 'export';
+  revision: string;
+  binary?: string;
+  media?: Record<string, string>;
+}, signal?: AbortSignal) {
+  if (!session.native || !revision.test(input.revision)) throw new OfficeDocumentError(400, 'invalid-native-revision');
+  const result = await request(sessionPath(session, 'native'), { session, body: input, signal });
+  if (!isObject(result) || typeof result.content !== 'string' || !result.content
+    || (input.action === 'open' && (!isObject(result.media) || !Object.values(result.media).every(value => typeof value === 'string')))) {
+    throw new OfficeDocumentError(502, 'invalid-native-conversion');
+  }
+  return { content: result.content, media: result.media as Record<string, string> | undefined };
 }

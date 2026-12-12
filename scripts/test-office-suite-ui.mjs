@@ -1,0 +1,301 @@
+// Exercise the product shell with the staged desktop SDK and native converter.
+// Run after staging the Windows engine. No user canvas, model or container is used.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import JSZip from 'jszip';
+import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
+import { startNativeOffice, nativeCatalogDigest } from '../runtime/native-office.mjs';
+import managed from '../runtime/managed-documents.cjs';
+import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { dropFixtureFiles } from './fixtures/original-file-browser.mjs';
+
+const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || 'node_modules/.cache/thoughtdag-office/native');
+const output = path.resolve('local-tests/office-suite-ui');
+await mkdir(output, { recursive: true });
+const root = await mkdtemp(path.join(output, 'workspace-'));
+const formats = ['docx', 'xlsx', 'pptx'];
+const report = { platform: process.platform, arch: process.arch, node: process.version, nativeCatalogDigest,
+  files: {}, timings: {}, errors: [], unexpectedRequests: [], blockedMenuRequests: 0 };
+const timed = async (label, work) => {
+  const started = performance.now();
+  const result = await work();
+  report.timings[label] = Math.round(performance.now() - started);
+  console.log('PASS', label, report.timings[label], 'ms');
+  return result;
+};
+let browser, page, server, assets, host;
+process.env.THOUGHTDAG_DISK_STORAGE = '0';
+process.env.VITE_DOCX_ENGINE = 'onlyoffice';
+process.env.VITE_API_BASE = '';
+
+const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
+async function center(id) {
+  await page.evaluate(async id => {
+    const { position } = window.__store.getState().nodes.find(n => n.id === id);
+    await window.__rf.setViewport({ x: 145 - position.x, y: 110 - position.y, zoom: 1 }, { duration: 0 });
+  }, id);
+  await node(id).locator('[data-office-document]').waitFor();
+}
+async function open(id) {
+  await center(id);
+  await node(id).locator('[data-office-open]').click();
+  await node(id).locator('[data-office-ready="true"]').waitFor();
+  assert.equal(await node(id).locator('[data-office-dirty="true"]').count(), 0);
+}
+async function close(id) {
+  await center(id);
+  await node(id).locator('[data-office-close]').click();
+  await node(id).locator('[data-office-open]').waitFor();
+}
+async function download(id, source, format) {
+  await center(id);
+  const [file] = await Promise.all([page.waitForEvent('download'), node(id).locator('[data-office-export]').click()]);
+  assert.ok(file.suggestedFilename().endsWith('.' + format));
+  const bytes = await readFile(await file.path());
+  assert.deepEqual(bytes, source);
+  await JSZip.loadAsync(bytes, { checkCRC32: true });
+  return bytes;
+}
+
+async function typeInto(sample, format, text, quote) {
+  const iframe = page.locator(`[data-office-frame="${sample.attachment}"] > iframe`);
+  const native = await iframe.elementHandle();
+  const box = await iframe.boundingBox();
+  await page.mouse.click(box.x + box.width * (format === 'pptx' ? .62 : .46), box.y + box.height * (format === 'pptx' ? .48 : .58));
+  await page.keyboard.press(format === 'xlsx' ? 'Control+Home' : 'Control+End');
+  await page.keyboard.type(text, { delay: 12 });
+  if (format === 'xlsx') {
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowUp');
+  } else if (quote) {
+    for (let i = 0; i < text.length; i++) await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await node(sample.id).locator('[data-office-dirty="true"]').waitFor({ timeout: 6500 });
+  if (quote) {
+    await node(sample.id).locator('[data-office-ask]').click();
+    const ask = page.locator('[data-reader-askbar]');
+    await ask.waitFor({ timeout: 8000 });
+    assert.ok((await ask.innerText()).toLowerCase().includes(text.toLowerCase()));
+    await page.keyboard.press('Escape');
+    await ask.waitFor({ state: 'hidden' });
+    const reader = page.locator('[data-reader-body] [data-office-ready="true"]');
+    await reader.waitFor();
+    await page.locator('[data-material-reader-close]').click();
+    await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+    assert.ok(await native.evaluate(el => el.isConnected && el.parentElement.matches('[data-office-frame]')));
+  }
+}
+
+try {
+  server = await createTestServer({ logLevel: 'error', cacheDir: 'node_modules/.vite-suite-ui',
+    server: { hmr: false, watch: null, open: false }, plugins: [{
+      name: 'native-suite-test', enforce: 'pre', configureServer(server) {
+        server.middlewares.use((req, res, next) => req.url.startsWith('/api/office/') ? host.handle(req, res, next) : next());
+      },
+    }] });
+  await server.listen();
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  assets = await startNativeOffice(directory, origin);
+  host = createOnlyOfficeHost({ dataRoot: root, nativeOrigin: assets.origin, nativeConvert: assets.convert,
+    fetchImpl: () => assert.fail('Unexpected external Office transport') });
+  await host.start();
+  const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+  browser = await chromium.launch({ executablePath, headless: true });
+  report.browser = browser.version();
+  page = await browser.newPage({ viewport: { width: 1512, height: 970 }, serviceWorkers: 'block' });
+  page.on('pageerror', err => { report.errors.push(err.message); console.error(err.message); });
+  page.on('response', response => {
+    if (response.url().includes('/api/office/') && !response.ok()) {
+      const error = 'HTTP ' + response.status() + ' ' + new URL(response.url()).pathname.split('/').at(-1);
+      report.errors.push(error);
+      console.error(error);
+    }
+  });
+  if (process.env.OFFICE_UI_DEBUG) page.on('console', message => console.log(message.type(), message.text().slice(0, 220)));
+  await page.routeWebSocket('**', socket => socket.close());
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin === assets.origin) return route.continue();
+    if (url.href === 'https://api.github.com/repos/chenxiachan/thoughtdag' && route.request().method() === 'GET'
+        && route.request().frame().url() === origin + '/') {
+      report.blockedMenuRequests++;
+      return route.abort();
+    }
+    if (url.origin === origin) {
+      if (url.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404, body: '' });
+      if (!url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/office/')) return route.continue();
+      if (route.request().method() !== 'POST') return route.fulfill({ json: { models: [], providers: [], sessions: [] } });
+    }
+    report.unexpectedRequests.push(url.origin + url.pathname);
+    return route.abort();
+  });
+  const managedFile = managed.createManagedDocuments(path.join(root, 'workspaces'));
+  let failWrite;
+  await page.exposeFunction('testOfficeManagedFile', async request => {
+    if (request.op === 'write' && failWrite === request.attachmentId) {
+      failWrite = undefined;
+      throw new Error('Simulated unavailable canvas file');
+    }
+    return managedFile(request);
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('thoughtdag.seeded', 'yes');
+    localStorage.setItem('thoughtdag.tutorialDone', '1');
+    window.desktopAgents = { managedDocument: request => window.testOfficeManagedFile(request) };
+  });
+  await page.goto(origin);
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId && window.__rf);
+  await page.evaluate(() => {
+    const ui = window.__ui.getState();
+    ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setCanvasDetail('full');
+  });
+  const originals = {};
+  for (const format of formats) {
+    const sample = report.files[format] = await timed('create-' + format, async () => {
+      await page.locator('[data-toolbar-more]').click();
+      await page.locator(`[data-create-office="${format}"]`).click();
+      const ready = await page.waitForFunction(format => {
+        const node = window.__store.getState().nodes.find(n => n.data.attachments?.[0]?.name.endsWith('.' + format));
+        const file = node?.data.attachments[0];
+        return file?.treePath && file.nodeFileRevision && { id: node.id, attachment: file.id, path: file.treePath };
+      }, format);
+      return ready.jsonValue();
+    });
+    const blob = await page.evaluate(async id => {
+      const { loadDocumentContent } = await import('/src/lib/attachment-vault.ts');
+      return loadDocumentContent(window.__store.getState().nodes.find(n => n.id === id).data.attachments[0]);
+    }, sample.id);
+    originals[format] = Buffer.from(blob, 'base64');
+    await page.evaluate(id => {
+      const width = 1050, height = 800;
+      window.__store.setState(state => ({ nodes: state.nodes.map(n => n.id === id
+        ? { ...n, width, height, style: { ...n.style, width, height } } : n) }));
+    }, sample.id);
+    await timed('open-' + format, () => open(sample.id));
+    await timed('edit-and-quote-' + format, () => typeInto(sample, format, 'CanvasTest', true));
+    await page.screenshot({ path: path.join(output, 'open-' + format + '.png') });
+  }
+  assert.equal(await page.locator('[data-office-frame] iframe').count(), 3);
+  console.log('PASS three independent document frames survive menu actions and canvas moves');
+
+  for (const format of formats) {
+    const sample = report.files[format];
+    await timed('cancel-close-' + format, async () => {
+      await center(sample.id);
+      await node(sample.id).locator('[data-office-close]').click();
+      await page.locator('[data-office-cancel]').click();
+      await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+    });
+    await timed('failed-save-on-close-' + format, async () => {
+      const diskPath = await page.evaluate(async id => {
+        const { openNodeFile } = await import('/src/lib/node-files.ts');
+        const file = window.__store.getState().nodes.find(n => n.id === id).data.attachments[0];
+        return (await openNodeFile(window.__projects.getState().activeId, id, file)).path;
+      }, sample.id);
+      failWrite = sample.attachment;
+      await node(sample.id).locator('[data-office-close]').click();
+      await page.locator('[data-office-confirm-save]').click();
+      await node(sample.id).locator('[data-office-document][data-office-saving="false"] [role="alert"]').waitFor({ timeout: 8000 });
+      assert.equal(failWrite, undefined);
+      assert.equal(await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="true"]').count(), 1);
+      assert.deepEqual(await readFile(diskPath), originals[format]);
+    });
+    await timed('save-' + format, async () => {
+      await node(sample.id).locator('[data-office-save]').click();
+      await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="false"]').waitFor({ timeout: 12000 });
+      const saved = await page.evaluate(async id => {
+        const { loadDocumentContent } = await import('/src/lib/attachment-vault.ts');
+        const { openNodeFile } = await import('/src/lib/node-files.ts');
+        const file = window.__store.getState().nodes.find(n => n.id === id).data.attachments[0];
+        const disk = await openNodeFile(window.__projects.getState().activeId, id, file);
+        return { content: await loadDocumentContent(file), path: disk.path, text: file.editedText };
+      }, sample.id);
+      assert.match(saved.text, /CanvasTest/i);
+      const bytes = await readFile(saved.path);
+      assert.deepEqual(bytes, Buffer.from(saved.content, 'base64'));
+      const archive = await JSZip.loadAsync(bytes, { checkCRC32: true });
+      const part = { docx: 'word/document.xml', xlsx: 'xl/sharedStrings.xml', pptx: 'ppt/slides/slide1.xml' }[format];
+      assert.match(await archive.file(part).async('string'), /CanvasTest/i);
+      originals[format] = bytes;
+    });
+    await timed('html-export-' + format, async () => {
+      const result = await page.evaluate(async id => {
+        const { renderNodeReadingHtml } = await import('/src/lib/canvas-html-content.tsx');
+        const { canvasHtmlAssets } = await import('/src/lib/canvas-html-assets.ts');
+        const selected = window.__store.getState().nodes.find(n => n.id === id);
+        const content = await renderNodeReadingHtml(selected, false, canvasHtmlAssets(false));
+        const doc = new DOMParser().parseFromString(content, 'text/html');
+        return { pages: doc.querySelectorAll('[data-pdf-page] img[src^="data:image/"]').length,
+          text: doc.body.textContent, frames: doc.querySelectorAll('iframe').length };
+      }, sample.id);
+      assert.ok(result.pages >= 1);
+      assert.match(result.text, /CanvasTest/i);
+      assert.equal(result.frames, 0);
+    });
+    await timed('export-' + format, async () => {
+      const bytes = await download(sample.id, originals[format], format);
+      await writeFile(path.join(root, 'copy.' + format), bytes);
+    });
+    await timed('close-' + format, () => close(sample.id));
+    await timed('reopen-' + format, () => open(sample.id));
+    await timed('discard-' + format, async () => {
+      await typeInto(sample, format, 'DiscardThis', false);
+      await node(sample.id).locator('[data-office-close]').click();
+      await page.locator('[data-office-discard]').click();
+      await node(sample.id).locator('[data-office-open]').waitFor();
+      await open(sample.id);
+      await download(sample.id, originals[format], format);
+    });
+    await close(sample.id);
+  }
+
+  await page.evaluate(() => window.__rf.setViewport({ x: -10000, y: 300, zoom: 1 }, { duration: 0 }));
+  await dropFixtureFiles(page, formats.map(format => path.join(root, 'copy.' + format)), 720, 320);
+  // Batch drop moves the viewport to each newly placed file. Let all three
+  // placements finish before positioning the viewport for the first editor.
+  for (const format of formats) {
+    const id = await page.waitForFunction(format => {
+      const node = window.__store.getState().nodes.find(n => n.data.attachments?.[0]?.name === 'copy.' + format);
+      return node?.data.attachments[0]?.nodeFileRevision && node.id;
+    }, format).then(handle => handle.jsonValue());
+    report.files[format].imported = id;
+  }
+  for (const format of formats) {
+    const id = report.files[format].imported;
+    await timed('import-open-' + format, () => open(id));
+    await download(id, originals[format], format);
+    await close(id);
+  }
+
+  for (const format of formats) {
+    const sample = report.files[format];
+    await page.locator('[data-project-switcher] [data-canvas-files-entry]').click();
+    const panel = page.locator('[data-canvas-files-panel]');
+    await panel.locator(`[data-tree-path="${sample.path}"]`).click();
+    await panel.locator('.canvas-files-add').click();
+    const alias = await page.waitForFunction(sample => window.__store.getState().nodes.find(n =>
+      n.id !== sample.id && n.data.attachments?.[0]?.officeFileId === sample.attachment)?.id, sample).then(handle => handle.jsonValue());
+    sample.alias = alias;
+    if (await panel.isVisible()) await page.keyboard.press('Escape');
+    await timed('alias-open-' + format, () => open(alias));
+    await download(alias, originals[format], format);
+    await close(alias);
+  }
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.unexpectedRequests, []);
+  report.passed = true;
+  console.log('PASS full app native suite menu, open, concurrent sessions, export, close, reopen, drop, re-reference');
+} finally {
+  await page?.screenshot({ path: path.join(output, 'end.png') }).catch(() => {});
+  await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
+  await browser?.close();
+  await server?.close();
+  await host?.close();
+  await assets?.close();
+  assert.equal(path.dirname(root), output);
+  await rm(root, { recursive: true, force: true, maxRetries: 3 });
+}

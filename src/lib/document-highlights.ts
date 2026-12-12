@@ -1,4 +1,5 @@
 import type { Attachment, DocumentHighlight } from '../types';
+import { docxChapterIndex, docxHeadingDepth, type DocxChapter } from './docx-chapters';
 import { readDocxPaper } from './docx-paper';
 import { generateId } from '../utils';
 import { hasNativeDocxSource } from './document-copy';
@@ -127,13 +128,16 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
 
 /** Read direct text highlighting from the saved main story. Table and paragraph
  * fills and point comments are separate Word features and have no ruler socket. */
-export async function docxReadingMetadata(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
+export async function docxReadingMetadata(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = [],
+  previousChapters: readonly DocxChapter[] | null = []) {
   const { default: JSZip } = await import('jszip');
   const archive = await JSZip.loadAsync(source, { base64: typeof source === 'string' });
   const xml = await archive.file('word/document.xml')?.async('string');
-  if (!xml) return { documentHighlights: [] as DocumentHighlight[], docxPaper: undefined };
+  if (!xml) return { documentHighlights: [] as DocumentHighlight[], docxChapters: [], docxPaper: undefined };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const ns = doc.documentElement.namespaceURI;
+  const depthOf = previousChapters && docxHeadingDepth(ns, await archive.file('word/styles.xml')?.async('string'));
+  const headings: { start: number; end: number; depth: number }[] = [];
   const collected = collectHighlights(previous);
   const pieces: string[] = [];
   const paragraphs: { blockId: string; start: number; end: number }[] = [];
@@ -155,6 +159,8 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
     }
     for (const child of el.children) visit(child, color);
     if (el.namespaceURI === ns && el.localName === 'p') {
+      const depth = depthOf?.(el);
+      if (depth) headings.push({ start, end: collected.length, depth });
       const blockId = el.getAttributeNS('http://schemas.microsoft.com/office/word/2010/wordml', 'paraId');
       if (blockId) paragraphs.push({ blockId, start, end: collected.length });
       append('\n');
@@ -170,19 +176,21 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
     }
   });
   const documentHighlights = preserveDocxAnchors(spans, previous, collected.length, new Set(paragraphs.map(para => para.blockId)));
+  const body = documentHighlights.length || headings.length ? pieces.join('') : '';
   if (documentHighlights.length) {
-    const body = pieces.join('');
     for (const mark of documentHighlights) {
       const from = Math.round(mark.fraction * body.length - mark.text.length / 2), to = from + mark.text.length;
       mark.prefix = body.slice(Math.max(0, from - 40), from);
       mark.suffix = body.slice(to, to + 40);
     }
   }
-  return { documentHighlights, docxPaper: readDocxPaper(doc) };
+  const docxChapters = headings.length ? docxChapterIndex(body, headings, previousChapters ?? []) : [];
+  return { documentHighlights, docxChapters, docxPaper: readDocxPaper(doc) };
 }
 
 export async function docxHighlights(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = []) {
-  return (await docxReadingMetadata(source, previous)).documentHighlights;
+  // Live highlighter snapshots never create a second, uncommitted chapter index.
+  return (await docxReadingMetadata(source, previous, null)).documentHighlights;
 }
 
 /** Use one reading order for indexing rich text and locating it again in the DOM. */
@@ -260,11 +268,16 @@ export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighligh
   return range;
 }
 
-/** Older canvases predate the saved highlight index. Read their current
- * revision once, even when a compact card has no document editor mounted. */
-export async function savedDocumentHighlights(att: Attachment) {
-  if (!hasNativeDocxSource(att)) return richTextHighlights(att.editedHtml ?? att.documentHtml ?? '');
+/** Backfill only missing metadata. Existing wire endpoints must keep their
+ * saved identities when an older canvas first acquires a chapter index. */
+export async function missingDocumentIndices(att: Attachment) {
+  if (!hasNativeDocxSource(att)) return { documentHighlights: richTextHighlights(att.editedHtml ?? att.documentHtml ?? '') };
   const { loadDocumentContent } = await import('./attachment-vault');
   const content = await loadDocumentContent(att);
-  return content ? docxHighlights(content) : undefined;
+  if (!content) return;
+  const { documentHighlights, docxChapters } = await docxReadingMetadata(content, att.documentHighlights, att.docxChapters);
+  return {
+    ...(att.documentHighlights === undefined && { documentHighlights }),
+    ...(att.docxChapters === undefined && { docxChapters }),
+  };
 }

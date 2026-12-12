@@ -47,6 +47,8 @@ function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<st
       contentVaultId: attachment.contentInVault ? attachment.contentVaultId ?? attachment.id : undefined,
       // A working file is owned by the new node and materialized from the copied revision.
       treePath: undefined,
+      officeFileId: undefined,
+      officeNodeId: undefined,
       nodeFileRevision: undefined,
       isExtracting: attachment.isExtracting ? false : attachment.isExtracting,
     })),

@@ -27,7 +27,10 @@ import path from 'path';
 import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { createOnlyOfficeHost } from './runtime/onlyoffice-service.mjs';
+import { startNativeOffice } from './runtime/native-office.mjs';
+import { createOfficeDeployment } from './runtime/office-deployment.mjs';
+import { createOfficeRuntime } from './runtime/onlyoffice-service.mjs';
+import { startEmbeddedOffice } from './runtime/embedded-office.mjs';
 
 // ─── Environment ────────────────────────────────────────────────
 // Minimal .env loader (avoids dotenv dependency and Node --env-file version quirks)
@@ -586,6 +589,22 @@ const localRequire = createRequire(import.meta.url);
 // and localhost dev ports; the listen() call binds loopback only. The hosted
 // Worker deployment shares none of this file's process-spawning code.
 const ALLOWED_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+const embedded = process.env.THOUGHTDAG_EMBEDDED_OFFICE === '1';
+const packaged = !!process.env.THOUGHTDAG_PACKAGED_HOME;
+const nativeDirectory = path.join(projectRoot, packaged ? 'native-office' : 'node_modules/.cache/thoughtdag-office/native');
+const nativeEnabled = !embedded && (process.env.THOUGHTDAG_NATIVE_OFFICE === '1'
+  || (!packaged && process.env.THOUGHTDAG_NATIVE_OFFICE !== '0' && fs.existsSync(path.join(nativeDirectory, 'catalog.json'))));
+const officeAssets = nativeEnabled ? await startNativeOffice(nativeDirectory, packaged ? 'http://127.0.0.1:' + PORT : undefined)
+  .catch(error => { console.error('Native document engine unavailable:', error.message); })
+  : embedded ? await startEmbeddedOffice(
+  path.join(projectRoot, packaged ? 'office' : 'node_modules/.cache/thoughtdag-office/engine'),
+  packaged ? 'http://127.0.0.1:' + PORT : undefined,
+).catch(error => { console.error('Document engine unavailable:', error.message); }) : undefined;
+if (officeAssets) app.use((req, res, next) => {
+  if (req.headers.origin === officeAssets.origin) return res.sendStatus(403);
+  next();
+});
 app.use(cors({
   origin(origin, cb) {
     // no Origin header = same-origin / curl / server-to-server: allow
@@ -593,18 +612,29 @@ app.use(cors({
     cb(null, false);
   },
 }));
-const projectRoot = fileURLToPath(new URL('.', import.meta.url));
 const storage = localRequire('./runtime/project-storage.cjs').projectStorage(projectRoot, process.env, true, process.env.THOUGHTDAG_PACKAGED_HOME);
 if (storage) {
   process.env.THOUGHTDAG_HOME = storage.dataRoot;
   process.env.THOUGHTDAG_DISK_STORAGE = '1';
   app.use(localRequire('./runtime/browser-storage.cjs').createBrowserStorage(storage));
 }
-const officeHost = createOnlyOfficeHost({
-  dataRoot: storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag'),
+const officeData = storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag');
+const deployment = createOfficeDeployment({
+  dataRoot: officeData,
+  bundleDir: path.join(projectRoot, packaged ? 'office-server' : 'node_modules/.cache/thoughtdag-office/office-server'),
+  allowedOrigins: packaged ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'],
+});
+const officeHost = createOfficeRuntime({
+  getServerEnv: deployment.environment,
+  defaultMode: !nativeEnabled && !embedded && process.env.ONLYOFFICE_URL ? 'server' : 'local',
+  nativeOrigin: nativeEnabled ? officeAssets?.origin ?? '' : undefined,
+  nativeConvert: nativeEnabled ? officeAssets?.convert : undefined,
+  embeddedOrigin: embedded ? officeAssets?.origin ?? '' : undefined,
+  dataRoot: officeData,
 });
 // Keep uploads and signed callbacks outside the general JSON parser. The
 // document container reaches only the separate capability-scoped ingress.
+app.use(deployment.handle(officeHost));
 app.use(officeHost.handle);
 await officeHost.start();
 const nodeRunRoot = process.env.THOUGHTDAG_RUN_WORKSPACES ||
@@ -613,7 +643,7 @@ const nodeRunHost = localRequire('./runtime/node-run-http.cjs').createNodeRunHos
 app.use(nodeRunHost.handle);
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
-    await Promise.all([nodeRunHost.close(), officeHost.close(), ...mcpClients.map((c) => c.close().catch(() => {}))]);
+    await Promise.all([nodeRunHost.close(), officeHost.close(), officeAssets?.close(), ...mcpClients.map((c) => c.close().catch(() => {}))]);
     process.exit(0);
   });
 }
@@ -1374,3 +1404,4 @@ const httpServer = app.listen(PORT, HOST, () => {
 });
 httpServer.once('close', nodeRunHost.close);
 httpServer.once('close', officeHost.close);
+if (officeAssets) httpServer.once('close', officeAssets.close);

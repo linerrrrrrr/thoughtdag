@@ -8,7 +8,8 @@ import { useUiStore } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { officeDocumentBoundaryRef } from '../lib/office-document-session';
 import { discardAttachmentDraft, resolveOpenFile, useAttachmentContent, type useAttachmentNavigation } from '../lib/open-attachment';
-import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
+import { hasNativeOfficeSource } from '../lib/office-formats';
+import { isDocxDocument } from '../lib/document-copy';
 import { isHtmlFile, TEXT_EXTENSIONS } from '../lib/attachments';
 import { isMarkdownAttachment } from '../lib/ruler-chapters';
 import { isNotebook } from '../lib/notebook';
@@ -78,7 +79,7 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
 function AttachmentBody({ nodeId, attachment }: { nodeId?: string; attachment: Attachment }) {
   const t = useT();
   if (nodeId && attachment.type === 'application/pdf') return <PdfDocumentView nodeId={nodeId} attachment={attachment} readOnly />;
-  if (nodeId && hasNativeDocxSource(attachment)) return <DocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
+  if (nodeId && hasNativeOfficeSource(attachment)) return <DocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
   if (isDocxDocument(attachment)) {
     if (attachment.editedHtml || attachment.documentHtml || attachment.editedText || attachment.extractedText || attachment.content)
       return <DocumentRichBody attachment={attachment} />;

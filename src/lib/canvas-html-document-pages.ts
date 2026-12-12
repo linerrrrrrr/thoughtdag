@@ -2,6 +2,11 @@ import type { SuperDoc } from 'superdoc';
 import { fmt, t } from '../i18n';
 import { DOCX_MIME_TYPE } from './document-copy';
 import { buildReaderPages } from './html-material';
+import { discoverDocumentEngine } from './document-engine';
+import { encodeBytes } from './attachment-vault';
+import { openOfficeDocument } from './office-document-client';
+import { loadOfficePreview, officePreviewAttachment } from './office-document-preview';
+import { renderPdfReadingPages } from './canvas-html-pdf';
 import type { Attachment } from '../types';
 
 async function pagePicture(element: HTMLElement, width: number, height: number, page: number) {
@@ -31,9 +36,22 @@ async function pagePicture(element: HTMLElement, width: number, height: number, 
 
 const nextPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
+/** Only read the supplied saved revision. An export never joins a live draft. */
+export async function officePagePictures(att: Attachment, content: string): Promise<string> {
+  if (!content) return '';
+  const session = await openOfficeDocument({
+    scope: { namespace: 'canvas-export', projectId: 'export', nodeId: att.id, attachmentId: att.id },
+    name: att.name, content, mode: 'view', previewOnly: true, lang: 'en',
+  });
+  const revision = session.baseRevision;
+  const pdf = await loadOfficePreview({ access: session, revision });
+  return renderPdfReadingPages(officePreviewAttachment(att, revision, pdf));
+}
+
 /** Use the same paginated renderer as a file node, independent of its mounted
  * editor, scroll position or unsaved draft. The file carries only the pages. */
 export async function docxPagePictures(att: Attachment, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (await discoverDocumentEngine() === 'office') return officePagePictures(att, encodeBytes(bytes));
   const [{ SuperDoc }] = await Promise.all([import('superdoc'), import('superdoc/style.layered.css')]);
   const host = document.createElement('div');
   host.inert = true;

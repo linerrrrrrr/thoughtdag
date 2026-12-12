@@ -2,10 +2,10 @@ import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { FileDown } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { useStore } from '../../store';
-import { hasNativeDocxSource } from '../../lib/document-copy';
+import { hasNativeOfficeSource } from '../../lib/office-formats';
 import { switchProject, useProjects } from '../../store/projects';
 import { activateDocx, docxSnapshot, exportDocxSession, pendingDocxSessions, subscribeDocx, type DocxSession } from '../../lib/docx-session';
-import { exportOfficeSession, officeDocumentSnapshot, pendingOfficeSessions, subscribeOfficeDocuments } from '../../lib/office-document-session';
+import { exportOfficeSession, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
 import { clearExitPdfFailures, getExitPdfFailures, getPendingPdfSaves, pdfDocumentKey, subscribePdfSaves } from '../../lib/pdf-document-cache';
 import { flushLocalSaves, getLocalSaveStatus, getLocalSaveVersion, subscribeLocalSaveStatus } from '../../lib/persistence';
 import { dismissModalsForNavigation, useDismissableLayer } from '../../lib/use-dismissable-layer';
@@ -19,10 +19,9 @@ const button = 'min-h-control-size rounded-control border border-line px-3 py-1.
 function discardSnapshot() {
   const documents = pendingDocxSessions();
   const office = pendingOfficeSessions();
-  if (getLocalSaveStatus() === 'saving' || getPendingPdfSaves().length || documents.some(doc => doc.saving) || office.some(doc => doc.saving)) return null;
+  if (getLocalSaveStatus() === 'saving' || getPendingPdfSaves().length || documents.some(doc => doc.saving) || office.length) return null;
   return JSON.stringify([getLocalSaveVersion(), documents.map(doc =>
-    [doc.key, doc.generation, doc.instance?.ui.document.getVersion(), doc.conflict]),
-  office.map(doc => [doc.key, doc.generation, doc.epoch, doc.pendingInput, doc.ackRevision, doc.conflict])]);
+    [doc.key, doc.generation, doc.instance?.ui.document.getVersion(), doc.conflict])]);
 }
 
 export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void }) {
@@ -40,7 +39,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
   const pdfs = useSyncExternalStore(subscribePdfSaves, getPendingPdfSaves);
   const docs = pendingDocxSessions();
   const officeDocs = pendingOfficeSessions();
-  const saving = storage === 'saving' || docs.some(doc => doc.saving) || officeDocs.some(doc => doc.saving) || pdfs.length > 0;
+  const saving = storage === 'saving' || docs.some(doc => doc.saving) || officeDocs.some(doc => doc.saving || doc.closing) || pdfs.length > 0;
   const pdfFailures = useSyncExternalStore(subscribePdfSaves, getExitPdfFailures);
   const ready = storage === 'saved' && !docs.length && !officeDocs.length && !pdfs.length && !pdfFailures.length;
   const desktopClose = window.desktop?.closeWindow;
@@ -66,7 +65,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
     const current = useProjects.getState();
     if (current.switching || (current.activeId ?? 'default') !== projectId) { setError(t('exit.openFailed')); return; }
     const att = useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(att => att.id === attachmentId);
-    if (!att || att.documentFrozen || (doc && !hasNativeDocxSource(att))) {
+    if (!att || att.documentFrozen || (doc && !hasNativeOfficeSource(att))) {
       setError(t(doc ? 'exit.documentUnavailable' : 'document.originalUnavailable')); return;
     }
     if (doc) activateDocx(doc);
@@ -93,13 +92,13 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
     <div ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={title} tabIndex={-1}
       className="max-h-full w-full max-w-md overflow-y-auto rounded-panel border border-line bg-card p-5 text-control text-ink shadow-lg">
-      <h2 id={title} className="text-heading font-semibold">{t(confirming !== null ? officeDocs.length ? 'officeDocument.closeTitle' : 'exit.discardTitle' : ready ? 'exit.ready' : 'exit.title')}</h2>
+      <h2 id={title} className="text-heading font-semibold">{t(confirming !== null ? 'exit.discardTitle' : ready ? 'exit.ready' : 'exit.title')}</h2>
       {confirming !== null ? <>
-        <p className="mt-2 text-body text-ink-muted">{t(officeDocs.length ? 'officeDocument.closeWarning' : 'exit.discardWarning')}</p>
+        <p className="mt-2 text-body text-ink-muted">{t('exit.discardWarning')}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button key="cancel-discard" type="button" autoFocus className={button} onClick={dismiss}>{t('common.cancel')}</button>
           <button type="button" disabled={saving || busy} className="object-action-danger rounded-control border border-line px-3 py-1.5 disabled:opacity-50"
-            onClick={discard}>{t(officeDocs.length ? 'officeDocument.closeWithoutSaving' : 'exit.discardClose')}</button>
+            onClick={discard}>{t('exit.discardClose')}</button>
         </div>
       </> : <>
         {!!docs.length && <ul className="mt-3 divide-y divide-line" aria-label={t('exit.documents')}>
@@ -109,7 +108,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
             const project = projects.find(item => item.id === doc.projectId);
             const current = (activeId ?? 'default') === doc.projectId;
             const node = current ? nodes.find(item => item.id === doc.nodeId) : undefined;
-            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeDocxSource(att)) : !!project;
+            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeOfficeSource(att)) : !!project;
             return <li key={doc.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div id={description} className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <p className="font-medium text-body">{name}</p>
@@ -133,7 +132,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
             const project = projects.find(item => item.id === doc.projectId);
             const current = (activeId ?? 'default') === doc.projectId;
             const node = current ? nodes.find(item => item.id === doc.nodeId) : undefined;
-            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeDocxSource(att)) : !!project;
+            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeOfficeSource(att)) : !!project;
             return <li key={doc.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div id={description} className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <p className="font-medium text-body">{name}</p>
@@ -143,6 +142,8 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
                 <button type="button" className="canvas-toolbar-button" disabled={busy || doc.saving || (doc.status !== 'ready' && !doc.recovery)}
                   aria-label={fmt(t('exit.exportDocument'), { name })} data-tooltip={t('officeDocument.export')} data-tooltip-icon-only
                   onClick={() => void run(() => exportOfficeSession(doc), t('richDocument.exportFailed'))}><FileDown size={16} /></button>
+                <button type="button" className={button} disabled={busy || switching || saving} aria-describedby={description}
+                  onClick={() => void requestOfficeClose(doc)}>{t('officeDocument.close')}</button>
                 {available && <button type="button" className={button} disabled={busy || switching} aria-describedby={description}
                   onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id), t('exit.openFailed'))}>{t('exit.review')}</button>}
               </div>
@@ -166,8 +167,8 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
         </div>}
         {error && <p role="alert" className="mt-3 text-body">{error}</p>}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          {desktopClose && !ready && !saving && <button type="button" className="object-action-danger rounded-control px-3 py-1.5" disabled={busy}
-            onClick={() => setConfirming(discardSnapshot())}>{t(officeDocs.length ? 'officeDocument.closeWithoutSaving' : 'exit.discardClose')}</button>}
+          {desktopClose && !ready && !saving && !officeDocs.length && <button type="button" className="object-action-danger rounded-control px-3 py-1.5" disabled={busy}
+            onClick={() => setConfirming(discardSnapshot())}>{t('exit.discardClose')}</button>}
           <button key="stay" type="button" autoFocus disabled={busy} className={button} onClick={dismiss}>{t('exit.stay')}</button>
           {desktopClose && ready && <button type="button" className={button} disabled={busy}
             onClick={() => void run(desktopClose, t('exit.closeFailed'))}>{t('exit.closeWindow')}</button>}

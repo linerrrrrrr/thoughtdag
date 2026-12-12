@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { DocumentHighlight } from '../types';
+import type { DocxChapter } from './docx-chapters';
 
 interface TextPage { page: number; start: number; end: number; text: string }
 interface TextIndex { text: string; pages: TextPage[] }
@@ -30,20 +31,25 @@ function textIndex(document: PDFDocumentProxy) {
 }
 
 export async function locateOfficePreviewHighlight(document: PDFDocumentProxy,
-  mark: Pick<DocumentHighlight, 'text' | 'fraction' | 'prefix' | 'suffix'>, signal?: AbortSignal): Promise<OfficePreviewLocation | undefined> {
+  mark: Pick<DocumentHighlight, 'text' | 'fraction' | 'prefix' | 'suffix'> | DocxChapter,
+  signal?: AbortSignal): Promise<OfficePreviewLocation | undefined> {
   signal?.throwIfAborted();
   const target = normalizeOfficePreviewText(mark.text);
   if (!target) return;
   const { text, pages } = await textIndex(document);
   signal?.throwIfAborted();
   const prefix = normalizeOfficePreviewText(mark.prefix ?? ''), suffix = normalizeOfficePreviewText(mark.suffix ?? '');
-  const all: number[] = [], contextual: number[] = [];
+  const all: number[] = [], contextual: number[] = [], adjacent: number[] = [];
   for (let at = text.indexOf(target); at >= 0; at = text.indexOf(target, at + target.length)) {
     all.push(at);
-    if ((!prefix || text.slice(Math.max(0, at - prefix.length), at) === prefix)
-      && (!suffix || text.slice(at + target.length, at + target.length + suffix.length) === suffix)) contextual.push(at);
+    const before = prefix && text.endsWith(prefix, at);
+    const after = suffix && text.startsWith(suffix, at + target.length);
+    if ((!prefix || before) && (!suffix || after)) contextual.push(at);
+    // A running header can interrupt one side of a heading after pagination.
+    // Conflicting matches on opposite sides leave multiple candidates.
+    else if ('depth' in mark && (before || after)) adjacent.push(at);
   }
-  const candidates = contextual.length && (prefix || suffix) ? contextual : all;
+  const candidates = contextual.length ? contextual : adjacent.length ? adjacent : all;
   // A saved fraction is only an approximate reading position, not an address.
   // Repeated paragraphs can share their surrounding text too. Neither case
   // authorizes choosing a different occurrence from a position estimate.

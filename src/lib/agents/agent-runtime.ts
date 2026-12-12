@@ -498,7 +498,7 @@ function canvasToolResponder(tools: CanvasTools | undefined, isCurrent: () => bo
     try {
       const name = event.tool;
       if (!tools || typeof name !== 'string' || !isCurrent()) throw new Error('Canvas tools are unavailable for this turn.');
-      const write = name === 'canvas_create_node' || name === 'canvas_edit_node';
+      const write = name === 'canvas_create_node' || name === 'canvas_edit_node' || name === 'canvas_propose_office';
       if (write) await flushPendingWrites();
       if (!isCurrent()) throw new Error('The canvas turn has ended.');
       const result = await tools.execute(name, event.arguments, () => {
@@ -617,6 +617,7 @@ export async function agentCallStream(
       runtime: target.runtime, cwd, prompt,
       ...(target.runtime === 'codex' && queueRun && { queueRun }),
       ...(canvasTools && { canvasTools: true }),
+      ...(files.office && { reviewOffice: true }),
       nativePermissions: guard.mode === 'native',
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
       ...((target.runtime === 'codex' || files.targets.length > 0) && canvasId && {

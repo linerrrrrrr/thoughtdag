@@ -5,7 +5,8 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { createOnlyOfficeHost, validateOfficeDocx } from '../runtime/onlyoffice-service.mjs';
+import { build } from 'esbuild';
+import { createOfficeRuntime, createOnlyOfficeHost, validateOfficeDocx, validateOfficePackage } from '../runtime/onlyoffice-service.mjs';
 import storageLock from '../runtime/storage-lock.cjs';
 
 const SECRET = 'test-only-office-key-never-used-outside-this-process-0123456789';
@@ -75,7 +76,7 @@ function deferSnapshotLock(dataRoot, ordinal) {
   };
 }
 
-async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
+async function fixture({ env: overrides = {}, saveTimeoutMs = 1200, runtime } = {}) {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'thoughtdag-office-'));
   const files = new Map(), commands = [], callbacks = [], registered = new Map(), conversions = [];
   let mode = 'manual', previewMode = 'ready', healthText = 'true', clock = Date.now();
@@ -86,7 +87,7 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
       const request = await body(req), command = decoded(request.token);
       for (const key of ['async', 'key', 'filetype', 'outputtype', 'url', 'title']) assert.equal(request[key], command[key]);
       assert.equal(req.headers.accept, 'application/json');
-      assert.equal(command.filetype, 'docx');
+      assert.equal(command.filetype, path.extname(command.title).slice(1).toLowerCase());
       assert.equal(command.outputtype, 'pdf');
       assert.equal(command.async, true);
       assert.equal(url.searchParams.get('shardkey'), command.key);
@@ -110,8 +111,9 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
       assert.equal(command.operation, 'command');
       assert.equal(url.searchParams.get('shardkey'), command.key);
       commands.push(command);
-      const payload = { key: command.key, status: mode === 'save-error' ? 7 : 6, filetype: 'docx',
-        forcesavetype: 0, userdata: command.userdata, url: engineUrl + '/files/current.docx' };
+      const filetype = registered.get(command.key).config.document.fileType;
+      const payload = { key: command.key, status: mode === 'save-error' ? 7 : 6, filetype,
+        forcesavetype: 0, userdata: command.userdata, url: engineUrl + '/files/current.' + filetype };
       callbacks.push(payload);
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ key: command.key, error: mode === 'no-changes' ? 4 : 0 }));
@@ -128,7 +130,8 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
   await close(reserved);
   const env = { ONLYOFFICE_URL: engineUrl, ONLYOFFICE_CALLBACK_BASE_URL: ingressUrl,
     ONLYOFFICE_CALLBACK_PORT: new URL(ingressUrl).port, ONLYOFFICE_JWT_SECRET: SECRET, ...overrides };
-  let host = createOnlyOfficeHost({ dataRoot, env, now: () => clock, saveTimeoutMs });
+  const createHost = () => (runtime ? createOfficeRuntime : createOnlyOfficeHost)({ dataRoot, env, now: () => clock, saveTimeoutMs, ...runtime });
+  let host = createHost();
   await host.start();
   const control = createServer((req, res) => host.handle(req, res));
   const api = await listen(control);
@@ -158,7 +161,7 @@ async function fixture({ env: overrides = {}, saveTimeoutMs = 1200 } = {}) {
     setMode(value) { mode = value; }, setHealth(value) { healthText = value; }, advance(ms) { clock += ms; },
     setPreviewMode(value) { previewMode = value; },
     route(session, action, init = {}) { return request(`/sessions/${session.id}/${action}`, { token: session.clientToken, ...init }); },
-    async restart() { await host.close(); host = createOnlyOfficeHost({ dataRoot, env, now: () => clock, saveTimeoutMs }); await host.start(); },
+    async restart() { await host.close(); host = createHost(); await host.start(); },
     async close() { await host.close(); await close(control); await close(engine); await rm(dataRoot, { recursive: true, force: true }); },
   };
 }
@@ -599,5 +602,227 @@ try {
   } })).status, 200);
 } finally { await mixedSave.close(); }
 pass('reading and explicit callers share document assembly without losing the explicit caller acknowledgement authority');
+
+const bundle = await build({
+  entryPoints: ['src/lib/office-blank.ts'], bundle: true, platform: 'node', format: 'esm',
+  write: false, loader: { '.css': 'text' }, define: { 'import.meta.env': '{}' },
+});
+const { blankPackage } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const samples = { docx: { source: original, changed: edited, type: 'word',
+  mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } };
+for (const format of ['xlsx', 'pptx']) {
+  const source = Buffer.from(await (await blankPackage(format)).arrayBuffer());
+  const zip = await JSZip.loadAsync(source);
+  const spreadsheet = format === 'xlsx';
+  const part = spreadsheet ? 'xl/worksheets/sheet1.xml' : 'ppt/slides/slide1.xml';
+  const xml = await zip.file(part).async('string');
+  zip.file(part, spreadsheet
+    ? xml.replace('<sheetData/>', '<sheetData><row r="1"><c r="A1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData>')
+    : xml.replace('<p:cSld>', '<p:cSld name="汇报内容">'));
+  const changed = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  samples[format] = { source, changed, type: spreadsheet ? 'cell' : 'slide', mime: spreadsheet
+    ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    : 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+}
+
+const post = data => ({ method: 'POST', data });
+assert.throws(() => validateOfficePackage(null, 'zip'), /invalid_document_type/);
+const decisions = (status, discard = false) => post({
+  discard, expectedBaseRevision: status.baseRevision, expectedDraftRevision: status.draftRevision,
+});
+for (const [format, { source, changed, type, mime }] of Object.entries(samples)) {
+  const test = await fixture();
+  try {
+    const name = '工作文件.' + format.toUpperCase();
+    const alien = format === 'docx' ? samples.xlsx.source : original;
+    assert.equal((await test.create(alien, { name })).result.error, 'invalid_' + format);
+    const broken = await JSZip.loadAsync(source);
+    const rels = await broken.file('_rels/.rels').async('string');
+    broken.file('_rels/.rels', rels.replace(/Target="[^"]+"/, 'Target="other.xml"'));
+    const wrongRoot = await broken.generateAsync({ type: 'nodebuffer' });
+    assert.throws(() => validateOfficePackage(wrongRoot, format), new RegExp('invalid_' + format));
+    const wrongCrc = Buffer.from(source);
+    let central = wrongCrc.readUInt32LE(wrongCrc.length - 6);
+    while (wrongCrc.readUInt32LE(central) === 0x02014b50) {
+      wrongCrc[central + 16] ^= 1;
+      central += 46 + wrongCrc.readUInt16LE(central + 28) + wrongCrc.readUInt16LE(central + 30) + wrongCrc.readUInt16LE(central + 32);
+    }
+    assert.throws(() => validateOfficePackage(wrongCrc, format), new RegExp('invalid_' + format));
+    const opened = await test.create(source, { name });
+    assert.equal(opened.status, 200, format);
+    const doc = opened.result;
+    const claims = decoded(doc.config.token);
+    assert.equal(claims.documentType, type);
+    assert.equal(claims.document.fileType, format);
+    const originalFile = await fetch(claims.document.url);
+    assert.equal(originalFile.headers.get('content-type'), mime);
+    assert.deepEqual(Buffer.from(await originalFile.arrayBuffer()), source);
+    assert.equal((await test.route(doc, 'preview?revision=' + digest(source))).status, 200);
+    assert.equal(test.conversions.at(-1).filetype, format);
+    assert.equal((await test.route(doc, 'native', post({}))).status, 404);
+    const callback = { key: claims.document.key, status: 6, forcesavetype: 2, filetype: format,
+      url: test.engineUrl + '/files/current.' + format };
+    test.files.set('/files/current.' + format, alien);
+    assert.equal((await test.callback(doc, callback)).result.code, 'invalid_' + format);
+    test.files.set('/files/current.' + format, changed);
+    assert.equal((await test.callback(doc, { ...callback, filetype: 'pdf' })).result.code, 'invalid_' + format);
+    assert.equal((await test.route(doc, 'status')).result.hasDraft, false);
+
+    const saving = test.route(doc, 'save', post({}));
+    for (let i = 0; i < 50 && !test.commands.length; i++) await pause(10);
+    assert.equal((await test.route(doc, 'close', decisions(doc, true))).result.error, 'office_busy');
+    assert.equal((await test.callback(doc, test.callbacks.at(-1))).status, 200);
+    const saved = (await saving).result;
+    assert.equal(saved.draftRevision, digest(changed));
+    assert.deepEqual(Buffer.from(saved.content, 'base64'), changed);
+    assert.deepEqual(await readFile(path.join(test.dataRoot, 'office-sessions', doc.id, digest(changed) + '.' + format)), changed);
+    const receipt = (await test.route(doc, 'ack', post({ revision: saved.draftRevision, baseRevision: saved.baseRevision }))).result;
+    assert.equal(receipt.hasDraft, false);
+    assert.equal((await test.route(doc, 'close', decisions(doc))).result.error, 'source_revision_mismatch');
+    assert.equal((await test.route(doc, 'close', decisions(receipt))).result.closed, true);
+    assert.equal((await test.callback(doc, { ...callback, status: 2 })).status, 403);
+    assert.equal((await fetch(claims.document.url)).status, 403);
+    await test.restart();
+    const clean = (await test.create(changed, { name })).result;
+    assert.notEqual(clean.id, doc.id);
+    assert.equal(clean.recoveredDraft, false);
+    test.files.set('/files/current.' + format, source);
+    const timer = { ...callback, key: clean.config.document.key };
+    assert.equal((await test.callback(clean, timer)).status, 200);
+    const dirty = (await test.route(clean, 'status')).result;
+    assert.equal((await test.route(clean, 'close', post({ discard: true }))).status, 400);
+    assert.equal((await test.route(clean, 'close', decisions(clean, true))).result.error, 'draft_revision_mismatch');
+    assert.equal((await test.route(clean, 'close', decisions(dirty))).result.error, 'unsaved_draft');
+    assert.equal((await test.route(clean, 'status')).result.draftRevision, digest(source));
+    assert.equal((await test.route(clean, 'close', decisions(dirty, true))).result.closed, true);
+    assert.equal((await test.callback(clean, { ...timer, status: 2 })).status, 403);
+    await test.restart();
+    const reopened = (await test.create(changed, { name })).result;
+    assert.equal(reopened.recoveredDraft, false);
+    assert.equal(reopened.draftRevision, digest(changed));
+    assert.equal((await test.route(clean, 'close', decisions(dirty, true))).result.closed, true);
+    assert.equal((await test.route(clean, 'document?purpose=reading')).status, 409);
+    assert.equal((await test.route(reopened, 'status')).status, 200);
+  } finally { await test.close(); }
+  pass(format + ' signed type, immutable preview, callback package validation, save, discard, retry, late callback and restart');
+}
+
+const nativeOrigin = 'http://127.0.0.1:33335';
+const nativeCalls = [];
+let pendingPreview;
+const dual = await fixture({ runtime: {
+  nativeOrigin, nativeConvert: async ({ action, format, bytes, binary, media }) => {
+    nativeCalls.push({ action, format, bytes });
+    if (action === 'pdf') await pendingPreview?.();
+    if (action === 'export') {
+      assert.equal(binary, 'YWJj');
+      assert.deepEqual(media, {});
+      return { content: samples[format].changed.toString('base64') };
+    }
+    return action === 'open' ? { content: 'YWJj', media: {} } : { content: 'JVBERi0xLjcK' };
+  },
+} });
+try {
+  const runtime = mode => dual.request('/runtime', mode ? post({ mode }) : undefined);
+  const state = (await runtime()).result;
+  assert.deepEqual(state, { mode: 'local', local: { configured: true, available: true },
+    server: { configured: true, available: true }, editors: [] });
+  assert.equal((await dual.request('/runtime', { ...post({ mode: 'server' }), headers: { origin: nativeOrigin } })).status, 403);
+  assert.equal((await runtime('unsupported')).status, 400);
+  const open = [];
+  for (const [format, { source, changed }] of Object.entries(samples)) {
+    const name = '本地.' + format;
+    const scope = { namespace: 'fixture', projectId: 'project-' + format, fileId: 'shared', nodeId: 'one', attachmentId: 'first' };
+    const session = (await dual.create(source, { name, scope })).result;
+    assert.equal(session.native, true);
+    assert.equal(session.embeddedOrigin, nativeOrigin);
+    assert.equal(session.config.document.url, '');
+    assert.equal(session.config.editorConfig.callbackUrl, undefined);
+    const revision = digest(source);
+    const perform = (action, input = {}) => dual.route(session, 'native', post({ action, revision, ...input }));
+    assert.equal((await perform('open', { revision: '0'.repeat(64) })).status, 404);
+    assert.equal((await perform('open')).result.content, 'YWJj');
+    assert.deepEqual(nativeCalls.at(-1), { action: 'open', format, bytes: source });
+    const exported = await perform('export', { binary: 'YWJj', media: {} });
+    assert.equal(exported.result.content, changed.toString('base64'));
+    assert.equal((await dual.route(session, 'status')).result.hasDraft, false);
+    assert.equal((await dual.route(session, 'draft', post({ content: exported.result.content, expectedDraftRevision: revision }))).status, 200);
+    assert.equal((await perform('export', { binary: 'YWJj', media: {} })).result.error, 'draft_revision_mismatch');
+    const alias = (await dual.create(source, { name: '重命名.' + format, scope: { ...scope, nodeId: 'two', attachmentId: 'second' } })).result;
+    assert.equal(alias.id, session.id);
+    assert.equal(alias.draftRevision, digest(changed));
+    open.push({ session: alias, scope, source, name });
+    assert.equal((await runtime('server')).result.error, 'office_editors_open');
+  }
+  const { source, scope, name } = open[1];
+  const view = (await dual.create(source, { name, scope, mode: 'view', previewOnly: true })).result;
+  assert.equal((await dual.route(view, 'native', post({ action: 'pdf', revision: digest(source) }))).status, 200);
+  assert.equal((await dual.route(view, 'native', post({ action: 'export', revision: digest(source) }))).status, 403);
+  assert.equal((await dual.route(view, 'close', decisions(view, true))).status, 403);
+  assert.equal((await runtime()).result.editors.length, 3);
+  await dual.restart();
+  assert.equal((await runtime('server')).result.error, 'office_editors_open');
+  for (const { session } of open) {
+    assert.equal((await dual.route(session, 'close', decisions(session, true))).result.closed, true);
+    assert.equal((await dual.route(session, 'draft', post({ expectedDraftRevision: session.draftRevision, content: original.toString('base64') }))).status, 409);
+  }
+  dual.setHealth('false');
+  assert.equal((await runtime('server')).result.error, 'mode_unavailable');
+  assert.equal((await runtime()).result.mode, 'local');
+  assert.equal((await dual.route(view, 'status')).status, 200);
+  dual.setHealth('true');
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  let enter;
+  const entered = new Promise(resolve => { enter = resolve; });
+  pendingPreview = () => { enter(); return waiting; };
+  const projection = dual.route(view, 'native', post({ action: 'pdf', revision: digest(source) }));
+  await Promise.race([entered, pause(2000).then(() => { throw new Error('Preview never started'); })]);
+  const switching = runtime('server');
+  try {
+    assert.equal(await Promise.race([switching.then(() => 'finished'), pause(100).then(() => 'waiting')]), 'waiting');
+  } finally { release(); }
+  assert.equal((await projection).status, 200);
+  assert.equal((await switching).result.mode, 'server');
+  pass('a read-only projection started on close drains before switching modes');
+  assert.equal((await dual.route(view, 'status')).status, 404);
+  await dual.restart();
+  assert.equal((await runtime()).result.mode, 'server');
+  const remote = (await dual.create(source, { name, scope })).result;
+  assert.equal(remote.native, undefined);
+  assert.equal(remote.draftRevision, digest(source));
+  assert.equal((await runtime('local')).status, 409);
+  assert.equal((await dual.route(remote, 'close', decisions(remote))).status, 200);
+  const serverView = (await dual.create(source, { name, scope, mode: 'view', previewOnly: true })).result;
+  dual.setPreviewMode('pending');
+  const reading = dual.route(serverView, 'preview?revision=' + digest(source));
+  for (let i = 0; !dual.conversions.length && i < 100; i++) await pause(10);
+  assert.ok(dual.conversions.length);
+  const back = runtime('local');
+  assert.equal((await reading).status, 200);
+  assert.equal((await back).result.mode, 'local');
+  pass('switching back to local preserves the pending server PDF conversion');
+  const local = (await dual.create(source, { name, scope })).result;
+  assert.equal(local.native, true);
+  assert.equal(local.hasDraft, false);
+  assert.equal(local.draftRevision, digest(source));
+} finally { await dual.close(); }
+pass('local converter capability, three concurrent canvases, shared file identity, crash recovery and persistent all-or-nothing mode changes');
+
+const migrate = await fixture();
+try {
+  const previous = (await migrate.create(original)).result;
+  migrate.files.set('/files/current.docx', edited);
+  const callback = { key: previous.config.document.key, status: 6, forcesavetype: 2, url: migrate.engineUrl + '/files/current.docx' };
+  assert.equal((await migrate.callback(previous, callback)).status, 200);
+  const scope = { namespace: 'fixture', projectId: 'project', nodeId: 'node', attachmentId: 'attachment', fileId: 'managed' };
+  const first = (await migrate.create(original, { scope })).result;
+  assert.equal(first.id, previous.id);
+  const other = (await migrate.create(original, { scope: { ...scope, nodeId: 'new', attachmentId: 'alias' } })).result;
+  assert.equal(other.id, previous.id);
+  assert.equal(other.draftRevision, digest(edited));
+  assert.equal((await migrate.route(other, 'close', decisions(other, true))).result.closed, true);
+} finally { await migrate.close(); }
+pass('v1 node-scoped draft remains reachable when shared file identity is first assigned');
 
 console.log(`Completed ${passed} ONLYOFFICE backend contract groups. Engine layout/keyboard fidelity requires the real-service test.`);

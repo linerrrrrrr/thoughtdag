@@ -171,6 +171,17 @@ class CanvasFiles {
     }
     this.dirty = true;
   }
+  // The first binding survives node removal, path changes and atomic saves.
+  // Do not use the filename or a content digest as the edit-session identity.
+  officeOrigin(row) {
+    if (!/\.(docx|xlsx|pptx)$/i.test(row.path)) return {};
+    for (const other of this.records.values()) {
+      if (!other.pending && row.path === other.path && row.identity === other.identity) {
+        return { officeNodeId: other.nodeId, officeFileId: other.attachmentId };
+      }
+    }
+    return {};
+  }
   async follow(row) {
     const stat = await this.inspect(row.path);
     if (stat?.isFile() && stat.nlink === 1n && identity(stat) === row.identity) return true;
@@ -356,6 +367,13 @@ class CanvasFiles {
     const row = this.records.get(keyOf(request));
     if (op === 'treeBind') {
       if (row || (await io.inspect(absolute)).revision !== request.revision) fail('changed');
+      // A replaced or moved file can be rebound before the next polling pass.
+      if (/\.(docx|xlsx|pptx)$/i.test(rel)) {
+        const fileIdentity = identity(stat);
+        for (const other of this.records.values()) {
+          if (!other.pending && (other.path === rel || (fileIdentity && other.identity === fileIdentity))) await this.follow(other);
+        }
+      }
       this.records.set(keyOf(request), { nodeId: request.nodeId, attachmentId: request.attachmentId,
         path: rel, identity: identity(stat), revision: request.revision });
     } else {
@@ -376,7 +394,7 @@ class CanvasFiles {
       }
     }
     this.dirty = true;
-    return { ok: true };
+    return { ok: true, ...this.officeOrigin(this.records.get(keyOf(request))) };
   }
 }
 

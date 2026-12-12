@@ -8,9 +8,9 @@ import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } fr
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
 import { revealMountedDocxHighlight } from '../lib/docx-ruler-navigation';
 import { observeRulerLayout, type RulerLayout, type RulerTextSurface } from '../lib/overview-ruler-layout';
-import { findRichHighlightRange, savedDocumentHighlights } from '../lib/document-highlights';
+import { findRichHighlightRange, missingDocumentIndices } from '../lib/document-highlights';
 import { useUiStore } from '../lib/ui-store';
-import { isDocxDocument } from '../lib/document-copy';
+import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
 import { useStore } from '../store';
 import { subscribeDocxHighlights } from '../lib/docx-highlight-drafts';
 import { liveDocxRulerData } from '../lib/docx-ruler-data';
@@ -85,11 +85,12 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
   useEffect(() => {
     let active = true;
     for (const att of data.attachments ?? []) {
-      if (att.documentHighlights !== undefined || !isDocxDocument(att)) continue;
-      void savedDocumentHighlights(att).then(documentHighlights => {
+      if (!isDocxDocument(att) || (att.documentHighlights !== undefined
+        && (att.docxChapters !== undefined || !hasNativeDocxSource(att)))) continue;
+      void missingDocumentIndices(att).then(indices => {
         const state = useStore.getState();
         const current = state.nodes.find(node => node.id === id)?.data.attachments.find(item => item.id === att.id);
-        if (active && current === att && documentHighlights) state.setAttachmentData(id, att.id, { documentHighlights });
+        if (active && current === att && indices) state.setAttachmentData(id, att.id, indices);
       }).catch(() => { /* Unavailable legacy bytes still have a readable text copy. */ });
     }
     return () => { active = false; };

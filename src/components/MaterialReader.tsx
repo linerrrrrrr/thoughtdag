@@ -29,7 +29,8 @@ import { webSourceUrl } from '../lib/html-material';
 import { isHtmlFile } from '../lib/attachments';
 import { NotebookView } from './NotebookView';
 import { isNotebook } from '../lib/notebook';
-import { documentCopyText, hasNativeDocxSource, isEditableDocument, isDocxDocument } from '../lib/document-copy';
+import { hasNativeOfficeSource, isOfficeDocument } from '../lib/office-formats';
+import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import DocumentRichBody from './DocumentRichBody';
 import { StreamingFileText } from './FileTextPreview';
 import { previewTextParts, useFileEditPreview } from '../lib/document-edit-preview';
@@ -51,6 +52,7 @@ import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } fr
 import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
 import { findRichHighlightRange } from '../lib/document-highlights';
 import { readPdfTextSelection } from '../lib/pdf-text-selection';
+import type { OfficeReading } from './OfficeDocumentPreview';
 import { formatAnchorPages } from '../lib/pdf-mark';
 import './ReaderContent.css';
 
@@ -129,7 +131,7 @@ export default function MaterialReader({ onLocate, detailsOpen = false }: { onLo
     const kind = selected.data.stepKind;
     if (kind === 'file' || kind === 'link') {
       // Native documents move their editor only through the explicit reading entry.
-      if (kind === 'file' && selected.data.attachments?.some(hasNativeDocxSource)) return;
+      if (kind === 'file' && selected.data.attachments?.some(hasNativeOfficeSource)) return;
       if (ui.readerNodeId !== selected.id) ui.setReaderNodeId(selected.id);
       return;
     }
@@ -139,7 +141,7 @@ export default function MaterialReader({ onLocate, detailsOpen = false }: { onLo
       && nodes.some(item => item.id === edge.source && ['file', 'link', 'markdown'].includes(item.data.stepKind ?? '')))?.source;
     const clippedFrom = anchor.attId ? nodes.find(item => item.data.attachments?.some(att => att.id === anchor.attId))?.id : undefined;
     const material = clippedFrom ?? grownFrom;
-    if (material) ui.setReaderNodeId(material, { page: anchor.page, attachmentId: anchor.attId });
+    if (material) ui.setReaderNodeId(material, { page: anchor.page, attachmentId: anchor.attId, officeTarget: anchor.officeTarget });
   }, [dock.docked, selectedNodeId]);
   useEffect(() => {
     // the node can be deleted from the canvas while the reader is open
@@ -155,7 +157,7 @@ export default function MaterialReader({ onLocate, detailsOpen = false }: { onLo
 }
 
 type ExportReaderBody = { extra: string; fileId?: string; fileHtml?: string; imageSrc?: string; original?: boolean; textHtml?: string; relatedQuestions?: ThoughtNode[] };
-type SelectionGeometry = Pick<NonNullable<ThoughtNode['data']['anchor']>, 'rects' | 'additionalPages'>;
+type SelectionGeometry = Pick<NonNullable<ThoughtNode['data']['anchor']>, 'rects' | 'additionalPages' | 'docxRevision' | 'officeTarget'>;
 
 // Keep the first material on its native reading surface. Saved annotations,
 // alternate text and additional attachments remain available in the same sheet.
@@ -206,10 +208,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const officeFrameRef = useMemo(() => ({ get current() { return officeDocumentBoundaryRef(layerRef).current; } }), []);
   const data = node.data;
   const documentAttachment = activeAttachment && isEditableDocument(activeAttachment) ? activeAttachment : undefined;
-  const editableAttachment = documentAttachment && isDocxDocument(documentAttachment) ? documentAttachment : undefined;
+  const editableAttachment = documentAttachment && isOfficeDocument(documentAttachment) ? documentAttachment : undefined;
   const [readDocumentCopy, setReadDocumentCopy] = useState(false);
   const [documentVisit, setDocumentVisit] = useState(0);
-  const nativeDocx = !readDocumentCopy && editableAttachment && hasNativeDocxSource(editableAttachment) ? editableAttachment : undefined;
+  const nativeOffice = !readDocumentCopy && editableAttachment && hasNativeOfficeSource(editableAttachment) ? editableAttachment : undefined;
   // Three faces, one body (lib/reader-dock decides which): the full-screen
   // overlay; the column docked on the canvas's left, where the canvas and
   // the node panel stay live beside the text; and, when not even the
@@ -352,14 +354,19 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   };
   // ── selection → ask bar ──
   const [ask, setAsk] = useState<{ text: string; page: number | null; x: number; y: number; targetNodeId?: string; geometry?: SelectionGeometry } | null>(null);
-  const askPages = ask?.page != null ? formatAnchorPages(ask.page, ask.geometry?.additionalPages) : null;
+  const askPages = ask?.page != null && !ask.geometry?.officeTarget?.sheet ? formatAnchorPages(ask.page, ask.geometry?.additionalPages) : null;
   const [draft, setDraft] = useSessionDraft(`${draftPrefix}:selection`);
   const askRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({ open: !!ask, refs: [askRef], onDismiss: () => setAsk(null) });
 
   const handleMouseUp = (event: React.MouseEvent) => {
     if (isViewerMode || editingMarkdown || event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest('[data-superdoc-editor], [data-office-document], [data-reader-markdown-editor]')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const officePreview = target?.closest<HTMLElement>('[data-office-preview-revision]');
+    const docxRevision = officePreview?.dataset.officePreviewRevision;
+    if (target?.closest('[data-superdoc-editor], [data-reader-markdown-editor]')) return;
+    if (nativeOffice && view === 'text' && (!docxRevision || officePreview?.dataset.officePreview !== nativeOffice.id
+      || target?.closest('button, textarea'))) return;
     if (materialHighlighter.active) {
       const content = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-highlight-content]') : null;
       const selection = window.getSelection();
@@ -380,7 +387,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       if (!sel || !sel.rangeCount || sel.isCollapsed || !bodyRef.current) { setAsk(null); return; }
       const range = sel.getRangeAt(0);
       if (!bodyRef.current.contains(range.commonAncestorContainer)) return;
-      const pdfPages = pdfAtt && view === 'original' && bodyRef.current.querySelector<HTMLElement>('[data-pdf-document] .pdf-document-pages');
+      // Read only glyphs from the selected revision, never page labels, editor
+      // controls or a replacement projection mounted after the pointer event.
+      if (officePreview && officePreview.dataset.officePreviewRevision !== docxRevision) return;
+      const pdfPages = officePreview ? officePreview.querySelector<HTMLElement>('.pdf-document-pages')
+        : pdfAtt && view === 'original' && bodyRef.current.querySelector<HTMLElement>('[data-pdf-document] .pdf-document-pages');
+      if (officePreview && !pdfPages) return;
       if (pdfPages) {
         const pages = readPdfTextSelection(pdfPages, range);
         const text = pages.map(passage => passage.text).join('\n\n');
@@ -388,7 +400,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         const [first, ...rest] = pages;
         const additionalPages = rest.map(({ page, rects }) => ({ page, rects }));
         setAsk({ text, page: first.page, x: event.clientX, y: event.clientY,
-          geometry: { rects: first.rects, ...(additionalPages.length && { additionalPages }) } });
+          geometry: { rects: first.rects, ...(additionalPages.length && { additionalPages }), ...(docxRevision && { docxRevision }) } });
         return;
       }
       const raw = sel.toString();
@@ -501,7 +513,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     if (!ask || ask.targetNodeId) return;
     flyToCanvas({ left: ask.x - uiToScreen(90), top: ask.y - uiToScreen(40), width: uiToScreen(180), height: uiToScreen(36) });
     const freshId = spawnContentNode('markdown', findClipSpot('markdown'), { question: ask.text });
-    const srcAttId = pdfAtt?.id ?? attachments?.[0]?.id;
+    const srcAttId = documentAttachment?.id ?? pdfAtt?.id ?? attachments?.[0]?.id;
     if (ask.page != null || srcAttId) {
       const anchor = {
         page: ask.page ?? 1,
@@ -743,7 +755,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // interacted places wear marks on the original pages: every child of this
   // material that carries an anchor, grouped by page
   const anchorsByPage = useMemo(() => {
-    const map = new Map<number, { id: string; question: string; rects: [number, number, number, number][] }[]>();
+    const map: OfficeReading['anchorsByPage'] = new Map();
     const attIds = new Set((attachments ?? []).map((a) => a.id));
     // children carry anchors via their edge; edge-less clips (Markdown nodes/images
     // extracted from this document) carry them via anchor.attId instead
@@ -759,7 +771,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         : documentAttachment.id !== data.attachments?.find(isEditableDocument)?.id)) continue;
       for (const { page, rects } of [{ page: a.page, rects: a.rects }, ...(a.additionalPages ?? [])]) {
         const list = map.get(page) ?? [];
-        list.push({ id: c.id, question: c.data.question, rects });
+        list.push({ id: c.id, question: c.data.question, rects, docxRevision: a.docxRevision });
         map.set(page, list);
       }
     }
@@ -834,7 +846,24 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   useEffect(() => {
     if (!readerJump || readerJump !== useUiStore.getState().readerJump) return;
     useUiStore.setState({ readerJump: null });
+    if (readerJump.officeTarget && editableAttachment) {
+      setExpandedForJump(true);
+      setReadDocumentCopy(false);
+      setView('text');
+      setThreadId(readerJump.threadId ?? null);
+      const target = readerJump.officeTarget;
+      if (readerJump.officeQuote) {
+        setLanding(null);
+        setAsk({ text: readerJump.officeQuote, page: target.page ?? 1, x: window.innerWidth / 2, y: window.innerHeight / 3,
+          geometry: { officeTarget: target, docxRevision: target.revision } });
+      } else {
+        setLanding(readerJump);
+        setDocumentVisit(visit => visit + 1);
+      }
+      return;
+    }
     if (readerJump.editDocument) {
+      setLanding(null);
       setExpandedForJump(true);
       setThreadId(null);
       setReadDocumentCopy(false);
@@ -853,6 +882,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       setReadDocumentCopy(!!editableAttachment && !mark.documentMarkId);
       setView(mark.page ? 'original' : 'text');
     } else if (pdfAtt) setView('original');
+    else if (editableAttachment) {
+      setReadDocumentCopy(false);
+      setView('text');
+    }
     setLanding(mark ? { ...readerJump, rulerMark: { ...mark } } : readerJump);
   }, [readerJump, pdfAtt, editableAttachment, dock.collapsed, setThreadId]);
 
@@ -860,7 +893,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const body = bodyRef.current;
     if (!landing || !body) return;
     const mark = landing.rulerMark;
-    if (nativeDocx && mark?.documentMarkId) return; // the native viewport owns its scrolling
+    if (nativeOffice && (mark?.documentMarkId || landing.officeTarget)) return; // the native viewport owns its scrolling
     const attempt = () => {
       let target: Range | Element | null;
       if (!mark) {
@@ -891,7 +924,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const observer = new MutationObserver(() => { if (attempt()) observer.disconnect(); });
     observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-pdf-sized', 'style'] });
     return () => observer.disconnect();
-  }, [landing, nativeDocx, editableAttachment, view, collapsed]);
+  }, [landing, nativeOffice, editableAttachment, view, collapsed]);
 
   const canEditMarkdown = kind === 'markdown' && data.stepKind === 'markdown' && view === 'text' && !isViewerMode && !exportBody;
   useEffect(() => {
@@ -943,7 +976,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     : kind === 'question' || kind === 'response' ? t(kind === 'question' ? 'panel.question' : 'panel.response')
     : kind === 'markdown' ? t(editingMarkdown ? 'reader.editingMarkdown' : 'matov.kind.markdown') : kind === 'link' ? t('glyph.link') : '';
   const hasViewControls = !!(documentAttachment || imageAtts.length || htmlAtt || nbAtt || linkHtml);
-  const copyBody = view === 'digest' ? digestText : view === 'text' && !nativeDocx ? textBody : '';
+  const copyBody = view === 'digest' ? digestText : view === 'text' && !nativeOffice ? textBody : '';
   const readingHighlighter = !isViewerMode && canMarkBody && (
     <HighlighterButton
       active={materialHighlighter.active}
@@ -1286,11 +1319,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           {...(canStartMarkdownEdit && markdownPreviewProps)}
           onBlur={editingMarkdown ? markdownEdit.onBlur : undefined}
           onMouseUp={handleMouseUp} onScroll={(e) => { if (!canEditMarkdown) scrollMemory.set(scrollKey, e.currentTarget.scrollTop); }}
-          className={`flex-1 min-w-0 min-h-0 overscroll-contain ${exportBody === undefined && nativeDocx && view === 'text' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}
+          className={`flex-1 min-w-0 min-h-0 overscroll-contain ${exportBody === undefined && nativeOffice && view === 'text' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}
           data-reader-body data-reader-kind={kind}>
           {canEditMarkdown && <MarkdownViewportAnchor root={bodyRef} point={markdownPoint} memoryKey={readerJump?.rulerMark || readerJump?.page || landing ? undefined : markdownDraft.key} reading=".reader-prose"
             editor="[data-reader-markdown-editor] textarea" editing={editingMarkdown} source={editingMarkdown ? markdownDraft.value : data.question} />}
-          {nativeDocx && view === 'text' && <div data-docx-reader-toolbar className="shrink-0" />}
+          {nativeOffice && view === 'text' && <div data-docx-reader-toolbar className="shrink-0" />}
           {exportBody !== undefined ? <div data-export-reading-body>
             {exportBody.textHtml && <div className="reader-prose" data-reader-highlight-surface>
               <div dangerouslySetInnerHTML={{ __html: exportBody.textHtml }} />
@@ -1349,8 +1382,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           )}
 
           {view === 'text' && (
-            <div className={nativeDocx ? 'flex-1 min-h-0 flex flex-col p-surface-inset' : 'reader-prose'} data-reader-highlight-surface data-highlighter-active={materialHighlighter.active || undefined}>
-              {editableAttachment && !nativeDocx && !readDocumentCopy && !isViewerMode && <p className="text-control text-ink-faint mb-4">
+            <div className={nativeOffice ? 'flex-1 min-h-0 flex flex-col p-surface-inset' : 'reader-prose'} data-reader-highlight-surface data-highlighter-active={materialHighlighter.active || undefined}>
+              {editableAttachment && !nativeOffice && !readDocumentCopy && !isViewerMode && <p className="text-control text-ink-faint mb-4">
                 {t('document.legacySource')}
               </p>}
               {canEditMarkdown && editingMarkdown ? (
@@ -1366,9 +1399,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     }} />
                 </div>
               ) : editableAttachment && !readDocumentCopy ? (
-                nativeDocx
+                nativeOffice
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
-                    <DocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeDocx} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                    <DocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeOffice} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                      reading={{ page: landing?.officeTarget ? undefined : landing?.page, officeTarget: landing?.officeTarget, anchorsByPage, activeThreadId: threadId, onAnchorClick: setThreadId }}
                       onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>
                   : <DocumentRichBody attachment={editableAttachment} />

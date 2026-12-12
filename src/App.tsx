@@ -44,7 +44,7 @@ import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
 import CanvasLayoutPanel, { type CanvasLayoutPanelHandle } from './components/CanvasLayoutPanel';
 import CanvasFilesPanel from './components/CanvasFilesPanel';
-import { FolderTree } from 'lucide-react';
+import { FilePlus2, FileSpreadsheet, FolderTree, Presentation } from 'lucide-react';
 import { closeFilePanel, placeTreeFile, readTreeDrag, showFilePanel, treeMime, useFilePanel } from './lib/canvas-files';
 import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
@@ -93,13 +93,13 @@ import { useProjects, adoptImportedProject, markInstantiatedFrom } from './store
 import { projectStorageKey } from './store/projects';
 import { set as idbSet } from './lib/disk-storage';
 import { instantiateParadigm } from './lib/paradigm';
-import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
+import { createBlankOffice, isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
 import { createQuestionDraft } from './lib/question-draft';
 import { generateId, isImeComposing } from './utils';
 import { recapToMarkdown, recapCamera } from './lib/recap';
 import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
-import { isDocxDocument } from './lib/document-copy';
+import { isOfficeDocument } from './lib/office-formats';
 import { isHtmlFile } from './lib/attachments';
 import { carriesContext, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
@@ -115,6 +115,8 @@ import { watchNodeFiles } from './lib/node-files';
 import { consumeOpenRouterCallback, handMintedKeyToModal } from './lib/openrouter-oauth';
 import { bootDesktopUpdateUI } from './lib/desktop-update-ui';
 import { confirmDialog, toast, useUiStore } from './lib/ui-store';
+import OfficeReviewDialog from './components/ui/OfficeReviewDialog';
+import OfficeCloseDialog from './components/ui/OfficeCloseDialog';
 import ConfirmDialog from './components/ui/ConfirmDialog';
 import WindowExitDialog from './components/ui/WindowExitDialog';
 import { dismissExitReview, exitReviewRequested, subscribeExitReview } from './lib/window-exit';
@@ -246,6 +248,8 @@ export default function App() {
       <ThoughtMapDialog />
       <BackupDialog />
       <ConfirmDialog />
+      <OfficeCloseDialog />
+      <OfficeReviewDialog />
       <Tutorial />
       <WhatsNewDialog />
       <ReleaseNotesDialog />
@@ -500,7 +504,7 @@ function Canvas() {
     for (const f of Array.from(list)) {
       const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
       if (f.type.startsWith('image/') || f.type === 'application/pdf' || f.type.startsWith('text/') || isHtmlFile(f)
-        || ['pdf', 'docx', 'ipynb', 'txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'js', 'ts', 'tsx', 'jsx', 'py', 'sh', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'rb', 'swift', 'css', 'xml', 'sql', 'tex', 'bib'].includes(ext)) {
+        || ['pdf', 'docx', 'xlsx', 'pptx', 'ipynb', 'txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'js', 'ts', 'tsx', 'jsx', 'py', 'sh', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'rb', 'swift', 'css', 'xml', 'sql', 'tex', 'bib'].includes(ext)) {
         ok.push(f);
       } else {
         toast('info', fmt(ti('toast.unsupportedFile'), { name: f.name }));
@@ -512,7 +516,7 @@ function Canvas() {
   // Empty turns become requests only when their question is explicitly sent.
   const spawnAskNode = useCallback((pos: { x: number; y: number }) => createQuestionDraft({ position: pos }), []);
   // Material-first entry: every dropped document becomes a material node.
-  // HTML and DOCX open directly in the node; other readable files can open
+  // HTML and Office files open directly in the node; other readable files can open
   // the reader while extraction fills the model channel. Attachments to
   // the root question remain an EXPLICIT action (the paperclip).
   const startFromDocuments = useCallback((list: FileList | File[]) => {
@@ -522,7 +526,7 @@ function Canvas() {
     const width = newNodeWidth(useStore.getState().nodes, 'file');
     const imports = files.map((f, i) => {
       const id = spawnContentNode('file', { x: 120 + (i % 3) * (width + 80), y: 120 + Math.floor(i / 3) * 620 });
-      if (!readerTarget && !f.type.startsWith('image/') && !isDocxDocument(f) && !isHtmlFile(f)) readerTarget = id;
+      if (!readerTarget && !f.type.startsWith('image/') && !isOfficeDocument(f) && !isHtmlFile(f)) readerTarget = id;
       return ingestFiles(id, [f]);
     });
     if (readerTarget) useUiStore.getState().setReaderNodeId(readerTarget);
@@ -1979,6 +1983,16 @@ function Canvas() {
                   <MessageCircleQuestion size={14} className="text-ink-faint shrink-0" />{t('chat.entryTitle')}
                 </button>}
               </div>
+              {!isParadigm && ([
+                ['docx', FilePlus2, 'document.createDocx'],
+                ['xlsx', FileSpreadsheet, 'document.createXlsx'],
+                ['pptx', Presentation, 'document.createPptx'],
+              ] as const).map(([format, Icon, label]) => <button key={format} type="button" data-create-office={format}
+                data-menu-create-docx={format === 'docx' ? '' : undefined}
+                onClick={() => { setMoreOpen(false); void createBlankOffice(flowPosAt(null), format); }}
+                className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
+                <Icon size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" aria-hidden="true" />{t(label)}
+              </button>)}
               {backupCapable() && <button type="button" data-menu-backup
                 onClick={() => { setMoreOpen(false); useUiStore.getState().setBackupDialogOpen(true); }}
                 className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">

@@ -1,5 +1,10 @@
 # Local DOCX document service
 
+This guide describes the separate service used for migration comparisons.
+For the self-contained Windows evaluation package, see the
+[offline validation record](../../docs/reference/office-embedded-validation.md).
+That package ignores the service settings below.
+
 This configuration embeds the complete ONLYOFFICE Docs document editor in
 ThoughtDAG. Its own document engine owns text, equations, pagination, caret,
 keyboard commands and undo. The integration does not translate an existing
@@ -317,13 +322,11 @@ Other open-source projects use both approaches:
 | [ONLYOFFICE Desktop Editors] | Bundles native desktop and conversion components for local editing. Reusing those components is a separate desktop-engine integration, not the Docs API build used here. |
 | [OnlyofficePersonal] | A community static/WASM implementation packages editor resources and `x2t.wasm`, then returns file bytes to its host over `postMessage` instead of using server callbacks. |
 
-The native and community WASM routes show that local embedding is possible,
-but neither is included or validated in this change. An offline adapter would
-need a complete local resource bundle, target-WebView tests and verified DOCX
-round trips. It should hand its saved DOCX bytes to the same attachment revision,
-preview and highlight pipeline, without maintaining another copy of document
-content. [Document Builder] can automate conversion and generate previews, but
-does not provide the interactive editor UI.
+The Windows evaluation package includes a pinned WASM candidate and routes
+saved DOCX bytes through the existing attachment revision, preview and
+highlight pipeline. Clean offline installation and redistribution approval
+remain outstanding. [Document Builder] provides conversion and preview
+automation without an interactive editor.
 
 This deployment does not bundle third-party engine binaries or modify their
 branding. The upstream Community distribution has its own [license and

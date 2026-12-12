@@ -104,5 +104,23 @@ try {
   await loadOfficePreview({ access, revision: 'c'.repeat(64) });
   assert.equal(requests.length, 6, 'A rejected revision header remains retryable');
   await assert.rejects(loadOfficePreview({ access, revision: '../other' }), error => error.code === 'invalid-revision');
+  const local = { ...access, embeddedOrigin: 'http://127.0.0.1:32000' };
+  let started, localReads = 0;
+  const fetching = new Promise(resolve => { started = resolve; });
+  globalThis.fetch = async (_url, { signal }) => {
+    localReads++;
+    started();
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  };
+  const active = new AbortController(), queued = new AbortController();
+  const busy = loadOfficePreview({ access: local, revision: 'd'.repeat(64) }, active.signal);
+  await fetching;
+  const stale = loadOfficePreview({ access: local, revision: 'e'.repeat(64) }, queued.signal);
+  queued.abort();
+  await assert.rejects(stale, { name: 'AbortError' });
+  active.abort();
+  await assert.rejects(busy, { name: 'AbortError' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(localReads, 1, 'Abandoning the last local reader cancels queued conversions before reading a file');
 } finally { globalThis.fetch = originalFetch; }
 console.log('PASS immutable office preview transport, read-only projection identity, bounded shared caching and PDF passage navigation');

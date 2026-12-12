@@ -1,11 +1,11 @@
-import { Blocks, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
+import { Blocks, Files, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
 import { AgentSourceIcon, JudgeIcon, ModelIcon } from '../../lib/ui-icons';
 import { useT } from '../../i18n';
 import type { SettingsSection } from '../../lib/ui-store';
 
 const groups = [
   { title: 'settings.canvas', items: [
-    { id: 'general', icon: Monitor }, { id: 'nodes', icon: PanelsTopLeft }, { id: 'edges', icon: Spline },
+    { id: 'general', icon: Monitor }, { id: 'nodes', icon: PanelsTopLeft }, { id: 'edges', icon: Spline }, { id: 'office', icon: Files },
   ] },
   { title: 'settings.execution', items: [
     { id: 'providers', icon: ModelIcon }, { id: 'agents', icon: AgentSourceIcon },

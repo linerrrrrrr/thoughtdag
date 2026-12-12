@@ -1,4 +1,6 @@
-# 原始 DOCX 的完整编辑器接入
+# DOCX 独立服务对照组接入记录
+
+本页保留单格式服务验证时的配置和行为记录。当前三种格式共用的文件、切换和关闭规则见[办公套件验收记录](office-suite-validation.md)。Windows 原生验证包默认使用本地内核，也能发现已配置的独立服务。受管服务的配置由[部署模块](office-server-deployment.md)维护。
 
 ## 目标与操作路径
 
@@ -16,7 +18,7 @@
 
 界面内嵌不等于引擎离线化。官方 [DocsAPI](https://api.onlyoffice.com/docs/docs-api/usage-api/doceditor/) 加载文档服务提供的 iframe；[Nextcloud](https://github.com/ONLYOFFICE/onlyoffice-nextcloud) 和 [Seafile](https://manual.seafile.com/latest/extension/only_office/) 的标准接入同样保留独立文档服务。远端服务必须能够下载文件并回调专用入口，不能访问用户电脑自己的 `localhost`，也不能通过开放整个应用控制 API 来代替文件网关。
 
-完全本地编辑有可研究的实现：[官方 Desktop Editors](https://github.com/ONLYOFFICE/DesktopEditors) 包含原生桌面及本地转换组件；社区 [OnlyofficePersonal](https://github.com/fernfei/OnlyofficePersonal) 将编辑器资源与 `x2t.wasm` 静态分发，并通过 `postMessage` 返回完整文件字节。当前改动没有捆绑这些引擎，也没有完成其 Windows 兼容验收。未来接入本地引擎时，应将保存结果交给同一 DOCX 版本、预览及高亮索引流程，使引擎切换只改变打开与保存的传输方式。各组件发行许可独立核对，详见[分发方案](../../deploy/onlyoffice/README.md#distribution)。
+独立服务仍可作为开发阶段的比对环境。内置验证包已将编辑器和转换器放进安装资源，复用相同的 DOCX 版本、概览和高亮索引流程。离线安装、兼容性和再分发验收尚未完成。
 
 ## 文件与编辑状态
 

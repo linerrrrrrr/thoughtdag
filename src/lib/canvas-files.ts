@@ -7,6 +7,7 @@ import { canvasFiles, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { newNodeWidth } from './node-geometry';
 import { placeNewNodes } from './layout';
+import { officeFormat, officeMime } from './office-formats';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
 export const useFilePanel = create<{ canvasId?: string; target?: FileTarget }>(() => ({}));
@@ -48,8 +49,9 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   const formats: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
     webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ipynb: 'application/x-ipynb+json' };
-  const type = formats[ext] ?? (HTML_EXTENSIONS.test(name) ? 'text/html' : TEXT_EXTENSIONS.test(name) ? 'text/plain' : '');
+    ipynb: 'application/x-ipynb+json' };
+  const office = officeFormat(name);
+  const type = office ? officeMime(office) : formats[ext] ?? (HTML_EXTENSIONS.test(name) ? 'text/html' : TEXT_EXTENSIONS.test(name) ? 'text/plain' : '');
   const file = new File([decodeBytes(base64)], name, { type });
   let published: Promise<ThoughtNode | undefined> | undefined;
   let attached: ThoughtNode | undefined;
@@ -57,8 +59,11 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
   function publish(attachment: Attachment) {
     if (!assertActive()) return false;
     node.data.attachments = [{ ...attachment, treePath: path, nodeFileRevision: revision }];
-    published = canvasFiles(canvasId, { op: 'treeBind', path, nodeId: node.id, attachmentId: attachment.id, revision }).then(() => {
+    published = canvasFiles(canvasId, { op: 'treeBind', path, nodeId: node.id, attachmentId: attachment.id, revision }).then(binding => {
       if (!assertActive()) return;
+      if (office && binding.officeFileId) {
+        Object.assign(node.data.attachments[0], { officeFileId: binding.officeFileId, officeNodeId: binding.officeNodeId });
+      }
       const graph = useStore.getState();
       graph.pushHistory();
       const nodes = [...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }];

@@ -24,7 +24,12 @@ export interface ManagedFileChange {
   preview?: ManagedDocumentPreview;
 }
 
-export interface ManagedFileState {
+interface OfficeOrigin {
+  officeNodeId?: string;
+  officeFileId?: string;
+}
+
+export interface ManagedFileState extends OfficeOrigin {
   path: string;
   relativePath?: string;
   previewPath: string;
@@ -55,7 +60,7 @@ export type TreeOperation =
   | { op: 'treeLayout' }
   | { op: 'treeRestore'; folders: string[]; canvasName?: string };
 type TreeResponse = CanvasFileSnapshot | CanvasFileLayout | { unchanged: true } | { path: string; identity?: string }
-  | { base64: string; revision: string } | { ok: true } | { treeError: string };
+  | { base64: string; revision: string } | ({ ok: true } & OfficeOrigin) | { treeError: string };
 type DocumentRequest = (ManagedFileKey & ManagedFileOperation) | { op: 'probe'; items: ProbeItem[] } | { op: 'deleteCanvas'; canvasId: string }
   | (TreeOperation & { canvasId: string });
 export type HostDocumentRequest = DocumentRequest & { namespace: string };
@@ -98,7 +103,7 @@ export async function managedDocumentFile(key: ManagedFileKey, operation: Manage
 
 type TreeResult<O extends TreeOperation> = O['op'] extends 'treeList' ? CanvasFileSnapshot | { unchanged: true } :
   O['op'] extends 'treeLayout' ? CanvasFileLayout : O['op'] extends 'treeRead' ? { base64: string; revision: string } :
-  O['op'] extends 'treeMove' ? { path: string; identity: string } : O['op'] extends 'treeMkdir' | 'treeUpload' ? { path: string } : { ok: true };
+  O['op'] extends 'treeMove' ? { path: string; identity: string } : O['op'] extends 'treeMkdir' | 'treeUpload' ? { path: string } : { ok: true } & OfficeOrigin;
 export async function canvasFiles<O extends TreeOperation>(canvasId: string, operation: O): Promise<TreeResult<O>> {
   const response = await callHost({ canvasId, ...operation });
   if (operation.op === 'treeOpenRoot' && !(response && 'ok' in response && response.ok === true)) {

@@ -1,20 +1,31 @@
 import type { Attachment, PdfAnnotation } from '../types';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { saveDocumentRevision, savePdfFileRevision } from './attachment-vault';
-import { DOCX_MIME_TYPE, hasNativeDocxSource } from './document-copy';
+import { decodeBytes, saveDocumentRevision, savePdfFileRevision } from './attachment-vault';
+import { attachmentOfficeFormat, hasNativeOfficeSource } from './office-formats';
 import { DocumentSourceError } from './document-errors';
 import { openPdf } from './attachments';
 
 export { fileEditPreview } from './document-edit-preview';
 export { loadNodePdfFile } from './attachment-vault';
 
+export async function officeRevisionPatch(attachment: Attachment, blob: Blob): Promise<Partial<Attachment>> {
+  const format = attachmentOfficeFormat(attachment);
+  if (!format) throw new Error('Unsupported Office file.');
+  if (format === 'docx') return docxRevisionPatch(attachment, blob);
+  const { officeReadingMetadata } = await import('./office-index');
+  const { text, ...metadata } = await officeReadingMetadata(format, await blob.arrayBuffer());
+  const revision = await saveDocumentRevision(attachment, blob);
+  return { ...revision, ...metadata, size: blob.size, editedText: text, editedHtml: undefined,
+    digest: undefined, digestBy: undefined };
+}
+
 export async function docxRevisionPatch(attachment: Attachment, blob: Blob): Promise<Partial<Attachment>> {
   const { readDocxTableProjection } = await import('./docx-preview-tables');
   const { docxReadingMetadata } = await import('./document-highlights');
   const bytes = await blob.arrayBuffer();
   const [{ text, tables }, metadata] = await Promise.all([
-    readDocxTableProjection(bytes), docxReadingMetadata(bytes, attachment.documentHighlights),
+    readDocxTableProjection(bytes), docxReadingMetadata(bytes, attachment.documentHighlights, attachment.docxChapters),
   ]);
   const revision = await saveDocumentRevision(attachment, blob);
   const hasRevision = attachment.editedDocxRevision || attachment.editedDocxContent !== undefined || attachment.editedDocxSavedAt;
@@ -67,9 +78,8 @@ export async function applyNodeFile(projectId: string, nodeId: string, attachmen
   content: string, encoding: 'utf8' | 'base64', isCurrent: () => boolean, diskRevision: string): Promise<void> {
   if (encoding !== 'base64') throw new Error('A binary node file must supply its complete bytes.');
   let patch: Partial<Attachment>;
-  if (hasNativeDocxSource(attachment)) {
-    const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
-    patch = await docxRevisionPatch(attachment, new Blob([bytes], { type: DOCX_MIME_TYPE }));
+  if (hasNativeOfficeSource(attachment)) {
+    patch = await officeRevisionPatch(attachment, new Blob([decodeBytes(content)], { type: attachment.type }));
   } else if (attachment.type === 'application/pdf') {
     patch = await pdfRevisionPatch(attachment, content);
   } else throw new Error('Unsupported document format.');

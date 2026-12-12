@@ -5,7 +5,7 @@ import { attachmentHighlights, proseOccurrences, renderedHighlightText } from '.
 import { isNotebook } from './notebook';
 import { isPdfPointNote } from './pdf-mark';
 import { isChapterRulerHandle } from './graph';
-import { isMarkdownAttachment, markdownChapterMarks, type RulerChapter } from './ruler-chapters';
+import { isMarkdownAttachment, markdownChapterMarks, markdownLabel, type RulerChapter } from './ruler-chapters';
 import { rulerGeometry } from './canvas-dimensions';
 
 export { isChapterRulerHandle } from './graph';
@@ -20,7 +20,7 @@ export interface OverviewRulerMark {
   color?: string;
   page?: number;
   attachmentId?: string;
-  /** Stable ID inside a PDF or rich document's own highlight index. */
+  /** Stable ID inside a native document's highlight or chapter index. */
   documentMarkId?: string;
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
@@ -118,6 +118,51 @@ function attachmentText(attachment: Attachment): string {
   return attachment.content ?? '';
 }
 
+// Live highlight overlays clone the attachment but keep the saved chapter index.
+const chapterCache = new WeakMap<NonNullable<Attachment['docxChapters']>,
+  { id: string; source: string; imported: boolean; marks: OverviewRulerMark[] }>();
+
+/** DOCX import produces Markdown, while native revisions have plain text.
+ * Resolve each boundary in the actual saved model copy. XML offsets and page
+ * fractions are never valid offsets into either projection. */
+function docxChapterMarks(att: Attachment, source: string): OverviewRulerMark[] {
+  const headings = att.docxChapters;
+  if (!headings?.length) return [];
+  const imported = att.editedText === undefined;
+  const cached = chapterCache.get(headings);
+  if (cached && cached.id === att.id && cached.source === source && cached.imported === imported) return cached.marks;
+  const positions = new Map<string, number[]>(), totals = new Map<string, number>();
+  let topDepth = 9;
+  for (const heading of headings) {
+    totals.set(heading.text, (totals.get(heading.text) ?? 0) + 1);
+    topDepth = Math.min(topDepth, heading.depth);
+  }
+  for (const line of source.matchAll(/[^\n]+/g)) {
+    const raw = line[0].replace(/\s+/g, ' ').trim();
+    const plain = imported ? raw.replace(/^#{1,6} /, '') : raw;
+    const title = plain !== raw && !totals.has(plain) ? markdownLabel(raw) : plain;
+    if (!totals.has(title)) continue;
+    if (!positions.has(title)) positions.set(title, []);
+    positions.get(title)!.push(line.index!);
+  }
+  const stack: RulerChapter[] = [], ordinals = Array<number>(10).fill(0);
+  const occurrences = new Map<string, number>();
+  const marks = headings.map(({ id, depth, text, fraction }) => {
+    const matches = positions.get(text);
+    const occurrence = occurrences.get(text) ?? 0;
+    occurrences.set(text, occurrence + 1);
+    const start = matches && matches.length === totals.get(text) ? matches[occurrence] : -1;
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop()!.end = start;
+    const chapter: RulerChapter = { kind: depth === topDepth ? 'chapter' : 'section', depth,
+      ordinal: ordinals[depth]++, start, end: source.length };
+    stack.push(chapter);
+    return { id: `${PREFIX}chapter/${encode(att.id)}/attachment/${encode(id)}`, chapter, text, fraction, occurrence,
+      attachmentId: att.id, documentMarkId: id };
+  });
+  chapterCache.set(headings, { id: att.id, source, imported, marks });
+  return marks;
+}
+
 function documentMarks(att: Attachment): OverviewRulerMark[] {
   const prefix = `${PREFIX}mark/${encode(att.id)}/`;
   const marks: OverviewRulerMark[] = [];
@@ -185,7 +230,7 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   for (const att of data.attachments ?? []) {
     const source = attachmentText(att);
     if (!source && !isEditableDocument(att)) continue;
-    const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : [];
+    const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : docxChapterMarks(att, source);
     sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id, undefined, chapters).marks, ...documentMarks(att)]);
   }
   // Materials map each readable document to a span in node order. Conversation
@@ -202,7 +247,7 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
 export function rulerChapterExcerpt(data: ThoughtData, handle: string): string | undefined {
   if (!isChapterRulerHandle(handle)) return;
   const mark = overviewRulerMarks(data).find(mark => mark.id === handle);
-  if (!mark?.chapter) return;
+  if (!mark?.chapter || mark.chapter.start < 0 || mark.chapter.end <= mark.chapter.start) return;
   const attachment = mark.attachmentId && data.attachments?.find(att => att.id === mark.attachmentId);
   const source = attachment ? attachmentText(attachment) : mark.source === 'question' ? data.question : data.response;
   return source?.slice(mark.chapter.start, mark.chapter.end).trimEnd();

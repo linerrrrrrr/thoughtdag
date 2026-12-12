@@ -1,7 +1,8 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import type { Attachment } from '../types';
 import { useT } from '../i18n';
-import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
+import { hasNativeOfficeSource } from '../lib/office-formats';
+import { isDocxDocument } from '../lib/document-copy';
 import { isViewerMode } from '../lib/viewer';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import DocumentFreezeButton from './DocumentFreezeButton';
@@ -31,7 +32,7 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     return () => card.removeEventListener('mousedown', onMouseDown);
   }, []);
   const isDocx = isDocxDocument(attachment);
-  const nativeDocx = hasNativeDocxSource(attachment);
+  const nativeDocx = hasNativeOfficeSource(attachment);
   return <section ref={cardRef} data-document-card={attachment.id} data-document-fill={fill || undefined}
     className={`flex min-w-0 min-h-0 flex-col ${fill ? 'flex-auto' : ''}`}
     onDoubleClick={event => event.stopPropagation()}>

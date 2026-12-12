@@ -9,6 +9,7 @@ interface DesktopUpdateEvent {
 }
 
 interface DesktopBridge {
+  offlineEvaluation?: boolean;
   startupLighting?: 'light' | 'dark' | 'system';
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
   closeWindow?: () => Promise<void>;
@@ -95,6 +96,7 @@ interface DesktopAgentRunRequest {
   codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode };
   /** This run has a live canvas that can handle native node tool calls. */
   canvasTools?: boolean;
+  reviewOffice?: boolean;
   /** Per-attachment directories; the host validates them under its own managed storage root. */
   managedFileDirs?: string[];
   canvasFileScope?: { canvasId: string; namespace: string };

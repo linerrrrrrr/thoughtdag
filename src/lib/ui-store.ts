@@ -6,6 +6,8 @@ import type { QuestionExecutionSelection } from './node-execution';
 import type { OverviewRulerMark } from './overview-ruler';
 
 interface ReaderJump {
+  officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
+  officeQuote?: string;
   editDocument?: boolean;
   page?: number;
   threadId?: string;
@@ -44,7 +46,7 @@ const MODEL_KEY = 'thoughtdag.model';
 const EFFORT_KEY = 'thoughtdag.agentEffort';
 /** The effort level for the next agent turn, in that runtime's own words; '' = the runtime's own default. */
 export type AgentEffort = string;
-export type SettingsSection = 'general' | 'nodes' | 'edges' | 'providers' | 'agents' | 'judge' | 'tools';
+export type SettingsSection = 'general' | 'nodes' | 'edges' | 'office' | 'providers' | 'agents' | 'judge' | 'tools';
 const MCP_KEY = 'thoughtdag.mcpTools';
 try { appSettings.removeItem('thoughtdag.autoRefreshPaused'); } catch { /* Retired preference has no runtime effect. */ }
 const HIDE_ANNOTATIONS_KEY = 'thoughtdag.hideAnnotations';

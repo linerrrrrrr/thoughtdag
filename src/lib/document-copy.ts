@@ -1,6 +1,7 @@
 import type { Attachment } from '../types';
+import { isOfficeDocument, officeMime } from './office-formats';
 
-export const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const DOCX_MIME_TYPE = officeMime('docx');
 
 /** Old imports stored DOCX as plain text; new imports retain the original bytes. */
 export function isDocxDocument(att: Pick<Attachment, 'name' | 'type'>): boolean {
@@ -14,7 +15,7 @@ export function hasNativeDocxSource(att: Attachment): boolean {
 }
 
 export function isEditableDocument(att: Attachment): boolean {
-  return att.type === 'application/pdf' || isDocxDocument(att);
+  return att.type === 'application/pdf' || isOfficeDocument(att);
 }
 
 /** The saved working copy is authoritative, including an intentionally empty copy.

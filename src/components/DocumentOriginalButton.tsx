@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import type { Attachment } from '../types';
 import { decodeBytes, loadAttachmentContent, loadDocumentContent, loadNodePdfFile } from '../lib/attachment-vault';
-import { hasNativeDocxSource } from '../lib/document-copy';
+import { hasNativeOfficeSource } from '../lib/office-formats';
 import { toast } from '../lib/ui-store';
 import { useT } from '../i18n';
 
@@ -14,11 +14,11 @@ export default function DocumentOriginalButton({ attachment, compact = false }: 
     if (busy) return;
     setBusy(true);
     try {
-      const content = await (hasNativeDocxSource(attachment) ? loadDocumentContent(attachment)
+      const content = await (hasNativeOfficeSource(attachment) ? loadDocumentContent(attachment)
         : attachment.type === 'application/pdf' ? loadNodePdfFile(attachment) : loadAttachmentContent(attachment));
       if (!content && (attachment.size > 0 || attachment.contentInVault)) throw new Error('Missing original');
       const binary = attachment.opaqueFile || attachment.type.startsWith('image/') || attachment.type === 'application/pdf'
-        || attachment.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        || hasNativeOfficeSource(attachment);
       const data = binary ? decodeBytes(content) : content;
       const url = URL.createObjectURL(new Blob([data], { type: attachment.type || 'application/octet-stream' }));
       const link = document.createElement('a');

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
-import type { Attachment } from '../types';
+import type { Attachment, PdfAnnotation } from '../types';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import { useProjects } from '../store/projects';
 import { useI18n, useT } from '../i18n';
@@ -17,12 +17,21 @@ import { revealHighlight } from '../lib/highlight-navigation';
 import PdfDocumentView from './PdfDocumentView';
 import './OfficeDocumentPreview.css';
 
+export interface OfficeReading {
+  officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
+  page?: number;
+  anchorsByPage: Map<number, { id: string; question: string; rects: PdfAnnotation['rects']; docxRevision?: string }[]>;
+  activeThreadId: string | null;
+  onAnchorClick: (id: string) => void;
+}
+
 export interface OfficeDocumentPreviewProps {
   projectId: string;
   nodeId: string;
   attachment: Attachment;
   /** Omit for the committed file; provide only an immutable retained draft. */
   source?: OfficePreviewSource;
+  reading?: OfficeReading;
   rulerMark?: OverviewRulerMark;
   onRulerMarkHandled?: (mark: OverviewRulerMark) => void;
   onOpen?: () => void;
@@ -70,7 +79,7 @@ function waitForPaint<T>(root: HTMLElement, signal: AbortSignal, read: () => T |
 /** The document engine converts its own immutable DOCX revision to pages.
  * PDF.js supplies bounded page painting and a selectable text layer; this
  * component never reconstructs document styles from an extracted text copy. */
-export default function OfficeDocumentPreview({ projectId, nodeId, attachment, source,
+export default function OfficeDocumentPreview({ projectId, nodeId, attachment, source, reading,
   rulerMark, onRulerMarkHandled, onOpen }: OfficeDocumentPreviewProps) {
   const t = useT();
   const activeProject = useProjects(state => state.activeId);
@@ -83,12 +92,14 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
   const [retry, setRetry] = useState(0);
   const [jump, setJump] = useState<OverviewRulerMark>();
   const accessId = source?.access.id, accessToken = source?.access.clientToken, sourceRevision = source?.revision;
+  const embeddedOrigin = source?.access.embeddedOrigin;
+  const native = source?.access.native;
   const request = useMemo<PreviewRequest>(() => ({ projectId, nodeId, attachment, attempt: retry,
-    source: accessId && accessToken && sourceRevision ? { access: { id: accessId, clientToken: accessToken }, revision: sourceRevision } : undefined,
+    source: accessId && accessToken && sourceRevision ? { access: { id: accessId, clientToken: accessToken, embeddedOrigin, native }, revision: sourceRevision } : undefined,
     // Highlight metadata and freeze flags do not change the immutable file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [projectId, nodeId, attachment.id, attachment.name, attachment.content, attachment.contentInVault, attachment.contentVaultId,
-    attachment.editedDocxContent, attachment.editedDocxRevision, accessId, accessToken, sourceRevision, retry]);
+    attachment.editedDocxContent, attachment.editedDocxRevision, accessId, accessToken, embeddedOrigin, native, sourceRevision, retry]);
   const requested = useRef(request);
   requested.current = request;
   const [loaded, setLoaded] = useState<{ request: PreviewRequest; attachment: Attachment }>();
@@ -98,6 +109,12 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
   // never navigate the previous revision's still-mounted PDF text layer.
   const projection = loaded?.request === request && (!request.source || loaded.attachment.pdfFileRevision === request.source.revision)
     ? loaded.attachment : undefined;
+  // A reflow invalidates page geometry. Retain the original quote in its
+  // question but never paint a stale highlight on an unrelated passage.
+  const anchors = reading?.anchorsByPage;
+  const revision = projection?.pdfFileRevision;
+  const anchorsByPage = useMemo(() => anchors && revision ? new Map(Array.from(anchors, ([page, entries]) =>
+    [page, entries.filter(entry => !entry.docxRevision || entry.docxRevision === revision)])) : undefined, [anchors, revision]);
   const failed = failure === request;
   const navigationFailed = navigationFailure === request;
   useLayoutEffect(() => {
@@ -148,13 +165,14 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
     const current = () => !signal.aborted && requested.current === request;
     const assertCurrent = () => { if (!current()) throw new DOMException('Document reading source changed', 'AbortError'); };
     const file = currentAttachment.current;
-    const mark = (draftDocxHighlights(file) ?? file.documentHighlights)?.find(item => item.id === jump.documentMarkId)
-      ?? { text: jump.text, fraction: jump.fraction };
+    const mark = jump.chapter ? file.docxChapters?.find(item => item.id === jump.documentMarkId)
+      : (draftDocxHighlights(file) ?? file.documentHighlights)?.find(item => item.id === jump.documentMarkId)
+        ?? { text: jump.text, fraction: jump.fraction };
     const resource = acquirePdfDocument(pdfDocumentKey(activeProject, nodeId, projection.id), projection);
     const reveal = async () => {
       const { doc } = await resource.promise;
       assertCurrent();
-      const location = await locateOfficePreviewHighlight(doc, mark, signal);
+      const location = mark && await locateOfficePreviewHighlight(doc, mark, signal);
       assertCurrent();
       if (!location) throw new Error('Document passage is unavailable');
       const page = await waitForPage(host, location.page, signal);
@@ -186,8 +204,12 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
   return <div ref={root} className="office-document-preview" data-office-preview={attachment.id}
     data-docx-preview-host={attachment.id} data-office-preview-revision={projection?.pdfFileRevision}
     aria-busy={!projection && !failed} onPointerDownCapture={cancelNavigation} onWheelCapture={cancelNavigation}
-    onKeyDownCapture={cancelNavigation} onDoubleClickCapture={event => { if (onOpen) { event.stopPropagation(); onOpen(); } }}>
-    {projection ? <PdfDocumentView key={projection.pdfFileRevision} nodeId={nodeId} attachment={projection} compact readOnly />
+    onKeyDownCapture={cancelNavigation} onDoubleClickCapture={event => {
+      event.stopPropagation();
+      if (!reading) onOpen?.();
+    }}>
+    {projection ? <PdfDocumentView key={projection.pdfFileRevision} nodeId={nodeId} attachment={projection} compact readOnly
+      anchorsByPage={anchorsByPage} activeThreadId={reading?.activeThreadId} onAnchorClick={reading?.onAnchorClick} />
       : <div className="office-document-preview-state text-control text-ink-muted" role={failed ? 'alert' : 'status'}>
         {failed ? <><span>{t('officeDocument.previewFailed')}</span><button type="button" data-office-preview-retry
           onClick={() => setRetry(value => value + 1)}><RefreshCw size={15} />{t('officeDocument.retry')}</button></>

@@ -145,6 +145,9 @@
     "src/components/ui/DesignRuleOverview.tsx": ["DesignRuleOverview"],
     "src/components/ui/CodexApprovalCard.tsx": ["CodexApprovalCard"],
     "src/components/ui/CondenseDialog.tsx": ["CondenseDialog"],
+    "src/components/ui/OfficeReviewDialog.tsx": ["OfficeReviewDialog", "OfficeReview"],
+    "src/components/ui/OfficeCloseDialog.tsx": ["OfficeCloseDialog"],
+    "src/components/ui/OfficeSettings.tsx": ["OfficeSettings"],
     "src/components/ui/ConfirmDialog.tsx": ["ConfirmDialog"],
     "src/components/ui/WindowExitDialog.tsx": ["WindowExitDialog"],
     "src/components/ui/GlobalTooltip.tsx": ["GlobalTooltip", "TipBox"],
@@ -199,7 +202,10 @@
     "src/lib/docx-export.ts": ["exportDocumentDocx", "exportableHtml"],
     "src/lib/docx-omml.ts": ["make", "setText", "ommlMathML", "ommlPreview"],
     "src/lib/docx-session.ts": ["exportDocxSession", "getDocxSession"],
+    "src/lib/agents/office-package.ts": ["replaceRuns", "updateCell"],
+    "src/lib/office-blank.ts": ["blankPackage"],
     "src/lib/office-document-client.ts": ["loadOfficeApi"],
+    "src/lib/office-embedded.ts": ["createFrame"],
     "src/lib/office-document-session.ts": ["getOfficeSession", "startOfficeSession", "exportOfficeSession", "exportRetainedOfficeDraft"],
     "src/lib/edge-adornments.ts": ["edgeAdornments"],
     "src/lib/export.ts": ["downloadFile"],
@@ -212,6 +218,7 @@
     "src/components/ui/CanvasPropertyDetail.tsx": ["CanvasPropertyDetail", "SourcePropertyDetail", "ReadonlyPropertyDetail"]
   },
   "boundaries": {
+    "runtime/status-pages/office.html": { "body": "native-document" },
     "runtime/status-pages/splash.html": { "body": "desktop-startup" },
     "runtime/status-pages/authorized.html": { "body": "authorization" },
     "runtime/status-pages/startup-error.html": { "body": "startup-error" }

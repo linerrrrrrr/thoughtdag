@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { JSDOM } from 'jsdom';
 import { build } from 'esbuild';
+import { createEmbeddedFixture } from './fixtures/office-embedded-fixture.mjs';
 
 const dom = new JSDOM();
 globalThis.DOMParser = dom.window.DOMParser;
@@ -13,10 +14,13 @@ const bundle = await build({
     export { createOfficeHighlightIndex } from './src/lib/office-document-highlights.ts';
     export { draftDocxHighlights, subscribeDocxHighlights } from './src/lib/docx-highlight-drafts.ts';
     export { liveDocxRulerData } from './src/lib/docx-ruler-data.ts';
-    export { overviewRulerMarks } from './src/lib/overview-ruler.ts';
+    export { overviewRulerMarks, rulerChapterExcerpt, isChapterRulerHandle } from './src/lib/overview-ruler.ts';
+    export { docxReadingMetadata } from './src/lib/document-highlights.ts';
+    export { locateOfficePreviewHighlight } from './src/lib/office-preview-navigation.ts';
   ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false,
 });
-const { createOfficeHighlightIndex, draftDocxHighlights, subscribeDocxHighlights, liveDocxRulerData, overviewRulerMarks } =
+const { createOfficeHighlightIndex, draftDocxHighlights, subscribeDocxHighlights, liveDocxRulerData, overviewRulerMarks,
+  rulerChapterExcerpt, isChapterRulerHandle, docxReadingMetadata, locateOfficePreviewHighlight } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const snapshot = async (first, second) => {
   const zip = new JSZip();
@@ -38,6 +42,63 @@ const samples = Object.fromEntries(Object.entries({ plain, marked, recolored, re
   .map(([key, value]) => [key, { ...value, baseRevision: plain.draftRevision }]));
 
 try {
+  const embedded = await createEmbeddedFixture();
+  const original = await docxReadingMetadata(embedded.toString('base64'));
+  assert.deepEqual(original.docxChapters.map(c => [c.depth, c.text]), [[1, '第一章 实验记录']]);
+  assert.deepEqual(original.documentHighlights.map(c => c.text), ['重点结论']);
+  const zip = await JSZip.loadAsync(embedded);
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  zip.file('word/styles.xml', `<w:styles xmlns:w="${ns}">
+    <w:style w:type="paragraph" w:styleId="custom"><w:basedOn w:val="base"/></w:style>
+    <w:style w:type="paragraph" w:styleId="base"><w:name w:val="标题 2"/></w:style>
+    <w:style w:type="paragraph" w:styleId="cycle"><w:basedOn w:val="cycle"/></w:style>
+  </w:styles>`);
+  const paragraph = (text, style = '', level) => `<w:p><w:pPr>
+    ${style ? `<w:pStyle w:val="${style}"/>` : ''}
+    ${level !== undefined ? `<w:outlineLvl w:val="${level}"/>` : ''}
+    </w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  async function indexSections(names, previous) {
+    zip.file('word/document.xml', `<w:document xmlns:w="${ns}"><w:body>
+      ${paragraph('开篇', '', 0)}${paragraph('正文', 'Heading1', 9)}${paragraph('普通段落', 'cycle')}
+      <w:del>${paragraph('已删除', 'Heading1')}</w:del>
+      ${names.map(name => paragraph('总计', 'custom') + paragraph(name)).join('')}
+      ${paragraph('结论', 'Heading1')}
+    </w:body></w:document>`);
+    const bytes = await zip.generateAsync({ type: 'arraybuffer' });
+    return docxReadingMetadata(bytes, [], previous);
+  }
+  const imported = await indexSections(['甲组', '乙组']);
+  const data = (metadata, copy) => ({ stepKind: 'file', attachments: [{
+    id: '书/卷', name: 'chapters.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    contentInVault: true, ...metadata, ...copy,
+  }] });
+  const initial = data(imported, { extractedText: '# 开篇\n正文\n普通段落\n## 总计\n甲组\n## 总计\n乙组\n# 结论' });
+  const ticks = overviewRulerMarks(initial);
+  assert.deepEqual(ticks.map(mark => [mark.text, mark.chapter.kind, mark.chapter.depth]), [
+    ['开篇', 'chapter', 1], ['总计', 'section', 2], ['总计', 'section', 2], ['结论', 'chapter', 1],
+  ]);
+  assert.ok(ticks.every(mark => isChapterRulerHandle(mark.id) && mark.documentMarkId));
+  assert.equal(new Set(ticks.map(mark => mark.id)).size, 4);
+  assert.equal(rulerChapterExcerpt(initial, ticks[2].id), '## 总计\n乙组');
+  const moved = await indexSections(['乙组', '甲组'], imported.docxChapters);
+  const repeated = await indexSections(['同一首段', '同一首段']);
+  const repeatedSave = await indexSections(['同一首段', '同一首段'], repeated.docxChapters);
+  assert.deepEqual(repeatedSave.docxChapters, repeated.docxChapters, 'Both neighbors can distinguish identical opening paragraphs');
+  const saved = data(moved, { editedText: '开篇\n正文\n普通段落\n总计\n乙组\n总计\n甲组\n结论' });
+  assert.equal(overviewRulerMarks(saved)[1].id, ticks[2].id, 'A reordered same-title section keeps its link');
+  assert.equal(rulerChapterExcerpt(saved, ticks[2].id), '总计\n乙组');
+  assert.equal(rulerChapterExcerpt(saved, ticks[0].id), '开篇\n正文\n普通段落\n总计\n乙组\n总计\n甲组');
+  assert.equal(rulerChapterExcerpt(data(moved, { editedText: '开篇\n总计\n结论' }), ticks[2].id), undefined);
+  const pdf = (...pages) => ({ numPages: pages.length, getPage: async n => ({
+    getTextContent: async () => ({ items: [{ str: pages[n - 1] }] }),
+  }) });
+  const section = { ...moved.docxChapters[1], fraction: 0 };
+  const location = await locateOfficePreviewHighlight(pdf('总计甲组', '新增分页', '页眉 总 计 乙组'), section);
+  assert.equal(location?.page, 3, 'Running headers do not obscure the unique following paragraph');
+  assert.equal(await locateOfficePreviewHighlight(pdf('总计乙组', '总计乙组'), section), undefined);
+  assert.equal(await locateOfficePreviewHighlight(pdf('普通段落总计甲组', '总计乙组'), section), undefined);
+  console.log('PASS DOCX heading styles, direct outlines, chapter links, saved excerpts and ambiguous reflow');
+
   const result = await (async () => {
     const check = (condition, message) => { assert.ok(condition, message); checks.push(message); };
     const checks = [];

@@ -2,6 +2,7 @@ import type { AgentActivityEntry } from '../../types';
 import { useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import { resolveNodeNumberReferences } from '../node-numbers';
+import { hasNativeOfficeSource } from '../office-formats';
 import { isNotebook } from '../notebook';
 import { fileEditPreview } from '../document-edit-preview';
 import { isFileMaterial, openNodeFile, ownsNodeFileEdits, releaseNodeFileEdits } from '../node-files';
@@ -11,12 +12,13 @@ type Target = {
   label: string; canvasId: string; nodeId: string; attachmentId: string; name: string;
   path: string; pathFromCwd?: string; previewPath: string; revision: string; supportsPreview: boolean;
 };
-export interface AgentFileContext { note: string; targets: Target[] }
+export interface AgentFileContext { note: string; targets: Target[]; office?: boolean }
 
 /** References are resolved from the person's current question, never from
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
 export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string): Promise<AgentFileContext> {
   const targets: Target[] = [];
+  let office = false;
   if (!nodeId) return { targets, note: '' };
   const { nodes } = useStore.getState();
   const canvasId = useProjects.getState().activeId ?? 'default';
@@ -29,6 +31,11 @@ export async function agentFileContext(nodeId: string | undefined, question: str
     if (explicit.has(n.id) && !attachments.length) notes.push(`Canvas node #${n.data.nodeNumber} has no file attachment. Node text: ${JSON.stringify(n.data.question)}`);
     for (const [index, att] of attachments.entries()) {
       if (!explicit.has(n.id) && !attachmentIds.has(att.id) && !(includeOwn && n.id === nodeId && !n.data.excludedAttachmentIds?.includes(att.id))) continue;
+      if (hasNativeOfficeSource(att)) {
+        office = true;
+        notes.push(`Office document #${n.data.nodeNumber} ${JSON.stringify(att.name)}. Inspect with canvas_read_office and submit edits only through canvas_propose_office for user review. If these tools are unavailable, do not write the file.`);
+        continue;
+      }
       const file = await openNodeFile(canvasId, n.id, att);
       if (!file) throw new Error('This local agent host cannot open the canvas file. Update or reconnect the local host.');
       const pathFromCwd = canvasFolder && file.relativePath && file.path.replaceAll('\\', '/') === canvasFolder + '/' + file.relativePath
@@ -46,7 +53,7 @@ export async function agentFileContext(nodeId: string | undefined, question: str
     'When rewriting a paragraph in a file with a previewPath, stream its preview before saving: start a separate commentary message with TD-PREVIEW, a space, the exact node label above, a space, and the JSON-quoted original paragraph or unique sentence on the first line. From the next line stream only the replacement text, without a code fence. One message per replacement. Then edit the actual file with your normal tools.',
     'Tools without commentary can optionally write UTF-8 JSON {baseRevision,before,after} at previewPath as text is produced. Preview is transient. The native file save commits all edits including formatting and tables.',
   );
-  return { targets, note: notes.join('\n') };
+  return { targets, office, note: notes.join('\n') };
 }
 
 /** Project only an explicitly addressed editing event and match it to the

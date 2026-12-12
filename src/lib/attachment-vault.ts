@@ -1,10 +1,10 @@
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from './disk-storage';
 import type { Attachment, ThoughtNode } from '../types';
 import { isNotebook } from './notebook';
-import { DOCX_MIME_TYPE, hasNativeDocxSource, isDocxDocument } from './document-copy';
+import { hasNativeOfficeSource, isOfficeDocument, officeFormat, officeMime } from './office-formats';
 
 // The attachment vault: bulky base64 payloads live in their own storage
-// keys instead of inside node.data. PDF and DOCX originals live here — they
+// keys instead of inside node.data. PDF and Office originals live here — they
 // never enter model context (only extractedText/editedText does). Keeping them
 // out of the store shrinks the in-memory graph, every undo snapshot, and
 // every persistence clone by the full weight of the PDFs.
@@ -28,7 +28,7 @@ export function nodeFileVaultKey(att: Attachment): string | undefined {
   if (att.type === 'application/pdf') {
     if (att.pdfFileContent !== undefined) return undefined;
     if (att.pdfFileRevision) return pdfRevisionKey(att.pdfFileRevision);
-  } else if (hasNativeDocxSource(att)) {
+  } else if (hasNativeOfficeSource(att)) {
     if (att.editedDocxContent !== undefined) return undefined;
     if (att.editedDocxRevision) return revisionKey(att.editedDocxRevision);
   } else return undefined;
@@ -81,13 +81,13 @@ export async function loadNodePdfFile(att: Attachment): Promise<string> {
   return loadAttachmentContent(att);
 }
 
-/** A saved DOCX is an immutable blob. History and duplicated attachments may
+/** A saved Office package is an immutable blob. History and duplicated attachments may
  * keep referring to an older revision, independently of their attachment ID. */
 export async function saveDocumentRevision(att: Attachment, blob: Blob): Promise<DocumentRevisionPatch> {
-  if (!isDocxDocument(att)) throw new Error('Native document revisions require a DOCX attachment.');
+  if (!isOfficeDocument(att)) throw new Error('Native document revisions require an Office attachment.');
   const bytes = new Uint8Array(await blob.arrayBuffer());
   if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
-    throw new Error('The editor did not return a DOCX archive.');
+    throw new Error('The editor did not return an Office archive.');
   }
   const editedDocxRevision = crypto.randomUUID();
   await idbSet(revisionKey(editedDocxRevision), encodeBytes(bytes));
@@ -98,8 +98,32 @@ export async function saveDocumentRevision(att: Attachment, blob: Blob): Promise
 // only the reader's original view reads it (the model reads extractedText,
 // the figures ride their own field).
 const shouldVault = (att: Attachment): boolean =>
-  (att.opaqueFile || att.type === 'application/pdf' || att.type === DOCX_MIME_TYPE || isNotebook(att)) && !!att.content && !att.contentInVault;
-const shouldVaultRevision = (att: Attachment): boolean => isDocxDocument(att) && att.editedDocxContent !== undefined;
+  (att.opaqueFile || att.type === 'application/pdf' || hasNativeOfficeSource(att) || isNotebook(att)) && !!att.content && !att.contentInVault;
+const shouldVaultRevision = (att: Attachment): boolean => isOfficeDocument(att) && att.editedDocxContent !== undefined;
+
+const unsupported = new WeakSet<Attachment>();
+export function needsOfficeMigration(att: Attachment) {
+  if (!att.opaqueFile || unsupported.has(att)) return false;
+  const format = officeFormat(att.name);
+  return format === 'xlsx' || format === 'pptx';
+}
+
+/** Earlier builds kept workbooks and presentations as opaque attachments.
+ * Validate their bytes before enabling editing, preserving every file binding. */
+async function migrateOfficeAttachment(att: Attachment): Promise<Attachment> {
+  const format = officeFormat(att.name);
+  if (format !== 'xlsx' && format !== 'pptx') return att;
+  try {
+    const { officeReadingMetadata } = await import('./office-index');
+    const { text, ...metadata } = await officeReadingMetadata(format, await loadDocumentContent(att));
+    return { ...att, ...metadata, opaqueFile: undefined, type: officeMime(format),
+      officeFileId: att.officeFileId ?? att.id, extractedText: att.extractedText ?? text };
+  } catch {
+    // Corrupt, encrypted or nonstandard files remain downloadable as before.
+    unsupported.add(att);
+    return att;
+  }
+}
 
 /** Move a bulky payload into the vault; returns the lightened attachment.
     Other (and already-vaulted) attachments pass through unchanged. */
@@ -126,7 +150,7 @@ export async function internAttachment(att: Attachment): Promise<Attachment> {
     next = { ...next, pdfFileRevision: await savePdfFileRevision(att.pdfFileContent) };
     delete next.pdfFileContent;
   }
-  return next;
+  return needsOfficeMigration(next) ? migrateOfficeAttachment(next) : next;
 }
 
 /** The attachment's payload, wherever it lives. '' when the vault entry is
@@ -136,7 +160,7 @@ export async function loadAttachmentContent(att: Attachment): Promise<string> {
   return readVaultContent(vaultKey(att.contentVaultId ?? att.id));
 }
 
-/** Read the latest explicitly saved DOCX. A missing revision must surface as
+/** Read the latest explicitly saved Office package. A missing revision must surface as
  * missing, never silently reopen the original and hide the user's edits.
  * Legacy HTML copies deliberately do not overwrite the native source. */
 export async function loadDocumentContent(att: Attachment): Promise<string> {
@@ -156,7 +180,7 @@ export async function inlineVaultedAttachment(file: Attachment): Promise<Attachm
   }
   if (file.editedDocxRevision && file.editedDocxContent === undefined) {
     snapshot.editedDocxContent = await loadDocumentContent(file);
-    if (!snapshot.editedDocxContent) throw new Error(`Saved DOCX revision is missing: ${file.name}`);
+    if (!snapshot.editedDocxContent) throw new Error(`Saved Office revision is missing: ${file.name}`);
   }
   if (file.pdfFileRevision && file.pdfFileContent === undefined) {
     snapshot.pdfFileContent = await loadNodePdfFile(file);

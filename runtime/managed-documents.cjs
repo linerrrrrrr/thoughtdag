@@ -93,7 +93,9 @@ async function prepareManagedRun(root, request) {
     if (request.codexWorkspace && typeof request.cwd === 'string' && path.isAbsolute(request.cwd)
       && !path.relative(request.cwd, path.join(folder.display, '.thoughtdag', 'work'))) {
       await checkParents(folder.directory, path.join(folder.directory, '.thoughtdag', 'work'), false);
-      dirs.add(folder.display);
+      // Office edits use the in-app review API. Do not widen a sandboxed
+      // turn's write access to the complete folder for these requests.
+      if (!request.reviewOffice) dirs.add(folder.display);
     }
   }
   for (const dir of dirs) {
@@ -324,7 +326,7 @@ function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles()
       if (response.revision && !response.conflict && loc.row.revision !== response.revision) {
         files.updateBinding(loc.row, loc.relativePath, await fileStat(loc.file), response.revision);
       }
-      return { ...response, path: path.join(files.display, loc.relativePath) };
+      return { ...response, path: path.join(files.display, loc.relativePath), ...files.officeOrigin(loc.row) };
     });
   };
 }

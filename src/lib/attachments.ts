@@ -10,6 +10,7 @@ import { NOTEBOOK_EXTENSION, NOTEBOOK_FIGURE_THRESHOLD, NOTEBOOK_TYPE, isNoteboo
 import { toast } from './ui-store';
 import { fmt, t } from '../i18n';
 import { DOCX_MIME_TYPE } from './document-copy';
+import { officeFormat, officeMime } from './office-formats';
 import { storeVaultFile, supportsVaultBinaryIO } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
 import { extractPdfInBackground } from './pdf-file-background';
@@ -37,11 +38,11 @@ export function isHtmlFile(file: Pick<Attachment, 'name' | 'type' | 'opaqueFile'
 
 // Formats we do not parse but whose own apps export PDF in one click — met
 // with guidance instead of silence (readFileToAttachment returns null)
-const OFFICE_EXPORT_HINT = /\.(pptx?|key|odp|doc|rtf|odt|xlsx?|numbers|ods)$/i;
+const OFFICE_EXPORT_HINT = /\.(ppt|key|odp|doc|rtf|odt|xls|numbers|ods)$/i;
 
 // accept attribute for <input type="file"> — keep in sync with TEXT_EXTENSIONS
 export const FILE_INPUT_ACCEPT =
-  'image/*,.pdf,.docx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xml,.sql';
+  'image/*,.pdf,.docx,.xlsx,.pptx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xml,.sql';
 export const attachmentFileAccept = () => hasCanvasFileHost() ? undefined : FILE_INPUT_ACCEPT;
 
 // Identity of an attachment's content — used to dedup the same file uploaded
@@ -58,7 +59,7 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
     const isHTML = isHtmlFile(file);
     const isNotebookFile = NOTEBOOK_EXTENSION.test(file.name);
     const isText = file.type.startsWith('text/') || TEXT_EXTENSIONS.test(file.name);
-    const isDocx = file.name.toLowerCase().endsWith('.docx');
+    const format = officeFormat(file.name);
 
     if (isImage) {
       const reader = new FileReader();
@@ -81,7 +82,14 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
         resolve({ id, name: file.name, type: 'application/pdf', size: file.size, addedAt, content: base64 });
       };
       reader.readAsDataURL(file);
-    } else if (isDocx) {
+    } else if (format === 'xlsx' || format === 'pptx') {
+      void file.arrayBuffer().then(async buf => {
+        const { officeReadingMetadata } = await import('./office-index');
+        const { text, ...metadata } = await officeReadingMetadata(format, buf);
+        resolve({ id, officeFileId: id, name: file.name, type: officeMime(format), size: file.size, addedAt,
+          content: encodeBytes(new Uint8Array(buf)), extractedText: text, ...metadata });
+      }).catch(reject);
+    } else if (format === 'docx') {
       // Keep source bytes separate from the readable Markdown copy. Conversion
       // is local and lazy; no upload or source-file modification is involved.
       void file.arrayBuffer().then(async (buf) => {
@@ -93,13 +101,8 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
           const r = await mammoth.convertToHtml({ arrayBuffer: buf });
           const documentHtml = await sanitizeDocumentHtml(await restoreDocxImageSizes(buf, r.value));
           const extractedText = await documentHtmlToMarkdown(documentHtml);
-          const bytes = new Uint8Array(buf);
-          let binary = '';
-          for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-            binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-          }
-          resolve({ id, name: file.name, type: DOCX_MIME_TYPE, size: file.size, addedAt,
-            content: btoa(binary), extractedText, documentHtml, ...await docxReadingMetadata(buf) });
+          resolve({ id, officeFileId: id, name: file.name, type: DOCX_MIME_TYPE, size: file.size, addedAt,
+            content: encodeBytes(new Uint8Array(buf)), extractedText, documentHtml, ...await docxReadingMetadata(buf) });
         } catch {
           resolve(null);
         }

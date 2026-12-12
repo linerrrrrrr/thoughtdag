@@ -22,6 +22,7 @@ import { restoreCanvasToolbarFocus } from '../../lib/use-responsive-canvas-heade
 import { NodePreferences, InterfacePreferences } from '../CanvasPreferences';
 import EdgeRoutingControls from '../EdgeRoutingControls';
 import { AgentEffortSettings, DefaultModelSettings, JudgeToggle, ToolsSettings } from './CanvasModelSettings';
+import OfficeSettings from './OfficeSettings';
 import SettingsNavigation from './SettingsNavigation';
 import '../../design-system/settings-spacing.css';
 import './WorkspaceSettings.css';
@@ -285,6 +286,7 @@ export default function WorkspaceSettings() {
                   {section === 'judge' ? t('judge.oneLine') : t('settings.agentsHint')}
                 </p>}
               {section === 'general' && <InterfacePreferences />}
+              {section === 'office' && <OfficeSettings />}
               {section === 'nodes' && <NodePreferences />}
               {section === 'edges' && <EdgeRoutingControls />}
               {section === 'agents' && <>

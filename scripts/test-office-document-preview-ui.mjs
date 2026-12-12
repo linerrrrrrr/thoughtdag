@@ -10,7 +10,8 @@ import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { createOfficeDocumentFixture } from './fixtures/office-document-fixture.mjs';
 
-const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium'].find(existsSync);
+const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = path.resolve('local-tests/office-document-preview-ui');
 const docx = await createOfficeDocumentFixture();
@@ -56,6 +57,9 @@ const root = createRoot(document.getElementById('fixture'));
 let attachment = ${JSON.stringify(fixture)};
 let revision = '${revision}';
 let external = true, landing;
+let reading = { activeThreadId: null, onAnchorClick() {}, anchorsByPage: new Map([[1, [{
+  id: 'anchored-question', docxRevision: revision, question: 'Which heading?', rects: [[.1,.1,.3,.03]],
+}]]]) };
 function Fixture(props) {
   React.useLayoutEffect(() => {
     const preview = document.querySelector('[data-office-preview]');
@@ -64,7 +68,7 @@ function Fixture(props) {
   return React.createElement(OfficeDocumentPreview,props);
 }
 function draw() {
-  root.render(React.createElement(Fixture,{projectId:'preview-project',nodeId:'preview-node',attachment,expected:revision,external,
+  root.render(React.createElement(Fixture,{projectId:'preview-project',nodeId:'preview-node',attachment,expected:revision,external,reading,
     source:external?{access:{id:'preview-session',clientToken:'preview-secret'},revision}:undefined,rulerMark:landing,
     onRulerMarkHandled(mark){
       const ranges=[...(CSS.highlights.get('ruler-destination')??[])];
@@ -75,6 +79,7 @@ function draw() {
 }
 const destination = () => ({id:'ruler/mark/preview-file/revision-mark',attachmentId:attachment.id,documentMarkId:'revision-mark',text:'Revision destination passage.',fraction:.5,color:'#ffff00'});
 window.previewFixture = {opened:0,commits:[],handled:[],render(next){if(next)revision=next;draw();},
+  showCard(){reading=undefined;draw();},
   replaceAndJump(next){revision=next;external=true;attachment={...attachment,documentHighlights:[...attachment.documentHighlights]};landing=destination();draw();},
   canonical(content,next,jump=false){revision=next;external=false;attachment={...attachment,editedDocxContent:content,documentHighlights:[...attachment.documentHighlights]};landing=jump?destination():undefined;draw();},
   jump(){return revealMountedDocxHighlight(document.getElementById('fixture'),{id:'ruler/mark/preview-file/target-mark',attachmentId:attachment.id,documentMarkId:'target-mark',text:attachment.documentHighlights[0].text,fraction:16.5/24,color:'#ffff00'});}};
@@ -158,6 +163,17 @@ try {
   assert.equal(first.offscreen, 0);
   assert.ok(first.colors.some(color => color.blue > 30 && color.yellow > 100 && color.red > 30));
   check('Styled native page pixels, table rules and highlight backgrounds survive in a visible PDF page');
+  await preview.locator('[data-anchor-bubble="anchored-question"]').waitFor();
+  await preview.locator('[data-page="1"] .tdag-textlayer span').filter({ hasText: 'ORIGINAL styled heading' }).first().dblclick();
+  assert.equal(await page.evaluate(() => window.previewFixture.opened), 0);
+  assert.ok(await page.evaluate(() => {
+    const selection = window.getSelection();
+    const selected = selection.toString().trim();
+    // The PDF viewport intentionally pins pages with a live browser selection.
+    selection.removeAllRanges();
+    return selected;
+  }));
+  check('A double-click in the reader retains the selectable projection and the current question anchor');
   assert.equal(await page.evaluate(() => window.previewFixture.jump()), true);
   await page.waitForFunction(() => [...(CSS.highlights.get('ruler-destination') ?? [])].some(range => range.toString().includes('Highlighted paragraph on page 17.')));
   assert.equal((await visibleWindow()).offscreen, 0);
@@ -179,6 +195,7 @@ try {
   pendingNext.release();
   await page.waitForFunction(expected => window.previewFixture.handled.some(mark => mark.revision === expected && mark.id === 'revision-mark' && mark.page === '5'), nextRevision);
   assert.equal(await preview.getAttribute('data-office-preview-revision'), nextRevision);
+  assert.equal(await preview.locator('[data-anchor-bubble]').count(), 0, 'A changed revision must not reuse stale page rectangles');
   assert.equal(report.requests.length, 2);
   assert.ok(report.requests.every(request => request.method === 'GET' && request.path.endsWith('/preview')));
   check('A revision replacement invalidates the reading copy without any save or acknowledgement');
@@ -200,6 +217,7 @@ try {
   await page.waitForFunction(expected => window.previewFixture.handled.some(mark => mark.revision === expected && mark.id === 'revision-mark' && mark.page === '21'), canonicalRevision);
   assert.ok(report.requests.every(request => request.path.endsWith('/preview') || (request.path.endsWith('/sessions') && request.method === 'POST')));
   check('Canonical byte replacement preserves the pending landing until its exact new PDF moves the passage to page 21');
+  await page.evaluate(() => window.previewFixture.showCard());
   await preview.locator('[data-page="21"] .tdag-textlayer span').filter({ hasText: 'Revision destination passage.' }).dblclick();
   assert.equal(await page.evaluate(() => window.previewFixture.opened), 1);
   check('Double-click keeps the document editing entry available above the read-only PDF child');

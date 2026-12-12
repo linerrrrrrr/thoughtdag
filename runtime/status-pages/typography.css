@@ -1,5 +1,6 @@
 /* These standalone documents can open before the app bundle is available. */
 [data-type-surface="desktop-startup"],
+[data-type-surface="native-document"],
 [data-type-surface="authorization"],
 [data-type-surface="startup-error"] { font-size: 1rem; }
 [data-type-surface="desktop-startup"] h1 { font-size: 1.375rem; }

@@ -5,8 +5,8 @@ import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
 import { COLORS } from './constants';
 import { newNodeWidth } from './node-geometry';
-import { openPdf, processFile, renderPdfRecognitionPage } from './attachments';
-import { loadNodePdfFile } from './attachment-vault';
+import { openPdf, processFile, readFileToAttachment, renderPdfRecognitionPage } from './attachments';
+import { internAttachment, loadNodePdfFile } from './attachment-vault';
 import { finishPdfImport, reportPdfImport } from './pdf-import-progress';
 import { fetchUrlSnapshot, llmCall } from './api';
 import { backgroundCall, apiVisionModels, BACKGROUND_TIMEOUT_MS } from './background-model';
@@ -14,6 +14,7 @@ import { getModelsOnce } from './use-models';
 import { toast, useUiStore } from './ui-store';
 import { t, fmt, useI18n } from '../i18n';
 import { documentCopyText, isEditableDocument } from './document-copy';
+import { blankOfficeBlob, officeMime, type OfficeFormat } from './office-formats';
 import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
@@ -66,16 +67,44 @@ export function buildContentNode(
 export function spawnContentNode(
   kind: 'markdown' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean },
+  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment },
 ): string {
   const st = useStore.getState();
   const node = buildContentNode(kind, position, init, st.nodes);
+  if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
   st.pushHistory();
   const nodes = [...useStore.getState().nodes, node];
   st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
+  if (kind === 'file' && init?.attachment) st.logEvent('material-add', node.id, { type: init.attachment.type });
   st.pushHistory();
   if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(useStore.getState, node.id);
   return node.id;
+}
+
+export function createBlankDocx(position: { x: number; y: number }) {
+  return createBlankOffice(position, 'docx');
+}
+
+/** Assemble and import the package before publishing its node so a failed
+ * conversion or a single Undo never leaves an empty file slot behind. */
+export async function createBlankOffice(position: { x: number; y: number }, format: OfficeFormat) {
+  const project = useProjects.getState().activeId;
+  const current = () => !useProjects.getState().switching && useProjects.getState().activeId === project;
+  if (isViewerMode || !current() || condenseGuard()) return;
+  try {
+    const blob = await blankOfficeBlob(format);
+    if (!current()) return;
+    const name = t(format === 'xlsx' ? 'document.untitledSheet' : format === 'pptx' ? 'document.untitledSlides' : 'document.untitled');
+    const source = await readFileToAttachment(new File([blob], name + '.' + format, { type: officeMime(format) }));
+    if (!source) throw new Error('Invalid blank Office package');
+    const attachment = await internAttachment(source);
+    if (!current() || condenseGuard()) return;
+    const existing = new Set(useStore.getState().nodes.flatMap(node => node.data.attachments?.map(item => item.name) ?? []));
+    for (let i = 2; existing.has(attachment.name); i++) attachment.name = `${name} ${i}.${format}`;
+    return spawnContentNode('file', position, { attachment, findRoom: true });
+  } catch {
+    if (current()) toast('error', t('document.createFailed'));
+  }
 }
 
 /** Save the editable fields together. A runnable's recorded output stays

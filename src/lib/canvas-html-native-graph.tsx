@@ -35,10 +35,10 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
   for (const mark of root.querySelectorAll<HTMLElement>('[data-file-preview-original]')) mark.replaceWith(mark.dataset.filePreviewOriginal ?? '');
   // An open Word reader and its canvas card can share a dirty editing
   // session. Replace only that page viewport with the saved document's pages.
-  const dirty = [...root.querySelectorAll<HTMLElement>('[data-superdoc-dirty="true"]')];
+  const dirty = [...root.querySelectorAll<HTMLElement>('[data-superdoc-dirty="true"], [data-office-document]')];
   const missingPages = [...root.querySelectorAll<HTMLImageElement>('img[data-export-missing-pdf-page]')];
   if (dirty.length || missingPages.length) {
-    const pending = new Set([...dirty.map(editor => editor.dataset.superdocEditor),
+    const pending = new Set([...dirty.map(editor => editor.dataset.officeDocument ?? editor.dataset.superdocEditor),
       ...missingPages.map(img => img.closest<HTMLElement>('[data-pdf-document]')?.dataset.pdfDocument)]);
     const saved = new Map<string | undefined, Element>();
     for (const html of readings.values()) {
@@ -50,6 +50,15 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
       if (!pending.size) break;
     }
     for (const editor of dirty) {
+      if (editor.dataset.officeDocument) {
+        // The editing iframe is detached from the card and the reading
+        // viewport can show a newer draft. Never publish either in an export.
+        const file = saved.get(editor.dataset.officeDocument);
+        editor.replaceChildren(...(file ? [file.cloneNode(true)] : []));
+        editor.style.overflow = 'auto';
+        editor.dataset.officeDirty = 'false';
+        continue;
+      }
       const view = editor.querySelector<HTMLElement>('.docx-view-host');
       if (!view) continue;
       const file = saved.get(editor.dataset.superdocEditor);

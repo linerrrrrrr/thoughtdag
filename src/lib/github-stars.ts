@@ -20,6 +20,7 @@ let inflight: Promise<number | null> | null = null;
 /** The star count, cached; null when unknown and unreachable. */
 export function githubStars(): Promise<number | null> {
   const c = read();
+  if (typeof window !== 'undefined' && window.desktop?.offlineEvaluation) return Promise.resolve(c?.stars ?? null);
   if (c && Date.now() - c.at < TTL_MS) return Promise.resolve(c.stars);
   inflight ??= fetch(API, { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : null))

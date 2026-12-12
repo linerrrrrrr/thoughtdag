@@ -15,6 +15,7 @@ import { NotebookCells } from '../components/NotebookView';
 import type { Attachment, ThoughtData, ThoughtNode } from '../types';
 import { activeSummary, formatStamp } from '../utils';
 import { isDocxDocument, documentCopyText } from './document-copy';
+import { hasNativeOfficeSource } from './office-formats';
 import { loadAttachmentContent, loadDocumentContent } from './attachment-vault';
 import { rehypeUserHighlights } from './rehype-user-highlights';
 import { activeWebReferences } from './web-references';
@@ -26,7 +27,7 @@ import { foldToolCalls } from './tool-markup';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from './agent-activity';
 import { embeddedImage, type canvasHtmlAssets } from './canvas-html-assets';
 import { basenameOf, localTargetOf, rehypeLocalFiles } from './local-target';
-import { docxPagePictures, htmlPagePictures } from './canvas-html-document-pages';
+import { docxPagePictures, htmlPagePictures, officePagePictures } from './canvas-html-document-pages';
 import { remarkFileCitations } from './remark-file-citations';
 import { remarkSourceListNumbers } from './remark-source-list-numbers';
 import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
@@ -200,6 +201,12 @@ async function htmlMaterial(source: string, assets: ReturnType<typeof canvasHtml
 async function attachmentBody(nodeId: string, att: Attachment, highlights: string[], assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
   if (att.opaqueFile) return markdown(att.extractedText ?? '', highlights);
   if (isDocxDocument(att)) return docxBody(att);
+  if (hasNativeOfficeSource(att)) {
+    const pages = await loadDocumentContent(att).then(content => officePagePictures(att, content)).catch(() => '');
+    // Cell values and slide text can contain markup. Preserve them as literal text.
+    const copy = '<pre>' + escapeHtml(documentCopyText(att)) + '</pre>';
+    return pages ? pages + disclosure(t('reader.viewText'), copy) : copy;
+  }
   if (att.type === 'application/pdf') {
     const pages = await renderPdfReadingPages(att);
     const copy = markdown(documentCopyText(att), highlights);

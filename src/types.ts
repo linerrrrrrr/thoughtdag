@@ -22,6 +22,11 @@ export interface Attachment {
   documentFrozen?: boolean;
   /** Last synchronized content digest of the application-owned working file. */
   nodeFileRevision?: string;
+  /** First attachment bound to this canvas file. Copies receive their own identity. */
+  officeFileId?: string;
+  officeNodeId?: string;
+  /** Compact navigation index derived from the last saved workbook or presentation. */
+  officeIndex?: import('./lib/office-index').OfficeOverview;
   /** Relative working path carried in portable canvas backups. */
   treePath?: string;
   opaqueFile?: boolean;
@@ -43,7 +48,7 @@ export interface Attachment {
   docxPaper?: import('./lib/docx-paper').DocxPaper;
   docxPreviewTables?: import('./lib/docx-preview-tables').DocxPreviewTable[];
   editedHtml?: string; // saved rich-text working copy; editedText is its model-readable projection
-  /** Immutable native DOCX revision in the vault; the original content is unchanged. */
+  /** Immutable Office revision. Keep the legacy field names for portable backups and undo. */
   editedDocxRevision?: string;
   /** Native revision bytes are inlined only for self-contained imports and exports. */
   editedDocxContent?: string;
@@ -54,6 +59,8 @@ export interface Attachment {
   pdfAnnotations?: PdfAnnotation[]; // local original-page marks; never included in model text implicitly
   /** Reading positions of explicit highlights in the saved document body. */
   documentHighlights?: DocumentHighlight[];
+  /** Paragraph headings from the original or last committed DOCX main story. */
+  docxChapters?: import('./lib/docx-chapters').DocxChapter[];
   extractedBy?: string; // which model produced extractedText (extraction provenance)
   pageImages?: string[]; // rendered page images as base64 PNG (PDF)
   /** a notebook's figures, in output order — the image channel of a .ipynb
@@ -567,6 +574,10 @@ export interface ThoughtData extends Record<string, unknown> {
   anchor?: {
     page: number;
     rects?: PdfAnnotation['rects'];
+    /** Exact native selection target. Only revisit against the captured revision. */
+    officeTarget?: { fileId: string; revision: string; page?: number; sheet?: string; range?: string };
+    /** The immutable Office revision whose projected pages supplied these rectangles. */
+    docxRevision?: string;
     /** Further pages of the same selection, each in its own page coordinates. */
     additionalPages?: Pick<PdfAnnotation, 'page' | 'rects'>[];
     /** The attachment this anchor points into. Lets edge-less clip nodes

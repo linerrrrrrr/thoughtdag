@@ -246,7 +246,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const openReaderAtAnchor = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!data.anchor || !anchorMaterialId) return;
-    useUiStore.getState().setReaderNodeId(anchorMaterialId, { page: data.anchor.page, attachmentId: data.anchor.attId, threadId: id });
+    useUiStore.getState().setReaderNodeId(anchorMaterialId, { page: data.anchor.page, attachmentId: data.anchor.attId, threadId: id, officeTarget: data.anchor.officeTarget });
   };
 
   // React Flow mounts new nodes visibility:hidden until measured, so the
@@ -692,9 +692,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           data-cursor="neutral" onMouseUp={event => highlighter.markConversationSelection(event, id)}>
           {data.anchor && anchorMaterialId && (
             <button onClick={openReaderAtAnchor} data-open-export-reader={anchorMaterialId} data-export-page={data.anchor.page}
-              data-tooltip={fmt(t('node.openAtPage'), { n: data.anchor.page })}
+              data-tooltip={data.anchor.officeTarget?.sheet ?? fmt(t('node.openAtPage'), { n: data.anchor.page })}
               className="self-start shrink-0 mb-2 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors">
-              p.{data.anchor.page}
+              {data.anchor.officeTarget?.range ?? `p.${data.anchor.page}`}
             </button>
           )}
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-user-message]" editor="[data-canvas-question-editor]"

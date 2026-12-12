@@ -92,6 +92,13 @@ try {
   await root().locator('[data-pdf-page][data-page="2"]').waitFor();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.__rf.setViewport({ x: 50, y: 20, zoom: 1 }, { duration: 0 }));
+  // Wait for the rendered transform as well as the store. A busy renderer
+  // can still be showing the initial fit when the viewport promise resolves.
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.react-flow__viewport');
+    const matrix = element && new DOMMatrix(getComputedStyle(element).transform);
+    return matrix && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.e - 50) < .1 && Math.abs(matrix.f - 20) < .1;
+  });
   await settle();
   assert.equal(await root().locator('[data-pdf-page]').count(), 2);
   assert.equal(await canvasNode().locator('[data-document-edit], [data-document-copy-editor], [data-rich-document-editor]').count(), 0);

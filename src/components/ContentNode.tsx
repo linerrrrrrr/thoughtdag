@@ -31,7 +31,8 @@ import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
 import { recallSourceLine } from '../lib/recall';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { hasNativeDocxSource, isEditableDocument } from '../lib/document-copy';
+import { hasNativeOfficeSource } from '../lib/office-formats';
+import { isEditableDocument } from '../lib/document-copy';
 import DocumentAttachmentCard from './DocumentAttachmentCard';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { pixelDimension } from '../lib/node-content-height';
@@ -150,7 +151,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     t(markdownDraft.hasDraft ? 'reader.resumeMarkdown' : 'content.editMarkdown'), 'doubleClick', () => setEditing(true));
 
   const attachments = data.attachments || [];
-  const singleNativeDocument = kind === 'file' && attachments.length === 1 && hasNativeDocxSource(attachments[0]);
+  const singleNativeDocument = kind === 'file' && attachments.length === 1 && hasNativeOfficeSource(attachments[0]);
   const fileTypes = [...new Set(attachments.map(att => fileIdentity(att.name).extension).filter(Boolean))];
   const materialLabel = t(kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
   const linkLoading = kind === 'link' && !data.question && !data.linkSnapshotHtml && !data.linkTitle?.startsWith('⚠');
@@ -317,7 +318,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         </div>
         <div className="nodrag nopan flex items-center gap-1 shrink-0">
           {kind === 'file' && <div ref={setDocumentActionsHost} className="material-document-actions" />}
-          {kind === 'file' && attachments.length === 1 && !hasNativeDocxSource(attachments[0])
+          {kind === 'file' && attachments.length === 1 && !hasNativeOfficeSource(attachments[0])
             && <DocumentOriginalButton attachment={attachments[0]} compact />}
           {kind === 'file' && !isViewerMode && attachments.length === 1 && hasNodeFileHost() && window.desktopLocal?.reveal &&
             <button type="button" data-export-omit="files" aria-label={t('local.reveal')}

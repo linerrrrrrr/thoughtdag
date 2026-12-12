@@ -34,6 +34,9 @@ for (const envFile of ['.env.local', '.env']) {
 // the desktop profile, but an existing profile must first be migrated rather
 // than silently opening an empty one under the new location.
 const dataDirArg = process.argv.find((a) => a.startsWith('--user-data-dir='));
+const isolatedTest = Boolean(dataDirArg && process.env.THOUGHTDAG_ISOLATED_TEST === '1');
+const nativeBuild = app.isPackaged && require('./package.json').documentRuntime === 'native-evaluation';
+const evaluationBuild = nativeBuild || (app.isPackaged && require('./package.json').documentRuntime === 'wasm-evaluation');
 let dataDir = dataDirArg ? path.resolve(dataDirArg.slice('--user-data-dir='.length)) : null;
 const { projectStorage } = require(path.join(ROOT, 'runtime', 'project-storage.cjs'));
 const packagedHome = app.isPackaged ? (dataDir ?? app.getPath('userData')) : undefined;
@@ -212,10 +215,12 @@ async function waitReady(port, tries = 120) {
 }
 
 async function boot() {
-  // Installed copies read office connection settings on each launch. Keeping
-  // these outside the bundled payload also preserves them across app updates.
+  // Evaluation packages are self-contained, even if a previous installation
+  // used a server. A corrupt engine must surface an error instead of switching.
+  const embedded = app.isPackaged ? evaluationBuild && !nativeBuild
+    : process.env.THOUGHTDAG_EMBEDDED_OFFICE === '1';
   const { loadDesktopOfficeEnvironment } = require(path.join(ROOT, 'runtime', 'desktop-office-config.cjs'));
-  const officeEnvironment = await loadDesktopOfficeEnvironment(app.getPath('userData'));
+  const officeEnvironment = embedded ? {} : await loadDesktopOfficeEnvironment(app.getPath('userData'));
   const webDir = app.isPackaged ? path.join(ROOT, 'dist')
     : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs')).desktopWebDir(ROOT);
   // Direct launches (including electron .) must prepare the checkout as well.
@@ -245,6 +250,8 @@ async function boot() {
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
     env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
+      THOUGHTDAG_EMBEDDED_OFFICE: embedded ? '1' : '0',
+      ...(app.isPackaged && { THOUGHTDAG_NATIVE_OFFICE: nativeBuild ? '1' : '0' }),
       THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',
@@ -265,7 +272,10 @@ async function boot() {
     // Alt reveals the native commands without reserving a row above the canvas.
     autoHideMenuBar: process.platform !== 'darwin',
     backgroundColor: windowBackground(),
-    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: evaluationBuild ? ['--thoughtdag-offline-evaluation'] : [],
+    },
   });
   if (taskbarDetails) {
     win.setAppDetails({ ...taskbarDetails, relaunchDisplayName: win.getTitle() });
@@ -764,10 +774,12 @@ if (!lock) {
   app.quit();
 } else {
   // Canvas links from search results can open an existing canvas and node.
-  if (process.defaultApp && process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient('thoughtdag', process.execPath, [path.resolve(process.argv[1])]);
-  } else {
-    app.setAsDefaultProtocolClient('thoughtdag');
+  if (!isolatedTest) {
+    if (process.defaultApp && process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient('thoughtdag', process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient('thoughtdag');
+    }
   }
   let pendingDeepLink = process.argv.find((a) => typeof a === 'string' && a.startsWith('thoughtdag://')) ?? null;
   const deliverDeepLink = (url) => {
@@ -801,7 +813,7 @@ if (!lock) {
     setupShell();
     setupAgentSessions();
     setupAgents();
-    if (app.isPackaged) {
+    if (app.isPackaged && !isolatedTest && !evaluationBuild) {
       setupAutoUpdate();
     } else {
       // dev shell: the menu entry exists (preload is loaded), so answer honestly

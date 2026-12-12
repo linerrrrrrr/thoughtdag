@@ -4,7 +4,7 @@ import type { Attachment } from '../types';
 import { useT } from '../i18n';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { hasNativeDocxSource } from '../lib/document-copy';
+import { attachmentOfficeFormat, hasNativeOfficeSource } from '../lib/office-formats';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { confirmDialog, toast } from '../lib/ui-store';
 
@@ -27,9 +27,9 @@ export default function DocumentFreezeButton({ nodeId, attachment }: { nodeId: s
     };
     setPending(true);
     try {
-      if (!frozen && hasNativeDocxSource(attachment)) {
+      if (!frozen && hasNativeOfficeSource(attachment)) {
         const { discoverDocumentEngine } = await import('../lib/document-engine');
-        const engine = await discoverDocumentEngine();
+        const engine = attachmentOfficeFormat(attachment) === 'docx' ? await discoverDocumentEngine() : 'office';
         const prepareFreeze = engine === 'office'
           ? (await import('../lib/office-document-session')).prepareOfficeFreeze
           : (await import('../lib/docx-session')).prepareDocxFreeze;

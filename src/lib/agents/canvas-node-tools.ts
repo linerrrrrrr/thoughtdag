@@ -12,6 +12,7 @@ import { nodeDraftKey } from '../node-draft-key';
 import { isViewerMode } from '../viewer';
 import { recordAgentSourceEdit } from './source-edits';
 import { placeTreeFile } from '../canvas-files';
+import { hasNativeOfficeSource } from '../office-formats';
 import { validCanvasPath } from '../canvas-file-layout';
 import { isFileMaterial, openNodeFile } from '../node-files';
 
@@ -93,6 +94,13 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     return { nodeNumber: node.data.nodeNumber, ...version };
   }
 
+  let office: Promise<ReturnType<typeof import('./office-tools').officeTools>> | undefined;
+  const resolveOffice = (number: number) => {
+    const node = currentCanvas().state.nodes.find(item => item.data.nodeNumber === number);
+    if (!node || !allowed.has(node.id) || node.id === nodeId) throw new Error('Office file unavailable to this turn.');
+    return node;
+  };
+
   function execute(name: string, input: unknown, assertTurnCurrent?: () => void) {
     assertTurnCurrent?.();
     const { state, owner } = currentCanvas();
@@ -102,6 +110,14 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
       return { nodes: state.nodes.filter(node => node.id !== nodeId && allowed.has(node.id) && readableKind(node.data.stepKind))
         .map(({ data }) => ({ nodeNumber: data.nodeNumber, kind: data.stepKind, displayName: data.displayName ?? '',
           preview: (data.stepKind === 'file' ? data.attachments?.[0]?.name ?? '' : data.question.split('\n', 1)[0]).slice(0, 120) })) };
+    }
+    if (name === 'canvas_read_office' || name === 'canvas_propose_office') {
+      office ??= import('./office-tools').then(module => module.officeTools(canvasId, resolveOffice, signal));
+      const guard = () => { assertTurnCurrent?.(); currentCanvas(); };
+      return office.then(async tools => {
+        guard();
+        return name === 'canvas_read_office' ? tools.read(Number(args.nodeNumber), args, guard) : tools.propose(args.changes, guard);
+      });
     }
     const { source, displayName } = args;
     if (source !== undefined && typeof source !== 'string') throw new Error('source must be a string.');
@@ -143,6 +159,9 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
       throw new Error('No available node with that number in this turn. Use canvas_list_nodes.');
     }
     if (kind === 'file') {
+      if (name === 'canvas_edit_node' && node.data.attachments?.some(hasNativeOfficeSource)) {
+        throw new Error('Office documents require canvas_read_office and canvas_propose_office for review.');
+      }
       if (name === 'canvas_edit_node') throw new Error('Edit the native file using its filePath (relative to the visible canvas folder). File nodes do not accept source edits.');
       const attachments = node.data.attachments?.filter(isFileMaterial) ?? [];
       if (attachments.length !== 1) throw new Error('This file node does not have a single native file.');

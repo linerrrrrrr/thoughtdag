@@ -5,6 +5,7 @@ import { sameGraph } from '../store/slices/history';
 import { t } from '../i18n';
 import { loadAttachmentContent, loadDocumentContent, loadNodePdfFile, nodeFileVaultKey } from './attachment-vault';
 import { hasNativeDocxSource, isDocxDocument } from './document-copy';
+import { attachmentOfficeFormat, hasNativeOfficeSource, officeFormat } from './office-formats';
 import { diskStorageNamespace, supportsVaultFileEnsure } from './disk-storage';
 import { LARGE_PDF_BYTES } from './large-pdf-jobs';
 import { fileEditPreview } from './document-edit-preview';
@@ -45,7 +46,7 @@ function current(key: ManagedFileKey): Attachment | undefined {
   return useStore.getState().nodes.find(n => n.id === key.nodeId)?.data.attachments?.find(a => a.id === key.attachmentId);
 }
 
-const binary = (a: Attachment) => a.opaqueFile || hasNativeDocxSource(a) || a.type === 'application/pdf' || a.type.startsWith('image/');
+const binary = (a: Attachment) => a.opaqueFile || hasNativeOfficeSource(a) || a.type === 'application/pdf' || a.type.startsWith('image/');
 function encodeText(text: string) {
   const bytes = new TextEncoder().encode(text);
   let chars = '';
@@ -53,7 +54,7 @@ function encodeText(text: string) {
   return btoa(chars);
 }
 export async function nodeAttachmentBytes(att: Attachment) {
-  if (hasNativeDocxSource(att)) return loadDocumentContent(att);
+  if (hasNativeOfficeSource(att)) return loadDocumentContent(att);
   if (att.type === 'application/pdf') return loadNodePdfFile(att);
   const content = await loadAttachmentContent(att);
   return binary(att) ? content : encodeText(content);
@@ -71,7 +72,7 @@ async function accept(key: ManagedFileKey, att: Attachment, value: string, revis
   };
   if (!stillCurrent()) throw new Error(t('document.editChanged'));
   const group = editGroups.get(identity(key));
-  if (hasNativeDocxSource(att) || att.type === 'application/pdf') {
+  if (hasNativeOfficeSource(att) || att.type === 'application/pdf') {
     const { applyNodeFile } = await import('./node-file-edits');
     await applyNodeFile(key.canvasId, key.nodeId, att, value, 'base64', stillCurrent, revision);
   } else {
@@ -96,9 +97,9 @@ async function accept(key: ManagedFileKey, att: Attachment, value: string, revis
 }
 
 function remember(key: ManagedFileKey, file: ManagedFileState, att: Attachment) {
-  const { path, relativePath, previewPath, revision } = file;
+  const { path, relativePath, previewPath, revision, officeNodeId, officeFileId } = file;
   // Never keep binary response bodies in the polling index.
-  tracked.set(identity(key), { key, file: { path, relativePath, previewPath, revision }, attachment: att });
+  tracked.set(identity(key), { key, file: { path, relativePath, previewPath, revision, officeNodeId, officeFileId }, attachment: att });
 }
 
 async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<ManagedFileState | null> {
@@ -147,7 +148,19 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
   if (!live || !sameBytes(live, att) || att.nodeFileRevision !== live.nodeFileRevision) throw new Error(t('document.editChanged'));
   if (file.base64 !== undefined) await accept(key, live, file.base64, file.revision);
   else if (live.nodeFileRevision !== file.revision) useStore.getState().setAttachmentData(key.nodeId, att.id, { nodeFileRevision: file.revision });
-  const updated = current(key);
+  let updated = current(key);
+  if (updated && file.officeFileId && hasNativeOfficeSource(updated) && file.relativePath &&
+    (updated.officeFileId !== file.officeFileId || updated.officeNodeId !== file.officeNodeId || updated.treePath !== file.relativePath)) {
+    const name = file.relativePath.split('/').at(-1)!;
+    // Preserve a custom display label. Follow a renamed working file if it
+    // previously supplied the label and still has the same native format.
+    const rename = updated.treePath?.split('/').at(-1) === updated.name && officeFormat(name) === attachmentOfficeFormat(updated);
+    useStore.getState().setAttachmentData(key.nodeId, att.id, {
+      officeNodeId: file.officeNodeId, officeFileId: file.officeFileId, treePath: file.relativePath,
+      ...(rename && { name }),
+    });
+    updated = current(key);
+  }
   if (updated) remember(key, file, updated);
   return file;
 }
