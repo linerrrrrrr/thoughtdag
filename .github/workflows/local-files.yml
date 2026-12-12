@@ -28,7 +28,7 @@ on:
       - 'package*.json'
       - '.github/workflows/local-files.yml'
   push:
-    branches: [main, codex/development]
+    branches: [main]
 
 permissions:
   contents: read

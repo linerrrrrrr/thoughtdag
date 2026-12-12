@@ -12,7 +12,7 @@ on:
       - 'package*.json'
       - '.github/workflows/canvas-library.yml'
   push:
-    branches: [main, codex/development]
+    branches: [main]
     paths:
       - 'src/components/CanvasLibrary*'
       - 'src/components/ProjectUuid.tsx'
