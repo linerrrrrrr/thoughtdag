@@ -357,6 +357,7 @@ async function handleStream(body) {
           if (buf) { emittedChars += buf.length; push('text', buf); }
         };
 
+        let finalPass = result;
         for await (const part of result.fullStream) {
           if (part.type === 'text-delta') emitFiltered(part.text);
           else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
@@ -374,6 +375,7 @@ async function handleStream(body) {
             model: entry.model(), system: prompt.system, messages: prompt.messages,
             providerOptions: entry.providerOptions, abortSignal,
           });
+          finalPass = retry;
           for await (const part of retry.fullStream) {
             if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
             else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
@@ -405,6 +407,7 @@ async function handleStream(body) {
             ],
             providerOptions: entry.providerOptions,
           });
+          finalPass = synth;
           for await (const part of synth.fullStream) {
             if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
             else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
@@ -414,15 +417,15 @@ async function handleStream(body) {
         }
 
         if (abortSignal.aborted) return;
+        const finishReason = await finalPass.finishReason.catch(() => 'unknown');
         if (emittedChars === 0) {
           // Still nothing after the fallback: surface WHY (finish reason is
           // the diagnosis: 'length' = token budget, 'content-filter', ...)
-          const fr = await result.finishReason.catch(() => 'unknown');
-          write({ error: `Model produced no text (finish: ${fr}, model: ${actualModelId}${useOnline ? ' via :online' : ''})` });
+          write({ error: `Model produced no text (finish: ${finishReason}, model: ${actualModelId}${useOnline ? ' via :online' : ''})` });
         }
         if (sources.length > 0) write({ sources });
         const usage = await result.totalUsage;
-        write({ model: actualModelId, usage });
+        write({ model: actualModelId, usage, finishReason });
       } catch (err) {
         if (abortSignal.aborted) return;
         flushBuf(); // deliver whatever was buffered before the failure
@@ -449,7 +452,8 @@ async function handleStream(body) {
               }
               flushBuf();
               const usage = await rescue.totalUsage.catch(() => null);
-              write({ model: reroutedFrom, usage });
+              const finishReason = await rescue.finishReason.catch(() => 'unknown');
+              write({ model: reroutedFrom, usage, finishReason });
               finish();
               return;
             }

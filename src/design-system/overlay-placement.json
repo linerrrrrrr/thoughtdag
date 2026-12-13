@@ -256,16 +256,6 @@
           ]
         },
         {
-          "id": "docx-pen",
-          "name": "Word 文档荧光笔调色板",
-          "entry": "点击／触摸文档工具栏的荧光笔颜色箭头，或聚焦荧光笔及颜色箭头后按 ↓ 打开颜色面板。",
-          "natural": "贴当前工具栏的荧光笔颜色箭头，右边对齐，间隔 4 个界面单位。",
-          "coexistence": "节点上方的文档工具栏和阅读器内工具栏复用此面板。退出调色板后仍可编辑文档。",
-          "evidence": [
-            "src/components/DocxHighlighterButton.tsx#data-docx-pen-palette"
-          ]
-        },
-        {
           "id": "focus-more",
           "name": "节点详情的更多操作",
           "entry": "右侧节点详情标题栏省略号",
@@ -680,39 +670,28 @@
           ]
         },
         {
-          "id": "docx-tools",
-          "name": "Word 文档工具栏",
-          "entry": "在画布节点或阅读器中激活文档编辑工具",
-          "natural": "画布上贴文档节点上方、左边对齐。阅读器内放在该阅读器预留的文档工具栏位置。",
-          "fallback": "画布上依次尝试节点下、右、左侧，再选遮挡较少的上下边。节点离开可用区时隐藏，平移、缩放后重算。阅读器内随其布局。",
-          "coexistence": "工具栏跟随活动文档，可承载荧光笔调色板或行内命令表单。",
-          "evidence": [
-            "src/components/SuperDocEditor.tsx#data-superdoc-toolbar",
-            "src/lib/docx-toolbar-position.ts#anchorDocxToolbar"
-          ]
-        },
-        {
           "id": "docx-preview",
           "name": "文档修改预览",
-          "entry": "当前 Word 附件收到可展示的文件修改预览，且编辑器没有未保存修改或进行中的保存",
-          "natural": "覆盖该 Word 编辑区，顶端让出文档操作区。",
+          "entry": "文档阅读区收到可定位的修改预览，且当前会话没有冲突、草稿或进行中的保存。",
+          "natural": "覆盖阅读页，保留文件操作和编辑入口。",
           "fallback": "限定在当前文档宿主内，正文内部滚动到替换位置。",
           "evidence": [
             "src/components/DocumentEditPreview.tsx#data-document-edit-preview",
-            "src/components/SuperDocEditor.tsx#<DocumentEditPreview",
-            "src/components/SuperDocEditor.css#.docx-edit-preview {"
+            "src/components/OfficeDocumentEditor.tsx#<DocumentEditPreview",
+            "src/components/OfficeDocumentEditor.css#.docx-edit-preview {"
           ]
         },
         {
-          "id": "docx-state",
-          "name": "文档加载与切换编辑位置提示",
-          "entry": "文档引擎正在加载，或同一附件的活动编辑区在另一处。",
-          "natural": "覆盖当前 Word 编辑区，留出顶部操作区。",
-          "fallback": "使用当前宿主的可用宽高，随宿主尺寸变化。",
-          "coexistence": "同一编辑会话在节点与阅读器间移交，当前非活动宿主可显示「在这里编辑」。",
+          "id": "office-state",
+          "name": "办公文档编辑入口与加载提示",
+          "entry": "在画布节点或阅读器打开文档、表格或演示文稿。",
+          "natural": "编辑入口在阅读页右下角。加载状态和连接错误覆盖当前文档区，顶部文件操作区保持可见。",
+          "fallback": "提示随文档区调整宽高，文字和重试按钮可换行。",
+          "coexistence": "节点与阅读器共用编辑会话。在另一处选择「在此继续编辑」可转移编辑位置。",
           "evidence": [
-            "src/components/SuperDocEditor.tsx#docx-return-view",
-            "src/components/SuperDocEditor.css#.docx-load-state, .docx-return-view"
+            "src/components/OfficeDocumentEditor.tsx#data-office-claim",
+            "src/components/OfficeDocumentEditor.css#.office-document-state {",
+            "src/components/OfficeDocumentEditor.css#.office-document-open {"
           ]
         },
         {
@@ -888,13 +867,12 @@
         {
           "id": "native-file",
           "name": "选择文件与下载另存为",
-          "entry": "导入画布、从文档开始、上传附件、文档插图。导出下载时，浏览器也可按用户偏好询问保存位置。",
+          "entry": "导入画布、从文档开始、上传附件。导出下载时，浏览器也可按用户偏好询问保存位置。",
           "natural": "由当前应用窗口唤起浏览器或系统的文件界面。",
           "fallback": "文件窗口的放置由宿主决定。下载是否出现另存为窗口，取决于浏览器设置。",
           "evidence": [
             "src/components/LandingPage.tsx#type=\"file\"",
             "src/components/ProjectSwitcher.tsx#type=\"file\"",
-            "src/components/SuperDocToolbar.tsx#type=\"file\"",
             "src/lib/export.ts#function downloadFile"
           ]
         },
@@ -914,23 +892,12 @@
         {
           "id": "native-select",
           "name": "原生下拉选项",
-          "entry": "窄屏设置的分类、文档字体或字号、模型选项等原生下拉控件",
+          "entry": "窄屏设置的分类、文档概览、模型选项等原生下拉控件",
           "natural": "浏览器以当前选择控件为入口，在各平台用原生列表或选择面板显示。",
           "evidence": [
             "src/components/ui/SettingsNavigation.tsx#data-settings-select",
-            "src/components/SuperDocToolbar.tsx#data-docx-font",
+            "src/components/OfficeDocumentEditor.tsx#data-office-overview",
             "src/components/ui/CondenseDialog.tsx#data-condense-model"
-          ]
-        },
-        {
-          "id": "native-color",
-          "name": "原生颜色选择器",
-          "entry": "点击文档的文字颜色、底色或自定义荧光笔颜色",
-          "natural": "交由浏览器显示原生颜色面板。",
-          "evidence": [
-            "src/components/RichDocumentEditor.tsx#type=\"color\"",
-            "src/components/SuperDocToolbar.tsx#type=\"color\"",
-            "src/components/DocxHighlighterButton.tsx#type=\"color\""
           ]
         },
         {
@@ -953,9 +920,22 @@
           ]
         },
         {
+          "id": "desktop-waiting",
+          "name": "桌面后台审批与提问",
+          "entry": "运行中的 Agent 等待批准、选择或输入，主窗口失焦、最小化或已隐藏",
+          "natural": "指针所在屏幕工作区的右下角。小窗置顶，出现时保留当前软件的键盘焦点。",
+          "fallback": "内容过长时在窗内滚动，顶部的关闭和返回画布按钮保持可用。",
+          "coexistence": "同一时间显示一项，点「查看并处理」展开原卡片。关闭提醒保留待办，返回画布可在节点上继续处理。",
+          "evidence": [
+            "desktop/waiting-popup.cjs#showIfNeeded",
+            "src/waiting-popup.tsx#WaitingPopup",
+            "src/lib/agents/waiting.ts#notifyDesktop"
+          ]
+        },
+        {
           "id": "system-notification",
-          "name": "后台审批／提问通知",
-          "entry": "应用在后台且已有通知权限时，运行中的 Agent 请求人工输入",
+          "name": "浏览器后台审批与提问通知",
+          "entry": "网页在后台且已有通知权限时，运行中的 Agent 请求人工输入",
           "natural": "操作系统的通知位置或通知中心。",
           "coexistence": "画布内等待状态继续显示，点系统通知会聚焦应用并定位到对应节点。",
           "evidence": [
@@ -965,13 +945,13 @@
         {
           "id": "leave-page",
           "name": "离开页面时的未保存提示",
-          "entry": "存在未落盘的数据或未保存的 Word 编辑时，尝试关闭或刷新页面",
+          "entry": "存在未落盘的数据或未保存的办公文档时，尝试关闭或刷新页面",
           "natural": "由浏览器决定是否以及在哪里显示离开页面确认。",
           "coexistence": "浏览器中选择留下后可查看应用内保存提示。桌面版直接显示保存提示。",
           "evidence": [
             "src/lib/persistence.ts#beforeunload",
             "src/lib/pdf-document-cache.ts#beforeunload",
-            "src/lib/docx-session.ts#beforeunload"
+            "src/lib/office-document-session.ts#beforeunload"
           ]
         },
         {
@@ -1012,12 +992,10 @@
     },
     {
       "name": "在原处展开的表单和行",
-      "position": "连接设置的工作目录与审批项在设置行下方展开。Word 的插入表格／链接面板在工具栏内另起一行。PDF 模式按钮在节点或阅读器的文档工具区。常规消息复制失败也可在行内显示，节点回答底栏的浮动变体已单列。",
+      "position": "工作目录直接显示路径，添加路径、配置权限和选择模型来源在原处展开。PDF 模式按钮在节点或阅读器的文档工具区。常规消息复制失败也可在行内显示，节点回答底栏的浮动变体已单列。",
       "evidence": [
-        "src/components/ui/AgentCwdChip.tsx#data-agent-cwd-menu",
+        "src/components/ui/AgentCwdChip.tsx#data-agent-cwd-form",
         "src/components/ui/AgentPermissionChip.tsx#data-agent-permission-menu",
-        "src/components/SuperDocToolbar.tsx#data-docx-command-panel",
-        "src/components/SuperDocToolbar.css#.native-document-command-panel {",
         "src/components/PdfDocumentView.tsx#data-pdf-mode"
       ]
     },

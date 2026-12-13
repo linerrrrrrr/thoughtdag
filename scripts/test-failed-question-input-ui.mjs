@@ -111,9 +111,10 @@ try {
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
   }, { nodeId, catalog });
   await canvasInput().waitFor();
-  await page.waitForTimeout(400);
-  await page.evaluate(() => window.__rf.setViewport({ x: 70, y: 150, zoom: 1 }, { duration: 0 }));
   await openPanel();
+  // Opening details shifts the canvas origin. Frame both nodes after the initial camera move.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__rf.setViewport({ x: 70, y: 150, zoom: 1 }, { duration: 0 }));
   const question = '看不懂这是什么意思';
   await canvasInput().fill(question);
   await sendApi(() => canvasInput().press('Enter'));
@@ -125,6 +126,8 @@ try {
   assert.equal(await canvasInput('other-input').evaluate(el => el === document.activeElement), true);
   pass('An API failure restores both question inputs with Send only, without stealing another input focus');
 
+  await card().locator('.question-composer').click({ position: { x: 4, y: 10 } });
+  assert.ok(await canvasInput().evaluate(el => el === document.activeElement), 'A click in the retry frame resumes editing');
   await canvasInput().fill('画布修改后的问题');
   assert.equal(await panelInput().inputValue(), '画布修改后的问题');
   await panelInput().fill('');

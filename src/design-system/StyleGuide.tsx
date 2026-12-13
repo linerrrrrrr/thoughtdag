@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { AlignHorizontalJustifyStart, BookOpen, Check, ChevronDown, Copy, LoaderCircle, MoreHorizontal, Pencil, RotateCcw, Settings2, Trash2, Wrench } from 'lucide-react';
 
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { focusComposerBackground } from '../lib/editor-focus';
 
 type Language = 'zh' | 'en';
 type CopyPair = readonly [string, string];
@@ -225,7 +226,9 @@ function EditingSpecimen({ t }: { t: Translate }) {
       </select></label>
     </div>
     <label htmlFor={id} className="ds-field-label">{t('textareaLabel')}</label>
-    <div data-editor-frame={kind === 'composer' ? 'composer' : undefined}>
+    <div data-editor-frame={kind === 'composer' ? 'composer' : undefined}
+      data-cursor={kind === 'composer' && state === 'writable' ? 'text' : 'native'}
+      onMouseDown={kind === 'composer' ? focusComposerBackground : undefined}>
       {kind === 'field'
         ? <input {...sample} data-editor="field" className="w-full" onChange={event => changeDraft(event.target.value)} />
         : <textarea {...sample} data-editor={kind === 'composer' ? 'embedded' : kind}

@@ -1,6 +1,7 @@
 import type { ContextMessage, ImageAttachment } from '../api';
 import type { ThoughtNode } from '../../types';
 import { canonicalStringify, sha256Hex } from '../context-bundle';
+import { sameHostPath } from './cwd-path';
 
 export type CodexResponseItem = { type: string; [key: string]: unknown };
 export interface CodexHistoryMapping {
@@ -136,15 +137,14 @@ export async function compileCodexHistory(messages: ContextMessage[], nodes: Tho
 
 /** Resume only a byte-equivalent prefix in the same working directory. Backend
  * checks the persisted checkpoint again to detect updates outside this canvas. */
-export async function selectCodexBase(history: CodexHistoryRequest, instructions: string, nodes: ThoughtNode[], cwd: string): Promise<void> {
-  const normalize = (value: string) => { const s = value.replace(/\\/g, '/').replace(/\/+$/, ''); return /^[a-z]:/i.test(s) ? s.toLowerCase() : s; };
+export async function selectCodexBase(history: CodexHistoryRequest, instructions: string, nodes: ThoughtNode[], cwd: string, workspaceRevision?: string): Promise<void> {
   const candidates = nodes.filter((node) => {
     const record = nativeRecord(node);
     const session = node.data.agentSession;
     return record?.checkpoint && record.turnId && record.outputFingerprint && record.itemCount != null
-      && record.itemCount <= history.items.length && session?.sessionFile && typeof session.cwd === 'string' && normalize(session.cwd) === normalize(cwd)
+      && record.itemCount <= history.items.length && session?.sessionFile && typeof session.cwd === 'string' && sameHostPath(session.cwd, cwd)
       && history.mappings.some((mapping) => mapping.nodeId === node.id && mapping.representation === 'native' && mapping.turnId === record.turnId && mapping.itemEnd === record.itemCount)
-      && session.sessionId === record.threadId;
+      && session.sessionId === record.threadId && session.workspaceRevision === workspaceRevision;
   }).sort((a, b) => (nativeRecord(b)!.itemCount ?? 0) - (nativeRecord(a)!.itemCount ?? 0));
   for (const node of candidates) {
     const record = nativeRecord(node)!;

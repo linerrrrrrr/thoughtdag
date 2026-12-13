@@ -2,7 +2,7 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { generateId } from '../utils';
 import { COLORS, EDGE_ARROW_GEOMETRY } from './constants';
-import { newNodeWidth } from './node-geometry';
+import { newNodeWidth, workingCardWidth } from './node-geometry';
 import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
 import { useUiStore } from './ui-store';
@@ -52,7 +52,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
   if (mark && (!rulerParent || resolveRulerHandle(rulerParent.data, mark) !== mark)) return null;
   const node: ThoughtNode = {
     id, type: 'thought', position: options.position ?? { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
-    width: newNodeWidth(state.nodes),
+    width: parent ? workingCardWidth(parent) : newNodeWidth(state.nodes),
     data: {
       question: '', response: '', responses: [], responseIndex: -1,
       createdAt: new Date().toISOString(),

@@ -1,6 +1,8 @@
 import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { buildContext, type MessageSource } from '../store/context-builder';
 import { attachmentFingerprint } from './attachment-fingerprint';
+import { visibleHighlights } from './highlight-match';
+import { shownGuidance } from './prompt-queue/canvas-data';
 import { countTokens } from '../utils';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
@@ -111,6 +113,28 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function attachmentSnapshot(a: Attachment) {
+  return {
+    id: a.id, name: a.name, type: a.type, fingerprint: attachmentFingerprint(a),
+    extractedText: a.extractedText, editedText: a.editedText, editedHtml: a.editedHtml,
+    editedDocxRevision: a.editedDocxRevision, renderMode: a.renderMode,
+  };
+}
+
+function instructionSnapshot({ data }: ThoughtNode) {
+  const records = shownGuidance(data);
+  return records.length ? records.map(record => ({
+    text: record.text, attachments: record.attachments.map(attachmentSnapshot),
+  })) : undefined;
+}
+
+function highlightSnapshot({ data }: ThoughtNode) {
+  if (data.highlightMode !== 'tag' && data.highlightMode !== 'filter') return;
+  const marks = visibleHighlights(data).filter(mark => !mark.attachmentId);
+  return marks.length ? marks.map(({ source, text, codeBlock, guidanceId }) =>
+    source || codeBlock || guidanceId ? { source, text, codeBlock, guidanceId } : text) : undefined;
+}
+
 /** The SEMANTIC snapshot of a graph: everything that can change what a
  *  model sees, nothing that can't. Positions, sizes, collapse and other
  *  view states are deliberately absent — moving a card is not a new
@@ -129,23 +153,13 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
       archived: n.data.archived || undefined,
       highlightMode: n.data.highlightMode !== 'off' ? n.data.highlightMode : undefined,
       // Reading-only marks cannot change context identity or invalidate downstream work.
-      highlights: (n.data.highlightMode === 'tag' || n.data.highlightMode === 'filter') && n.data.highlights?.length
-        ? n.data.highlights.map((h) => h.source === 'question' ? { source: h.source, text: h.text } : h.text) : undefined,
+      highlights: highlightSnapshot(n),
+      promptGuidance: instructionSnapshot(n),
       linkUrl: n.data.linkUrl,
       linkFetchedAt: n.data.linkFetchedAt,
       excludedAttachmentIds: (n.data.excludedAttachmentIds as string[] | undefined)?.length
         ? n.data.excludedAttachmentIds : undefined,
-      attachments: (n.data.attachments ?? []).map((a) => ({
-        id: a.id,
-        name: a.name,
-        type: a.type,
-        fingerprint: attachmentFingerprint(a),
-        extractedText: a.extractedText,
-        editedText: a.editedText,
-        editedHtml: a.editedHtml,
-        editedDocxRevision: a.editedDocxRevision,
-        renderMode: a.renderMode,
-      })),
+      attachments: (n.data.attachments ?? []).map(attachmentSnapshot),
     }));
   const edgePart = edges.filter(carriesContext)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -210,8 +224,10 @@ export async function compileContextBundle(
   const collect = (nodeId: string | undefined, attachmentId: string | undefined) => {
     if (!nodeId || !attachmentId || byAttachment.has(attachmentId)) return;
     const node = nodes.find((n) => n.id === nodeId);
-    const att = node?.data.attachments?.find((a) => a.id === attachmentId);
-    if (!node || !att) return;
+    if (!node) return;
+    const att = node.data.attachments?.find((a) => a.id === attachmentId)
+      ?? shownGuidance(node.data).flatMap(record => record.attachments).find(a => a.id === attachmentId);
+    if (!att) return;
     byAttachment.set(attachmentId, {
       id: attachmentId,
       kind: att.type.startsWith('image/') ? 'image' : 'document',

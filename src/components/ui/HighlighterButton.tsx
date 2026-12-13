@@ -20,6 +20,10 @@ export default function HighlighterButton({ active, onClick, buttonRef, classNam
       aria-label={t('highlight.pen')}
       aria-description={t(active ? 'highlight.penActive' : 'highlight.penHint')}
       aria-pressed={active}
+      onMouseDown={event => {
+        // Keep the passage selected until click confirms the action.
+        if (event.button === 0 && window.getSelection()?.isCollapsed === false) event.preventDefault();
+      }}
       onClick={event => { event.stopPropagation(); onClick(); }}
       className={`highlighter-toggle nodrag nopan rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${className}`}
     >

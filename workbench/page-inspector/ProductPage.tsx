@@ -1,6 +1,5 @@
 import { use, useEffect, useState } from 'react';
 import { sampleCanvasFileHost } from '../../.storybook/canvas-files.fixture';
-import { preserveInstanceFocus } from '../../.storybook/offline-preview';
 import App from '../../src/App';
 import { appSettings } from '../../src/lib/disk-storage';
 import { showFilePanel } from '../../src/lib/canvas-files';
@@ -24,7 +23,6 @@ export function ProductPage({ scene, openFiles = false }: { scene: PageScene; op
   const files = use(sampleCanvasFileHost());
   const [readyScene, setReadyScene] = useState<PageScene>();
   const [error,setError] = useState('');
-  useEffect(preserveInstanceFocus,[]);
   useEffect(() => {
     setModelsCache(catalog);
     const removeDemo = installDemoConnections(catalog, files);
@@ -44,7 +42,9 @@ export function ProductPage({ scene, openFiles = false }: { scene: PageScene; op
         appSettings.setItem('thoughtdag.lastDraftModelBySource',JSON.stringify({'agent/Codex':initialModel}));
       }
       if (!useUiStore.getState().selectedModel) useUiStore.getState().setSelectedModel(initialModel);
-      if (appSettings.getItem('thoughtdag.agentEffort') === null) useUiStore.getState().setAgentEffort('max');
+      if (appSettings.getItem('thoughtdag.agentEffortDefaults') === null && appSettings.getItem('thoughtdag.agentEffort') === null) {
+        useUiStore.getState().setAgentEffortDefault('codex', 'max');
+      }
       useUiStore.setState({tutorialOpen:false});
       useUiStore.getState().setApiKeyModalOpen(scene === 'settings','general');
       if (openFiles && files) showFilePanel();

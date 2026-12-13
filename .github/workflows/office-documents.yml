@@ -11,9 +11,17 @@ on:
       - 'src/design-system/**'
       - 'src/i18n/**'
       - 'runtime/onlyoffice-service.mjs'
+      - 'runtime/native-office.mjs'
+      - 'runtime/embedded-office.mjs'
+      - 'runtime/status-pages/native-office-bridge.js'
+      - 'runtime/status-pages/office.html'
       - 'runtime/desktop-office-config.cjs'
       - 'runtime/storage-lock.cjs'
       - 'desktop/main.js'
+      - 'desktop/package.json'
+      - 'desktop/scripts/**'
+      - 'scripts/stage-native-office.mjs'
+      - 'scripts/source-build-vite.ts'
       - 'server.mjs'
       - 'package*.json'
       - 'vite.config.ts'
@@ -39,7 +47,6 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       THOUGHTDAG_DISK_STORAGE: '0'
-      VITE_DOCX_ENGINE: onlyoffice
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,10 +87,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npx --yes npm@11.19.1 ci
-      - name: Prepare the base with identical dependencies
+      - name: Prepare the base with its locked dependencies
         run: |
           git worktree add --detach "$RUNNER_TEMP/thoughtdag-canvas-baseline" "$BASELINE_REF"
-          ln -s "$PWD/node_modules" "$RUNNER_TEMP/thoughtdag-canvas-baseline/node_modules"
+          cd "$RUNNER_TEMP/thoughtdag-canvas-baseline"
+          npx --yes npm@11.19.1 ci
       - name: Measure the same canvas traversal before and after
         run: |
           CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --runs 21 --project "$RUNNER_TEMP/thoughtdag-canvas-baseline" --output local-tests/canvas-perf/before.json
@@ -104,7 +112,6 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=3072
       THOUGHTDAG_DISK_STORAGE: '0'
-      VITE_DOCX_ENGINE: onlyoffice
       ONLYOFFICE_TEST_URL: http://127.0.0.1:8080
       ONLYOFFICE_TEST_CALLBACK_BASE_URL: http://host.docker.internal:3002
     steps:

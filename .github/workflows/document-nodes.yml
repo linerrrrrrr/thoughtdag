@@ -32,15 +32,13 @@ on:
       - 'index.html'
       - 'vite.config.ts'
       - 'scripts/vite-rendering.ts'
-      - 'scripts/vite-docx-*.ts'
       - 'scripts/fixtures/original-file-browser.mjs'
-      - 'scripts/fixtures/superdoc-fixture.mjs'
-      - 'scripts/fixtures/docx-omml-fixture.mjs'
+      - 'scripts/fixtures/docx-fixture.mjs'
+      - 'scripts/fixtures/office-ui-transport.mjs'
+      - 'scripts/test-office-unavailable-ui.mjs'
       - 'scripts/fixtures/document-zoom-pan.mjs'
       - 'scripts/test-document-zoom-pan.mjs'
-      - 'scripts/test-docx-*.mjs'
       - 'scripts/test-pdf-freeze-ui.mjs'
-      - 'scripts/test-superdoc-production-ui.mjs'
       - 'scripts/test-document-viewport-ui.mjs'
       - 'scripts/test-pdf-document-ui.mjs'
       - '.github/workflows/document-nodes.yml'
@@ -57,15 +55,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: Word preview and on-demand editing
-            script: scripts/test-superdoc-production-ui.mjs
+          - check: Production DOCX without a document service
+            script: scripts/test-office-unavailable-ui.mjs
             server: preview
-          - check: Word annotation editing in both native engines
-            script: scripts/test-docx-editing-ui.mjs
-            server: dev
-          - check: Native Word equation editing and fidelity
-            script: scripts/test-docx-omml-ui.mjs
-            server: dev
           - check: Document reuse after canvas panning
             script: scripts/test-document-viewport-ui.mjs
             server: dev
@@ -90,19 +82,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npx --yes npm@11.19.1 ci
-      - name: Check annotation ordering and incremental highlight indexing
-        if: matrix.script == 'scripts/test-docx-editing-ui.mjs'
-        run: |
-          node scripts/test-docx-annotation-queue.mjs
-          node scripts/test-docx-highlight-index.mjs
-          node scripts/test-docx-incremental-highlights.mjs
-          node scripts/test-docx-capabilities.mjs
-      - name: Build the production Word preview
+      - name: Check the production bundle and highlight indexing
         if: matrix.server == 'preview'
-        run: npm run build
-      - name: Check native equation structures and layout caches
-        if: matrix.script == 'scripts/test-docx-omml-ui.mjs'
-        run: npm run test:docx-omml
+        run: |
+          npm run build
+          node scripts/test-office-highlight-index.mjs
       - name: Run the document interaction in Chromium
         shell: bash
         env:

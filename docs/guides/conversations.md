@@ -45,7 +45,9 @@ Conversation details have no context-node list, context-chain navigation, or sou
 
 Drag a connection from the source node to empty canvas, then enter and send a question in the new node. Create several children from the same source to discuss different directions while keeping the original questions and answers.
 
-Turn on the pen in **Highlights**, then select a passage in your question, a follow-up instruction, or the answer. Releasing the mouse saves the highlight for that speaker. Select the same passage again to remove its highlight. In the material reader, you can also open **Highlights** beside the pen and delete an entry. Press Esc to put the pen away and resume ordinary text selection.
+Select text in a question, follow-up instruction, or answer, then click **Highlighter** in **Highlights**. The selection is highlighted immediately. Text in code blocks can be marked separately from matching prose.
+
+The pen stays on. You can also turn it on first, then drag to mark each passage as you release the mouse. Select the same passage again to remove its highlight. Press Esc or click the pen again to resume ordinary text selection and copying. In the material reader, you can also open **Highlights** beside the pen and delete an entry.
 
 The **overview ruler** on the right of a node shows Markdown headings and highlights in reading order. Blue ticks mark chapters, gray ticks mark sections and yellow ticks mark highlights. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
 

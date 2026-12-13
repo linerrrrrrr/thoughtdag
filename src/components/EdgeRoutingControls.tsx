@@ -26,11 +26,11 @@ function RoutingValue({ name, label, value, applied, min, max, unit, invalidHint
   return <div className="canvas-routing-value" role="group" aria-labelledby={`${id}-label`} {...{ [`data-routing-${name}`]: '' }}>
     <header className="canvas-routing-value-heading">
       <label id={`${id}-label`} htmlFor={`${id}-value`} className="text-control font-medium">{label}</label>
-      <span className="canvas-routing-number">
+      <label className="canvas-routing-number" data-cursor="text">
         <input id={`${id}-value`} type="number" min={min} max={max} step="any" value={value}
           aria-invalid={!valid || undefined} aria-describedby={valid ? undefined : `${id}-error`} onChange={event => onChange(event.target.value)} />
         <span aria-hidden="true">{unit}</span>
-      </span>
+      </label>
     </header>
     <input type="range" min={min} max={max} step="0.1" value={valid ? Number(value) : applied}
       aria-labelledby={`${id}-label`} onChange={event => onChange(event.target.value)} />

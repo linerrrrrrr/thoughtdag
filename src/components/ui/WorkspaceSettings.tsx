@@ -21,15 +21,49 @@ import { restoreCanvasToolbarFocus } from '../../lib/use-responsive-canvas-heade
 
 import { NodePreferences, InterfacePreferences } from '../CanvasPreferences';
 import EdgeRoutingControls from '../EdgeRoutingControls';
-import { AgentEffortSettings, DefaultModelSettings, JudgeToggle, ToolsSettings } from './CanvasModelSettings';
+import { DefaultModelSettings, JudgeToggle, ToolsSettings } from './CanvasModelSettings';
 import OfficeSettings from './OfficeSettings';
 import SettingsNavigation from './SettingsNavigation';
 import '../../design-system/settings-spacing.css';
 import './WorkspaceSettings.css';
 
+function BrowserNotificationSettings() {
+  const t = useT();
+  const hintId = useId();
+  const [permission, setPermission] = useState(() => Notification.permission);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    // Site permissions can change while Settings stays open.
+    const refresh = () => setPermission(Notification.permission);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+  const request = async () => {
+    setPending(true);
+    try {
+      setPermission(await Notification.requestPermission());
+    } catch {
+      toast('error', t('settings.notificationsError'));
+    } finally {
+      setPending(false);
+    }
+  };
+  return <div data-agent-notifications={permission}>
+    <div className="settings-field-row">
+      <span className="settings-field-title">{t('settings.notifications')}</span>
+      <div className="settings-field-status">
+        {permission === 'default'
+          ? <button type="button" className="settings-add-button text-control disabled:opacity-50"
+              aria-describedby={hintId} disabled={pending} onClick={request}>{t('settings.notificationsEnable')}</button>
+          : <span role="status">{t(permission === 'granted' ? 'settings.notificationsAllowed' : 'settings.notificationsBlocked')}</span>}
+      </div>
+    </div>
+    <p id={hintId} className="settings-field-hint">{t(permission === 'denied' ? 'settings.notificationsDeniedHint' : 'settings.notificationsHint')}</p>
+  </div>;
+}
+
 export default function WorkspaceSettings() {
   const t = useT();
-  const agentDefaultsHeadingId = useId();
   const requestedOpen = useUiStore((s) => s.apiKeyModalOpen);
   const setOpen = useUiStore((s) => s.setApiKeyModalOpen);
   const open = useCanvasToolCard('settings', requestedOpen, () => setOpen(false), { placement: 'modal' });
@@ -281,9 +315,9 @@ export default function WorkspaceSettings() {
               <h3 className="text-section font-semibold">{t(`settings.${section}`)}</h3>
             </header>
             <div key={section} className="settings-page-scroll">
-              {(section === 'agents' || section === 'judge') &&
+              {section === 'judge' &&
                 <p className="settings-page-intro text-control text-ink-muted">
-                  {section === 'judge' ? t('judge.oneLine') : t('settings.agentsHint')}
+                  {t('judge.oneLine')}
                 </p>}
               {section === 'general' && <InterfacePreferences />}
               {section === 'office' && <OfficeSettings />}
@@ -291,10 +325,9 @@ export default function WorkspaceSettings() {
               {section === 'edges' && <EdgeRoutingControls />}
               {section === 'agents' && <>
                 <AgentConnectionSection />
-                <section className="settings-field-section settings-section-divider" aria-labelledby={agentDefaultsHeadingId} data-agent-default-settings>
-                  <h4 id={agentDefaultsHeadingId} className="text-title font-semibold">{t('settings.agentDefaults')}</h4>
-                  <AgentEffortSettings />
-                </section>
+                {!window.desktop && window.isSecureContext && (window.top === window || window.frameElement)
+                  && typeof window.Notification?.requestPermission === 'function' &&
+                  <div className="settings-section-divider"><BrowserNotificationSettings /></div>}
               </>}
               {section === 'tools' && <ToolsSettings anysearchDraft={anysearchDraft} setAnysearchDraft={setAnysearchDraft} />}
               {section === 'judge' && <><JudgeToggle /><JudgeSettings /></>}

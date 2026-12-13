@@ -8,7 +8,6 @@ export interface DocxPaper {
   left: number;
 }
 
-export const DOCX_FIT_GUTTER = 16;
 export const defaultDocxPaper: DocxPaper = { width: 794, height: 1123, top: 96, right: 96, bottom: 96, left: 96 };
 
 export function validDocxPaper(paper?: DocxPaper): paper is DocxPaper {

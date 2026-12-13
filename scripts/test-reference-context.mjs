@@ -26,6 +26,7 @@ import { getContextPath, isConversationStart } from '../lib/graph';
 import { activeSummary } from '../utils';
 export { getContextPath } from '../lib/graph';
 export { overviewRulerMarks } from '../lib/overview-ruler';
+export { pruneHighlights } from '../lib/highlight-match';
 export { buildCanvasChat } from '../lib/canvas-chat';
 export { ladderContextFor } from '../lib/ladder-context';
 export { compileContextBundle } from '../lib/context-bundle';
@@ -73,7 +74,7 @@ try {
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, upstreamParts, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
     getContextPath, collectMapLines, ladderContextFor, contextChainMarkdown, setExportGraph, compileContextBundle,
-    questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat } = await import(pathToFileURL(bundle).href);
+    questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat, pruneHighlights } = await import(pathToFileURL(bundle).href);
 
   test('runnable nodes carry attributed execution records on both edge types', () => {
     const run = node('script', { stepKind: 'python', question: 'print(2)', response: '1',
@@ -312,6 +313,84 @@ try {
     check(question, answer);
   });
 
+  test('marking code leaves the program and matching prose intact and guidance uses its own question', () => {
+    const question = 'Explain the directory.';
+    const response = 'See directory.\n\n```\ndirectory\n```';
+    const source = node('source', { question, response, responseIndex: 0, promptVersions: ['v1'], highlightMode: 'tag',
+      promptGuidance: [{ id: 'guide', target: { versionKey: 'v1' }, text: 'Check directory.', attachments: [] }],
+      highlights: [{ id: 'code', codeBlock: true, text: 'directory' },
+        { id: 'followup', source: 'question', guidanceId: 'guide', text: 'directory' }] });
+    const context = () => buildContext('target', [source, node('target')], [edge('source', 'target')]).messages.slice(0, 3).map(m => m.content);
+    const important = '[Important] directory [/Important]';
+    assert.deepEqual(context(), [question, `Check ${important}.`, `${response}\n\n${important}`]);
+    assert.ok(referenceBlockContent({ source }).endsWith(`Q: ${question}\nQ: Check ${important}.\nA: ${response}\n\n${important}`));
+    source.data.highlightMode = 'filter';
+    assert.deepEqual(context(), [question, 'directory', 'directory']);
+  });
+
+  test('prose tags never rewrite fenced, indented, nested, inline or linked source literals', () => {
+    const prose = { id: 'word', text: 'label' };
+    const code = { id: 'program', text: 'label', codeBlock: true };
+    const target = node('target');
+    for (const literal of [
+      '```js\nconst label = 1;\n```', '~~~python\nlabel = 1\n~~~', '    label = 1',
+      '> ```\n> label = 1\n> ```', '`label`', '[Documentation](https://example.org/label)',
+      '```ts\nconst label = 1;',
+    ]) {
+      const response = 'label\n\n' + literal;
+      const source = node('source', { response, highlightMode: 'tag', highlights: [prose] });
+      const expected = '[Important] label [/Important]\n\n' + literal;
+      const chain = buildContext('target', [source, target], [edge('source', 'target')]);
+      assert.equal(chain.messages.find(m => m.role === 'assistant').content, expected);
+      assert.ok(referenceBlockContent({ source }).endsWith('A: ' + expected));
+      if (literal.startsWith('`label') || literal.startsWith('[')) continue;
+      assert.deepEqual(pruneHighlights([prose, code], literal), [code]);
+      assert.deepEqual(pruneHighlights([prose, code], 'label'), [prose]);
+      const mixed = node('source', { response, highlightMode: 'tag', highlights: [code, prose] });
+      const tagged = buildContext('target', [mixed, target], [edge('source', 'target')]).messages[1].content;
+      assert.ok(tagged.includes(literal));
+      assert.equal(tagged.match(/\[Important\] label \[\/Important\]/g)?.length, 2);
+      if (literal.startsWith('```ts')) assert.ok(tagged.endsWith(literal), 'No quote inside an open fence');
+      assert.equal(overviewRulerMarks(mixed.data).filter(mark => !mark.chapter).length, 2);
+    }
+  });
+
+  test('long repeated punctuation matches literally and does not rewrite an automatic link or a code info string', () => {
+    const dashed = '-'.repeat(140) + 'end';
+    const response = 'prefix ' + '-'.repeat(200) + 'x and ' + dashed + ' label https://example.org/label\n\n```label\nlabel\n```';
+    const source = node('source', { response, highlightMode: 'tag', highlights: [
+      { id: 'h1', text: dashed }, { id: 'h2', text: 'label' },
+    ] });
+    const answer = buildContext('target', [source, node('target')], [edge('source', 'target')]).messages[1].content;
+    assert.equal(answer, response.replace(dashed, '[Important] ' + dashed + ' [/Important]').replace(' label ', ' [Important] label [/Important] '));
+  });
+
+  await asyncTest('only current instructions, marks and attached files participate in snapshot and model materials', async () => {
+    const mark = { id: 'instruction', text: 'supplement', source: 'question', guidanceId: 'guide' };
+    const firstFile = textAttachment('guide-file');
+    const sample = async (responseIndex, highlights, file = firstFile) => {
+      const source = node('source', { question: 'Question', response: 'Answer', questions: ['Question', 'Question'],
+        responses: ['Answer', 'Answer'], responseIndex, promptVersions: ['v1', 'v2'], highlightMode: 'tag', highlights,
+        promptGuidance: [{ id: 'guide', target: { versionKey: 'v1' }, text: 'supplement only', attachments: [file] }] });
+      const nodes = [source, node('target')], edges = [edge('source', 'target')];
+      const bundle = await compileContextBundle('target', nodes, edges, { now: '2026-01-01T00:00:00Z' });
+      return { snapshot: bundle.graph.snapshot_hash, materials: bundle.context.materials.map(m => m.id),
+        messages: textOf(buildContext('target', nodes, edges)), fingerprint: upstreamFingerprint('target', nodes, edges) };
+    };
+    const marked = await sample(0, [mark]), clean = await sample(0, []), hidden = await sample(1, [mark]);
+    assert.deepEqual(marked.materials, [firstFile.id]);
+    assert.match(marked.messages, /\[Important\] supplement \[\/Important\] only/);
+    assert.notEqual(marked.snapshot, clean.snapshot);
+    assert.notEqual(clean.snapshot, hidden.snapshot);
+    assert.notEqual(marked.fingerprint, hidden.fingerprint);
+    assert.deepEqual(hidden.materials, []);
+    assert.doesNotMatch(hidden.messages, /supplement|guide-file/);
+    assert.deepEqual(hidden, await sample(1, []));
+    const changed = { ...firstFile, editedText: 'new evidence' };
+    assert.notEqual((await sample(0, [mark], changed)).snapshot, marked.snapshot);
+    assert.deepEqual(hidden, await sample(1, [], changed));
+  });
+
   await asyncTest('reading-only highlights leave mainline and reference context, fingerprints and bundles unchanged', async () => {
     for (const isCrossLink of [false, true]) {
       const graph = fixture(); graph.edges.push(edge('source', 'target', { isCrossLink }));
@@ -372,6 +451,7 @@ try {
   const { createAttachmentSlice } = await import(pathToFileURL(attachmentBundle).href);
   const contextUrl = pathToFileURL(bundle).href;
   const llmSource = readFileSync(join(root, 'src/store/slices/llm.ts'), 'utf8')
+    .replace("import { pauseOwnerQueues } from '../prompt-queues';", 'const pauseOwnerQueues = () => {};')
     .replace("import { generateId } from '../../utils';", 'const generateId = () => "new-turn";')
     .replace("import { placeNewNodes } from '../../lib/layout';", 'const placeNewNodes = (nodes: unknown[]) => nodes;')
     .replace("import { COLORS } from '../../lib/constants';", 'const COLORS = { accent: "purple", warm: "orange" };')
@@ -384,7 +464,8 @@ try {
     .replace("import { t, fmt } from '../../i18n';", 'const t = (key: string) => key; const fmt = (key: string) => key;')
     .replace("import { condenseGuard } from '../../lib/condense-guard';", 'const condenseGuard = () => false;');
   buildSync({ stdin: { contents: llmSource, resolveDir: join(root, 'src/store/slices'), loader: 'ts' },
-    bundle: true, format: 'esm', platform: 'node', outfile: llmBundle, external: [contextUrl], define: { 'import.meta.env': '{}' }, logLevel: 'silent' });
+    bundle: true, format: 'esm', platform: 'node', outfile: llmBundle, external: [contextUrl], define: { 'import.meta.env': '{}' },
+    loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { createLlmSlice } = await import(pathToFileURL(llmBundle).href);
   const makeStore = (graph) => {
     let state = { ...graph, pushHistory() {}, logEvent() {} };
@@ -555,6 +636,25 @@ try {
     assert.ok(captured.images.some(image => image.hasCompanion && image.canvasSource.attachmentId === 'second-photo'));
     await makeStore({ nodes: [], edges: [] }).get().addQuestion('', { initialAttachments: [captioned] });
     assert.deepEqual(globalThis.__capturedGeneration.messages.at(-1), { role: 'user', content: '' });
+  });
+
+  await asyncTest('docked questions keep the current selection and publish their anchor only on a new node', async () => {
+    const store = makeStore({ nodes: [node('parent'), node('other')], edges: [], selectedNodeId: 'other', selectedNodeIds: ['other'] });
+    const anchor = { attId: 'pdf', page: 2, rects: [[0.1, 0.2, 0.3, 0.4]] };
+    const created = [];
+    const options = { anchor, preserveSelection: true, onCreated: id => {
+      created.push(id);
+      assert.deepEqual(store.get().nodes.find(n => n.id === id)?.data.anchor, anchor);
+    } };
+    await store.get().addQuestion('Read this passage', { ...options, parentId: 'missing' });
+    assert.equal(store.get().nodes.length, 2);
+    assert.deepEqual(created, []);
+    await store.get().addQuestion('Read this passage', { ...options, parentId: 'parent' });
+    assert.equal(store.get().nodes.length, 3);
+    assert.deepEqual(created, [store.get().nodes.at(-1).id]);
+    assert.equal(store.get().selectedNodeId, 'other');
+    assert.deepEqual(store.get().selectedNodeIds, ['other']);
+    assert.ok(store.get().nodes.slice(0, 2).every(n => !n.data.anchor));
   });
 
   await asyncTest('first-generation continuation respects attachment exclusion and ignores retired role options', async () => {

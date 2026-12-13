@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { onRequest } from '../functions/api/[[path]].js';
+import { apply as mountHarness } from '../dsh/lib/index.js';
 import { apiConnectionModelId, parseApiConnectionModelId } from '../runtime/api-model-sources.mjs';
 
 const sharedId = 'vendor/shared:beta';
@@ -24,6 +25,32 @@ const completions = ({ model }) => ({
   choices: [{ index: 0, message: { role: 'assistant', content: 'fixture answer' }, finish_reason: 'stop' }],
   usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
 });
+
+function streamResponse(body) {
+  const finish = body.messages.at(-1).content;
+  const frame = (delta, finish_reason) => 'data: ' + JSON.stringify({
+    id: 'fixture', object: 'chat.completion.chunk', created: 1, model: body.model,
+    choices: [{ index: 0, delta, finish_reason }],
+  }) + '\n\n';
+  return frame({ role: 'assistant', content: 'test answer' }, null)
+    + (finish === 'cut' ? '' : frame({}, finish) + 'data: [DONE]\n\n');
+}
+
+async function checkStream(post, providers, model = alphaId, reasons = ['stop', 'length', 'cut']) {
+  for (const reason of reasons) {
+    const response = await post('stream', { providers, model, webSearch: false, scholarSearch: false,
+      messages: [{ role: 'user', content: reason }] });
+    const data = await response.text();
+    assert.equal(response.status, 200, data);
+    assert.ok(data.includes('data: [DONE]'), data);
+    const frames = data.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+    assert.equal(frames.map(item => item.text ?? '').join(''), 'test answer', data);
+    const finish = frames.find(item => item.finishReason)?.finishReason;
+    assert.ok(finish, data);
+    if (reason === 'cut') assert.notEqual(finish, 'stop', data);
+    else assert.equal(finish, reason, data);
+  }
+}
 
 async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   const catalog = await post('runtime-providers', { providers });
@@ -54,6 +81,7 @@ async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   const missing = await post('claude', { providers: providers.slice(0, 1), messages, model: betaId });
   assert.equal(missing.status, 503);
   assert.equal(seen.length, count);
+  await checkStream(post, providers);
 }
 
 const loopback = await (async () => {
@@ -63,6 +91,10 @@ const loopback = await (async () => {
     for await (const chunk of req) input += chunk;
     const body = JSON.parse(input);
     seen.push({ source: req.url.split('/')[1], model: body.model, authorization: req.headers.authorization });
+    if (body.stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      return res.end(streamResponse(body));
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(completions(body)));
   }).listen(0, '127.0.0.1');
@@ -74,7 +106,7 @@ const loopback = await (async () => {
   await new Promise(resolve => portProbe.close(resolve));
   const env = { ...process.env, PORT: port, HOST: '127.0.0.1', THOUGHTDAG_DISK_STORAGE: '0', SERVE_DIST: '', OLLAMA_MODELS: sharedId, OLLAMA_BASE_URL: `${base}/env` };
   for (const name of ['ZHIPU_API_KEY', 'DASHSCOPE_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'DEEPSEEK_API_KEY', 'MOONSHOT_API_KEY', 'OPENROUTER_API_KEY']) env[name] = '';
-  const server = spawn(process.execPath, ['server.mjs'], { env, cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['server.mjs'], { env, windowsHide: true, cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   for (const stream of [server.stdout, server.stderr]) stream.on('data', data => { output += data; });
   try {
@@ -84,6 +116,27 @@ const loopback = await (async () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
     await checkConnectionRoutes(post, providersFor(base), seen, true);
+    let handler;
+    const noop = () => {};
+    await mountHarness({
+      effect: fn => fn(), inject: noop, on: noop, logger: { info: noop, warn: noop, error: noop },
+      sessionController: { modelCatalog: async () => ({ groups: [{ id: 'host', models: [{ id: 'local' }] }] }) },
+      webServer: { register: ({ path, handler: api }) => { if (path.endsWith('/api')) handler = api; return noop; } },
+      llm: { listModels: async () => [], async *stream({ messages }) {
+        yield { type: 'text-delta', index: 0, text: 'test answer' };
+        const kind = messages.at(-1).content[0].text;
+        if (kind !== 'cut') yield { type: 'finish', reason: { kind } };
+      } },
+    }, { whyTools: false, whyPrompt: false });
+    const host = createServer(handler).listen(0, '127.0.0.1');
+    await once(host, 'listening');
+    try {
+      const send = (route, body) => fetch(`http://127.0.0.1:${host.address().port}/thoughtdag/api/${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      await checkStream(send, providersFor(base));
+      await checkStream(send, [], 'host/local', ['stop', 'max-tokens', 'aborted', 'cut']);
+    } finally { host.close(); }
     return true;
   } finally {
     server.kill();
@@ -99,6 +152,7 @@ try {
     const req = new Request(url, options);
     const body = await req.json();
     workerSeen.push({ source: new URL(req.url).pathname.split('/')[1], model: body.model, authorization: req.headers.get('authorization') });
+    if (body.stream) return new Response(streamResponse(body), { headers: { 'content-type': 'text/event-stream' } });
     return Response.json(completions(body));
   };
   const post = (route, body) => onRequest({
@@ -109,4 +163,4 @@ try {
 } finally {
   globalThis.fetch = workerFetch;
 }
-console.log('API connection catalog and Node/Workers routing passed');
+console.log('PASS API connection catalog, routing, complete and interrupted streams in Node, Workers and embedded hosts');

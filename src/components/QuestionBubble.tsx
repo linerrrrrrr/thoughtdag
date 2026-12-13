@@ -1,11 +1,12 @@
 import type { MouseEventHandler } from 'react';
+import type { Highlight } from '../types';
 import { Markdown } from './Markdown';
 
 export function renderQuestionBubble({ text, draft, base, highlights, penActive, canvas, className, onDoubleClick }: {
   text: string;
   draft?: { text: string; label: string };
   base?: string;
-  highlights: Set<string>;
+  highlights: Highlight[];
   penActive: boolean;
   canvas?: boolean;
   className: string;

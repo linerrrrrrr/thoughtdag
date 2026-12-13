@@ -34,6 +34,9 @@ async function checkConnection(startOffline, apiFails = false) {
     if (url.pathname === '/api/agents/canvas-workspace' && request.method() === 'POST') {
       return route.fulfill({ headers, json: { dir: 'D:/fixture-workspace' } });
     }
+    if (url.pathname === '/api/agents/guidance/capabilities' && request.method() === 'POST') {
+      return route.fulfill({ headers, json: { version: 1, managedAttachments: true } });
+    }
     if (request.method() !== 'GET') {
       writes.push(url.pathname);
       return route.abort('blockedbyclient');

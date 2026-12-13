@@ -8,20 +8,18 @@ Use an independently obtained installer digest and absolute local paths. Run
 preflight before installing, then installed before the first launch. Repeat
 installed after manually testing and closing the app. Each optional ReportPath
 must be a new file. No installer, application, or external command is launched.
-Use -Native for the Windows x64 native evaluation build. Omit it for the
-embedded WASM comparison build. -RequireServerBundle additionally requires
-the optional offline amd64 extension in a native build. If bundled, it is
-always checked. No server or container is started.
+Checks Windows x64 builds with the native document runtime. -RequireServerBundle
+also requires the optional offline amd64 extension. When present, it is always
+checked. No server or container is started.
 
 Exit 0 means only the selected automated checks passed. Exit 1 indicates failed
-or incomplete checks. Exit 2 indicates a migration-only run without other
-failures. No outcome certifies the manual tests or approves a release.
+or incomplete checks. No outcome certifies manual tests or approves a release.
 .EXAMPLE
 .\verify-office-windows.ps1 -Mode preflight -Installer $setup -InstallerSha256 $hash -ReportPath $before
 .EXAMPLE
 .\verify-office-windows.ps1 -Mode installed -Installer $setup -InstallerSha256 $hash -InstallDirectory $install -ReportPath $after
 .EXAMPLE
-.\verify-office-windows.ps1 -Native -RequireServerBundle -Mode installed -Installer $setup -InstallerSha256 $hash -InstallDirectory $install
+.\verify-office-windows.ps1 -RequireServerBundle -Mode installed -Installer $setup -InstallerSha256 $hash -InstallDirectory $install
 #>
 [CmdletBinding()]
 param(
@@ -30,26 +28,21 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$InstallerSha256,
     [Alias('InstallDir')][string]$InstallDirectory,
     [string]$ReportPath,
-    [switch]$Migration,
-    [switch]$Native,
     [switch]$RequireServerBundle
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# These pins mirror runtime/{native-office,embedded-office,office-image}.mjs.
-$catalogDigest = if ($Native) { 'b91c32906ddbf66f3dbff165d6b13b8a4ac8ff0786a8ea9c806d451222f02a38' }
-                 else { '5434f8733fc90ecae75cfbb5c31a5c90a1bf75c66a2c114fd770cf11d86f1c2a' }
+# These pins mirror runtime/{native-office,office-image}.mjs.
+$catalogDigest = 'b91c32906ddbf66f3dbff165d6b13b8a4ac8ff0786a8ea9c806d451222f02a38'
 $serverManifestDigest = 'bff1a9fd46f2b79ada776fd0447c3fccf66cbf44c1996ec9316efa8ac4ee3fd5'
 $failures = [System.Collections.Generic.List[string]]::new()
-if ($RequireServerBundle -and -not $Native) { $failures.Add('-RequireServerBundle requires -Native') }
 $legacy = [System.Collections.Generic.List[string]]::new()
 $report = [ordered]@{
     startedUtc = [DateTime]::UtcNow.ToString('o')
     mode = $Mode
-    target = $(if ($Native) { 'native-evaluation' } else { 'wasm-evaluation' })
+    target = 'native'
     requireServerBundle = [bool]$RequireServerBundle
-    migrationOnly = [bool]$Migration
     releaseAccepted = $false
     manualChecks = [ordered]@{
         status = 'not_verified'
@@ -68,16 +61,14 @@ $report = [ordered]@{
     installed = $null
     failures = $failures
 }
-if ($Native) {
-    $report.manualChecks.required += @(
-        'Create and import DOCX, XLSX and PPTX without provisioning any optional service'
-        'Edit XLSX sheets, formulas, cached results, formatting and charts and verify after reopening'
-        'Edit PPTX slides, text, pictures, charts and notes and verify after reopening'
-        'Check concurrent sessions, shared files, reader transitions and quoted selections'
-        'Test cancel, discard, write failure, retry, explicit save, export and crash recovery in each format'
-        'Verify that app startup and document use do not install or start any external service'
-    )
-}
+$report.manualChecks.required += @(
+    'Create and import DOCX, XLSX and PPTX without provisioning any optional service'
+    'Edit XLSX sheets, formulas, cached results, formatting and charts and verify after reopening'
+    'Edit PPTX slides, text, pictures, charts and notes and verify after reopening'
+    'Check concurrent sessions, shared files, reader transitions and quoted selections'
+    'Test cancel, discard, write failure, retry, explicit save, export and crash recovery in each format'
+    'Verify that app startup and document use do not install or start any external service'
+)
 
 function Resolve-LocalDiskPath([string]$Value) {
     if ($Value -notmatch '^[A-Za-z]:[\\/]' -or $Value.Substring(2).Contains(':')) {
@@ -213,29 +204,27 @@ function Test-InstalledPayload([string]$Directory) {
     $required = @('ThoughtDAG.exe', 'resources\app.asar', 'resources\payload\server.mjs',
             'resources\payload\dist\index.html', 'resources\payload\runtime\embedded-office.mjs',
             'resources\payload\runtime\status-pages\office.html')
-    if ($Native) {
-        $required += @('resources\payload\runtime\native-office.mjs', 'resources\payload\runtime\onlyoffice-service.mjs',
-            'resources\payload\runtime\status-pages\native-office-bridge.js')
-        foreach ($relative in @('resources\payload\.env', 'resources\payload\.env.local', 'resources\payload\office\catalog.json')) {
-            if ([System.IO.File]::Exists("$base\$relative")) { $failures.Add("Unexpected installed file: $relative") }
-        }
-        $converter = 'resources\payload\native-office\converter'
-        foreach ($relative in @('ThoughtDAG.exe', "$converter\x2t.exe", "$converter\msvcp140.dll",
-                "$converter\vcruntime140.dll", "$converter\vcruntime140_1.dll")) {
-            try {
-                if (-not (Test-X64Executable "$base\$relative")) { $failures.Add("Expected x64 executable: $relative") }
-            } catch { $failures.Add("Executable $relative - $($_.Exception.Message)") }
-        }
+    $required += @('resources\payload\runtime\native-office.mjs', 'resources\payload\runtime\onlyoffice-service.mjs',
+        'resources\payload\runtime\status-pages\native-office-bridge.js')
+    foreach ($relative in @('resources\payload\.env', 'resources\payload\.env.local', 'resources\payload\office\catalog.json', 'resources\payload\runtime\status-pages\office-bridge.js')) {
+        if ([System.IO.File]::Exists("$base\$relative")) { $failures.Add("Unexpected installed file: $relative") }
+    }
+    $converter = 'resources\payload\native-office\converter'
+    foreach ($relative in @('ThoughtDAG.exe', "$converter\x2t.exe", "$converter\msvcp140.dll",
+            "$converter\vcruntime140.dll", "$converter\vcruntime140_1.dll")) {
         try {
-            $details.documentRuntime = Get-DesktopRuntime "$base\resources\app.asar"
-            if ($details.documentRuntime -cne $report.target) { $failures.Add('Desktop runtime is not native-evaluation') }
-        } catch { $failures.Add("Desktop runtime: $($_.Exception.Message)") }
-    } else { $required += 'resources\payload\runtime\status-pages\office-bridge.js' }
+            if (-not (Test-X64Executable "$base\$relative")) { $failures.Add("Expected x64 executable: $relative") }
+        } catch { $failures.Add("Executable $relative - $($_.Exception.Message)") }
+    }
+    try {
+        $details.documentRuntime = Get-DesktopRuntime "$base\resources\app.asar"
+        if ($details.documentRuntime -cnotin 'native', 'native-evaluation') { $failures.Add('Expected native document runtime') }
+    } catch { $failures.Add("Desktop runtime: $($_.Exception.Message)") }
     foreach ($relative in $required) {
         if (-not [System.IO.File]::Exists("$base\$relative")) { $failures.Add("Missing installed file: $relative") }
     }
 
-    $engine = if ($Native) { 'resources\payload\native-office\' } else { 'resources\payload\office\' }
+    $engine = 'resources\payload\native-office\'
     $catalog = $engine + 'catalog.json'
     $expected = @{}
     try {
@@ -253,25 +242,23 @@ function Test-InstalledPayload([string]$Directory) {
     $extension = 'resources\payload\office-server\'
     $manifest = $extension + 'amd64\manifest.json'
     $blobs = @{}
-    if ($Native) {
-        $details.serverBundle = [ordered]@{
-            present = [System.IO.Directory]::Exists("$base\$extension")
-            expectedManifestSha256 = $serverManifestDigest
-            expectedBlobs = 0
-            verifiedBlobs = 0
-        }
-        if ($details.serverBundle.present -or $RequireServerBundle) {
-            try {
-                $manifestPath = Resolve-LocalDiskPath "$base\$manifest"
-                $details.serverBundle.manifestSha256 = Get-LocalDigest $manifestPath
-                if ($details.serverBundle.manifestSha256 -ne $serverManifestDigest) { throw 'Unexpected amd64 manifest digest' }
-                $image = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($manifestPath))
-                foreach ($blob in @($image.config) + $image.layers) {
-                    $blobs.Add($extension + 'amd64\' + $blob.digest.Substring(7), $blob)
-                }
-                $details.serverBundle.expectedBlobs = $blobs.Count
-            } catch { $failures.Add("Offline extension: $($_.Exception.Message)") }
-        }
+    $details.serverBundle = [ordered]@{
+        present = [System.IO.Directory]::Exists("$base\$extension")
+        expectedManifestSha256 = $serverManifestDigest
+        expectedBlobs = 0
+        verifiedBlobs = 0
+    }
+    if ($details.serverBundle.present -or $RequireServerBundle) {
+        try {
+            $manifestPath = Resolve-LocalDiskPath "$base\$manifest"
+            $details.serverBundle.manifestSha256 = Get-LocalDigest $manifestPath
+            if ($details.serverBundle.manifestSha256 -ne $serverManifestDigest) { throw 'Unexpected amd64 manifest digest' }
+            $image = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($manifestPath))
+            foreach ($blob in @($image.config) + $image.layers) {
+                $blobs.Add($extension + 'amd64\' + $blob.digest.Substring(7), $blob)
+            }
+            $details.serverBundle.expectedBlobs = $blobs.Count
+        } catch { $failures.Add("Offline extension: $($_.Exception.Message)") }
     }
 
     $buffer = [byte[]]::new(65536)
@@ -289,7 +276,7 @@ function Test-InstalledPayload([string]$Directory) {
                 $legacy.Add($name)
             }
             $details.scannedFiles++
-            if ($Native -and $name.StartsWith($extension, [StringComparison]::OrdinalIgnoreCase)) {
+            if ($name.StartsWith($extension, [StringComparison]::OrdinalIgnoreCase)) {
                 if ($name -eq $manifest) { continue }
                 if ($blobs.ContainsKey($name)) {
                     $blob = $blobs[$name]
@@ -310,7 +297,7 @@ function Test-InstalledPayload([string]$Directory) {
     }
     foreach ($missing in $expected.Keys) { $failures.Add("Missing engine file: $missing") }
     foreach ($missing in $blobs.Keys) { $failures.Add("Missing offline extension file: $missing") }
-    if ($legacy.Count -and -not $Migration) { $failures.Add('Legacy document editor markers found in the installation') }
+    if ($legacy.Count) { $failures.Add('Legacy document editor markers found in the installation') }
 }
 
 try {
@@ -318,12 +305,10 @@ try {
     $report.environment.os = $os.Caption
     $report.environment.version = $os.Version
     $report.environment.architecture = $os.OSArchitecture
-    if ($Native) {
-        $report.environment.processorArchitectures = @(Get-CimInstance -ClassName Win32_Processor |
-            Select-Object -ExpandProperty Architecture -Unique)
-        if (-not [Environment]::Is64BitOperatingSystem -or $report.environment.processorArchitectures -notcontains 9) {
-            $failures.Add('The native evaluation build requires Windows x64')
-        }
+    $report.environment.processorArchitectures = @(Get-CimInstance -ClassName Win32_Processor |
+        Select-Object -ExpandProperty Architecture -Unique)
+    if (-not [Environment]::Is64BitOperatingSystem -or $report.environment.processorArchitectures -notcontains 9) {
+        $failures.Add('The native build requires Windows x64')
     }
     $user = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $report.environment.elevated = $user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -353,7 +338,7 @@ try {
 } catch { $failures.Add("Final network inventory: $($_.Exception.Message)") }
 
 $report.finishedUtc = [DateTime]::UtcNow.ToString('o')
-$report.checks = if ($failures.Count) { 'failed' } elseif ($Migration) { 'migration_only' } else { 'automated_checks_passed' }
+$report.checks = if ($failures.Count) { 'failed' } else { 'automated_checks_passed' }
 if ($ReportPath) {
     try {
         $path = Resolve-LocalDiskPath $ReportPath
@@ -367,5 +352,4 @@ if ($ReportPath) {
 }
 $report | ConvertTo-Json -Depth 6
 if ($failures.Count) { exit 1 }
-if ($Migration) { exit 2 }
 exit 0

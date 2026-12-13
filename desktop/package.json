@@ -10,9 +10,8 @@
     "icons:check": "node scripts/generate-icons.cjs --check",
     "payload": "node scripts/prepare-payload.mjs",
     "office:win:native": "node ../scripts/stage-native-office.mjs && npm run payload && electron-builder --win nsis --x64 --publish never -c.electronDist=node_modules/electron/dist -c.extraMetadata.documentRuntime=native-evaluation -c.directories.output=out/native-validation",
-    "office:win:validation": "node ../scripts/stage-office-engine.mjs && npm run payload && electron-builder --win nsis --x64 --publish never -c.electronDist=node_modules/electron/dist -c.extraMetadata.documentRuntime=wasm-evaluation -c.directories.output=out/office-validation",
     "dist:mac": "npm run payload && electron-builder --mac dmg zip --arm64 --x64 --publish never",
-    "dist:win": "npm run payload && electron-builder --win nsis --x64 --publish never",
+    "dist:win": "node ../scripts/stage-native-office.mjs && npm run payload && electron-builder --win nsis --x64 --publish never -c.extraMetadata.documentRuntime=native",
     "dist:linux": "npm run payload && electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
@@ -37,6 +36,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "waiting-popup.cjs",
+      "waiting-preload.cjs",
       "windows-taskbar.cjs",
       "app-identity.json",
       "package.json",

@@ -63,11 +63,29 @@ export function dismissModalsForNavigation(origin: HTMLElement | null): boolean 
   return true;
 }
 
+function focusableElements(focusRoots: HTMLElement[]) {
+  return [...new Set(focusRoots.flatMap(root => [...root.querySelectorAll<HTMLElement>(
+    'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+  )]))].filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert]'));
+}
+
+function focusModal(layer: Layer) {
+  if (contains(layer, document.activeElement)) return;
+  const focusRoots = roots(layer);
+  (focusableElements(focusRoots)[0] ?? focusRoots[0])?.focus({ preventScroll: true });
+}
+
 function dismiss(layer: Layer, reason: DismissReason) {
   layer.dismissedBy = reason;
   layer.options().onDismiss(reason);
   if (reason === 'escape' && layer.options().restoreFocus !== false) {
     queueMicrotask(() => {
+      // Escape may dismiss only a step (reader thread, discard confirmation)
+      // or be refused while saving. Keep focus inside a surviving modal.
+      if (layer.options().modal && layer.options().open && layers.has(layer) && roots(layer).length) {
+        if (topLayer() === layer) focusModal(layer);
+        return;
+      }
       const target = layer.options().restoreFocusRef?.current ?? layer.opener;
       if (target?.isConnected) target.focus({ preventScroll: true });
     });
@@ -133,9 +151,7 @@ export function handleDismissableLayerKeyDown(event: KeyboardEvent) {
     // Include a child popup rendered in a portal, while keeping background
     // canvas controls outside the modal's focus cycle.
     const focusRoots = [...new Set([...roots(modalLayer), ...roots(layer)])];
-    const candidates = [...new Set(focusRoots.flatMap(root => [...root.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
-    )]))].filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert]'));
+    const candidates = focusableElements(focusRoots);
     const active = document.activeElement;
     const inside = active instanceof Node && focusRoots.some(root => root.contains(active));
     const first = candidates[0], last = candidates.at(-1);
@@ -182,11 +198,7 @@ export function useDismissableLayer(options: DismissableLayerOptions): { isTopLa
       document.addEventListener('focusin', onFocusIn);
     }
     layers.add(layer);
-    if (layer.options().modal && !contains(layer, document.activeElement)) {
-      const root = roots(layer)[0];
-      const first = root?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]');
-      (first ?? root)?.focus({ preventScroll: true });
-    }
+    if (layer.options().modal) focusModal(layer);
     return () => {
       const focusWasInside = contains(layer, document.activeElement);
       layers.delete(layer);

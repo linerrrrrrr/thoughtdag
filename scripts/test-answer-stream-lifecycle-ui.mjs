@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { initNodePickerFixture } from './fixtures/node-picker.mjs';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const [, , checkout, output] = process.argv;
@@ -76,10 +77,12 @@ try {
     const nodes = [makeNode('natural', 0, 0, false), makeNode('fit', 475, 0, true), makeNode('other', 0, 740, false)];
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
     ui.setPanelOpen(true, 'natural');
-    await window.__rf.setViewport({ x: 75, y: 100, zoom: 1 }, { duration: 0 });
     await document.fonts.ready;
     return window.__projects.getState().activeId;
   }, { model, catalog });
+  // Place both live cards in view after the sample's last card is centered.
+  await waitForInitialCamera(page);
+  await page.evaluate(() => window.__rf.setViewport({ x: 75, y: 100, zoom: 1 }, { duration: 0 }));
   const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
   const panel = id => page.locator(`[data-focus-panel][data-focus-node-id="${id}"]`);
   const state = id => page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id)?.data, id);
@@ -139,6 +142,7 @@ try {
   assert.equal(failed.responses.at(-1), failed.response);
   check('An error after partial output keeps the formatted answer and stores an accurate failed version');
 
+  const liveVersion = (await state('fit')).livePromptVersion;
   const secondProject = await page.evaluate(async () => (await window.__importLive('/src/store/projects.ts')).createProject('Fixture other canvas'));
   await page.waitForFunction(project => window.__projects.getState().activeId === project && !window.__projects.getState().switching, secondProject);
   assert.equal(await state('fit'), undefined, 'The live answer did not enter the new canvas');
@@ -152,6 +156,18 @@ try {
     previousVersionVisible: restored.response === 'Saved answer fit',
     interrupted: restored.interruptedResponses?.at(-1) ?? false };
   assert.ok(switchRecovery.partialVisible || switchRecovery.previousVersionVisible);
+  if (!baseline) {
+    assert.ok(liveVersion);
+    assert.deepEqual(restored.responses, ['Saved answer fit', initial + append]);
+    assert.equal(restored.response, restored.responses[restored.responseIndex]);
+    assert.ok(switchRecovery.partialVisible && switchRecovery.partialSaved && switchRecovery.interrupted);
+    assert.equal(restored.promptVersions[restored.responseIndex], liveVersion);
+    assert.equal(restored.livePromptVersion, undefined);
+    await page.evaluate(() => window.__store.getState().navigateVersion('fit', 'prev'));
+    assert.equal((await state('fit')).response, 'Saved answer fit');
+    await page.evaluate(() => window.__store.getState().navigateVersion('fit', 'next'));
+    assert.equal((await state('fit')).response, initial + append);
+  }
   console.log('INFO project switch recovery', JSON.stringify(switchRecovery));
   assert.deepEqual(errors, []);
   check('Switching canvases stops the stream, keeps projects isolated, and preserves the previous committed answer');

@@ -1,7 +1,8 @@
 import type { Attachment, Highlight, ThoughtData } from '../types';
 import { isRunnableKind } from '../types';
 import { documentCopyText, isEditableDocument } from './document-copy';
-import { attachmentHighlights, proseOccurrences, renderedHighlightText } from './highlight-match';
+import { attachmentHighlights, highlightOccurrences, renderedHighlightText, visibleHighlights } from './highlight-match';
+import { questionPassages } from './question-passages';
 import { isNotebook } from './notebook';
 import { isPdfPointNote } from './pdf-mark';
 import { isChapterRulerHandle } from './graph';
@@ -17,6 +18,7 @@ export interface OverviewRulerMark {
   fraction: number;
   text: string;
   source?: Highlight['source'];
+  guidanceId?: string;
   color?: string;
   page?: number;
   attachmentId?: string;
@@ -100,13 +102,12 @@ function textSection(source: string, highlights: Highlight[], attachmentId?: str
   const result = [...chapters];
   for (const mark of applicable) {
     const needle = mark.text.replace(/\s+/g, ' ').trim();
-    let occurrence = 0;
-    for (const index of proseOccurrences(rendered, needle)) {
+    let handleIndex = 0;
+    for (const { index, occurrence } of highlightOccurrences(rendered, needle, mark.codeBlock)) {
       result.push({
-        id: `${PREFIX}text/${encode(attachmentId ?? '')}/${encode(mark.id)}/${occurrence}`,
-        fraction: (index + needle.length / 2) / rendered.text.length, text: mark.text, source: mark.source, attachmentId, occurrence,
+        id: `${PREFIX}text/${encode(attachmentId ?? '')}/${encode(mark.id)}/${handleIndex++}`,
+        fraction: (index + needle.length / 2) / rendered.text.length, text: mark.text, source: mark.source, guidanceId: mark.guidanceId, attachmentId, occurrence,
       });
-      occurrence++;
     }
   }
   return { length: rendered.text.length, marks: result };
@@ -196,25 +197,38 @@ function documentMarks(att: Attachment): OverviewRulerMark[] {
 /** Conversation fallback for surfaces without mounted text. The question and
  * answer share a continuous reading order independent of attached documents. */
 function conversationMarks(data: ThoughtData, highlights: Highlight[]): OverviewRulerMark[] {
-  const q = data.question ?? '', a = data.response ?? '';
+  const passages = questionPassages(data);
+  const a = data.response ?? '';
   const markdown = data.stepKind !== 'frame' && !isRunnableKind(data.stepKind);
-  const questionChapters = markdown ? markdownChapterMarks(q, 'question') : [];
+  // Existing chapter handles and excerpts point into the canonical source,
+  // including manual instructions split out for independent text marks.
+  const questionChapters = markdown ? markdownChapterMarks(data.question ?? '', 'question') : [];
   const answerChapters = markdown ? markdownChapterMarks(a, 'response') : [];
   const hasHighlights = highlights.some(mark => !mark.attachmentId && mark.text.trim());
   if (!questionChapters.length && !answerChapters.length && !hasHighlights) return [];
-  const question = textSection(q, highlights, undefined, 'question', questionChapters, hasHighlights);
-  const answer = textSection(a, highlights, undefined, undefined, answerChapters, hasHighlights);
-  const total = question.length + answer.length;
-  return [
-    ...question.marks.map(mark => ({ ...mark, fraction: mark.fraction * question.length / total })),
-    ...answer.marks.map(mark => ({ ...mark, fraction: (question.length + mark.fraction * answer.length) / total })),
-  ];
+  let start = 0;
+  const sections = passages.map(({ text, guidanceId }) => {
+    const end = start + text.length;
+    const chapters = passages.length === 1 ? questionChapters : questionChapters
+      .filter(mark => mark.chapter!.start >= start && mark.chapter!.start < end)
+      .map(mark => ({ ...mark, fraction: (mark.chapter!.start - start) / text.length }));
+    start = end + 2;
+    return textSection(text, highlights.filter(mark => mark.guidanceId === guidanceId), undefined, 'question', chapters, hasHighlights);
+  });
+  sections.push(textSection(a, highlights, undefined, undefined, answerChapters, hasHighlights));
+  const total = sections.reduce((sum, section) => sum + section.length, 0);
+  let offset = 0;
+  return sections.flatMap(section => {
+    const marks = section.marks.map(mark => ({ ...mark, fraction: (offset + mark.fraction * section.length) / total }));
+    offset += section.length;
+    return marks;
+  });
 }
 
 export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   const existing = cache.get(data);
   if (existing) return existing;
-  const highlights = data.highlights ?? [];
+  const highlights = visibleHighlights(data);
   const sections: OverviewRulerMark[][] = [];
   const material = data.stepKind === 'file' || data.stepKind === 'markdown' || data.stepKind === 'link';
   const marks = material ? [] : conversationMarks(data, highlights);

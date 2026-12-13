@@ -36,6 +36,16 @@ export function isTextEditingTarget(target: EventTarget | null): boolean {
   ].includes(target.type);
 }
 
+/** Native controls and composite widgets own type-ahead, navigation, selection
+ * and deletion. Non-text controls can still forward undo/redo to the canvas. */
+export function ownsLocalKeys(target: Element): boolean {
+  return isTextEditingTarget(target) || !!target.closest(
+    'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], [role="tree"], [role="menu"], ' +
+    '[role="dialog"], [role="alertdialog"], [role="complementary"], [role="grid"], [role="treegrid"], [role="tablist"], ' +
+    '[role="switch"], [role="checkbox"], [role="radio"], [role="slider"], [role="spinbutton"], [data-selection-menu]',
+  );
+}
+
 /** Working panels isolate local navigation while sharing canvas history.
  * Text fields retain native undo because the canvas handler ignores them.
  * Escape still belongs to the shared dismissal stack, including portal menus.

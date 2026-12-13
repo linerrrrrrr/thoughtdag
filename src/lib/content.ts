@@ -5,6 +5,7 @@ import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
 import { COLORS } from './constants';
 import { newNodeWidth } from './node-geometry';
+import { pruneHighlights } from './highlight-match';
 import { openPdf, processFile, readFileToAttachment, renderPdfRecognitionPage } from './attachments';
 import { internAttachment, loadNodePdfFile } from './attachment-vault';
 import { finishPdfImport, reportPdfImport } from './pdf-import-progress';
@@ -67,11 +68,12 @@ export function buildContentNode(
 export function spawnContentNode(
   kind: 'markdown' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment },
+  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment; anchor?: ThoughtData['anchor'] },
 ): string {
   const st = useStore.getState();
   const node = buildContentNode(kind, position, init, st.nodes);
   if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
+  if (init?.anchor) node.data.anchor = init.anchor;
   st.pushHistory();
   const nodes = [...useStore.getState().nodes, node];
   st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
@@ -118,6 +120,10 @@ export function saveContentNodeSource(id: string, kind: 'markdown' | RunnableKin
   store.pushHistory();
   store.setNodes(store.nodes.map(item => item.id === id ? { ...item, data: {
     ...item.data, question: source, displayName: name,
+    // Markdown material is stored in question. Older readers used both
+    // unscoped and question marks for this same body.
+    highlights: kind === 'markdown' && item.data.question !== source
+      ? pruneHighlights(item.data.highlights, source, source) : item.data.highlights,
     tokenCount: item.data.question === source ? item.data.tokenCount
       : countTokens(isRunnableKind(kind) ? source + '\n' + item.data.response : source),
   } } : item));

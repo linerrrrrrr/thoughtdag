@@ -1,14 +1,13 @@
 # Windows x64 离线验证
 
-[检查脚本](../../scripts/verify-office-windows.ps1)支持[三格式原生验证包](office-native-validation.md)与[原有单格式对照包](office-embedded-validation.md)。脚本只读取本机环境、安装程序和指定目录。它不会运行安装程序、应用、转换器或容器，也不会更改网卡、权限或系统配置。指定 `-ReportPath` 时只新建一个 JSON 文件，已有文件不会覆盖。
+[检查脚本](../../scripts/verify-office-windows.ps1)核验带有[三格式本地内核](office-native-validation.md)的 Windows x64 构建。脚本只读取本机环境、安装程序和指定目录。它不会运行安装程序、应用、转换器或容器，也不会更改网卡、权限或系统配置。指定 `-ReportPath` 时只新建一个 JSON 文件，已有文件不会覆盖。
 
 ## 选择构建
 
 | 构建记录 | 检查参数 | 核对范围 |
 | --- | --- | --- |
-| 原生包，随包提供离线扩展 | `-Native -RequireServerBundle` | x64 平台、原生桌面配置、原生引擎、离线扩展 |
-| 原生包，扩展可选 | `-Native` | 同上，允许整个扩展目录缺席，存在时仍须完整核验 |
-| 单格式 WASM 对照包 | 不加上述参数 | 原有引擎、桥接与清单检查 |
+| 原生包，随包提供离线扩展 | `-RequireServerBundle` | x64 平台、原生桌面配置、原生引擎、离线扩展 |
+| 原生包，扩展可选 | 无附加参数 | 同上，允许整个扩展目录缺席，存在时仍须完整核验 |
 
 每轮构建都要独立记录安装程序 SHA-256。两个构建可能使用相同的版本号和文件名。不要从待检查的安装程序临时计算预期值。预检阶段核对安装程序摘要与环境，安装目录中的构建类型和文件完整性在 `installed` 阶段核对。
 
@@ -21,7 +20,6 @@
 ```powershell
 $check = 'D:\test\scripts\verify-office-windows.ps1'
 $options = @{
-    Native = $true
     RequireServerBundle = $true
     Installer = 'D:\test\ThoughtDAG Setup 0.5.27.exe'
     InstallerSha256 = Read-Host 'SHA-256 from the build record'
@@ -51,6 +49,6 @@ $LASTEXITCODE
 
 - 退出码 `1` 表示失败或检查不完整。逐项查看 `failures`。安装程序散列匹配不能消除环境问题。
 - 退出码 `0` 表示本次自动检查通过。`manualChecks.status` 始终为 `not_verified`，`releaseAccepted` 始终为 `false`。脚本只在开始和结束时枚举网卡，无法证明运行全程无外联。
-- 仅迁移测试可在各次调用中加 `-Migration`。这会保留旧编辑器命中记录，允许继续收集迁移证据。无其他失败时返回 `2`，其他失败仍返回 `1`。正式验收不得加此参数。
-- 当前原生构建应显示 `installed.documentRuntime = native-evaluation`，`verifiedEngineFiles` 与 `expectedEngineFiles` 均为 3,958。内核文件按固定摘要的清单逐一校验。主程序、转换器和[三个本地运行库](office-native-validation.md#无系统运行库的-windows-测试机)另核对 x64 文件头。若包含[离线扩展](office-server-deployment.md)，`installed.serverBundle` 中应有固定的 amd64 清单摘要及 7 个通过长度和散列检查的文件。脚本不导入镜像，不验证服务能否运行。更新版本时同步审查运行时与检查脚本中的摘要。
+- 若扫描到旧交互编辑器或其专用资源，检查失败。请核对命中路径后重新构建。
+- 常规 Windows 构建的 `installed.documentRuntime` 应为 `native`，验证包应为 `native-evaluation`，`verifiedEngineFiles` 与 `expectedEngineFiles` 均为 3,958。内核文件按固定摘要的清单逐一校验。主程序、转换器和[三个本地运行库](office-native-validation.md#无系统运行库的-windows-测试机)另核对 x64 文件头。若包含[离线扩展](office-server-deployment.md)，`installed.serverBundle` 中应有固定的 amd64 清单摘要及 7 个通过长度和散列检查的文件。脚本不导入镜像，不验证服务能否运行。更新版本时同步审查运行时与检查脚本中的摘要。
 - 扫描解包构建目录可排查缺件，但无法证明安装、首次运行或卸载成功。旧编辑器扫描会命中文档里的同名文字，须复查 `installed.legacyMarkers`。人工验证应单独留存记录。

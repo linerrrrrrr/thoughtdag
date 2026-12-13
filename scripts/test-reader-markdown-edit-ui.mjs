@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 import { checkProseEditor, readingColumn } from './fixtures/editor-presentation.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
@@ -52,7 +53,7 @@ const check = name => console.log(`PASS ${name}`);
 try {
   const output = 'local-tests/reader-markdown-edit';
   await mkdir(output, { recursive: true });
-  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5189', { waitUntil: 'networkidle' });
+  await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5189', { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
   await page.evaluate(() => { window.__ui.getState().setTutorialOpen(false); window.__ui.getState().setReleaseNotesOpen(false); window.__ui.getState().setCanvasDetail('full'); });
 
@@ -63,24 +64,25 @@ try {
   const canvasInput = card.locator('[data-markdown-editor] textarea');
   const sizedMarkdown = question => ({ ...fixture('note-test', 'markdown', question),
     width: 500, height: 320, style: { width: 500, height: 320 } });
-  const blankPoint = () => card.locator('.material-content').evaluate(body => {
+  const blankPoint = () => canvasSurface.evaluate(surface => {
+    const body = surface.querySelector('.material-content');
     const rect = body.getBoundingClientRect();
     const x = rect.left + rect.width * .7, y = rect.bottom - 24;
     const markdown = body.querySelector('.markdown-body');
     const hit = document.elementFromPoint(x, y);
     if (!markdown || y <= markdown.getBoundingClientRect().bottom || !body.contains(hit)) throw new Error('Expected visible blank paper below the note');
-    return { x, y };
+    const frame = surface.getBoundingClientRect();
+    return { x: x - frame.left, y: y - frame.top };
   });
   await install([sizedMarkdown('')]);
   await canvasInput.press('Escape');
   // Initial selection can finish a camera animation after the empty editor
   // closes. Wait for stable node geometry before using a screen coordinate.
-  await canvasSurface.dblclick({ trial: true });
+  await waitForInitialCamera(page);
   const blank = await blankPoint();
-  await page.mouse.click(blank.x, blank.y);
+  await canvasSurface.click({ position: blank });
   assert.equal(await canvasInput.count(), 0, 'One click selects the canvas Markdown node');
-  const canvasBox = await canvasSurface.boundingBox();
-  await canvasSurface.dblclick({ position: { x: blank.x - canvasBox.x, y: blank.y - canvasBox.y } });
+  await canvasSurface.dblclick({ position: blank });
   assert.equal(await canvasInput.inputValue(), '');
   assert.equal(await canvasInput.evaluate(el => el === document.activeElement), true);
   await canvasInput.fill('Empty note draft');
@@ -94,9 +96,11 @@ try {
   await page.evaluate(() => { window.__testCascadeCount = 0; window.__store.setState({ rerunNode: async () => { window.__testCascadeCount++; } }); });
   const source = '# **Reading** and [recall](https://example.org)\n\nSaved paragraph.\n\n| ID | Item |\n| --- | --- |\n| B1 | Example |';
   const nextText = '# *Reading* revisited\n\nA new paragraph.';
+  const markedNote = sizedMarkdown(source);
+  markedNote.data.highlights = [{ id: 'retained', text: 'paragraph' }, { id: 'removed', text: 'Saved' }];
   await install([child,
     { ...fixture('named-note', 'markdown', '# First line', { displayName: 'My **own** title' }), position: { x: 0, y: 850 } },
-    sizedMarkdown(source)],
+    markedNote],
     [{ id: 'note-edge', source: 'note-test', target: 'waiting-step' }]);
   const canvasColumn = await readingColumn(card.locator('.material-preview .markdown-body'));
   await card.locator('td').first().dblclick();
@@ -107,8 +111,7 @@ try {
   assert.ok(Math.abs(cancelBox.y - saveBox.y) <= 1, 'The workflow hint wraps before separating Cancel and Save');
   await card.screenshot({ path: `${output}/canvas-markdown.png` });
   await canvasInput.press('Escape');
-  const tableBlank = await blankPoint();
-  await page.mouse.dblclick(tableBlank.x, tableBlank.y);
+  await canvasSurface.dblclick({ position: await blankPoint() });
   await page.keyboard.insertText(' Appended');
   assert.equal(await canvasInput.inputValue(), source + ' Appended');
   await canvasInput.press('Escape');
@@ -138,6 +141,10 @@ try {
   await page.mouse.move(line.right, line.y, { steps: 8 });
   await page.mouse.up();
   assert.ok((await page.locator('[data-reader-askbar]').innerText()).includes('Saved paragraph.'));
+  const selectionComposer = page.locator('[data-reader-askbar] .reader-question-composer');
+  await selectionComposer.locator('textarea').blur();
+  await selectionComposer.click({ position: { x: 4, y: 10 } });
+  assert.equal(await selectionComposer.locator('textarea:focus').count(), 1);
   assert.equal(await markdownInput.count(), 0);
   await page.keyboard.press('Escape');
   const readerBox = await markdownSurface.boundingBox();
@@ -176,10 +183,12 @@ try {
   assert.equal(await markdownSurface.getAttribute('aria-label'), '编辑 Markdown 节点');
   assert.equal((await current('note-test')).question, source);
   assert.equal(await page.evaluate(() => window.__testCascadeCount), 0);
+  assert.deepEqual((await current('note-test')).highlights.map(mark => mark.id), ['retained', 'removed']);
   await markdownSurface.click();
   await markdownInput.fill(nextText);
   await reader.locator('[data-reader-markdown-footer]').getByRole('button', { name: '保存', exact: true }).click();
   assert.equal((await current('note-test')).question, nextText);
+  assert.deepEqual((await current('note-test')).highlights.map(mark => mark.id), ['retained']);
   assert.equal(await title.innerText(), 'Reading revisited');
   assert.equal(await page.evaluate(() => window.__testCascadeCount), 1);
   await title.click();

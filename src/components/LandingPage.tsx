@@ -4,6 +4,7 @@ import type { AgentTurnOptions, Attachment } from '../types';
 import { useI18n, useT } from '../i18n';
 import { attachmentFileAccept } from '../lib/attachments';
 import { clipboardFilePaste } from '../lib/clipboard-files';
+import { focusComposerBackground } from '../lib/editor-focus';
 import type { PendingAttachmentFile } from '../lib/node-file-import';
 import { draftExecutionModels, ensureAgentsFresh, useModels } from '../lib/use-models';
 import { catalogModel, defaultModelId } from '../lib/model-sources';
@@ -58,7 +59,8 @@ export default function LandingPage({
   const canSend = !!question.trim() && !extracting && (!!active || (kind === 'legacy-agent' && !runtimeOf(model)));
   const submit = () => {
     if (!canSend || !model) return;
-    if (kind === 'legacy-agent') onSubmit({ model });
+    if (kind === 'legacy-agent') onSubmit({ model,
+      agentOptions: runtimeOf(model) ? supportedAgentOptions(choice?.agentOptions, active) : undefined });
     else onSubmit({ executionKind: kind, model: active?.id ?? model,
       agentOptions: kind === 'codex' ? supportedAgentOptions(choice?.agentOptions, active) : undefined });
   };
@@ -72,7 +74,7 @@ export default function LandingPage({
             <p className="text-body">{t('landing.tagline')}</p>
           </header>
 
-          <div className="landing-composer">
+          <div className="landing-composer" data-cursor="text" onMouseDown={focusComposerBackground}>
             <QuestionAttachmentTray source={{ kind: 'landing' }} files={attachments} pendingFiles={pendingFiles}
               onRemove={onRemoveAttachment} />
             <textarea
@@ -93,7 +95,7 @@ export default function LandingPage({
                 }
               }}
             />
-            <div className="landing-composer-footer">
+            <div className="landing-composer-footer" data-cursor="native">
               <div className="landing-composer-tools">
                 <QuestionFilePicker onAttach={onAttach} />
                 <SearchToggles draftExecution={{ kind, model }} />
@@ -103,7 +105,7 @@ export default function LandingPage({
                   <DraftExecutionPicker variant="landing" kind={kind} models={choices}
                     value={choice?.model} inheritedModel={inheritedModel ?? undefined} agentOptions={choice?.agentOptions}
                     onPick={id => setChoice(previous => ({ model: id,
-                      agentOptions: modelExecutionKind(id) === 'codex'
+                      agentOptions: runtimeOf(id) && runtimeOf(previous?.model) === runtimeOf(id)
                         ? supportedAgentOptions(previous?.agentOptions, catalogModel(choices, id)) : undefined }))}
                     onAgentOptionsChange={agentOptions => { if (model) setChoice({ model, agentOptions }); }} />
                 </div>

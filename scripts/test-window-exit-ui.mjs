@@ -1,10 +1,11 @@
-// Exercise Chromium's native reload confirmation with live, edited DOCX files.
+// Exercise Chromium's reload confirmation with two live, edited DOCX files.
+// Run with the staged Windows editor and converter.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { createSuperdocFixture, inspectDocx } from './fixtures/superdoc-fixture.mjs';
-import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { createOfficeDocumentFixture, inspectOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -12,20 +13,23 @@ const executablePath = process.env.CHROME_PATH ?? [
 ].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser');
 const output = 'local-tests/window-close';
-await mkdir(output, { recursive: true });
-process.env.THOUGHTDAG_DISK_STORAGE = '0';
-const server = await createTestServer({ logLevel: 'error', server: { hmr: false, watch: null } });
+const server = await createOfficeTestServer({ cacheDir: 'node_modules/.vite-window-exit', output });
 let browser, page;
 try {
-  await server.listen();
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1280, height: 850 } });
   page = await context.newPage();
   page.setDefaultTimeout(45000);
   const errors = [], writes = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
+  page.on('response', response => { if (response.status() >= 400) console.error(response.status(), response.url()); });
   await context.routeWebSocket('**', socket => socket.close());
-  await context.route('**/api/**', route => {
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin === server.assetOrigin) return route.continue();
+    if (url.origin !== server.origin) return route.abort();
+    if (url.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404 });
+    if (!url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/office/')) return route.continue();
     if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(route.request().url());
     return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
   });
@@ -35,7 +39,7 @@ try {
     localStorage.setItem('thoughtdag.lang', 'zh');
     localStorage.setItem('thoughtdag.lighting', 'light');
   });
-  await page.goto(server.resolvedUrls.local[0]);
+  await page.goto(server.origin);
   await page.waitForFunction(() => window.__ui && window.__projects?.getState().activeId && window.__store?.persist.hasHydrated());
   await page.evaluate(() => {
     window.__ui.getState().setTutorialOpen(false);
@@ -44,10 +48,11 @@ try {
     window.__exitTestPage = true;
   });
   const exit = page.locator('[data-window-exit]');
-  const editor = page.locator('[data-reader-body] [data-superdoc-scroll]');
+  const editor = page.locator('[data-reader-body] [data-office-document="review-attachment"]');
+  const frame = page.locator('[data-office-frame="review-attachment"]:visible > iframe');
   const name = 'Review notes.docx';
   async function importAndEdit(canvas, token) {
-    const { buffer } = await createSuperdocFixture(token);
+    const buffer = await createOfficeDocumentFixture(token);
     const id = await page.evaluate(async ({ canvas, name, content, size }) => {
       const { importNativeCanvas } = await import('/src/lib/export.ts');
       const node = { id: 'review-node', type: 'thought', position: { x: 60, y: 65 }, width: 540, height: 640,
@@ -60,18 +65,16 @@ try {
       window.__ui.getState().setReaderNodeId(node.id, { attachmentId: node.data.attachments[0].id, editDocument: true });
       return window.__projects.getState().activeId;
     }, { canvas, name, content: buffer.toString('base64'), size: buffer.length });
-    await editor.locator('.superdoc-text-run').first().waitFor();
-    await editor.click({ position: { x: 140, y: 100 } });
-    await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.type(token + '-UNSAVED ');
-    await page.waitForFunction(token => {
-      const el = document.querySelector('[data-reader-body] [data-superdoc-scroll]');
-      return el?.__docxSession.dirty && el.innerText.includes(token + '-UNSAVED');
-    }, token);
+    await editor.and(page.locator('[data-office-ready="true"]')).waitFor();
+    const handle = await frame.elementHandle();
+    const box = await frame.boundingBox();
+    await page.mouse.click(box.x + box.width * .46, box.y + box.height * .58);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' ' + token + '-UNSAVED', { delay: 20 });
+    await editor.and(page.locator('[data-office-dirty="true"]')).waitFor();
     await page.locator('[data-material-reader-close]').click();
     await editor.waitFor({ state: 'detached' });
-    return id;
+    return { id, handle };
   }
   async function requestReload() {
     const nativePrompt = page.waitForEvent('dialog');
@@ -115,7 +118,7 @@ try {
 
   const alpha = await importAndEdit('Research canvas', 'ALPHA');
   const beta = await importAndEdit('Revision canvas', 'BETA');
-  assert.notEqual(alpha, beta);
+  assert.notEqual(alpha.id, beta.id);
   await page.locator('[data-settings-entry]').click();
   await page.locator('[data-settings-panel]').waitFor();
   await requestReload();
@@ -126,7 +129,7 @@ try {
   await page.keyboard.press('Escape');
   await exit.waitFor({ state: 'detached' });
   await page.locator('[data-settings-panel]').waitFor();
-  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), beta);
+  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), beta.id);
   console.log('PASS native reload cancellation names both canvases, and Escape returns to the existing settings dialog');
 
   await page.setViewportSize({ width: 375, height: 720 });
@@ -143,19 +146,20 @@ try {
   await review('Research canvas').click();
   await exit.waitFor({ state: 'detached' });
   await page.locator('[data-settings-panel]').waitFor({ state: 'detached' });
-  await editor.locator('.superdoc-text-run').first().waitFor();
-  assert.equal(await editor.evaluate(el => el.__docxSession.projectId), alpha);
-  assert.equal(await editor.getAttribute('data-superdoc-scroll'), 'review-attachment');
-  assert.match(await editor.innerText(), /ALPHA-UNSAVED/);
-  await page.locator('[data-reader-body]').getByRole('button', { name: 'Save to node', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('[data-reader-body] [data-superdoc-scroll]')?.__docxSession.dirty === false);
+  await editor.and(page.locator('[data-office-ready="true"][data-office-dirty="true"]')).waitFor();
+  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), alpha.id);
+  assert.ok(await frame.evaluate((el, expected) => el === expected, alpha.handle));
+  await editor.locator('[data-office-save]').click();
+  await editor.and(page.locator('[data-office-dirty="false"][data-office-saving="false"]')).waitFor();
+  const saved = await readCommittedOfficeDocument(page, { nodeId: 'review-node', attachmentId: 'review-attachment' });
+  assert.match((await inspectOfficeDocument(saved)).text, /ALPHA-UNSAVED/);
   await requestReload();
   assert.equal(await exit.getByText(name, { exact: true }).count(), 1);
   await review('Revision canvas').click();
   await exit.waitFor({ state: 'detached' });
-  await editor.locator('.superdoc-text-run').first().waitFor();
-  assert.equal(await editor.evaluate(el => el.__docxSession.projectId), beta);
-  assert.match(await editor.innerText(), /BETA-UNSAVED/);
+  await editor.and(page.locator('[data-office-ready="true"][data-office-dirty="true"]')).waitFor();
+  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), beta.id);
+  assert.ok(await frame.evaluate((el, expected) => el === expected, beta.handle));
   console.log('PASS the narrow English dialog reopens the correct live attachment and saving it removes only its row');
 
   await page.locator('[data-material-reader-close]').click();
@@ -168,7 +172,7 @@ try {
   await exit.getByRole('button', { name: 'Export draft of ' + name }).click();
   const doc = await downloaded;
   assert.equal(doc.suggestedFilename(), name);
-  assert.match((await inspectDocx(await readFile(await doc.path()))).document, /BETA-UNSAVED/);
+  assert.match((await inspectOfficeDocument(await readFile(await doc.path()))).text, /BETA-UNSAVED/);
   await page.screenshot({ path: output + '/browser-en-export.png' });
   console.log('PASS a removed attachment remains exportable with the exact unsaved DOCX text');
   assert.deepEqual(errors, []);

@@ -112,7 +112,7 @@ export async function startNativeOffice(directory, parentOrigin) {
       if (digest(await readFile(path.join(directory, file))) !== expected) throw new Error('Unverified native document engine file: ' + file);
     }
   }
-  const assets = await startOfficeAssets(path.join(directory, 'editors'), parentOrigin, web, 'native-office-bridge.js');
+  const assets = await startOfficeAssets(path.join(directory, 'editors'), parentOrigin, web);
   let pending = 0, closed = false;
   let queue = Promise.resolve();
   return {

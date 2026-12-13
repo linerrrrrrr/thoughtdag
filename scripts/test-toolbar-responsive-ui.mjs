@@ -18,6 +18,7 @@ await mkdir(output, { recursive: true });
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
+await page.route('**/__thoughtdag_*', route => route.fulfill({ status: 404 }));
 await page.route('**/api/**', route => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(route.request().url());
   return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
@@ -220,9 +221,8 @@ try {
   await openModelConnection(page, 'agents');
   await item('agent-connection-settings').waitFor();
   await assertSettingsModal(page);
-  await item('agent-cwd').click();
-  await item('agent-cwd-menu').waitFor();
-  const canvasDirectory = await item('agent-cwd-path').textContent();
+  await item('agent-cwd-path').waitFor();
+  const canvasDirectory = await item('agent-cwd-path').evaluate(el => el.dataset.tooltip ?? el.textContent);
   assert.match(canvasDirectory, /^E:\/toolbar-test\/.+\/external$/);
   await page.screenshot({ path: `${output}/agent-directory-wide.png` });
   await item('agent-permission-chip').click();
@@ -256,13 +256,13 @@ try {
   }
   await page.keyboard.press('Escape');
   await openModelConnection(page, 'agents');
-  await item('agent-cwd').click();
-  await item('agent-cwd-menu').waitFor();
+  await item('agent-cwd-add').click();
+  await item('agent-cwd-input').waitFor();
   await assertSettingsModal(page);
-  assert.equal(await item('agent-cwd-path').textContent(), canvasDirectory);
+  assert.equal(await item('agent-cwd-path').evaluate(el => el.dataset.tooltip ?? el.textContent), canvasDirectory);
   await page.screenshot({ path: `${output}/agent-directory-narrow.png` });
   await page.keyboard.press('Escape');
-  assert.equal(await item('agent-cwd').evaluate(el => el === document.activeElement), true);
+  assert.equal(await item('agent-cwd-add').evaluate(el => el === document.activeElement), true);
   assert.equal(await item('agent-connection-page').isVisible(), true);
   await page.keyboard.press('Escape');
   assert.equal(await item('settings-entry').evaluate(el => el === document.activeElement), true);
@@ -275,9 +275,9 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await item('settings-entry').evaluate(el => el === document.activeElement), true);
   await openModelConnection(page, 'agents');
-  await item('agent-cwd').click();
-  await item('agent-cwd-menu').waitFor();
-  assert.equal(await item('agent-cwd-path').textContent(), canvasDirectory);
+  await item('agent-cwd-add').click();
+  await item('agent-cwd-input').waitFor();
+  assert.equal(await item('agent-cwd-path').evaluate(el => el.dataset.tooltip ?? el.textContent), canvasDirectory);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await openModelConnection(page, 'api');

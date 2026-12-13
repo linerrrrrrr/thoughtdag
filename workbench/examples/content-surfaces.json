@@ -120,36 +120,6 @@
     "group": "content"
   },
   {
-    "key": "LinkEditor",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "LinkEditor",
-    "group": "content"
-  },
-  {
-    "key": "RichDocumentBody",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "RichDocumentBody",
-    "group": "content"
-  },
-  {
-    "key": "Tool",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "Tool",
-    "group": "content"
-  },
-  {
-    "key": "DocxStyleSelect",
-    "file": "src/components/SuperDocToolbar.tsx",
-    "symbol": "DocxStyleSelect",
-    "group": "content"
-  },
-  {
-    "key": "LiveDocxEditor",
-    "file": "src/components/SuperDocEditor.tsx",
-    "symbol": "LiveDocxEditor",
-    "group": "content"
-  },
-  {
     "key": "Card",
     "file": "src/components/Tutorial.tsx",
     "symbol": "Card",

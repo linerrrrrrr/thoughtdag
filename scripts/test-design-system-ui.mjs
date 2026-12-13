@@ -199,7 +199,10 @@ try {
       const hovered = await boundary();
       if (role === 'prose') assert.deepEqual(hovered, resting);
       else assert.notEqual(hovered.color, resting.color, `${theme}/${role}: visible hover`);
-      await input.focus();
+      if (role === 'composer') {
+        await owner.click({ position: { x: 4, y: 10 } });
+        assert.equal(await input.evaluate(el => el === document.activeElement), true);
+      } else await input.focus();
       const focused = await boundary();
       assert.equal(focused.shadow, 'none');
       assert.equal(focused.outline, 'none');

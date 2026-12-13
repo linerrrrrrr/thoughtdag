@@ -79,7 +79,7 @@ try {
       detailLevel: 'full', tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [],
       excludedAttachmentIds: [], includedAttachmentIds: [] };
     const nodes = [
-      { id: 'draft-api', type: 'thought', dragHandle: '.drag-handle', width: 520, position: { x: 0, y: 0 },
+      { id: 'draft-api', type: 'thought', dragHandle: '.drag-handle', width: 520, height: 360, position: { x: 0, y: 0 },
         data: { ...base, executionKind: 'api' } },
       { id: 'draft-agent', type: 'thought', dragHandle: '.drag-handle', width: 520, position: { x: 0, y: 390 },
         data: { ...base, executionKind: 'codex' } },
@@ -118,13 +118,35 @@ try {
 
   await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
   await setViewport();
-  await canvasInput().fill('画布中的未发送草稿');
-  assert.equal(await focused(canvasInput()), true);
+  // Click the visible writing area, not the textarea locator (which would miss dead space).
+  const writingArea = card(nodeId).locator('.question-composer-content');
+  const frame = card(nodeId).locator('.node-question-composer');
+  for (const [area, x, y, text] of [[writingArea, .5, .5, '画布中的'], [writingArea, .95, .95, '未发送'], [frame, .01, .4, '草稿']]) {
+    await blank();
+    const box = await area.boundingBox();
+    assert.ok(box.height > 100, 'The fixture has space below the first line');
+    const point = { x: box.x + box.width * x, y: box.y + box.height * y };
+    const hit = await canvasInput().evaluate((input, { x, y }) => {
+      const target = document.elementFromPoint(x, y);
+      return { native: target === input, cursor: getComputedStyle(target).cursor };
+    }, point);
+    assert.equal(hit.cursor, 'text');
+    if (area === writingArea) assert.ok(hit.native, 'The native input fills the writing area');
+    await page.mouse.click(point.x, point.y);
+    assert.equal(await focused(canvasInput()), true, `Canvas writing area at ${x}, ${y} focuses the question`);
+    assert.equal((await data()).questionEditor, 'canvas');
+    await page.keyboard.insertText(text);
+  }
+  assert.equal(await draft(), '画布中的未发送草稿');
+  assert.equal((await data()).question, '');
+  pass('Clicking below the placeholder or inside the frame starts a draft without sending');
   await openPanel();
   assert.equal(await focused(canvasInput()), true, 'Opening details must not steal canvas editing focus');
   assert.equal(await panelInput().inputValue(), '画布中的未发送草稿');
   assert.equal((await data()).questionEditor, 'canvas');
   const canvasElement = await canvasInput().elementHandle();
+  await panel.locator('.question-composer').click({ position: { x: 4, y: 4 } });
+  assert.equal(await focused(panelInput()), true, 'Panel padding transfers editing to this surface');
   await panelInput().fill('面板修改，同步回画布');
   assert.equal(await canvasInput().inputValue(), '面板修改，同步回画布');
   assert.equal(await focused(panelInput()), true);
@@ -409,6 +431,9 @@ try {
     ? { ...node, data: { ...node.data, stepKind: 'human', question: '', response: '', responses: [],
       responseIndex: -1, questionBubbleVersion: undefined, detailLevel: 'summary', isEditing: true, questionEditor: 'canvas' } }
     : node) })), nodeId);
+  await canvasInput().blur();
+  await card(nodeId).locator('[data-editor-frame="composer"]').click({ position: { x: 3, y: 12 } });
+  assert.equal(await focused(canvasInput()), true, 'Human-step padding focuses its own editor');
   await canvasInput().fill('人工步骤的草稿');
   await card(nodeId).locator('[data-show-question-bubble]').click();
   assert.equal(await bubble(card(nodeId)).locator('p').innerText(), '人工步骤的草稿');

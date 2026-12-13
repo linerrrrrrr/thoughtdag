@@ -26,7 +26,7 @@ export default function AgentSessionLine({ data }: { data: ThoughtData }) {
   // neither the chosen one nor the canvas's own workspace by default
   const normalized = cwd.replace(/\\/g, '/');
   const isOwnWorkspace = !chosen && !!activeId && normalized.endsWith(`/workspaces/${activeId}`);
-  const canPin = runner !== 'codex' && !!window.desktopAgents && !!activeId && chosen !== cwd && !isOwnWorkspace;
+  const canPin = runner === 'dsh' && !!window.desktopAgents && !!activeId && chosen !== cwd && !isOwnWorkspace;
   const short = normalized.split('/').filter(Boolean).slice(-2).join('/');
 
   return (

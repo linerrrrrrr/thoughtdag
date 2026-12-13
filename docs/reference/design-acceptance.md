@@ -136,7 +136,7 @@ npm run test:storybook-ownership
 | --- | --- |
 | 在设计样张的「文本与状态」中切换短字段、正文、原位正文和对话输入，再切换主题、宽度、只读及禁用态 | 比较占位文字、正文、选区与焦点。组合输入聚焦时只有外框强调。只读可选可复制，禁用态跳过 Tab。 |
 | 双击画布 Markdown 节点，编辑后外点，在材料阅读器继续编辑。从画布回答切换至详情回答，再返回 | 阅读与编辑的文字起点、字体和行高一致。悬停、键入和选字均无正文描边。画布缩放与侧栏密度分别生效。两个入口共用正式值、空草稿和明确的保存/取消操作。 |
-| 在画布和阅读侧栏编辑同一份原生 DOCX | 两处编辑区均无外围描边。检查文档插入点、纸张、表格线和工具栏的键盘焦点。 |
+| 在画布和阅读侧栏编辑同一份 DOCX、XLSX 或 PPTX | 切换位置时保留同一编辑会话和草稿。检查文档插入点、单元格选区、幻灯片对象和工具栏焦点。断开连接后应能看到提示并重试。 |
 | 编辑图片提取文字、提问附件的三类文本、Python、Notebook、CLI、记忆中的偏好、身份和项目档案分节 | 每处正文只有一条 1px 中性边框，悬停和聚焦均原位加深。代码保留缩进和等宽字体。 |
 | 带附件的提问、中英文窄栏、最矮节点、运行中的临时指令 | 发送与工具可达。单个滚动区承接长内容，操作栏保留可用空间。验证中文组词、Enter、Shift+Enter、Esc 和焦点归还。 |
 | 在画布节点和节点详情中首次提问、修改已有问题，再聚焦开屏首页和范式机器步骤的提示词 | 普通提问的四个入口沿用画布首问的外框、透明正文和底部工具行。修订时可选 API、Agent 和模型。发送左侧的 × 与发送等大，只有修订时出现。悬停或 Tab 到 × 可见「取消修改」，激活后焦点回到当前入口的「编辑问题」。窄栏和长问题中两按钮可分别点中。首页维持 18px 内距，范式机器提示词保留字段焦点环。 |
@@ -145,7 +145,7 @@ npm run test:storybook-ownership
 
 对隔离的 Vite 实例设置 `APP_URL` 后，运行 `npm run test:design-ui`、`node scripts/test-reader-markdown-edit-ui.mjs`、`node scripts/test-canvas-editing-ui.mjs`、`node scripts/test-typography-ui.mjs` 和 `node scripts/test-node-input-zoom-ui.mjs`。
 
-`node scripts/test-document-fields-ui.mjs` 在深浅主题下逐项检查十个有描边入口。`node scripts/test-superdoc-docked-reader-ui.mjs` 在节点和侧栏的原生 DOCX 中实际键入，检查外围、草稿和插入点。
+`node scripts/test-document-fields-ui.mjs` 在深浅主题下逐项检查十个有描边入口。按[办公套件验收记录](office-suite-validation.md)准备本地内核，运行 `npm run test:office-suite-ui` 验证三种文件的输入、选区提问、节点与阅读器间的切换及草稿状态。
 
 ### 悬停与焦点提示
 
@@ -157,10 +157,10 @@ npm run test:storybook-ownership
 | 比较同一个工具栏入口在宽屏和窄屏的表现 | 标签完整时保持安静，缩为图标后显示动作名。带快捷键的提示应与实际按键一致。 |
 | 切换附件名称的可用宽度 | 裁切时补全名称，放宽后收起补全。指针从图标移到同一行的名称只显示一条提示。 |
 | 从触发器移入提示，再按 Esc。随后点按或拖动画布控件 | 指针在提示上时可以持续阅读，提示本身不接收焦点。Esc 收起提示，并遵循所在编辑器或弹层的退出规则。组合输入期间的 Esc 交给输入法。点击或拖动保留原动作。 |
-| 打开网页引用、荧光笔色板或节点 token 明细 | 引用能读到标题与域名，色板可选择颜色。token 明细只在明确激活时打开。各自的界面只出现一层，时间轴刻度仍可定位节点。 |
+| 打开网页引用或节点 token 明细，切换荧光笔 | 引用能读到标题与域名，荧光笔按钮能读到开关状态。token 明细只在明确激活时打开。各自的界面只出现一层，时间轴刻度仍可定位节点。 |
 | 用触屏或只用键盘走到需要授权、覆盖等操作的最后一步 | 提交前可以看到作用范围和重要后果。 |
 
-涉及引用或色板时，分别运行 `node scripts/test-web-citations-ui.mjs` 或 `node scripts/test-docx-highlighter-ui.mjs`。使用实际按钮验证操作结果。
+涉及引用时运行 `node scripts/test-web-citations-ui.mjs`，使用实际按钮验证操作结果。
 
 <a id="toolbar-card-visibility"></a>
 
@@ -299,7 +299,7 @@ npm run test:storybook-ownership
 | 编辑、退出和焦点 | `node scripts/test-edit-dismiss-ui.mjs`、`node scripts/test-layer-dismiss-ui.mjs` | 现有交互标准中的编辑边界、草稿、嵌套层和焦点；按修改场景选择 |
 | 界面密度 | `node scripts/test-ui-scale-ui.mjs` | 75% 界面尺寸、画布坐标隔离、菜单位置、主题语言与窄屏布局 |
 | 节点正文滚动 | `node scripts/test-node-content-scroll-ui.mjs` | 滚至正文末尾时，检查 Markdown 节点的来源、网页标题和日期、文件信息、文档工具和范式步骤设置的位置，并检查正文只有一个纵向滚动区域。 |
-| 原生文档指针坐标 | `node scripts/test-superdoc-pointer-ui.mjs --extended --assert` | 在不同画布、界面及文档比例下真实拖选、点击输入；比对屏幕高亮与文字、图片框与图片边缘，覆盖阅读器、第二页、表格和中文跨行；不能用程序化设置选区代替鼠标验收 |
+| 原生文档指针坐标 | `npm run test:office-suite-ui` 后手动复核 | 在不同画布、界面及文档比例下真实拖选、点击输入。比对屏幕高亮与文字、图片框与图片边缘，覆盖阅读器、第二页、表格和中文跨行。脚本中的键盘选区不能代替鼠标验收。 |
 | 缩放与首问输入 | `node scripts/test-semantic-zoom.mjs`、`node scripts/test-node-input-zoom-ui.mjs` | 语义层级迟滞与挂载、首问显隐、编辑保护和缩放后的草稿 |
 | 节点来源与模型选择器 | `node scripts/test-node-model-picker-ui.mjs` | 比较菜单与入口的实际缩放，覆盖自定义阅读曲线、平移、窗边与右侧详情避让、来源和模型间的锚点切换、Esc 归焦与草稿保留 |
 | 画布与所选节点的详细程度 | `node scripts/test-canvas-detail-ui.mjs` | 无选区时设置全局，单选和多选都只调整所选节点，选区无可调节点时禁用。面板标题标明范围。「跟随全局」解除节点锁定，一步撤销恢复各节点原设置。检查顶栏、窄屏「更多」、Tab 和方向键 |

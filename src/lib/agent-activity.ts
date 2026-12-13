@@ -1,24 +1,11 @@
 import type { AgentActivityEntry, ThoughtData } from '../types';
+import { summariesForVersions } from '../store/node-content';
 import { codexVersionThreadIds } from './codex-thread-link';
 import { isInterruptedResponse } from './node-execution';
 import { webReferenceVersions } from './web-references';
 import { recordedTurnDurationMs } from './answer-duration';
 
-/** Live (including a recovered interrupted run), otherwise the selected version. */
-export function activeAgentActivity(data: Pick<ThoughtData, 'agentActivity' | 'agentActivities' | 'responseIndex'>): AgentActivityEntry[] {
-  return data.agentActivity ?? data.agentActivities?.[data.responseIndex] ?? [];
-}
-
-/** Accepted supplementary input remains in the canonical question for context.
- * Display it at its chronological activity position only when the complete
- * appended suffix matches exactly; edited or ambiguous questions stay intact. */
-export function originalQuestionBeforeInstructions(question: string, entries: readonly AgentActivityEntry[]): string {
-  const instructions = entries.filter(entry => entry.kind === 'user' && !entry.requestId && entry.status === 'completed' && !!entry.text)
-    .map(entry => entry.text!);
-  if (!instructions.length) return question;
-  const suffix = `\n\n${instructions.join('\n\n')}`;
-  return question.length > suffix.length && question.endsWith(suffix) ? question.slice(0, -suffix.length) : question;
-}
+export { activeAgentActivity, originalQuestionBeforeInstructions } from './question-passages';
 
 /** Snapshots replace the same item without moving it past interleaved tool calls. */
 export function upsertAgentActivity(entries: AgentActivityEntry[], item: AgentActivityEntry): AgentActivityEntry[] {
@@ -39,7 +26,9 @@ export function settleAgentActivity(entries: AgentActivityEntry[] | undefined | 
  *  The live objects remain untouched, and an unanswered rerun never borrows
  *  its predecessor's response. Applying this again is idempotent. */
 export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: string, now = Date.now()): ThoughtData {
-  if (!data.isLoading || !data.agentActivity?.length) return data;
+  // API streams have a version key but no native activity events. A loading
+  // flag alone can also be a reservation or a replay waiting to start.
+  if (!data.isLoading || (!data.livePromptVersion && !data.agentActivity?.length)) return data;
   const count = data.responses.length;
   const append = <T,>(values: (T | undefined | null)[] | undefined, value: T | undefined) =>
     [...Array.from({ length: count }, (_, index) => values?.[index]), value];
@@ -48,6 +37,7 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
   const activity = settleAgentActivity(data.agentActivity, 'interrupted', now);
   return {
     ...data,
+    ...summariesForVersions(data, [...data.responses.map((_, i) => i), undefined]),
     response,
     responses: [...data.responses, response],
     priorReferences: webReferenceVersions(data),
@@ -56,6 +46,7 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     codexThreadIds: threadIds || data.liveCodexThreadId
       ? [...Array.from({ length: count }, (_, i) => threadIds?.[i] ?? null), data.liveCodexThreadId ?? null] : undefined,
     liveCodexThreadId: undefined,
+    livePromptVersion: undefined,
     promptVersions: data.livePromptVersion ? [...Array.from({ length: count }, (_, i) => data.promptVersions?.[i] ?? null), data.livePromptVersion] : data.promptVersions,
     responseIndex: count,
     questions: [...Array.from({ length: count }, (_, index) => data.questions?.[index] ?? data.question), data.question],

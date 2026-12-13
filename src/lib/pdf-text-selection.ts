@@ -1,6 +1,6 @@
 import type { PdfAnnotation } from '../types';
 
-type PageSelection = Pick<PdfAnnotation, 'page' | 'rects'> & { text: string };
+export type PageSelection = Pick<PdfAnnotation, 'page' | 'rects'> & { text: string };
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 
 /** Join touching runs on one baseline, preserving real gaps (e.g. columns). */

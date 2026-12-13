@@ -16,7 +16,7 @@ import { createEmbeddedFixture, assertEmbeddedFixture } from './fixtures/office-
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(),
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to a Chromium browser');
-const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || 'node_modules/.cache/thoughtdag-office/native');
+const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
 const output = path.resolve('local-tests/office-native');
 await mkdir(output, { recursive: true });
 const dataRoot = await mkdtemp(path.join(output, 'sessions-'));

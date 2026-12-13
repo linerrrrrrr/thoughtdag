@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { chromium } from 'playwright-core';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5207';
 const output = 'local-tests/document-cursor';
@@ -135,12 +136,15 @@ try {
     const ui = window.__ui.getState(); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
   }, fixture);
   await canvasNode().locator('.tdag-textlayer span').first().waitFor();
-  await page.waitForTimeout(400);
+  await waitForInitialCamera(page);
   for (const theme of ['light', 'dark']) for (const zoom of [1, .65]) {
     await page.evaluate(async ({ theme, zoom }) => {
       (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme);
       window.__rf.setViewport({ x: 50, y: 20, zoom }, { duration: 0 });
-    }, { theme, zoom }); await settle();
+    }, { theme, zoom });
+    await page.waitForFunction(zoom => window.__rf.getViewport().zoom === zoom &&
+      !document.querySelector('.react-flow').hasAttribute('data-reading-zoom-pending'), zoom);
+    await settle();
     await readingSurface(canvasNode().locator('[data-pdf-document]'), canvasBody(), `canvas/${theme}/${zoom}`);
     await page.screenshot({ path: `${output}/canvas-${theme}-${zoom}.png` });
   }
@@ -187,10 +191,8 @@ try {
   await page.waitForFunction(ids => ids.every(id => window.__rf.getNodes().some(node =>
     node.id === id && node.measured?.width > 0 && node.measured?.height > 0)),
   ['material-cursor-0', 'material-cursor-1']);
-  await page.evaluate(async () => {
-    await window.__rf.fitView({ duration: 0 });
-    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
-  });
+  await waitForInitialCamera(page);
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await page.waitForFunction(() => {
     const canvas = document.querySelector('.react-flow'), viewport = document.querySelector('.react-flow__viewport');
     const camera = window.__rf.getViewport(), matrix = new DOMMatrix(getComputedStyle(viewport).transform);

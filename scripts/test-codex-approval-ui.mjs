@@ -130,6 +130,39 @@ try {
   assert.deepEqual((await page.evaluate(() => window.__approvalCalls)).at(-1), ['fixture-run', 'approval-4', { confirmed: false }]);
   assert.deepEqual(errors, []);
   console.log('PASS: narrow light English focus panel, file and permission requests, and allow-once decision');
+  await page.evaluate(async () => {
+    const { notifyWaiting } = await import('/src/lib/agents/waiting.ts');
+    window.__notify = () => notifyWaiting(window.__store.getState().nodes[0].data.pendingApprovals[0], 'approval-ui');
+    window.__notices = [];
+    window.Notification = class {
+      static permission = 'default';
+      constructor(title, options) { this.title = title; this.body = options.body; window.__notices.push(this); }
+      close() { this.closed = true; }
+    };
+    window.__ui.getState().setPanelOpen(false);
+  });
+  await patch({ ...request, id: 'web', query: 'Private command' });
+  await page.evaluate(() => {
+    window.__notify();
+    window.Notification.permission = 'granted';
+    window.__notify();
+  });
+  assert.equal(await page.evaluate(() => window.__notices.length), 0);
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.deepEqual(await page.evaluate(() => window.__notices.map(n => n.body)), ['An action needs your approval']);
+  await patch({ ...request, id: 'web', kind: 'input', query: 'Replacement request' });
+  assert.equal(await page.evaluate(() => window.__notices[0].closed), true);
+  await page.evaluate(() => { window.__notices[0].onclick(); window.__notify(); });
+  assert.equal(await page.evaluate(() => window.__ui.getState().panelOpen), false);
+  await page.evaluate(() => window.__notices[1].onclick());
+  await panel.locator('[data-question-input]').waitFor();
+  assert.equal(await page.evaluate(() => window.__approvalCalls.length), 4);
+  assert.deepEqual(errors, []);
+  console.log('PASS browser notification permission, privacy, stale clicks, and live navigation without submitting');
 } finally {
   await browser.close();
 }

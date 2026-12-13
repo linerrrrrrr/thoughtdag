@@ -13,3 +13,15 @@ export function parseAgentCwd(input: string): string | null {
   // (\folder) cannot unambiguously select the runtime's working directory.
   return posix || drive || unc ? value : null;
 }
+
+/** Match host paths without changing the spelling shown to the user. */
+export function normalizedHostPath(value: string): string {
+  const windows = /^[a-z]:[\\/]/i.test(value) || /^[\\/]{2}/.test(value);
+  const path = windows ? value.replace(/\\/g, '/').toLowerCase() : value;
+  const root = path.startsWith('//') ? '//' : path.startsWith('/') ? '/' : '';
+  return root + path.split('/').filter(part => part && part !== '.').join('/');
+}
+
+export function sameHostPath(left: string, right: string): boolean {
+  return normalizedHostPath(left) === normalizedHostPath(right);
+}

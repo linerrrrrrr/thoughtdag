@@ -1,9 +1,10 @@
+import { serveOfficeFixture, editOfficeFixture } from './fixtures/office-ui-transport.mjs';
 // Isolated browser checks for file identity, internal files and document actions.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
-import { createSuperdocFixture, inspectDocx } from './fixtures/superdoc-fixture.mjs';
+import { createDocxFixture, inspectDocx } from './fixtures/docx-fixture.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -25,7 +26,8 @@ await context.addInitScript(() => {
   localStorage.setItem('thoughtdag.seeded', 'yes'); localStorage.setItem('thoughtdag.tutorialDone', '1');
   localStorage.setItem('thoughtdag.lang', 'zh'); localStorage.setItem('thoughtdag.lighting', 'dark');
 });
-const source = await createSuperdocFixture('FILE LAYOUT');
+const source = await createDocxFixture('FILE LAYOUT');
+await serveOfficeFixture(page, { saved: (await createDocxFixture('FILE CHANGE')).buffer });
 const attachment = { id: 'doc', name: '文件材料布局验证.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   size: source.buffer.length, content: source.buffer.toString('base64'), extractedText: 'FILE LAYOUT original', sourcePath: 'D:\\资料\\原始文档.docx' };
 const makeNode = (id, att, x, width = 660, height = 780) => ({ id, type: 'thought', dragHandle: '.drag-handle', position: { x, y: 90 }, width, height,
@@ -43,11 +45,11 @@ try {
     const ui = window.__ui.getState(); ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderNodeId(null);
     window.__rf.setViewport({ x: 60, y: 0, zoom: 1 }, { duration: 0 });
   }, makeNode('document', attachment, 80));
-  await node().locator('[data-docx-preview]').waitFor();
+  await node().locator('[data-office-preview]').waitFor();
   assert.equal(await path().count(), 0);
   assert.equal(await node().locator('[data-file-header="doc"] input, [data-file-header="doc"] textarea').count(), 0);
-  assert.equal(await node().locator('.material-header [data-superdoc-save]').count(), 1);
-  assert.equal(await node().locator('.material-header [data-superdoc-export]').count(), 1);
+  assert.equal(await node().locator('.material-header [data-office-save]').count(), 1);
+  assert.equal(await node().locator('.material-header [data-office-export]').count(), 1);
   assert.equal(await node().locator('[data-document-open="doc"]').count(), 1);
   const alignment = await node().locator('[data-file-header="doc"]').evaluate(row => {
     const center = element => { const r = element.getBoundingClientRect(); return r.top + r.height / 2; };
@@ -71,21 +73,14 @@ try {
   assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].sourcePath), undefined);
   console.log('PASS old source links are detached on reload and omitted from shares');
 
-  await node().locator('[data-docx-preview]').click();
-  await node().locator('[data-superdoc-editor="doc"][data-superdoc-ready="true"]').waitFor();
-  await node().locator('[data-superdoc-scroll="doc"]').click({ position: { x: 150, y: 150 } });
-  await node().locator('[data-superdoc-scroll="doc"]').evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' FILE CHANGE');
-  await page.waitForFunction(() => document.querySelector('[data-superdoc-editor="doc"]')?.getAttribute('data-superdoc-dirty') === 'true');
-  assert.match(await node().locator('[data-file-header="doc"]').innerText(), /未保存/);
+  await editOfficeFixture(page, node(), 'FILE CHANGE');
+  assert.ok(await node().locator('[data-office-save]').isEnabled());
   const originalPath = `local-tests/file-node-layout/${attachment.name}`;
   await writeFile(originalPath, source.buffer);
   await page.evaluate(() => { window.showOpenFilePicker = () => { throw new Error('Unexpected external file request'); }; });
-  assert.equal(await node().locator('.material-header [data-superdoc-save]').count(), 0, 'The active toolbar owns Save');
-  await page.locator('[data-docx-save]').click();
+  await page.locator('[data-office-save]').click();
   await page.waitForFunction(() => !!window.__store.getState().nodes.find(n => n.id === 'document')?.data.attachments[0].editedDocxRevision);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-docx-export]').click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-office-export]').click()]);
   assert.match(download.suggestedFilename(), /\.docx$/i);
   console.log('PASS document status, explicit save and export');
 
@@ -96,37 +91,7 @@ try {
   });
   assert.match((await inspectDocx(Buffer.from(latest, 'base64'))).document, /FILE CHANGE/);
 
-  const preview = async value => page.evaluate(async update => {
-    const { fileEditPreview } = await import('/src/lib/node-file-edits.ts');
-    fileEditPreview(window.__projects.getState().activeId ?? 'default', 'document', 'doc', update);
-  }, value);
-  await preview({ before: 'FILE CHANGE', after: '实时' });
-  await node().locator('[data-file-edit-replacement]').getByText('实时', { exact: true }).waitFor();
-  await preview({ before: 'FILE CHANGE', after: '实时修改' });
-  await node().locator('[data-file-edit-replacement]').getByText('实时修改', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].editedText.includes('实时')), false);
-  await page.screenshot({ path: 'local-tests/file-node-layout/edit-preview-dark-zh.png' });
-  await preview(null);
-  await node().locator('[data-document-edit-preview]').waitFor({ state: 'detached' });
-
-  await node().locator('[data-superdoc-scroll="doc"]').evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' USER DRAFT');
-  await node().locator('[data-superdoc-dirty="true"]').waitFor();
-  const agentDoc = await createSuperdocFixture('AGENT EDIT');
-  await page.evaluate(async content => {
-    const { applyNodeFile } = await import('/src/lib/node-file-edits.ts');
-    const att = window.__store.getState().nodes[0].data.attachments[0];
-    await applyNodeFile(window.__projects.getState().activeId ?? 'default', 'document', att, content, 'base64', () => true, 'test-revision');
-  }, agentDoc.buffer.toString('base64'));
-  await node().getByText('已保存版本发生变化，当前草稿已保留。', { exact: false }).waitFor();
-  assert.match(await node().locator('[data-superdoc-scroll]').innerText(), /USER DRAFT/);
-  await node().getByRole('button', { name: '放弃草稿并重新载入已保存文件' }).click();
-  await node().locator('[data-superdoc-ready="true"]').waitFor();
-  assert.match(await node().locator('[data-superdoc-scroll]').innerText(), /AGENT EDIT/);
-  assert.deepEqual(await readFile(originalPath), source.buffer);
-  console.log('PASS streamed edit preview, saved node revision, retained concurrent draft and explicit reload');
-
+  // Editing conflicts and retained drafts use the real Office session tests.
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240"><rect width="600" height="240" fill="#b8cedc"/><text x="30" y="120" font-size="40">Image preview</text></svg>';
   const image = { id: 'image', name: 'image.svg', type: 'image/svg+xml', size: svg.length, content: Buffer.from(svg).toString('base64') };
   const text = { id: 'text', name: 'notes.txt', type: 'text/plain', size: 25, content: 'First line\nSecond line', sourcePath: '/home/user/notes.txt' };
@@ -170,7 +135,7 @@ try {
 } catch (error) {
   console.error('File node diagnostics', await page.evaluate(() => ({
     nodes: window.__store?.getState().nodes.map(n => ({ id: n.id, attachments: n.data.attachments?.map(a => [a.id, !!a.editedDocxRevision]) })),
-    editors: [...document.querySelectorAll('[data-superdoc-editor]')].map(el => [el.dataset.superdocEditor, el.dataset.superdocReady, el.dataset.superdocDirty]),
+    editors: [...document.querySelectorAll('[data-office-document]')].map(el => [el.dataset.officeDocument, el.dataset.officeReady, el.dataset.officeDirty]),
     status: [...document.querySelectorAll('[role=status]')].map(el => el.innerText),
     toasts: window.__ui?.getState().toasts.map(t => t.message),
   })));

@@ -8,9 +8,10 @@ import { PDFDocument } from 'pdf-lib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
-import { createSuperdocFixture } from './fixtures/superdoc-fixture.mjs';
+import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 import managed from '../runtime/managed-documents.cjs';
-import { createTestServer } from './fixtures/vite-test-server.mjs';
+import JSZip from 'jszip';
+import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'td-node-files-'));
 const workspaceRoot = path.join(root, 'workspaces');
@@ -19,19 +20,17 @@ const api = managed.createManagedDocuments(workspaceRoot, { openFolder: async di
   folderLaunches.push(dir);
   return { ok: folderLaunches.length > 1 };
 } });
-const server = process.env.APP_URL ? null : await createTestServer({
-  cacheDir: path.join(root, 'vite-cache'), logLevel: 'error',
-  optimizeDeps: { entries: ['index.html'] },
+const server = process.env.APP_URL ? null : await createOfficeTestServer({
+  output: root, cacheDir: 'node_modules/.vite-office-node-files',
 });
-await server?.listen();
-const url = process.env.APP_URL ?? server.resolvedUrls.local[0];
+const url = process.env.APP_URL ?? server.origin;
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 const { context, close } = await documentBrowser(url, { executablePath, viewport: { width: 1440, height: 960 } });
 try {
-  const source = (await createSuperdocFixture('FIRST')).buffer;
-  const edited = (await createSuperdocFixture('SECOND')).buffer;
-  const final = (await createSuperdocFixture('FINAL')).buffer;
+  const source = (await createDocxFixture('FIRST')).buffer;
+  const edited = (await createDocxFixture('SECOND')).buffer;
+  const final = (await createDocxFixture('FINAL')).buffer;
   const original = path.join(root, 'report.docx');
   await writeFile(original, source);
   await context.route('**/__thoughtdag_storage', route => route.fulfill({ status: 404, body: '' }));
@@ -65,9 +64,10 @@ try {
     const canvasId = useProjects.getState().activeId;
     const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
     const left = buildContentNode('file', { x: 10, y: 20 });
-    const right = buildContentNode('file', { x: 450, y: 20 });
+    Object.assign(left, { width: 740, height: 680, style: { width: 740, height: 680 } });
+    const right = buildContentNode('file', { x: 810, y: 20 });
     for (const n of [left, right]) n.data.attachments = [await readFileToAttachment(new File([bytes], 'report.docx'))];
-    const asker = buildContentNode('markdown', { x: 10, y: 520 });
+    const asker = buildContentNode('markdown', { x: 10, y: 750 });
     const graph = window.__store;
     graph.getState().setNodes([left, right, asker]);
     const live = graph.getState().nodes;
@@ -79,7 +79,7 @@ try {
     await window.__rf.setViewport({ x: 100, y: 80, zoom: 1 });
     const { agentCallStream } = await import('/src/lib/agents/agent-runtime.ts');
     window.finished = agentCallStream([{ role: 'user', content: question }], () => {}, undefined, [], {}, 'codex/test', { cwd: 'test-external-project' }, asker.id);
-    return { path: one.path, other: two.path, node: left.id, label, att: left.data.attachments[0].id };
+    return { path: one.path, previewPath: one.previewPath, revision: one.revision, other: two.path, node: left.id, label, att: left.data.attachments[0].id };
   }, source.toString('base64'));
   assert.notEqual(fixture.path, fixture.other);
   await page.waitForFunction(() => window.agentRequest);
@@ -92,27 +92,36 @@ try {
   const note = request.codexHistory.items.at(-1).content[0].text;
   const relativeFile = '../../' + path.basename(fixture.path);
   assert.equal(path.resolve(request.cwd, relativeFile), fixture.path);
-  assert.ok(note.includes(JSON.stringify(relativeFile)) && !note.includes(JSON.stringify('../../' + path.basename(fixture.other))));
-  for (const replacement of ['逐步', '逐步修改完成']) {
-    await page.evaluate(({ label, replacement }) => window.agentEvent({ runId: 'test-turn', event: { type: 'activity', item: {
-      id: 'preview', kind: 'commentary', status: 'running', startedAt: 1, text: 'TD-PREVIEW ' + label + ' "FIRST original document"\n' + replacement,
-    } } }), { label: fixture.label, replacement });
-    await page.waitForFunction(text => document.querySelector('[data-file-edit-replacement]')?.textContent === text, replacement);
-    assert.deepEqual(await readFile(fixture.path), source);
-  }
-  await writeFile(fixture.path + '.tmp', edited);
-  await rename(fixture.path + '.tmp', fixture.path);
-  await page.waitForFunction(id => window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText?.includes('SECOND original document'), fixture.node);
-  await writeFile(fixture.path + '.tmp', final);
-  await rename(fixture.path + '.tmp', fixture.path);
+  assert.match(note, /canvas_read_office/);
+  assert.match(note, /canvas_propose_office/);
+  assert.ok(!note.includes(JSON.stringify(relativeFile)) && !note.includes(JSON.stringify('../../' + path.basename(fixture.other))));
   await page.evaluate(async () => {
     window.agentEvent({ runId: 'test-turn', event: { type: 'run_end', how: 'end', text: 'done' } });
     await window.finished;
   });
-  assert.equal(await page.locator('[data-file-edit-replacement]').count(), 0);
-  assert.ok(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.attachments[0].editedText.includes('FINAL original document'), fixture.node));
+  // The file host can publish a transient preview. Office agent proposals have
+  // their own approval flow and never receive a direct file or preview path.
+  for (const replacement of ['逐步', '逐步修改完成']) {
+    await writeFile(fixture.previewPath, JSON.stringify({
+      baseRevision: fixture.revision, before: 'FIRST original document', after: replacement,
+    }));
+    await page.waitForFunction(text => document.querySelector('[data-file-edit-replacement]')?.textContent === text, replacement);
+    assert.deepEqual(await readFile(fixture.path), source);
+  }
+  await rm(fixture.previewPath);
+  await page.locator('[data-file-edit-replacement]').waitFor({ state: 'detached' });
+  const waitForText = phrase => page.waitForFunction(({ id, phrase }) =>
+    window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText?.includes(phrase),
+  { id: fixture.node, phrase });
+  for (const [bytes, value] of [[edited, 'SECOND'], [final, 'FINAL']]) {
+    await writeFile(fixture.path + '.tmp', bytes);
+    await rename(fixture.path + '.tmp', fixture.path);
+    await waitForText(value + ' original document');
+  }
   assert.deepEqual(await readFile(original), source);
   assert.deepEqual(await readFile(fixture.other), source);
+  await page.evaluate(() => window.__store.getState().undo());
+  await waitForText('SECOND original document');
   await page.evaluate(() => window.__store.getState().undo());
   await page.waitForFunction(id => !window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText, fixture.node);
   await page.waitForFunction(async ({ id, target }) => {
@@ -123,25 +132,32 @@ try {
   }, { id: fixture.node, target: createHash('sha256').update(source).digest('hex') });
   assert.deepEqual(await readFile(fixture.path), source);
   const card = page.locator(`.react-flow__node[data-id="${fixture.node}"]`);
-  await card.locator('[data-docx-preview]').click();
-  await card.locator('[data-superdoc-ready="true"]').waitFor();
-  const editor = card.locator('[data-superdoc-scroll]');
-  await editor.click({ position: { x: 140, y: 140 } });
-  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' LOCAL SAVE', { delay: 22 });
-  await card.locator('[data-superdoc-dirty="true"]').waitFor();
-  const draftContains = async () => editor.evaluate(async el => {
-    const found = await el.__docxSession.instance.activeEditor.doc.query.match({ select: { type: 'text', pattern: 'LOCAL SAVE' } });
-    return found.total > 0;
-  });
-  assert.ok(await draftContains(), 'the editable document contains the draft before the move');
+  await card.locator('[data-office-open]').click();
+  await card.locator('[data-office-ready="true"]').waitFor();
+  const editor = page.locator(`[data-office-frame="${fixture.att}"] > iframe`);
+  const frame = await editor.elementHandle();
+  const typeInEditor = async text => {
+    const box = await editor.boundingBox();
+    await page.mouse.click(box.x + box.width * .46, box.y + box.height * .58);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(text, { delay: 22 });
+    await card.locator('[data-office-dirty="true"]').waitFor();
+  };
+  async function documentXml(bytes) {
+    const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
+    return zip.file('word/document.xml').async('string');
+  }
+  async function exportDraft(view) {
+    const [download] = await Promise.all([page.waitForEvent('download'), view.locator('[data-office-export]').click()]);
+    return documentXml(await readFile(await download.path()));
+  }
+  await typeInEditor(' LOCAL SAVE');
+  assert.match(await exportDraft(card), /LOCAL SAVE/);
   const geometry = () => page.evaluate(() => ({
     nodes: window.__store.getState().nodes.map(n => [n.id, n.position, n.width, n.height]),
     edges: window.__store.getState().edges.map(e => [e.id, e.source, e.target]),
   }));
   const beforeMove = await geometry();
-  await editor.evaluate(el => { window.currentFileSession = el.__docxSession; });
   const projectBar = page.locator('[data-project-switcher]');
   const fileEntry = projectBar.locator('[data-canvas-toolbar-group="project"] [data-canvas-files-entry]');
   assert.ok(await fileEntry.locator('.canvas-toolbar-label').isVisible(), 'the full toolbar names the canvas files action');
@@ -184,35 +200,22 @@ try {
   assert.deepEqual(await readFile(moved), source);
   assert.equal(existsSync(fixture.path), false);
   assert.deepEqual(await geometry(), beforeMove);
-  assert.ok(await editor.evaluate(el => el.__docxSession === window.currentFileSession));
-  await card.locator('[data-superdoc-dirty="true"]').waitFor();
+  assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
+  await card.locator('[data-office-dirty="true"]').waitFor();
   await rename(path.dirname(moved), path.join(path.dirname(fixture.path), 'Moved externally'));
   const relocated = path.join(path.dirname(fixture.path), 'Moved externally', path.basename(fixture.path));
   await tree.locator('[data-tree-path="Moved externally"]').click();
   await tree.locator('[data-tree-path="Moved externally/' + path.basename(fixture.path) + '"]').waitFor();
   await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
-  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  assert.ok(await draftContains(), 'the same editor retains the draft after both moves');
-  const saveErrors = [];
-  await page.exposeFunction('recordFileSaveError', message => saveErrors.push(message));
-  await page.evaluate(async () => {
-    const { useUiStore } = await import('/src/lib/ui-store.ts');
-    useUiStore.subscribe(s => { for (const item of s.toasts) if (item.kind === 'error') void window.recordFileSaveError(item.message); });
-  });
-  await page.locator('[data-superdoc-toolbar] [data-docx-save]').click();
-  await page.waitForFunction(id => window.__store.getState().nodes.find(n => n.id === id)?.data.attachments[0].editedText?.includes('LOCAL SAVE'), fixture.node)
-    .catch(async cause => { throw new Error('Save after moving failed ' + JSON.stringify({
-      errors: [...new Set(saveErrors)], session: await editor.evaluate(el => {
-        const s = el.__docxSession; return { dirty: s.dirty, conflict: s.conflict, status: s.status, text: s.attachment.editedText };
-      }),
-    }), { cause }); });
-  const zip = await (await import('jszip')).default.loadAsync(await readFile(relocated));
-  assert.match(await zip.file('word/document.xml').async('string'), /LOCAL SAVE/);
+  assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
+  assert.match(await exportDraft(card), /LOCAL SAVE/);
+  await card.locator('[data-office-save]').click();
+  await card.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
+  assert.match(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.attachments[0].editedText, fixture.node), /LOCAL SAVE/);
+  const saved = await readFile(relocated);
+  assert.match(await documentXml(saved), /LOCAL SAVE/);
   assert.deepEqual(await readFile(original), source);
-  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' PRIVATE DRAFT');
-  await card.locator('[data-superdoc-dirty="true"]').waitFor();
+  await typeInEditor(' PRIVATE DRAFT');
   const siblingId = await page.evaluate(async filePath => {
     const { placeTreeFile } = await import('/src/lib/canvas-files.ts');
     const { useProjects } = await import('/src/store/projects.ts');
@@ -221,31 +224,33 @@ try {
     return window.__store.getState().nodes.find(n => !ids.has(n.id)).id;
   }, 'Moved externally/' + path.basename(fixture.path));
   const sibling = page.locator(`.react-flow__node[data-id="${siblingId}"]`);
-  await sibling.locator('[data-docx-preview]').click();
-  await sibling.locator('[data-superdoc-ready="true"]').waitFor();
-  await sibling.locator('[data-superdoc-scroll]').evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' SECOND NODE SAVE');
-  await sibling.locator('[data-superdoc-dirty="true"]').waitFor();
-  await page.locator('[data-superdoc-toolbar] [data-docx-save]').click();
-  const reload = card.getByRole('button', { name: /放弃草稿并重新载入|Discard draft and reload/ });
+  await sibling.locator('[data-office-claim]').click();
+  await sibling.locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+  assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
+  assert.match(await exportDraft(sibling), /PRIVATE DRAFT/);
+  assert.deepEqual(await readFile(relocated), saved);
+  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 80, zoom: 1 }, { duration: 0 }));
+  await card.locator('[data-office-claim]').click();
+  await card.locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+  assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
+  const winner = (await createDocxFixture('EXTERNAL EDIT')).buffer;
+  await writeFile(relocated + '.tmp', winner);
+  await rename(relocated + '.tmp', relocated);
+  const reload = card.locator('[data-office-reopen]');
   await reload.waitFor();
-  assert.ok(await card.locator('[data-superdoc-save]').isDisabled());
-  await editor.evaluate(el => el.__docxSession.instance.focus({ preventScroll: true }));
-  await card.locator('[data-superdoc-active="true"]').waitFor();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'), page.locator('[data-superdoc-toolbar] [data-docx-export]').click(),
-  ]);
-  const draftBytes = await (await import('jszip')).default.loadAsync(await readFile(await download.path()));
-  assert.match(await draftBytes.file('word/document.xml').async('string'), /PRIVATE DRAFT/);
-  const winnerBytes = await (await import('jszip')).default.loadAsync(await readFile(relocated));
-  const winningText = await winnerBytes.file('word/document.xml').async('string');
-  assert.match(winningText, /SECOND NODE SAVE/);
-  assert.doesNotMatch(winningText, /PRIVATE DRAFT/);
-  await reload.press('Enter');
-  await card.locator('[data-superdoc-ready="true"][data-superdoc-dirty="false"]').waitFor();
+  assert.ok(await card.locator('[data-office-save]').isDisabled());
+  assert.match(await exportDraft(card), /PRIVATE DRAFT/);
+  assert.deepEqual(await readFile(relocated), winner);
+  await reload.click();
+  const confirm = page.getByRole('alertdialog');
+  await confirm.getByRole('button', { name: 'Reopen saved file' }).click();
+  await card.locator('[data-office-ready="true"][data-office-dirty="false"]').waitFor();
+  assert.match(await exportDraft(card), /EXTERNAL EDIT/);
+  assert.deepEqual(await readFile(relocated), winner);
+  await card.locator('[data-office-close]').click();
+  await card.locator('[data-office-open]').waitFor();
   await page.evaluate(id => window.__store.getState().deleteNode(id), siblingId);
-  console.log('PASS two DOCX editors keep the committed file and the other node’s exportable draft during a conflict');
+  console.log('PASS two references share a single editor and an external replacement keeps both the saved file and exportable draft');
   const plain = await page.evaluate(async () => {
     const { buildContentNode } = await import('/src/lib/content.ts');
     const { openNodeFile } = await import('/src/lib/node-files.ts');

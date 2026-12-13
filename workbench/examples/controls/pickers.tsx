@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import AgentConnectionSectionView from '../../../src/components/ui/AgentConnectionSection';
-import AgentCwdChip from '../../../src/components/ui/AgentCwdChip';
-import AgentPermissionChip from '../../../src/components/ui/AgentPermissionChip';
 import CanvasModelList from '../../../src/components/ui/CanvasModelList';
 import CanvasModelMenu from '../../../src/components/ui/CanvasModelMenu';
 import ModelPicker from '../../../src/components/ui/ModelPicker';
 import NodeExecutionPicker, { NodeExecutionBadge } from '../../../src/components/ui/NodeExecutionPicker';
-import { DefaultModelSettings, AgentEffortSettings as AgentEffortSettingsView, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
+import { DefaultModelSettings, JudgeToggle, ToolsSettings } from '../../../src/components/ui/CanvasModelSettings';
 import JudgeSettings from '../../../src/components/ui/JudgeSettings';
 import SettingsNavigation from '../../../src/components/ui/SettingsNavigation';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
@@ -32,22 +30,6 @@ function AgentSettingsExample({ children }: { children: ReactNode }) {
 
 export function AgentConnectionSection() {
   return <AgentSettingsExample><AgentConnectionSectionView /></AgentSettingsExample>;
-}
-export function AgentEffortSettings() {
-  return <AgentSettingsExample><AgentEffortSettingsView /></AgentSettingsExample>;
-}
-
-export function Cwd() {
-  const [open, setOpen] = useState(false);
-  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
-    <AgentCwdChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
-  </div></AgentSettingsExample>;
-}
-export function Permission() {
-  const [open, setOpen] = useState(false);
-  return <AgentSettingsExample><div className="agent-connection agent-connection-fields">
-    <AgentPermissionChip open={open} onOpenChange={setOpen} triggerRef={useRef(null)} />
-  </div></AgentSettingsExample>;
 }
 export function Models() {
   const [active, setActive] = useState(apiModel);

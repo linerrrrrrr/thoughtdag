@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AgentActivityView } from '../../../src/components/ui/AgentActivityView';
 import type { AgentActivityEntry } from '../../../src/types';
-import { ApprovalCard } from '../../../src/components/ui/ApprovalCard';
-import { useStore } from '../../../src/store';
+import { ApprovalPrompt, type ApprovalDraft } from '../../../src/components/ui/ApprovalPrompt';
 import { Tooltip } from './pickers';
 import CanvasTypographySettings from '../../../src/components/ui/CanvasTypographySettings';
 import { ruleScene, type RuleFamily } from '../../../src/lib/design-rule-families';
@@ -10,7 +9,7 @@ import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
 import { Copy, Memory } from './feedback';
 import { Map } from './dialogs';
-import { approval, agentModel, apiModel, modelData, sampleId } from './fixtures';
+import { approval, agentModel, apiModel, modelData } from './fixtures';
 import './surfaces.css';
 
 // Internal parts remain owned by their product components. Enter the host's normal
@@ -72,9 +71,10 @@ export function Terminal() {
   return <AgentActivityView entries={[{ id: 'terminal', kind: 'command', status: 'running', startedAt: 1000, command: 'ls notes', output }]} running />;
 }
 export function Form() {
-  const state = useStore(s => s.nodes.find(n => n.id === sampleId)?.data.pendingApprovals?.[0]);
-  if (!state || state.answered) return <p role="status">已记录表单结果。</p>;
-  return <ApprovalCard nodeId={sampleId} request={{ ...approval, kind: 'form', questions: [
+  const [draft, edit] = useState<ApprovalDraft>({});
+  const [done, finish] = useState(false);
+  if (done) return <p role="status">已记录表单结果。</p>;
+  return <ApprovalPrompt draft={draft} onDraft={edit} onAnswer={() => finish(true)} request={{ ...approval, kind: 'form', questions: [
     { id: 'format', header: '输出形式', question: '用哪种形式呈现记录？', options: [{ label: '列表' }, { label: '段落' }] },
     { id: 'scope', header: '资料来源', question: '使用哪些材料？', multiSelect: true, options: [{ label: '访谈记录' }, { label: '观察笔记' }], custom: true },
   ] }} />;

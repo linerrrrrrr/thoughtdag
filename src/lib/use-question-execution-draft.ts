@@ -61,7 +61,7 @@ export function useQuestionExecutionDraft(nodeId: string, data: Partial<ThoughtD
     const choices = draftExecutionModels(getCachedModels());
     const model = catalogModel(choices, resolveNodeModel(data, ui.selectedModel, choices));
     const committed = data.agentOptions;
-    const effort = model && modelEffort(model, options, ui.agentEffort).effort === modelEffort(model, committed, ui.agentEffort).effort
+    const effort = model && modelEffort(model, options, ui.agentEffortDefaults).effort === modelEffort(model, committed, ui.agentEffortDefaults).effort
       ? committed?.effort : options?.effort;
     const fast = model && modelFast(model, options) === modelFast(model, committed) ? committed?.fast : options?.fast;
     update(current.model, { effort, fast });

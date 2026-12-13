@@ -15,10 +15,11 @@ import { questionPresentation } from '../lib/question-presentation';
 import { clipboardFilePaste } from '../lib/clipboard-files';
 import { importNodeFiles, nodeFilesPending, useNodeFilesPending } from '../lib/node-file-import';
 import { isRunLocked } from '../lib/paradigm';
-import { canHighlightConversation, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../lib/use-text-highlighter';
+import { canHighlightConversation, conversationHighlightScope, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../lib/use-text-highlighter';
 import NodeHighlightsSection from './NodeHighlightsSection';
 import { useUiStore, toast } from '../lib/ui-store';
 import QuestionComposerBar from './QuestionComposerBar';
+import { focusComposerBackground } from '../lib/editor-focus';
 import ToolProgressLine from './ui/ToolProgressLine';
 import { NodeExecutionBadge } from './ui/NodeExecutionPicker';
 import { AnswerMarkdown } from './Markdown';
@@ -274,7 +275,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   }, [isAwaitingAsk, isAwaitingHuman, questionEditActive]);
 
   const highlighter = useTextHighlighter({
-    scopeKey: JSON.stringify([id, data.responseIndex, data.question, data.response]),
+    nodeId: id,
+    scopeKey: conversationHighlightScope(id, data),
     enabled: canHighlightConversation(data) && !zoomedOut && !isCollapsed,
     surfaceRef: nodeRef,
   });
@@ -366,7 +368,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const isStart = useStore(s => isConversationStart(id, s.edges));
   const hasMultipleVersions = data.responses.length > 1;
 
-  const { questionHighlights, responseHighlights: highlightedTexts } = useConversationHighlights(data.highlights);
+  const { highlights, questionHighlights, responseHighlights: highlightedTexts } = useConversationHighlights(data);
   const handleCitationClick = (event: React.MouseEvent) => {
     if (highlighter.active || window.getSelection()?.toString()) return;
     const target = (event.target as HTMLElement).closest?.('[data-node-cite]')?.getAttribute('data-node-cite');
@@ -454,7 +456,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const bubbleButton = editingQuestionHere && <QuestionBubbleButton nodeId={id} editButton={questionEditButtonRef}
     label={t('question.showBubble')} revealFullCard={mapMode || (data.isCollapsed && !fullDetail)} />;
   const questionInput = editingQuestionHere && (
-    <div className="question-composer-content nodrag nopan nowheel" data-editor-frame={isHuman ? 'composer' : undefined}>
+    <div className="question-composer-content nodrag nopan nowheel" data-editor-frame={isHuman ? 'composer' : undefined}
+      data-cursor="text" onMouseDown={isHuman ? focusComposerBackground : undefined}>
       <QuestionAttachments nodeId={id} />
       <textarea
         value={editValue}
@@ -681,15 +684,15 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         preview={versionSummary ?? (data.importSource ? conclusionOf(previewText) : previewText)}
         overview={zoomedOut || isCollapsed} open={metadataEditing} onOpenChange={setMetadataEditing} />
 
-      {!isCollapsed && !zoomedOut && (hasConversationHighlightText(data) || data.highlights.length > 0) && (
-        <NodeHighlightsSection nodeId={id} highlights={data.highlights} highlightMode={data.highlightMode}
+      {!isCollapsed && !zoomedOut && (hasConversationHighlightText(data) || highlights.length > 0) && (
+        <NodeHighlightsSection nodeId={id} highlights={highlights} highlightMode={data.highlightMode}
           highlighter={highlighter} canHighlight={canHighlightConversation(data)} />
       )}
 
       {!isCollapsed && !zoomedOut && (
         <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan`} data-thought-body data-conversation-split-body={splitEnabled || undefined}
           data-has-response-footer={responseFooter || undefined}
-          data-cursor="neutral" onMouseUp={event => highlighter.markConversationSelection(event, id)}>
+          data-cursor="neutral" onMouseUp={highlighter.markSelection}>
           {data.anchor && anchorMaterialId && (
             <button onClick={openReaderAtAnchor} data-open-export-reader={anchorMaterialId} data-export-page={data.anchor.page}
               data-tooltip={data.anchor.officeTarget?.sheet ?? fmt(t('node.openAtPage'), { n: data.anchor.page })}
@@ -698,7 +701,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             </button>
           )}
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-user-message]" editor="[data-canvas-question-editor]"
-            editing={!!editingQuestionHere} source={editingQuestionHere || draftBubble ? editValue : displayedQuestion} />
+            editing={!!editingQuestionHere} focusOnEdit={!!questionEditActive} source={editingQuestionHere || draftBubble ? editValue : displayedQuestion} />
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
             editing={!!editingResponseHere} streaming={data.isLoading} source={editingResponseHere ? editResponseValue : data.response} />
           <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere && !isHuman}
@@ -707,6 +710,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {/* Question */}
           {editingQuestionHere ? (
             <div ref={questionEditorRef} onBlur={questionDismiss.onBlur}
+              data-cursor={isHuman ? 'neutral' : 'text'} onMouseDown={isHuman ? undefined : focusComposerBackground}
               onFocusCapture={event => {
                 if (awaiting && !questionEditActive && !event.target.closest('[data-node-execution-picker], [data-node-model-picker]')) setEditing(id, true);
               }}
@@ -746,7 +750,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               })}
             </div>
           )}
-          {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={id} records={shownGuidance(data)} base={data.agentSession?.cwd ?? data.importSource?.cwd} />}
+          {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={id} records={shownGuidance(data)}
+            highlights={highlights} penActive={highlighter.active} base={data.agentSession?.cwd ?? data.importSource?.cwd} />}
 
           </>} questionActions={!editingQuestionHere && (
             <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end gap-0.5 text-ink-muted">
@@ -760,7 +765,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             </div>
           )} answer={<>
           {!data.isLoading && splitEnabled && <AnswerWorkSummary key={`${id}:${data.responseIndex}`} data={data} compact editing={editingResponseHere}
-            questionHighlights={questionHighlights} penActive={highlighter.active} />}
+            penActive={highlighter.active} />}
           {data.isLoading && !!data.pendingApprovals?.length && (
             <div className="flex flex-col gap-1.5">
               {data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={id} request={req} compact />)}

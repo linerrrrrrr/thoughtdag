@@ -186,6 +186,11 @@ try {
   await picker(card).waitFor();
   await page.evaluate(id => window.__store.getState().deleteVersion(id, 0), id);
   assert.deepEqual((await data()).interruptedResponses, [true, false]);
+  assert.equal((await data()).responseIndex, 0, 'Removing an older answer must keep the current stopped version selected');
+  await picker(reader).waitFor();
+  await navigate('next');
+  assert.equal((await data()).response, final);
+  assert.equal(await picker(reader).count() + await picker(card).count(), 0);
   await navigate('prev');
   await picker(reader).waitFor();
   console.log('PASS switching back to API preserves both stopped versions and the successful version stays in reading mode');

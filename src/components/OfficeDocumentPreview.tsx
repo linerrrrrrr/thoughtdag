@@ -116,6 +116,10 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
   const anchorsByPage = useMemo(() => anchors && revision ? new Map(Array.from(anchors, ([page, entries]) =>
     [page, entries.filter(entry => !entry.docxRevision || entry.docxRevision === revision)])) : undefined, [anchors, revision]);
   const failed = failure === request;
+  // A retained draft has no interchangeable text copy. Only show text from
+  // this saved package, never an older revision or a body-only historical edit.
+  const revised = !!(attachment.editedDocxRevision || attachment.editedDocxSavedAt) || attachment.editedDocxContent !== undefined;
+  const readingText = failed && !source ? (revised ? attachment.editedText : attachment.extractedText) : undefined;
   const navigationFailed = navigationFailure === request;
   useLayoutEffect(() => {
     navigation.current?.abort();
@@ -202,7 +206,7 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
     setJump(undefined);
   };
   return <div ref={root} className="office-document-preview" data-office-preview={attachment.id}
-    data-docx-preview-host={attachment.id} data-office-preview-revision={projection?.pdfFileRevision}
+    data-office-preview-revision={projection?.pdfFileRevision}
     aria-busy={!projection && !failed} onPointerDownCapture={cancelNavigation} onWheelCapture={cancelNavigation}
     onKeyDownCapture={cancelNavigation} onDoubleClickCapture={event => {
       event.stopPropagation();
@@ -211,10 +215,11 @@ export default function OfficeDocumentPreview({ projectId, nodeId, attachment, s
     {projection ? <PdfDocumentView key={projection.pdfFileRevision} nodeId={nodeId} attachment={projection} compact readOnly
       anchorsByPage={anchorsByPage} activeThreadId={reading?.activeThreadId} onAnchorClick={reading?.onAnchorClick} />
       : <div className="office-document-preview-state text-control text-ink-muted" role={failed ? 'alert' : 'status'}>
-        {failed ? <><span>{t('officeDocument.previewFailed')}</span><button type="button" data-office-preview-retry
+        {failed ? <><span>{t(readingText ? 'officeDocument.previewText' : 'officeDocument.previewFailed')}</span><button type="button" data-office-preview-retry
           onClick={() => setRetry(value => value + 1)}><RefreshCw size={15} />{t('officeDocument.retry')}</button></>
           : <><Loader2 size={16} className="animate-spin" />{t('officeDocument.previewLoading')}</>}
       </div>}
+    {readingText && <div className="office-document-preview-text text-body text-ink" data-office-text-preview data-cursor="text">{readingText}</div>}
     {navigationFailed && <p role="status" className="office-document-preview-notice text-control text-ink-muted">{t('officeDocument.previewLocateFailed')}</p>}
   </div>;
 }

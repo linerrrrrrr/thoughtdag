@@ -38,9 +38,9 @@ const findCodex = createCodexLaunchResolver({ extraHomes: EXTRA_HOMES });
  *  same, with escalations decided by Codex's own reviewer (anything it turns
  *  down still comes to the person); allow → no sandbox, nothing asked. */
 async function policyFor(req, cwd) {
-  let mode = req.codexWorkspace?.permissionMode;
-  if (mode === 'native' || (!req.codexWorkspace && req.nativePermissions === true)) return {};
-  if (!req.codexWorkspace) {
+  let mode = req.codexWorkspace?.permissionMode ?? req.permissionMode;
+  if (mode === 'native' || (!req.codexWorkspace && !mode && req.nativePermissions === true)) return {};
+  if (!req.codexWorkspace && !mode) {
     // Older clients persist their chosen policy in the run directory.
     try { mode = JSON.parse(await fsp.readFile(path.join(cwd, '.thoughtdag', 'guard.json'), 'utf8'))?.mode; } catch { /* default to ask */ }
   }
@@ -555,8 +555,11 @@ function createCodexRuntime({ log } = {}) {
           let fresh = false;
           let injectedCount = 0;
           const instructions = typeof req.instructions === 'string' ? req.instructions : '';
+          const extra = req.additionalDirectories ?? [];
+          const roots = [...(req.managedFileDirs ?? []), ...extra];
+          const directoryInfo = extra.length ? 'Additional working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(extra) : '';
           const settings = { cwd, ...policy, ...(model ? { model } : {}),
-            ...(req.codexWorkspace || state.canvasTools ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions].filter(Boolean).join('\n\n') }
+            ...(req.codexWorkspace || state.canvasTools || directoryInfo ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions, directoryInfo].filter(Boolean).join('\n\n') }
               : typeof req.instructions === 'string' ? { developerInstructions: instructions } : {}) };
           let sandboxPolicy;
           const openThread = async (method, params) => {
@@ -565,8 +568,10 @@ function createCodexRuntime({ log } = {}) {
             const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
             const base = response.sandbox;
             sandboxPolicy = undefined;
-            if (req.managedFileDirs?.length && base?.type === 'workspaceWrite') {
-              sandboxPolicy = { ...base, writableRoots: [...new Set([...(base.writableRoots ?? []), ...req.managedFileDirs])] };
+            // Respect read-only and native approval/network settings. Extra
+            // roots are scoped to this turn, never to a global config file.
+            if (roots.length && base?.type === 'workspaceWrite') {
+              sandboxPolicy = { ...base, writableRoots: [...new Set([...(base.writableRoots ?? []), ...roots])] };
             }
             return response.thread;
           };

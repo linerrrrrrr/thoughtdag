@@ -359,7 +359,14 @@ async function check(browser, url, options) {
         const current = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
         flow.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log2(target / current) / .002, ctrlKey: true, cancelable: true }));
       }, zoom);
-      await editor.evaluate(zoom => window.__rf.setViewport({ x: 28, y: 28, zoom }, { duration: 0 }), zoom);
+      // Both ports must stay mounted in the editor. Outside the viewport
+      // React Flow retains the row height from the previous zoom level.
+      await editor.evaluate(zoom => {
+        const last = window.__rf.getNode('next-row');
+        const y = Math.min(28, innerHeight - 28 - (last.position.y + last.height) * zoom);
+        return window.__rf.setViewport({ x: 28, y, zoom }, { duration: 0 });
+      }, zoom);
+      await editor.locator('.react-flow__node[data-id="next-row"]').waitFor({ state: 'attached' });
       await editor.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
       await Promise.all([settle(editor), settle(page)]);
       // Query by paint color so this comparison is independent of the exporter's ID mapping.

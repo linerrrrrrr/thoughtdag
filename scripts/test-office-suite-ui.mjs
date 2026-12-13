@@ -12,7 +12,7 @@ import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
-const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || 'node_modules/.cache/thoughtdag-office/native');
+const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
 const output = path.resolve('local-tests/office-suite-ui');
 await mkdir(output, { recursive: true });
 const root = await mkdtemp(path.join(output, 'workspace-'));
@@ -28,7 +28,6 @@ const timed = async (label, work) => {
 };
 let browser, page, server, assets, host;
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
-process.env.VITE_DOCX_ENGINE = 'onlyoffice';
 process.env.VITE_API_BASE = '';
 
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);

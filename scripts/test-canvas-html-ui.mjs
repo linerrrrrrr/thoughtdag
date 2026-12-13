@@ -1,6 +1,7 @@
 // Export through the application, then read the downloaded file in a fresh, offline browser.
 // Run with node scripts/test-canvas-html-ui.mjs; --dark also checks the Chinese dark theme.
 // After npm run build, --built drives the main download through the compiled application.
+// Add --native on Windows to check the actual document converter and page colors.
 // CHROME_PATH can select a Chromium installation.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -10,9 +11,10 @@ import { pathToFileURL } from 'node:url';
 import { Document, Paragraph, Packer, PageBreak, TextRun } from 'docx';
 import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright-core';
-import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
 const dark = process.argv.includes('--dark');
+const native = process.argv.includes('--native');
 const output = resolve(process.env.THOUGHTDAG_NODE_DISPLAY_EXPORT_REPORT ?? (dark ? 'local-tests/canvas-html-dark' : 'local-tests/canvas-html'));
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -51,17 +53,17 @@ const attachments = [
     ] }] }) },
 ].map(a => ({ ...a, size: a.content.length }));
 
-process.env.THOUGHTDAG_DISK_STORAGE = '0';
-const vite = await createTestServer({ cacheDir: 'node_modules/.vite-canvas-html-content' + (dark ? '-dark' : ''),
-  server: { open: false, hmr: false, watch: null }, logLevel: 'error' });
+const server = await createOfficeTestServer({ cacheDir: 'node_modules/.vite-canvas-html-content' + (dark ? '-dark' : ''),
+  output, native });
 let browser;
 try {
-  await vite.listen();
-  const appUrl = vite.resolvedUrls.local[0];
+  const appUrl = server.origin;
   browser = await chromium.launch({ executablePath, headless: true });
   const editor = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   await editor.route('**/*', route => {
     const url = new URL(route.request().url());
+    if (native && (url.origin === server.assetOrigin
+      || (url.origin === appUrl && url.pathname.startsWith('/api/office/')))) return route.continue();
     if (url.origin === new URL(appUrl).origin && url.pathname === '/export-test-image.png') {
       return route.fulfill({ contentType: 'image/png', body: Buffer.from(attachments.find(a => a.type === 'image/png').content, 'base64') });
     }
@@ -120,6 +122,9 @@ try {
       node('frame', -310, -180, 1060, 530, { stepKind: 'frame', question: 'Review group' }),
       node('qa', -280, -110, 360, 385, { displayName: 'Discussion', question,
         model: 'sample/writing-model', response, responses: [previousResponse, response], responseIndex: 1,
+        promptVersions: ['previous', 'current'],
+        promptGuidance: [{ id: 'guide', text: 'Include the sources.', attachments: [], receivedAt: new Date().toISOString(),
+          target: { projectId: useProjects.getState().activeId, nodeId: 'qa', runId: 'run', versionKey: 'current' } }],
         questions: [previousQuestion, question], highlights: [{ id: 'mark', text: 'Marked conclusion.' },
           { id: 'prompt-mark', text: 'finding', source: 'question' }], highlightMode: 'tag',
         references: [{ title: 'Source document', url: 'https://example.org/source' }] }),
@@ -221,7 +226,7 @@ try {
     assert.match(download.suggestedFilename(), /\.html$/i);
     await download.saveAs(archive);
   }
-  const authoring = '[data-settings-entry], [data-layout-entry], [data-edit-question], [data-edit-response], [data-edit-submit], [data-superdoc-save], [data-superdoc-toolbar]';
+  const authoring = '[data-settings-entry], [data-layout-entry], [data-edit-question], [data-edit-response], [data-edit-submit], [data-office-save], [data-office-open], [data-office-frame]';
   await app.locator('[data-settings-entry]').waitFor();
   await app.locator('.react-flow__node[data-id="qa"] [data-edit-question]').waitFor({ state: 'attached' });
   const productionArchive = resolve(output, 'canvas-production.html');
@@ -244,8 +249,15 @@ try {
     });
     await exporter.goto(appUrl);
     await exporter.locator('.react-flow__node[data-id="qa"]').waitFor();
-    await exporter.locator('[data-superdoc-editor="document"] [data-docx-preview]').click();
-    await exporter.locator('[data-superdoc-editor="document"][data-superdoc-ready="true"] .superdoc-page').first().waitFor();
+    const workspace = exporter.locator('[data-office-document="document"]');
+    if (!native) {
+      const preview = workspace.locator('[data-office-text-preview]');
+      await preview.waitFor();
+      assert.equal(await preview.textContent(), saved, 'Reading must display the saved revision rather than the original text');
+    }
+    await workspace.locator('[data-office-open]').click();
+    if (native) await exporter.locator('[data-office-document="document"][data-office-ready="true"]').waitFor();
+    else await workspace.locator('[data-office-retry]').waitFor();
     await exporter.evaluate(() => document.fonts.ready);
     await exporter.mouse.move(8, 380);
     await exporter.screenshot({ path: resolve(output, 'canvas-production-original.png'), animations: 'disabled' });
@@ -461,6 +473,9 @@ try {
   const turnTick = word => discussion.locator('[data-overview-ruler-mark][aria-label*="' + word + '"]');
   await turnTick('finding').press('Enter');
   assert.equal(await reader.locator('[data-reading-question] mark').textContent(), 'finding');
+  const guidance = reader.locator('.conversation-question + .conversation-question');
+  assert.equal(await guidance.textContent(), 'Include the sources.');
+  assert.ok(await guidance.evaluate(el => el.getBoundingClientRect().top > el.previousElementSibling.getBoundingClientRect().bottom));
   assert.deepEqual(await reader.locator('[data-reading-answer] mark').allTextContents(), ['Marked conclusion.']);
   await closeReader();
   const answerTick = turnTick('Marked conclusion.');
@@ -543,9 +558,10 @@ try {
   const file = id => reader.locator('[data-reading-file="' + id + '"]');
   assert.equal(await panel.locator(authoring).count(), 0);
   assert.equal(await file('pdf').locator('.pdf-sheet img').count(), 2);
-  assert.equal(await file('document').locator('.document-page img').count(), 2);
-  assert.ok(await pagePixels(file('document').locator('.document-page img').first(), [138, 52, 24]) > 15,
-    'The native Word page contains the saved run color');
+  assert.equal(await file('document').locator('.pdf-sheet img').count(), native ? 2 : 0);
+  if (native) assert.ok(await pagePixels(file('document').locator('.pdf-sheet img').first(), [138, 52, 24]) > 15,
+    'The native document page contains the saved run color');
+  else assert.equal(await file('document').locator('strong').textContent(), saved, 'Static export retains saved rich text');
   assert.match(await file('document').textContent(), /The saved document revision/);
   assert.equal(await file('empty').count(), 1);
   assert.match(await file('missing').textContent(), /Recovered saved text/);
@@ -666,13 +682,14 @@ try {
     assert.equal(await reader.locator('.katex .katex-html').count(), 1);
     assert.equal(await reader.locator('img.reading-diagram').count(), 1);
     await closeReader();
-    for (const [id, selector] of [['document', '.document-page img'], ['pdf', '.pdf-sheet img']]) {
+    for (const id of ['document', 'pdf']) {
       // Restoring an older graph can split one multi-file node into individual file cards.
       const owner = await page.evaluate(attachment => [...document.querySelectorAll('template[data-reading-node]')]
         .find(template => template.content.querySelector('[data-reading-file="' + attachment + '"]'))?.dataset.readingNode, id);
       assert.ok(owner);
       await read(card(owner));
-      assert.equal(await file(id).locator(selector).count(), 2);
+      assert.equal(await file(id).locator('.pdf-sheet img').count(), id === 'pdf' || native ? 2 : 0);
+      if (id === 'document') assert.match(await file(id).textContent(), /The saved document revision/);
       await closeReader();
     }
     assert.equal(await page.locator(editable).count(), 0);
@@ -689,5 +706,5 @@ try {
   console.log('PASS virtualized notes, paradigm instructions, web snapshots, read-only input docks and phone layouts without the network');
 } finally {
   await browser?.close();
-  await vite.close();
+  await server.close();
 }

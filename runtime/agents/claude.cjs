@@ -126,16 +126,19 @@ async function latestEntryId(cwd, sessionId) {
   return null;
 }
 
-/** The guard file the canvas writes per working directory, as a permission
- *  mode: ask → the CLI's default (it asks before edits and commands), auto →
+/** Each agent has its own mode in the shared canvas. Only legacy clients
+ *  use the guard file: ask → the CLI's default, auto →
  *  its classifier decides and asks only what it holds risky, allow → nothing
  *  asked. Questions the model puts to the person reach the canvas in all three. */
-async function permissionModeFor(cwd) {
-  try {
-    const raw = JSON.parse(await fsp.readFile(path.join(cwd, '.thoughtdag', 'guard.json'), 'utf8'));
-    if (raw?.mode === 'allow') return 'bypassPermissions';
-    if (raw?.mode === 'auto') return 'auto';
-  } catch { /* default */ }
+async function permissionModeFor(req, cwd) {
+  let mode = req.permissionMode;
+  if (mode === 'native' || (!mode && req.nativePermissions === true)) return null;
+  if (!mode) {
+    try { mode = JSON.parse(await fsp.readFile(path.join(cwd, '.thoughtdag', 'guard.json'), 'utf8'))?.mode; }
+    catch { /* default */ }
+  }
+  if (mode === 'allow') return 'bypassPermissions';
+  if (mode === 'auto') return 'auto';
   return 'default';
 }
 
@@ -175,7 +178,7 @@ function createClaudeRuntime({ log } = {}) {
         let watchdog = null;
         const before = await snapshotDir(cwd).catch(() => null);
         try {
-          const mode = req.nativePermissions === true ? null : await permissionModeFor(cwd);
+          const mode = await permissionModeFor(req, cwd);
           const model = req.model && typeof req.model === 'object' && req.model.id && req.model.id !== 'default' ? req.model.id : null;
           const resumeId = req.sessionPath ? sessionIdOf(req.sessionPath) : null;
           let forkEntryId = req.forkEntryId;
@@ -184,7 +187,8 @@ function createClaudeRuntime({ log } = {}) {
           // approve, AskUserQuestion still comes through it
           const args = ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio'];
           if (mode) args.push('--permission-mode', mode);
-          for (const dir of req.managedFileDirs ?? []) args.push('--add-dir', dir);
+          const roots = new Set([...(req.managedFileDirs ?? []), ...(req.additionalDirectories ?? [])]);
+          for (const dir of roots) args.push('--add-dir', dir);
           if (model) args.push('--model', model);
           // only a level the CLI itself lists; anything else means its default
           if (req.effort && (await effortsOf(b)).includes(req.effort)) args.push('--effort', req.effort);

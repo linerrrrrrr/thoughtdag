@@ -104,4 +104,10 @@ const pruneUnsafe = (dir) => {
   }
 };
 pruneUnsafe(path.join(payload, 'node_modules'));
+// Jupyter depends on Yjs. Its integration guide lists unrelated editors
+// and demo URLs. Leave the full library and its standalone license in place.
+const yjs = path.join(payload, 'node_modules', 'yjs');
+if (statSync(path.join(yjs, 'LICENSE'), { throwIfNoEntry: false })?.isFile()) {
+  rmSync(path.join(yjs, 'README.md'), { force: true });
+}
 console.log('payload ready:', payload);

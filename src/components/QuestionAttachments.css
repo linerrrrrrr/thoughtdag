@@ -231,6 +231,17 @@
 .question-tools-popup .question-composer-tools > span[aria-hidden="true"] { display: none; }
 .question-tools-popup [data-recall-toggle] > svg { display: block; }
 
+/* The native textarea fills the writing area even without attachments.
+   Split panes still measure the intrinsic text height for their divider. */
+.conversation-node[data-thought-resized] .conversation-question-body .node-question-composer > .question-composer-content {
+  display: flex;
+  flex-direction: column;
+}
+/* The growth cap belongs to natural sizing. A taller saved card has room already. */
+.conversation-node[data-thought-resized] .conversation-question-body .node-ask-textarea {
+  max-height: none;
+}
+
 /* A manually sized card shares its remaining height between the thumbnail
    and the question. Keep additional files on a scrollable row. */
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer:has(.question-attachments) {
@@ -238,8 +249,6 @@
   overscroll-behavior: contain;
 }
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer .question-composer-content:has(.question-attachments) {
-  display: flex;
-  flex-direction: column;
   flex: 1 1 0;
   container-type: size;
 }

@@ -32,7 +32,7 @@ try {
     constants: 'export const API_BASE="";',
     'harness-bridge': 'export const installDshSessionsBridge=()=>{};',
     viewer: `export const isViewerMode=false;`,
-    'attachment-vault': `export const inlineVaultedContent=async(nodes)=>nodes;`,
+    'attachment-vault': `export const inlineVaultedContent=async(nodes)=>nodes, inlineVaultedAttachment=async(file)=>file;`,
     'normalize-graph': `export const normalizeConversationGraph=(graph)=>graph;`,
   };
   const plugin = { name: 'state-fixtures', setup(b) {
@@ -57,7 +57,8 @@ try {
   const id1 = '11111111-0000-4000-8000-000000000001';
   const id2 = '11111111-0000-4000-8000-000000000002';
   globalThis.projects = { activeId: id1, projects: [{ id: id1, name: 'Same' }, { id: id2, name: 'Same' }] };
-  globalThis.graph = { nodes: [{ id: 'node-1', data: { question: 'kept' } }], edges: [], events: [] };
+  globalThis.graph = { nodes: [{ id: 'node-1', data: { question: 'kept' } }], edges: [], events: [],
+    queueEntries: {}, queueResources: {} };
   globalThis.toasts = [];
   globalThis.settings = new Map();
   globalThis.folderAvailable = true;

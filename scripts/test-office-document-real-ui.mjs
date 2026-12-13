@@ -368,7 +368,6 @@ try {
   const health = await fetch(controlUrl + '/api/office/health', { headers: { 'x-thoughtdag-office': '1' } }).then(response => response.json());
   assert.deepEqual(health, { configured: true, available: true }, 'Real DocumentServer must pass its healthcheck');
   process.env.THOUGHTDAG_DISK_STORAGE = '0';
-  process.env.VITE_DOCX_ENGINE = 'onlyoffice';
   process.env.VITE_API_BASE = controlUrl;
   app = await createTestServer({ logLevel: 'error', plugins: [{
     name: 'office-fixture-browser-storage', enforce: 'pre',

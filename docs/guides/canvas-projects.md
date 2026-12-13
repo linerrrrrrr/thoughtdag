@@ -146,7 +146,7 @@ Selecting one or more objects opens **Object format** below the toolbar to adjus
 | Action | Result |
 |---|---|
 | **Merge Summary** | Keep the originals and create a synthesis node |
-| **Merge & Delete** | Create the synthesis, then remove the selected originals |
+| **Merge & Delete** | Confirm the selection, then remove only the unchanged originals after a complete synthesis |
 | **Weave highlights** | When highlights exist, weave the selected excerpts into cited prose |
 | **Archive** | Keep the nodes but exclude them from context traversal |
 | **Duplicate** | Copy the selection and its internal wires, excluding wires that cross its boundary |

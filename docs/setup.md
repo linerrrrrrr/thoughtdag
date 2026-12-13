@@ -81,6 +81,8 @@ A custom service must expose compatible model-list and generation interfaces. It
 
 ## Decision model {#decision-model}
 
+After entering a key or changing an endpoint, choose **Apply connection**. Pressing Esc, clicking outside the form, or switching providers discards unapplied changes. Keys entered here last until you refresh the page or restart the app. Existing model connections continue to manage their own credentials.
+
 The decision model ranks recalled excerpts, identifies decisions for map badges, checks whether upstream edits affect existing answers, and helps select what to remember. Turning it off uses built-in rules for these tasks.
 
 It speaks the System One contract (`POST /v1/systemone`: a state plus typed questions, probabilities back), which Jev-class models implement. Open **Settings → Decision model** in the upper-right toolbar to configure the connection. Its switch is on by default.

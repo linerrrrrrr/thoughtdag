@@ -10,6 +10,7 @@ import { carriesContext } from '../graph';
 import { documentCopyText, isEditableDocument } from '../document-copy';
 import { formatAnchorPages } from '../pdf-mark';
 import { activeWebReferences } from '../web-references';
+import { currentHighlights } from '../question-passages';
 
 // The canvas is ThoughtDAG's own record — a backup (.thoughtdag.json) is
 // its source file. This adapter projects it onto the same contract the
@@ -139,8 +140,8 @@ export function canvasToEvents(backup: CanvasBackup, opts: { file: string; sourc
     }
 
     // highlights: a person's marks; they shape the request only in filter/tag mode
-    for (const h of d.highlights ?? []) {
-      const visible = d.highlightMode === 'filter' || d.highlightMode === 'tag';
+    for (const h of currentHighlights(d)) {
+      const visible = !h.attachmentId && (d.highlightMode === 'filter' || d.highlightMode === 'tag');
       const m: MessageRecorded = {
         id: `${tid}/hl:${h.id}`, kind: 'message.recorded', ...base, ...(h.at ? { at: h.at } : {}), source: src(`${n.id}:highlight:${h.id}`), ...OBS_FULL,
         role: 'custom', actor: 'human', modelVisible: visible, excerpt: clip(h.text), length: h.text.length,

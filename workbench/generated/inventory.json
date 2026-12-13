@@ -34,9 +34,10 @@
     "file": "src/components/ui/AgentCwdChip.tsx",
     "symbol": "AgentCwdChip",
     "group": "controls",
+    "selector": "section:has(> [data-agent-cwd])",
     "title": "工作目录",
     "category": "Agent 与批准",
-    "description": "展开当前画布的示例目录，可复制目录路径。",
+    "description": "查看当前画布的目录，展开添加目录表单。",
     "storyId": "parts-controls--agent-cwd-chip"
   },
   {
@@ -53,10 +54,24 @@
     "storyId": "parts-controls--agent-effort-field"
   },
   {
+    "key": "AgentEffortRow",
+    "file": "src/components/ui/AgentEffortSettings.tsx",
+    "symbol": "AgentEffortRow",
+    "group": "controls",
+    "selector": "[data-effort-runtime]",
+    "marker": "data-effort-runtime",
+    "title": "推理强度设置行",
+    "category": "设置",
+    "description": "查看当前连接支持的推理强度和默认档位。",
+    "storyId": "parts-controls--agent-effort-row"
+  },
+  {
     "key": "AgentEffortSettings",
-    "file": "src/components/ui/CanvasModelSettings.tsx",
+    "file": "src/components/ui/AgentEffortSettings.tsx",
     "symbol": "AgentEffortSettings",
     "group": "controls",
+    "selector": "[data-agent-default-settings]",
+    "marker": "data-agent-default-settings",
     "title": "Agent 推理强度",
     "category": "设置",
     "description": "选择示例 Agent 支持的推理强度。",
@@ -113,6 +128,8 @@
     "file": "src/components/ui/AgentPermissionChip.tsx",
     "symbol": "AgentPermissionChip",
     "group": "controls",
+    "selector": "[data-agent-permissions]",
+    "marker": "data-agent-permissions",
     "title": "审批权限菜单",
     "category": "Agent 与批准",
     "description": "展开权限选项，选择当前示例画布的审批方式。",
@@ -260,6 +277,16 @@
     "storyId": "parts-controls--approval-card"
   },
   {
+    "key": "ApprovalPrompt",
+    "file": "src/components/ui/ApprovalPrompt.tsx",
+    "symbol": "ApprovalPrompt",
+    "group": "controls",
+    "title": "提问与授权表单",
+    "category": "Agent 与批准",
+    "description": "填写画布与桌面提醒共用的提问表单。",
+    "storyId": "parts-controls--approval-prompt"
+  },
+  {
     "key": "ApprovalRecords",
     "file": "src/components/ui/ApprovalCard.tsx",
     "symbol": "ApprovalRecords",
@@ -368,6 +395,19 @@
     "category": "应用启动",
     "description": "选择直接打开或导入示例旧画布，观察启动提示和完成后的画布。",
     "storyId": "parts-workspace--browser-import-choice"
+  },
+  {
+    "key": "BrowserNotificationSettings",
+    "file": "src/components/ui/WorkspaceSettings.tsx",
+    "symbol": "BrowserNotificationSettings",
+    "group": "controls",
+    "selector": "[data-agent-notifications]",
+    "marker": "data-agent-notifications",
+    "ownsWhitespace": true,
+    "title": "浏览器后台提醒",
+    "category": "设置",
+    "description": "在本机默认设置中查看授权和提问通知的权限状态。",
+    "storyId": "parts-controls--browser-notification-settings"
   },
   {
     "key": "Canvas",
@@ -907,6 +947,18 @@
     "storyId": "parts-content--digest-body"
   },
   {
+    "key": "DirectoryPath",
+    "file": "src/components/ui/AgentCwdChip.tsx",
+    "symbol": "DirectoryPath",
+    "group": "controls",
+    "selector": "[data-agent-cwd-path]",
+    "marker": "data-agent-cwd-path",
+    "title": "工作目录路径",
+    "category": "Agent 与批准",
+    "description": "选中目录文字，查看长路径的完整内容。",
+    "storyId": "parts-controls--directory-path"
+  },
+  {
     "key": "DocumentAttachmentCard",
     "file": "src/components/DocumentAttachmentCard.tsx",
     "symbol": "DocumentAttachmentCard",
@@ -915,15 +967,6 @@
     "category": "文档与附件",
     "description": "在节点内阅读两页 PDF，尝试翻页、标注或移除附件。",
     "storyId": "parts-content--document-attachment-card"
-  },
-  {
-    "key": "DocumentEditor",
-    "file": "src/components/DocumentEditor.tsx",
-    "symbol": "DocumentEditor",
-    "group": "content",
-    "title": "DocumentEditor",
-    "preview": "product-page",
-    "storyId": "parts-content--document-editor"
   },
   {
     "key": "DocumentEditPreview",
@@ -963,54 +1006,6 @@
     "category": "文档与附件",
     "description": "阅读并选择段落中的文字。",
     "storyId": "parts-content--document-rich-body"
-  },
-  {
-    "key": "DocxCardPreview",
-    "file": "src/components/DocxCardPreview.tsx",
-    "symbol": "DocxCardPreview",
-    "group": "content",
-    "title": "DocxCardPreview",
-    "preview": "product-page",
-    "storyId": "parts-content--docx-card-preview"
-  },
-  {
-    "key": "DocxEquationEditor",
-    "file": "src/components/DocxEquationEditor.tsx",
-    "symbol": "DocxEquationEditor",
-    "group": "content",
-    "title": "DocxEquationEditor",
-    "preview": "product-page",
-    "storyId": "parts-content--docx-equation-editor"
-  },
-  {
-    "key": "DocxHighlighterButton",
-    "file": "src/components/DocxHighlighterButton.tsx",
-    "symbol": "DocxHighlighterButton",
-    "group": "content",
-    "title": "文档荧光笔",
-    "category": "文档与附件",
-    "description": "点击切换荧光笔，悬停或使用键盘选择标注颜色。",
-    "storyId": "parts-content--docx-highlighter-button"
-  },
-  {
-    "key": "DocxParagraphPanel",
-    "file": "src/components/DocxParagraphPanel.tsx",
-    "symbol": "DocxParagraphPanel",
-    "group": "content",
-    "title": "DOCX 段落设置",
-    "description": "在「段落」中打开段落设置，调整间距与缩进。",
-    "category": "文档与附件",
-    "storyId": "parts-content--docx-paragraph-panel"
-  },
-  {
-    "key": "DocxStyleSelect",
-    "file": "src/components/SuperDocToolbar.tsx",
-    "symbol": "DocxStyleSelect",
-    "group": "content",
-    "title": "DOCX 段落样式",
-    "description": "在「段落」中查看或应用文档已有的样式。",
-    "category": "文档与附件",
-    "storyId": "parts-content--docx-style-select"
   },
   {
     "key": "DossierDrawer",
@@ -1100,6 +1095,17 @@
     "category": "画布连线",
     "description": "调整路由方式、避障距离和曲率，检查预览与数值。",
     "storyId": "parts-canvas--edge-routing-controls"
+  },
+  {
+    "key": "EffortControl",
+    "file": "src/components/ui/AgentEffortSettings.tsx",
+    "symbol": "EffortControl",
+    "group": "controls",
+    "selector": ".agent-effort-control",
+    "title": "推理强度选项",
+    "category": "设置",
+    "description": "用方向键切换档位，缩窄区域后可用下拉框选择。",
+    "storyId": "parts-controls--effort-control"
   },
   {
     "key": "ExtractionEditor",
@@ -1193,7 +1199,7 @@
   },
   {
     "key": "FormQuestions",
-    "file": "src/components/ui/ApprovalCard.tsx",
+    "file": "src/components/ui/ApprovalPrompt.tsx",
     "symbol": "FormQuestions",
     "group": "controls",
     "title": "运行中多题表单",
@@ -1566,26 +1572,6 @@
     "storyId": "parts-canvas--layout-sample"
   },
   {
-    "key": "LinkEditor",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "LinkEditor",
-    "group": "content",
-    "title": "富文本链接编辑框",
-    "description": "填写链接并应用到文档，或移除现有链接。",
-    "category": "文档与附件",
-    "storyId": "parts-content--link-editor"
-  },
-  {
-    "key": "LiveDocxEditor",
-    "file": "src/components/SuperDocEditor.tsx",
-    "symbol": "LiveDocxEditor",
-    "group": "content",
-    "title": "DOCX 原生编辑工作区",
-    "description": "选择文档中的文字并编辑，检查保存状态。",
-    "category": "文档与附件",
-    "storyId": "parts-content--live-docx-editor"
-  },
-  {
     "key": "LocalImage",
     "file": "src/components/Markdown.tsx",
     "symbol": "LocalImage",
@@ -1938,12 +1924,22 @@
     "storyId": "parts-content--notebook-view"
   },
   {
+    "key": "OfficeCloseDialog",
+    "file": "src/components/ui/OfficeCloseDialog.tsx",
+    "symbol": "OfficeCloseDialog",
+    "group": "controls",
+    "title": "OfficeCloseDialog",
+    "preview": "product-page",
+    "storyId": "parts-controls--office-close-dialog"
+  },
+  {
     "key": "OfficeDocumentEditor",
     "file": "src/components/OfficeDocumentEditor.tsx",
     "symbol": "OfficeDocumentEditor",
     "group": "content",
-    "title": "OfficeDocumentEditor",
-    "preview": "product-page",
+    "title": "办公文档编辑器",
+    "category": "文档与附件",
+    "description": "离线样例未连接文档服务。点击「打开文档编辑」可查看连接提示并重试。",
     "storyId": "parts-content--office-document-editor"
   },
   {
@@ -1951,8 +1947,9 @@
     "file": "src/components/OfficeDocumentPreview.tsx",
     "symbol": "OfficeDocumentPreview",
     "group": "content",
-    "title": "OfficeDocumentPreview",
-    "preview": "product-page",
+    "title": "办公文档阅读页",
+    "description": "检查阅读页暂不可用时的提示和重试入口。",
+    "category": "文档与附件",
     "storyId": "parts-content--office-document-preview"
   },
   {
@@ -1960,9 +1957,40 @@
     "file": "src/components/OfficeDocumentEditor.tsx",
     "symbol": "OfficeDocumentView",
     "group": "content",
-    "title": "OfficeDocumentView",
-    "preview": "product-page",
+    "title": "办公文档工作区",
+    "description": "检查阅读页、编辑入口和文件的保存状态。",
+    "category": "文档与附件",
     "storyId": "parts-content--office-document-view"
+  },
+  {
+    "key": "OfficeReview",
+    "file": "src/components/ui/OfficeReviewDialog.tsx",
+    "symbol": "OfficeReview",
+    "group": "controls",
+    "selector": "[data-office-review] [role=dialog]",
+    "title": "文档修改清单",
+    "category": "对话框与通知",
+    "description": "逐项核对内容、文件位置和写入目标。",
+    "storyId": "parts-controls--office-review"
+  },
+  {
+    "key": "OfficeReviewDialog",
+    "file": "src/components/ui/OfficeReviewDialog.tsx",
+    "symbol": "OfficeReviewDialog",
+    "group": "controls",
+    "title": "文档修改确认框",
+    "category": "对话框与通知",
+    "description": "比较建议的改动，在样例中选择要应用的项目或取消。",
+    "storyId": "parts-controls--office-review-dialog"
+  },
+  {
+    "key": "OfficeSettings",
+    "file": "src/components/ui/OfficeSettings.tsx",
+    "symbol": "OfficeSettings",
+    "group": "controls",
+    "title": "OfficeSettings",
+    "preview": "product-page",
+    "storyId": "parts-controls--office-settings"
   },
   {
     "key": "OfflineCanvas",
@@ -2520,26 +2548,6 @@
     "storyId": "parts-controls--response-versions"
   },
   {
-    "key": "RichDocumentBody",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "RichDocumentBody",
-    "group": "content",
-    "title": "富文本编辑正文",
-    "description": "输入文字、选择段落并使用顶部工具修改格式。",
-    "category": "文档与附件",
-    "storyId": "parts-content--rich-document-body"
-  },
-  {
-    "key": "RichDocumentEditor",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "RichDocumentEditor",
-    "group": "content",
-    "title": "富文本编辑器",
-    "category": "文档与附件",
-    "description": "编辑示例文档、选择段落样式并保存到样例节点。",
-    "storyId": "parts-content--rich-document-editor"
-  },
-  {
     "key": "RoutingValue",
     "file": "src/components/EdgeRoutingControls.tsx",
     "symbol": "RoutingValue",
@@ -2837,26 +2845,6 @@
     "storyId": "parts-controls--structured-details"
   },
   {
-    "key": "SuperDocEditor",
-    "file": "src/components/SuperDocEditor.tsx",
-    "symbol": "SuperDocEditor",
-    "group": "content",
-    "title": "原生文档编辑器",
-    "category": "文档与附件",
-    "description": "直接在 DOCX 原始页面上修改文字并检查保存状态。",
-    "storyId": "parts-content--super-doc-editor"
-  },
-  {
-    "key": "SuperDocToolbar",
-    "file": "src/components/SuperDocToolbar.tsx",
-    "symbol": "SuperDocToolbar",
-    "group": "content",
-    "title": "原生文档工具栏",
-    "category": "文档与附件",
-    "description": "选中文档文字，使用实际编辑器的格式工具修改字体或段落。",
-    "storyId": "parts-content--super-doc-toolbar"
-  },
-  {
     "key": "Table",
     "file": "src/components/Markdown.tsx",
     "symbol": "Table",
@@ -2977,16 +2965,6 @@
     "category": "回忆与资料",
     "description": "打开或关闭回忆与记忆设置。",
     "storyId": "parts-controls--toggle"
-  },
-  {
-    "key": "Tool",
-    "file": "src/components/RichDocumentEditor.tsx",
-    "symbol": "Tool",
-    "group": "content",
-    "title": "富文本格式工具",
-    "description": "选中正文，切换加粗、斜体或下划线。",
-    "category": "文档与附件",
-    "storyId": "parts-content--tool"
   },
   {
     "key": "ToolProgressLine",

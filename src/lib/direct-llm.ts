@@ -155,8 +155,8 @@ async function streamOnePass(
     buffer = lines.pop() || '';
     for (const line of lines) {
       const trimmed = line.trim();
-      if (!trimmed.startsWith('data: ')) continue;
-      const data = trimmed.slice(6);
+      if (!trimmed.startsWith('data:')) continue;
+      const data = trimmed.slice(5).trimStart();
       if (data === '[DONE]') continue;
       let chunk: SseChunk;
       try { chunk = JSON.parse(data) as SseChunk; } catch { continue; }

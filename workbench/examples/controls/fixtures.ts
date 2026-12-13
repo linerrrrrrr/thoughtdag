@@ -60,6 +60,18 @@ export function createPreviewAgentBridge(): DesktopAgentsBridge {
 
 // Called inside an isolated specimen iframe before any of its product components mount.
 export async function prepareControls() {
+  // Grant only inside this specimen. Never ask the browser for a real permission.
+  Object.defineProperty(window, 'Notification', {
+    configurable: true,
+    value: class PreviewNotification {
+      static permission: NotificationPermission = 'default';
+      static async requestPermission() {
+        this.permission = 'granted';
+        return this.permission;
+      }
+      close() {}
+    },
+  });
   window.desktopAgents = createPreviewAgentBridge();
   const catalog = { projects: [{ id: 'preview-project', name: '阅读研究', createdAt: Date.parse(at), updatedAt: Date.parse(at) }], activeId: 'preview-project' };
   await saveSampleValue('thoughtdag:projects', catalog);
@@ -71,7 +83,7 @@ export async function prepareControls() {
   }
   let nodes = structuredClone(demoNodes);
   let edges = [{ id: 'sample-link', source: sampleId, target: draftId }];
-  if (example === 'WaitingPill') nodes[0].data.isLoading = true;
+  if (example === 'WaitingPill' || example === 'ApprovalCard') nodes[0].data.isLoading = true;
   if (example === 'CondenseDialog') {
     const questions = ['怎样收集阅读记录？', '如何整理日期？', '哪些笔记重复？', '应当保留哪些摘录？', '怎样设定目标？', '如何复盘？', '下一轮验证什么？'];
     nodes = questions.map((question, i) => ({ ...structuredClone(sampleNode), id: 'turn-' + i,

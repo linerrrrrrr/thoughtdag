@@ -21,7 +21,7 @@ import { activeAgentActivity } from '../../lib/agent-activity';
 import { isInterruptedResponse, isStoppedPlaceholder } from '../../lib/node-execution';
 import { AgentRerunButton } from '../ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
-import type { ThoughtData } from '../../types';
+import type { Highlight, ThoughtData } from '../../types';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { useStreamFollow } from '../../lib/use-stream-follow';
 
@@ -34,15 +34,13 @@ export default function ResponseSection({
   hasMultipleVersions,
   highlightedTexts,
   highlighter,
-  questionHighlights,
   onFocusNode,
 }: {
   nodeId: string;
   data: ThoughtData;
   hasMultipleVersions: boolean;
-  highlightedTexts: Set<string>;
+  highlightedTexts: Highlight[];
   highlighter: ReturnType<typeof useTextHighlighter>;
-  questionHighlights: Set<string>;
   onFocusNode?: (id: string) => void;
 }) {
   const editResponse = useStore((s) => s.editResponse);
@@ -112,7 +110,7 @@ export default function ResponseSection({
         <div className="py-1 flex flex-col gap-1.5">{data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={nodeId} request={req} />)}</div>
       )}
       {!data.isLoading && <AnswerWorkSummary key={`${nodeId}:${data.responseIndex}`} data={data} editing={editingHere}
-        questionHighlights={questionHighlights} penActive={highlighter.active} />}
+        penActive={highlighter.active} />}
       {data.isLoading && activity.length > 0 ? (
         <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
       ) : data.isLoading && data.agentTrace && data.agentTrace.length > 0 && (!data.response || data.restreaming) ? (

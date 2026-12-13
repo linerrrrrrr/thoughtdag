@@ -30,7 +30,6 @@ import { fileURLToPath } from 'node:url';
 import { startNativeOffice } from './runtime/native-office.mjs';
 import { createOfficeDeployment } from './runtime/office-deployment.mjs';
 import { createOfficeRuntime } from './runtime/onlyoffice-service.mjs';
-import { startEmbeddedOffice } from './runtime/embedded-office.mjs';
 
 // ─── Environment ────────────────────────────────────────────────
 // Minimal .env loader (avoids dotenv dependency and Node --env-file version quirks)
@@ -590,17 +589,13 @@ const localRequire = createRequire(import.meta.url);
 // Worker deployment shares none of this file's process-spawning code.
 const ALLOWED_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
-const embedded = process.env.THOUGHTDAG_EMBEDDED_OFFICE === '1';
 const packaged = !!process.env.THOUGHTDAG_PACKAGED_HOME;
-const nativeDirectory = path.join(projectRoot, packaged ? 'native-office' : 'node_modules/.cache/thoughtdag-office/native');
-const nativeEnabled = !embedded && (process.env.THOUGHTDAG_NATIVE_OFFICE === '1'
+const nativeDirectory = path.join(projectRoot, packaged ? 'native-office' : '.office-runtime/native');
+const nativeEnabled = (process.env.THOUGHTDAG_NATIVE_OFFICE === '1'
   || (!packaged && process.env.THOUGHTDAG_NATIVE_OFFICE !== '0' && fs.existsSync(path.join(nativeDirectory, 'catalog.json'))));
 const officeAssets = nativeEnabled ? await startNativeOffice(nativeDirectory, packaged ? 'http://127.0.0.1:' + PORT : undefined)
   .catch(error => { console.error('Native document engine unavailable:', error.message); })
-  : embedded ? await startEmbeddedOffice(
-  path.join(projectRoot, packaged ? 'office' : 'node_modules/.cache/thoughtdag-office/engine'),
-  packaged ? 'http://127.0.0.1:' + PORT : undefined,
-).catch(error => { console.error('Document engine unavailable:', error.message); }) : undefined;
+  : undefined;
 if (officeAssets) app.use((req, res, next) => {
   if (req.headers.origin === officeAssets.origin) return res.sendStatus(403);
   next();
@@ -621,15 +616,14 @@ if (storage) {
 const officeData = storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join(homedir(), '.thoughtdag');
 const deployment = createOfficeDeployment({
   dataRoot: officeData,
-  bundleDir: path.join(projectRoot, packaged ? 'office-server' : 'node_modules/.cache/thoughtdag-office/office-server'),
+  bundleDir: path.join(projectRoot, packaged ? 'office-server' : '.office-runtime/office-server'),
   allowedOrigins: packaged ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'],
 });
 const officeHost = createOfficeRuntime({
   getServerEnv: deployment.environment,
-  defaultMode: !nativeEnabled && !embedded && process.env.ONLYOFFICE_URL ? 'server' : 'local',
+  defaultMode: !nativeEnabled && process.env.ONLYOFFICE_URL ? 'server' : 'local',
   nativeOrigin: nativeEnabled ? officeAssets?.origin ?? '' : undefined,
   nativeConvert: nativeEnabled ? officeAssets?.convert : undefined,
-  embeddedOrigin: embedded ? officeAssets?.origin ?? '' : undefined,
   dataRoot: officeData,
 });
 // Keep uploads and signed callbacks outside the general JSON parser. The
@@ -1224,6 +1218,7 @@ app.post('/api/stream', async (req, res) => {
 
     // fullStream so reasoning models (DeepSeek, Claude thinking, GLM) get
     // their thinking forwarded on its own channel; text keeps the filter.
+    let finalPass = result;
     for await (const part of result.fullStream) {
       if (part.type === 'text-delta') {
         emitFiltered(part.text);
@@ -1246,6 +1241,7 @@ app.post('/api/stream', async (req, res) => {
         model: entry.model(), system: prompt.system, messages: prompt.messages,
         providerOptions: entry.providerOptions, abortSignal,
       });
+      finalPass = retry;
       for await (const part of retry.fullStream) {
         if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
         else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
@@ -1280,6 +1276,7 @@ app.post('/api/stream', async (req, res) => {
         ],
         providerOptions: entry.providerOptions,
       });
+      finalPass = synth;
       for await (const part of synth.fullStream) {
         if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
         else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
@@ -1288,16 +1285,16 @@ app.post('/api/stream', async (req, res) => {
     }
 
     if (abortSignal.aborted) return;
+    const finishReason = await finalPass.finishReason.catch(() => 'unknown');
     if (emittedChars === 0) {
-      const fr = await result.finishReason.catch(() => 'unknown');
-      res.write(`data: ${JSON.stringify({ error: `Model produced no text (finish: ${fr}, model: ${entry.modelId ?? actualModelId}${gatewayOnline ? ' via :online' : ''})` })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: `Model produced no text (finish: ${finishReason}, model: ${entry.modelId ?? actualModelId}${gatewayOnline ? ' via :online' : ''})` })}\n\n`);
     }
     if (sources.length > 0) {
       res.write(`data: ${JSON.stringify({ sources })}\n\n`);
     }
 
     const usage = await result.totalUsage;
-    res.write(`data: ${JSON.stringify({ model: actualModelId, usage })}\n\n`);
+    res.write(`data: ${JSON.stringify({ model: actualModelId, usage, finishReason })}\n\n`);
 
     res.write('data: [DONE]\n\n');
     res.end();
@@ -1328,7 +1325,8 @@ app.post('/api/stream', async (req, res) => {
           }
           if (abortSignal.aborted) return;
           const usage = await rescue.totalUsage.catch(() => null);
-          res.write(`data: ${JSON.stringify({ model: reroutedFrom, usage })}\n\n`);
+          const finishReason = await rescue.finishReason.catch(() => 'unknown');
+          res.write(`data: ${JSON.stringify({ model: reroutedFrom, usage, finishReason })}\n\n`);
           res.write('data: [DONE]\n\n');
           res.end();
           return;

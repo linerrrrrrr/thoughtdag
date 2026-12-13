@@ -1,18 +1,20 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Activity, Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, ListTodo, Loader2, MessageSquare, SquareTerminal, Wrench, X } from 'lucide-react';
-import type { AgentActivityEntry, ThoughtData } from '../../types';
+import type { AgentActivityEntry, Highlight, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
 import { AnswerMarkdown, Markdown } from '../Markdown';
 import { ConversationLink } from '../ConversationLink';
 import { localPathHref } from '../../lib/local-target';
 import { activeAgentActivity } from '../../lib/agent-activity';
+import { canonicalQuestionPassages, instructionId } from '../../lib/question-passages';
+import { conversationHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { formatAnswerDuration, recordedTurnDurationMs, validDurationMs } from '../../lib/answer-duration';
 import ReasoningDisclosure from './ReasoningDisclosure';
 import './AgentActivityView.css';
 
 /** The first line of a completed answer belongs to the selected version. */
-export function AnswerWorkSummary({ data, compact, editing, questionHighlights, penActive }: {
-  data: ThoughtData; compact?: boolean; editing?: boolean; questionHighlights?: Set<string>; penActive?: boolean;
+export function AnswerWorkSummary({ data, compact, editing, penActive }: {
+  data: ThoughtData; compact?: boolean; editing?: boolean; penActive?: boolean;
 }) {
   const t = useT();
   const entries = activeAgentActivity(data);
@@ -20,7 +22,7 @@ export function AnswerWorkSummary({ data, compact, editing, questionHighlights, 
   const durationLabel = duration === undefined ? undefined : formatAnswerDuration(duration, t);
   if (entries.some(entry => entry.kind !== 'message')) {
     return <AgentActivityView entries={entries} compact={compact} durationLabel={durationLabel} failed={data.generationFailed}
-      base={data.agentSession?.cwd ?? data.importSource?.cwd} questionHighlights={questionHighlights} penActive={penActive} />;
+      base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} penActive={penActive} />;
   }
   if (editing) return null;
   const reasoning = data.reasonings?.[data.responseIndex];
@@ -30,9 +32,9 @@ export function AnswerWorkSummary({ data, compact, editing, questionHighlights, 
 
 // The ordered runtime transcript is a reading surface, separate from the
 // answer used as context. Finished runs keep their process behind a disclosure.
-export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, questionHighlights, penActive, answerData, durationLabel }: {
+export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, penActive, answerData, durationLabel }: {
   entries: AgentActivityEntry[]; running?: boolean; compact?: boolean; base?: string; failed?: boolean;
-  questionHighlights?: Set<string>; penActive?: boolean; answerData?: ThoughtData; durationLabel?: string;
+  penActive?: boolean; answerData?: ThoughtData; durationLabel?: string;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState<boolean | null>(null);
@@ -42,6 +44,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const open = expanded ?? running;
   const shown = entries.filter(entry => !(entry.kind === 'user' && entry.requestId) && (running || entry.kind !== 'message'));
   const instructions = shown.filter(entry => entry.kind === 'user');
+  const questionHighlights = !running && answerData && instructions.length
+    && canonicalQuestionPassages(answerData.question, instructions).length > 1 ? visibleHighlights(answerData) : undefined;
   const current = [...entries].reverse().find((entry) => entry.status === 'running');
   const latestNote = [...entries].reverse().find((entry) => (entry.kind === 'commentary' || entry.kind === 'reasoning') && entry.text);
   const hasVisibleMessage = open && shown.some(entry => entry.kind === 'message' && entry.text);
@@ -123,12 +127,13 @@ function formatDetails(value: unknown): string {
 }
 
 const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHighlights, penActive, answerData }: {
-  entry: AgentActivityEntry; compact: boolean; base?: string; questionHighlights?: Set<string>; penActive?: boolean; answerData?: ThoughtData;
+  entry: AgentActivityEntry; compact: boolean; base?: string; questionHighlights?: Highlight[]; penActive?: boolean; answerData?: ThoughtData;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const isRunning = entry.status === 'running';
-  const isInstruction = entry.kind === 'user' && entry.status === 'completed';
+  const isInstruction = entry.kind === 'user' && entry.status === 'completed' && !!questionHighlights;
+  const guidanceId = isInstruction ? instructionId(entry) : undefined;
   const isText = entry.kind === 'commentary' || entry.kind === 'message' || entry.kind === 'user';
   const open = expanded ?? (isRunning && entry.kind !== 'reasoning');
   const Icon = entry.kind === 'command' ? SquareTerminal : entry.kind === 'reasoning' ? Brain : entry.kind === 'plan' ? ListTodo : entry.kind === 'file' ? FileDiff : entry.kind === 'commentary' || entry.kind === 'message' ? MessageSquare : entry.kind === 'tool' ? Wrench : Activity;
@@ -142,9 +147,11 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
       <div className="activity-marker"><Icon size={14} strokeWidth={1.75} /></div>
       <div className="min-w-0 flex-1">
         {isText ? <div className={`markdown-body ${entry.kind === 'user' ? 'activity-user-message' : entry.kind === 'message' ? 'activity-answer' : 'activity-commentary'}`}
-          data-highlight-turn={isInstruction ? 'question' : undefined} data-highlighter-active={(isInstruction && penActive) || undefined}>
+          data-highlight-turn={isInstruction ? 'question' : undefined} data-prompt-guidance-turn={guidanceId}
+          data-highlighter-active={(isInstruction && penActive) || undefined}>
           {answerData && entry.text ? <AnswerMarkdown data={answerData} text={entry.text} diagrams={compact ? 'placeholder' : undefined} /> :
-          <Markdown base={base} diagrams={compact ? 'placeholder' : undefined} highlights={isInstruction ? questionHighlights : undefined}>
+          <Markdown base={base} diagrams={compact ? 'placeholder' : undefined}
+            highlights={isInstruction ? conversationHighlights(questionHighlights, 'question', guidanceId) : undefined}>
             {entry.text || (isRunning ? t('activity.working') : '')}
           </Markdown>}
         </div> : <>

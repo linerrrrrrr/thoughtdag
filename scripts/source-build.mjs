@@ -10,7 +10,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const webInputs = ['index.html', 'src', 'public', 'runtime', 'vendor/design-references',
   'vite.config.ts', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'package.json', 'package-lock.json',
   'node_modules/.package-lock.json', 'scripts/vite-rendering.ts',
-  'scripts/vite-docx-line-breaks.ts', 'scripts/vite-docx-capabilities.ts', 'scripts/vite-docx-equations.ts', 'scripts/design-registry-vite.ts',
+  'scripts/design-registry-vite.ts',
   'scripts/source-build.mjs', 'scripts/source-build-paths.cjs', 'scripts/source-build-vite.ts'];
 
 function filesIn(dir) {
@@ -106,7 +106,9 @@ export async function ensureSourceBuild({ root, env = process.env, desktop = fal
       const stage = fs.mkdtempSync(path.join(cache, 'build-'));
       try {
         const web = path.join(stage, 'web');
-        runNpm(root, env, ['build', '--', '--mode', mode, '--base', base, '--outDir', web]);
+        // Vite can exceed Node's default heap. Put caller options last so an explicit limit wins.
+        const buildEnv = { ...env, NODE_OPTIONS: ['--max-old-space-size=8192', env.NODE_OPTIONS].filter(Boolean).join(' ') };
+        runNpm(root, buildEnv, ['build', '--', '--mode', mode, '--base', base, '--outDir', web]);
         const why = path.join(stage, 'why.mjs');
         if (desktop) runNpm(root, env, ['desktop:why', '--', '--outfile=' + why]);
         if (key !== sourceKey(root, env, mode, base, desktop)) throw new Error('Source changed during the build. Retry with the updated checkout.');

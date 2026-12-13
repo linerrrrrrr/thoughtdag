@@ -10,18 +10,19 @@ import { build } from 'esbuild';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'td-codex-workflow-'));
 const storeStub = `export const useStore = {getState:()=>globalThis.graph,setState:p=>Object.assign(globalThis.graph,typeof p==='function'?p(globalThis.graph):p)};`;
-const projectsStub = `export const useProjects={getState:()=>globalThis.projects,setState:p=>Object.assign(globalThis.projects,typeof p==='function'?p(globalThis.projects):p)};`;
+const projectsStub = `export const useProjects={getState:()=>globalThis.projects,setState:p=>Object.assign(globalThis.projects,typeof p==='function'?p(globalThis.projects):p)};
+  export const editProjectAgentSettings=async(id, edit)=>{const p=globalThis.projects.projects.find(p=>p.id===id);Object.assign(p,edit(p));};`;
 
 try {
   const outfile = join(temp, 'workflow.mjs');
   await build({
     stdin: { contents: `export * from './lib/agents/agent-runtime'; export * from './lib/agents/http-bridge';
-      export * from './lib/question-draft'; export * from './store/slices/llm';`, resolveDir: join(root, 'src'), loader: 'ts' },
+      export * from './lib/agents/canvas-settings'; export * from './lib/question-draft'; export * from './store/slices/llm';`, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent', define: { 'import.meta.env': '{}' },
     plugins: [{ name: 'isolated-state', setup(b) {
       b.onResolve({ filter: /.*/ }, args => {
         let contents;
-        if (args.importer.endsWith('agent-runtime.ts')) {
+        if (args.importer.endsWith('agent-runtime.ts') || args.importer.endsWith('canvas-settings.ts')) {
           if (args.path === '../../store') contents = storeStub;
           if (args.path === '../../store/projects') contents = projectsStub;
           if (args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=(...args)=>globalThis.canvasWorkspace(...args);';
@@ -30,7 +31,7 @@ try {
           if (args.path === '../adapters') contents = `export const anyRunnerSessionConversation=async()=>globalThis.conversation;`;
           if (args.path === '../adapters/codex-appserver') contents = `export const appServerThreadConversation=()=>globalThis.conversation;`;
           if (args.path === './node-file-context') contents = `export const agentFileContext=async()=>({note:'',targets:[]}),finishAgentFileEdits=async()=>{},showAgentFilePreview=()=>false;`;
-          if (args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{};';
+          if (args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{},nodeAttachmentBytes=async att=>att.content;';
           if (args.path === '../persistence') contents = 'export const flushPendingWrites=async()=>{};';
           if (args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
           if (args.path === './harness-bridge') contents = `export const currentDshSession=()=>null;`;
@@ -41,6 +42,7 @@ try {
           if (args.path === './ui-store') contents = `export const useUiStore={getState:()=>globalThis.ui};`;
         }
         if (args.importer.endsWith('llm.ts')) {
+          if (args.path === '../prompt-queues') contents = 'export const pauseOwnerQueues=()=>{};';
           if (args.path === '../streaming') contents = `export const activeAbortControllers=new Map();
             export const runNodeGeneration=async(_set,_get,nodeId,request)=>globalThis.generated.push({nodeId,request}),triggerParadigmCascade=()=>{};`;
           if (args.path === '../../lib/ui-store') contents = `export const useUiStore={getState:()=>globalThis.ui},toast=()=>{},recallSnapshot=()=>({recall:false});`;
@@ -67,14 +69,14 @@ try {
   globalThis.window = { dispatchEvent() {}, addEventListener() {}, location: { origin: 'http://localhost' } };
   const { deriveFollowupModel, agentOutbound, previewAgentFollowup, sessionAllowRules, agentCallStream,
     canSteerAgentNode, steerAgentNode, requestAgentStop, adoptAgentTurn, installAgentsHttpBridge,
-    createQuestionDraft, createLlmSlice } = await import(pathToFileURL(outfile));
+    createQuestionDraft, createLlmSlice, agentDirectories, agentPermission, addAgentDirectory, removeAgentDirectory, setGuardMode } = await import(pathToFileURL(outfile));
   const sid = '11111111-1111-4111-8111-111111111111';
   const source = (id, cwd = 'D:\\source') => ({ id, data: { question: `q-${id}`, response: `a-${id}`, responses: [`a-${id}`], responseIndex: 0,
     importSource: { runner: 'codex', sessionId: sid, itemIds: [id], cwd }, source: { question: `q-${id}`, response: `a-${id}` }, isLoading: false } });
   const workspace = 'D:\\Canvas Files\\Notes\\.thoughtdag\\work';
   const otherWorkspace = 'D:\\Canvas Files\\Research\\.thoughtdag\\work';
   globalThis.canvasWorkspace = async (id, purpose) => {
-    assert.equal(purpose, 'agent', 'Codex must use the work directory');
+    assert.equal(purpose, 'agent', 'All local runtimes must use the work directory');
     return id === 'canvas' ? workspace : id === 'another' ? otherWorkspace : null;
   };
   let deliver;
@@ -115,7 +117,7 @@ try {
   const draftId = createQuestionDraft({ parentId: 'parent', position: { x: 600, y: 250 } });
   const draft = graph.nodes.find(node => node.id === draftId);
   assert.ok(draft);
-  assert.equal(draft.width, 520, 'the new draft uses the median width of the current canvas');
+  assert.equal(draft.width, parent.width, 'the new draft takes its source width');
   assert.equal(graph.nodes[0].width, 520, 'creating a follow-up preserves the parent width');
   assert.equal(draft.data.question, ''); assert.equal(draft.data.response, '');
   assert.equal(draft.data.isLoading, false); assert.equal(draft.data.isEditing, true);
@@ -134,8 +136,10 @@ try {
   assert.equal((await agentOutbound(draft.data.model, draftId)).continue, undefined, 'an active source turn is not resumed');
   parent.data.isLoading = false;
   graph.edges[0].selected = true;
+  draft.width = 902;
   const branchId = createQuestionDraft({ parentId: 'parent', editor: 'panel' });
   const branch = graph.nodes.find(node => node.id === branchId);
+  assert.equal(branch.width, parent.width, 'another branch width does not affect the new continuation');
   assert.equal(branch.data.questionEditor, 'panel');
   assert.deepEqual(graph.edges.at(-1).data, {});
   assert.equal(graph.edges.some(edge => edge.selected), false, 'creating a draft clears edge selection too');
@@ -178,7 +182,7 @@ try {
   assert.equal((await agentOutbound('codex/native-model', 'child')).continue, true, 'Windows separators/case do not break native resume');
   projects.projects[0].agentCwd = 'D:\\different';
   assert.deepEqual(await agentOutbound('codex/native-model', 'child'), resumed, 'previously selected paths do not override the canvas folder');
-  assert.equal((await agentOutbound('pi/native-model', 'child')).cwd, 'D:\\different', 'other runtimes keep their configured path');
+  assert.equal((await agentOutbound('pi/native-model', 'child')).cwd, workspace, 'legacy working directories cannot redirect Pi');
   projects.activeId = 'another';
   assert.deepEqual(await agentOutbound('codex/native-model', 'child'), { cwd: otherWorkspace }, 'another canvas cannot resume this workspace session');
   projects.activeId = 'canvas';
@@ -213,6 +217,7 @@ try {
   await assert.rejects(agentCallStream(messages, () => {}, preCancelled.signal, undefined, undefined, 'codex/native-model', resumed, 'child'), e => e.name === 'AbortError');
   assert.equal(sent.length, beforeCancel, 'an already stopped request never dispatches');
   assert.equal(sent[0].nativePermissions, true, 'a canvas without a permission override uses the native runtime settings');
+  assert.deepEqual(sent[0].additionalDirectories, [], 'imported directories are not automatically granted');
   assert.equal(sent[0].codexWorkspace.permissionMode, 'native');
   projects.projects[0].agentGuard = { mode: 'ask', allow: [] };
   window.desktopAgents.guardWrite = async () => { throw new Error('Codex must not write canvas configuration into its working directory'); };
@@ -274,12 +279,64 @@ try {
   graph.edges = [];
   assert.equal((await previewAgentFollowup('fresh', 'codex/codex/default')).continue, true, 'acknowledged sessions remain usable before a rollout is available');
 
+  const project = projects.projects[0];
+  project.agentGuard = { mode: 'auto', allow: ['D:/private'] };
+  project.agentCwd = 'D:/legacy';
+  assert.equal(agentPermission(project, 'codex'), 'auto');
+  assert.equal(agentPermission(project, 'pi'), 'ask', 'Pi keeps asking for unsupported legacy auto mode');
+  assert.deepEqual(agentDirectories(project), [], 'legacy selections and Pi location grants do not authorize all runtimes');
+  assert.equal(await addAgentDirectory('canvas', 'relative'), 'invalid');
+  assert.equal(await addAgentDirectory('canvas', workspace), 'duplicate');
+  assert.equal(await addAgentDirectory('canvas', 'D:/Canvas Files/Notes/'), 'duplicate');
+  assert.equal(await addAgentDirectory('canvas', '"D:\\Additional Files"'), 'added');
+  assert.equal(await addAgentDirectory('canvas', 'd:/additional files/'), 'duplicate');
+  assert.equal(await addAgentDirectory('canvas', 'D:/Other'), 'added');
+  const folders = ['D:\\Additional Files', 'D:/Other'];
+  await removeAgentDirectory('canvas', workspace);
+  assert.deepEqual(agentDirectories(project), folders);
+  const shared = { ...project.agentWorkspaceRevisions };
+  await setGuardMode('native', 'codex', 'canvas');
+  await setGuardMode('allow', 'claude-code', 'canvas');
+  await setGuardMode('auto', 'pi', 'canvas');
+  assert.notEqual(project.agentWorkspaceRevisions.codex, shared.codex);
+  assert.equal(project.agentWorkspaceRevisions.pi, shared.pi);
+  assert.equal((await previewAgentFollowup('fresh', 'codex/codex/default')).continue, undefined, 'a new workspace cannot resume old permissions');
+  const guardWrites = [];
+  window.desktopAgents.guardWrite = async (cwd, config) => { guardWrites.push({ cwd, config }); return true; };
+  for (const [model, mode] of [['codex/native-model', 'native'], ['pi/provider/model', 'ask'], ['claude/provider/model', 'allow']]) {
+    await agentCallStream(messages, () => {}, undefined, undefined, undefined, model, resumed);
+    const request = sent.at(-1);
+    assert.equal(request.cwd, workspace);
+    assert.equal(request.canvasFileScope.canvasId, 'canvas');
+    assert.deepEqual(request.additionalDirectories, folders);
+    assert.equal(request.permissionMode, mode);
+    assert.equal(request.nativePermissions, mode === 'native');
+    assert.equal(request.sessionPath, undefined, 'a stale route is rejected at dispatch');
+  }
+  assert.deepEqual(guardWrites, [{ cwd: workspace, config: { mode: 'ask', allow: ['D:/private'] } }], 'only Pi owns live location approvals');
+  await removeAgentDirectory('canvas', 'd:/OTHER');
+  assert.deepEqual(agentDirectories(project), [folders[0]]);
+  assert.notEqual(project.agentWorkspaceRevisions.pi, shared.pi);
+  projects.projects.push({ id: 'another' });
+  projects.activeId = 'another';
+  assert.equal(await addAgentDirectory('canvas', 'D:/late-pick'), 'unavailable');
+  await setGuardMode('allow', 'codex', 'canvas');
+  assert.equal(agentPermission(projects.projects[1], 'codex'), 'native');
+  await agentCallStream(messages, () => {}, undefined, undefined, undefined, 'pi/provider/model', resumed);
+  assert.equal(sent.at(-1).cwd, otherWorkspace);
+  assert.deepEqual(sent.at(-1).additionalDirectories, []);
+  assert.equal(sent.at(-1).permissionMode, 'native');
+
   // HTTP controls preserve server error details, and file links use the same host.
   delete window.desktopAgents;
   globalThis.fetch = async (url, init) => ({ ok: !url.endsWith('/steer'), status: 409, json: async () => init?.method === 'POST' ? { error: 'turn already finished' } : { codex: 'available' } });
   assert.equal(await installAgentsHttpBridge('/api'), true);
   assert.equal(typeof window.desktopLocal.open, 'function');
   await assert.rejects(window.desktopAgents.steer('run', 'hello'), /turn already finished/);
+  delete window.desktopAgents;
+  assert.equal(await installAgentsHttpBridge('https://remote.invalid/api'), true);
+  assert.equal(await addAgentDirectory('another', 'D:/private'), 'unavailable');
+  await assert.rejects(window.desktopAgents.run({ additionalDirectories: ['D:/private'] }), /local or same-origin/);
   console.log('PASS: Codex source model, node cwd/native resume, explicit context branches, session permissions, actual model provenance, early/active stop, accepted/rejected steering, Windows adoption, HTTP diagnostics and file bridge.');
 } finally {
   if (dirname(resolve(temp)) !== resolve(tmpdir()) || !basename(temp).startsWith('td-codex-workflow-')) throw new Error('Unexpected test cleanup path');

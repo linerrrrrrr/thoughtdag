@@ -66,7 +66,9 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
         const thread = { id, path: file, status: { type: 'idle' } };
         if (file) writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id, dynamic_tools: request.params.dynamicTools } }) + '\n');
         threads.set(id, thread); answer({ thread });
-      } else if (request.method === 'thread/read' || request.method === 'thread/resume') answer({ thread: threads.get(request.params.threadId) });
+      } else if (request.method === 'thread/read' || request.method === 'thread/resume') answer({
+        thread: threads.get(request.params.threadId), sandbox: { type: 'workspaceWrite', writableRoots: [fixture], networkAccess: false },
+      });
       else if (request.method === 'thread/inject_items') {
         if (failInjection) answer(null, 'injected failure');
         else {
@@ -147,7 +149,9 @@ try {
   const base = { threadId: session.sessionId, turnId: captured.turnId, checkpoint: captured.checkpoint, sessionFile: session.sessionFile, itemCount: prefix.length };
   const beforeContinue = native.requests.length;
   native.setApproval('check permission scope');
-  const second = await native.run({ prompt: 'next question', effort: '', fast: false, allowRules: ['codex:cmd:check permission scope'], codexHistory: history([...prefix, ...suffix], { base }) });
+  const shared = path.join(fixture, 'shared');
+  const second = await native.run({ prompt: 'next question', effort: '', fast: false, additionalDirectories: [shared],
+    allowRules: ['codex:cmd:check permission scope'], codexHistory: history([...prefix, ...suffix], { base }) });
   await second.done;
   check('matching checkpoints resume and inject only new nodes', () => {
     const reqs = native.requests.slice(beforeContinue);
@@ -155,6 +159,8 @@ try {
     const turn = reqs.find(r => r.method === 'turn/start').params;
     assert.equal(turn.effort, 'low', 'Reset sends a default even on a resumed thread.');
     assert.equal(turn.serviceTierForTurn, 'default');
+    assert.deepEqual(turn.sandboxPolicy, { type: 'workspaceWrite', writableRoots: [fixture, shared], networkAccess: false });
+    assert.equal(turn.input[0].text, 'next question');
     assert.ok(!reqs.some((r) => r.method === 'thread/start'));
     assert.deepEqual(reqs.find((r) => r.method === 'thread/inject_items').params.items, suffix);
     assert.equal(second.events.findLast((e) => e.nativeHistory).continued, true);
@@ -217,7 +223,7 @@ try {
       if (expectResume) assert.ok(!Object.hasOwn(reqs.find(r => r.method === 'thread/resume').params, 'dynamicTools'));
       else {
         const start = reqs.find(r => r.method === 'thread/start').params;
-        assert.deepEqual(start.dynamicTools.map(t => t.name), ['canvas_list_nodes', 'canvas_read_node', 'canvas_create_node', 'canvas_edit_node']);
+        assert.deepEqual(start.dynamicTools.map(t => t.name), ['canvas_list_nodes', 'canvas_read_node', 'canvas_read_office', 'canvas_propose_office', 'canvas_create_node', 'canvas_edit_node']);
         assert.deepEqual(reqs.find(r => r.method === 'thread/inject_items').params.items, items);
       }
     });

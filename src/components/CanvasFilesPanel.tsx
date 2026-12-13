@@ -190,7 +190,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     else addFileNode(path);
   }
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (isImeComposing(event)) return;
+    if (isImeComposing(event) || !rows.length) return;
     const i = Math.max(0, selectedIndex), row = rows[i];
     let next = i;
     if (event.key === 'Home') next = 0;

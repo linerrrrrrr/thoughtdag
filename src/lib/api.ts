@@ -292,7 +292,7 @@ export async function llmCallStream(
   /** Agent lanes only: which working directory the turn runs in, which
       session it continues, or which DSH session+turn anchor it forks from.
       The harness fields are ignored by every non-Harness backend. */
-  harness?: { cwd?: string; session?: string; forkSession?: string; forkAnchor?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; nodeId?: string; continue?: boolean; permission?: 'auto' | 'allow'; agentOptions?: AgentTurnOptions },
+  harness?: { cwd?: string; workspaceRevision?: string; session?: string; forkSession?: string; forkAnchor?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; nodeId?: string; continue?: boolean; permission?: 'auto' | 'allow'; agentOptions?: AgentTurnOptions },
 ): Promise<string> {
   // On the Workers deployment, OpenRouter models stream straight from the
   // browser — the proxy's CPU allowance can't survive big contexts + heavy
@@ -399,6 +399,9 @@ export async function llmCallStream(
     let buffer = '';
     let full = '';
     let reasoningFull = '';
+    // Older bridges send only [DONE]. Newer ones also report whether the
+    // last pass actually completed or was cut short by a provider limit.
+    let finishReason: string | undefined;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -410,12 +413,16 @@ export async function llmCallStream(
 
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data: ')) continue;
-        const data = trimmed.slice(6);
-        if (data === '[DONE]') { cbs.onRunCompleted?.(); continue; }
+        if (!trimmed.startsWith('data:')) continue;
+        const data = trimmed.slice(5).trimStart();
+        if (data === '[DONE]') {
+          if (finishReason === undefined || finishReason === 'stop') cbs.onRunCompleted?.();
+          continue;
+        }
         try {
           const parsed = JSON.parse(data);
           if (parsed.error) throw new Error(errorText(parsed.error, 'Upstream stream error'));
+          if (typeof parsed.finishReason === 'string') finishReason = parsed.finishReason;
           if (typeof parsed.model === 'string') cbs.onModelResolved?.(parsed.model);
           if (parsed.text) {
             full += parsed.text;

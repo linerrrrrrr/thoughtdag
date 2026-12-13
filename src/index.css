@@ -820,6 +820,10 @@ textarea:where(:not([data-editor])):focus-visible {
 .markdown-body mark.highlight-mark {
   @apply bg-amber-100 text-amber-800 px-0.5 rounded-none;
 }
+/* Syntax tokens split a single selection into several marks. Keep code columns aligned. */
+.markdown-body pre mark.highlight-mark {
+  padding-inline: 0;
+}
 
 .highlighter-toggle {
   color: var(--color-ink-faint);

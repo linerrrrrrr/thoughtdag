@@ -1,6 +1,6 @@
 # 三种文档的本地原生内核验证
 
-2026-12-12 在 Windows x64 开发机上验证了画布内嵌入、编辑和写回。这里记录桌面验证包的可复现路径。常规发行、干净系统安装和再分发审核仍需单独验收。旧的[单格式对照组](office-embedded-validation.md)与[服务器部署](office-server-deployment.md)有各自的测试范围。
+2026-12-12 在 Windows x64 开发机上验证了画布内嵌入、编辑和写回。这里记录桌面验证包的可复现路径。常规发行、干净系统安装和再分发审核仍需单独验收。独立服务的测试范围见[服务部署](office-server-deployment.md)。
 
 ## 来源与构建
 
@@ -23,7 +23,7 @@ npm --prefix desktop run office:win:native
 npm run test:office-native-desktop
 ```
 
-浏览器测试使用本机 Chromium，可用 `CHROME_PATH` 指定浏览器。桌面测试默认运行 `desktop/out/native-validation/win-unpacked/ThoughtDAG.exe`。可用 `THOUGHTDAG_OFFICE_TEST_DIR` 指定另一份 `win-unpacked` 目录。测试不会执行安装程序。构建脚本使用 `node_modules/.cache/thoughtdag-office/` 中经摘要验证的存档和固定版本的字体材料，安装资源位于 `resources/payload/native-office/`。开发依赖及构建时的 Git、Node.js 和浏览器不参与解包版文档转换。
+浏览器测试使用本机 Chromium，可用 `CHROME_PATH` 指定浏览器。桌面测试默认运行 `desktop/out/native-validation/win-unpacked/ThoughtDAG.exe`。常规 Windows 构建完成后，使用 `npm run test:office-native-desktop -- --standard` 检查默认发行目录和内核标识。两种测试均可用 `THOUGHTDAG_OFFICE_TEST_DIR` 指定另一份 `win-unpacked` 目录。测试不会执行安装程序。构建脚本使用 `node_modules/.cache/thoughtdag-office/` 中经摘要验证的存档和固定版本的字体材料，校验后的运行文件位于 `.office-runtime/native/`，再次运行备料命令会复核并复用这些文件。安装资源位于 `resources/payload/native-office/`。开发依赖及构建时的 Git、Node.js 和浏览器不参与解包版文档转换。
 
 [备料脚本](../../scripts/stage-native-office.mjs)从发行存档提取 `converter/`、`editors/`、`fonts/` 和 `dictionaries/`，补入本地字体目录、还原字体文件传输前缀并保留许可文本。桌面应用不启动独立办公窗口，不调用系统字体注册。编辑器从固定目录读取字体，工具栏中的字体标签按 SDK 提供的顺序在内存中生成。缺少原字体时映射可能改变换行、符号和页数，尤其需要复核中日韩字符、数学字体和混合字体。转换器的 PDF 输出可能受本机字体影响。
 
@@ -69,4 +69,4 @@ npm run test:office-native-desktop
 - 干净 Windows 普通用户、系统级断网、真实安装和卸载、首次使用与拒绝安装服务器运行环境。开发机的隔离用户目录、空 PATH 和浏览器拦截无法证明这些条件。
 - 中文输入法实机组合输入、文档内公式与图表编辑、嵌入对象、跨工作表引用和图表数据源、幻灯片母版、动画、备注及切换效果。图片、批注与修订保留验证只覆盖指定样本。当前桥未提供宏、插件、打印、拼写检查及完整媒体和加密能力。
 - 大文件、多文档资源峰值、转换器超时或崩溃、尚未写入检查点的输入，以及其他系统和处理器架构。已落盘草稿恢复无法保障最后一次输入一定存在。
-- [专用沙盘](office-live-validation.md)已完成真实服务部署和三格式同文件往返。复杂样本跨模式保真、两种模式的功能差异及许可审核仍需验证。两种模式均完成验收后再清理仅用于迁移对照的旧编辑器及其依赖。
+- [专用沙盘](office-live-validation.md)已完成真实服务部署和三格式同文件往返。复杂样本跨模式保真、两种模式的功能差异及许可审核仍需验证。旧交互编辑器及专用依赖已移除，发布验收单独进行。

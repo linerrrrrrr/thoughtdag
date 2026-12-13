@@ -160,6 +160,8 @@ let guidanceInput;
 let directoryScans = 0;
 const existingRoot = path.join(fixtureDir, 'external-project');
 const internalRoot = path.join(fixtureDir, 'internal-document');
+const sharedRoot = path.join(fixtureDir, 'Shared 资料');
+let reportedSandbox = { type: 'workspaceWrite', writableRoots: [existingRoot], networkAccess: false };
 const notify = (method, params) => client.stdout.emit('data', Buffer.from(JSON.stringify({ method, params: { threadId: 'transport-thread', turnId: 'transport-turn', ...params } }) + '\n'));
 const spawn = () => {
   client = new EventEmitter();
@@ -173,7 +175,7 @@ const spawn = () => {
     if (request.method === 'model/list') answer({ data: [{ id: 'fixture-model', model: 'fixture-model' }] });
     if (request.method === 'thread/start') {
       if (!holdForGuidance) requestedThread = request.params;
-      answer({ thread: { id: 'transport-thread', path: null }, sandbox: { type: 'workspaceWrite', writableRoots: [existingRoot], networkAccess: false } });
+      answer({ thread: { id: 'transport-thread', path: null }, sandbox: reportedSandbox });
     }
     if (request.method === 'turn/start') {
       if (!holdForGuidance) {
@@ -212,11 +214,11 @@ vm.runInNewContext(readFileSync(runtimePath, 'utf8'), {
   },
 }, { filename: runtimePath });
 const runtime = loaded.exports.createCodexRuntime();
-async function runWithMode(mode) {
+async function runWithMode(mode, additionalDirectories = []) {
   const captured = [];
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('mock runtime did not complete')), 3000);
-    runtime.run({ cwd: fixtureDir, prompt: 'transport test', codexWorkspace: { permissionMode: mode }, managedFileDirs: [internalRoot], model: { id: 'fixture-model' } }, ({ event }) => {
+    runtime.run({ cwd: fixtureDir, prompt: 'transport test', codexWorkspace: { permissionMode: mode }, managedFileDirs: [internalRoot], additionalDirectories, model: { id: 'fixture-model' } }, ({ event }) => {
       captured.push(event);
       if (event.type === 'run_end') { clearTimeout(timeout); resolve(); }
     }).catch(reject);
@@ -224,11 +226,19 @@ async function runWithMode(mode) {
   return captured;
 }
 try {
-  await runWithMode('auto');
+  await runWithMode('auto', [sharedRoot, existingRoot]);
   assert.equal(requestedThread.approvalPolicy, 'on-request');
   assert.equal(requestedThread.approvalsReviewer, 'auto_review');
   assert.equal(requestedThread.sandbox, 'workspace-write');
+  assert.ok(requestedThread.developerInstructions.includes(JSON.stringify(sharedRoot)));
+  assert.deepEqual(requestedSandbox, { ...reportedSandbox, writableRoots: [existingRoot, internalRoot, sharedRoot] });
+  const writable = reportedSandbox;
+  reportedSandbox = { type: 'readOnly' };
+  await runWithMode('native', [sharedRoot]);
+  assert.equal(requestedSandbox, undefined, 'an added directory never upgrades a native read-only sandbox');
+  reportedSandbox = writable;
   transportEvents.push(...await runWithMode('native'));
+  assert.ok(!requestedThread.developerInstructions.includes(JSON.stringify(sharedRoot)), 'removed paths disappear from the next thread');
   assert.equal(directoryScans, 0, 'files changed outside the canvas are never scanned for attachments');
   holdForGuidance = true;
   const target = { projectId: 'original', nodeId: 'node', runId: 'canvas-run', versionKey: 'answer' };

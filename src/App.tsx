@@ -1,4 +1,5 @@
 import { appSettings } from './lib/disk-storage';
+import { currentHighlights } from './lib/question-passages';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
@@ -30,7 +31,6 @@ import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
 import { observeCanvasSidebarCamera } from './lib/canvas-sidebar-camera';
 import { postponeCanvasAutosave } from './lib/persistence';
-import { notifyCanvasDocumentMotion } from './lib/canvas-document-motion';
 import { CanvasPdfScheduler, CanvasPdfScheduling, useCanvasPdfMotion } from './lib/canvas-pdf-scheduler';
 import { canvasGrid } from './lib/canvas-grid';
 import { minimapNodeClass } from './lib/canvas-minimap';
@@ -81,7 +81,7 @@ import { stripTransient, useStore } from './store';
 import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
-import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget } from './lib/canvas-shortcuts';
+import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
 import { canvasSelectionFragment, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionTarget } from './lib/canvas-selection';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
@@ -318,7 +318,7 @@ function Canvas() {
   const [isDraggingLanding, setIsDraggingLanding] = useState(false);
   const hasNodes = nodes.length > 0;
   const hasEvents = useStore((s) => s.events.length > 0);
-  const highlightCount = useStore((s) => s.nodes.reduce((sum, n) => sum + (n.data.highlights?.length ?? 0), 0));
+  const highlightCount = useStore((s) => s.nodes.reduce((sum, n) => sum + currentHighlights(n.data).length, 0));
   const materialCount = useStore((s) => s.nodes.reduce((sum, n) =>
     sum + (n.data.attachments?.length ?? 0) + (['markdown', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
   const rfInstance = useRef<ReactFlowInstance<ThoughtNodeType, ThoughtEdge> | null>(null);
@@ -594,7 +594,7 @@ function Canvas() {
     // payloads and file bindings never have to travel through the OS clipboard.
     let copied: (CanvasFragment & { token: string }) | undefined;
     const ownsTextClipboard = (target: EventTarget | null) => target instanceof Element
-      && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-superdoc-editor], [data-runnable-code-editor]'));
+      && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-office-host], [data-runnable-code-editor]'));
     const acceptsClipboard = (event: ClipboardEvent) =>
       !isViewerMode && !event.defaultPrevented && !hasModalDismissableLayer()
       && useStore.persist.hasHydrated() && !useProjects.getState().switching
@@ -768,7 +768,6 @@ function Canvas() {
   // directly dragged nodes; only the extra carried members are moved here.
   const carriedDrag = useRef<{ anchorId: string; start: { x: number; y: number }; members: { id: string; start: { x: number; y: number } }[] } | null>(null);
   const startCarry = useCallback((anchor: ThoughtNodeType, dragged: ThoughtNodeType[]) => {
-    notifyCanvasDocumentMotion();
     const editing = useCanvasEditing.getState();
     const region = editing.selectionRegion;
     const st = useStore.getState();
@@ -1010,7 +1009,7 @@ function Canvas() {
       if (useUiStore.getState().confirmRequest) return;
       // Native document editors own their keyboard and history, including
       // runtimes using a canvas/textbox instead of a contenteditable element.
-      if (e.target instanceof Element && e.target.closest('[data-superdoc-editor], [data-runnable-code-editor]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-office-host], [data-runnable-code-editor]')) return;
       if (e.key !== 'Escape' && e.target instanceof Element && e.target.closest('[data-runnable-source-view], [data-runnable-output]')) return;
       // Viewer: only Cmd+F search survives; every mutating shortcut is inert
       if (isViewerMode && !((e.metaKey || e.ctrlKey) && e.key === 'f')) return;
@@ -1019,8 +1018,8 @@ function Canvas() {
       // Redo answers to Shift+Cmd/Ctrl+Z (the key reads 'Z' with Shift held
       // on some systems) and to Ctrl+Y.
       const key = e.key.toLowerCase();
-      const target = e.target as HTMLElement;
-      const inField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+      const target = e.target instanceof Element ? e.target : document.body;
+      const inField = ownsLocalKeys(target);
       if ((e.metaKey || e.ctrlKey) && !e.altKey && key === 'a' && !inField) {
         e.preventDefault();
         const st = useStore.getState();
@@ -1076,10 +1075,8 @@ function Canvas() {
         return;
       }
       {
-        const target = e.target as HTMLElement;
-        const inField = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
         const activeNode = useStore.getState().nodes.find(node => node.id === selectedNodeId);
-        if (!inField && !target.closest('button') && selectedNodeId && activeNode && !isFrameNode(activeNode)
+        if (!inField && !target.closest('button, a, summary, [role="button"]') && selectedNodeId && activeNode && !isFrameNode(activeNode)
           && !isParadigm && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const { nodes: ns, edges: es } = useStore.getState();
           // Space: collapse/expand the selected node
@@ -1125,8 +1122,7 @@ function Canvas() {
       }
       // Card and nested-editor layers consume Escape first; the canvas then clears selection.
       if (e.key === 'Escape') {
-        const target = e.target as HTMLElement;
-        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+        if (inField) return;
         if (selectedNodeIds.length > 1) {
           setSelectedNodeIds([]);
         } else if (selectedNodeId) {
@@ -1137,8 +1133,7 @@ function Canvas() {
       }
       // Frames delete only their explicitly selected bounds, never contents.
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        const target = e.target as HTMLElement;
-        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+        if (inField || target.closest('button, a, summary, [role="button"]')) return;
         const selection = new Set(selectedNodeIds);
         const selected = useStore.getState().nodes.filter(node => selection.has(node.id));
         const frameCount = selected.filter(node => node.data.stepKind === 'frame').length;
@@ -1189,9 +1184,11 @@ function Canvas() {
     addQuestion(inputValue.trim(), {
       execution,
       initialAttachments: attachments.length > 0 ? attachments : undefined,
+      onCreated: () => {
+        setInputValue('');
+        changeLandingAttachments([]);
+      },
     });
-    setInputValue('');
-    changeLandingAttachments([]);
   };
 
   const changeLandingAttachments = (items: Attachment[]) => {
@@ -1492,7 +1489,7 @@ function Canvas() {
           if (isViewerMode || event.button !== 0 || !event.shiftKey || !(target instanceof Element)
             || !target.closest('.react-flow__node, .react-flow__edge, .react-flow__pane')
             || isTextEditingTarget(target)
-            || target.closest('input, textarea, select, button, a, label, summary, [role="button"], [data-superdoc-editor], [data-runnable-code-editor], [data-runnable-source-view], [data-runnable-output]')) return;
+            || target.closest('input, textarea, select, button, a, label, summary, [role="button"], [data-office-host], [data-runnable-code-editor], [data-runnable-source-view], [data-runnable-output]')) return;
           // Shift selects canvas objects. Cancel native range extension without
           // stopping the mouse/click events that React Flow needs for selection.
           event.preventDefault();

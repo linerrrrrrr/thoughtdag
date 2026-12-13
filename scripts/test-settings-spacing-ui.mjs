@@ -34,6 +34,11 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
+    window.desktopAgents = {
+      canvasWorkspace: async () => 'D:/Fixture',
+      models: async runtime => ({ installed: runtime === 'codex', models: runtime === 'codex'
+        ? [{ id: 'fixture', name: 'Fixture', provider: 'test', efforts: ['low', 'high'] }] : [] }),
+    };
   });
   await page.goto(appUrl.href);
   await page.waitForFunction(() => window.__ui && window.__store?.persist.hasHydrated());
@@ -103,12 +108,16 @@ try {
       '[data-default-model-settings]', '.settings-api-heading', '.settings-api');
     await openSettingsSection(page, 'agents');
     await panel.locator('[data-agent-connection-status]:not([data-agent-connection-status="pending"])').waitFor();
-    await gap('Agent connection and device defaults', 'section',
-      '[data-agent-connection-page]', '[data-agent-default-settings] h4', '[data-agent-default-settings]');
-    await gap('Device defaults heading and reasoning preference', 'heading',
-      '[data-agent-default-settings] h4', '[data-agent-effort]');
-    await gap('Reasoning control row and explanation', 'hint',
-      '[data-agent-effort] > .settings-field-row', '[data-agent-effort] > .settings-field-hint');
+    await gap('Current canvas and workspaces', 'row',
+      '[data-agent-connection-status]', '[data-agent-connection-settings]');
+    await gap('Reasoning group and explanation', 'heading',
+      '[data-agent-effort]', '.agent-effort-note');
+    await gap('Agent and permission summary', 'hint',
+      '[data-agent-permission-chip] .agent-copy > :first-child', '[data-agent-permission-summary]');
+    const agentGroups = await panel.locator('[data-agent-connection-settings] > *').evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.equal(agentGroups.length, 3);
+    agentGroups.slice(1).forEach((group, i) => assert.ok(Math.abs((group.y - agentGroups[i].bottom) / scale - expected.section / 2) < 0.25));
     await openSettingsSection(page, 'tools');
     const memory = '[data-picker-caps] + .settings-field-section';
     await gap('Tools and memory settings', 'section', '[data-picker-caps]', memory + ' .canvas-routing-toggle', memory);

@@ -81,23 +81,56 @@ function location(root, scope, key) {
   return { dir, file: path.join(dir, filename), preview: path.join(dir, '.preview.json') };
 }
 
-/** Additional writable locations are the addressed canvas workspace and its
- * per-attachment preview directories. Preserve the configured native cwd. */
+// User-selected directories are a separate authority from managed document
+// paths. Validate them on each run without creating missing folders or
+// persisting them in a native agent's settings.
+async function additionalWorkspaces(paths, canvas, cwd, reviewOffice) {
+  const roots = [];
+  const primary = await fs.realpath(canvas);
+  const seen = [primary, await fs.realpath(cwd)];
+  const contains = (root, dir) => {
+    const part = path.relative(root, dir);
+    return !path.isAbsolute(part) && part !== '..' && !part.startsWith('..' + path.sep);
+  };
+  for (const dir of paths) {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir) || /[\x00-\x1f]/.test(dir)
+      || (process.platform === 'win32' && !/^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/i.test(dir))) {
+      throw new Error('Invalid additional working directory');
+    }
+    const absolute = path.resolve(dir);
+    const real = await fs.realpath(absolute);
+    if (!(await fs.stat(real)).isDirectory()) throw new Error('Not a working directory: ' + dir);
+    if (seen.some(previous => !path.relative(previous, real))) continue;
+    // An ancestor or alias must not bypass the in-app Office review boundary.
+    if (reviewOffice && (contains(real, primary) || contains(primary, real))) continue;
+    seen.push(real);
+    roots.push(absolute);
+  }
+  return roots;
+}
+
+/** Keep the canvas working directory fixed across runtimes. Preserve the
+ * original directory rules for requests from older clients. */
 async function prepareManagedRun(root, request) {
   if (request.managedFileDirs != null && !Array.isArray(request.managedFileDirs)) throw new Error('Invalid canvas file directories');
+  if (request.additionalDirectories !== undefined && !Array.isArray(request.additionalDirectories)) throw new Error('Invalid additional working directories');
+  const canvasRun = request.additionalDirectories !== undefined || request.codexWorkspace;
   const dirs = new Set(request.managedFileDirs ?? []);
   let folder;
-  if (request.canvasFileScope && (dirs.size || request.codexWorkspace)) {
+  let fixed = false;
+  if (request.canvasFileScope && (dirs.size || canvasRun)) {
     const { namespace, canvasId } = request.canvasFileScope;
     folder = await workspaceFolder(root, namespace, canvasId);
-    if (request.codexWorkspace && typeof request.cwd === 'string' && path.isAbsolute(request.cwd)
+    if (canvasRun && typeof request.cwd === 'string' && path.isAbsolute(request.cwd)
       && !path.relative(request.cwd, path.join(folder.display, '.thoughtdag', 'work'))) {
       await checkParents(folder.directory, path.join(folder.directory, '.thoughtdag', 'work'), false);
+      fixed = true;
       // Office edits use the in-app review API. Do not widen a sandboxed
       // turn's write access to the complete folder for these requests.
       if (!request.reviewOffice) dirs.add(folder.display);
     }
   }
+  if (request.additionalDirectories !== undefined && !fixed) throw new Error('The canvas working directory has changed');
   for (const dir of dirs) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error('Invalid canvas file directory');
     const rel = folder && [folder.display, folder.directory].map(base => path.relative(base, dir))
@@ -111,7 +144,12 @@ async function prepareManagedRun(root, request) {
       || !/^[a-f0-9]{24}$/.test(parts[3]) || !parts.slice(4).every(id => /^[a-f0-9]{32}$/.test(id))) throw new Error('Invalid canvas file directory');
     await checkParents(root, dir, false);
   }
-  return { ...request, managedFileDirs: [...dirs].map(dir => path.resolve(dir)) };
+  return {
+    ...request, managedFileDirs: [...dirs].map(dir => path.resolve(dir)),
+    ...(request.additionalDirectories?.length && {
+      additionalDirectories: await additionalWorkspaces(request.additionalDirectories, folder.display, request.cwd, request.reviewOffice),
+    }),
+  };
 }
 
 // Each parent must be an actual directory. An agent may replace an item in

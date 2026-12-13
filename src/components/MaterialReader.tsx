@@ -1,15 +1,18 @@
 import { appSettings } from '../lib/disk-storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { officeDocumentBoundaryRef } from '../lib/office-document-session';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
+import { focusComposerBackground } from '../lib/editor-focus';
 import MarkdownViewportAnchor from './MarkdownViewportAnchor';
 import { useMarkdownDraft, useMarkdownEditSurface } from '../lib/use-markdown-draft';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { markdownLabel } from '../lib/ruler-chapters';
-import { canHighlightConversation, useTextHighlighter } from '../lib/use-text-highlighter';
-import { attachmentHighlights, conversationHighlights, conversationHighlightTexts, highlightFoundIn } from '../lib/highlight-match';
+import { canHighlightConversation, canHighlightText, useTextHighlighter } from '../lib/use-text-highlighter';
+import { attachmentHighlights, conversationHighlights, highlightFoundIn, visibleHighlights } from '../lib/highlight-match';
+import { questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
 import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
@@ -51,7 +54,7 @@ import { screenToUi, uiToScreen, uiViewport } from '../lib/ui-scale';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
 import { findRichHighlightRange } from '../lib/document-highlights';
-import { readPdfTextSelection } from '../lib/pdf-text-selection';
+import { readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
 import type { OfficeReading } from './OfficeDocumentPreview';
 import { formatAnchorPages } from '../lib/pdf-mark';
 import './ReaderContent.css';
@@ -64,10 +67,14 @@ import './ReaderContent.css';
 // copy is the readable surface there; "Recognize" rewrites page images into
 // Markdown through the same visible-extraction channel image nodes use.
 
-const DocumentEditor = lazy(() => import('./DocumentEditor'));
+const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
 const PAGE_MARK_SPLIT = /<!--\s*tdag-page:(\d+)\s*-->/;
+
+function readerVersion(data: ThoughtNode['data']) {
+  return data.livePromptVersion ?? data.promptVersions?.[data.responseIndex] ?? data.responseIndex;
+}
 
 /** Split the extracted copy on page markers so each section knows its page. */
 function splitByPageMarks(text: string) {
@@ -102,6 +109,7 @@ const isReadable = (n: ThoughtNode): boolean =>
   || (!n.data.stepKind && (n.data.attachments ?? []).some((a) => a.type === 'application/pdf'));
 
 export default function MaterialReader({ onLocate, detailsOpen = false }: { onLocate: (id: string) => void; detailsOpen?: boolean }) {
+  const projectId = useProjects(s => s.activeId);
   const readerNodeId = useUiStore((s) => s.readerNodeId);
   const readerAttachmentId = useUiStore((s) => s.readerAttachmentId);
   const conversationTurn = useUiStore(s => s.readerConversationTurn);
@@ -152,7 +160,7 @@ export default function MaterialReader({ onLocate, detailsOpen = false }: { onLo
     && (node.data.stepKind === 'markdown' || node.data.stepKind === 'link'));
   const documents = node.data.attachments?.filter(isEditableDocument) ?? [];
   const attachment = bodyOnly ? undefined : node.data.attachments?.find(att => att.id === readerAttachmentId) ?? documents[0];
-  return <ReaderOverlay key={JSON.stringify([node.id, attachment?.id, bodyOnly, conversationTurn])} node={node} onLocate={onLocate}
+  return <ReaderOverlay key={JSON.stringify([projectId, node.id, attachment?.id, bodyOnly, conversationTurn])} node={node} onLocate={onLocate}
     dock={dock} activeAttachment={attachment} conversationTurn={conversationTurn} bodyOnly={bodyOnly} />;
 }
 
@@ -203,7 +211,8 @@ export function CanvasExportReader({ node, body, dock, relatedQuestions }: { nod
 function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTurn, bodyOnly, exportBody }: { node: ThoughtNode; onLocate: (id: string) => void; dock: ReaderDock; activeAttachment?: Attachment; conversationTurn?: 'question' | 'response'; bodyOnly: boolean; exportBody?: ExportReaderBody }) {
   const t = useT();
   const projectId = useProjects(s => s.activeId) ?? 'default';
-  const draftPrefix = `reader:${projectId}:${node.id}`;
+  const version = conversationTurn && readerVersion(node.data);
+  const draftPrefix = `reader:${JSON.stringify([projectId, node.id, activeAttachment?.id, bodyOnly, conversationTurn, version])}`;
   const layerRef = useRef<HTMLDivElement>(null);
   const officeFrameRef = useMemo(() => ({ get current() { return officeDocumentBoundaryRef(layerRef).current; } }), []);
   const data = node.data;
@@ -280,8 +289,9 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const saveMarkdown = () => { if (markdownDraft.save()) suspendMarkdown(); };
 
   // ── the readable copy for the text view ──
-  const textSources = useMemo((): { text: string; attachmentId?: string; heading?: string }[] => {
+  const textSources = useMemo((): { text: string; attachmentId?: string; guidanceId?: string; heading?: string }[] => {
     if (kind === 'response') return [{ text: data.response }];
+    if (kind === 'question') return questionPassages(data);
     if (documentAttachment) return [{ text: documentCopyText(documentAttachment), attachmentId: documentAttachment.id }];
     if (kind === 'file') {
       const textAtts = attachments.filter((a) => !a.type.startsWith('image/') && a.type !== 'application/pdf');
@@ -299,22 +309,22 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       return parts;
     }
     return [{ text: data.question }];
-  }, [documentAttachment, kind, attachments, data.question, data.response]);
+  }, [documentAttachment, kind, attachments, data]);
   const textBody = useMemo(() => textSources.map(part => part.text).join('\n\n'), [textSources]);
   const stream = useFileEditPreview(projectId, node.id, attachments.length === 1 ? attachments[0].id : '');
   const previewParts = !documentAttachment ? previewTextParts(textBody, stream) : null;
   const { sections, bodyMarks } = useMemo(() => {
     const entries = new Map<string, ReaderHighlightEntry>();
-    const sections = textSources.flatMap(({ text, attachmentId, heading }) => {
+    const highlights = visibleHighlights(data);
+    const sections = textSources.flatMap(({ text, attachmentId, guidanceId, heading }) => {
       const marks = attachmentId ? attachmentHighlights(data, attachmentId)
-        : conversationHighlights(data.highlights, conversationTurn ?? 'response');
+        : conversationHighlights(highlights, conversationTurn ?? 'response', guidanceId);
       for (const mark of marks) {
         // An older node-scoped mark may belong to another attachment.
-        if (attachmentId && !mark.attachmentId && !highlightFoundIn(text, mark.text)) continue;
+        if (attachmentId && !mark.attachmentId && !highlightFoundIn(text, mark.text, !!mark.codeBlock)) continue;
         entries.set(mark.id, { nodeId: node.id, mark, label: mark.attachmentId ? heading : undefined });
       }
-      const highlights = new Set(marks.map(mark => mark.text));
-      return splitByPageMarks(text).map((section, index) => ({ ...section, attachmentId, highlights,
+      return splitByPageMarks(text).map((section, index) => ({ ...section, attachmentId, guidanceId, highlights: marks,
         heading: index === 0 ? heading : undefined }));
     });
     return { sections, bodyMarks: [...entries.values()] };
@@ -353,33 +363,28 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     }, 120);
   };
   // ── selection → ask bar ──
-  const [ask, setAsk] = useState<{ text: string; page: number | null; x: number; y: number; targetNodeId?: string; geometry?: SelectionGeometry } | null>(null);
+  // Focusing the question input replaces the browser selection. Keep its
+  // original passage only for the lifetime of this selection popup.
+  const [ask, setAsk] = useState<{
+    text: string; range?: Range; page: number | null; x: number; y: number; targetNodeId?: string;
+    attachmentId?: string; guidanceId?: string; geometry?: SelectionGeometry;
+    sourceVersion?: string | number; sourceText?: string;
+    pdfSelection?: { attachment: Attachment; pages: PageSelection[] };
+  } | null>(null);
   const askPages = ask?.page != null && !ask.geometry?.officeTarget?.sheet ? formatAnchorPages(ask.page, ask.geometry?.additionalPages) : null;
-  const [draft, setDraft] = useSessionDraft(`${draftPrefix}:selection`);
+  const [draft, setDraft] = useSessionDraft(`${draftPrefix}:selection:${JSON.stringify([ask?.attachmentId, ask?.targetNodeId, ask?.guidanceId, ask?.sourceVersion])}`);
   const askRef = useRef<HTMLDivElement>(null);
-  useDismissableLayer({ open: !!ask, refs: [askRef], onDismiss: () => setAsk(null) });
+  const pdfPenRef = useRef<HTMLButtonElement>(null);
 
   const handleMouseUp = (event: React.MouseEvent) => {
-    if (isViewerMode || editingMarkdown || event.button !== 0) return;
+    if (isViewerMode || editingMarkdown || clipMode || previewParts || event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
     const officePreview = target?.closest<HTMLElement>('[data-office-preview-revision]');
     const docxRevision = officePreview?.dataset.officePreviewRevision;
-    if (target?.closest('[data-superdoc-editor], [data-reader-markdown-editor]')) return;
+    if (target?.closest('[data-reader-markdown-editor], [data-pdf-mode]')) return;
     if (nativeOffice && view === 'text' && (!docxRevision || officePreview?.dataset.officePreview !== nativeOffice.id
       || target?.closest('button, textarea'))) return;
-    if (materialHighlighter.active) {
-      const content = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-highlight-content]') : null;
-      const selection = window.getSelection();
-      if (!content || !bodyRef.current?.contains(content) || !selection?.rangeCount || selection.isCollapsed) return;
-      const range = selection.getRangeAt(0);
-      if (content.contains(range.startContainer) && content.contains(range.endContainer)) {
-        materialHighlighter.markSelection(selection, node.id, {
-          source: conversationTurn === 'question' ? 'question' : undefined,
-          attachmentId: content.dataset.readingAttachment,
-        });
-      }
-      return;
-    }
+    if (materialHighlighter.active) return materialHighlighter.markSelection(event);
     window.setTimeout(() => {
       const sel = window.getSelection();
       // a plain click (no selection) anywhere in the reading surface
@@ -399,7 +404,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         if (!pages.length || text.length < 2) { setAsk(null); return; }
         const [first, ...rest] = pages;
         const additionalPages = rest.map(({ page, rects }) => ({ page, rects }));
-        setAsk({ text, page: first.page, x: event.clientX, y: event.clientY,
+        setAsk({ text, page: first.page, x: event.clientX, y: event.clientY, attachmentId: docAtt?.id,
+          pdfSelection: pdfAtt && !officePreview ? { attachment: pdfAtt, pages } : undefined,
           geometry: { rects: first.rects, ...(additionalPages.length && { additionalPages }), ...(docxRevision && { docxRevision }) } });
         return;
       }
@@ -408,9 +414,15 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       if (text.length < 2) return;
       const rect = range.getBoundingClientRect();
       const el = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+      const end = range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement;
+      const source = el?.closest<HTMLElement>('[data-reader-highlight-content]')?.dataset;
+      const last = end?.closest<HTMLElement>('[data-reader-highlight-content]')?.dataset;
+      if (source?.readingAttachment !== last?.readingAttachment || source?.promptGuidanceTurn !== last?.promptGuidanceTurn) return;
       const pageEl = el?.closest('[data-page]') as HTMLElement | null;
       const page = pageEl?.getAttribute('data-page');
-      setAsk({ text, page: page ? Number(page) : null, x: rect.left + rect.width / 2, y: rect.bottom });
+      setAsk({ text, range: range.cloneRange(), attachmentId: source?.readingAttachment, guidanceId: source?.promptGuidanceTurn,
+        sourceVersion: version, sourceText: view === 'text' && !conversationTurn ? textBody : undefined,
+        page: page ? Number(page) : null, x: rect.left + rect.width / 2, y: rect.bottom });
     }, 0);
   };
 
@@ -447,25 +459,19 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     if (!q || !ask) return;
     // p.N provenance rides inside the quoted passage (document selections only)
     const passage = askPages && !ask.targetNodeId ? `(p.${askPages}) ${ask.text}` : ask.text;
-    const prevSelected = useStore.getState().selectedNodeId;
     const question = passage.trim() ? `${passage.split('\n').map(line => `> ${line}`).join('\n')}\n\n${q}` : q;
-    useStore.getState().addQuestion(question, { parentId: ask.targetNodeId ?? node.id });
-    const freshId = useStore.getState().selectedNodeId;
-    // docked, the reader keeps the floor: the canvas's selection (and so the
-    // node panel) stay as they were; the answer reads in the thread view below
-    if (docked) useStore.getState().setSelectedNodeId(prevSelected);
-    // document selections remember the page they came from (both views);
-    // original-view ones additionally leave a mark on that page
-    if (!ask.targetNodeId && ask.page != null && freshId) {
-      const anchor = { page: ask.page, ...ask.geometry, ...(documentAttachment && { attId: documentAttachment.id }) };
-      useStore.setState((s) => ({
-        nodes: s.nodes.map((n) => (n.id === freshId ? { ...n, data: { ...n.data, anchor } } : n)),
-      }));
-    }
-    setThreadId(freshId); // the freshly landed node
-    setDraft('');
-    setAsk(null);
-    window.getSelection()?.removeAllRanges();
+    const attId = ask.attachmentId ?? activeAttachment?.id;
+    const anchor = !ask.targetNodeId && ask.page != null
+      ? { page: ask.page, ...ask.geometry, ...(attId && { attId }) } : undefined;
+    useStore.getState().addQuestion(question, {
+      parentId: ask.targetNodeId ?? node.id, anchor, preserveSelection: docked,
+      onCreated: id => {
+        setThreadId(id);
+        setDraft('');
+        setAsk(null);
+        window.getSelection()?.removeAllRanges();
+      },
+    });
   };
 
   // Clips land beside the material, scanning DOWN for the first free slot —
@@ -512,18 +518,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const saveSelectionAsMarkdown = () => {
     if (!ask || ask.targetNodeId) return;
     flyToCanvas({ left: ask.x - uiToScreen(90), top: ask.y - uiToScreen(40), width: uiToScreen(180), height: uiToScreen(36) });
-    const freshId = spawnContentNode('markdown', findClipSpot('markdown'), { question: ask.text });
-    const srcAttId = documentAttachment?.id ?? pdfAtt?.id ?? attachments?.[0]?.id;
-    if (ask.page != null || srcAttId) {
-      const anchor = {
-        page: ask.page ?? 1,
-        ...ask.geometry,
-        ...(srcAttId ? { attId: srcAttId } : {}),
-      };
-      useStore.setState((s) => ({
-        nodes: s.nodes.map((n) => (n.id === freshId ? { ...n, data: { ...n.data, anchor } } : n)),
-      }));
-    }
+    const srcAttId = ask.attachmentId ?? activeAttachment?.id ?? docAtt?.id;
+    const anchor = ask.page != null || srcAttId ? {
+      page: ask.page ?? 1, ...ask.geometry, ...(srcAttId && { attId: srcAttId }),
+    } : undefined;
+    spawnContentNode('markdown', findClipSpot('markdown'), { question: ask.text, anchor });
     toast('success', t('reader.clippedMarkdown'));
     setAsk(null);
     window.getSelection()?.removeAllRanges();
@@ -534,6 +533,9 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // rides anchor.attId, the same as clipped Markdown nodes; wire it into a question
   // and the image flows to a vision model.
   const [clipMode, setClipMode] = useState(false);
+  if (clipMode && view !== 'original') setClipMode(false);
+  useDismissableLayer({ open: clipMode, refs: [bodyRef], dismissOnOutside: false,
+    restoreFocus: false, onDismiss: () => setClipMode(false) });
   const updateImagePanAvailability = useCallback(() => {
     const scroller = imgPanRef.current, body = bodyRef.current;
     setImageCanPan(!!scroller && !!body && (scroller.scrollWidth > scroller.clientWidth + 1 || body.scrollHeight > body.clientHeight + 1));
@@ -577,98 +579,44 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     setImagePanning(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const handleClipped = (pageNo: number, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => {
-    const base64 = dataUrl.split(',')[1] ?? '';
-    if (!base64) return;
-    if (screenRect) flyToCanvas(screenRect);
-    const freshId = spawnContentNode('file', findClipSpot('file'));
-    const attId = generateId();
-    const img = new Image();
-    img.onload = () => {
-      const cap = 320;
-      const scale = Math.min(1, cap / img.width);
-      const tc = document.createElement('canvas');
-      tc.width = Math.max(1, Math.round(img.width * scale));
-      tc.height = Math.max(1, Math.round(img.height * scale));
-      tc.getContext('2d')!.drawImage(img, 0, 0, tc.width, tc.height);
-      const thumb = tc.toDataURL('image/jpeg', 0.8);
-      useStore.getState().addAttachment(freshId, {
-        id: attId,
-        name: `clip-p${pageNo}.png`,
-        type: 'image/png',
-        size: Math.round(base64.length * 0.75),
-        addedAt: new Date().toISOString(),
-        content: base64,
-        thumbnailUrl: thumb,
-      });
-      // link snapshots aren't attachments — their clips point at the link node
-      const anchor = { page: pageNo, rects: [rect], ...(docAtt ? { attId: docAtt.id } : kind === 'link' ? { attId: node.id } : {}) };
-      useStore.setState((s) => ({
-        nodes: s.nodes.map((n) => (n.id === freshId ? { ...n, data: { ...n.data, anchor } } : n)),
-      }));
-      // auto-read once (when a vision model exists): the companion text makes
-      // the clip legible to text-only models too. The toast names the call
-      // BEFORE it happens — no silent API spend from a drag.
-      if (hasVisionModel) {
-        toast('success', t('reader.clippedImageReading'));
-        void extractImage(freshId, attId);
-      } else {
-        toast('success', t('reader.clippedImage'));
-      }
+  // Publish the pixels and provenance together. A delayed decode must never
+  // fill an empty node after undo or after a switch to another canvas.
+  const saveClip = (image?: Attachment): ClipHandler => (page, rect, crop, screen) => {
+    const project = useProjects.getState();
+    if ((project.activeId ?? 'default') !== projectId || project.switching || !layerRef.current?.isConnected) return;
+    const original = useStore.getState().nodes.find(current => current.id === node.id);
+    const source = image ?? docAtt;
+    if (!original || (source && !original.data.attachments?.some(att => att.id === source.id && att.content === source.content))
+      || (!source && kind === 'link' && original.data.linkSnapshotHtml !== linkHtml)) return;
+    const content = crop.toDataURL('image/png').split(',')[1];
+    if (!content) return;
+    const scale = Math.min(1, 320 / crop.width);
+    const preview = document.createElement('canvas');
+    preview.width = Math.max(1, Math.round(crop.width * scale));
+    preview.height = Math.max(1, Math.round(crop.height * scale));
+    preview.getContext('2d')!.drawImage(crop, 0, 0, preview.width, preview.height);
+    const attachment = {
+      id: generateId(), name: image ? `clip-${image.name.replace(/\.\w+$/, '')}.png` : `clip-p${page}.png`,
+      type: 'image/png', size: Math.round(content.length * 0.75), addedAt: new Date().toISOString(),
+      content, thumbnailUrl: preview.toDataURL('image/jpeg', 0.8),
     };
-    img.src = dataUrl;
+    const attId = source?.id ?? (kind === 'link' ? node.id : undefined);
+    const freshId = spawnContentNode('file', findClipSpot('file'), {
+      attachment, anchor: { page, rects: [rect], ...(attId && { attId }) },
+    });
     setClipMode(false);
+    flyToCanvas(screen);
+    if (hasVisionModel) {
+      toast('success', t('reader.clippedImageReading'));
+      void extractImage(freshId, attachment.id);
+    } else toast('success', t('reader.clippedImage'));
   };
-
-  // area capture on an IMAGE material: crop from the original resolution,
-  // same provenance grammar (anchor.attId), page is meaningless here.
-  const handleImageClipped = (srcAtt: Attachment, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => {
-    const base64 = dataUrl.split(',')[1] ?? '';
-    if (!base64) return;
-    if (screenRect) flyToCanvas(screenRect);
-    const freshId = spawnContentNode('file', findClipSpot('file'));
-    const attId = generateId();
-    const img = new Image();
-    img.onload = () => {
-      const cap = 320;
-      const scale = Math.min(1, cap / img.width);
-      const tc = document.createElement('canvas');
-      tc.width = Math.max(1, Math.round(img.width * scale));
-      tc.height = Math.max(1, Math.round(img.height * scale));
-      tc.getContext('2d')!.drawImage(img, 0, 0, tc.width, tc.height);
-      const thumb = tc.toDataURL('image/jpeg', 0.8);
-      useStore.getState().addAttachment(freshId, {
-        id: attId,
-        name: `clip-${srcAtt.name.replace(/\.\w+$/, '')}.png`,
-        type: 'image/png',
-        size: Math.round(base64.length * 0.75),
-        addedAt: new Date().toISOString(),
-        content: base64,
-        thumbnailUrl: thumb,
-      });
-      const anchor = { page: 1, rects: [rect], attId: srcAtt.id };
-      useStore.setState((st) => ({
-        nodes: st.nodes.map((n) => (n.id === freshId ? { ...n, data: { ...n.data, anchor } } : n)),
-      }));
-      if (hasVisionModel) {
-        toast('success', t('reader.clippedImageReading'));
-        void extractImage(freshId, attId);
-      } else {
-        toast('success', t('reader.clippedImage'));
-      }
-    };
-    img.src = dataUrl;
-    setClipMode(false);
-  };
+  const handleClipped = saveClip();
 
   // The pen reads either side of a turn. Passage questions branch from answers.
   const handleRailMouseUp = (event: React.MouseEvent) => {
     if (isViewerMode || event.button !== 0) return;
-    if (railHighlighter.active) {
-      const turn = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reader-turn]') : null;
-      if (turn?.dataset.readerTurn) railHighlighter.markConversationSelection(event, turn.dataset.readerTurn);
-      return;
-    }
+    if (railHighlighter.active) return railHighlighter.markSelection(event);
     window.setTimeout(() => {
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || sel.isCollapsed || !railRef.current) { setAsk((a) => (a?.targetNodeId ? null : a)); return; }
@@ -678,11 +626,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       const wrap = el?.closest('[data-turn-answer]');
       if (!wrap || !wrap.contains(range.endContainer)) return;
       const targetNodeId = wrap.getAttribute('data-turn-answer');
-      if (!targetNodeId) return;
+      const turn = thread.find(item => item.id === targetNodeId);
+      if (!targetNodeId || !turn) return;
       const text = sel.toString().trim();
       if (text.length < 2) return;
       const rect = range.getBoundingClientRect();
-      setAsk({ text, page: null, x: rect.left + rect.width / 2, y: rect.bottom, targetNodeId });
+      setAsk({ text, range: range.cloneRange(), page: null, x: rect.left + rect.width / 2, y: rect.bottom,
+        targetNodeId, sourceVersion: readerVersion(turn.data) });
     }, 0);
   };
 
@@ -692,12 +642,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const submitWhole = () => {
     const q = wholeDraft.trim();
     if (!q) return;
-    const prevSelected = useStore.getState().selectedNodeId;
-    useStore.getState().addQuestion(q, { parentId: node.id });
-    const freshId = useStore.getState().selectedNodeId;
-    if (docked) useStore.getState().setSelectedNodeId(prevSelected);
-    setThreadId(freshId);
-    setWholeDraft('');
+    useStore.getState().addQuestion(q, {
+      parentId: node.id, preserveSelection: docked,
+      onCreated: id => { setThreadId(id); setWholeDraft(''); },
+    });
   };
 
   // ── recognize (per-page vision rewrite) ──
@@ -720,10 +668,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     }
   };
 
-  const canMarkBody = !editingMarkdown && !documentAttachment && view === 'text' && !!textBody.trim()
-    && (!conversationTurn || canHighlightConversation(data));
+  const canMarkBody = !editingMarkdown && !documentAttachment && !previewParts && view === 'text' && !!textBody.trim()
+    && (conversationTurn ? canHighlightConversation(data) : canHighlightText(data));
   const materialHighlighter = useTextHighlighter({
-    scopeKey: `reader:${node.id}:${view}:${textBody}`,
+    nodeId: node.id,
+    materialTurn: conversationTurn ?? 'response',
+    scopeKey: `${draftPrefix}:${view}:${textBody}`,
     enabled: canMarkBody && !collapsed,
     surfaceRef: bodyRef,
   });
@@ -793,41 +743,51 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         .filter((n): n is ThoughtNode => !!n);
       cur = kids.length === 1 ? kids[0] : undefined;
     }
-    return chain;
+    return chain.map(turn => ({ ...turn, questions: questionPassages(turn.data), marks: visibleHighlights(turn.data) }));
   }, [threadId, nodes, edges]);
   useEffect(() => {
     // the thread's node can be deleted from the canvas while the rail shows it
     if (threadId && thread.length === 0) setThreadId(null);
   }, [threadId, thread.length, setThreadId]);
 
-  const [followDraft, setFollowDraft] = useSessionDraft(`${draftPrefix}:follow:${threadId ?? ''}`);
+  const lastTurn = thread[thread.length - 1];
+  // The underlying answer can change in a docked reader without a pointer
+  // leaving the popup. Drop only the stale selection, never its stored draft.
+  const quotedTurn = ask?.targetNodeId && thread.find(item => item.id === ask.targetNodeId);
+  if (ask && ((ask.targetNodeId && (!quotedTurn || ask.sourceVersion !== readerVersion(quotedTurn.data)))
+    || (!ask.targetNodeId && ask.sourceVersion !== undefined && ask.sourceVersion !== version)
+    || (ask.sourceText !== undefined && (previewParts || ask.sourceText !== textBody))
+    || (ask.pdfSelection && ask.pdfSelection.attachment !== pdfAtt))) setAsk(null);
+  const [followDraft, setFollowDraft] = useSessionDraft(`${draftPrefix}:follow:${JSON.stringify([threadId, lastTurn?.id, lastTurn && readerVersion(lastTurn.data)])}`);
   const submitFollow = () => {
     const q = followDraft.trim();
     const last = thread[thread.length - 1];
     if (!q || !last) return;
-    const prevSelected = useStore.getState().selectedNodeId;
-    useStore.getState().addQuestion(q, { parentId: last.id });
-    if (docked) useStore.getState().setSelectedNodeId(prevSelected);
-    setFollowDraft('');
-    setComposerOpen(false);
+    useStore.getState().addQuestion(q, {
+      parentId: last.id, preserveSelection: docked,
+      onCreated: () => { setFollowDraft(''); setComposerOpen(false); },
+    });
   };
 
   // stream follows the reading eye: keep the rail pinned to the newest text
   const railRef = useRef<HTMLDivElement>(null);
   const railCanHighlight = thread.some(turn => canHighlightConversation(turn.data));
   const railHighlighter = useTextHighlighter({
-    scopeKey: JSON.stringify(thread.map(({ id, data }) => [id, data.responseIndex, data.question, data.response, canHighlightConversation(data)])),
+    scopeKey: JSON.stringify(thread.map(({ id, data, questions }) => [id, data.responseIndex, questions, data.response, canHighlightConversation(data)])),
     enabled: !collapsed && railCanHighlight,
     surfaceRef: railRef,
   });
+  useDismissableLayer({
+    open: !!ask, refs: [askRef, materialHighlighter.buttonRef, railHighlighter.buttonRef, pdfPenRef], onDismiss: () => setAsk(null),
+  });
+  const pendingPassage = ask?.range ? { text: ask.text, range: ask.range } : undefined;
   const questionLabel = t('panel.question'), responseLabel = t('panel.response'), turnLabel = t('recall.turn');
-  const railMarks = useMemo(() => thread.flatMap(({ id, data }, index) =>
-    (data.highlights ?? []).filter(mark => !mark.attachmentId).map(mark => {
+  const railMarks = useMemo(() => thread.flatMap(({ id, marks }, index) =>
+    marks.filter(mark => !mark.attachmentId).map(mark => {
       const part = mark.source === 'question' ? questionLabel : responseLabel;
       const label = thread.length > 1 ? `${fmt(turnLabel, { n: index + 1 })} · ${part}` : part;
       return { nodeId: id, mark, label };
     })), [thread, questionLabel, responseLabel, turnLabel]);
-  const lastTurn = thread[thread.length - 1];
   useEffect(() => {
     const el = railRef.current;
     if (!lastTurn?.data.isLoading || !el) return;
@@ -911,10 +871,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         const rich = body.querySelector<HTMLElement>('[data-document-rich-body]');
         const saved = editableAttachment?.documentHighlights?.find(item => item.id === mark.documentMarkId);
         target = rich && saved ? findRichHighlightRange(rich, saved)
-          : findHighlightedPassage(body.querySelectorAll<HTMLElement>('[data-reader-highlight-content], [data-document-rich-body]'), mark.text, mark.occurrence);
+          : findHighlightedPassage(body.querySelectorAll<HTMLElement>('[data-reader-highlight-content], [data-document-rich-body]'), mark.text, mark.occurrence, mark.guidanceId);
       }
       if (!target) return false;
-      if (mark) revealHighlight(body, target, !!mark.documentMarkId);
+      if (mark) revealHighlight(body, target);
       else if (target instanceof Element) target.scrollIntoView({ block: 'start' });
       setLanding(null);
       return true;
@@ -984,7 +944,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       onClick={() => {
         if (!materialHighlighter.active && railHighlighter.active) railHighlighter.toggle();
         setAsk(null);
-        materialHighlighter.toggle();
+        materialHighlighter.toggle(pendingPassage);
       }}
       showLabel className="reader-heading-action"
     />
@@ -1018,7 +978,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         <div className="flex flex-col gap-6 p-surface-inset w-max min-w-full">
           {imageAtts.map((att) => (
             <div key={att.id} className="mx-auto">
-              <ImageFigure att={att} source={exportBody?.imageSrc} zoom={imgZoom} clipMode={clipMode} onClipped={handleImageClipped} />
+              <ImageFigure att={att} source={exportBody?.imageSrc} zoom={imgZoom} clipMode={clipMode} onClipped={saveClip(att)} />
             </div>
           ))}
         </div>
@@ -1101,12 +1061,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const questionBar = composerOpen && canAsk && (
     <div data-reader-question-bar data-reader-follow-up-bar={showingThread || undefined} data-export-omit="run" className="reader-workbar">
       <div className="reader-column reader-compose-row">
-        <div ref={composerRef} data-editor-frame="composer" className="reader-question-composer" data-export-omit="run">
+        <div ref={composerRef} data-editor-frame="composer" className="reader-question-composer" data-export-omit="run"
+          data-cursor="text" onMouseDown={focusComposerBackground}>
           <textarea autoFocus rows={1} value={questionDraft}
             onChange={(event) => (showingThread ? setFollowDraft : setWholeDraft)(event.target.value)}
             placeholder={askAction} aria-label={askAction} data-reader-wholeask={showingThread ? undefined : true}
             data-editor="embedded" className="reader-question-input" />
-          <div className="reader-question-tools">
+          <div className="reader-question-tools" data-cursor="native">
             <SearchToggles size={15} />
             <button type="button" className="reader-discussion-action" aria-label={t('reader.closeComposer')}
               onClick={() => { setComposerOpen(false); composeTriggerRef.current?.focus(); }}>
@@ -1225,7 +1186,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 )}
                 {(pdfAtt || imageAtts.length > 0 || htmlAtt || linkHtml) && view === 'original' && !isViewerMode && (
                   <button
-                    onClick={() => setClipMode((v) => !v)}
+                    onClick={() => { setAsk(null); setClipMode(v => !v); }}
                     data-reader-clip-toggle aria-pressed={clipMode} data-tooltip={clipMode ? undefined : t('reader.clipTitle')}
                     className="reader-heading-action"
                   >
@@ -1323,7 +1284,6 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           data-reader-body data-reader-kind={kind}>
           {canEditMarkdown && <MarkdownViewportAnchor root={bodyRef} point={markdownPoint} memoryKey={readerJump?.rulerMark || readerJump?.page || landing ? undefined : markdownDraft.key} reading=".reader-prose"
             editor="[data-reader-markdown-editor] textarea" editing={editingMarkdown} source={editingMarkdown ? markdownDraft.value : data.question} />}
-          {nativeOffice && view === 'text' && <div data-docx-reader-toolbar className="shrink-0" />}
           {exportBody !== undefined ? <div data-export-reading-body>
             {exportBody.textHtml && <div className="reader-prose" data-reader-highlight-surface>
               <div dangerouslySetInnerHTML={{ __html: exportBody.textHtml }} />
@@ -1338,12 +1298,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           {view === 'original' && pdfAtt && (
             <Suspense fallback={<p className="p-4 text-control text-ink-faint">{t('reader.loading')}</p>}>
               <PdfDocumentView nodeId={node.id} attachment={pdfAtt} anchorsByPage={anchorsByPage}
+                readerSelection={{ button: pdfPenRef, pages: ask?.pdfSelection?.attachment === pdfAtt ? ask.pdfSelection.pages : undefined, dismiss: () => setAsk(null) }}
                 activeThreadId={threadId} onAnchorClick={setThreadId} clipMode={clipMode} onClipped={handleClipped} />
             </Suspense>
           )}
 
           {view === 'original' && !pdfAtt && htmlAtt && (
-            <HtmlMaterialView key={htmlAtt.id} source={htmlAtt.content} onSelect={(s) => setAsk(s ? { ...s } : null)} clipMode={clipMode} onClipped={handleClipped} />
+            <HtmlMaterialView key={htmlAtt.id} source={htmlAtt.content} onSelect={(s) => setAsk(s ? { ...s, attachmentId: htmlAtt.id } : null)} clipMode={clipMode} onClipped={handleClipped} />
           )}
 
           {view === 'original' && !pdfAtt && !htmlAtt && nbAtt && (
@@ -1401,7 +1362,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               ) : editableAttachment && !readDocumentCopy ? (
                 nativeOffice
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
-                    <DocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeOffice} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                    <OfficeDocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeOffice} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
                       reading={{ page: landing?.officeTarget ? undefined : landing?.page, officeTarget: landing?.officeTarget, anchorsByPage, activeThreadId: threadId, onAnchorClick: setThreadId }}
                       onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>
@@ -1423,7 +1384,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     {s.page != null && !documentAttachment && (
                       <div className="reader-page-caption text-meta">{fmt(t('pdfDocument.page'), { page: s.page })}</div>
                     )}
-                    <div className="markdown-body text-body text-ink" data-reader-highlight-content data-reading-attachment={s.attachmentId}>
+                    <div className="markdown-body text-body text-ink" data-reader-highlight-content data-reading-attachment={s.attachmentId}
+                      data-prompt-guidance-turn={s.guidanceId}>
                       {kind === 'response'
                         ? <AnswerMarkdown data={data} text={s.md} highlights={s.highlights} />
                         : <Markdown highlights={s.highlights} preserveListNumbers={conversationTurn === 'question'}>{s.md}</Markdown>}
@@ -1452,7 +1414,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                   onClick={() => {
                     if (!railHighlighter.active && materialHighlighter.active) materialHighlighter.toggle();
                     setAsk(null);
-                    railHighlighter.toggle();
+                    railHighlighter.toggle(pendingPassage);
                   }}
                   className="size-control-size shrink-0"
                 />
@@ -1477,12 +1439,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               <div className="reader-column">
                 {thread.map((turn) => (
                   <div key={turn.id} data-reader-turn={turn.id}>
-                    <div className="conversation-user-message markdown-body text-body ms-auto" data-turn-question={turn.id}
+                    {turn.questions.map(part => <div key={part.guidanceId ?? ''} className="conversation-user-message markdown-body text-body ms-auto"
+                      data-turn-question={turn.id} data-prompt-guidance-turn={part.guidanceId}
                       data-highlight-turn={canHighlightConversation(turn.data) ? 'question' : undefined}
                       data-highlighter-active={(railHighlighter.active && canHighlightConversation(turn.data)) || undefined}>
                       <Markdown base={turn.data.agentSession?.cwd ?? turn.data.importSource?.cwd} preserveListNumbers
-                        highlights={conversationHighlightTexts(turn.data.highlights, 'question')}>{turn.data.question}</Markdown>
-                    </div>
+                        highlights={conversationHighlights(turn.marks, 'question', part.guidanceId)}>{part.text}</Markdown>
+                    </div>)}
                     {turn.data.isLoading && !turn.data.response ? (
                       <div className="flex items-center gap-2 text-control text-ink-muted py-1">
                         <Loader2 size={13} strokeWidth={1.75} className="animate-spin text-accent" /> {t('common.thinking')}
@@ -1491,7 +1454,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       <div className="conversation-answer markdown-body text-body text-ink" data-turn-answer={turn.id}
                         data-highlight-turn={canHighlightConversation(turn.data) ? 'response' : undefined}
                         data-highlighter-active={(railHighlighter.active && canHighlightConversation(turn.data)) || undefined}>
-                        <AnswerMarkdown data={turn.data} highlights={conversationHighlightTexts(turn.data.highlights, 'response')} />
+                        <AnswerMarkdown data={turn.data} highlights={conversationHighlights(turn.marks, 'response')} />
                       </div>
                     )}
                   </div>
@@ -1519,7 +1482,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             “{ask.text.slice(0, 120)}{ask.text.length > 120 ? '…' : ''}”
             {askPages && <span className="font-mono"> · p.{askPages}</span>}
           </div>
-          <div data-editor-frame="composer" className="reader-question-composer">
+          <div data-editor-frame="composer" className="reader-question-composer" data-cursor="text" onMouseDown={focusComposerBackground}>
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -1618,32 +1581,15 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
 // so a clip of a zoomed-out image loses nothing.
 function ImageFigure({ att, source, zoom, clipMode, onClipped }: {
   att: Attachment; source?: string; zoom: number; clipMode: boolean;
-  onClipped: (att: Attachment, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => void;
+  onClipped: ClipHandler;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const frac = (e: React.MouseEvent) => {
-    const pb = holderRef.current!.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (e.clientX - pb.left) / pb.width)), y: Math.min(1, Math.max(0, (e.clientY - pb.top) / pb.height)) };
-  };
-  const finishClip = () => {
-    if (!band) return;
-    const x = Math.min(band.x0, band.x1), y = Math.min(band.y0, band.y1);
-    const w = Math.abs(band.x1 - band.x0), h = Math.abs(band.y1 - band.y0);
-    setBand(null);
-    if (w < 0.02 || h < 0.01) return;
-    const img = imgRef.current;
-    if (!img?.naturalWidth) return;
-    const sx = Math.floor(x * img.naturalWidth), sy = Math.floor(y * img.naturalHeight);
-    const sw = Math.max(1, Math.floor(w * img.naturalWidth)), sh = Math.max(1, Math.floor(h * img.naturalHeight));
-    const out = document.createElement('canvas');
-    out.width = sw; out.height = sh;
-    out.getContext('2d')!.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-    const pb = holderRef.current!.getBoundingClientRect();
-    const screenRect = { left: pb.left + x * pb.width, top: pb.top + y * pb.height, width: w * pb.width, height: h * pb.height };
-    onClipped(att, [x, y, w, h], out.toDataURL('image/png'), screenRect);
-  };
+  const { band, regionProps } = useRegionSelection(holderRef, clipMode && 'clip', (rect, screen) => {
+    const image = imgRef.current;
+    if (rect[2] < 0.02 || rect[3] < 0.01 || !image?.naturalWidth) return;
+    onClipped(1, rect, cropRegion(image, rect), screen);
+  });
   return (
     <figure className="shrink-0" data-reader-image style={{ '--reader-image-zoom': zoom } as CSSProperties}>
       <div ref={holderRef} className="relative">
@@ -1657,24 +1603,11 @@ function ImageFigure({ att, source, zoom, clipMode, onClipped }: {
         {clipMode && (
           <div
             data-cursor="crosshair" className="absolute inset-0"
-            style={{ zIndex: 6 }}
+            style={{ zIndex: 6, touchAction: 'none' }}
             data-clip-overlay={att.id}
-            onMouseDown={(e) => { e.preventDefault(); const p = frac(e); setBand({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); }}
-            onMouseMove={(e) => { if (band) { const p = frac(e); setBand({ ...band, x1: p.x, y1: p.y }); } }}
-            onMouseUp={finishClip}
-            onMouseLeave={() => { if (band) finishClip(); }}
+            {...regionProps}
           >
-            {band && (
-              <div
-                className="absolute border-2 border-warm bg-warm/10 rounded-none pointer-events-none"
-                style={{
-                  left: `${Math.min(band.x0, band.x1) * 100}%`,
-                  top: `${Math.min(band.y0, band.y1) * 100}%`,
-                  width: `${Math.abs(band.x1 - band.x0) * 100}%`,
-                  height: `${Math.abs(band.y1 - band.y0) * 100}%`,
-                }}
-              />
-            )}
+            {band && <div className="absolute border-2 border-warm bg-warm/10 rounded-none pointer-events-none" style={areaStyle(band)} />}
           </div>
         )}
       </div>

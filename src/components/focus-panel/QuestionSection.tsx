@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { ThoughtData } from '../../types';
+import type { Highlight, ThoughtData } from '../../types';
 import { Check, Pencil } from 'lucide-react';
 import { useStore } from '../../store';
 import MarkdownViewportAnchor from '../MarkdownViewportAnchor';
@@ -12,8 +12,11 @@ import { isViewerMode } from '../../lib/viewer';
 import { toast, useUiStore } from '../../lib/ui-store';
 import { useDraftModelUnavailable } from '../../lib/use-models';
 import QuestionComposerBar from '../QuestionComposerBar';
+import { focusComposerBackground } from '../../lib/editor-focus';
 import { renderQuestionBubble } from '../QuestionBubble';
 import { QuestionBubbleButton } from '../QuestionBubbleButton';
+import { GuidanceBubbles } from '../prompt-queue/GuidanceBubbles';
+import { shownGuidance } from '../../lib/prompt-queue/canvas-data';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { useSessionDraft } from '../../lib/use-session-draft';
 import { useQuestionExecutionDraft } from '../../lib/use-question-execution-draft';
@@ -36,7 +39,7 @@ export default function QuestionSection({
   data: ThoughtData;
   /** Reading only; the editor retains the complete canonical question. */
   displayQuestion: string;
-  highlights: Set<string>;
+  highlights: Highlight[];
   penActive: boolean;
 }) {
   const editQuestion = useStore((s) => s.editQuestion);
@@ -124,12 +127,14 @@ export default function QuestionSection({
   return (
     <section ref={sectionRef} className={`focus-question-section ${showEditor ? 'is-editing' : ''}`} aria-label={t('panel.question')} data-conversation-question>
       <MarkdownViewportAnchor root={sectionRef} reading="[data-conversation-user-message]" editor=".focus-message-editor textarea"
-        editing={!!showEditor} source={showEditor || draftBubble ? editValue : displayQuestion} />
+        editing={!!showEditor} focusOnEdit={!!isEditing} source={showEditor || draftBubble ? editValue : displayQuestion} />
       {showEditor ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className={isHuman ? 'focus-message-editor' : 'focus-message-editor question-composer'}
+          data-cursor={isHuman ? 'neutral' : 'text'} onMouseDown={isHuman ? undefined : focusComposerBackground}
           onFocusCapture={() => { if (awaiting && !isEditing) setEditing(nodeId, true, 'panel'); }}>
           <div className={isHuman ? undefined : 'question-composer-viewport'}>
-            <div className="question-composer-content" data-editor-frame={isHuman ? 'composer' : undefined}>
+            <div className="question-composer-content" data-editor-frame={isHuman ? 'composer' : undefined}
+              data-cursor="text" onMouseDown={isHuman ? focusComposerBackground : undefined}>
               <QuestionAttachments nodeId={nodeId} />
               <textarea
                 value={editValue}
@@ -176,13 +181,15 @@ export default function QuestionSection({
             base: data.agentSession?.cwd ?? data.importSource?.cwd, highlights, penActive, onDoubleClick: handleDoubleClickQuestion,
             className: 'focus-user-message question-md markdown-body text-body text-ink',
           })}
-          {!isViewerMode && <button ref={editButtonRef} type="button" onClick={handleDoubleClickQuestion}
-            aria-label={t(editValue !== question || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')} data-edit-question
-            className="question-presentation-action">
-            <Pencil size={16} strokeWidth={1.75} aria-hidden />
-          </button>}
         </div>
       )}
+      {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={nodeId} records={shownGuidance(data)}
+        highlights={data.highlights} penActive={penActive} base={data.agentSession?.cwd ?? data.importSource?.cwd} canvas={false} />}
+      {!showEditor && !isViewerMode && <button ref={editButtonRef} type="button" onClick={handleDoubleClickQuestion}
+        aria-label={t(editValue !== question || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')} data-edit-question
+        className="question-presentation-action mt-control-gap ml-auto">
+        <Pencil size={16} strokeWidth={1.75} aria-hidden />
+      </button>}
     </section>
   );
 }

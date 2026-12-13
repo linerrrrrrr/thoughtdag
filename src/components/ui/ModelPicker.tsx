@@ -8,6 +8,7 @@ import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
 import { followAnchoredMenu } from '../../lib/anchored-menu';
 import { nodeHeaderFocusTarget } from '../../lib/node-header-focus';
 import { useUiStore } from '../../lib/ui-store';
+import type { AgentEffortDefaults } from '../../lib/agent-effort';
 import { useModels, ensureAgentsFresh, getModelsOnce, recheckAgents, rememberDraftExecutionModel, storedSourceModels, type ModelInfo } from '../../lib/use-models';
 import { isAgentModel, runtimeOf } from '../../lib/agents/agent-runtime';
 import { defaultModelId, displayModelName, groupBySource, modelEffort, modelFast, modelName } from '../../lib/model-sources';
@@ -23,7 +24,7 @@ export default function ModelPicker() {
   const t = useT();
   const selectedModel = useUiStore(s => s.selectedModel);
   const setSelectedModel = useUiStore(s => s.setSelectedModel);
-  const agentEffort = useUiStore(s => s.agentEffort);
+  const agentEffortDefaults = useUiStore(s => s.agentEffortDefaults);
   const data = useModels();
   const [requestedOpen, setOpen] = useState(false);
   const open = useCanvasToolCard('model', requestedOpen, () => setOpen(false), { placement: 'left' });
@@ -55,7 +56,7 @@ export default function ModelPicker() {
     const name = displayed.name.endsWith(suffix) ? displayed.name.slice(0, -suffix.length) : displayed.name;
     label = displayModelName(displayed.id, name);
     if (isAgentModel(displayed.id) && displayed.efforts?.length) {
-      const effort = displayed.efforts.includes(agentEffort) ? agentEffort : displayed.defaultEffort;
+      const { effort } = modelEffort(displayed, undefined, agentEffortDefaults);
       if (effort) label += ' · ' + effort;
     }
   }
@@ -99,7 +100,7 @@ function effortName(level: string): string {
 function AgentModelParameters({ model, options, preference, onChange, onConfirm }: {
   model?: ModelInfo;
   options?: AgentTurnOptions;
-  preference: string;
+  preference: AgentEffortDefaults;
   onChange: (options: AgentTurnOptions) => void;
   onConfirm: () => void;
 }) {
@@ -218,7 +219,7 @@ export function DraftExecutionPicker({
 }: DraftExecutionPickerProps) {
   const t = useT();
   const data = useModels();
-  const preference = useUiStore(s => s.agentEffort);
+  const preference = useUiStore(s => s.agentEffortDefaults);
   const [view, setView] = useState<SourceView | null>(null);
   const [revisionChoices, setRevisionChoices] = useState<Record<string, string>>({});
   const [apiPending, setApiPending] = useState(false);
@@ -239,7 +240,7 @@ export function DraftExecutionPicker({
   const canvasHost = view?.canvas?.host;
   const panelKind = `${view?.lane === 'api' ? 'api' : 'agent'}-${viewSource ? 'models' : 'sources'}` as const;
   const visibleSources = groups.filter(source => source.agent === (view?.lane === 'codex'));
-  const split = !!viewSource?.models.some(model => runtimeOf(model.id) === 'codex' && (model.efforts?.length || model.supportsFast));
+  const split = !!viewSource?.models.some(model => runtimeOf(model.id) && (model.efforts?.length || model.supportsFast));
   const pending = view?.lane === 'codex' ? data?.agentsPending : apiPending;
   const lane = kind === 'api' ? 'api' : 'codex';
   const effort = modelEffort(activeModel, agentOptions, preference).effort;
@@ -248,7 +249,7 @@ export function DraftExecutionPicker({
   const catalogModel = data?.models.find(model => model.id === activeId);
   const activeLabel = activeModel && activeSource ? modelName(activeModel, activeSource)
     : activeId && !activeId.endsWith('/default') ? displayModelName(activeId, catalogModel?.name) : t('model.chooseModel');
-  const effortLabel = kind === 'codex' && effort ? effortName(effort) : undefined;
+  const effortLabel = kind !== 'api' && effort ? effortName(effort) : undefined;
   const description = [t('toolbar.model'), activeLabel, effortLabel, fast ? t('model.fast') : undefined].filter(Boolean).join(' · ');
 
   function loadApiSources() {

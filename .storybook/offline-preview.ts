@@ -4,25 +4,6 @@ import { inScenario, scenarioPrefix, sessionNamespace } from './scenario-session
 const params = new URLSearchParams(location.search);
 const nativeFetch = window.fetch.bind(window);
 
-// Storybook's focus interceptor replaces the native method with a getter
-// and a setter that shares every assignment across the entire realm. A
-// document editor assigns focus on its own element and calls the prototype
-// as a fallback. Preserve that instance method without changing other nodes.
-export function preserveInstanceFocus() {
-  const prototype = HTMLElement.prototype;
-  const before = Object.getOwnPropertyDescriptor(prototype,'focus');
-  if (!before?.configurable || !before.get || !before.set) return;
-  const assign = function (this: HTMLElement, value: HTMLElement['focus']) {
-    if (this === prototype) before.set!.call(this,value);
-    else Object.defineProperty(this,'focus',{value,writable:true,configurable:true,enumerable:true});
-  };
-  Object.defineProperty(prototype,'focus',{...before,set:assign});
-  return () => {
-    if (Object.getOwnPropertyDescriptor(prototype,'focus')?.set === assign)
-      Object.defineProperty(prototype,'focus',before);
-  };
-}
-
 // The advance desktop launcher's loopback API is separate from the sample
 // database and the Storybook server. Only the full page can opt into generation.
 export function isModelServiceRequest(path: string,method: string) {

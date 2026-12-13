@@ -8,7 +8,7 @@ const omitted = [
   'input[type="file"]', 'input[type="hidden"]', 'input[type="password"]',
   'animate', 'animateMotion', 'animateTransform', 'set', 'audio', 'video',
   '[data-toolbar-more-panel]', '[data-project-menu]', '[data-model-picker-panel]',
-  '[data-agent-cwd-menu]', '[data-agent-permission-menu]',
+  '[data-agent-connection-page]', '[data-agent-cwd]', '[data-agent-permission-menu]',
   '[data-provider-key]', '[data-settings-section]', '[role="tooltip"]',
   '.react-flow__a11y-descriptions', '.react-flow__aria-live',
 ].join(',');
@@ -29,7 +29,6 @@ function presentationAttributes(source: Element, copy: Element) {
     copy.setAttribute('type', 'button');
     copy.setAttribute('tabindex', '-1');
   }
-  if (copy.matches('[data-agent-cwd]')) copy.removeAttribute('data-tooltip');
   if (copy.matches('input,textarea,select')) {
     copy.setAttribute('inert', '');
     if (source instanceof HTMLInputElement) {

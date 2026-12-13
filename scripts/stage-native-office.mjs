@@ -6,10 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { digest } from '../runtime/embedded-office.mjs';
-import { nativeCatalogDigest } from '../runtime/native-office.mjs';
+import { nativeCatalogDigest, readNativeCatalog } from '../runtime/native-office.mjs';
 
 const cache = fileURLToPath(new URL('../node_modules/.cache/thoughtdag-office/', import.meta.url));
-const engine = path.join(cache, 'native');
+const engine = fileURLToPath(new URL('../.office-runtime/native/', import.meta.url));
 const version = 'v10.0.0';
 const archiveHash = '54979d04f1cdca56deb0c62e0356355a45f392cdb54f04f6b7e436b1f44c3605';
 const licenseHash = '3a9b4b6ab698d668dcedcda1c2da598f4ca9789a0d8b4aefb90e00e2cb425040';
@@ -42,6 +42,20 @@ function include(name, bytes) {
   writeFileSync(file, bytes);
   hashes.set(name, digest(bytes));
 }
+
+// Keep verified runtime files across clean dependency installs. No network
+// access or source archives are needed to package an already staged build.
+async function verifiedEngine() {
+  try {
+    const catalog = await readNativeCatalog(engine);
+    for (const [file, expected] of catalog) {
+      if (digest(readFileSync(path.join(engine, file))) !== expected) return false;
+    }
+    console.log('Verified %d files for Desktop Editors %s (Windows x64) in %s', catalog.size, version, engine);
+    return true;
+  } catch { return false; }
+}
+if (await verifiedEngine()) process.exit(0);
 
 const archive = await source('DesktopEditors-' + version + '-x64.zip',
   'https://github.com/ONLYOFFICE/DesktopEditors/releases/download/' + version + '/DesktopEditors_x64.zip', archiveHash);

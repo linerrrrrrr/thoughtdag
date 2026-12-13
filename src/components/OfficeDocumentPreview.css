@@ -6,3 +6,5 @@
 .office-document-preview-state button:hover { background: var(--color-wash); }
 .office-document-preview-state button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .office-document-preview-notice { flex-shrink: 0; padding: var(--spacing-control-gap) var(--spacing-related); }
+.office-document-preview-state:has(+ .office-document-preview-text) { flex: none; padding: var(--spacing-related); }
+.office-document-preview-text { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--spacing-surface-inset); padding-bottom: calc(var(--spacing-control-size) + 2 * var(--spacing-related)); }

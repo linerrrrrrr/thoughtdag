@@ -16,7 +16,7 @@ A material node shows its source name, type, and connection state. Unwired mater
 |---|---|
 | View bar | Switch between **Original**, **Text**, and **Digest** when available; enter clipping, recognition, editing, or digest regeneration |
 | Reading surface | Display PDF pages, an image, HTML pages, or extracted text while remembering reading position |
-| Highlighter | In the text view, select a passage to mark it. Select the same passage again to remove the mark, or delete it from **Highlights** beside the pen |
+| Highlighter | In text view, select a passage and click the pen, or turn on the pen first to mark several passages. Select the same passage again to remove the mark, or delete it from **Highlights** beside the pen |
 | Selection toolbar | **Ask** about the selection or **save it as a Markdown or image node** |
 | Thread band | Show the question chain grown from the source, continue it, and jump to its canvas node; under the text when docked, beside it in full screen |
 | Question index | Switch between whole-document and page-anchored questions and revisit existing branches |
@@ -24,6 +24,8 @@ A material node shows its source name, type, and connection state. Unwired mater
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
 ## Read and ask from a PDF
+
+Select text on a PDF page in the canvas or reader, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. The pen can still use the selection after the question box takes focus. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.
 
 1. **Double-click the PDF node** to open the reader.
 2. Select text, or drag a rectangle around a visual region.
@@ -34,6 +36,8 @@ PDF and image views also expose relevant zoom, region-clipping, and recognition 
 <img src="../reading-en.gif" alt="Selecting a PDF passage, asking a question, and returning to the source page" width="100%" loading="lazy"/>
 
 ## Extract reusable evidence
+
+In clipping mode, drag with the primary mouse button on an image, a web page, or a PDF. The rectangle stops at the page edge. Release to create one excerpt, or press Esc during the drag to cancel.
 
 An extracted passage or image region becomes its own canvas node while retaining source provenance. It can be connected to later questions without repeatedly attaching the whole document.
 

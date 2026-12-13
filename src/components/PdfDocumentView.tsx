@@ -1,4 +1,4 @@
-import { cloneElement, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { cloneElement, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Highlighter, Loader2, MessageSquare, MousePointer2, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
@@ -6,11 +6,12 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
 import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
-import { readPdfTextSelection } from '../lib/pdf-text-selection';
+import { readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
 import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-scheduler';
 import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-queue';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { toast, useUiStore } from '../lib/ui-store';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { encodeBytes, savePdfFileRevision } from '../lib/attachment-vault';
@@ -26,8 +27,6 @@ type Pdfjs = typeof import('pdfjs-dist');
 type Rect = [number, number, number, number];
 type Mode = 'read' | 'highlight' | 'comment';
 type Anchor = { id: string; question: string; rects: Rect[] };
-type ScreenRect = { left: number; top: number; width: number; height: number };
-type ClipHandler = (pageNo: number, rect: Rect, dataUrl: string, screenRect?: ScreenRect) => void;
 type PageInteraction = {
   frozen: boolean;
   pageQueue: PdfPageRenderQueue;
@@ -38,7 +37,6 @@ type PageInteraction = {
 };
 const YELLOW = '#f4cc48';
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
-const areaStyle = (rect: Rect) => ({ left: `${rect[0] * 100}%`, top: `${rect[1] * 100}%`, width: `${rect[2] * 100}%`, height: `${rect[3] * 100}%` });
 const pendingKey = (projectId: string | null, nodeId: string, attachmentId: string) => `pdf-comment-anchor:${projectId ?? 'default'}:${nodeId}:${attachmentId}`;
 const commentKey = (projectId: string | null, nodeId: string, attachmentId: string, annotationId: string) => `pdf-comment:${projectId ?? 'default'}:${nodeId}:${attachmentId}:${annotationId}`;
 
@@ -63,11 +61,14 @@ function annotationsByPage(annotations: PdfAnnotation[]) {
 }
 
 /** Render the imported pages and the undoable canvas marks exactly once. */
-export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, toolsHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onEditingChange, savedPages }: {
+export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, toolsHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onEditingChange, savedPages, readerSelection }: {
   nodeId: string; attachment: Attachment; compact?: boolean; readOnly?: boolean;
   actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null; toolsHost?: HTMLElement | null;
   anchorsByPage?: Map<number, Anchor[]>; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
   clipMode?: boolean; onClipped?: ClipHandler; onEditingChange?: (editing: boolean) => void;
+  /** The reader's ask box owns focus after a selection. Its cached page
+   * geometry is available only while that exact box is still open. */
+  readerSelection?: { button: RefObject<HTMLButtonElement | null>; pages?: PageSelection[]; dismiss: () => void };
   /** Static HTML export supplies already rendered, passive pages. */
   savedPages?: string;
 }) {
@@ -253,9 +254,11 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     });
     state.pushHistory();
   };
-  const addAnnotations = (additions: PdfAnnotation[]) => {
-    if (readOnly) return;
-    if (effectiveMode === 'highlight') {
+  const addAnnotations = (additions: PdfAnnotation[], action: Exclude<Mode, 'read'>) => {
+    if (readOnly || clipMode || !loaded || error || !additions.length) return;
+    const live = currentAttachment();
+    if (!live || live.documentFrozen || peekPdfDocument(cacheKey, live) !== loaded.resource) return;
+    if (action === 'highlight') {
       commit(current => [...current, ...additions]);
     } else {
       const ui = useUiStore.getState();
@@ -265,22 +268,35 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   };
   const annotate = (page: number, rects: Rect[], text?: string, pointNote = false) => {
     if (effectiveMode === 'read' || !rects.length || (pointNote && selectedComment.current)) return;
-    addAnnotations([{ id: generateId(), page, rects, text, kind: pointNote ? 'note' : 'highlight', color: YELLOW, createdAt: new Date().toISOString() }]);
+    addAnnotations([{ id: generateId(), page, rects, text, kind: pointNote ? 'note' : 'highlight', color: YELLOW, createdAt: new Date().toISOString() }], effectiveMode);
+  };
+  const applySelection = (action: Exclude<Mode, 'read'>, pending?: PageSelection[]) => {
+    const selection = window.getSelection();
+    const viewport = pageViewport.current;
+    if (!viewport) return;
+    // Never fall back to an older quote over a live selection in a different document.
+    const live = selection && selection.rangeCount && !selection.isCollapsed;
+    const pages = live ? readPdfTextSelection(viewport, selection.getRangeAt(0)) : pending;
+    if (!pages?.length) return;
+    selectedComment.current = action === 'comment';
+    const groupId = selectedComment.current && pages.length > 1 ? generateId() : undefined;
+    const createdAt = new Date().toISOString();
+    addAnnotations(pages.map(page => ({ ...page, id: generateId(), kind: 'highlight', color: YELLOW, createdAt,
+      ...(groupId && { commentGroupId: groupId }) })), action);
+    if (live) selection.removeAllRanges();
+  };
+  const chooseMode = (value: Mode) => {
+    if (effectiveMode === 'read' && value === 'highlight') {
+      applySelection('highlight', readerSelection?.pages);
+      readerSelection?.dismiss();
+    }
+    setMode(current => current === value ? 'read' : value);
   };
   const selectText = (event: MouseEvent<HTMLDivElement>) => {
     if (effectiveMode === 'read') return;
     event.stopPropagation();
     if (event.button !== 0 || (event.target instanceof Element && event.target.closest('button, textarea, [data-pdf-region-layer]'))) return;
-    const selection = window.getSelection();
-    if (!selection?.rangeCount || !root.current) return;
-    const pages = readPdfTextSelection(root.current, selection.getRangeAt(0));
-    if (!pages.length) return;
-    selectedComment.current = effectiveMode === 'comment';
-    const groupId = selectedComment.current && pages.length > 1 ? generateId() : undefined;
-    const createdAt = new Date().toISOString();
-    addAnnotations(pages.map(page => ({ ...page, id: generateId(), kind: 'highlight', color: YELLOW, createdAt,
-      ...(groupId && { commentGroupId: groupId }) })));
-    selection.removeAllRanges();
+    applySelection(effectiveMode);
   };
   const saveAnnotations = async (edit?: { annotation: PdfAnnotation; comment: string }) => {
     const current = currentAttachment();
@@ -374,7 +390,13 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   </div>;
   const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.read')}>
     {([{ value: 'read', icon: MousePointer2, label: 'pdfDocument.read' }, { value: 'highlight', icon: Highlighter, label: 'pdfDocument.highlight' }, { value: 'comment', icon: MessageSquare, label: 'pdfDocument.comment' }] as const).map(({ value, icon: Icon, label }) => (
-      <button key={value} type="button" disabled={clipMode} aria-pressed={effectiveMode === value} onClick={() => setMode(current => current === value ? 'read' : value)} data-pdf-mode={value}
+      <button key={value} type="button" disabled={clipMode} aria-pressed={effectiveMode === value} data-pdf-mode={value}
+        ref={value === 'highlight' ? readerSelection?.button : undefined}
+        onMouseDown={event => {
+          if (event.button === 0 && value === 'highlight' && effectiveMode === 'read'
+            && window.getSelection()?.isCollapsed === false) event.preventDefault();
+        }}
+        onClick={() => chooseMode(value)}
         aria-label={toolsHost ? t(label) : undefined}
         className={`pdf-document-tool text-control ${effectiveMode === value ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-wash'}`}>
         <Icon size={15} strokeWidth={1.75} />{!toolsHost && t(label)}
@@ -499,9 +521,6 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
   const displayed = useRef<{ resource: PdfDocumentResource; width: number; factor: number } | null>(null);
   const [hasText, setHasText] = useState<boolean | null>(null);
   const [renderError, setRenderError] = useState(false);
-  const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const drag = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  useDismissableLayer({ open: !!band, refs: [holder], dismissOnOutside: false, onDismiss: () => { drag.current = null; setBand(null); } });
   useEffect(() => {
     const host = bitmapHost.current!;
     const placeholder = document.createElement('canvas');
@@ -642,29 +661,17 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
     })();
     return () => { controller.abort(); render?.cancel(); layer?.cancel(); };
   }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, view, holder, frozen]);
-  const fraction = (event: PointerEvent<HTMLDivElement>) => {
-    const bounds = holder.current!.getBoundingClientRect();
-    return { x: clamp((event.clientX - bounds.left) / bounds.width), y: clamp((event.clientY - bounds.top) / bounds.height) };
-  };
-  const finishRegion = (event: PointerEvent<HTMLDivElement>) => {
-    const selection = drag.current;
-    drag.current = null; setBand(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    if (!selection) return;
-    const rect: Rect = [Math.min(selection.x0, selection.x1), Math.min(selection.y0, selection.y1), Math.abs(selection.x1 - selection.x0), Math.abs(selection.y1 - selection.y0)];
+  const regionMode = isViewerMode ? false : clipMode ? 'clip' : hasText === false && mode !== 'read' && mode;
+  const { band, regionProps } = useRegionSelection(holder, regionMode, (rect, screen, start) => {
+    const small = rect[2] < .01 || rect[3] < .005;
     if (clipMode) {
       const source = bitmapHost.current?.firstElementChild;
-      if (rect[2] < .01 || rect[3] < .005 || !(source instanceof HTMLCanvasElement) || !source.width || !source.height || !holder.current) return;
-      const output = document.createElement('canvas');
-      output.width = Math.max(1, Math.round(rect[2] * source.width)); output.height = Math.max(1, Math.round(rect[3] * source.height));
-      output.getContext('2d')?.drawImage(source, rect[0] * source.width, rect[1] * source.height, rect[2] * source.width, rect[3] * source.height, 0, 0, output.width, output.height);
-      const bounds = holder.current.getBoundingClientRect();
-      onClipped?.(pageNo, rect, output.toDataURL('image/png'), { left: bounds.left + rect[0] * bounds.width, top: bounds.top + rect[1] * bounds.height, width: rect[2] * bounds.width, height: rect[3] * bounds.height });
+      if (small || !(source instanceof HTMLCanvasElement) || !source.width || !source.height) return;
+      onClipped?.(pageNo, rect, cropRegion(source, rect), screen);
     } else if (mode === 'comment') {
-      const pointNote = rect[2] < .01 || rect[3] < .005;
-      onAnnotate(pageNo, pointNote ? [[Math.min(.97, selection.x0), Math.min(.98, selection.y0), .025, .018]] : [rect], undefined, pointNote);
-    } else if (rect[2] >= .01 && rect[3] >= .005) onAnnotate(pageNo, [rect]);
-  };
+      onAnnotate(pageNo, small ? [[Math.min(.97, start.x), Math.min(.98, start.y), .025, .018]] : [rect], undefined, small);
+    } else if (!small) onAnnotate(pageNo, [rect]);
+  });
   return <>
       <span ref={bitmapHost} />
       <div ref={textLayer} data-type-surface="native-document" data-cursor="neutral" className="tdag-textlayer"
@@ -676,16 +683,8 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         onAnnotate(pageNo, [[Math.min(.97, clamp((event.clientX - bounds.left) / bounds.width)), Math.min(.98, clamp((event.clientY - bounds.top) / bounds.height)), .025, .018]], undefined, true);
       }} />
       {renderError && <p className="pdf-document-render-error text-control">{t('pdfDocument.failed')}</p>}
-      {(clipMode || (hasText === false && mode !== 'read')) && !isViewerMode && <div data-pdf-region-layer data-clip-overlay={clipMode ? pageNo : undefined} className="pdf-document-region-layer"
-        onPointerDown={event => {
-          if (event.button !== 0) return;
-          event.preventDefault(); event.stopPropagation();
-          const point = fraction(event); drag.current = { x0: point.x, y0: point.y, x1: point.x, y1: point.y }; setBand(drag.current);
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={event => { if (drag.current) { const point = fraction(event); drag.current = { ...drag.current, x1: point.x, y1: point.y }; setBand(drag.current); } }}
-        onPointerUp={finishRegion} onPointerCancel={() => { drag.current = null; setBand(null); }}>
-        {band && <div className="pdf-document-region-band" style={areaStyle([Math.min(band.x0, band.x1), Math.min(band.y0, band.y1), Math.abs(band.x1 - band.x0), Math.abs(band.y1 - band.y0)])} />}
+      {regionMode && <div data-pdf-region-layer data-clip-overlay={clipMode ? pageNo : undefined} className="pdf-document-region-layer" {...regionProps}>
+        {band && <div className="pdf-document-region-band" style={areaStyle(band)} />}
       </div>}
   </>;
 }

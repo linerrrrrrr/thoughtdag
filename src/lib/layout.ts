@@ -2,6 +2,7 @@ import type { ThoughtNode, ThoughtEdge } from '../types';
 import { carriesContext, getDescendantIds, isStructuralEdge, orderConversationEdges } from './graph';
 import { COLLAPSED_LAYOUT_HEIGHT, LAYOUT_COL_WIDTH, LAYOUT_H_GAP, LAYOUT_V_GAP } from './constants';
 import { recordedNodeWidth } from './node-content-height';
+import { currentHighlights } from './question-passages';
 
 // Estimated rendered height of a node — fallback when React Flow hasn't
 // measured the DOM yet (fresh nodes) and for collapse shifting. Every
@@ -18,7 +19,7 @@ export function estimateNodeHeight(node: ThoughtNode): number {
   // map-mode relayout overlap once zoomed back in.
   const questionH = Math.min(180, 40 + (node.data.question || '').length / 1.2);
   const responseH = Math.min(400, (node.data.response || '').length / 1.05);
-  const highlightsH = (node.data.highlights?.length ?? 0) * 26;
+  const highlightsH = currentHighlights(node.data).length * 26;
   // tool fingerprints + composition bar render an extra header row on
   // imported turns — un-counted, tool-heavy codex cards overlapped
   const insightH = (node.data.attachments?.length ?? 0) > 0 ? 30 : 0;

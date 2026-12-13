@@ -1,5 +1,5 @@
 // Pi as an agent runtime for the desktop shell. One `pi --mode rpc` child
-// per working directory, spoken to in JSONL: commands go down stdin with an
+// per working directory and permission scope, spoken to in JSONL: commands go down stdin with an
 // id and come back as `response` lines; everything else on stdout is a
 // session event (agent_start, message_update, tool_execution_*, agent_end…)
 // which the shell forwards to the renderer untouched, tagged with the run
@@ -47,8 +47,11 @@ class PiProcess {
     this.idleTimer = null;
     // extra extensions for development and tests (colon-separated paths)
     const extra = (process.env.TD_PI_EXTRA_EXTENSIONS || '').split(':').filter(Boolean).flatMap((e) => ['-e', e]);
-    const args = ['--mode', 'rpc', ...(opts.noSession ? ['--no-session'] : [...(opts.nativePermissions ? [] : ['-e', GUARD]), ...extra])];
-    const env = { ...childEnv(), TD_CANVAS_FILE_DIRS: JSON.stringify(opts.fileDirs ?? []) };
+    const args = ['--mode', 'rpc', ...(opts.noSession ? ['--no-session'] : [...(opts.mode === 'native' ? [] : ['-e', GUARD]), ...extra])];
+    if (opts.workspaces?.length) {
+      args.push('--append-system-prompt', 'Canvas working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(opts.workspaces));
+    }
+    const env = { ...childEnv(), TD_CANVAS_FILE_DIRS: JSON.stringify(opts.fileDirs ?? []), TD_CANVAS_PERMISSION_MODE: opts.mode ?? '' };
     this.proc = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc.stdout.on('data', (d) => this.feed(d.toString()));
     this.proc.stderr.on('data', (d) => this.log('[pi stderr] ' + d.toString().trim().slice(0, 400)));
@@ -170,7 +173,7 @@ const textOf = (message) => (Array.isArray(message?.content) ? message.content :
 
 function createPiRuntime({ log } = {}) {
   const say = log || (() => {});
-  const procs = new Map();     // cwd → PiProcess
+  const procs = new Map();     // workspace and permission scope → PiProcess
   const runs = new Map();      // runId → { proc, abort() }
   // Pi's thinking levels in its own words, from its own `--help`
   // (`--thinking <level>  Set thinking level: off, minimal, …`); read once
@@ -185,14 +188,19 @@ function createPiRuntime({ log } = {}) {
     return levelsPromise;
   };
 
-  async function processFor(cwd, nativePermissions, fileDirs) {
-    const key = JSON.stringify([cwd, nativePermissions, fileDirs]);
+  async function processFor(cwd, req) {
+    const mode = req.permissionMode ?? (req.nativePermissions === true ? 'native' : null);
+    const extra = req.additionalDirectories ?? [];
+    const fileDirs = mode === 'native' ? [] : [...new Set([...(req.managedFileDirs ?? []), ...extra])];
+    const canvas = path.resolve(cwd, '../..');
+    const workspaces = req.additionalDirectories !== undefined && req.managedFileDirs?.includes(canvas) ? [canvas, ...extra] : extra;
+    const key = JSON.stringify([cwd, mode, fileDirs, workspaces]);
     const live = procs.get(key);
     if (live && !live.dead) return live;
     const found = await findPi();
     const b = found.path;
     if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
-    const p = new PiProcess(b, cwd, { nativePermissions, fileDirs, log: say, onExit: (dead) => { if (procs.get(key) === dead) procs.delete(key); } });
+    const p = new PiProcess(b, cwd, { mode, fileDirs, workspaces, log: say, onExit: (dead) => { if (procs.get(key) === dead) procs.delete(key); } });
     procs.set(key, p);
     return p;
   }
@@ -235,7 +243,7 @@ function createPiRuntime({ log } = {}) {
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
       await fsp.mkdir(cwd, { recursive: true });
       const runId = randomUUID();
-      const proc = await processFor(cwd, req.nativePermissions === true, req.nativePermissions ? [] : (req.managedFileDirs ?? []));
+      const proc = await processFor(cwd, req);
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const aborter = { aborted: false };
       runs.set(runId, { proc, abort: () => { aborter.aborted = true; proc.withdrawDialogs(); proc.send({ type: 'abort' }).catch(() => {}); } });

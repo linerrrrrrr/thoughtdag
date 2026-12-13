@@ -10,7 +10,7 @@
   overflow: hidden;
   background: var(--color-wash);
 }
-.runnable-code-editor:focus-within { border-color: var(--color-accent); }
+.runnable-code-editor:focus-within { border-color: var(--editor-focus-line); }
 .runnable-code-editor-body { position: relative; flex: 1 1 auto; min-height: 4em; min-width: 0; }
 .runnable-monaco-host { position: absolute; inset: 0; min-width: 0; font-family: var(--font-mono); }
 .runnable-code-loading { position: absolute; inset: var(--spacing-related); color: var(--color-ink-muted); pointer-events: none; }

@@ -106,14 +106,6 @@ async function request(path: string, options: { body?: unknown; session?: Office
   return result;
 }
 
-export async function officeHealth(signal?: AbortSignal): Promise<OfficeHealth> {
-  const result = await request('/health', { signal });
-  if (!isObject(result) || typeof result.configured !== 'boolean' || typeof result.available !== 'boolean') {
-    throw new OfficeDocumentError(502, 'invalid-response');
-  }
-  return { configured: result.configured, available: result.available, ...(typeof result.reason === 'string' ? { reason: result.reason } : {}) };
-}
-
 export type OfficeMode = 'local' | 'server';
 export type DeploymentAction = 'install' | 'offline' | 'start' | 'stop' | 'restart' | 'remove' | 'upgrade';
 export interface OfficeDeployment {
@@ -174,7 +166,7 @@ function remoteSession(result: unknown, mode: 'edit' | 'view', name: string): Of
     || !isObject(result.config.document) || typeof result.config.document.key !== 'string'
     || typeof result.config.document.title !== 'string' || typeof result.config.document.url !== 'string'
     || !type || result.config.document.fileType !== format || result.config.documentType !== type
-    || (result.native !== undefined && (result.native !== true || !result.embeddedOrigin))
+    || (result.embeddedOrigin ? result.native !== true : result.native !== undefined)
     || !isObject(result.config.editorConfig) || result.config.editorConfig.mode !== mode
     || typeof result.config.token !== 'string'
     || typeof result.baseRevision !== 'string' || !revision.test(result.baseRevision)

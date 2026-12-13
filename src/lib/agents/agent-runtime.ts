@@ -22,11 +22,15 @@ import type { ContextMessage, ImageAttachment, StreamCallbacks } from '../api';
 import type { ModelInfo } from '../use-models';
 import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, ThoughtNode } from '../../types';
 import { toast, useUiStore } from '../ui-store';
+import { preferredAgentEffort } from '../agent-effort';
 import { useStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
 import { isInterruptedResponse } from '../node-execution';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
+import { agentDirectories, agentPermission } from './canvas-settings';
+import { normalizedHostPath, sameHostPath } from './cwd-path';
+import type { ProjectMeta } from '../../store/projects';
 import { browserNamespace, managedDocumentFile } from '../managed-document-file';
 import { diskStorageNamespace } from '../disk-storage';
 import { t } from '../../i18n';
@@ -85,6 +89,14 @@ export function agentTarget(id: string): { runtime: AgentRuntime; provider: stri
 /** What a runtime said when asked for its catalog: present or not, and where the host looked when not. */
 export type RuntimeStatus = { installed: boolean; searched?: string[]; error?: string };
 
+function catalogDefault(runtime: AgentRuntime, models: DesktopAgentModel[], selected: string | null) {
+  const bare = models.filter(model => model.id === selected);
+  return models.find(model => {
+    const route = `${model.provider}/${model.id}`;
+    return selected === route || selected === AGENT_RUNTIMES[runtime].prefix + route;
+  }) ?? (bare.length === 1 ? bare[0] : undefined);
+}
+
 /** Every live runtime's configured models as picker entries, plus each runtime's status; a runtime that is not installed contributes no models. */
 export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: Partial<Record<AgentRuntime, RuntimeStatus>> }> {
   const bridge = window.desktopAgents;
@@ -106,11 +118,7 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
       if (group) group.push(entry);
       else byVendor.set(entry.provider, [entry]);
     }
-    const bareDefaults = entries.filter(model => model.id === r.default);
-    const defaultModel = entries.find(model => {
-      const route = `${model.provider}/${model.id}`;
-      return r.default === route || r.default === def.prefix + route;
-    }) ?? (bareDefaults.length === 1 ? bareDefaults[0] : undefined);
+    const defaultModel = catalogDefault(runtime, entries, r.default);
     for (const [provider, group] of byVendor) {
       const vendor = byVendor.size > 1 ? provider : undefined;
       for (const m of group) {
@@ -130,7 +138,7 @@ export async function agentModels(): Promise<ModelInfo[]> {
   return (await agentCatalog()).models;
 }
 
-export type AgentRoute = { cwd: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; continue?: boolean };
+export type AgentRoute = { cwd: string; workspaceRevision?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; continue?: boolean };
 
 /** An imported agent conversation keeps its runtime unless the person pins
  * another model. The default marker is resolved from that runtime's catalog
@@ -146,26 +154,7 @@ export function deriveFollowupModel(data: Partial<ThoughtData> | undefined, glob
   return `${AGENT_RUNTIMES[runtime].prefix}${runtime}/default`;
 }
 
-const normalizedHostPath = (value: string): string => {
-  const normalized = value.replace(/\\/g, '/').replace(/\/+$/, '');
-  return /^[a-z]:\//i.test(normalized) || normalized.startsWith('//') ? normalized.toLowerCase() : normalized;
-};
-const sameHostPath = (left: string, right: string): boolean => normalizedHostPath(left) === normalizedHostPath(right);
 const entryUuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-
-function commonSourceDirectory(nodes: ThoughtNode[]): string | undefined {
-  const counts = new Map<string, number>();
-  for (const node of nodes) {
-    const cwd = node.data.importSource?.cwd;
-    if (cwd) counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
-  }
-  let mostCommon: string | undefined;
-  let highestCount = 0;
-  for (const [cwd, count] of counts) {
-    if (count > highestCount) { mostCommon = cwd; highestCount = count; }
-  }
-  return mostCommon;
-}
 
 /** The session file for a session id: the tail node's own record, else the
  *  file under the runtime's root whose name carries the id. */
@@ -236,7 +225,7 @@ function claudeOriginReader() {
 /**
  * The route for the node about to generate. A question asked DIRECTLY off
  * the tail of a native session this canvas subscribes to, with nothing else
- * wired in, continues that session in its own directory: the session
+ * wired in, continues that session if its workspace still matches: the session
  * already holds the conversation, so only the question travels. A Claude
  * transcript also identifies the last entry of each imported turn: branch
  * there when following up on history. Other wiring uses compiled context.
@@ -252,12 +241,12 @@ export async function agentOutbound(model: string | undefined, nodeId?: string):
 export async function previewAgentFollowup(nodeId: string, model: string | undefined, options?: {
   hasContextChanges?: boolean; hasAttachments?: boolean; recall?: boolean; hasReferences?: boolean; excludeAttachments?: boolean;
 }): Promise<AgentRoute | undefined> {
-  const route = await routeForParent(model, nodeId, undefined, true);
+  const route = await routeForParent(model, nodeId);
   return route && (options?.hasContextChanges || options?.hasAttachments || options?.recall || options?.hasReferences || options?.excludeAttachments)
     ? { cwd: route.cwd } : route;
 }
 
-async function routeForParent(model: string | undefined, parentId?: string, child?: ThoughtNode, previewOnly = false): Promise<AgentRoute | undefined> {
+async function routeForParent(model: string | undefined, parentId?: string, child?: ThoughtNode): Promise<AgentRoute | undefined> {
   const runtime = runtimeOf(model);
   if (!window.desktopAgents || !runtime) return undefined;
   const { useProjects } = await import('../../store/projects');
@@ -266,15 +255,12 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   const { nodes, edges } = useStore.getState();
   const tail = nodes.find((n) => n.id === parentId);
   const sessionCwd = tail?.data.agentSession?.cwd ?? tail?.data.importSource?.cwd;
-  // Only legacy runtimes follow a branch back to its source directory.
-  const cwd = runtime === 'codex'
-    ? activeId && await ensureCanvasWorkspace(activeId, 'agent').catch(() => null)
-    : meta?.agentCwd ?? sessionCwd ?? commonSourceDirectory(nodes)
-      ?? (previewOnly ? null : await window.desktopAgents.workspace(activeId ?? 'default').catch(() => null));
+  const cwd = activeId && await ensureCanvasWorkspace(activeId, 'agent').catch(() => null);
   if (!cwd) return undefined;
   const fresh = { cwd };
-  if (!tail) return fresh;
-  if ((runtime === 'codex' && !sessionCwd) || (sessionCwd && !sameHostPath(sessionCwd, cwd))) return fresh;
+  const workspaceRevision = meta?.agentWorkspaceRevisions?.[runtime];
+  if (!tail || typeof sessionCwd !== 'string' || !sameHostPath(sessionCwd, cwd)
+    || tail.data.agentSession?.workspaceRevision !== workspaceRevision) return fresh;
   const d = child?.data;
   if (d?.instruction || (runtime === 'claude-code' && d?.includedAttachmentIds?.length)
     || d?.attachments?.some((a) => !a.op) || d?.recall || d?.recallItems?.length
@@ -343,7 +329,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   }
   const sessionPath = await agentSessionFile(runtime, sessionId, tail);
   if (!sessionPath) return fresh;
-  const route = { cwd, sessionId, sessionPath, continue: true };
+  const route = { cwd, sessionId, sessionPath, continue: true, ...(workspaceRevision && { workspaceRevision }) };
   if (!anchor) return route;
   // A canvas-owned tail may have advanced outside this window. The host
   // checks its transcript at dispatch before choosing resume or fork.
@@ -449,7 +435,11 @@ export async function steerAgentNode(nodeId: string, text: string): Promise<void
 export function sessionAllowRules(runtime: AgentRuntime, route: AgentRoute | undefined, nodes: ThoughtNode[]): string[] {
   if (!route?.continue || !route.sessionId || route.forkEntryId) return [];
   const prefix = runtime === 'claude-code' ? 'claude:' : `${runtime}:`;
-  return [...new Set(nodes.filter((n) => (n.data.agentSession?.sessionId ?? n.data.importSource?.sessionId) === route.sessionId)
+  return [...new Set(nodes.filter((n) => {
+    const session = n.data.agentSession;
+    return session?.runtime === runtime && session.sessionId === route.sessionId
+      && session.workspaceRevision === route.workspaceRevision && typeof session.cwd === 'string' && sameHostPath(session.cwd, route.cwd);
+  })
     .flatMap((n) => (n.data.approvals ?? []).filter((a) => a.outcome === 'allowed-session'
       && typeof a.rule === 'string' && a.rule.startsWith(prefix)).map((a) => a.rule as string)))];
 }
@@ -546,34 +536,47 @@ export async function agentCallStream(
   if (!bridge) throw new Error('agent runtimes need the desktop app');
   const target = agentTarget(modelId);
   if (!target) throw new Error('not an agent model: ' + modelId);
-  const globalEffort = useUiStore.getState().agentEffort || undefined;
+  const effortDefaults = useUiStore.getState().agentEffortDefaults;
   const codexOptions = target.runtime === 'codex' ? options : undefined;
   const { useProjects } = await import('../../store/projects');
   const canvasId = useProjects.getState().activeId;
   const queueRun = callbacks?.queueRun?.nodeId === nodeId && callbacks?.queueRun?.projectId === canvasId ? callbacks.queueRun : undefined;
   const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
     ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
+  let resolvedDefault: DesktopAgentModel | undefined;
   if (target.id === 'default') {
     const catalog = await bridge.models(target.runtime);
     signal?.throwIfAborted();
     if (!catalog.installed) throw new Error(catalog.error || 'The local agent runtime is not available. Check its installation and connection.');
-    const selected = catalog.models.find((m) => `${m.provider}/${m.id}` === catalog.default) ?? catalog.models[0];
+    const selected = catalogDefault(target.runtime, catalog.models, catalog.default) ?? catalog.models[0];
     if (!selected) throw new Error('The local agent did not provide an available model.');
     target.provider = selected.provider;
     target.id = selected.id;
+    resolvedDefault = selected;
     callbacks?.onRerouted?.(modelId, `${AGENT_RUNTIMES[target.runtime].prefix}${target.provider}/${target.id}`);
   }
-  // Resolve Codex's directory at dispatch too: historical sessions and
-  // callers supplying an old route cannot redirect a turn off this canvas.
-  const cwd = target.runtime === 'codex'
-    ? canvasId && await ensureCanvasWorkspace(canvasId, 'agent')
-    : route?.cwd ?? (await agentOutbound(modelId))?.cwd;
-  if (!cwd) throw new Error('No working directory is available for this canvas.');
+  // The default marker can point at a different provider from its placeholder id.
+  const requestedEffort = options?.effort ?? preferredAgentEffort(effortDefaults, target);
+  const effort = resolvedDefault && requestedEffort && !resolvedDefault.efforts?.includes(requestedEffort)
+    ? undefined : requestedEffort;
+  // Re-resolve the workspace at dispatch. Imported histories and stale routes
+  // cannot redirect any local runtime or add a directory to its access list.
+  const cwd = canvasId && await ensureCanvasWorkspace(canvasId, 'agent');
+  if (!canvasId || !cwd) throw new Error('No working directory is available for this canvas.');
   signal?.throwIfAborted();
+  const currentCanvas = () => {
+    const state = useProjects.getState();
+    if (state.switching || state.activeId !== canvasId) throw new DOMException('Canvas switched', 'AbortError');
+    return state.projects.find(p => p.id === canvasId);
+  };
+  const project = currentCanvas();
+  const workspaceRevision = project?.agentWorkspaceRevisions?.[target.runtime];
+  const additionalDirectories = agentDirectories(project, cwd);
+  const permissionMode = agentPermission(project, target.runtime);
+  if (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision)) route = undefined;
   const native = target.runtime === 'codex' ? await compileCodexHistory(messages, useStore.getState().nodes, nodeId, images) : undefined;
   const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(messages);
-  const guard = await guardConfig();
-  if (target.runtime !== 'codex' && guard.mode !== 'native') await writeGuard(cwd, true, guard);
+  if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
@@ -592,16 +595,16 @@ export async function agentCallStream(
       native.history.mappings.push({ nodeId: null, revision: await nodeHistoryRevision(materials, ''), itemStart, itemEnd: itemStart + 1, representation: 'messages' });
       native.history.fingerprint = await historyFingerprint(native.history.items, native.instructions);
     }
-    await selectCodexBase(native.history, native.instructions, useStore.getState().nodes, cwd);
+    await selectCodexBase(native.history, native.instructions, useStore.getState().nodes, cwd, workspaceRevision);
   }
   const ahead = native ? '' : [continuing ? '' : context, materials].filter(Boolean).join('\n\n');
   const prompt = ahead ? `${ahead}\n\n---\n\n${question}` : question;
-  const effort = codexOptions?.effort ?? globalEffort;
-  const permissionRoute = native ? (native.history.base ? { cwd, continue: true, sessionId: native.history.base.threadId } : { cwd }) : route;
+  const permissionRoute = native ? (native.history.base ? { cwd, workspaceRevision, continue: true, sessionId: native.history.base.threadId } : { cwd }) : route;
   const allowRules = sessionAllowRules(target.runtime, permissionRoute, useStore.getState().nodes);
   signal?.throwIfAborted();
-  if (target.runtime === 'codex' && (useProjects.getState().switching || useProjects.getState().activeId !== canvasId)) {
-    throw new DOMException('Canvas switched', 'AbortError');
+  const latest = currentCanvas();
+  if (latest?.agentWorkspaceRevisions?.[target.runtime] !== workspaceRevision || agentPermission(latest, target.runtime) !== permissionMode) {
+    throw new DOMException('Agent settings changed', 'AbortError');
   }
   subscribe();
 
@@ -618,11 +621,10 @@ export async function agentCallStream(
       ...(target.runtime === 'codex' && queueRun && { queueRun }),
       ...(canvasTools && { canvasTools: true }),
       ...(files.office && { reviewOffice: true }),
-      nativePermissions: guard.mode === 'native',
-      ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode: guard.mode } }),
-      ...((target.runtime === 'codex' || files.targets.length > 0) && canvasId && {
-        canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
-      }),
+      nativePermissions: permissionMode === 'native',
+      permissionMode, additionalDirectories,
+      ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode } }),
+      canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
       ...(files.targets.length > 0 && canvasId && {
         managedFileDirs: [...new Set(files.targets.flatMap(f => [f.path, f.previewPath]).map(p => p.replace(/[\\/][^\\/]+$/, '')))],
       }),
@@ -690,6 +692,7 @@ export async function agentCallStream(
               sessionId: (event.sessionId as string | null) ?? null,
               sessionFile: (event.sessionFile as string | null) ?? null,
               cwd: (event.cwd as string) ?? cwd,
+              workspaceRevision,
               ...(typeof event.effort === 'string' && event.effort ? { effort: event.effort } : {}),
               ...(typeof event.turnId === 'string' ? { turnId: event.turnId } : {}),
               ...(typeof event.continued === 'boolean' ? { continued: event.continued } : {}),
@@ -872,53 +875,39 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
   }
 }
 
-/** The active canvas's guard tuning, as the guard file expects it. */
-export async function guardConfig(): Promise<{ mode: AgentPermissionMode; allow: string[] }> {
-  try {
-    const { useProjects } = await import('../../store/projects');
-    const { projects, activeId } = useProjects.getState();
-    const g = projects.find((p) => p.id === activeId)?.agentGuard;
-    return { mode: g?.mode ?? 'native', allow: g?.allow ?? [] };
-  } catch { return { mode: 'native', allow: [] }; }
+/** Only Pi reads live location approvals from the shared working directory. */
+async function writePiGuard(cwd: string, project?: ProjectMeta): Promise<void> {
+  const mode = agentPermission(project, 'pi');
+  if (mode === 'native') return;
+  const ok = await window.desktopAgents?.guardWrite(cwd, { mode, allow: project?.agentGuard?.allow ?? [] });
+  if (!ok) throw new Error('The working directory permissions could not be saved.');
 }
 
-/** Pi and Claude Code consume the explicit override from their run directory. */
-async function writeGuard(cwd: string, required = false, config?: Awaited<ReturnType<typeof guardConfig>>): Promise<void> {
-  if (!window.desktopAgents) return;
-  try {
-    const { mode, allow } = config ?? await guardConfig();
-    if (mode === 'native') return;
-    const ok = await window.desktopAgents.guardWrite(cwd, { mode, allow });
-    if (!ok && required) throw new Error('The working directory permissions could not be saved. The agent was not started.');
-  } catch (error) { if (required) throw error; }
-}
-
-async function updateRunningPiGuards(canvasId: string): Promise<void> {
-  const dirs = new Set([...nodeRuns.values()].filter(run => run.runtime === 'pi' && run.canvasId === canvasId).map(run => run.cwd));
-  await Promise.all([...dirs].map(dir => writeGuard(dir)));
-}
-
-/** Switch the active canvas's permission mode: Pi's guard reads it on the
- *  run in progress; Codex, Claude Code and the harness take it at their next turn. */
-export async function setGuardMode(mode: AgentPermissionMode): Promise<void> {
-  const { useProjects, setProjectAgentGuard } = await import('../../store/projects');
-  const { projects, activeId } = useProjects.getState();
-  if (!activeId) return;
-  const g = projects.find((p) => p.id === activeId)?.agentGuard;
-  await setProjectAgentGuard(activeId, { mode, allow: g?.allow ?? [] });
-  await updateRunningPiGuards(activeId);
+/** A runtime override applies on the next turn, independently of the other runtimes. */
+export async function setGuardMode(mode: AgentPermissionMode, runtime: AgentRuntime = 'codex', canvasId?: string): Promise<void> {
+  const { useProjects, editProjectAgentSettings } = await import('../../store/projects');
+  const { activeId, switching } = useProjects.getState();
+  if (!activeId || switching || (canvasId && canvasId !== activeId) || (runtime === 'pi' && mode === 'auto')) return;
+  await editProjectAgentSettings(activeId, project => agentPermission(project, runtime) === mode ? {} : ({
+    agentPermissionModes: { ...project.agentPermissionModes, [runtime]: mode },
+    agentWorkspaceRevisions: { ...project.agentWorkspaceRevisions, [runtime]: crypto.randomUUID() },
+  }));
 }
 
 /** Let a directory through from now on for the active canvas (and the
  *  run in progress); `remove` takes it back. */
 export async function allowLocation(dir: string, remove = false): Promise<void> {
-  const { useProjects, setProjectAgentGuard } = await import('../../store/projects');
-  const { projects, activeId } = useProjects.getState();
-  if (!activeId) return;
-  const g = projects.find((p) => p.id === activeId)?.agentGuard;
-  const allow = remove ? (g?.allow ?? []).filter((a) => a !== dir) : [...new Set([...(g?.allow ?? []), dir])];
-  await setProjectAgentGuard(activeId, { mode: g?.mode ?? 'ask', allow });
-  await updateRunningPiGuards(activeId);
+  const { useProjects, editProjectAgentSettings } = await import('../../store/projects');
+  const { activeId, switching } = useProjects.getState();
+  if (!activeId || switching) return;
+  await editProjectAgentSettings(activeId, ({ agentGuard }) => {
+    const paths = agentGuard?.allow ?? [];
+    const allow = remove ? paths.filter(a => !sameHostPath(a, dir)) : [...new Set([...paths, dir])];
+    return { agentGuard: { mode: agentGuard?.mode ?? 'native', allow } };
+  });
+  const project = useProjects.getState().projects.find(p => p.id === activeId);
+  const dirs = new Set([...nodeRuns.values()].filter(run => run.runtime === 'pi' && run.canvasId === activeId).map(run => run.cwd));
+  await Promise.all([...dirs].map(dir => writePiGuard(dir, project)));
 }
 
 /** One attachment naming the files the file system saw change during the

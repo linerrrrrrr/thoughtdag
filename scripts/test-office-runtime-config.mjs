@@ -1,26 +1,29 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import configuration from '../runtime/desktop-office-config.cjs';
 
+for (const file of ['package.json', 'package-lock.json', 'desktop/package.json', 'desktop/package-lock.json']) {
+  assert.doesNotMatch(await readFile(file, 'utf8'), /superdoc/i, file + ' must not restore a second DOCX editor');
+}
 const { loadDesktopOfficeEnvironment } = configuration;
 const directory = await mkdtemp(path.join(process.cwd(), '.office-runtime-test-'));
 const file = path.join(directory, 'office-config.json');
 const secret = 'private-test-key-never-written-to-product-0123456789';
 const input = { version: 1, url: 'http://127.0.0.1:8080', jwtSecret: secret,
   callbackBaseUrl: 'http://host.docker.internal:3002', callbackHost: '0.0.0.0', callbackPort: 3002 };
-let health = { configured: false, available: false }, status = 200, requests = 0;
+let status = 200, requests = 0;
+const runtime = { mode: 'local', local: { configured: false, available: false }, server: { configured: false, available: false }, editors: [] };
 const host = createServer((request, response) => {
-  assert.equal(request.url, '/api/office/health');
+  assert.equal(request.url, '/api/office/runtime');
   assert.equal(request.headers['x-thoughtdag-office'], '1');
   assert.equal(request.headers.authorization, undefined, 'Discovery never transports the shared secret');
   requests++;
   response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(health));
+  response.end(JSON.stringify(runtime));
 });
-let sequence = 0;
 const originalWindow = globalThis.window;
 
 try {
@@ -62,39 +65,23 @@ try {
 
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${host.address().port}`;
-  async function loadEngine(setting, desktop) {
-    globalThis.window = desktop ? { desktop: {} } : undefined;
-    const bundle = await build({ entryPoints: ['src/lib/document-engine.ts'], bundle: true, format: 'esm', platform: 'node', write: false,
-      define: { 'import.meta.env': JSON.stringify({ VITE_API_BASE: base, DEV: false, ...(setting && { VITE_DOCX_ENGINE: setting }) }) } });
-    return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}#${sequence++}`);
-  }
-  const ordinaryWeb = await loadEngine(undefined, false);
-  assert.equal(await ordinaryWeb.discoverDocumentEngine(), 'builtin');
-  assert.equal(requests, 0, 'Static/default web builds do not require a backend');
-  const pinnedWeb = await loadEngine('onlyoffice', false);
-  assert.equal(await pinnedWeb.discoverDocumentEngine(), 'office');
-  assert.equal(requests, 0, 'Explicit service web builds retain their existing contract');
-
-  const desktop = await loadEngine(undefined, true);
-  assert.equal(desktop.configuredDocumentEngine(), undefined);
-  assert.equal(await desktop.discoverDocumentEngine(), 'builtin', 'An unconfigured installed app keeps local editing');
-  const before = requests;
-  await desktop.discoverDocumentEngine();
-  assert.equal(requests, before, 'A healthy discovery result is shared across document surfaces');
-  health = { configured: true, available: true };
-  assert.equal(await desktop.discoverDocumentEngine(true), 'office', 'Runtime configuration enables office without rebuilding the frontend');
-  health = { configured: true, available: false, reason: 'invalid_configuration' };
-  assert.equal(await desktop.discoverDocumentEngine(true), 'office', 'A configured service failure cannot silently choose a different editor');
-
-  const builtWithLegacyPin = await loadEngine('onlyoffice', true);
-  health = { configured: false, available: false };
-  assert.equal(await builtWithLegacyPin.discoverDocumentEngine(), 'builtin', 'Desktop runtime settings take precedence over an inherited build flag');
+  const bundle = await build({ entryPoints: ['src/lib/office-document-client.ts'], bundle: true, format: 'esm', platform: 'node', write: false,
+    define: { 'import.meta.env': JSON.stringify({ VITE_API_BASE: base, DEV: false }) } });
+  const url = 'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64');
+  globalThis.window = undefined;
+  const web = await import(url + '#web');
+  assert.deepEqual(await web.officeRuntime(), runtime, 'An unconfigured service remains visible to the settings screen');
   status = 503;
-  await assert.rejects(builtWithLegacyPin.discoverDocumentEngine(true), /Document service request failed/);
+  await assert.rejects(web.officeRuntime(), /Document service request failed/);
   status = 200;
-  health = { configured: true, available: true };
-  assert.equal(await builtWithLegacyPin.discoverDocumentEngine(), 'office', 'Failed discovery can be retried after service recovery');
-  console.log('PASS installed desktop runtime discovery, static web isolation, explicit failure and recovery');
+  runtime.local = { configured: true, available: true };
+  assert.deepEqual(await web.officeRuntime(), runtime, 'A recovered service is available without a frontend rebuild');
+  assert.equal(requests, 3);
+  globalThis.window = { desktop: {}, location: { origin: 'http://127.0.0.1:12345' } };
+  const desktop = await import(url + '#desktop');
+  assert.equal(desktop.officeApiBase, '/api/office', 'Desktop always uses the host of its own window');
+  assert.equal(requests, 3, 'Importing the desktop client never contacts a different host');
+  console.log('PASS service state, explicit failure and recovery, desktop host isolation');
 } finally {
   if (originalWindow === undefined) delete globalThis.window;
   else globalThis.window = originalWindow;

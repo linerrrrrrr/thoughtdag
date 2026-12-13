@@ -5,8 +5,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { initNodePickerFixture } from './fixtures/node-picker.mjs';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
-const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5174');
+assert.ok(process.env.APP_URL, 'Set APP_URL to an isolated Vite test instance.');
+const appUrl = new URL(process.env.APP_URL);
+assert.notEqual(appUrl.port, '5174', 'Do not use the working application for this fixture');
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to a Chromium browser.');
 const out = 'local-tests/node-execution';
@@ -89,15 +92,22 @@ try {
     } }]);
     window.__store.getState().setSelectedNodeId(id);
     window.__store.getState().setEdges([]);
-    window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 });
   }, { id, image, catalog });
   await picker().waitFor();
-  await page.waitForTimeout(400);
+  await waitForInitialCamera(page);
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 }));
+  await waitForInitialCamera(page);
   const codexOption = picker().locator('[data-node-execution-option="codex"]');
   const canvasInput = card().locator('[data-canvas-question-editor]');
   await canvasInput.fill(draft);
-  assert.equal(await codexOption.innerText(), 'Agent 执行');
+  assert.equal(await codexOption.getAttribute('aria-label'), 'Agent 执行');
+  // The compact question bar shows an icon and a tooltip instead of the text label.
+  if (await codexOption.locator('.draft-execution-label').isVisible()) {
+    assert.equal(await codexOption.innerText(), 'Agent 执行');
+  } else {
+    assert.ok(await codexOption.locator(':scope > svg:first-child').isVisible());
+    assert.equal(await codexOption.getAttribute('data-tooltip'), 'Agent 执行');
+  }
   assert.equal(codexQueries, 0, 'Choosing API must not launch runtime discovery');
   const firstCatalogRequest = page.waitForRequest(request => {
     const url = new URL(request.url());
@@ -181,7 +191,7 @@ try {
   await page.evaluate(async () => { document.documentElement.dataset.theme = 'light'; (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('zh'); window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 }); });
   await settle();
   await page.waitForTimeout(500);
-  assert.match(await picker().locator('[data-node-execution-option="api"]').innerText(), /API.*Test API/);
+  assert.match(await picker().locator('[data-node-execution-option="api"]').getAttribute('aria-label'), /API.*Test API/);
   await page.screenshot({ path: `${out}/light-zh.png`, animations: 'disabled' });
   await page.evaluate(async () => { document.documentElement.dataset.theme = 'dark'; (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en'); });
   await page.setViewportSize({ width: 900, height: 800 });

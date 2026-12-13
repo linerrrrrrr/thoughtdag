@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv, normalizePath } from 'vite'
 import type { Connect, Plugin } from 'vite'
-import { renderingOptimizeDeps, renderingPlugins } from './scripts/vite-rendering'
+import { renderingPlugins } from './scripts/vite-rendering'
 import { createRequire } from 'node:module'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -75,7 +75,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
   const storage = options ? localRequire(storageFile) as {
     createBrowserStorage: (options: StorageOptions) => (req: IncomingMessage, res: ServerResponse, next: () => void) => void
   } : null
-  const privateDirs = [resolve(projectRoot, 'local-data'), resolve(projectRoot, 'Canvas Files')]
+  const privateDirs = ['local-data', 'Canvas Files', '.office-runtime'].map(dir => resolve(projectRoot, dir))
   if (options && !options.database) {
     // Some existing installations put browser-storage/ in the checkout itself.
     if (inside(options.dataRoot, projectRoot)) {
@@ -100,14 +100,20 @@ export default defineConfig(({ command, mode, isPreview }) => {
         server.middlewares.use(storage.createBrowserStorage(options))
       },
     }] : [])],
-    optimizeDeps: renderingOptimizeDeps,
     worker: { format: 'es' },
+    // Only app entry points can declare frontend dependencies. Test outputs
+    // and staged SDK pages in this checkout run in their own origins.
+    optimizeDeps: {
+      entries: ['index.html', 'design-system.html'],
+      // Keep lazy document import/export in the same React generation as the client.
+      include: ['react-dom/client', 'react-dom/server', 'docx', 'mammoth'],
+    },
     server: {
       fs: {
-        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**', '**/Canvas Files/**'],
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**', '**/Canvas Files/**', '**/.office-runtime/**'],
       },
       watch: {
-        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**', '**/local-data/**', '**/Canvas Files/**'],
+        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**', '**/local-data/**', '**/Canvas Files/**', '**/.office-runtime/**'],
       },
     },
   }

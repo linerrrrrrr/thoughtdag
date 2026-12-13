@@ -138,15 +138,17 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   }
   const movable = region ? mode === 'editing' && moveRoots.length > 0 : multiple;
   const clips = useSelectionPortClips(ids, movable && !multiple && !drawing && !active && !connecting, bounds, zoom, true);
+  const viewportPortal = !drawing && moveRoots.length >= (region ? 1 : 2) && bounds && pane
+    ? root?.querySelector('.react-flow__viewport-portal') : null;
   useLayoutEffect(() => {
     // Removing a captured handle need not deliver lostpointercapture to it.
-    if (!ref.current && gesture.current) {
+    if (!viewportPortal && gesture.current) {
       gesture.current.resumeAutosave?.();
       gesture.current.preview?.clear();
       gesture.current = null;
       setActive(null);
     }
-  });
+  }, [viewportPortal]);
   useLayoutEffect(() => {
     if (!root || !movable || drawing) return;
     root.dataset.groupMoveControls = '';
@@ -210,9 +212,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       || event.target instanceof Element && !!event.target.closest('[data-selection-region-grips], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
   });
   useDismissableLayer({ open: active !== null && active !== 'pad', refs: [ref], priority: 10, dismissOnOutside: false, restoreFocus: false, onDismiss: () => finish(true) });
-  if (drawing || moveRoots.length < (region ? 1 : 2) || !bounds || !pane) return null;
-  const viewportPortal = root?.querySelector('.react-flow__viewport-portal');
-  if (!viewportPortal) return null;
+  if (!bounds || !pane || !viewportPortal) return null;
   const screen = projectedBounds(bounds, x, y, zoom);
   const snapshot = (originals: ThoughtNode[]): Snapshot => {
     const editing = useCanvasEditing.getState();

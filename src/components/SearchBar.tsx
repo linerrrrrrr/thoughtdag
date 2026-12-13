@@ -100,28 +100,30 @@ export default function SearchBar({
     <div ref={layerRef} id="canvas-search-panel" className="canvas-tool-panel canvas-search-panel flex flex-col" style={position} data-canvas-search>
       <div className="min-h-0 flex flex-col">
         <div className="canvas-search-row text-control">
-          <Search size={15} strokeWidth={1.75} className="text-ink-faint shrink-0" />
-          <input data-editor="embedded"
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((c) => Math.min(c + 1, matches.length - 1)); }
-              if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
-              if (e.key === 'Enter' && !isImeComposing(e) && matches[cursor]) { e.preventDefault(); locate(matches[cursor]); }
-            }}
-            placeholder={t('search.placeholder')}
-            aria-label={t('search.inputLabel')}
-            aria-describedby={matches.length > 0 ? hintId : undefined}
-            className="canvas-search-input"
-            data-search-input
-          />
-          {query && (
-            <span className="text-control text-ink-faint shrink-0">
-              {fmt(t('search.count'), { n: matches.length })}
-            </span>
-          )}
+          <label className="canvas-search-field" data-cursor="text">
+            <Search size={15} strokeWidth={1.75} className="text-ink-faint shrink-0" />
+            <input data-editor="embedded"
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((c) => Math.min(c + 1, matches.length - 1)); }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
+                if (e.key === 'Enter' && !isImeComposing(e) && matches[cursor]) { e.preventDefault(); locate(matches[cursor]); }
+              }}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.inputLabel')}
+              aria-describedby={matches.length > 0 ? hintId : undefined}
+              className="canvas-search-input"
+              data-search-input
+            />
+            {query && (
+              <span className="text-control text-ink-faint shrink-0">
+                {fmt(t('search.count'), { n: matches.length })}
+              </span>
+            )}
+          </label>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="canvas-search-close text-ink-faint hover:text-ink transition-colors shrink-0">
             <X size={14} strokeWidth={1.75} />
           </button>

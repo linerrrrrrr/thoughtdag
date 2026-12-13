@@ -518,7 +518,9 @@ try {
   assert.ok(await page.locator('[data-create-selection-frame]').isVisible());
   check('desktop, narrow viewport, dark theme and English menus remain accessible');
   await closeMenus();
-  for (const width of [1000, 390, 800]) {
+  const density = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')));
+  const panelThreshold = 960 * density;
+  for (const width of [1000, 390, 800, Math.ceil(panelThreshold) - 1, Math.ceil(panelThreshold)]) {
     await page.setViewportSize({ width, height: 844 });
     await fixture(['arrange-a', 'arrange-b']);
     await page.evaluate(() => {
@@ -532,14 +534,14 @@ try {
     await page.locator('[data-node-format-close]').click();
     await page.locator('.react-flow__node[data-id="arrange-a"] [data-node-details]').click();
     const readingPanel = page.locator('[data-focus-panel]');
-    if (width >= 960) {
+    if (width >= panelThreshold) {
       await readingPanel.waitFor();
       const panelBox = await readingPanel.boundingBox();
       assert.ok(panelBox && panelBox.x >= 0 && panelBox.x + panelBox.width <= width, 'Reading panel remains in the viewport');
       assert.equal(await page.locator('[data-selection-toolbar]').count(), 1, 'Reading and formatting remain available together');
       await page.locator('[data-node-details-close]').click();
     } else {
-      // The reading contract closes details below 960px and keeps the selection.
+      // The reading contract uses 960 UI pixels at the active interface density.
       await page.waitForFunction(() => !window.__ui.getState().panelOpen);
       assert.equal(await readingPanel.count(), 0, 'Narrow windows reserve space for the canvas and format card');
       if (width === 390) await page.screenshot({ path: `${outputDir}/reading-collapsed-mobile.png` });
@@ -556,7 +558,7 @@ try {
     assert.equal(await page.locator('[data-selection-group]').count(), 0);
     assert.ok(await page.locator('[data-create-selection-frame]').isVisible());
     if (width === 390) await page.screenshot({ path: `${outputDir}/reading-closed-mobile.png` });
-    check(width >= 960
+    check(width >= panelThreshold
       ? `reading at ${width}px coexists with formatting and closing preserves the selection within the viewport`
       : `reading at ${width}px closes automatically while the selection and format actions remain usable`);
   }

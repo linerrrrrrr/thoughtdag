@@ -1,6 +1,7 @@
 import type { ThoughtData, ThoughtNode } from '../types';
 import type { NodeChange } from '@xyflow/react';
 import { DEFAULT_NODE_WIDTH, NODE_CSS_WIDTH } from './constants';
+import { canvasNodeKind } from './canvas-search';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
 import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
@@ -61,22 +62,26 @@ function effectiveNodeWidth(node: ThoughtNode): number {
   return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
 }
 
-/** Sample working card widths in canvas units, including cards outside the viewport. */
-function medianNodeWidth(nodes: readonly ThoughtNode[]): number {
-  const widths = nodes.filter(node => !isFrameNode(node)).map(node => {
-    const width = effectiveNodeWidth(node);
-    // A legacy material wrapper can be narrower than the working card inside it.
-    return isMaterial(node.data.stepKind) ? Math.max(materialLimits.minWidth, width) : width;
-  }).sort((a, b) => a - b);
-  if (!widths.length) return DEFAULT_NODE_WIDTH;
-  const middle = Math.floor(widths.length / 2);
-  return widths.length % 2 ? widths[middle] : widths[middle - 1] + (widths[middle] - widths[middle - 1]) / 2;
+/** A legacy material wrapper can be narrower than the working card inside it. */
+export function workingCardWidth(node: ThoughtNode): number {
+  const width = effectiveNodeWidth(node);
+  return isMaterial(node.data.stepKind) ? Math.max(materialLimits.minWidth, width) : width;
 }
 
-/** Apply the new card's own limits to the canvas median before placement. */
-export function newNodeWidth(nodes: readonly ThoughtNode[], kind?: ThoughtData['stepKind']): number {
+/** Average the same kind across the entire canvas, including offscreen cards. */
+export function newNodeWidth(nodes: readonly ThoughtNode[], kind: Exclude<ReturnType<typeof canvasNodeKind>, 'frame'> = 'qa'): number {
+  let total = 0, count = 0;
+  for (const node of nodes) {
+    if (canvasNodeKind(node) !== kind) continue;
+    total += workingCardWidth(node);
+    count++;
+  }
+  if (!count) return DEFAULT_NODE_WIDTH;
+  const mean = total / count;
+  // Conversations can inherit a material card's width below the manual resize minimum.
+  if (kind === 'qa' || kind === 'distill') return mean;
   const { minWidth, maxWidth } = geometryLimits(kind);
-  return Math.min(maxWidth, Math.max(minWidth, medianNodeWidth(nodes)));
+  return Math.min(maxWidth, Math.max(minWidth, mean));
 }
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */

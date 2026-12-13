@@ -204,7 +204,10 @@ try {
     await checkWidth(heading, 'Narrow dock header');
     await checkWidth(footer, 'Narrow dock footer');
     const question = lang === 'zh' ? '保存文章时，怎样迈出阅读的第一步？' : 'How can I start reading an article when I save it?';
-    await draft.fill(question);
+    await draft.blur();
+    await footer.locator('.reader-question-composer').click({ position: { x: 4, y: 10 } });
+    assert.ok(await draft.evaluate(el => el === document.activeElement));
+    await page.keyboard.insertText(question);
     for (const [name, content] of lang === 'zh'
       ? [['正文', 'Why Saved Articles'], ['导读', '收藏']]
       : [['Body', 'Why Saved Articles'], ['Digest', 'saved articles']]) {

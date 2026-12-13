@@ -8,6 +8,7 @@
 [data-export-reading-body] .pdf-sheet { position: relative; }
 [data-export-reading-body] .reading-diagram { display: block; margin: 1em auto; }
 [data-export-reading-body] .conversation-question { display: flex; justify-content: flex-end; }
+[data-export-reading-body] .conversation-question + .conversation-question { margin-block-start: var(--spacing-related); }
 [data-export-reading-body] .reading-turn .conversation-answer { margin-top: var(--spacing-section-gap); }
 [data-export-reading-body] img { max-width: 100%; }
 .react-flow[data-export-camera] { touch-action: none; }

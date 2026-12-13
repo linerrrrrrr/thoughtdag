@@ -1,6 +1,7 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useSessionDraft } from '../../lib/use-session-draft';
 import { useProjects } from '../../store/projects';
+import { currentHighlights } from '../../lib/question-passages';
 import { useRef, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Clock3, FileDown, Highlighter, Network, Trash2, LocateFixed, X } from 'lucide-react';
@@ -38,7 +39,6 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
   const [sort, setSort] = useState<'time' | 'node'>('time');
   const projectId = useProjects(s => s.activeId) ?? 'default';
   const [pickedText, setPickedText] = useSessionDraft(`highlights-picked:${projectId}`, '[]');
-  const picked = useMemo(() => new Set<string>(JSON.parse(pickedText)), [pickedText]);
   const setPicked = (ids: Set<string>) => setPickedText(JSON.stringify([...ids]));
   const [intent, setIntent] = useSessionDraft(`highlights-intent:${projectId}`);
 
@@ -49,7 +49,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
     const out: Entry[] = [];
     for (const n of nodes) {
       const title = n.data.question.slice(0, 200).replace(/\s+/g, ' ').trim().slice(0, 60) || '—';
-      for (const h of n.data.highlights || []) {
+      for (const h of currentHighlights(n.data)) {
         out.push({ hlId: h.id, text: h.text, at: h.at, nodeId: n.id, nodeTitle: title });
       }
     }
@@ -58,6 +58,13 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
       : out; // canvas order = grouped by node already
     return sorted.map((e, i) => ({ ...e, showGroup: sort === 'node' && (i === 0 || sorted[i - 1].nodeId !== e.nodeId) }));
   }, [open, nodes, sort]);
+
+  // The draft can outlive deletion, undo or a version change. Keep its order
+  // but use one live set for checkboxes, counts and the action itself.
+  const picked = useMemo(() => {
+    const available = new Set(entries.map(entry => entry.hlId));
+    return new Set((JSON.parse(pickedText) as string[]).filter(id => available.has(id)));
+  }, [entries, pickedText]);
 
   const layerRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({ open, refs: [layerRef], onDismiss: () => setOpen(false), modal: true });
@@ -73,12 +80,11 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
   const close = () => setOpen(false);
 
   const weavePicked = () => {
-    const ids = [...picked].filter((id) => entries.some((e) => e.hlId === id));
-    if (ids.length === 0) return;
-    const nodeIds = [...new Set(entries.filter((e) => ids.includes(e.hlId)).map((e) => e.nodeId))];
+    if (!picked.size) return;
+    const nodeIds = [...new Set(entries.filter(e => picked.has(e.hlId)).map(e => e.nodeId))];
     close();
     setPicked(new Set()); setIntent('');
-    void weaveHighlights(nodeIds, intent.trim() || undefined, ids);
+    void weaveHighlights(nodeIds, intent.trim() || undefined, [...picked]);
   };
 
   const exportMd = () => {

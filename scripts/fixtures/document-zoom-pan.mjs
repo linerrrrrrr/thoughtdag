@@ -137,8 +137,8 @@ export async function exerciseDocumentZoomPan(page, { home, deltaY, pageNumber, 
   });
   assert.ok(selected.trim(), label + ': the settled PDF text must be selectable');
   const card = page.locator(`[data-document-card="${docxId}"]`);
-  assert.ok((await card.locator('[data-docx-preview] article').innerText()).trim());
-  assert.equal(await card.locator('[data-superdoc-ready="true"]').count(), 0);
+  assert.ok((await card.locator('[data-office-preview] .tdag-textlayer').first().innerText()).trim());
+  assert.equal(await card.locator('[data-office-ready="true"]').count(), 0);
   const readyAfterReleaseMs = await page.evaluate(() => Math.round(performance.now() - window.__documentGesture.releasedAt));
   return { ...held, readyAfterReleaseMs };
 }

@@ -70,6 +70,9 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify native editing, saving and recovery in the Windows package
+        if: runner.os == 'Windows'
+        run: npm run test:office-native-desktop -- --standard
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}

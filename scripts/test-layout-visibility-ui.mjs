@@ -31,7 +31,9 @@ const catalog = { default: api, models: [
 ] };
 await page.addInitScript(initNodePickerFixture);
 await page.addInitScript(installNodeAgentCatalog, catalog.models);
-await page.addInitScript(() => { window.desktopWhy = {}; });
+await page.addInitScript(() => {
+  window.desktopWhy = { dossiers: async () => [], topics: async () => ({ topics: [], labeled: 0, turns: 0 }) };
+});
 await page.routeWebSocket('**', socket => socket.close());
 await page.route('**/*', route => {
   const url = new URL(route.request().url());
@@ -256,10 +258,22 @@ try {
     await page.setViewportSize({ width, height: 1000 });
     await appearance(lang, theme);
     const composer = page.locator('.landing-composer');
+    await composer.locator('textarea').blur();
+    await composer.click({ position: { x: 6, y: 12 } });
+    assert.ok(await composer.locator('textarea:focus').count(), 'Landing composer padding accepts a click');
     await composer.locator('textarea').fill('Draft');
     await settle();
     await check(composer, `Landing composer / ${width} / ${theme} / ${lang}`,
       { required: requiredComposer('.landing-send') });
+    await page.evaluate(() => window.__ui.getState().setMemoryManagerOpen(true));
+    const search = page.locator('[data-memory-manager] [data-editor-frame="field"]');
+    for (const [part, target, position] of [['padding', search, { x: 2, y: 10 }], ['icon', search.locator('svg')]]) {
+      await search.locator('input').blur();
+      await target.click({ position });
+      assert.equal(await search.locator('input:focus').count(), 1, `${theme} memory search ${part}`);
+    }
+    await page.keyboard.press('Escape');
+    await search.waitFor({ state: 'detached' });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   const cases = [
@@ -270,15 +284,16 @@ try {
   ];
   for (const [width, zoom, lang, theme, model, bodySize = 16, bodyExponent = 1] of cases) {
     await appearance(lang, theme);
-    await page.evaluate(async ({ width, model, agent, bodySize, bodyExponent }) => {
+    const tall = zoom === 1.5;
+    await page.evaluate(async ({ width, model, agent, bodySize, bodyExponent, tall }) => {
       const { useCanvasTypographyPreferences } = await window.__importLive('/src/lib/canvas-typography-preferences.ts');
       useCanvasTypographyPreferences.getState().setSettings({ bodySize, bodyExponent, summaryExponent: 0 });
-      window.__store.getState().setNodes([{ id: 'layout-draft', type: 'thought', width,
+      window.__store.getState().setNodes([{ id: 'layout-draft', type: 'thought', width, height: tall ? 480 : undefined,
         position: { x: 0, y: 0 }, data: { model, executionKind: model === agent ? 'codex' : 'api',
           agentOptions: model === agent ? { effort: 'high', fast: true } : undefined,
           question: '', response: '', responses: [], responseIndex: -1, isLoading: false, isEditing: true,
           questionEditor: 'canvas', detailLevel: 'full', isCollapsed: false, highlights: [], attachments: [] } }]);
-    }, { width, model, agent, bodySize, bodyExponent });
+    }, { width, model, agent, bodySize, bodyExponent, tall });
     const composer = node.locator('.node-question-composer');
     await composer.waitFor();
     await settle();
@@ -292,6 +307,11 @@ try {
     const popupPicker = compact && bodyExponent === 0;
     const required = ['textarea', '[data-ask-submit]', ...(popupPicker ? [] : picker), ...(compact ? ['.question-composer-more'] : tools)];
     const singleRow = '.question-composer-bar button';
+    if (tall) {
+      const area = await composer.locator('.question-composer-content').boundingBox();
+      const input = await composer.locator('textarea').boundingBox();
+      assert.ok(area.height > 400 && Math.abs(area.height - input.height) < 1, 'A tall card uses its full writing area');
+    }
     if (width === 400) {
       await composer.locator('textarea').fill('');
       await settle();

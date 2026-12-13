@@ -1,10 +1,11 @@
+import { serveOfficeFixture, editOfficeFixture } from './fixtures/office-ui-transport.mjs';
 // Reduced node representations share screen UI density; full cards keep canvas units.
 // Isolated browser storage and fixtures. No live project or model writes.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
-import { createSuperdocFixture } from './fixtures/superdoc-fixture.mjs';
+import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -400,32 +401,22 @@ try {
   console.log('PASS template overview, per-step marquee selection outlines and editing protection');
 
   // Native document idle/active/dirty branches, using a real local DOCX fixture.
-  const source = await createSuperdocFixture('OVERVIEW');
+  const source = await createDocxFixture('OVERVIEW');
+  await serveOfficeFixture(page, { saved: (await createDocxFixture('Edited overview')).buffer });
   const attachment = { id: 'native-real', name: 'overview.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     size: source.buffer.length, content: source.buffer.toString('base64'), extractedText: 'OVERVIEW document' };
   await seed([{ id: 'native-real', width: 700, height: 800, data: { stepKind: 'file', attachments: [attachment] } }], 'summary');
   await zoom(.7);
   await expectDetail('native-real', 'summary');
-  assert.equal(await page.locator('[data-superdoc-editor]').count(), 0, 'Idle overview does not mount the native editor');
+  assert.equal(await page.locator('[data-office-document]').count(), 0, 'Idle overview does not mount the native editor');
   await preference('full');
-  const editor = page.locator('[data-superdoc-editor="native-real"]');
-  await editor.locator('[data-docx-preview]').click();
-  await page.waitForFunction(() => document.querySelector('[data-superdoc-editor="native-real"]')?.getAttribute('data-superdoc-ready') === 'true', null, { timeout: 60000 });
-  await editor.locator('[data-superdoc-scroll]').click({ position: { x: 180, y: 160 } });
-  await editor.locator('[data-superdoc-scroll]').evaluate(element => element.__docxSession.instance.focus({ preventScroll: true }));
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' Overview draft');
-  await page.waitForFunction(() => document.querySelector('[data-superdoc-editor]')?.getAttribute('data-superdoc-dirty') === 'true');
+  await editOfficeFixture(page, root('native-real'), 'Overview draft');
   await preference('compact'); await zoom(.25);
   await expectDetail('native-real', 'full');
-  await page.evaluate(async () => (await window.__importLive('/src/lib/docx-session.ts')).activateDocx(null));
-  await expectDetail('native-real', 'full');
   await zoom(.7);
-  // The floating toolbar may overlap the canvas header at this viewport.
-  if (await page.locator('[data-docx-toolbar]').count()) {
-    await root('native-real').locator('[data-docx-hide-tools]').click();
-  }
-  await root('native-real').locator('[data-superdoc-save]').click();
+  await root('native-real').locator('[data-office-read]').click();
+  await expectDetail('native-real', 'full');
+  await root('native-real').locator('[data-office-save]').click();
   await expectDetail('native-real', 'compact');
   await preference('summary');
   await expectDetail('native-real', 'summary');

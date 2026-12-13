@@ -39,11 +39,6 @@ function bounds(element: HTMLElement) {
 function literalRuns(block: HTMLElement, source: string) {
   const { start, end } = bounds(block);
   const runs: { node: Text; start: number; end: number; positions?: number[] }[] = [];
-  if (block.classList.contains('docx-preview-plain') && block.childNodes.length === 1 &&
-    block.firstChild instanceof Text && block.firstChild.length === end - start) {
-    runs.push({ node: block.firstChild, start, end });
-    return runs;
-  }
   const sourceBlock = source.slice(start, end);
   let cursor = start;
   for (const child of block.childNodes) visit(child, end);

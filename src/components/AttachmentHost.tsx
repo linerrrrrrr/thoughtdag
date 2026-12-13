@@ -23,7 +23,7 @@ import { HtmlMaterialView } from './HtmlMaterialView';
 import { Markdown } from './Markdown';
 
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
-const DocumentEditor = lazy(() => import('./DocumentEditor'));
+const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 
 export default function AttachmentHost({ navigation: { target, resolved }, landingFiles, updateLanding }: {
   navigation: ReturnType<typeof useAttachmentNavigation>;
@@ -79,7 +79,7 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
 function AttachmentBody({ nodeId, attachment }: { nodeId?: string; attachment: Attachment }) {
   const t = useT();
   if (nodeId && attachment.type === 'application/pdf') return <PdfDocumentView nodeId={nodeId} attachment={attachment} readOnly />;
-  if (nodeId && hasNativeOfficeSource(attachment)) return <DocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
+  if (nodeId && hasNativeOfficeSource(attachment)) return <OfficeDocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
   if (isDocxDocument(attachment)) {
     if (attachment.editedHtml || attachment.documentHtml || attachment.editedText || attachment.extractedText || attachment.content)
       return <DocumentRichBody attachment={attachment} />;

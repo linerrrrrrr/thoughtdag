@@ -2,7 +2,6 @@ import { useEffect, useId } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { apiVisionModels } from '../../lib/background-model';
-import { runtimeOf } from '../../lib/agents/agent-runtime';
 import { defaultModelId, displayModelName, groupBySource, modelName } from '../../lib/model-sources';
 import { IN_HARNESS } from '../../lib/embedded';
 import { effectiveProvider, JUDGE_LABELS, judgeConfigured, judgeTripped } from '../../lib/judge';
@@ -51,31 +50,6 @@ export function DefaultModelSettings() {
       </optgroup>)}
     </select>
   </label>;
-}
-
-export function AgentEffortSettings() {
-  const t = useT();
-  const data = useModels();
-  const effort = useUiStore(s => s.agentEffort);
-  const descriptionId = useId();
-  const levels = [...new Set(data?.models.flatMap(model => {
-    const runtime = runtimeOf(model.id);
-    return runtime && window.desktopAgents && data.runtimes?.[runtime]?.installed ? model.efforts ?? [] : [];
-  }))];
-
-  return <div data-agent-effort>
-    <label className="settings-field-row">
-      <span className="settings-field-title">{t('settingsAI.agentEffort')}</span>
-      <select className={fieldStyle} value={effort} disabled={!levels.length && !effort} data-agent-effort-select
-        aria-label={t('settingsAI.agentEffort')} aria-describedby={descriptionId}
-        onChange={event => useUiStore.getState().setAgentEffort(event.target.value)}>
-        <option value="">{t('settingsAI.runtimeDefault')}</option>
-        {effort && !levels.includes(effort) && <option value={effort} disabled>{effort}</option>}
-        {levels.map(level => <option key={level} value={level}>{level}</option>)}
-      </select>
-    </label>
-    <p id={descriptionId} className="settings-field-hint">{t(levels.length ? 'settingsAI.effortHint' : 'settingsAI.effortUnavailable')}</p>
-  </div>;
 }
 
 export function JudgeToggle() {

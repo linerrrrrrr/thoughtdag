@@ -7,7 +7,7 @@ import { isViewerMode } from '../lib/viewer';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import DocumentFreezeButton from './DocumentFreezeButton';
 import DocumentRichBody from './DocumentRichBody';
-const DocumentEditor = lazy(() => import('./DocumentEditor'));
+const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
 function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost }: {
@@ -32,7 +32,7 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     return () => card.removeEventListener('mousedown', onMouseDown);
   }, []);
   const isDocx = isDocxDocument(attachment);
-  const nativeDocx = hasNativeOfficeSource(attachment);
+  const nativeOffice = hasNativeOfficeSource(attachment);
   return <section ref={cardRef} data-document-card={attachment.id} data-document-fill={fill || undefined}
     className={`flex min-w-0 min-h-0 flex-col ${fill ? 'flex-auto' : ''}`}
     onDoubleClick={event => event.stopPropagation()}>
@@ -43,8 +43,8 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     <Suspense fallback={<p className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>
       {attachment.type === 'application/pdf'
         ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} toolsHost={toolsHost} />
-        : nativeDocx
-          ? <DocumentEditor nodeId={nodeId} attachment={attachment} compact readOnly={isViewerMode}
+        : nativeOffice
+          ? <OfficeDocumentEditor nodeId={nodeId} attachment={attachment} compact readOnly={isViewerMode}
             onEditingChange={onNativeEditingChange} actionsHost={actionsHost} statusHost={statusHost} />
           : <>
             {!isViewerMode && isDocx && <p className={`shrink-0 text-control text-ink-faint ${short ? 'truncate' : 'mb-3'}`}>{t('document.legacySource')}</p>}

@@ -10,8 +10,16 @@
   align-items: center;
   flex-shrink: 0;
   min-height: 40px;
+  padding-inline-end: 12px;
+}
+.canvas-search-field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding-inline: 12px 8px;
 }
 .canvas-search-input { flex: 1; }
 .canvas-search-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 28px; border-radius: var(--radius-control); }

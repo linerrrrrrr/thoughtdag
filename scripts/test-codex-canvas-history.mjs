@@ -38,6 +38,9 @@ try {
   const afterRestart = JSON.parse(JSON.stringify(b));
   await selectCodexBase(result.history, '', [afterRestart], 'd:\\test');
   assert.equal(result.history.base.threadId, 'B', 'persistent mapping survives JSON/IndexedDB roundtrip');
+  const changedWorkspace = await compileCodexHistory(messages, [afterRestart], 'D');
+  await selectCodexBase(changedWorkspace.history, '', [afterRestart], 'D:/test', 'changed');
+  assert.equal(changedWorkspace.history.base, undefined, 'folder or permission changes never inherit the old sandbox');
   const edited = await compileCodexHistory(messages.map(m => m.content === 'API A answer' ? { ...m, content: 'Edited API answer' } : m), [afterRestart], 'D');
   await selectCodexBase(edited.history, '', [afterRestart], 'D:/test');
   assert.equal(edited.history.base, undefined, 'upstream edits invalidate native resume');

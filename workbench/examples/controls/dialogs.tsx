@@ -1,9 +1,11 @@
 import { useState, type ComponentType } from 'react';
 import { useStore } from '../../../src/store';
 import { useUiStore, confirmDialog } from '../../../src/lib/ui-store';
+import { officeReviewSnapshot, reviewOfficeEdits } from '../../../src/lib/agents/office-review';
 import BackupDialog from '../../../src/components/ui/BackupDialog';
 import CondenseDialog from '../../../src/components/ui/CondenseDialog';
 import ConfirmDialog from '../../../src/components/ui/ConfirmDialog';
+import OfficeReviewDialog from '../../../src/components/ui/OfficeReviewDialog';
 import ReleaseNotesDialog from '../../../src/components/ui/ReleaseNotesDialog';
 import WhatsNewDialog from '../../../src/components/ui/WhatsNewDialog';
 import ShareDialog from '../../../src/components/ui/ShareDialog';
@@ -28,6 +30,15 @@ function dialog(View: ComponentType, label: string, start: () => void) {
 const ui = useUiStore.getState;
 export const Backup = dialog(BackupDialog, '打开备份设置', () => ui().setBackupDialogOpen(true));
 export const Confirm = dialog(ConfirmDialog, '发起确认', () => { void confirmDialog({ title: '归档这张示例卡片？', message: '你可以稍后在归档列表中找到它。', confirmLabel: '归档' }); });
+export const OfficeReview = dialog(OfficeReviewDialog, '查看文档修改', () => {
+  if (officeReviewSnapshot()) return;
+  void reviewOfficeEdits([
+    { nodeNumber: 3, name: '街区观察记录.docx', draft: true, location: '第 2 段', target: 'p:2',
+      before: '观察两条步行路线。', after: '在中午和傍晚分别观察两条步行路线。' },
+    { nodeNumber: 4, name: '步行时长.xlsx', draft: false, location: '河岸路线 · B2', target: 'sheet:1!B2',
+      type: 'number', before: '15', after: '18' },
+  ]);
+});
 export const Condense = dialog(CondenseDialog, '打开对话提炼', () => ui().setCondenseDialogOpen(true));
 export const Workspace = dialog(WorkspaceSettings, '打开工作区设置', () => ui().setApiKeyModalOpen(true, 'general'));
 export const GeneralPage = dialog(WorkspaceSettings, '打开界面设置页', () => ui().setApiKeyModalOpen(true, 'general'));

@@ -18,7 +18,6 @@ const dataRoot = await mkdtemp(path.join(out, 'agent-'));
 let browser, host, assets;
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
 process.env.VITE_API_BASE = '';
-process.env.VITE_DOCX_ENGINE = 'onlyoffice';
 const server = await createTestServer({ logLevel: 'error', cacheDir: 'node_modules/.vite-office-agent',
   server: { hmr: false, watch: null }, plugins: [{
     name: 'office-agent-test', enforce: 'pre', configureServer(server) {
@@ -29,7 +28,7 @@ try {
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   if (native) {
-    assets = await startNativeOffice(path.resolve('node_modules/.cache/thoughtdag-office/native'), origin);
+    assets = await startNativeOffice(path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native'), origin);
     host = createOfficeRuntime({ dataRoot, nativeOrigin: assets.origin, nativeConvert: assets.convert, env: {} });
     await host.start();
   }

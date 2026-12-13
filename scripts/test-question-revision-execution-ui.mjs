@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { initNodePickerFixture, installNodeAgentCatalog } from './fixtures/node-picker.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -128,8 +129,10 @@ async function checkRevision(start) {
           generatedBy: [original], generatedAts: ['2026-01-05T09:00:00Z'], detailLevel: 'full', attachments: [], highlights: [],
           excludedAttachmentIds: [], includedAttachmentIds: [], tokenCount: 45, isLoading: false, isEditing: false, isEditingResponse: false },
       }], edges: [], selectedNodeId: null, selectedNodeIds: [] });
-      window.__rf.setViewport({ x: 90, y: 140, zoom: 0.85 });
     }, { target, originalKind, original, question, oldAnswer, catalog });
+    await waitForInitialCamera(page);
+    await page.evaluate(() => window.__rf.setViewport({ x: 90, y: 140, zoom: 0.85 }, { duration: 0 }));
+    await waitForInitialCamera(page);
 
     await openEditor(start);
     await input(start).fill(question + '（修订草稿）');

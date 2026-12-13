@@ -8,7 +8,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { _electron } from 'playwright-core';
-import { createSuperdocFixture } from './fixtures/superdoc-fixture.mjs';
+import { serveOfficeFixture, editOfficeFixture } from './fixtures/office-ui-transport.mjs';
+import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const desktop = path.resolve('desktop/main.js');
@@ -125,7 +126,7 @@ try {
   process.env.THOUGHTDAG_DISK_STORAGE = '0';
   server = await createTestServer({ logLevel: 'warn', server: { hmr: false, watch: null } });
   await server.listen();
-  const { buffer } = await createSuperdocFixture('CLOSE');
+  const { buffer } = await createDocxFixture('CLOSE');
   const name = '季度计划.docx';
   const realExit = process.platform === 'darwin' ? quit : close;
   async function openEditedDocument(profile) {
@@ -136,6 +137,7 @@ try {
       localStorage.setItem('thoughtdag.lang', 'zh');
     });
     await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [] } }));
+    await serveOfficeFixture(page, { saved: (await createDocxFixture('VERIFY-SAVED')).buffer });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId);
     await page.evaluate(({ name, content, size }) => {
@@ -149,15 +151,9 @@ try {
       ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('dock');
       return window.__rf.setViewport({ x: 0, y: 0, zoom: 0.8 });
     }, { name, content: buffer.toString('base64'), size: buffer.length });
-    await page.locator('[data-superdoc-editor="close-attachment"] [data-docx-preview]').click();
-    const editor = page.locator('[data-superdoc-scroll="close-attachment"]');
-    await editor.getByText('CLOSE original document', { exact: true }).first().click();
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.type('VERIFY-SAVED ');
-    await page.waitForFunction(() => {
-      const doc = document.querySelector('[data-superdoc-scroll]').__docxSession;
-      return doc.dirty && doc.element.innerText.includes('VERIFY-SAVED');
-    });
+    await page.locator('[data-office-open]').waitFor();
+    await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 16, zoom: Math.min(0.8, (innerHeight - 40) / 825) }, { duration: 0 }));
+    await editOfficeFixture(page, page.locator('.react-flow__node[data-id="close-node"]'), 'VERIFY-SAVED ');
     await page.evaluate(async () => {
       await window.__rf.setViewport({ x: -5000, y: -3000, zoom: 0.8 });
       await (await import('/src/lib/persistence.ts')).flushLocalSaves();
@@ -170,12 +166,12 @@ try {
   const review = await openEditedDocument('save-profile');
   await review.locator('[data-window-exit]').getByRole('button', { name: '返回文档' }).click();
   const reader = review.locator('[data-reader-docked]');
-  await reader.locator('[data-superdoc-scroll]').getByText(/VERIFY-SAVED/).first().waitFor();
-  await reader.locator('[data-docx-save]').click();
-  await review.waitForFunction(() => {
-    const doc = document.querySelector('[data-reader-docked] [data-superdoc-scroll]').__docxSession;
-    return !doc.dirty && !doc.saving;
-  });
+  await reader.locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+  const input = review.frameLocator('[data-office-frame="close-attachment"] > iframe').getByRole('textbox');
+  assert.equal(await input.inputValue(), 'VERIFY-SAVED ');
+  await reader.locator('[data-office-save]').click();
+  await reader.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
+  assert.match(await review.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].editedText), /VERIFY-SAVED/);
   await review.evaluate(async () => { await (await import('/src/lib/persistence.ts')).flushLocalSaves(); });
   const savedExit = waitForExit(shell.process());
   await realExit(); await savedExit;
@@ -186,16 +182,41 @@ try {
   const dialog = draft.locator('[data-window-exit]');
   const discard = dialog.getByRole('button', { name: '放弃更改并关闭', exact: true });
   const confirm = dialog.getByText('放弃未保存的更改？', { exact: true });
+  const closeFile = dialog.getByRole('button', { name: '关闭文件', exact: true });
+  assert.equal(await discard.count(), 0, 'Canvas-wide discard must not skip a document review');
+  await closeFile.click();
+  const choice = draft.locator('[data-office-close-dialog]');
+  await choice.waitFor();
+  assert.ok(await choice.locator('[data-office-cancel]').evaluate(el => el === document.activeElement));
+  await draft.keyboard.press('Escape');
+  await choice.waitFor({ state: 'detached' });
+  await dialog.getByText(name, { exact: true }).waitFor();
+  assert.equal(await draft.evaluate(async () => (await import('/src/lib/office-document-session.ts')).pendingOfficeSessions()[0].dirty), true);
+  await closeFile.click();
+  await choice.locator('[data-office-discard]').click();
+  await dialog.getByRole('button', { name: '关闭窗口', exact: true }).waitFor();
+  assert.equal(await draft.evaluate(async () => (await import('/src/lib/office-document-session.ts')).pendingOfficeSessions().length), 0);
+  console.log('PASS a document must be reviewed separately, with focus on Cancel and Escape preserving the live draft');
+
+  // Only failed canvas writes allow a separate global discard decision.
+  await draft.evaluate(() => {
+    const target = 'thoughtdag:project:' + window.__projects.getState().activeId;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === target) throw new DOMException('Injected canvas write failure', 'QuotaExceededError');
+      return put.apply(this, arguments);
+    };
+    window.__store.getState().setAttachmentData('close-node', 'close-attachment', { name: '待保存.docx' });
+  });
   await discard.click(); await confirm.waitFor();
   assert.equal(await draft.evaluate(() => document.activeElement.textContent), '取消');
   await draft.keyboard.press('Escape');
-  await dialog.getByText(name, { exact: true }).waitFor();
-  assert.equal(await draft.evaluate(async () => (await import('/src/lib/docx-session.ts')).pendingDocxSessions()[0].dirty), true);
+  await confirm.waitFor({ state: 'detached' });
   await discard.click(); await confirm.waitFor();
   // A background edit can finish while the person is reviewing the warning.
   await draft.evaluate(async () => {
     window.__store.getState().setAttachmentData('close-node', 'close-attachment', { name: '修订计划.docx' });
-    await (await import('/src/lib/persistence.ts')).flushLocalSaves();
+    await (await import('/src/lib/persistence.ts')).flushLocalSaves().catch(() => {});
   });
   await discard.click();
   await dialog.getByRole('alert').getByText('待保存的内容已变化，请重新查看。', { exact: true }).waitFor();

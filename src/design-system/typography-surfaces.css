@@ -60,8 +60,7 @@
 }
 /* File metadata follows the reading curve. Original pages use their own
    document coordinates inside the file card, independent of its type size. */
-.material-content :is(.pdf-page-viewport, [data-document-rich-body], .docx-edit-preview-body)[data-type-surface='native-document'],
-.material-content [data-type-surface='docx-viewport'] {
+.material-content :is(.pdf-page-viewport, [data-document-rich-body], .docx-edit-preview-body)[data-type-surface='native-document'] {
   zoom: calc(1 / var(--canvas-conversation-scale, 1));
 }
 /* Node menus are siblings of the camera. Apply the camera and reading scales

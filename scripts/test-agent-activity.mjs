@@ -13,10 +13,9 @@ const uiStub = `export const useUiStore={getState:()=>({selectedModel:'codex/mod
 const stubs = {
   './context-builder': 'export const upstreamFingerprint=()=>"hash", upstreamParts=()=>[], recordParts=x=>x, recordsForAgent=x=>x, recordsWithTools=x=>x;',
   '../lib/context-bundle': 'export const sha256Hex=async()=>"hash", canonicalStringify=JSON.stringify;',
-  '../lib/highlight-match': 'export const pruneHighlights=x=>x;',
   '../lib/api': 'export const llmCallStream=(...args)=>globalThis.testStream(...args), declaresTools=()=>false;',
   '../lib/agents/harness-bridge': 'export const harnessOutbound=async()=>undefined, markHarnessTurn=()=>{}, stampHarnessTurn=()=>{}, isHarnessAgentModel=()=>false;',
-  '../lib/agents/agent-runtime': 'export const agentOutbound=async()=>undefined, adoptAgentTurn=async()=>false, deriveFollowupModel=d=>d?.model, isAgentModel=()=>true;',
+  '../lib/agents/agent-runtime': 'export const agentOutbound=async()=>undefined, adoptAgentTurn=async()=>false, deriveFollowupModel=d=>d?.model, isAgentModel=()=>true, runtimeOf=id=>id?.split("/")[0];',
   '../utils': 'export const countTokens=x=>x.length, activeSummary=()=>"";',
   '../lib/ui-store': uiStub,
   '../lib/use-models': 'export const getCachedModels=()=>null, availableExecutionModels=()=>[], getModelsOnce=async()=>({models:[],default:"codex/model"}), reconcileModelId=x=>x, describeModel=x=>x;',
@@ -29,7 +28,7 @@ const stubs = {
   '../lib/background-model': 'export const backgroundCall=async()=>({text:""}); export class BackgroundCallError extends Error{}',
   '../lib/ladder-context': 'export const ladderContextFor=()=>({});',
   '../i18n': 'export const t=x=>x, fmt=x=>x;',
-  '../lib/agents/waiting': 'export const notifyWaiting=()=>{};',
+  '../lib/agents/waiting': 'export const notifyWaiting=(request,nodeId)=>globalThis.notices.push([nodeId,request.id]);',
   '../lib/viewer': 'export const isViewerMode=false;',
   './projects': 'export const useProjects={getState:()=>({projects:[],activeId:"canvas"})};',
 };
@@ -37,7 +36,7 @@ const stubs = {
 try {
   const bundle = join(temp, 'activity.mjs');
   await build({
-    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration} from './store/streaming';`, resolveDir: join(root, 'src'), loader: 'ts' },
+    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration, triggerParadigmCascade} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';`, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
     plugins: [{ name: 'isolated-host', setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
@@ -62,7 +61,7 @@ try {
   });
   globalThis.window = { location: { origin: 'http://localhost' }, setTimeout, addEventListener() {}, dispatchEvent() {} };
   globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
-  const { activeAgentActivity, originalQuestionBeforeInstructions, upsertAgentActivity, settleAgentActivity, recoverInterruptedAgentRun, agentCallStream, installAgentsHttpBridge, runNodeGeneration, captureImportedCodexVisuals, activeCodexVisuals } = await import(pathToFileURL(bundle));
+  const { activeAgentActivity, originalQuestionBeforeInstructions, upsertAgentActivity, settleAgentActivity, recoverInterruptedAgentRun, agentCallStream, installAgentsHttpBridge, runNodeGeneration, triggerParadigmCascade, visibleHighlights, captureImportedCodexVisuals, activeCodexVisuals } = await import(pathToFileURL(bundle));
   const item = (id, extra = {}) => ({ id, kind: 'command', status: 'running', command: 'npm run build', startedAt: 100, ...extra });
   const ordered = upsertAgentActivity(upsertAgentActivity([], item('a')), item('b'));
   assert.deepEqual(upsertAgentActivity(ordered, item('a', { output: 'ready', status: 'completed' })).map(x => x.id), ['a', 'b']);
@@ -116,12 +115,30 @@ try {
   await assert.rejects(invoke('overflow'), /buffer overflowed/);
 
   const stateFor = () => ({ nodes: [{ id: 'n', data: { question: 'q', response: '', responses: [], responseIndex: -1, isLoading: true, attachments: [], recall: false, stepKind: 'prompt' } }], edges: [], logEvent() {}, settleNode() {}, setSummary() {}, setLadder() {} });
-  async function generate(stream, initial = stateFor(), opts = {}) {
-    globalThis.testStream = stream;
+  async function generate(stream, initial = stateFor(), opts = {}, onStart) {
+    globalThis.testStream = (...args) => {
+      if (onStart) state = onStart(state);
+      return stream(...args);
+    };
     let state = initial;
     await runNodeGeneration(patch => { state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }; }, () => state, 'n', { question: 'q', messages: [{ role: 'user', content: 'q' }], ...opts });
     return () => state.nodes[0].data;
   }
+  globalThis.notices = [];
+  const retry = stateFor();
+  retry.nodes[0].data.pendingApprovals = [{ id: 'q1', name: 'old run' }];
+  const decisions = await generate(async (_messages, _chunk, _signal, _images, callbacks) => {
+    callbacks.onApproval({ id: 'q1', kind: 'confirm', name: 'new run' });
+    callbacks.onApproval({ id: 'q1', kind: 'confirm', name: 'duplicate' });
+    callbacks.onApproval({ id: 'q2', kind: 'form' });
+    callbacks.onApprovalDecided({ id: 'q1', outcome: 'rejected' });
+    callbacks.onApprovalDecided({ id: 'rule', outcome: 'allowed-session', auto: true });
+    throw new DOMException('Stopped', 'AbortError');
+  }, retry);
+  assert.deepEqual(globalThis.notices, [['n', 'q1'], ['n', 'q2']]);
+  assert.equal(decisions().approvals[0].name, 'new run');
+  assert.equal(decisions().pendingApprovals, undefined);
+  console.log('PASS fresh approvals only, no duplicate or automatic alerts, cleared on stop');
   const failed = await generate(async (_messages, chunk, _signal, _images, callbacks) => {
     chunk('A', 'A');
     callbacks.onAgentActivity(item('cmd'));
@@ -157,6 +174,7 @@ try {
     callbacks.onToolCall('web_search', 'example query');
     chunk(literalAnswer, literalAnswer);
     callbacks.onGatewaySearch();
+    callbacks.onRunCompleted();
     return literalAnswer;
   });
   assert.deepEqual(completedSearch().responses, [literalAnswer], 'an answer resembling an old status line stays verbatim');
@@ -166,6 +184,45 @@ try {
   Object.assign(rerun.nodes[0].data, { response: 'old answer', responses: ['old answer'], responseIndex: 0 });
   const rerunStopped = await generate(async () => { throw new DOMException('Stopped', 'AbortError'); }, rerun);
   assert.deepEqual(rerunStopped().responses, ['old answer', 'node.stoppedPlaceholder'], 'a cancelled rerun preserves the prior version without claiming it as new output');
+  for (const mode of ['append', 'replace', 'interrupted']) {
+    const initial = stateFor();
+    const data = initial.nodes[0].data;
+    const guide = (id, versionKey) => ({ id, text: 'Check ' + id, target: { versionKey }, attachments: [] });
+    const mark = id => ({ id, text: 'Check ' + id, source: 'question', guidanceId: id });
+    Object.assign(data, { question: canonicalQuestion, questions: [canonicalQuestion], agentActivities: [instructions],
+      responses: ['Earlier answer'], response: 'Earlier answer', responseIndex: 0, summaryTopics: ['old'],
+      promptVersions: ['previous-version'], promptGuidance: [guide('before', 'previous-version')],
+      highlights: [mark('before'), { id: 'legacy', text: 'compatibility', source: 'question' }] });
+    const runs = [];
+    initial.nodes.push({ id: 'child', data: { stepKind: 'prompt', question: 'Next', response: '' } });
+    initial.edges.push({ id: 'next', source: 'n', target: 'child' });
+    initial.rerunNode = id => runs.push(id);
+    let successes = 0;
+    const final = await generate(async (_messages, _chunk, _signal, _images, cb) => {
+      if (mode !== 'interrupted') cb.onRunCompleted();
+      return 'New answer';
+    }, initial, { versionMode: mode === 'append' ? mode : 'replace', onSuccess: () => successes++ }, state => {
+      const current = state.nodes[0].data;
+      assert.ok(current.livePromptVersion);
+      const updated = { ...current, promptGuidance: [...current.promptGuidance, guide('live', current.livePromptVersion)],
+        highlights: [...current.highlights, mark('live')] };
+      return { ...state, nodes: [{ ...state.nodes[0], data: updated }, ...state.nodes.slice(1)] };
+    });
+    const keepOld = mode !== 'replace';
+    assert.deepEqual(final().promptVersions.slice(0, -1), keepOld ? ['previous-version'] : []);
+    assert.deepEqual(final().summaryTopics, keepOld ? ['old', undefined] : [undefined]);
+    assert.deepEqual(final().highlights.map(item => item.guidanceId), keepOld ? ['before', 'activity:u2', 'live'] : ['live']);
+    assert.deepEqual(visibleHighlights(final()).map(item => item.id), ['live']);
+    assert.equal(successes, mode === 'interrupted' ? 0 : 1);
+    assert.deepEqual(runs, mode === 'interrupted' ? [] : ['child']);
+    if (mode === 'interrupted') {
+      const sibling = { id: 'sibling', data: { response: 'finished' } };
+      triggerParadigmCascade(() => ({ ...initial, nodes: [{ id: 'n', data: final() }, initial.nodes[1], sibling],
+        edges: [...initial.edges, { source: 'sibling', target: 'child' }] }), 'sibling');
+      assert.deepEqual(runs, [], 'a later sibling must not resume an interrupted parent');
+    }
+  }
+  console.log('PASS instruction and legacy marks survive append, replacement and interruption in the owning versions only');
   const history = stateFor();
   Object.assign(history.nodes[0].data, { response: 'earlier', responses: ['earlier'], responseIndex: 0, agentActivities: [[item('earlier', { status: 'completed' })]] });
   history.nodes[0].data.responseDurationsMs = [1368000];
@@ -182,7 +239,35 @@ try {
   assert.equal(liveRerun.agentActivity[0].status, 'running');
   const recoveredPartial = recoverInterruptedAgentRun({ ...liveRerun, restreaming: undefined, response: 'actual partial' }, 'stopped', 300);
   assert.equal(recoveredPartial.responses[1], 'actual partial');
-  const complete = await generate(async (_messages, _chunk, _signal, _images, callbacks) => { callbacks.onAgentActivity(item('new')); return 'new answer'; }, history, { versionMode: 'append' });
+  const apiRerun = { ...liveRerun, agentActivity: [], livePromptVersion: 'next',
+    promptVersions: ['previous'], summary: 'Previous result', references: [{ url: 'https://example.org' }],
+    promptGuidance: [{ id: 'prior', target: { versionKey: 'previous' }, text: 'old instruction' },
+      { id: 'active', target: { versionKey: 'next' }, text: 'live instruction' }],
+    highlights: ['prior', 'active'].map(guidanceId => ({ id: guidanceId, source: 'question', guidanceId, text: 'instruction' })) };
+  const interrupted = recoverInterruptedAgentRun({ ...apiRerun, restreaming: undefined, response: 'partial' }, 'stopped', 300);
+  assert.deepEqual(interrupted.responses, ['earlier', 'partial']);
+  assert.deepEqual(interrupted.interruptedResponses, [false, true]);
+  assert.deepEqual(interrupted.promptVersions, ['previous', 'next']);
+  assert.deepEqual(interrupted.summaries, ['Previous result', undefined]);
+  assert.equal(interrupted.summary, undefined);
+  assert.equal(interrupted.references, undefined);
+  assert.deepEqual(interrupted.priorReferences, [apiRerun.references]);
+  assert.deepEqual(visibleHighlights(interrupted).map(mark => mark.id), ['active']);
+  assert.deepEqual(visibleHighlights({ ...interrupted, responseIndex: 0 }).map(mark => mark.id), ['prior']);
+  const marked = recoverInterruptedAgentRun({ ...apiRerun, restreaming: false, response: 'partial',
+    highlights: [...apiRerun.highlights, { id: 'old-answer', text: 'earlier' }, { id: 'still-there', text: 'ar' }] }, 'stopped', 300);
+  assert.deepEqual(visibleHighlights(marked).map(mark => mark.id), ['active', 'still-there']);
+  assert.deepEqual(visibleHighlights({ ...marked, responseIndex: 0, response: 'earlier' }).map(mark => mark.id), ['prior', 'old-answer', 'still-there']);
+  assert.equal(interrupted.livePromptVersion, undefined);
+  assert.equal(recoverInterruptedAgentRun(interrupted, 'stopped'), interrupted);
+  assert.deepEqual(recoverInterruptedAgentRun(apiRerun, 'stopped').responses, ['earlier', 'stopped']);
+  const reserved = { ...apiRerun, livePromptVersion: undefined };
+  assert.equal(recoverInterruptedAgentRun(reserved, 'stopped'), reserved);
+  const complete = await generate(async (_messages, _chunk, _signal, _images, callbacks) => {
+    callbacks.onAgentActivity(item('new'));
+    callbacks.onRunCompleted();
+    return 'new answer';
+  }, history, { versionMode: 'append' });
   assert.deepEqual(complete().agentActivities.map(entries => entries[0].id), ['earlier', 'new']);
   assert.equal(complete().responseDurationsMs[0], 1368000);
   assert.ok(Number.isFinite(complete().responseDurationsMs[1]) && complete().responseDurationsMs[1] >= 0);
@@ -202,6 +287,7 @@ try {
   } };
   const visualStream = async (_messages, _chunk, _signal, _images, callbacks) => {
     callbacks.onAgentSession({ runtime: 'codex', sessionId, cwd: 'D:/fixture' });
+    callbacks.onRunCompleted();
     return 'Preview\n\n' + marker;
   };
   const v1 = (await generate(visualStream))();

@@ -109,9 +109,13 @@ export interface NodeSlice {
 
 export interface AddQuestionOptions {
   parentId?: string;
+  anchor?: ThoughtNode['data']['anchor'];
+  preserveSelection?: boolean;
+  /** Called once after inserting the question, before generation starts. */
+  onCreated?: (nodeId: string) => void;
   /** The execution choice for this question takes precedence over inherited settings. */
   execution?: { executionKind: 'api' | 'codex'; model?: string; agentOptions?: AgentTurnOptions }
-    | { executionKind?: undefined; model: string; agentOptions?: undefined };
+    | { executionKind?: undefined; model: string; agentOptions?: AgentTurnOptions };
   initialAttachments?: Attachment[];
   excludeAllInheritedAttachments?: boolean;
   /** @-mentioned node ids: any not already in the new node's context get a

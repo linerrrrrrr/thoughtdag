@@ -100,12 +100,14 @@ export function questionExecutionPatch(
   const { model, agentOptions } = selection;
   const previousKind = nodeExecutionKind(data);
   const kind = model ? modelExecutionKind(model) : previousKind;
-  const effectiveModel = kind === 'codex' ? resolveNodeModel({ ...data, model, executionKind: kind }, globalModel, models) : undefined;
+  const effectiveModel = kind === 'codex' ? resolveNodeModel({ ...data, model, executionKind: kind }, globalModel, models) : model;
+  const prefix = runtimePrefix(effectiveModel);
+  const localAgent = kind === 'codex' || prefix === 'pi/' || prefix === 'claude/';
   const sameRuntime = !model || !data.agentSession || runtimePrefix(model) === sourcePrefix({ agentSession: data.agentSession });
   return {
     model,
     executionKind: kind === 'legacy-agent' ? undefined : kind,
-    agentOptions: kind === 'codex' ? supportedAgentOptions(agentOptions, models.find(choice => choice.id === effectiveModel)) : undefined,
+    agentOptions: localAgent ? supportedAgentOptions(agentOptions, models.find(choice => choice.id === effectiveModel)) : undefined,
     agentSession: kind === previousKind && sameRuntime ? data.agentSession : undefined,
   };
 }

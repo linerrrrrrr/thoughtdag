@@ -403,7 +403,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               <div className="material-preview nowheel" data-content-body>
                 <div data-cursor="text" className="markdown-body text-body text-ink nopan">
                   {data.question
-                    ? <HighlightedMarkdown content={data.question} highlights={new Set(data.highlights?.filter(mark => !mark.attachmentId).map(mark => mark.text))} />
+                    ? <HighlightedMarkdown content={data.question} highlights={(data.highlights ?? []).filter(mark => !mark.attachmentId)} />
                     : <span className="text-ink-faint italic text-body">{t('content.markdownPlaceholder')}</span>}
                 </div>
               </div>

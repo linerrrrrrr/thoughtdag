@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
@@ -15,15 +15,13 @@ import RelatedSection from './RelatedSection';
 import QuestionSection from './QuestionSection';
 import ResponseSection from './ResponseSection';
 import NodeHighlightsSection from '../NodeHighlightsSection';
-import { canHighlightConversation, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../../lib/use-text-highlighter';
+import { canHighlightConversation, conversationHighlightScope, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../../lib/use-text-highlighter';
 import HeaderActions from './HeaderActions';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { getNodeNameSource } from '../../lib/node-display-name';
 import { questionPresentation } from '../../lib/question-presentation';
 import NodeMetadataEditor from '../NodeMetadataEditor';
 import ConversationSplit from '../ConversationSplit';
-import { GuidanceBubbles } from '../prompt-queue/GuidanceBubbles';
-import { shownGuidance } from '../../lib/prompt-queue/canvas-data';
 import ReadingPanelShell from './ReadingPanelShell';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../../lib/agent-activity';
 import { focusPanelTabs, handleFocusPanelTabKey, type FocusPanelTab } from '../../lib/focus-panel-tabs';
@@ -41,6 +39,17 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
   const contentRef = useRef<HTMLDivElement>(null);
   const tabsId = useId();
   const [tab, setTab] = useState<FocusPanelTab>('conversation');
+  const approvalId = useUiStore(s => s.panelNodeId === nodeId ? s.panelApprovalId : undefined);
+  if (approvalId && tab !== 'conversation') setTab('conversation');
+  useLayoutEffect(() => {
+    if (!approvalId || inactive) return;
+    const card = contentRef.current?.querySelector<HTMLElement>(`[data-approval-card="${CSS.escape(approvalId)}"]`);
+    const frame = requestAnimationFrame(() => {
+      if (card?.isConnected) card.scrollIntoView({ block: 'start', inline: 'nearest' });
+      useUiStore.setState({ panelApprovalId: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [approvalId, inactive]);
   // This working panel can outlive its opener; restoring stale canvas focus would reselect it.
   useDismissableLayer({ open: !inactive, refs: [panelRef], dismissOnOutside: false, restoreFocus: false,
     onDismiss: () => useUiStore.getState().setPanelOpen(false) });
@@ -60,11 +69,12 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
   const node = snapshotNode ?? nodes.find((n) => n.id === nodeId);
   const canHighlight = !!node && canHighlightConversation(node.data);
   const highlighter = useTextHighlighter({
-    scopeKey: JSON.stringify([nodeId, node?.data.responseIndex, node?.data.question, node?.data.response]),
+    nodeId,
+    scopeKey: conversationHighlightScope(nodeId, node?.data),
     enabled: !inactive && canHighlight && tab === 'conversation',
     surfaceRef: contentRef,
   });
-  const { questionHighlights, responseHighlights: highlightedTexts } = useConversationHighlights(node?.data.highlights);
+  const { highlights, questionHighlights, responseHighlights: highlightedTexts } = useConversationHighlights(node?.data);
 
   if (!node) {
     return null;
@@ -112,16 +122,16 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
               name={getNodeNameSource(data, t('ctx.unnamedNode'))}
               preview={data.displaySummary ?? activeSummary(data)} overview={false}
               open={metadataOpen} onOpenChange={setMetadataOpen} variant="panel" />
-            {(hasConversationHighlightText(data) || data.highlights.length > 0) && <NodeHighlightsSection
-              nodeId={nodeId} highlights={data.highlights} highlightMode={data.highlightMode}
+            {(hasConversationHighlightText(data) || highlights.length > 0) && <NodeHighlightsSection
+              nodeId={nodeId} highlights={highlights} highlightMode={data.highlightMode}
               highlighter={highlighter} canHighlight={canHighlight} />}
             <AgentSessionLine data={data} />
             <HandoffLine nodeId={nodeId} data={data} />
           </div>
-          <div data-cursor="native" onMouseUp={event => highlighter.markConversationSelection(event, nodeId)}
+          <div data-cursor="native" onMouseUp={highlighter.markSelection}
             className={`focus-panel-conversation${hasAnswer ? '' : ' focus-panel-conversation--unsplit'}`}>
             <ConversationSplit nodeId={nodeId} surface="panel" enabled={hasAnswer} questionEditing={questionEditing}
-              question={<>
+              question={
                 <QuestionSection
                   nodeId={nodeId}
                   data={data}
@@ -129,8 +139,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
                   penActive={highlighter.active}
                   displayQuestion={originalQuestionBeforeInstructions(data.question, activeAgentActivity(data))}
                 />
-                {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={nodeId} records={shownGuidance(data)} base={data.agentSession?.cwd ?? data.importSource?.cwd} canvas={false} />}
-              </>}
+              }
               answer={
                 <ResponseSection
                   nodeId={nodeId}
@@ -138,7 +147,6 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
                   hasMultipleVersions={hasMultipleVersions}
                   highlightedTexts={highlightedTexts}
                   highlighter={highlighter}
-                  questionHighlights={questionHighlights}
                   onFocusNode={onFocusNode}
                 />
               }

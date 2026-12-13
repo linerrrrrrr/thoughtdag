@@ -1,4 +1,4 @@
-// Test only the unpacked, x64 native evaluation build. No installer, update,
+// Test the unpacked x64 native build in an isolated profile. No installer, update,
 // external documents, office configuration, protocol registration or live profile.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -11,11 +11,14 @@ import { digest } from '../runtime/embedded-office.mjs';
 import { nativeCatalogDigest, readNativeCatalog } from '../runtime/native-office.mjs';
 
 assert.equal(process.platform, 'win32');
-const directory = path.resolve(process.env.THOUGHTDAG_OFFICE_TEST_DIR || 'desktop/out/native-validation/win-unpacked');
+const standard = process.argv.includes('--standard');
+const variant = standard ? 'native' : 'native-evaluation';
+const directory = path.resolve(process.env.THOUGHTDAG_OFFICE_TEST_DIR ||
+  (standard ? 'desktop/out/win-unpacked' : 'desktop/out/native-validation/win-unpacked'));
 const executablePath = path.join(directory, 'ThoughtDAG.exe');
 const payload = path.join(directory, 'resources', 'payload');
 const native = path.join(payload, 'native-office');
-assert.ok(existsSync(executablePath), 'First build the native Windows evaluation package');
+assert.ok(existsSync(executablePath), 'First build the Windows package for ' + variant);
 const archive = await readFile(path.join(directory, 'resources', 'app.asar'));
 const main = await readFile('desktop/main.js');
 assert.ok(archive.includes(main), 'Refuse a stale shell with unverified Windows protocol registration behavior');
@@ -25,16 +28,17 @@ assert.equal(bridge, digest(await readFile(bridgeFile)), 'The bridge in the pack
 assert.match(main.toString(), /dataDirArg && process\.env\.THOUGHTDAG_ISOLATED_TEST === '1'/);
 assert.match(main.toString(), /if \(!isolatedTest\) \{\s+if \(process\.defaultApp/);
 assert.match(main.toString(), /if \(app\.isPackaged && !isolatedTest[^)]*\) \{\s+setupAutoUpdate\(/);
-assert.ok(archive.includes('"documentRuntime":"native-evaluation"') || archive.includes('"documentRuntime": "native-evaluation"'));
-for (const name of ['.env', '.env.local', 'office/catalog.json']) assert.ok(!existsSync(path.join(payload, name)), 'Unexpected ' + name);
+assert.ok(archive.includes('"documentRuntime":"' + variant + '"') || archive.includes('"documentRuntime": "' + variant + '"'),
+  'The selected Windows package must use the requested document runtime: ' + variant);
+for (const name of ['.env', '.env.local', 'office/catalog.json', 'runtime/status-pages/office-bridge.js']) assert.ok(!existsSync(path.join(payload, name)), 'Unexpected ' + name);
 const catalog = await readNativeCatalog(native);
 for (const [name, expected] of catalog) assert.equal(digest(await readFile(path.join(native, name))), expected, name);
 
-const output = path.resolve('local-tests/office-native/desktop');
+const output = path.resolve('local-tests/office-native', standard ? 'desktop-standard' : 'desktop');
 await mkdir(output, { recursive: true });
 const root = await mkdtemp(path.join(output, 'isolated-'));
 const report = {
-  installed: false, cleanWindowsVerified: false, build: 'unpacked Windows x64 native evaluation',
+  installed: false, cleanWindowsVerified: false, build: 'unpacked Windows x64 ' + variant,
   network: 'Chromium DNS blocked except loopback, external renderer requests intercepted',
   nativeCatalogDigest, filesInCatalog: catalog.size, bridge, executable: digest(await readFile(executablePath)),
   errors: [], blocked: [], launches: [], acknowledgements: 0, timings: {}, files: {},
@@ -69,6 +73,13 @@ async function launch(workspace) {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],
   });
   const context = shell.context();
+  // The standard shell can request a public repository star count. Seed its
+  // existing cache so every request outside loopback remains a test failure.
+  if (standard) await context.addInitScript(() => {
+    if (window.top === window && location.hostname === '127.0.0.1') {
+      localStorage.setItem('thoughtdag.githubStars', JSON.stringify({ stars: 0, at: Date.now() }));
+    }
+  });
   await context.routeWebSocket('**', socket => socket.close());
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -149,6 +160,7 @@ async function open(format, recovered = false) {
   ]);
   const remote = await response.json();
   assert.equal(remote.native, true);
+  assert.equal(await page.locator('[data-superdoc-editor], [data-docx-toolbar]').count(), 0);
   assert.equal(remote.config.document.fileType, format);
   assert.match(remote.embeddedOrigin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.notEqual(remote.embeddedOrigin, new URL(page.url()).origin);

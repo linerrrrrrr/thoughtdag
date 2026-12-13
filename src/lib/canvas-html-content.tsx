@@ -12,7 +12,7 @@ import { fmt, t } from '../i18n';
 import FileAttachmentHeader from '../components/FileAttachmentHeader';
 import PdfDocumentView from '../components/PdfDocumentView';
 import { NotebookCells } from '../components/NotebookView';
-import type { Attachment, ThoughtData, ThoughtNode } from '../types';
+import type { Attachment, Highlight, ThoughtData, ThoughtNode } from '../types';
 import { activeSummary, formatStamp } from '../utils';
 import { isDocxDocument, documentCopyText } from './document-copy';
 import { hasNativeOfficeSource } from './office-formats';
@@ -25,9 +25,11 @@ import { renderPdfReadingPages } from './canvas-html-pdf';
 import { normalizeMath } from './markdown-math';
 import { foldToolCalls } from './tool-markup';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from './agent-activity';
+import { instructionId } from './question-passages';
+import { shownGuidance } from './prompt-queue/canvas-data';
 import { embeddedImage, type canvasHtmlAssets } from './canvas-html-assets';
 import { basenameOf, localTargetOf, rehypeLocalFiles } from './local-target';
-import { docxPagePictures, htmlPagePictures, officePagePictures } from './canvas-html-document-pages';
+import { htmlPagePictures, officePagePictures } from './canvas-html-document-pages';
 import { remarkFileCitations } from './remark-file-citations';
 import { remarkSourceListNumbers } from './remark-source-list-numbers';
 import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
@@ -35,7 +37,7 @@ import { findRichHighlightRange } from './document-highlights';
 import { overviewRulerMarks } from './overview-ruler';
 import { isMarkdownAttachment } from './ruler-chapters';
 import { indexRulerHeadings, remarkRulerHeadings, rulerHeadingAttributes } from './ruler-heading-navigation';
-import { attachmentHighlights, conversationHighlightTexts } from './highlight-match';
+import { attachmentHighlights, conversationHighlights, visibleHighlights } from './highlight-match';
 
 export function escapeHtml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -85,7 +87,7 @@ const readingSchema = {
 const readingRemarkPlugins = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
 const questionRemarkPlugins = [...readingRemarkPlugins, remarkSourceListNumbers];
 
-function readingMarkdown(source: string, highlights: string[] = [], base?: string, remarkPlugins: PluggableList = readingRemarkPlugins) {
+function readingMarkdown(source: string, highlights: Highlight[] = [], base?: string, remarkPlugins: PluggableList = readingRemarkPlugins) {
   const plugins: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, readingSchema],
     rehypeHighlight, rehypeKatex];
   if (highlights.length) plugins.push([rehypeUserHighlights, highlights]);
@@ -110,7 +112,7 @@ function readingMarkdown(source: string, highlights: string[] = [], base?: strin
     }}>{text}</ReactMarkdown>;
 }
 
-function markdown(source: string, highlights: string[] = [], base?: string, remarkPlugins?: PluggableList): string {
+function markdown(source: string, highlights: Highlight[] = [], base?: string, remarkPlugins?: PluggableList): string {
   return source.trim() ? renderToStaticMarkup(readingMarkdown(source, highlights, base, remarkPlugins)) : '';
 }
 
@@ -149,7 +151,7 @@ async function docxBody(att: Attachment): Promise<string> {
       const arrayBuffer = Uint8Array.from(atob(bytes), char => char.charCodeAt(0)).buffer;
       const { value } = await mammoth.convertToHtml({ arrayBuffer }, { styleMap: ['highlight => mark', 'u => u'] });
       const text = await richBody(await restoreDocxImageSizes(arrayBuffer, value));
-      const pages = await docxPagePictures(att, new Uint8Array(arrayBuffer)).catch(() => '');
+      const pages = await officePagePictures(att, bytes).catch(() => '');
       return pages ? pages + disclosure(t('reader.viewText'), text) : text;
     } catch { /* An older or damaged document can still have a readable saved copy. */ }
   }
@@ -198,7 +200,7 @@ async function htmlMaterial(source: string, assets: ReturnType<typeof canvasHtml
   return pages ? `<div class="reader-original-pages"><div class="w-full">${pages}</div></div>` + disclosure(t('reader.viewText'), text) : text;
 }
 
-async function attachmentBody(nodeId: string, att: Attachment, highlights: string[], assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
+async function attachmentBody(nodeId: string, att: Attachment, highlights: Highlight[], assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
   if (att.opaqueFile) return markdown(att.extractedText ?? '', highlights);
   if (isDocxDocument(att)) return docxBody(att);
   if (hasNativeOfficeSource(att)) {
@@ -247,12 +249,13 @@ async function attachmentBody(nodeId: string, att: Attachment, highlights: strin
 
 function conversation(data: ThoughtData): string {
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
-  const questions = [...conversationHighlightTexts(data.highlights, 'question')];
-  const responses = [...conversationHighlightTexts(data.highlights, 'response')];
+  const highlights = visibleHighlights(data);
+  const questions = conversationHighlights(highlights, 'question');
+  const responses = conversationHighlights(highlights, 'response');
   const pair = (question: string, answer: string, current: boolean, reasoning?: string | null, guidance = shownGuidance(data)) =>
     !question && !answer && !reasoning && !guidance.length ? '' :
     '<div class="reading-turn">' + (question ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ' data-reading-question' : ''}>${markdown(question, current ? questions : [], base, questionRemarkPlugins)}</div></div>` : '') +
-    guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body">${markdown(record.text, [], base, questionRemarkPlugins)}</div></div>` : '').join('') +
+    guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ` data-reading-question data-prompt-guidance-turn="${escapeHtml(record.id)}"` : ''}>${markdown(record.text, current ? conversationHighlights(highlights, 'question', record.id) : [], base, questionRemarkPlugins)}</div></div>` : '').join('') +
     (reasoning ? disclosure(t('node.reasoning'), markdown(reasoning)) : '') +
     (answer.trim() ? `<div class="conversation-answer markdown-body"${current ? ' data-reading-answer' : ''}>${markdown(answer, current ? responses : [], base)}</div>` : '') + '</div>';
   const activity = activeAgentActivity(data).filter(entry => entry.kind !== 'user' || !entry.requestId);
@@ -262,8 +265,9 @@ function conversation(data: ThoughtData): string {
     const heading = entry.title || t('activity.event');
     const command = entry.command ? `<pre>${escapeHtml(entry.command)}</pre>` : '';
     const output = entry.output ? `<pre>${escapeHtml(entry.output)}</pre>` : '';
+    const guidanceId = instructionId(entry);
     const text = entry.kind === 'user' && entry.status === 'completed'
-      ? `<div data-reading-question>${markdown(entry.text ?? '', questions, base)}</div>` : markdown(entry.text ?? '');
+      ? `<div data-reading-question data-prompt-guidance-turn="${escapeHtml(guidanceId)}">${markdown(entry.text ?? '', conversationHighlights(highlights, 'question', guidanceId), base)}</div>` : markdown(entry.text ?? '');
     return `<section><strong>${escapeHtml(heading)}</strong>${command}${text}${output}</section>`;
   }).join(''));
   const versions = data.responses ?? [];
@@ -283,8 +287,8 @@ function conversation(data: ThoughtData): string {
 }
 
 /** Mark each text run separately so formatted passages can span links or table cells. */
-function anchorReadingRange(range: Range, index: number, color?: string, nativeFormatting = false) {
-  const runs = highlightedTextRuns(range, nativeFormatting);
+function anchorReadingRange(range: Range, index: number, color?: string) {
+  const runs = highlightedTextRuns(range);
   const anchor = document.createElement('span');
   anchor.dataset.rulerTarget = String(index);
   if (!runs.length) { range.collapse(true); range.insertNode(anchor); return; }
@@ -302,7 +306,7 @@ function anchorReadingRange(range: Range, index: number, color?: string, nativeF
 
 /** Render a node from the snapshot, reading bulky attachments only as needed. */
 export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadigmStep: boolean, assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
-  const highlights = (data.highlights ?? []).filter(mark => !mark.attachmentId).map(mark => mark.text).filter(Boolean);
+  const highlights = visibleHighlights(data).filter(mark => !mark.attachmentId && mark.text);
   let body = '';
   switch (data.stepKind) {
     case 'python':
@@ -337,11 +341,11 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
   }
   for (const att of [...(data.attachments ?? []), ...shownGuidance(data).flatMap(record => record.attachments)]) {
     const marks = attachmentHighlights(data, att.id);
-    const content = await attachmentBody(id, att, marks.map(mark => mark.text), assets);
+    const content = await attachmentBody(id, att, marks, assets);
     const header = renderToStaticMarkup(<FileAttachmentHeader attachment={att} />);
     body += `<section class="reading-attachment">${header}<div data-reading-file="${escapeHtml(att.id)}">${content}</div>${disclosure(t('reader.digest'), markdown(att.digest ?? ''))}</section>`;
   }
-  if (highlights.length) body += disclosure(t('highlight.title'), `<ul>${highlights.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>`);
+  if (highlights.length) body += disclosure(t('highlight.title'), `<ul>${highlights.map(mark => `<li>${escapeHtml(mark.text)}</li>`).join('')}</ul>`);
   const summary = data.displaySummary ?? activeSummary(data);
   if (summary?.trim()) body = disclosure(t('node.summaryLabel'), `<p class="reading-summary">${escapeHtml(summary)}</p>`) + body;
   if (!body) return `<p>${escapeHtml(t('reader.empty'))}</p>`;
@@ -369,7 +373,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
     }
     if (mark.source === 'question') {
       const scope = template.content.querySelectorAll<HTMLElement>('[data-reading-question]');
-      const range = findHighlightedPassage(scope, mark.text, mark.occurrence);
+      const range = findHighlightedPassage(scope, mark.text, mark.occurrence, mark.guidanceId);
       if (range) anchorReadingRange(range, index, mark.color);
       return;
     }
@@ -385,8 +389,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
     const saved = file ? file.documentHighlights?.find(item => item.id === mark.documentMarkId) : undefined;
     const nativeRange = saved && findRichHighlightRange(scope, saved);
     const range = nativeRange || findHighlightedPassage([scope.querySelector<HTMLElement>('[data-pdf-text]') ?? scope], mark.text, mark.occurrence);
-    if (range) anchorReadingRange(range, index, mark.color, !!nativeRange);
+    if (range) anchorReadingRange(range, index, mark.color);
   });
   return template.innerHTML;
 }
-import { shownGuidance } from './prompt-queue/canvas-data';

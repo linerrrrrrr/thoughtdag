@@ -1,9 +1,12 @@
 import { appSettings } from './disk-storage';
+import { isViewerMode } from './viewer-mode';
 import { create } from 'zustand';
 import { browserRenderStore } from './browser-render-store';
-import type { NodeDetailLevel } from '../types';
+import type { AgentRuntime, NodeDetailLevel } from '../types';
+import { readAgentEffortDefaults, withAgentEffortDefault, type AgentEffortDefaults } from './agent-effort';
 import type { QuestionExecutionSelection } from './node-execution';
 import type { OverviewRulerMark } from './overview-ruler';
+import type { JudgeSettings } from './judge';
 
 interface ReaderJump {
   officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
@@ -42,10 +45,16 @@ const WEB_SEARCH_KEY = 'thoughtdag.webSearch';
 const SCHOLAR_SEARCH_KEY = 'thoughtdag.scholarSearch';
 const RECALL_KEY = 'thoughtdag.recall';
 const JUDGE_KEY = 'thoughtdag.judge';
+// Only non-secret preferences belong in browser or disk-backed settings.
+function judgePreferences({ enabled, provider, prevProvider, cloudflareAccount, customUrl, customModel }: JudgeSettings) {
+  return JSON.stringify({ enabled, provider, prevProvider, cloudflareAccount, customUrl, customModel });
+}
 const MODEL_KEY = 'thoughtdag.model';
-const EFFORT_KEY = 'thoughtdag.agentEffort';
-/** The effort level for the next agent turn, in that runtime's own words; '' = the runtime's own default. */
-export type AgentEffort = string;
+const EFFORT_DEFAULTS_KEY = 'thoughtdag.agentEffortDefaults';
+function saveAgentEffortDefaults(agentEffortDefaults: AgentEffortDefaults) {
+  appSettings.setItem(EFFORT_DEFAULTS_KEY, JSON.stringify(agentEffortDefaults));
+  return { agentEffortDefaults };
+}
 export type SettingsSection = 'general' | 'nodes' | 'edges' | 'office' | 'providers' | 'agents' | 'judge' | 'tools';
 const MCP_KEY = 'thoughtdag.mcpTools';
 try { appSettings.removeItem('thoughtdag.autoRefreshPaused'); } catch { /* Retired preference has no runtime effect. */ }
@@ -94,6 +103,7 @@ interface UiState {
   attachmentTarget: import('./attachment-open-target').AttachmentOpenTarget | null;
   panelOpen: boolean;
   panelNodeId: string | null;
+  panelApprovalId?: string;
   /** Half-typed inputs keyed by surface (e.g. follow:<nodeId>) — survive
       node/panel switches within the session, cleared on submit. */
   drafts: Record<string, string>;
@@ -117,7 +127,7 @@ interface UiState {
   readerWidth: number;
   /** Selected LLM id; null = server default. */
   selectedModel: string | null;
-  agentEffort: AgentEffort;
+  agentEffortDefaults: AgentEffortDefaults;
   dismissToast: (id: string) => void;
   resolveConfirm: (ok: boolean) => void;
   setTutorialOpen: (open: boolean) => void;
@@ -233,7 +243,8 @@ interface UiState {
   setReaderWidth: (w: number) => void;
   setPanelOpen: (open: boolean, nodeId?: string) => void;
   setSelectedModel: (model: string | null) => void;
-  setAgentEffort: (level: AgentEffort) => void;
+  setAgentEffortDefault: (runtime: AgentRuntime, level: string, provider?: string) => void;
+  resetAgentEffortDefaults: (runtimes: readonly AgentRuntime[]) => void;
 }
 
 export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
@@ -255,8 +266,20 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setRecallOverride: (o) => set((s) => ({ recallOverride: o === null ? null : { ...(s.recallOverride ?? {}), ...o } })),
   judge: (() => {
     const base = { enabled: true, provider: 'none' as const, openrouterKey: '', typesafeKey: '', cloudflareAccount: '', cloudflareToken: '', customUrl: '', customKey: '', customModel: '' };
-    let j: import('./judge').JudgeSettings = base;
-    try { const raw = appSettings.getItem(JUDGE_KEY); if (raw) j = { ...base, ...JSON.parse(raw) }; } catch { /* the defaults */ }
+    if (isViewerMode) return { ...base, provider: 'off' as const, enabled: false };
+    let j: JudgeSettings = base;
+    try {
+      const raw = appSettings.getItem(JUDGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        j = { ...base, ...saved };
+        // Keep legacy credentials usable for this session only. Do not
+        // re-serialize them when another setting changes or on next launch.
+        if (['openrouterKey', 'typesafeKey', 'cloudflareToken', 'customKey'].some(key => Object.hasOwn(saved, key))) {
+          appSettings.setItem(JUDGE_KEY, judgePreferences(j));
+        }
+      }
+    } catch { /* the defaults */ }
     // the on/off switch became the provider dropdown's "off" entry: a judge switched off before stays off
     if (j.enabled === false) j = { ...j, enabled: true, provider: 'off' };
     return j;
@@ -280,7 +303,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   panelNodeId: null,
   panelWidth: (() => { const raw = appSettings.getItem('thoughtdag.panelWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : 520; })(),
   selectedModel: appSettings.getItem(MODEL_KEY) || null,
-  agentEffort: appSettings.getItem(EFFORT_KEY) || '',
+  agentEffortDefaults: readAgentEffortDefaults(appSettings.getItem(EFFORT_DEFAULTS_KEY), appSettings.getItem('thoughtdag.agentEffort')),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   resolveConfirm: (ok) => {
     get().confirmRequest?.resolve(ok);
@@ -290,7 +313,13 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     if (!open) appSettings.setItem('thoughtdag.tutorialDone', '1');
     set({ tutorialOpen: open });
   },
-  setJudge: (patch) => set((s) => { const judge = { ...s.judge, ...patch }; appSettings.setItem(JUDGE_KEY, JSON.stringify(judge)); return { judge }; }),
+  setJudge: (patch) => set((s) => {
+    if (isViewerMode) return s;
+    const judge = { ...s.judge, ...patch };
+    const prefs = judgePreferences(judge);
+    if (prefs !== judgePreferences(s.judge)) appSettings.setItem(JUDGE_KEY, prefs);
+    return { judge };
+  }),
   setRecallEnabled: (enabled) => {
     appSettings.setItem(RECALL_KEY, enabled ? 'on' : 'off');
     set({ recallEnabled: enabled });
@@ -307,7 +336,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     appSettings.setItem(MCP_KEY, enabled ? 'on' : 'off');
     set({ mcpEnabled: enabled });
   },
-  setPanelOpen: (open, nodeId) => set((state) => ({ attachmentTarget: null, panelOpen: open, panelNodeId: open ? nodeId ?? state.panelNodeId : null })),
+  setPanelOpen: (open, nodeId) => set((state) => ({ attachmentTarget: null, panelOpen: open, panelNodeId: open ? nodeId ?? state.panelNodeId : null, panelApprovalId: undefined })),
   setPanelWidth: (w) => set({ panelWidth: w }),
   visionModelPref: appSettings.getItem('thoughtdag.visionModel') || 'auto',
   setVisionModelPref: (id) => {
@@ -319,8 +348,9 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     appSettings.setItem('thoughtdag.searchEngine', id);
     set({ searchEnginePref: id });
   },
-  anysearchKey: appSettings.getItem('thoughtdag.anysearchKey') || '',
+  anysearchKey: isViewerMode ? '' : appSettings.getItem('thoughtdag.anysearchKey') || '',
   setAnysearchKey: (key) => {
+    if (isViewerMode) return;
     if (key) appSettings.setItem('thoughtdag.anysearchKey', key);
     else appSettings.removeItem('thoughtdag.anysearchKey');
     set({ anysearchKey: key });
@@ -443,10 +473,13 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     else appSettings.removeItem(MODEL_KEY);
     set({ selectedModel: model });
   },
-  setAgentEffort: (level) => {
-    if (level) appSettings.setItem(EFFORT_KEY, level);
-    else appSettings.removeItem(EFFORT_KEY);
-    set({ agentEffort: level });
+  setAgentEffortDefault: (runtime, level, provider) => {
+    set(saveAgentEffortDefaults(withAgentEffortDefault(get().agentEffortDefaults, runtime, level, provider)));
+  },
+  resetAgentEffortDefaults: (runtimes) => {
+    const next = { ...get().agentEffortDefaults };
+    for (const runtime of runtimes) delete next[runtime];
+    set(saveAgentEffortDefaults(next));
   },
 })));
 

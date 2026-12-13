@@ -361,7 +361,7 @@ Material cards and overviews use the shared canvas inset. Compact names and thei
 
 ### Component layout and canvas zoom
 
-New cards take the median width of the existing cards across the canvas, including those outside the viewport. Frames are excluded. An even sample uses the mean of its two middle widths. An empty canvas starts at 700 canvas units. Each new card uses its own width limits before placement. Duplicating cards, applying a paradigm and importing a saved canvas preserve their recorded widths.
+A question created from an output port inherits the source card's width at creation, including when the source is a material card. A card created on blank canvas takes the arithmetic mean of the existing widths of its own kind across the current canvas, including cards outside the viewport. Frames are excluded. With no matching cards, blank-canvas creation uses 700 canvas units. Placement uses the resulting width. Duplicating cards, applying a paradigm and importing a saved canvas preserve their recorded widths.
 
 Semantic zoom selects the full, summary or compact representation. Within the chosen representation, compare available width and control sizes in the same coordinate space. A camera zoom and a node resize that yield the same available width, content and control scale must yield the same arrangement. Editing and active approval sessions keep their working representation. Screen-space toolbars and readers follow their own container width.
 
@@ -521,14 +521,15 @@ Choose the writing surface from the content and its reading context. Native fiel
 | Body field (`body`) | Node summaries, attachment extraction and comments, operator guidance in human paradigm steps, memories, approval answers and export captions | Body type, a content corner and an inset writing area. Rows, available height and vertical resizing follow the task. |
 | In-place text (`prose`) | Markdown materials, Markdown answers and titles edited directly on the canvas | Use the reading column, background and text origin. Markdown keeps a transparent writing surface through hover and focus. Canvas titles retain their display type and inset focus outline. |
 | Compound control (`embedded`) | Reader questions, search with an icon or action, names or dimensions with a suffix | The surrounding `data-editor-frame="composer"` or `"field"` owns the fill, padding and focus border. Text inherits the frame’s type. An existing search tool card can supply its own outer boundary. A send action with a separate hit target can sit alongside a body field. |
-| Formatted document or source | Rich text, native DOCX, runnable source, original PDF/HTML and document previews | Preserve the engine’s page geometry, authored typography, selection and history. Source keeps a monospaced face, whitespace and scrolling. Editable links, annotations and extracted text use the appropriate field above. |
+| Formatted document or source | DOCX, XLSX, PPTX, runnable source, original PDF/HTML and document previews | Preserve the engine’s page geometry, authored typography, selection and history. Source keeps a monospaced face, whitespace and scrolling. Editable links, annotations and extracted text use the appropriate field above. |
 
 Native number steppers for page, scale and table settings keep their numeric controls and limits. File pickers, color pickers, checkboxes and sliders follow their own control recipes. Read-only document and Markdown views continue to render their content using the registered reading surface.
 
 | Document editing boundary | Entries | Visible feedback |
 | --- | --- | --- |
 | `data-editor-border="line"` on a body field | Extracted image text on the canvas. File content, model-readable text and image descriptions in question attachments. Python scripts, Notebook cells and CLI commands on the canvas. Memory preferences, identity and individual project dossier sections. | A single neutral 1px line surrounds the editable value. Hover and focus strengthen that line in place. Source editors keep their monospaced type and indentation. |
-| `data-editor-border="none"` | Markdown answers in the node and its details. Markdown materials and native DOCX on the canvas and in the reader. | Markdown shows the caret and text selection in the reading column. DOCX shows the document caret on the page. The viewport adds no frame on focus. Page edges, authored table rules, object selections and toolbar button focus indicators keep their own jobs. |
+| `data-editor-border="none"` | Markdown answers in the node and its details. Markdown materials on the canvas and in the reader. | Show the caret and text selection in the reading column. The viewport adds no frame on focus. |
+| `data-type-surface="native-document"` | DOCX, XLSX and PPTX in a file node or the reader. | The same editor handles both locations. It draws its own caret, selection, formatting tools and focus indicators. File actions and connection errors remain in the application shell. |
 
 In system forced-colors mode the outlined field uses the system highlight on its existing border. In-place Markdown uses the system text caret and selection colors. PDF annotations on the canvas and in the reader follow the existing annotation controls.
 

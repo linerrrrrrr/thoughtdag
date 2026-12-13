@@ -17,6 +17,12 @@ contextBridge.exposeInMainWorld('desktop', {
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   closeWindow: () => ipcRenderer.invoke('shell:close-window'),
+  setWaiting: (request) => ipcRenderer.send('waiting:set', request),
+  onWaitingAction: (callback) => {
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('waiting:action', listener);
+    return () => { ipcRenderer.removeListener('waiting:action', listener); };
+  },
   onUpdateEvent: (cb) => { ipcRenderer.on('update:event', (_e, data) => cb(data)); },
   // Windows and Linux: keep running in the tray when the window closes
   // (#77). macOS hides on close by itself, so the page offers no switch there.

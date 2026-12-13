@@ -22,7 +22,7 @@ node scripts/test-onlyoffice-service.mjs
 node scripts/test-office-settings-ui.mjs
 ```
 
-以[镜像清单锁定文件](../../runtime/office-image.mjs)为信任源，固定 `onlyoffice/documentserver:10.0.0.1` 的索引 SHA-256 为 `ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3`。可以将第一条命令末尾的 `all` 换成 `amd64` 或 `arm64`。离线扩展位于 `node_modules/.cache/thoughtdag-office/office-server/<架构>/`。Windows x64 原生验证包在 `THOUGHTDAG_BUNDLE_OFFICE_SERVER=1` 时将 `amd64` 扩展复制到程序载荷的 `office-server` 目录，和 `server.mjs` 同级。构建缓存不纳入 Git。当前尚未签发单独的扩展安装包。
+以[镜像清单锁定文件](../../runtime/office-image.mjs)为信任源，固定 `onlyoffice/documentserver:10.0.0.1` 的索引 SHA-256 为 `ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3`。可以将第一条命令末尾的 `all` 换成 `amd64` 或 `arm64`。离线扩展位于 `.office-runtime/office-server/<架构>/`。Windows x64 构建在 `THOUGHTDAG_BUNDLE_OFFICE_SERVER=1` 时将 `amd64` 扩展复制到程序载荷的 `office-server` 目录，和 `server.mjs` 同级。构建缓存不纳入 Git。当前尚未签发单独的扩展安装包。
 
 | Linux 架构 | 平台清单 SHA-256 | 实际生成的未压缩外层归档字节数 |
 | --- | --- | ---: |

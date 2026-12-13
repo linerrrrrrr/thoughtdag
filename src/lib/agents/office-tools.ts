@@ -3,7 +3,6 @@ import { useStore } from '../../store';
 import type { Attachment, ThoughtNode } from '../../types';
 import { decodeBytes, loadDocumentContent } from '../attachment-vault';
 import { condenseGuard } from '../condense-guard';
-import { activeDocxSession, pendingDocxSessions } from '../docx-session';
 import { hasNodeFileHost, openNodeFile, saveNodeFile } from '../node-files';
 import { officeRevisionPatch } from '../node-file-edits';
 import { attachmentOfficeFormat, hasNativeOfficeSource, officeMime, type OfficeFormat } from '../office-formats';
@@ -30,7 +29,6 @@ const editableSession = (canvas: string, file: Attachment) => {
   if (session?.status === 'ready' && !session.saving && !session.closing && !session.conflict
     && !session.ackRevision && !session.revoked && !session.pendingInput) return session;
   if (session && (session.status !== 'idle' || session.dirty || session.saving || session.closing)) throw conflict();
-  if ([activeDocxSession(), ...pendingDocxSessions()].some(doc => doc?.projectId === canvas && doc.attachment.id === file.id)) throw conflict();
 };
 
 function describe(input: OfficeChange, basis: Inspection) {

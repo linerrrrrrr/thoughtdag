@@ -8,6 +8,8 @@ interface Props {
   editor: string;
   source: string;
   editing: boolean;
+  /** An idle composer can reappear after a failed or stopped run without an edit request. */
+  focusOnEdit?: boolean;
   streaming?: boolean;
   memoryKey?: string;
   covered?: boolean;
@@ -142,7 +144,7 @@ export default class MarkdownViewportAnchor extends Component<Props> {
     if (prev.covered && !this.props.covered) { queueMicrotask(() => { if (this.mounted) this.restoreMemory(); }); }
     if (prev.editing === this.props.editing) return;
     this.stopResizing();
-    this.restore(bookmark, this.props.editing);
+    this.restore(bookmark, this.props.editing && this.props.focusOnEdit !== false);
   }
 
   private restore(bookmark: MarkdownBookmark | null, focus: boolean) {

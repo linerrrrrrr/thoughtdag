@@ -5,7 +5,14 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { initNodePickerFixture, installNodeAgentCatalog } from './fixtures/node-picker.mjs';
 
-const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5174');
+assert.ok(process.env.APP_URL, 'Set APP_URL to an isolated Vite test instance.');
+const appUrl = new URL(process.env.APP_URL);
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(appUrl.hostname) && appUrl.protocol === 'http:' && appUrl.port);
+assert.notEqual(appUrl.port, '5174', 'Do not run the fixture on the working application.');
+const storage = await fetch(new URL('/__thoughtdag_storage', appUrl), { headers: { 'x-thoughtdag-storage': '1' } });
+if (storage.headers.get('content-type')?.includes('application/json')) {
+  assert.notEqual((await storage.json()).service, 'thoughtdag-local-storage', 'Use an isolated server with THOUGHTDAG_DISK_STORAGE=0.');
+}
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium',
@@ -26,6 +33,7 @@ page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
 await page.route('**/*', route => {
   const request = route.request(), url = new URL(request.url());
+  if (url.pathname.startsWith('/__thoughtdag_')) return route.fulfill({ status: 404 });
   if (url.pathname === '/api/models') return route.fulfill({ json: catalog });
   if (url.pathname.startsWith('/api/') || url.origin !== appUrl.origin) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(url.pathname);
@@ -263,7 +271,7 @@ try {
   await panel().locator('[data-draft-model-source]').click();
   const { p: nodeOptions } = await assertAnchored(trigger());
   await lastLong.scrollIntoViewIfNeeded();
-  const previousEffort = await page.evaluate(() => window.__ui.getState().agentEffort);
+  const previousEffort = await page.evaluate(() => window.__ui.getState().agentEffortDefaults);
   await lastLong.click();
   assert.equal((await nodeData()).model, 'codex/codex/test-model-24');
   assert.equal((await nodeData()).isEditing, false, 'Picking a model on an idle draft keeps its question editor idle.');
@@ -288,7 +296,7 @@ try {
   assert.equal(await card().evaluate(el => el.contains(document.activeElement)), true,
     'When the composer folds after Escape, focus returns to the same node.');
   await setReadingView(1, 16, 1);
-  assert.equal(await page.evaluate(() => window.__ui.getState().agentEffort), previousEffort);
+  assert.deepEqual(await page.evaluate(() => window.__ui.getState().agentEffortDefaults), previousEffort);
   assert.equal(await card().locator('[data-canvas-question-editor]').inputValue(), 'Unsent draft');
   check('Long lists scroll independently and a node model selection preserves the default thinking effort.');
 
@@ -389,6 +397,19 @@ try {
   assert.equal((await nodeData()).model, 'pi/second/shared');
   assert.match(await readerTrigger.innerText(), /^Shared$/);
   check('Pi groups providers in discovery order, preserves selected model routes and keeps single-provider labels compact.');
+
+  await refreshPi(piModels.map(model => ({ ...model, efforts: ['off', 'low', 'high'], defaultEffort: 'low' })));
+  await page.evaluate(() => window.__ui.getState().setAgentEffortDefault('pi', 'off', 'second'));
+  await readerTrigger.click();
+  await panel().getByRole('slider').waitFor();
+  assert.equal(await panel().getByRole('slider').inputValue(), '0');
+  await panel().getByRole('slider').press('End');
+  assert.equal((await nodeData()).agentOptions.effort, 'high');
+  assert.equal(await page.evaluate(() => window.__ui.getState().agentEffortDefaults.pi.sources.second), 'off');
+  await panel().locator('[data-agent-effort-reset]').click();
+  assert.equal(await panel().getByRole('slider').inputValue(), '0');
+  await page.keyboard.press('Escape');
+  check('A Pi turn can override its source level and reset without changing the source preference.');
 
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);

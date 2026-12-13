@@ -104,6 +104,7 @@ try {
   await page.waitForTimeout(500);
   await page.evaluate(() => window.__rf.setViewport({ x: 90, y: 130, zoom: 1 }, { duration: 0 }));
   await settle();
+  await page.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
   assert.equal(await divider('node').getAttribute('role'), 'separator');
   assert.equal(await divider('node').getAttribute('aria-orientation'), 'horizontal');
   assert.ok(await divider('node').getAttribute('aria-label'));
@@ -301,7 +302,14 @@ try {
   await resetScroll('node');
   await node().locator('[data-edit-question]').click();
   const editor = node().locator('[data-canvas-question-editor]');
+  await editor.blur();
+  await node().locator('.question-composer').click({ position: { x: 4, y: 10 } });
+  assert.ok(await editor.evaluate(el => el === document.activeElement), 'Revision frame padding focuses the editor');
   await editor.fill('保留这份问题草稿。\nDo not submit while resizing.');
+  await editor.evaluate(el => el.setSelectionRange(2, 5));
+  await node().locator('.question-composer').click({ position: { x: 4, y: 10 } });
+  assert.deepEqual(await editor.evaluate(el => [el === document.activeElement, el.selectionStart, el.selectionEnd]),
+    [true, 2, 5], 'Pressing the padding again keeps the revision open and preserves the selection');
   // Shortening the editor changes its content cap and moves the divider.
   await page.waitForTimeout(130);
   await settle();

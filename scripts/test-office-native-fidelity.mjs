@@ -10,7 +10,7 @@ import { digest } from '../runtime/embedded-office.mjs';
 import { nativeCatalogDigest, readNativeCatalog, startNativeOffice } from '../runtime/native-office.mjs';
 import { pngPixels } from './fixtures/png-pixels.mjs';
 
-const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || 'node_modules/.cache/thoughtdag-office/native');
+const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
 const output = path.resolve('local-tests/office-native/fidelity');
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const figure = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAHklEQVR4nGNQTX6tmvz66zzur/O4GVA4EAoihMIBAH9CGInzV3tzAAAAAElFTkSuQmCC', 'base64');

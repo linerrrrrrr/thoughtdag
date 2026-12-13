@@ -77,8 +77,9 @@ export function observeRulerLayout(ruler: HTMLElement, marks: OverviewRulerMark[
             if (heading) ranges.set(mark.id, rulerHeadingRange(heading));
             continue;
           }
-          const matches = occurrences.get(mark.text) ?? [...find!(mark.text)];
-          occurrences.set(mark.text, matches);
+          const key = JSON.stringify([mark.guidanceId, mark.text]);
+          const matches = occurrences.get(key) ?? [...find!(mark.text, mark.guidanceId)];
+          occurrences.set(key, matches);
           const range = matches[mark.occurrence ?? 0];
           if (range) ranges.set(mark.id, range);
         }

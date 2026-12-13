@@ -1,9 +1,10 @@
+import { serveOfficeFixture } from './fixtures/office-ui-transport.mjs';
 // Scroll long content in real canvas cards and keep its controls on screen.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright-core';
-import { createSuperdocFixture } from './fixtures/superdoc-fixture.mjs';
+import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 
 const url = process.env.APP_URL ?? 'http://127.0.0.1:5193';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -30,7 +31,8 @@ const card = page.locator('.react-flow__node[data-id="scroll-test"]');
 const prose = Array.from({ length: 80 }, (_, i) => `Paragraph ${i + 1}`).join('\n\n');
 const pdf = await PDFDocument.create();
 for (const line of ['First page', 'Last page']) pdf.addPage().drawText(line);
-const docx = await createSuperdocFixture('SCROLL');
+const docx = await createDocxFixture('SCROLL');
+await serveOfficeFixture(page, { pages: ['First page', 'Last page'] });
 
 async function seed(stepKind, data, { paradigm = false, height = 260 } = {}) {
   await page.evaluate(({ stepKind, data, paradigm, height }) => {
@@ -190,9 +192,6 @@ try {
   await checkScroll('Extraction editor actions', extraction.locator('textarea'), [...file(), extraction.getByRole('button', { name: '保存' })]);
   await extraction.getByRole('button', { name: '取消' }).click();
 
-  await seed('file', { attachments: [attachment('Legacy.docx', 'text/plain', prose)] });
-  await checkScroll('Legacy DOCX', card.locator('[data-document-rich-body]'), file());
-
   const pdfFile = attachment('Fixture.pdf', 'application/pdf', Buffer.from(await pdf.save()).toString('base64'));
   await seed('file', { attachments: [pdfFile] }, { height: 120 });
   await checkScroll('PDF pages, modes and save action', card.locator('[data-pdf-page]').first(),
@@ -200,9 +199,7 @@ try {
 
   await seed('file', { attachments: [attachment('Fixture.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docx.buffer.toString('base64'))] },
     { height: 420 });
-  await card.locator('[data-docx-preview]').click();
-  await card.locator('[data-superdoc-ready="true"]').waitFor();
-  await checkScroll('Native DOCX', card.locator('[data-superdoc-scroll] .superdoc__sub-document'), [...file(), card.locator('[data-docx-hide-tools]')]);
+  await checkScroll('DOCX reading pages', card.locator('[data-office-preview] [data-pdf-page]').first(), file());
 
   for (const kind of ['prompt', 'human']) {
     await seed(kind, { question: 'Step title', instruction: prose }, { paradigm: true, height: 185 });

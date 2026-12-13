@@ -143,14 +143,22 @@ try {
     assert.equal(store.getState().nodes[0].measured.height, 481);
   });
 
-  test('new cards use the median across the canvas, excluding frames and preserving fractional widths', () => {
+  test('blank cards average only their own kind across the canvas, including offscreen cards', () => {
     const frame = node('frame', 3000, 1000, { stepKind: 'frame' });
-    const cards = [node('far', 1300, 300, {}, 20000), frame, node('material', 401, 300, { stepKind: 'file' }), node('middle', 608)];
+    const cards = [node('far', 1300, 300, {}, 20000), frame, node('material', 401, 300, { stepKind: 'file' }),
+      node('middle', 608), node('near', 450.5)];
     assert.equal(newNodeWidth([]), 700);
     assert.equal(newNodeWidth([frame]), 700);
-    assert.equal(newNodeWidth(cards), 608);
-    assert.equal(newNodeWidth(cards.slice(1)), 504.5);
-    assert.deepEqual(cards.map(card => card.id), ['far', 'frame', 'material', 'middle']);
+    assert.equal(newNodeWidth(cards), (1300 + 608 + 450.5) / 3);
+    assert.equal(newNodeWidth(cards, 'file'), 401);
+    assert.equal(newNodeWidth(cards, 'markdown'), 700);
+    assert.equal(newNodeWidth(cards.slice(1, 3)), 700);
+    assert.deepEqual(cards.map(card => card.id), ['far', 'frame', 'material', 'middle', 'near']);
+  });
+  test('ordinary questions keep inherited narrow widths and do not mix with condensed turns', () => {
+    const cards = [node('question', 340), node('condensed', 800, 300, { condensedFrom: ['a', 'b'] })];
+    assert.equal(newNodeWidth(cards), 340);
+    assert.equal(newNodeWidth(cards, 'distill'), 800);
   });
   test('legacy cards contribute saved, style, or measured widths in working canvas units', () => {
     const saved = { ...node('saved', 810), style: { width: '710px' }, measured: { width: 470 } };
@@ -160,19 +168,20 @@ try {
     assert.equal(newNodeWidth([style]), 710);
     assert.equal(newNodeWidth([measured]), 470);
     assert.equal(newNodeWidth([{ ...measured, width: NaN, style: { width: 'auto' }, measured: { width: 0 } }]), 520);
-    assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'markdown' }), node('turn', 600)]), 470);
+    assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'markdown' }),
+      node('note', 600, 300, { stepKind: 'markdown' })], 'markdown'), 470);
   });
-  test('each new card applies its own width limits to the same sampled median', () => {
-    const wide = [node('wide', 1400), node('legacy-file', 1000, 300, { stepKind: 'file' })];
+  test('each material, runnable and template kind samples independently and respects width limits', () => {
+    const kinds = ['markdown', 'link', 'file', 'human', 'prompt', 'python', 'cli', 'notebook-cell'];
+    const cards = kinds.map((stepKind, i) => node(stepKind, 400 + i * 30, 300, { stepKind }));
+    for (const card of cards) assert.equal(newNodeWidth(cards, card.data.stepKind), card.width);
     for (const kind of ['markdown', 'link', 'file']) {
-      assert.equal(newNodeWidth(wide, kind), 860);
-      assert.equal(newNodeWidth([node('narrow', 320)], kind), 340);
+      assert.equal(newNodeWidth([node('wide', 1000, 300, { stepKind: kind })], kind), 860);
+      assert.equal(newNodeWidth([node('narrow', 320, 300, { stepKind: kind })], kind), 340);
     }
     for (const kind of [undefined, 'human', 'prompt', 'python', 'cli', 'notebook-cell']) {
-      assert.equal(newNodeWidth(wide, kind), 1200);
-      assert.equal(newNodeWidth([node('small-note', 340, 300, { stepKind: 'markdown' })], kind), 360);
+      assert.equal(newNodeWidth([node('wide', 1400, 300, { stepKind: kind })], kind), 1400);
     }
-    assert.equal(wide[1].width, 1000);
   });
 
   test('left-edge drags retain excess width independently at each maximum and keep the right edges fixed', () => {

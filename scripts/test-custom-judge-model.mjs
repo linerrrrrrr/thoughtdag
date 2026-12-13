@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -46,7 +46,8 @@ try {
     localStorage.setItem('thoughtdag.tutorialDone', '1');
     localStorage.setItem('thoughtdag.lang', 'en');
     if (!localStorage.getItem('thoughtdag.judge')) {
-      localStorage.setItem('thoughtdag.judge', JSON.stringify({ provider: 'custom', customUrl: location.origin + '/v1/systemone' }));
+      localStorage.setItem('thoughtdag.judge', JSON.stringify({ provider: 'custom', customUrl: location.origin + '/v1/systemone',
+        customKey: 'fixture-legacy-secret' }));
     }
     window.desktopWhy = { labelStart: window.fixtureLabelStart };
   });
@@ -65,6 +66,20 @@ try {
   const test = page.locator('[data-judge-test]');
   const result = page.locator('[data-judge-test-result]');
   const current = () => page.evaluate(() => window.__ui.getState().judge.customModel);
+  const secret = page.locator('[data-judge-body] input[type=password]');
+  const apply = page.locator('[data-judge-apply]');
+  const provider = page.locator('[data-judge-provider]');
+  const connection = () => page.evaluate(() => window.__ui.getState().judge);
+  const checkPrivate = async () => {
+    const stored = await page.evaluate(() => ({
+      config: JSON.parse(localStorage.getItem('thoughtdag.judge')),
+      drafts: window.__ui.getState().drafts,
+    }));
+    for (const field of ['openrouterKey', 'typesafeKey', 'cloudflareToken', 'customKey']) {
+      assert.ok(!Object.hasOwn(stored.config, field), 'No credential fields in persisted preferences');
+    }
+    assert.ok(!JSON.stringify(stored).includes('fixture-'));
+  };
   async function checkRequest(expected) {
     await test.click();
     await result.waitFor();
@@ -74,6 +89,40 @@ try {
   }
 
   assert.equal(await model.inputValue(), '');
+  assert.equal(await secret.inputValue(), 'fixture-legacy-secret');
+  await checkPrivate();
+  await secret.fill('fixture-cancelled');
+  assert.equal((await connection()).customKey, 'fixture-legacy-secret');
+  assert.ok(await test.isDisabled());
+  await secret.press('Escape');
+  assert.equal(await secret.inputValue(), 'fixture-legacy-secret');
+  await secret.fill('fixture-unsubmitted');
+  await clickSettingsBackdrop(page);
+  await openSettingsSection(page, 'judge');
+  assert.equal(await secret.inputValue(), 'fixture-legacy-secret');
+  await secret.fill('fixture-cleared-by-switch');
+  await provider.selectOption('typesafe');
+  await provider.selectOption('custom');
+  assert.equal(await secret.inputValue(), 'fixture-legacy-secret');
+  const url = page.locator('[data-judge-body] input[id$="-judge.url"]');
+  const destination = await url.inputValue();
+  await url.fill(destination + '/other');
+  assert.equal(await secret.inputValue(), '');
+  assert.equal((await connection()).customUrl, destination);
+  await apply.click();
+  assert.equal((await connection()).customKey, '');
+  await url.fill(destination);
+  await secret.fill(' fixture-session ');
+  await checkPrivate();
+  await apply.click();
+  assert.equal((await connection()).customKey, 'fixture-session');
+  await checkPrivate();
+  assert.equal(requests.length, 0, 'Editing, cancelling and applying the connection do not test it');
+  await openApp();
+  assert.equal(await secret.inputValue(), '', 'Reload expires applied credentials');
+  assert.equal(await url.inputValue(), destination);
+  await checkPrivate();
+  console.log('PASS session credentials stay private and are cleared for a changed destination');
   await checkRequest('jev-latest');
   await model.fill('  local/judge-v2  ');
   assert.equal(await current(), '');
@@ -138,6 +187,27 @@ try {
   await page.getByRole('textbox', { name: '模型 ID' }).fill('model/中文');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal(await current(), 'model/中文');
+  for (const [name, field] of [['typesafe', 'typesafeKey'], ['openrouter', 'openrouterKey'], ['cloudflare', 'cloudflareToken']]) {
+    await provider.selectOption(name);
+    if (name === 'cloudflare') await page.locator('[data-judge-body] input[type=text]').fill('account');
+    await secret.fill('fixture-' + field);
+    assert.equal((await connection())[field], '');
+    await checkPrivate();
+    await apply.click();
+    assert.equal((await connection())[field], 'fixture-' + field);
+    await checkPrivate();
+  }
+  await page.locator('[data-judge-body] input[type=text]').fill('another-account');
+  assert.equal(await secret.inputValue(), '');
+  await apply.scrollIntoViewIfNeeded();
+  const applyBounds = await apply.boundingBox();
+  assert.ok(applyBounds.x >= 0 && applyBounds.x + applyBounds.width <= 390);
+  await mkdir('local-tests/judge-settings', { recursive: true });
+  await page.screenshot({ path: 'local-tests/judge-settings/session-narrow-zh.png' });
+  await apply.click();
+  assert.equal((await connection()).cloudflareToken, '');
+  await checkPrivate();
+  console.log('PASS all connection fields require Apply and changing the account clears its token');
   console.log('PASS custom judge model: legacy defaults, explicit save, drafts, reload, in-flight settings changes, ordinary decisions, host labelling and narrow settings');
 } finally {
   await browser?.close();

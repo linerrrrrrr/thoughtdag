@@ -27,7 +27,7 @@ import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
 import { remarkRulerHeadings, rulerHeadingAttributes } from '../lib/ruler-heading-navigation';
 import { activeCodexVisuals, isCodexVisualAnswer, parseCodexVisuals } from '../lib/codex-visuals';
-import type { Reference, ThoughtData } from '../types';
+import type { Highlight, Reference, ThoughtData } from '../types';
 import { CodexVisual } from './CodexVisual';
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
@@ -246,7 +246,7 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
 export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals, references, digestPages }: {
-  children: string; base?: string; diagrams?: DiagramMode; highlights?: Set<string>; preserveListNumbers?: boolean; visuals?: Visuals; references?: Reference[];
+  children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveListNumbers?: boolean; visuals?: Visuals; references?: Reference[];
   digestPages?: boolean;
 }) {
   const t = useT();
@@ -264,7 +264,7 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
     if (references?.length) list.push([rehypeWebCitations, references]);
     if (digestPages) list.push(rehypeDigestPages);
     list.push(rehypeHighlight, rehypeKatex);
-    if (highlights?.size) list.push([rehypeUserHighlights, [...highlights]]);
+    if (highlights?.length) list.push([rehypeUserHighlights, highlights]);
     return list;
   }, [highlights, references, digestPages, prepared.passes]);
   return (
@@ -280,29 +280,28 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
   );
 });
 
-// Callers rebuild the Set props every render, so memo compares by content.
+// Callers can rebuild this list on each render. Only the painted text and scope matter.
 export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, highlights, diagrams, base, visuals, references }: HMProps) {
   return <Markdown diagrams={diagrams} base={base} highlights={highlights} visuals={visuals} references={references}>{content}</Markdown>;
 }, areMarkPropsEqual);
 
-type HMProps = { content: string; highlights: Set<string>; diagrams?: DiagramMode; base?: string; visuals?: Visuals; references?: Reference[] };
+type HMProps = { content: string; highlights: Highlight[]; diagrams?: DiagramMode; base?: string; visuals?: Visuals; references?: Reference[] };
 function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
   if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals || prev.references !== next.references) return false;
-  if (prev.highlights.size !== next.highlights.size) return false;
-  for (const h of prev.highlights) if (!next.highlights.has(h)) return false;
-  return true;
+  return prev.highlights.length === next.highlights.length && prev.highlights.every((mark, i) =>
+    mark.text === next.highlights[i].text && mark.codeBlock === next.highlights[i].codeBlock);
 }
 
 /** Node answers share one semantic pipeline in every phase. A live answer
  * keeps its complete source; only asynchronous diagram drawing is deferred. */
 export function AnswerMarkdown({ data, text = data.response, highlights, diagrams }: {
-  data: ThoughtData; text?: string; highlights?: Set<string>; diagrams?: DiagramMode;
+  data: ThoughtData; text?: string; highlights?: Highlight[]; diagrams?: DiagramMode;
 }) {
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
   const visuals = isCodexVisualAnswer(data) ? activeCodexVisuals(data) : undefined;
   const references = activeWebReferences(data);
   const diagramMode = data.isLoading ? 'deferred' : diagrams;
-  return highlights?.size
-    ? <HighlightedMarkdown content={text} base={base} diagrams={diagramMode} highlights={highlights} visuals={visuals} references={references} />
-    : <Markdown base={base} diagrams={diagramMode} visuals={visuals} references={references}>{text}</Markdown>;
+  // Keep the same subtree (and horizontal code scroll) across the first and last mark.
+  return <Markdown base={base} diagrams={diagramMode} highlights={highlights?.length ? highlights : undefined}
+    visuals={visuals} references={references}>{text}</Markdown>;
 }

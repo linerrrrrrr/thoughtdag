@@ -61,7 +61,10 @@ const seed = async ({ direction = 'vertical', reference = false, shared = false,
     if (shared) {
       nodes[1].position = { x: 560, y: -80 };
       nodes[1].width = 280; nodes[1].height = 440; nodes[1].measured = { width: 280, height: 440 };
-      nodes[2].position.y = 450;
+      // Span both parents so the shortest unobstructed routes share the top
+      // port. A target under A alone can legitimately receive B on its right.
+      nodes[2].position = { x: 40, y: 450 };
+      nodes[2].width = nodes[2].measured.width = 880;
     }
     if (reference) nodes.push(make('reference', 790, 640, '参考材料：只带这一轮问答'));
     const edges = nodes.filter(node => node.id !== 'target').map((node, i) => ({

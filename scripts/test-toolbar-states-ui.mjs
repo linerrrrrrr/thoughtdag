@@ -17,6 +17,7 @@ await page.routeWebSocket('**', socket => socket.close());
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5193';
 await page.route('**/*', route => {
   const url = new URL(route.request().url());
+  if (url.pathname.startsWith('/__thoughtdag_')) return route.fulfill({ status: 404 });
   if (url.pathname.startsWith('/api/')) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(url.pathname);
     return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
@@ -223,7 +224,7 @@ try {
       assert.equal(await item(entry).getAttribute('aria-expanded'), 'false');
     }
     await openModelConnection(page, 'agents');
-    for (const [entry, menu] of [['agent-cwd', 'agent-cwd-menu'], ['agent-permission-chip', 'agent-permission-menu']]) {
+    for (const [entry, menu] of [['agent-connection-toggle', 'agent-connect'], ['agent-permission-chip', 'agent-permission-menu']]) {
       await item(entry).click();
       await item(menu).waitFor();
       assert.equal(await item(entry).getAttribute('aria-expanded'), 'true');
@@ -236,7 +237,7 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
-  console.log('PASS model, directory and permissions share expanded and hover feedback without changing geometry or sending requests');
+  console.log('PASS model, connection and permissions share expanded and hover feedback without changing geometry or sending requests');
 } finally {
   await browser.close();
 }

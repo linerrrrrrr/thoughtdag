@@ -107,10 +107,10 @@ const marquee = async (box, modifiers = []) => {
   for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
   await page.waitForTimeout(100);
 };
-const enclose = async id => {
+const enclose = async (id, padding = 14) => {
   const b = await node(id).boundingBox();
   assert.ok(b);
-  return { x1: b.x - 14, y1: b.y - 14, x2: b.x + b.width + 14, y2: b.y + b.height + 14 };
+  return { x1: b.x - padding, y1: b.y - padding, x2: b.x + b.width + padding, y2: b.y + b.height + padding };
 };
 const commit = async (name, value) => { await expandInspector(); await field(name).fill(String(value)); await field(name).press('Enter'); await page.waitForTimeout(100); };
 const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -141,7 +141,8 @@ try {
   check('marquee requires full node coverage');
 
   await page.evaluate(() => window.__store.setState({ edges: [{ id: 'format-edge', source: 'format-a', target: 'format-b', type: 'thought', selected: true, data: {} }] }));
-  await marquee(await enclose('a'));
+  // Start on blank canvas outside the previous marquee's resume control.
+  await marquee(await enclose('a', 39));
   const assertNodeOnlySelection = async () => {
     assert.ok(await page.evaluate(() => window.__store.getState().edges.every(edge => !edge.selected) && window.__rf.getEdges().every(edge => !edge.selected)));
     assert.equal(await page.locator('.react-flow__edge.selected').count(), 0);
@@ -409,7 +410,7 @@ try {
   assert.deepEqual(geometry(await readNodes()), beforeTyping);
   check('single-node paired fields synchronize immediately in both directions and cancel or undo together');
   const beforeResize = (await readNodes())[0];
-  const corner = await node('a').locator('.thought-resize-corner').boundingBox();
+  const corner = await node('a').locator('[data-resize-edge="bottom-right"]').boundingBox();
   assert.ok(corner);
   await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
   await page.mouse.down();
@@ -419,7 +420,7 @@ try {
   const afterResize = (await readNodes())[0];
   assert.ok(afterResize.width > beforeResize.width + 30);
   closeTo(afterResize.width / afterResize.height, beforeResize.width / beforeResize.height, 'Manual corner resize obeys ratio lock');
-  const side = await node('a').locator('.thought-resize-side').boundingBox();
+  const side = await node('a').locator('[data-resize-edge="right"]').boundingBox();
   assert.ok(side);
   await page.mouse.move(side.x + side.width / 2, side.y + side.height / 2);
   await page.mouse.down();

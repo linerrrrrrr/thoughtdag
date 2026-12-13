@@ -1,8 +1,10 @@
+import { serveOfficeFixture, editOfficeFixture } from './office-ui-transport.mjs';
 import assert from 'node:assert/strict';
-import { createSuperdocFixture } from './superdoc-fixture.mjs';
+import { createDocxFixture } from './docx-fixture.mjs';
 
 export async function checkAttachmentReading(page, { png, pdf, output }) {
-  const docx = await createSuperdocFixture('Attachment session');
+  const docx = await createDocxFixture('Attachment session');
+  await serveOfficeFixture(page);
   await page.evaluate(({ png, pdf, docx }) => {
     const file = (id, name, type, content, extra = {}) => ({ id, name, type, content, size: content.length, ...extra });
     const node = (id, x, attachments) => ({ id, type: 'thought', position: { x, y: 60 }, width: 520, height: 540,
@@ -169,27 +171,19 @@ export async function checkAttachmentReading(page, { png, pdf, output }) {
   // Open native editing in the document card before moving the same dirty session to the right.
   await camera(120, -630);
   const native = page.locator('.react-flow__node[data-id="native"]');
-  await native.locator('[data-docx-preview]').click();
-  await native.locator('.superdoc-text-run').first().waitFor({ timeout: 60000 });
-  await native.locator('[data-superdoc-scroll]').evaluate(el => {
-    window.routingSession = el.__docxSession;
-    window.routingEngine = window.routingSession.instance;
-    window.routingEngine.focus({ preventScroll: true });
-  });
-  await page.keyboard.press('Control+Home');
-  await page.keyboard.type('UNSAVED ');
-  await page.waitForFunction(() => window.routingSession.dirty && window.routingSession.element.innerText.includes('UNSAVED'));
+  const input = await editOfficeFixture(page, native, 'UNSAVED');
+  const frame = await page.locator('[data-office-frame="docx"] iframe').elementHandle();
   await overview('docx');
-  await details.locator('[data-superdoc-scroll]').waitFor();
-  assert.equal(await details.locator('[data-superdoc-save]').count(), 0);
-  assert.ok(await page.evaluate(() => window.routingSession.instance === window.routingEngine && window.routingSession.element.innerText.includes('UNSAVED')));
+  await details.locator('[data-office-readonly="true"]').waitFor();
+  assert.equal(await details.locator('[data-office-save]').count(), 0);
   await goBack();
-  await native.locator('[data-superdoc-scroll]').waitFor();
-  assert.ok(await page.evaluate(() => window.routingSession.instance === window.routingEngine && window.routingSession.dirty));
+  await native.locator('[data-office-dirty="true"]').waitFor();
   await native.locator('[data-document-open]').click();
-  await page.locator('[data-material-reader] [data-superdoc-scroll]').waitFor();
+  await page.locator('[data-material-reader] [data-office-document]').waitFor();
+  assert.ok(await frame.evaluate(el => el.isConnected));
+  assert.equal(await input.inputValue(), 'UNSAVED');
   await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
-  console.log('PASS native DOCX dirty session moves to read-only attachment details, back to its card and into the material reader');
+  console.log('PASS a dirty document survives read-only attachment details and the move to the reader');
 
   for (const [lang, theme] of [['en', 'dark'], ['zh', 'light']]) {
     await page.setViewportSize({ width: 720, height: 760 });

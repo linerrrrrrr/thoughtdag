@@ -67,13 +67,15 @@ async function checkFields(context, theme) {
   }
 
   async function checkLine(input, label) {
-    await input.focus();
+    // Remove any autofocus and hit the visible inset, including on embedded editors.
+    await input.evaluate(el => { if (el.contains(document.activeElement)) document.activeElement.blur(); });
+    await input.click({ position: { x: 4, y: 12 } });
     const settled = await page.waitForFunction(el => {
       const css = getComputedStyle(el);
       // Normalize both the theme token and the resolved CSS color to the same representation.
       const palette = document.createElement('canvas').getContext('2d');
       const color = value => { palette.fillStyle = value; return palette.fillStyle; };
-      if (el !== document.activeElement || color(css.borderTopColor) !== color(css.getPropertyValue('--color-line-strong').trim())) return false;
+      if (!el.contains(document.activeElement) || color(css.borderTopColor) !== color(css.getPropertyValue('--color-line-strong').trim())) return false;
       return { style: css.borderStyle, width: parseFloat(css.borderWidth), outline: css.outlineStyle, shadow: css.boxShadow };
     }, await input.elementHandle(), { timeout: 5000 });
     const result = await settled.jsonValue();
@@ -91,9 +93,13 @@ async function checkFields(context, theme) {
   for (const kind of ['python', 'notebook-cell', 'cli']) {
     const card = await install(kind, { stepKind: kind, question: kind === 'cli' ? 'echo route' : 'print(2)' });
     await card.locator('[data-runnable-edit]').click();
-    const source = card.locator('[data-runnable-source]');
-    await checkLine(source, kind);
-    assert.equal(await source.evaluate(el => getComputedStyle(el).whiteSpace), 'pre');
+    // The embedded editor owns the caret and line layout. Its frame owns the border.
+    const frame = card.locator('[data-runnable-code-editor]');
+    const source = frame.locator('[data-runnable-source] .monaco-editor');
+    await source.locator('.view-line').first().waitFor();
+    await checkLine(frame, kind);
+    assert.ok(await source.evaluate(el => el.contains(document.activeElement)), kind + ' padding focuses the source');
+    assert.equal(await source.locator('.view-line').first().evaluate(el => getComputedStyle(el).textWrapMode), 'nowrap');
   }
 
   const attachments = [
@@ -125,5 +131,5 @@ async function checkFields(context, theme) {
   await section.getByRole('button', { name: '编辑', exact: true }).click();
   await checkLine(section.locator('textarea'), 'dossier section');
   assert.deepEqual(errors, []);
-  console.log('PASS', theme, 'single neutral focus border on all ten document fields');
+  console.log('PASS', theme, 'clicking the inset focuses all ten document fields with a single neutral border');
 }

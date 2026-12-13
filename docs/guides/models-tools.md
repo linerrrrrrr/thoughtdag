@@ -2,7 +2,15 @@
 
 ## Connect and select a model
 
-Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Answer model → API connection**, authorize or enter a key, fetch the model list, and save the models you want to use. For a local agent, choose **Agent execution**. The default agent reasoning effort applies across canvases on this device. Supported models use the selected level on their next run. Codex uses the active canvas’s `.thoughtdag/work/` directory for intermediate files. View its path here and choose the approval mode for connected runs. Open **Canvas files** in the toolbar for reading materials and deliverables. See [Connect a model](/setup) for the available connection methods.
+Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Answer model → API connection**, authorize or enter a key, fetch the model list, and save the models you want to use. See [Connect a model](/setup) for the available connection methods.
+
+For local agents, open **Settings → Agent execution**. Check the active canvas at the top. Open **Local connection** to see detected agents, inspect their model counts, or run discovery again.
+
+- **Working directory** lists the folders shared by local agents on this canvas. The first entry is the fixed canvas folder. Agents use its `.thoughtdag/work/` subfolder for intermediate files. Choose **Add folder** and select a folder, or paste its absolute path in a regular browser. Hover over a shortened path to see the full path. Removing a folder ends sharing and keeps the files on disk.
+- **Agent permissions** apply to one agent on this canvas. Expand its row to choose how it handles approvals. Choose **Use local settings** to clear an override. An agent’s actual permissions still apply to shared directories.
+- **Default agent reasoning effort** applies to every canvas on this device. Choose from the levels each agent reports. If an agent has multiple model sources, expand its row to set a source’s own level or follow the agent. You can override that choice for one turn before sending. Models fall back to their own defaults if they do not support a level.
+
+Changes take effect on the next turn. Open **Canvas files** in the toolbar for reading materials and deliverables.
 
 ![The model-interface window with provider, plan, local-runtime, and custom-endpoint choices; the API-key field is empty and shows no real credential](../model-connect-en.png)
 
@@ -11,6 +19,12 @@ The upper-left toolbar shows the **default model for new nodes**. Open the model
 ![The canvas model picker with models grouped by source](../model-capabilities-en.png)
 
 Each answer version records the model that produced it. Local models can run without sending model requests to a remote provider; remote costs and retention follow the endpoint you connect.
+
+## Respond while using another app
+
+When an agent needs approval, a choice, or a reply, the desktop app shows a prompt in the lower-right corner while its window is in the background, minimized, or hidden in the tray. Select **Review request** to respond there or **View on canvas** to return to the question. Dismissing the prompt keeps the request and ordinary drafts on the canvas. Re-enter private fields when you return. Quitting the app stops reminders.
+
+In a browser, go to **Settings → Agent execution → Background alerts** and select **Enable notifications**. Allow notifications and keep the tab open. Click a notification to return to its question.
 
 ## Edit canvas nodes with an agent
 

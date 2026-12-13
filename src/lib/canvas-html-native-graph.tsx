@@ -31,14 +31,13 @@ const nodeLayer = '.react-flow__nodes', edgeLayer = '.react-flow__edges', labelL
 /** Preserve what the user actually saw. The template is only used for material
  * that has no mounted page renderer (including virtualized offscreen nodes). */
 export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<string, string>) {
-  for (const preview of root.querySelectorAll('[data-document-edit-preview]')) preview.remove();
   for (const mark of root.querySelectorAll<HTMLElement>('[data-file-preview-original]')) mark.replaceWith(mark.dataset.filePreviewOriginal ?? '');
-  // An open Word reader and its canvas card can share a dirty editing
+  // An open Office reader and its canvas card can share a dirty editing
   // session. Replace only that page viewport with the saved document's pages.
-  const dirty = [...root.querySelectorAll<HTMLElement>('[data-superdoc-dirty="true"], [data-office-document]')];
+  const documents = [...root.querySelectorAll<HTMLElement>('[data-office-document]')];
   const missingPages = [...root.querySelectorAll<HTMLImageElement>('img[data-export-missing-pdf-page]')];
-  if (dirty.length || missingPages.length) {
-    const pending = new Set([...dirty.map(editor => editor.dataset.officeDocument ?? editor.dataset.superdocEditor),
+  if (documents.length || missingPages.length) {
+    const pending = new Set([...documents.map(editor => editor.dataset.officeDocument),
       ...missingPages.map(img => img.closest<HTMLElement>('[data-pdf-document]')?.dataset.pdfDocument)]);
     const saved = new Map<string | undefined, Element>();
     for (const html of readings.values()) {
@@ -49,22 +48,13 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
       }
       if (!pending.size) break;
     }
-    for (const editor of dirty) {
-      if (editor.dataset.officeDocument) {
-        // The editing iframe is detached from the card and the reading
-        // viewport can show a newer draft. Never publish either in an export.
-        const file = saved.get(editor.dataset.officeDocument);
-        editor.replaceChildren(...(file ? [file.cloneNode(true)] : []));
-        editor.style.overflow = 'auto';
-        editor.dataset.officeDirty = 'false';
-        continue;
-      }
-      const view = editor.querySelector<HTMLElement>('.docx-view-host');
-      if (!view) continue;
-      const file = saved.get(editor.dataset.superdocEditor);
-      view.replaceChildren(...(file ? [file.cloneNode(true)] : []));
-      view.style.overflow = 'auto';
-      editor.dataset.superdocDirty = 'false';
+    for (const editor of documents) {
+      // The editing iframe is detached from the card and the reading
+      // viewport can show a newer draft. Never publish either in an export.
+      const file = saved.get(editor.dataset.officeDocument);
+      editor.replaceChildren(...(file ? [file.cloneNode(true)] : []));
+      editor.style.overflow = 'auto';
+      editor.dataset.officeDirty = 'false';
     }
     for (const img of missingPages) {
       const id = img.closest<HTMLElement>('[data-pdf-document]')?.dataset.pdfDocument;
@@ -87,7 +77,7 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
   }
   for (const node of root.querySelectorAll<HTMLElement>('[data-export-node]')) {
     const cards = [...node.querySelectorAll<HTMLElement>('[data-document-card]')].filter(card =>
-      !card.querySelector('.superdoc-page, [data-pdf-page] img, [data-pdf-page] canvas, .document-rich-body, [data-reading-file]'));
+      !card.querySelector('[data-pdf-page] img, [data-pdf-page] canvas, .document-rich-body, [data-reading-file]'));
     const imageSlots = [...node.querySelectorAll<HTMLImageElement>('[data-file-header] + [data-content-body] img')].filter(img =>
       !img.getAttribute('src') || img.getAttribute('src')?.endsWith('base64,'));
     if (!cards.length && !imageSlots.length) continue;
@@ -100,11 +90,10 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
       const file = files.get(card.dataset.documentCard);
       if (!file) continue;
       const header = card.querySelector(':scope > [data-file-header]');
-      const port = card.querySelector<HTMLElement>('[data-document-body], .pdf-page-viewport, .docx-view-host, [data-export-document-body]');
+      const port = card.querySelector<HTMLElement>('[data-document-body], .pdf-page-viewport, [data-export-document-body]');
       if (port) {
         port.replaceChildren(file);
         port.style.overflow = 'auto';
-        card.querySelector('.docx-load-state')?.remove();
       }
       else {
         const scroll = document.createElement('div');

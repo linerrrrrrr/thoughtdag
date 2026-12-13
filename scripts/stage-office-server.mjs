@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { image, offlineManifest } from '../runtime/office-image.mjs';
 
-const directory = path.resolve('node_modules/.cache/thoughtdag-office/office-server');
+const directory = path.resolve('.office-runtime/office-server');
 const arch = process.argv[2] ?? (process.arch === 'arm64' ? 'arm64' : 'amd64');
 if (!['amd64', 'arm64', 'all'].includes(arch)) throw Error('Expected amd64, arm64 or all');
 const registry = 'https://registry-1.docker.io/v2/' + image.repository;

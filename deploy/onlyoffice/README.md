@@ -1,9 +1,10 @@
-# Local DOCX document service
+# ONLYOFFICE document service
 
-This guide describes the separate service used for migration comparisons.
-For the self-contained Windows evaluation package, see the
-[offline validation record](../../docs/reference/office-embedded-validation.md).
-That package ignores the service settings below.
+ThoughtDAG uses one editor family for DOCX, XLSX and PPTX across the canvas,
+reader and attachment details. This guide covers Document Server. For local
+editing on Windows x64, see the [native runtime guide](../../docs/reference/office-native-validation.md).
+The [deployment guide](../../docs/reference/office-server-deployment.md) also covers
+the optional offline server bundle and managed installation.
 
 This configuration embeds the complete ONLYOFFICE Docs document editor in
 ThoughtDAG. Its own document engine owns text, equations, pagination, caret,
@@ -34,7 +35,6 @@ use an unquoted value because the application's environment loader reads
 literal values.
 
 ```dotenv
-VITE_DOCX_ENGINE=onlyoffice
 ONLYOFFICE_URL=http://127.0.0.1:8080
 ONLYOFFICE_INTERNAL_URL=http://127.0.0.1:8080
 ONLYOFFICE_CALLBACK_BASE_URL=http://host.docker.internal:3002
@@ -72,15 +72,15 @@ completed DOCX callback, then commits the returned file through the existing
 attachment storage pipeline. The editor's explicit Save action is also tracked
 separately from automatic draft callbacks.
 
-For browser deployments, `VITE_DOCX_ENGINE` selects the document engine at
-frontend build/start time; restart Vite or rebuild after changing it. A static
-website without that opt-in keeps its current editor. The installed desktop
-app instead discovers its local host at runtime, as described below.
+The host selects the mode at runtime. With both modes available, choose the
+document service in document settings after closing active editing sessions.
+A static site needs a connected host to edit. When the selected mode is
+unavailable, the app offers retry and download and preserves the source file.
 
 ## Installed desktop app
 
-The packaged app includes the ThoughtDAG host, but not Document Server. Its
-frontend does not need to be rebuilt to configure a document service. Create
+Windows x64 builds include the local runtime. A Document Server installation
+can be managed separately or configured without rebuilding the frontend. Create
 `office-config.json` in the current Electron `userData` directory, next to
 `shell-prefs.json`. On Windows this profile is under `%APPDATA%` unless a data
 location was explicitly selected. An existing `--user-data-dir` profile uses
@@ -117,12 +117,10 @@ fields, malformed JSON and invalid values produce an explicit startup error
 that names the configuration file without repeating its contents.
 
 These file settings override the corresponding inherited environment values.
-With no file, the existing environment configuration still works. The desktop
-renderer asks `/api/office/health`: an unconfigured host selects the built-in
-editor; a configured host selects the document service even when it is
-unavailable, so failures show the existing error/retry flow. A failed discovery
-request also remains an error. `VITE_DOCX_ENGINE` cannot override this desktop
-runtime choice. The pure static demo retains the browser behavior above.
+With no file, the existing environment configuration still works. A saved
+mode choice takes precedence. On first launch the host defaults to local when
+the native runtime is installed, or to the configured service on hosts
+without it. Failed connections leave the selected mode unchanged.
 
 The three addresses still need to be mutually reachable. A remote Document
 Server cannot download from or post callbacks to a user's `localhost`; it
@@ -319,21 +317,15 @@ Other open-source projects use both approaches:
 | [Nextcloud connector] | A connector manages files and callbacks while a separately deployed Document Server provides editing; both services must reach each other. |
 | [Seafile integration] | Runs Document Server alongside Seafile with Compose, or on another reachable machine. |
 | [Nextcloud Community Documentserver] | Packages a simplified service for home use. Its documented platform is x86-64 Linux/glibc, with lower scalability than the full service; it is not a Windows embedding library. |
-| [ONLYOFFICE Desktop Editors] | Bundles native desktop and conversion components for local editing. Reusing those components is a separate desktop-engine integration, not the Docs API build used here. |
-| [OnlyofficePersonal] | A community static/WASM implementation packages editor resources and `x2t.wasm`, then returns file bytes to its host over `postMessage` instead of using server callbacks. |
+| [ONLYOFFICE Desktop Editors] | Supplies the native editor and converter used in the Windows x64 local mode. |
 
-The Windows evaluation package includes a pinned WASM candidate and routes
-saved DOCX bytes through the existing attachment revision, preview and
-highlight pipeline. Clean offline installation and redistribution approval
-remain outstanding. [Document Builder] provides conversion and preview
-automation without an interactive editor.
+The Windows x64 build stages a pinned desktop runtime. Clean offline
+installation and redistribution review remain outstanding. [Document Builder]
+provides conversion and preview automation without an interactive editor.
 
-This deployment does not bundle third-party engine binaries or modify their
-branding. The upstream Community distribution has its own [license and
-editions], and the Desktop Editors repository states AGPL-3.0. A static/WASM
-wrapper does not replace its upstream components' license requirements. Select
-the applicable distribution and integration license before shipping those
-components; the [Developer edition] is a separate official integration option.
+Review the applicable [license and editions], attribution, source distribution,
+font rights and branding before shipping any bundled components. The
+[Developer edition] is another official integration option.
 
 [integration architecture]: https://api.onlyoffice.com/docs/docs-api/get-started/how-it-works/
 [Docker setup]: https://github.com/ONLYOFFICE/Docker-DocumentServer
@@ -349,6 +341,5 @@ components; the [Developer edition] is a separate official integration option.
 [Seafile integration]: https://manual.seafile.com/latest/extension/only_office/
 [Nextcloud Community Documentserver]: https://github.com/nextcloud/documentserver_community
 [ONLYOFFICE Desktop Editors]: https://github.com/ONLYOFFICE/DesktopEditors
-[OnlyofficePersonal]: https://github.com/fernfei/OnlyofficePersonal
 [Document Builder]: https://api.onlyoffice.com/docs/document-builder/get-started/overview/
 [Developer edition]: https://www.onlyoffice.com/for-developers

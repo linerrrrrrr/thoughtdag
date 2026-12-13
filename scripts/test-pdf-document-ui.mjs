@@ -97,7 +97,7 @@ try {
   await page.waitForFunction(() => {
     const element = document.querySelector('.react-flow__viewport');
     const matrix = element && new DOMMatrix(getComputedStyle(element).transform);
-    return matrix && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.e - 50) < .1 && Math.abs(matrix.f - 20) < .1;
+    return matrix && !document.querySelector('.react-flow[data-reading-zoom-pending]') && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.e - 50) < .1 && Math.abs(matrix.f - 20) < .1;
   });
   await settle();
   assert.equal(await root().locator('[data-pdf-page]').count(), 2);

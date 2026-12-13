@@ -73,4 +73,6 @@ function start(choice?: 'project' | 'import') {
     card.append(retry)
   })
 }
-start()
+// The desktop prompt has no canvas, persistence or agent host of its own.
+if (window.waitingPopup) void import('./waiting-popup')
+else start()

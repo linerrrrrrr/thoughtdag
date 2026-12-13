@@ -76,9 +76,9 @@ export function DetailsExample() {
 export function HighlightsExample() {
   const node = useFixtureNode();
   const ref = useRef<HTMLDivElement>(null);
-  const highlighter = useTextHighlighter({ scopeKey: 'question', enabled: true, surfaceRef: ref });
+  const highlighter = useTextHighlighter({ scopeKey: 'question', enabled: true, surfaceRef: ref, nodeId: node?.id });
   if (!node) return null;
-  return <div ref={ref}><p data-highlight-turn="response" onMouseUp={event => highlighter.markConversationSelection(event, node.id)}>{node.data.response}</p>
+  return <div ref={ref}><p data-highlight-turn="response" onMouseUp={highlighter.markSelection}>{node.data.response}</p>
     <NodeHighlightsSection nodeId={node.id} highlights={node.data.highlights || []} highlightMode={node.data.highlightMode || 'off'}
       highlighter={highlighter} canHighlight /></div>;
 }

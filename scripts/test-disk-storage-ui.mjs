@@ -88,10 +88,10 @@ try {
   await openModelConnection(page, 'agents');
   await page.locator('[data-agent-connection-status="disconnected"]').waitFor();
   assert.equal(await page.evaluate(() => !!window.desktopAgents), false);
-  await page.locator('[data-agent-cwd]').click();
-  assert.equal(await page.locator('[data-agent-cwd-path]').textContent(), path.join(existingDir, '.thoughtdag', 'work'));
+  await page.locator('[data-agent-cwd-path]').waitFor();
+  assert.equal(await page.locator('[data-agent-cwd-path]').evaluate(el => el.dataset.tooltip ?? el.textContent), existingDir);
+  assert.equal(await page.locator('[data-agent-cwd="workspace"] button').count(), 0);
   assert.equal(await page.locator('[data-agent-permission-chip]').count(), 0);
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('[data-settings-panel]').waitFor({ state: 'detached' });
   console.log('PASS disk-only settings display the actual canvas directory with no agent connection');

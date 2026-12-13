@@ -164,7 +164,7 @@ try {
     .map(node => ({ id: node.id, names: node.data.attachments.map(att => att.name), position: node.position, width: node.width })));
   assert.deepEqual(state.flatMap(node => node.names).sort(), ['one.txt', 'three.txt', 'two.txt']);
   assert.ok(state.every(node => node.names.length === 1));
-  assert.deepEqual(state.map(node => node.width), [400, 860, 860], 'Filling a file node keeps its width and additional cards use the capped median');
+  assert.deepEqual(state.map(node => node.width), [400, 400, 400], 'Additional file nodes use the file width independently of the wider question');
   assert.equal(new Set(state.map(node => `${node.position.x},${node.position.y}`)).size, 3);
   assert.equal(await page.evaluate(() => window.__store.getState().edges.filter(edge => edge.target === 'question').length), 3);
   console.log('PASS multiple file selections create separately positioned file nodes');

@@ -164,7 +164,7 @@ const overlayForCard: Record<string,string> = {
   DiagnosticsPanel:'diagnostics', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
   AgentSourcePanel:'draft-source', ApiSourcePanel:'draft-source', ApiModelPanel:'draft-model',
   RecallChip:'recall-menu', NodeContextSources:'node-sources', ArrangeItems:'selection-align', LayerItems:'selection-layers',
-  DocxHighlighterButton:'docx-pen', ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
+  ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
   MaterialSwitcherMenu:'material-switcher', NodeContextMenu:'node-context', EdgeContextMenu:'edge-context',
   ConversationLinkMenu:'conversation-link', ReaderSelectionActions:'reader-selection', WorkspaceSettings:'workspace-settings',
   ConfirmDialog:'confirm', ImportChatModal:'import-chat', BackupDialog:'backup', ShareDialog:'share', ThoughtMapDialog:'thought-map',
@@ -172,7 +172,7 @@ const overlayForCard: Record<string,string> = {
   TimelineOverviewModal:'timeline-overview', QuestionAttachmentDialog:'attachment', Tutorial:'tutorial', WhatsNewDialog:'whats-new',
   ReleaseNotesDialog:'release-notes', CanvasLibrary:'library', CanvasLibraryNavigation:'library-nav', CanvasLibraryDialog:'library-action',
   CondenseDialog:'condense', FocusPanel:'focus-reader', MaterialReader:'material-reader', ReaderThreadRail:'reader-thread',
-  FilePreview:'file-preview', SuperDocToolbar:'docx-tools', PdfComment:'pdf-comment', MaterialClipRegion:'clip-region',
+  FilePreview:'file-preview', OfficeDocumentEditor:'office-state', PdfComment:'pdf-comment', MaterialClipRegion:'clip-region',
   ManualCopy:'manual-copy', GlobalTooltip:'tooltip', Toaster:'toast', LadderJobCard:'summary-job', PaletteDragPreview:'palette-drag',
   ReaderClipFlight:'clip-flight', OfflineFrames:'offline-frames', OfflineReader:'offline-reader', OfflineDetails:'offline-focus',
 };

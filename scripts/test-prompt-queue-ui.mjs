@@ -140,7 +140,8 @@ try {
   const emptyHint = '写一条提示词…';
   await body.hover();
   assert.equal(await body.getAttribute('placeholder'), emptyHint);
-  await body.click();
+  await rows.click({ position: { x: 60, y: 2 } });
+  assert.ok(await body.evaluate(el => el === document.activeElement), 'Queue row padding focuses the draft');
   assert.equal(await body.getAttribute('placeholder'), null);
   await body.press('Tab');
   await rows.locator('.prompt-queue-attach:focus').waitFor();
@@ -520,8 +521,29 @@ async function checkLateGuidance(browser, url, cwd) {
     assert.equal(await queue.getByRole('button', { name: deletePromptLabel }).isEnabled(), true);
     assert.equal(await page.locator('[data-prompt-guidance-turn]').count(), 1);
     assert.match(await page.locator('[data-prompt-guidance-turn]').textContent(), /已发送的引导/);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(async id => {
+      const { showQuestionBubble } = await import('/src/lib/question-presentation.ts');
+      showQuestionBubble(id);
+      window.__store.setState(state => ({ nodes: state.nodes.map(node => {
+        if (node.id !== id) return node;
+        const [first] = node.data.promptGuidance;
+        const second = { ...first, id: 'next-guide', text: '另一条更长的引导消息' };
+        return { ...node, data: { ...node.data, promptGuidance: [first, second] } };
+      }) }));
+      window.__ui.getState().setPanelOpen(true, id);
+    }, initial.nodeId);
+    for (const surface of ['.conversation-node', '[data-focus-node-id]']) {
+      const messages = page.locator(surface).locator('[data-conversation-user-message]');
+      await messages.nth(2).waitFor();
+      const boxes = await messages.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+      assert.equal(boxes.length, 3);
+      const gap = boxes[1].top - boxes[0].bottom;
+      assert.ok(gap > 0 && Math.abs(boxes[2].top - boxes[1].bottom - gap) < .5, surface + ' separates each guidance bubble equally');
+      assert.ok(boxes.every(box => Math.abs(box.right - boxes[0].right) < .5), surface + ' aligns guidance with the original question');
+    }
     assert.deepEqual(pageErrors, []);
-    console.log('PASS guidance receipt after project switch, stable run identity, newer draft retained, one original-turn bubble');
+    console.log('PASS guidance receipt after project switch, stable run identity, newer draft retained, aligned and separated guidance bubbles');
   } finally {
     await page.close();
   }

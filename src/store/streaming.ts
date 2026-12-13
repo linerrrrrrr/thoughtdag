@@ -4,16 +4,17 @@ import { getContextPath, isConversationStart, isStructuralEdge } from '../lib/gr
 import { upstreamFingerprint, upstreamParts, recordParts, recordsForAgent, recordsWithTools, type MessageSource } from './context-builder';
 import { resolveNodeNumberReferences } from '../lib/node-numbers';
 import { sha256Hex, canonicalStringify } from '../lib/context-bundle';
-import { pruneHighlights } from '../lib/highlight-match';
+import { pruneHighlights, resolvedHighlights } from '../lib/highlight-match';
+import { summariesForVersions } from './node-content';
 import { llmCallStream, declaresTools, type ContextMessage, type ImageAttachment } from '../lib/api';
 import { harnessOutbound, markHarnessTurn, stampHarnessTurn, isHarnessAgentModel } from '../lib/agents/harness-bridge';
-import { agentOutbound, adoptAgentTurn, deriveFollowupModel, isAgentModel } from '../lib/agents/agent-runtime';
+import { agentOutbound, adoptAgentTurn, deriveFollowupModel, isAgentModel, runtimeOf } from '../lib/agents/agent-runtime';
 import { countTokens, activeSummary } from '../utils';
 import { toast, useUiStore } from '../lib/ui-store';
 import { availableExecutionModels, getCachedModels, getModelsOnce, reconcileModelId, describeModel } from '../lib/use-models';
 import { contextLengthFor } from '../lib/runtime-providers';
 import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
-import { displayModelName } from '../lib/model-sources';
+import { displayModelName, modelEffort } from '../lib/model-sources';
 import { memoryContextBlock, judgeMemory } from '../lib/memory';
 import { fetchRecallItems, recallContextBlock } from '../lib/recall';
 import { fillCards } from '../lib/recall-cards';
@@ -204,8 +205,8 @@ export async function runNodeGeneration(
   set((state) => ({
     nodes: state.nodes.map((n) =>
       n.id === nodeId
-        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], liveCodexThreadId: undefined,
-            codexThreadIds: codexVersionThreadIds(n.data), livePromptVersion: observed?.versionKey,
+        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], pendingApprovals: undefined, liveCodexThreadId: undefined,
+            codexThreadIds: codexVersionThreadIds(n.data), livePromptVersion: observed?.versionKey, highlights: resolvedHighlights(n.data),
             restreaming: n.data.response ? true : undefined } }
         : n
     ),
@@ -229,7 +230,8 @@ export async function runNodeGeneration(
   const cachedModels = getCachedModels();
   const executionKind = nodeExecutionKind(executionData);
   const localAgentReady = executionKind !== 'api' && availableExecutionModels(cachedModels, executionKind)
-    .some(model => !pinnedRaw || model.id === pinnedRaw);
+    .some(model => !pinnedRaw || model.id === pinnedRaw
+      || (pinnedRaw.endsWith('/default') && runtimeOf(model.id) === runtimeOf(pinnedRaw)));
   const modelData = localAgentReady ? cachedModels : await getModelsOnce();
   const serverDefaultModel: string | null = modelData?.default ?? null;
   if (pinnedRaw && !isAgentModel(pinnedRaw) && !parseApiConnectionModelId(pinnedRaw) && modelData && modelData.models.length > 0) {
@@ -252,9 +254,10 @@ export async function runNodeGeneration(
   const requestedModel = resolveNodeModel(executionData ? { ...executionData, model: pinnedModel } : undefined, useUiStore.getState().selectedModel ?? serverDefaultModel, modelData?.models);
   const selectedAgentModel = modelData?.models.find(model => model.id === requestedModel);
   const savedAgentOptions = supportedAgentOptions(executionData?.agentOptions, selectedAgentModel);
-  const defaultAgentEffort = useUiStore.getState().agentEffort;
-  const agentOptions = savedAgentOptions?.effort === '' && selectedAgentModel?.efforts?.includes(defaultAgentEffort)
-    ? { ...savedAgentOptions, effort: defaultAgentEffort } : savedAgentOptions;
+  // Snapshot the choice for this model. An empty value leaves its native default in charge.
+  const agentOptions = selectedAgentModel && isAgentModel(requestedModel)
+    ? { ...savedAgentOptions, effort: modelEffort(selectedAgentModel, savedAgentOptions, useUiStore.getState().agentEffortDefaults).requested ?? '' }
+    : savedAgentOptions;
   const harnessRoute = await harnessOutbound(nodeId, requestedModel);
   const agentRoute = harnessRoute ? undefined : await agentOutbound(requestedModel, nodeId);
   let harnessSession: string | undefined;
@@ -283,6 +286,7 @@ export async function runNodeGeneration(
           : [];
         const now = new Date().toISOString();
         const responses = [...kept.map(({ r }) => r), response];
+        const summaries = summariesForVersions(n.data, [...kept.map(({ i }) => i), undefined]);
         const oldReferences = webReferenceVersions(n.data);
         const priorReferences = oldReferences && kept.length ? kept.map(({ i }) => oldReferences[i]) : undefined;
         const interruptedResponses = [...kept.map(({ i }) => isInterruptedResponse(n.data, i)), activityStatus === 'interrupted'];
@@ -308,7 +312,10 @@ export async function runNodeGeneration(
           ? [...kept.map(v => codexThreadId(v.threadId)), runThreadId] : undefined;
         const codexVisuals = visualSnapshots || kept.some(v => v.visuals?.length)
           ? [...kept.map(v => v.visuals), visualSnapshots] : undefined;
-        return { ...n, data: { ...n.data, promptVersions, livePromptVersion: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights: pruneHighlights(n.data.highlights, response), lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        const highlights = pruneHighlights(n.data.highlights, response, n.data.question, {
+          questions, responseIndex: responses.length - 1, agentActivities, promptVersions, promptGuidance: n.data.promptGuidance,
+        });
+        return { ...n, data: { ...n.data, ...summaries, promptVersions, livePromptVersion: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };
@@ -558,19 +565,20 @@ export async function runNodeGeneration(
       },
       onApproval: (request) => {
         if (!isCurrent()) return;
-        const askedAt = new Date().toISOString();
+        const node = get().nodes.find(n => n.id === nodeId);
+        if (!node?.data.isLoading || node.data.pendingApprovals?.some(p => p.id === request.id)) return;
+        const pending = { ...request, askedAt: new Date().toISOString() };
         // append, never replace: a second parallel tool call must not evict the
         // first one's card (that stranded the first approval and hung the turn)
         set((state) => ({
           nodes: state.nodes.map((n) => {
             if (n.id !== nodeId) return n;
             const cur = n.data.pendingApprovals ?? [];
-            if (cur.some((p) => p.id === request.id)) return n;
-            return { ...n, data: { ...n.data, pendingApprovals: [...cur, { ...request, askedAt }] } };
+            return { ...n, data: { ...n.data, pendingApprovals: [...cur, pending] } };
           }),
         }));
         toast('info', t((request.kind ?? 'confirm') === 'confirm' ? 'approval.toast' : 'approval.toastAsk'), 8000);
-        notifyWaiting(request, nodeId);
+        notifyWaiting(pending, nodeId);
       },
       onApprovalDecided: ({ id, outcome, value, auto, name, query, rule }) => {
         if (!isCurrent()) return;
@@ -601,12 +609,19 @@ export async function runNodeGeneration(
     // Snapshot capture, attachments and summaries run after the answer has arrived.
     responseDurationMs = Math.round(performance.now() - startedAt);
     flushStream();
-    if (!isCurrent()) return; // superseded while finishing: drop everything
+    if (!isCurrent() || !get().nodes.some(node => node.id === nodeId)) return;
     if (!response.trim()) {
       // The stream closed cleanly but the model sent nothing (upstream
       // hiccup, tool-only turn) — silent emptiness reads as a hang, so
       // surface it as a retryable failure instead.
       writeFinal(t('node.emptyResponse'), true);
+      get().settleNode(nodeId);
+      return;
+    }
+    if (!transportCompleted || abortController.signal.aborted) {
+      // Keep a readable partial answer and the previous version. A truncated
+      // stream cannot authorize deletion, memory writes or a dependent run.
+      writeFinal(response, false, 'interrupted');
       get().settleNode(nodeId);
       return;
     }
@@ -622,15 +637,24 @@ export async function runNodeGeneration(
       capturedForRun = { ...capturedForRun, toolAttachmentsFingerprint: await toolAttachmentsFingerprint(get().nodes.find((n) => n.id === nodeId)) };
     }
     if (runThreadId) visualSnapshots = await captureCodexVisuals(response, runThreadId, [], abortController.signal);
-    if (!isCurrent()) return;
+    if (!isCurrent() || !get().nodes.some(node => node.id === nodeId)) return;
+    if (abortController.signal.aborted) {
+      writeFinal(response, false, 'interrupted');
+      get().settleNode(nodeId);
+      return;
+    }
     writeFinal(response);
     // Record the completed harness turn on its node.
     if (harnessRoute) {
       stampHarnessTurn(set, nodeId, { question, response }, harnessRoute, harnessSession, harnessTurn);
     }
-    onSuccess?.(response);
+    // Missing local session provenance does not truncate an answer, but it
+    // cannot authorize a destructive merge or advance the prompt queue.
+    if (adopted) {
+      terminal = 'completed';
+      onSuccess?.(response);
+    }
     get().settleNode(nodeId);
-    if (transportCompleted && adopted && !abortController.signal.aborted) terminal = 'completed';
     // The ladder sees the thread as its own plaques (lib/ladder-context.ts), not the compiled conversation: in the
     // 09-27 comparison the two read alike, and resending the conversation cost several times the plaque lines. Every
     // route (API model, agent, harness) and every later update (right-click, lasso) thus writes from the same view.
@@ -639,6 +663,7 @@ export async function runNodeGeneration(
       // the memory judge counts its writes per canvas (#47); the project
       // store imports this module, so it is reached lazily here
       void import('./projects').then(({ useProjects }) => {
+        if (!isCurrent() || !get().nodes.some(node => node.id === nodeId)) return;
         const { projects, activeId } = useProjects.getState();
         const active = projects.find((p) => p.id === activeId);
         judgeMemory(question, response, active ? { id: active.id, name: active.name } : undefined);
@@ -715,7 +740,7 @@ export function triggerParadigmCascade(get: Get, completedNodeId: string): void 
     // human to fill it, same pause semantics as a human turn.
     if (n.data.stepKind === 'markdown' || n.data.stepKind === 'link') return !!n.data.question.trim();
     if (n.data.stepKind === 'file') return (n.data.attachments?.length ?? 0) > 0;
-    return !!n.data.response && !n.data.generationFailed;
+    return !!n.data.response && !n.data.generationFailed && !isInterruptedResponse(n.data);
   };
   for (const edge of edges) {
     if (edge.source !== completedNodeId || !isStructuralEdge(edge)) continue;

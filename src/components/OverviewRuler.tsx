@@ -17,7 +17,7 @@ import { liveDocxRulerData } from '../lib/docx-ruler-data';
 import './OverviewRuler.css';
 
 function findRulerPassage(scopes: Iterable<HTMLElement>, mark: OverviewRulerMark) {
-  if (!mark.chapter) return findHighlightedPassage(scopes, mark.text, mark.occurrence);
+  if (!mark.chapter) return findHighlightedPassage(scopes, mark.text, mark.occurrence, mark.guidanceId);
   const heading = indexRulerHeadings(scopes)(mark);
   return heading && rulerHeadingRange(heading);
 }
@@ -55,7 +55,7 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
         const scroller = rich?.closest<HTMLElement>('[data-content-body]');
         const saved = data.attachments.find(att => att.id === mark.attachmentId)?.documentHighlights?.find(item => item.id === mark.documentMarkId);
         const range = rich && saved && findRichHighlightRange(rich, saved);
-        if (range && scroller?.clientHeight) { revealHighlight(scroller, range, true); return; }
+        if (range && scroller?.clientHeight) { revealHighlight(scroller, range); return; }
       }
     } else if (conversationTurn) {
       if (revealConversationTurn(card, conversationTurn, mark)) return;

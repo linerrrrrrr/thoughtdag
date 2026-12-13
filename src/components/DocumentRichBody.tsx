@@ -5,7 +5,7 @@ import { documentRichHtml } from '../lib/document-copy';
 import { useT } from '../i18n';
 import './DocumentRichBody.css';
 
-/** The saved document and the visual editor use the same HTML reading surface. */
+/** Render saved rich content and text-only imports without an editing session. */
 export default function DocumentRichBody({ attachment }: { attachment: Attachment }) {
   const t = useT();
   const [content, setContent] = useState<string | null>(null);

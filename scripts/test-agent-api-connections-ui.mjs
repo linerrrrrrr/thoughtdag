@@ -6,7 +6,11 @@ import { chromium } from 'playwright-core';
 import { assertSettingsModal, clickSettingsBackdrop, openModelConnection, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 import { assertControlLayout } from './fixtures/control-layout.mjs';
 
-const appUrl = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5185');
+assert.ok(process.env.APP_URL, 'Set APP_URL to an isolated Vite test instance.');
+const appUrl = new URL(process.env.APP_URL);
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(appUrl.hostname) && appUrl.protocol === 'http:' && appUrl.port,
+  'UI fixtures must use an explicit loopback test port');
+assert.notEqual(appUrl.port, '5174', 'Do not use the working application for this fixture');
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath);
 const out = 'local-tests/agent-api-connections';
@@ -16,12 +20,16 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, re
 page.setDefaultTimeout(10000);
 const errors = [], writes = [], checks = [];
 page.on('pageerror', error => errors.push(error.message));
-await page.routeWebSocket('**', socket => socket.close());
-await page.route('**/*', route => {
+await page.context().routeWebSocket('**', socket => socket.close());
+await page.context().route('**/*', route => {
   const request = route.request(), url = new URL(request.url());
+  // Never allow the app's startup probes or writes to touch a host database,
+  // runner, filesystem or live model. Only same-origin static assets pass.
+  if (url.pathname.startsWith('/__thoughtdag_')) return route.fulfill({ status: 404, body: '' });
   if (url.pathname === '/api/models') return route.fulfill({ json: { models: [], default: null } });
-  if (url.pathname.startsWith('/api/') || url.origin !== appUrl.origin) {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(url.pathname);
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(request.method());
+  if (write || url.pathname.startsWith('/api/') || url.origin !== appUrl.origin) {
+    if (write) writes.push(url.pathname);
     return route.abort('blockedbyclient');
   }
   return route.continue();
@@ -44,14 +52,21 @@ await page.addInitScript(() => {
         : { installed: false, models: [], default: null };
     },
     workspace: async () => 'D:/fixture-workspace',
-    canvasWorkspace: async id => `D:/workspaces/${id}/external`,
+    canvasWorkspace: async (id, _namespace, _name, purpose) => `D:/workspaces/${id}/external${purpose === 'agent' ? '/.thoughtdag/work' : ''}`,
+    pickCwd: async () => window.__pickedDirectory ?? null,
     guardWrite: async (cwd, config) => { window.__connectionCalls.push({ type: 'guard', cwd, config }); return true; },
     run: async () => { window.__connectionCalls.push({ type: 'run' }); throw new Error('No model may run in this fixture'); },
   };
-  window.desktopLocal = { open: async path => { window.__openedFolder = path; return { ok: true }; } };
 });
 const item = name => page.locator(`[data-${name}]`);
 const modelPicker = item('project-switcher').locator('[data-model-picker-trigger]');
+const workspace = page.locator('[data-agent-cwd="workspace"]');
+const extras = page.locator('[data-agent-cwd="extra"]');
+const permissions = page.locator('[data-agent-permissions="codex"]');
+const permissionChip = permissions.locator('[data-agent-permission-chip]');
+const permissionMenu = permissions.locator('[data-agent-permission-menu]');
+const codexEffort = item('agent-effort').locator('[data-effort-runtime="codex"]');
+const longPath = 'D:/Projects/' + '城市调研与访谈资料/'.repeat(18) + '访谈记录';
 const activeProject = () => page.evaluate(() => {
   const state = window.__projects.getState();
   return state.projects.find(project => project.id === state.activeId);
@@ -73,51 +88,68 @@ async function checkAgentSettingsLayout() {
     await scroll.evaluate(element => { element.scrollTop = 0; });
     assert.ok(await scroll.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
       scenario + ': the form has no horizontal overflow');
+    const connectionToggle = item('agent-connection-toggle');
+    if (!await item('agent-connect').isVisible()) await connectionToggle.click();
+    await item('agent-connect').waitFor();
     assert.match(await panel.locator('.agent-connection-model-count').innerText(), /8/);
-    await assertControlLayout(panel.locator('.agent-connection-runtime'), scenario + ': connection action', {
-      selector: 'button', required: ['[data-agent-connect]'],
+    await item('agent-connect').scrollIntoViewIfNeeded();
+    await assertControlLayout(panel, scenario + ': connection action', {
+      selector: '[data-agent-connect]', required: ['[data-agent-connect]'],
     });
-    await assertControlLayout(item('agent-connection-settings'), scenario + ': canvas settings', {
-      selector: 'button', required: ['[data-agent-cwd]', '[data-agent-permission-chip]'],
+    await connectionToggle.click();
+    await item('agent-connect').waitFor({ state: 'hidden' });
+    await item('agent-connection-status').waitFor();
+    const settings = item('agent-connection-settings');
+    assert.equal(await settings.locator('[data-agent-cwd]').first().getAttribute('data-agent-cwd'), 'workspace');
+    assert.equal(await workspace.locator('button, input').count(), 0, scenario + ': the fixed directory cannot be edited or removed');
+    await extras.scrollIntoViewIfNeeded();
+    await assertControlLayout(extras, scenario + ': directory action', {
+      selector: 'button', required: ['[data-agent-cwd-remove]'],
     });
-    const effort = item('agent-effort');
-    await effort.scrollIntoViewIfNeeded();
-    const field = await effort.locator('label.settings-field-row').boundingBox();
-    const hint = await effort.locator('.settings-field-hint').boundingBox();
-    const select = await item('agent-effort-select').boundingBox();
-    assert.ok(field && hint && select && hint.y >= select.y + select.height - 1,
-      scenario + ': the explanation follows the complete reasoning control row');
-    const hintSpacing = await effort.evaluate(element => {
-      const style = getComputedStyle(element);
-      return { scale: Number(style.getPropertyValue('--ui-scale')),
-        expected: parseFloat(style.getPropertyValue('--settings-space-hint')) };
+    const fixed = await workspace.locator('[data-agent-cwd-fixed]').boundingBox();
+    const remove = await extras.locator('[data-agent-cwd-remove]').boundingBox();
+    assert.ok(fixed && remove && Math.abs((fixed.x + fixed.width / 2) - (remove.x + remove.width / 2)) < 2,
+      scenario + ': fixed and remove occupy one action column');
+    const short = extras.locator('[data-agent-cwd-path]');
+    await page.waitForFunction(path => {
+      const node = document.querySelector('[data-agent-cwd="extra"] [data-agent-cwd-path]');
+      return node?.textContent.includes('…') && node.closest('[data-tooltip]')?.getAttribute('data-tooltip') === path;
+    }, longPath);
+    assert.match(await short.innerText(), /^D:.*….*访谈记录$/, scenario + ': preserve the root and final directory');
+    await permissionChip.scrollIntoViewIfNeeded();
+    await assertControlLayout(permissions, scenario + ': permission summary', {
+      selector: '[data-agent-permission-chip]', required: ['[data-agent-permission-chip]'],
     });
-    const hintGap = (hint.y - field.y - field.height) / hintSpacing.scale;
-    assert.ok(Math.abs(hintGap - hintSpacing.expected) < 0.25,
-      scenario + ': the reasoning explanation uses the registered hint spacing');
-    assert.ok(await item('agent-effort-select').evaluate(element => {
+    const effortControl = codexEffort.locator(width > 1000 ? '[data-agent-effort-level="high"]' : '[data-agent-effort-select]');
+    await effortControl.waitFor();
+    await effortControl.scrollIntoViewIfNeeded();
+    assert.ok(await effortControl.evaluate(element => {
       const bounds = element.getBoundingClientRect();
       const viewport = element.closest('.settings-page-scroll').getBoundingClientRect();
-      return bounds.left >= viewport.left && bounds.right <= viewport.right + 1
-        && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom + 1;
+      return bounds.left >= viewport.left - 1 && bounds.right <= viewport.right + 1
+        && bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
     }), scenario + ': the reasoning control remains reachable');
+    if (width > 1000) {
+      assert.match(await effortControl.innerText(), /high/i, scenario + ': provider labels retain their original language');
+      await assertControlLayout(codexEffort, scenario + ': effort choices', {
+        selector: '[data-agent-effort-level]', required: ['[data-agent-effort-level="high"]'],
+      });
+    } else {
+      assert.match(await effortControl.locator('option[value="high"]').innerText(), /high/i);
+    }
     await scroll.evaluate(element => { element.scrollTop = 0; });
     await panel.screenshot({ path: `${out}/agent-layout-${width}-${lang}-${theme}.png`, animations: 'disabled' });
 
-    await item('agent-cwd').click();
-    const directory = item('agent-cwd-menu');
-    await item('agent-cwd-path').waitFor();
-    await directory.scrollIntoViewIfNeeded();
-    await assertControlLayout(directory, scenario + ': directory actions', { selector: 'button' });
-    await item('agent-permission-chip').click();
-    await item('agent-permission-menu').waitFor();
-    assert.equal(await directory.count(), 0, scenario + ': one click replaces the directory disclosure');
-    const approvals = item('agent-permission-menu');
-    await approvals.scrollIntoViewIfNeeded();
-    await assertControlLayout(approvals, scenario + ': approval choices', { selector: 'button' });
+    await permissionChip.click();
+    await permissionMenu.waitFor();
+    await permissionMenu.scrollIntoViewIfNeeded();
+    await assertControlLayout(permissionMenu, scenario + ': approval choices', {
+      selector: '[data-agent-permission]', required: ['[data-agent-permission="ask"]', '[data-agent-permission="auto"]', '[data-agent-permission="allow"]'],
+    });
     await page.keyboard.press('Escape');
+    await permissionMenu.waitFor({ state: 'hidden' });
     assert.equal(await panel.isVisible(), true, scenario + ': nested Escape keeps Settings open');
-    assert.ok(await item('agent-permission-chip').evaluate(element => element === document.activeElement),
+    assert.ok(await permissionChip.evaluate(element => element === document.activeElement),
       scenario + ': nested Escape restores focus to the approval control');
   }
   await page.setViewportSize({ width: 1500, height: 1000 });
@@ -127,6 +159,83 @@ async function checkAgentSettingsLayout() {
   });
   await item('settings-panel').locator('.settings-page-scroll').evaluate(element => { element.scrollTop = 0; });
   pass('Agent connection, canvas settings and device defaults remain readable and operable at desktop, narrow and 320px widths in both languages and themes');
+}
+async function checkSharedSettings() {
+  const paths = ['D:\\调研\\访谈记录', 'D:\\团队共享\\城市调研\\2026 年度研究项目\\第二阶段\\报告草稿'];
+  const root = 'D:\\画布文件\\城市调研';
+  await page.setViewportSize({ width: 1480, height: 980 });
+  const id = await page.evaluate(async root => {
+    const projects = await window.__importLive('/src/store/projects.ts');
+    const id = await projects.createProject('城市调研');
+    window.desktopAgents.canvasWorkspace = async (key, _ns, _name, purpose) =>
+      (id === key ? root : 'D:/workspaces/' + key) + (purpose === 'agent' ? '/.thoughtdag/work' : '');
+    window.desktopAgents.capabilities.nativePicker = false;
+    window.desktopAgents.models = async runtime => {
+      const sources = runtime === 'codex' ? ['codex'] : runtime === 'pi' ? ['OpenAI', 'Anthropic'] : [];
+      return { installed: sources.length > 0, default: null, models: sources.map(provider => ({
+        provider, id: 'research', name: 'Research', vision: false,
+        efforts: runtime === 'pi' ? ['off', 'minimal', 'low', 'medium', 'high'] : ['low', 'medium', 'high', 'xhigh'],
+      })) };
+    };
+    (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
+    window.__ui.getState().resetAgentEffortDefaults(['codex','pi']);
+    await (await window.__importLive('/src/lib/use-models.ts')).recheckAgents();
+    return id;
+  }, root);
+  await openModelConnection(page, 'agents');
+  await workspace.locator('[data-agent-cwd-path]').filter({ hasText: root }).waitFor();
+  for (const path of paths) {
+    await item('agent-cwd-add').click();
+    await item('agent-cwd-input').fill(path);
+    await item('agent-cwd-submit').click();
+    await extras.filter({ hasText: path }).waitFor();
+  }
+  await permissionChip.click();
+  await permissionMenu.locator('[data-agent-permission="ask"]').click();
+  await permissions.locator('[data-agent-permission-chip="ask"]').waitFor();
+  await item('settings-panel').screenshot({ path: out + '/agent-permissions.png', animations: 'disabled' });
+  await permissionChip.click();
+  const pi = page.locator('[data-effort-runtime="pi"]');
+  const piPermission = page.locator('[data-agent-permissions="pi"] [data-agent-permission-chip]');
+  const provider = name => pi.locator('[data-effort-source="' + name + '"]');
+  const level = (row, value) => row.locator(':scope > .agent-effort-row [data-agent-effort-level="' + value + '"]');
+  const sourceLevel = (name, value) => provider(name).locator('[data-agent-effort-level="' + value + '"]');
+  assert.equal(await piPermission.getAttribute('data-agent-permission-chip'), 'native');
+  await level(pi, 'medium').click();
+  await pi.locator('[data-agent-sources-toggle]').click();
+  await sourceLevel('Anthropic', 'high').click();
+  assert.equal(await sourceLevel('OpenAI', '').getAttribute('aria-pressed'), 'true');
+  assert.equal(await sourceLevel('Anthropic', 'high').getAttribute('aria-pressed'), 'true');
+  assert.equal(await level(codexEffort, '').getAttribute('aria-pressed'), 'true');
+  await item('settings-panel').locator('.settings-page-scroll').evaluate(el => { el.scrollTop = 0; });
+  await page.mouse.move(2, 2);
+  await item('settings-panel').screenshot({ path: out + '/agent-shared.png', animations: 'disabled' });
+  await level(pi, 'low').click();
+  assert.match(await sourceLevel('OpenAI', '').innerText(), /low/);
+  assert.equal(await sourceLevel('Anthropic', 'high').getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await page.evaluate(async () => (await window.__importLive('/src/store/projects.ts')).createProject('Another canvas'));
+  await openModelConnection(page, 'agents');
+  assert.equal(await extras.count(), 0);
+  assert.equal(await permissionChip.getAttribute('data-agent-permission-chip'), 'native');
+  assert.equal(await level(pi, 'low').getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await page.evaluate(async id => (await window.__importLive('/src/store/projects.ts')).switchProject(id), id);
+  await openModelConnection(page, 'agents');
+  assert.deepEqual((await activeProject()).agentDirectories, paths);
+  assert.equal(await permissionChip.getAttribute('data-agent-permission-chip'), 'ask');
+  await pi.locator('[data-agent-sources-toggle]').click();
+  assert.equal(await sourceLevel('Anthropic','high').getAttribute('aria-pressed'), 'true');
+  await item('agent-effort-reset').click();
+  await page.getByRole('alertdialog').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await level(pi, 'low').getAttribute('aria-pressed'), 'true');
+  await item('agent-effort-reset').click();
+  await page.getByRole('alertdialog').getByRole('button').last().click();
+  assert.equal(await level(pi, '').getAttribute('aria-pressed'), 'true');
+  assert.equal(await sourceLevel('Anthropic', '').getAttribute('aria-pressed'), 'true');
+  assert.equal(await permissionChip.getAttribute('data-agent-permission-chip'), 'ask');
+  pass('Two canvases keep separate folders and permissions while agent and source defaults follow the device');
 }
 async function checkModelCatalog() {
   await page.setViewportSize({ width: 1500, height: 1000 });
@@ -176,14 +285,14 @@ async function checkModelCatalog() {
   await agent.press('Space');
   assert.equal(await item('model-option').count(), 0);
   await agent.press('Enter');
-  const initialEffort = await page.evaluate(() => window.__ui.getState().agentEffort);
+  const initialEffort = await page.evaluate(() => window.__ui.getState().agentEffortDefaults);
   await model.click();
   await item('model-picker-panel').waitFor({ state: 'detached' });
   const choice = await page.evaluate(() => {
-    const { selectedModel, agentEffort } = window.__ui.getState();
-    return { selectedModel, agentEffort };
+    const { selectedModel, agentEffortDefaults } = window.__ui.getState();
+    return { selectedModel, agentEffortDefaults };
   });
-  assert.deepEqual(choice, { selectedModel: 'codex/test/agent-9', agentEffort: initialEffort });
+  assert.deepEqual(choice, { selectedModel: 'codex/test/agent-9', agentEffortDefaults: initialEffort });
   await modelPicker.click();
   assert.equal(await agent.getAttribute('aria-expanded'), 'true');
   assert.equal(await model.getAttribute('aria-pressed'), 'true');
@@ -193,8 +302,8 @@ async function checkModelCatalog() {
   assert.equal(await item('default-model-select').inputValue(), 'codex/test/agent-9');
   assert.equal(await item('agent-effort-select').count(), 0);
   await openModelConnection(page, 'agents');
-  await item('agent-effort-select').selectOption('high');
-  assert.equal(await page.evaluate(() => window.__ui.getState().agentEffort), 'high');
+  await codexEffort.locator('[data-agent-effort-level="high"]').click();
+  assert.equal(await page.evaluate(() => window.__ui.getState().agentEffortDefaults.codex?.level), 'high');
   await item('settings-panel').screenshot({ path: `${out}/model-settings-zh-dark.png`, animations: 'disabled' });
   await page.keyboard.press('Escape');
   assert.ok(await item('settings-entry').evaluate(element => element === document.activeElement),
@@ -267,51 +376,96 @@ try {
 
   await openModelConnection(page, 'agents');
   await page.locator('[data-agent-connection-status="disconnected"]').waitFor();
+  await item('agent-connect').waitFor();
   assert.equal(await item('agent-permission-chip').count(), 0);
-  await item('agent-cwd').click();
-  assert.equal(await item('agent-cwd-path').textContent(), `D:/workspaces/${(await activeProject()).id}/external`);
-  await page.keyboard.press('Escape');
-  pass('The local canvas directory is available before connecting a model');
+  const canvasPath = `D:/workspaces/${(await activeProject()).id}/external`;
+  await workspace.locator('[data-agent-cwd-path]').filter({ hasText: canvasPath }).waitFor();
+  assert.equal(await workspace.locator('[data-agent-cwd-remove], button, input').count(), 0);
+  assert.equal(await item('agent-cwd-menu').count(), 0);
+  pass('The fixed canvas path and connection details are available before connecting a model');
   await page.evaluate(() => { window.__codexAvailable = true; });
   await item('agent-connect').click();
   await page.locator('[data-agent-connection-status="connected"]').waitFor();
-  await item('agent-cwd').waitFor();
+  await permissionChip.waitFor();
   assert.equal(await item('canvas-header').locator('[data-agent-cwd], [data-agent-permission-chip]').count(), 0);
   assert.equal(await item('provider-add').count(), 0);
   assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type !== 'models').length), 0);
   pass('Codex connection reveals canvas settings only inside the Agent page, without starting a run or changing permissions');
+
+  await item('agent-cwd-add').click();
+  await item('agent-cwd-input').fill('D:/not-saved');
+  await page.keyboard.press('Escape');
+  await item('agent-cwd-input').waitFor({ state: 'hidden' });
+  assert.ok(await item('settings-panel').isVisible());
+  assert.equal(await extras.count(), 0);
+  assert.deepEqual((await activeProject()).agentDirectories ?? [], []);
+  await item('agent-cwd-add').click();
+  await item('agent-cwd-input').fill(longPath);
+  await item('agent-cwd-submit').click();
+  await extras.waitFor();
+  assert.deepEqual((await activeProject()).agentDirectories, [longPath]);
+  assert.equal(await extras.locator('button').count(), 1);
+  await extras.locator('[data-agent-cwd-path]').dblclick();
+  assert.equal(await extras.locator('input').count(), 0);
+  assert.equal(await item('agent-cwd-menu').count(), 0);
+  pass('Escape cancels a directory draft, explicit submission adds a path and the folder has only a remove action');
   await checkAgentSettingsLayout();
 
-  await item('agent-cwd').click();
-  const canvasPath = `D:/workspaces/${(await activeProject()).id}/external`;
-  assert.equal(await item('agent-cwd-path').textContent(), canvasPath);
-  assert.equal(await item('agent-cwd-menu').getByRole('textbox').count(), 0);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: appUrl.origin });
-  await item('agent-cwd-menu').getByRole('button', { name: '复制路径' }).click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), canvasPath);
-  await item('agent-cwd-menu').getByRole('button', { name: '打开目录' }).click();
-  assert.equal(await page.evaluate(() => window.__openedFolder), canvasPath);
-  await page.keyboard.press('Escape');
-  assert.equal(await item('agent-connection-page').isVisible(), true);
-  assert.equal(await item('agent-cwd').evaluate(element => element === document.activeElement), true);
   await openModelConnection(page, 'api');
   assert.equal(await item('agent-cwd').count(), 0);
   assert.equal(await item('agent-connection-page').count(), 0);
   await openModelConnection(page, 'agents');
-  await item('agent-cwd').click();
-  assert.equal(await item('agent-cwd-path').textContent(), canvasPath);
+  await extras.waitFor();
+  assert.equal(await workspace.locator('[data-agent-cwd-path]').textContent(), canvasPath);
   await clickSettingsBackdrop(page);
   assert.equal((await activeProject()).agentCwd, undefined);
-  pass('The read-only canvas directory can be copied and survives nested Escape, outside close and page switching');
-
+  assert.deepEqual((await activeProject()).agentDirectories, [longPath]);
   await openModelConnection(page, 'agents');
-  await item('agent-permission-chip').click();
-  assert.match(await page.locator('[data-agent-permission="allow"]').innerText(), /工作区外读写文件、执行命令，无需审批/);
-  await page.locator('[data-agent-permission="auto"]').click();
-  await item('agent-permission-menu').waitFor({ state: 'hidden' });
-  assert.equal((await activeProject()).agentGuard.mode, 'auto');
-  const guard = await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'guard'));
-  assert.deepEqual(guard, []);
+  const remove = extras.locator('[data-agent-cwd-remove]');
+  const confirm = page.getByRole('alertdialog');
+  await remove.click();
+  await confirm.waitFor();
+  assert.ok(await confirm.getByRole('button', { name: '取消', exact: true }).evaluate(button => document.activeElement === button));
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  assert.deepEqual((await activeProject()).agentDirectories, [longPath]);
+  await remove.click();
+  await confirm.getByRole('button', { name: /移除|删除/ }).click();
+  await extras.waitFor({ state: 'detached' });
+  assert.deepEqual((await activeProject()).agentDirectories, []);
+  assert.equal(await workspace.count(), 1);
+  const picked = 'D:/Research/Interview';
+  await page.evaluate(path => {
+    window.desktopAgents.capabilities.nativePicker = true;
+    window.__pickedDirectory = path;
+  }, picked);
+  await item('agent-cwd-add').click();
+  await extras.waitFor();
+  assert.equal(await extras.locator('[data-agent-cwd-path]').textContent(), picked);
+  assert.equal(await item('agent-cwd-input').count(), 0);
+  assert.deepEqual((await activeProject()).agentDirectories, [picked]);
+  pass('Only explicit confirmation removes a directory, the canvas stays fixed and the native picker adds a path');
+
+  await permissionChip.click();
+  await permissionMenu.waitFor();
+  assert.equal(await permissionMenu.locator('[data-agent-permission="native"]').count(), 0);
+  assert.match(await permissionMenu.locator('[data-agent-permission="allow"]').innerText(), /可不受限制地访问互联网和你电脑上的任何文件/);
+  for (const [mode, label] of [['ask', '请求批准'], ['auto', '帮我批准']]) {
+    const choice = permissionMenu.locator(`[data-agent-permission="${mode}"]`);
+    await choice.click();
+    await permissions.locator(`[data-agent-permission-chip="${mode}"]`).waitFor();
+    assert.equal(await permissionMenu.isVisible(), true);
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    assert.ok((await permissionChip.innerText()).includes(label), 'the summary remains below the Agent name while expanded');
+    assert.equal((await activeProject()).agentPermissionModes.codex, mode);
+  }
+  await permissions.locator('[data-agent-permission-reset]').click();
+  await permissions.locator('[data-agent-permission-chip="native"]').waitFor();
+  assert.equal((await activeProject()).agentPermissionModes?.codex ?? 'native', 'native');
+  if (!await permissionMenu.isVisible()) await permissionChip.click();
+  await permissionMenu.locator('[data-agent-permission="auto"]').click();
+  await permissions.locator('[data-agent-permission-chip="auto"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'guard')), []);
   await item('project-switcher').screenshot({ path: `${out}/project-toolbar.png`, animations: 'disabled' });
   await item('model-connection-panel').screenshot({ path: `${out}/agent-connected-zh.png`, animations: 'disabled' });
   await openModelConnection(page, 'api');
@@ -320,7 +474,7 @@ try {
   await item('provider-url').fill('https://example.invalid/v1');
   await openModelConnection(page, 'agents');
   assert.equal(await item('provider-save').count(), 0);
-  assert.equal(await item('agent-permission-chip').getAttribute('data-agent-permission-chip'), 'auto');
+  assert.equal(await permissionChip.getAttribute('data-agent-permission-chip'), 'auto');
   await openModelConnection(page, 'api');
   assert.equal(await item('provider-url').inputValue(), 'https://example.invalid/v1');
   await item('model-connection-panel').screenshot({ path: `${out}/api-config-zh.png`, animations: 'disabled' });
@@ -333,8 +487,8 @@ try {
     (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
   });
   await page.setViewportSize({ width: 820, height: 650 });
-  await item('agent-permission-chip').click();
-  await item('agent-permission-menu').waitFor();
+  await permissionChip.click();
+  await permissionMenu.waitFor();
   await page.screenshot({ path: `${out}/agent-dark-en-narrow.png`, animations: 'disabled' });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.keyboard.press('Escape');
@@ -344,6 +498,7 @@ try {
   assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'run').length), 0);
   assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'guard').length), 0);
   await checkModelCatalog();
+  await checkSharedSettings();
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   pass('Light/Chinese and dark/English narrow layouts render with no overflow, implicit writes, model runs or page errors');

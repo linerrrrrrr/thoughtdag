@@ -1,3 +1,4 @@
+import { serveOfficeFixture } from './fixtures/office-ui-transport.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -54,6 +55,7 @@ try {
     localStorage.setItem('thoughtdag.tutorialDone', '1');
   });
   page = await context.newPage();
+  await serveOfficeFixture(page, { pages: paragraphs.map((_, i) => 'Reading fixture page ' + (i + 1)) });
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(origin);
   await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
@@ -63,7 +65,7 @@ try {
     window.__store.setState({ nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
   }, nodes);
   await page.locator('[data-pdf-document] .tdag-textlayer span').first().waitFor();
-  await page.locator('[data-docx-preview]').getByText(/Reading fixture page 1/).first().waitFor();
+  await page.locator('[data-office-preview]').getByText(/Reading fixture page 1/).first().waitFor();
   for (const [label, zoom, deltaY] of [['below 100%', .91, -5], ['cross 100%', .95, -12], ['above 100%', 1.08, -10]]) {
     currentScenario = { label, zoom, deltaY };
     const result = await exerciseDocumentZoomPan(page, { label, deltaY, home: { x: 10, y: 10, zoom }, pageNumber: 1, pdfId: 'zoom-pdf', docxId: 'zoom-docx' });

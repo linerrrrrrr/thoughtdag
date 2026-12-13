@@ -8,9 +8,10 @@ import { rulerChapterExcerpt } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
 import { countTokens } from '../utils';
-import { conversationHighlightTexts, fuzzyHighlightRegex, highlightFoundIn } from '../lib/highlight-match';
+import { conversationHighlights, tagHighlights, visibleHighlights } from '../lib/highlight-match';
+import { activeAgentActivity, canonicalQuestionPassages } from '../lib/question-passages';
 import type { ContextMessage, ImageAttachment } from '../lib/api';
-import { shownGuidance } from '../lib/prompt-queue/canvas-data';
+import { shownGuidance, type PromptGuidance } from '../lib/prompt-queue/canvas-data';
 
 // Build the prompt from the layered context partition (lib/graph.ts).
 // The order rule, in one sentence: materials → reference blocks → the live
@@ -57,22 +58,21 @@ function nodeTitle(node: ThoughtNode): string {
 }
 
 /** Apply the node's highlight mode to the marked speaker's own text. */
-function renderTurnPart(node: ThoughtNode, part: 'question' | 'response'): string {
+function renderTurnPart(node: ThoughtNode, part: 'question' | 'response', guidance?: PromptGuidance): string {
   const mode = node.data.highlightMode || 'off';
-  const original = node.data[part];
+  const original = guidance?.text ?? node.data[part];
   if (!original || mode === 'off') return original;
-  const highlights = conversationHighlightTexts(node.data.highlights, part);
-  if (!highlights.size) return original;
-  if (mode === 'filter') return [...highlights].join('\n\n');
-  let tagged = original;
-  const fallback: string[] = [];
-  for (const text of highlights) {
-    const re = fuzzyHighlightRegex(text);
-    let matched = false;
-    if (re) tagged = tagged.replace(re, (m) => { matched = true; return `[Important] ${m} [/Important]`; });
-    if (!matched && highlightFoundIn(original, text)) fallback.push(`[Important] ${text} [/Important]`);
+  const highlights = visibleHighlights(node.data);
+  if (!highlights.length) return original;
+  const parts = part === 'question' && !guidance
+    ? canonicalQuestionPassages(original, activeAgentActivity(node.data))
+    : [{ text: original, guidanceId: guidance?.id }];
+  const passages = parts.map(({ text, guidanceId }) => ({ text, marks: conversationHighlights(highlights, part, guidanceId) }));
+  if (mode === 'filter') {
+    const selected = new Set(passages.flatMap(segment => segment.marks.map(mark => mark.text)));
+    return selected.size ? [...selected].join('\n\n') : original;
   }
-  return fallback.length ? `${tagged}\n\n${fallback.join('\n')}` : tagged;
+  return passages.map(segment => tagHighlights(segment.text, segment.marks)).join('\n\n');
 }
 
 /** Q/A of one node inside a reference block — always full text (collapse
@@ -82,7 +82,7 @@ function transcriptLines(node: ThoughtNode): string[] {
   if (node.data.question) lines.push(`Q: ${renderTurnPart(node, 'question')}`);
   for (const guidance of shownGuidance(node.data)) {
     for (const file of guidance.attachments) lines.push(`[File: ${file.name}]`);
-    if (guidance.text) lines.push(`Q: ${guidance.text}`);
+    if (guidance.text) lines.push(`Q: ${renderTurnPart(node, 'question', guidance)}`);
   }
   const a = renderTurnPart(node, 'response');
   if (a) lines.push(`A: ${a}`);
@@ -459,7 +459,7 @@ function compileContext(
     if (node.id !== nodeId && node.data.promptGuidance?.length) for (const guidance of shownGuidance(node.data)) {
       pushAttachments(node, 'chain', guidance.attachments);
       if (guidance.text) {
-        messages.push({ role: 'user', content: guidance.text });
+        messages.push({ role: 'user', content: renderTurnPart(node, 'question', guidance) });
         sources.push({ layer: 'chain', nodeId: node.id, part: 'question' });
       }
     }

@@ -66,7 +66,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
       const text = attachmentText(attachment);
       // Marks are node-scoped in older data. Retain all originals on the
       // original node, and copy identifiable marks to their document.
-      const originals = (node.data.highlights ?? []).filter(mark => mark.attachmentId ? mark.attachmentId === attachment.id : text && highlightFoundIn(text, mark.text));
+      const originals = (node.data.highlights ?? []).filter(mark => mark.attachmentId ? mark.attachmentId === attachment.id : text && highlightFoundIn(text, mark.text, !!mark.codeBlock));
       const highlights = originals
         .map(mark => ({ ...mark, id: `${mark.id}~${id}` }));
       const highlightIds = new Map(originals.map((mark, i) => [mark.id, highlights[i].id]));

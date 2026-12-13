@@ -7,11 +7,14 @@ import { useProjects } from '../store/projects';
 import { useT } from '../i18n';
 import { confirmDialog, toast, useUiStore } from '../lib/ui-store';
 import { attachmentOfficeFormat } from '../lib/office-formats';
+import { documentModeVersion, subscribeDocumentMode } from '../lib/document-engine';
 import { registerDocxRulerHost } from '../lib/docx-ruler-navigation';
 import {
   attachOfficeHost, claimOfficeHost, exportOfficeSession, exportRetainedOfficeDraft, getOfficeSession, hideOfficeSession,
   officeDocumentSnapshot, refreshOfficeDocumentSnapshot, reopenOfficeSession, requestOfficeClose, saveOfficeSession, startOfficeSession, subscribeOfficeDocuments, updateOfficeAttachment,
 } from '../lib/office-document-session';
+import DocumentEditPreview from './DocumentEditPreview';
+import { useFileEditPreview } from '../lib/document-edit-preview';
 import OfficeDocumentPreview, { type OfficeReading } from './OfficeDocumentPreview';
 import './OfficeDocumentEditor.css';
 
@@ -31,9 +34,10 @@ export interface OfficeDocumentEditorProps {
 export default function OfficeDocumentEditor(props: OfficeDocumentEditorProps) {
   const switching = useProjects(state => state.switching);
   const projectId = useProjects(state => state.activeId) ?? 'default';
+  const generation = useSyncExternalStore(subscribeDocumentMode, documentModeVersion);
   const readOnly = !!props.readOnly || !!props.attachment.documentFrozen;
   if (switching) return null;
-  return <OfficeDocumentView key={JSON.stringify([projectId, props.nodeId, props.attachment.id, readOnly])}
+  return <OfficeDocumentView key={JSON.stringify([projectId, props.nodeId, props.attachment.id, readOnly, generation])}
     {...props} readOnly={readOnly} projectId={projectId} />;
 }
 
@@ -43,6 +47,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const session = useMemo(() => getOfficeSession(projectId, nodeId, attachment, readOnly), [projectId, nodeId, attachment, readOnly]);
   useSyncExternalStore(subscribeOfficeDocuments, officeDocumentSnapshot);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const preview = useFileEditPreview(projectId, nodeId, attachment.id);
   const [exporting, setExporting] = useState(false);
   const [exportingPrevious, setExportingPrevious] = useState(false);
   const [startReading] = useState(!!reading?.page || !!rulerMark);
@@ -69,10 +74,14 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     // immutable revision's selectable reading pages own ruler navigation.
     if (landing && ownsView && !session.saving) hideOfficeSession(session, host);
   }, [landing, ownsView, session, host, session.saving]);
+  // Switching to reading hides the frame. Keep a pending save reachable even
+  // if the canvas preference changes to a reduced detail level in the meantime.
+  const keepExpanded = !readOnly && ((ownsView && session.status !== 'idle')
+    || session.dirty || session.pendingInput || session.saving || !!session.ackRevision);
   useEffect(() => {
-    onEditingChange?.(attachment.id, ownsView && !readOnly && (session.status !== 'idle' || session.dirty || session.saving));
+    onEditingChange?.(attachment.id, keepExpanded);
     return () => onEditingChange?.(attachment.id, false);
-  }, [attachment.id, onEditingChange, ownsView, readOnly, session.status, session.dirty, session.saving]);
+  }, [attachment.id, onEditingChange, keepExpanded]);
   const open = () => {
     if (!host) return;
     setLanding(undefined);
@@ -208,6 +217,8 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
               setLanding(current => current === mark ? undefined : current);
               onRulerMarkHandled?.(mark);
             }} onOpen={open} />}
+          {preview && !session.dirty && !session.saving && !session.conflict && attachmentOfficeFormat(attachment) === 'docx' &&
+            <DocumentEditPreview attachment={attachment} preview={preview} />}
           {session.dirty && !session.conflict && session.readingEpoch !== session.epoch &&
             <div className="office-document-reading-status text-control" role="status">
               {t(session.readingError ? 'officeDocument.previewSyncFailed' : 'officeDocument.previewUpdating')}

@@ -1,6 +1,6 @@
 import { decodeBytes, encodeBytes } from './attachment-vault';
 import {
-  nativeOfficeConversion, officeDocumentSnapshot, OfficeDocumentError, officeSessionStatus, storeOfficeDraft,
+  nativeOfficeConversion, OfficeDocumentError, officeSessionStatus, storeOfficeDraft,
   type NativeOfficeEditor, type OfficeEditorSelection, type OfficeEvent, type OfficeRemoteSession, type OfficeSessionAccess,
 } from './office-document-client';
 
@@ -10,8 +10,8 @@ const failure = (code: string) => new OfficeDocumentError(502, code);
 
 // The third-party SDK never runs in the application origin and never receives
 // a session capability, filesystem path or a URL for fetching the document.
-function createFrame(origin: string, mount: HTMLElement | null, bytes: Uint8Array<ArrayBuffer>,
-  options: { title: string; lang: string; mode: 'edit' | 'view'; fileType?: string; media?: Record<string, string> }, events: Events) {
+function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<ArrayBuffer>,
+  options: { title: string; lang: string; mode: 'edit' | 'view'; fileType: string; media?: Record<string, string> }, events: Events) {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || origin === location.origin) throw failure('invalid-editor-origin');
   const frame = document.createElement('iframe');
   frame.sandbox.add('allow-scripts', 'allow-same-origin');
@@ -68,12 +68,7 @@ function createFrame(origin: string, mount: HTMLElement | null, bytes: Uint8Arra
     frame.onload = () => fail('embedded-navigation');
     frame.contentWindow?.postMessage({ type: 'open', ...options, buffer: bytes.buffer }, origin, [bytes.buffer, port2]);
   };
-  if (mount) mount.replaceWith(frame);
-  else {
-    frame.style.cssText = 'position:fixed;left:-2000px;top:0;width:1024px;height:800px;visibility:hidden;pointer-events:none';
-    frame.inert = true;
-    document.body.append(frame);
-  }
+  mount.replaceWith(frame);
   return {
     selection(before?: OfficeEditorSelection, text?: string, target?: Pick<OfficeEditorSelection, 'page' | 'sheet' | 'range'>) {
       return new Promise<OfficeEditorSelection>((resolve, reject) => {
@@ -115,17 +110,10 @@ async function hashBytes(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function readRevision(access: OfficeSessionAccess, revision: string, signal?: AbortSignal) {
-  const snapshot = await officeDocumentSnapshot(access, false, revision, 'reading', signal);
-  const bytes = decodeBytes(snapshot.content);
-  if (await hashBytes(bytes) !== revision) throw failure('invalid-source-revision');
-  return bytes;
-}
-
 export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRemoteSession, events: Events): Promise<NativeOfficeEditor> {
   let revision = remote.draftRevision;
-  const native = remote.native ? await nativeOfficeConversion(remote, { action: 'open', revision }) : undefined;
-  const bytes = native ? decodeBytes(native.content) : await readRevision(remote, revision);
+  const native = await nativeOfficeConversion(remote, { action: 'open', revision });
+  const bytes = decodeBytes(native.content);
   if (!mount.isConnected) throw failure('editor-closed');
   const config = remote.config;
   let epoch = 0, written = 0;
@@ -134,14 +122,13 @@ export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRem
   let revoked = false;
   const frame = createFrame(remote.embeddedOrigin!, mount, bytes, {
     mode: config.editorConfig.mode, lang: config.editorConfig.lang ?? 'en', title: config.document.title,
-    fileType: config.document.fileType, media: native?.media,
+    fileType: config.document.fileType, media: native.media,
   }, {
     ...events,
     onDocumentStateChange(event) { epoch++; events.onDocumentStateChange(event); },
   });
   const exportDocument = async (purpose: 'reading' | 'commit' = 'commit') => {
     const result = await frame.export(config.document.fileType, purpose);
-    if (!remote.native) return result.bytes;
     if (revoked) throw failure('editor-closed');
     const converted = await nativeOfficeConversion(remote, {
       action: 'export', revision, binary: encodeBytes(result.bytes), media: result.media,
@@ -160,17 +147,15 @@ export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRem
     uncertain = undefined;
   };
   return {
-    ...(remote.native && {
-      async navigate(target: Pick<OfficeEditorSelection, 'page' | 'sheet' | 'range'>) {
-        await frame.selection(undefined, undefined, target);
+    async navigate(target: Pick<OfficeEditorSelection, 'page' | 'sheet' | 'range'>) {
+      await frame.selection(undefined, undefined, target);
+    },
+    getSelection: () => frame.selection(),
+    ...(config.editorConfig.mode === 'edit' && {
+      async replaceSelection(before: OfficeEditorSelection, text: string) {
+        if (revoked || !before?.anchor) throw failure('selection-changed');
+        await frame.selection(before, text);
       },
-      getSelection: () => frame.selection(),
-      ...(config.editorConfig.mode === 'edit' && {
-        async replaceSelection(before: OfficeEditorSelection, text: string) {
-          if (revoked || !before?.anchor) throw failure('selection-changed');
-          await frame.selection(before, text);
-        },
-      }),
     }),
     destroyEditor() { revoked = true; frame.destroyEditor(); },
     denyEditingRights() { revoked = true; frame.destroyEditor(); },
@@ -209,33 +194,14 @@ export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRem
   };
 }
 
-// A second, short-lived, read-only frame renders the requested immutable
-// revision. Never render a live editing buffer under a previous revision key.
-let previousPreview: Promise<void> = Promise.resolve();
+// The local converter is serial. Drop stale queued page requests before
+// sending them so a large canvas cannot fill the conversion queue with previews.
+let previousPreview = Promise.resolve();
 export function embeddedOfficePreview(access: OfficeSessionAccess, revision: string, signal: AbortSignal) {
-  if (access.native) {
-    return nativeOfficeConversion(access, { action: 'pdf', revision }, signal).then(output => decodeBytes(output.content));
-  }
   const task = previousPreview.then(async () => {
     signal.throwIfAborted();
-    const bytes = await readRevision(access, revision, signal);
-    signal.throwIfAborted();
-    let frame: ReturnType<typeof createFrame> | undefined;
-    let timeout: ReturnType<typeof setTimeout>;
-    let abort: () => void;
-    return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      timeout = setTimeout(() => reject(failure('embedded-preview-timeout')), 90_000);
-      frame = createFrame(access.embeddedOrigin!, null, bytes, { mode: 'view', title: 'preview.docx', lang: 'en' }, {
-        onDocumentReady: () => { void frame!.export('pdf').then(result => resolve(result.bytes), reject); },
-        onError: event => reject(event.data),
-      });
-    }).finally(() => {
-      clearTimeout(timeout);
-      signal.removeEventListener('abort', abort);
-      frame?.destroyEditor();
-    });
+    const output = await nativeOfficeConversion(access, { action: 'pdf', revision }, signal);
+    return decodeBytes(output.content);
   });
   previousPreview = task.then(() => {}, () => {});
   return task;

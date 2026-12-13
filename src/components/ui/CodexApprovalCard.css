@@ -36,6 +36,14 @@
 .codex-approval-menu button:hover:not(:disabled), .codex-approval-menu button:focus-visible { background: color-mix(in srgb, var(--color-action) 15%, var(--color-card)); color: var(--color-accent); }
 .codex-approval-scope { display: block; margin-top: 3px; color: var(--color-ink-faint); font-weight: 400; overflow-wrap: anywhere; }
 .codex-approval-status { padding: 0 16px 12px; color: var(--color-ink-faint); }
+/* Short desktop requests need room for both choices above the split button.
+   The popup grows upward, keeping its action row under the pointer. */
+[data-waiting-popup] .codex-approval:has(.codex-approval-menu) {
+  display: flex;
+  flex-direction: column;
+  min-height: 15em;
+}
+[data-waiting-popup] .codex-approval-actions { margin-top: auto; }
 .codex-approval button:disabled { opacity: .5; }
 .codex-approval :is(button, summary, pre):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 @container (max-width: 360px) {

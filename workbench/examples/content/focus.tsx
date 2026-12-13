@@ -33,12 +33,12 @@ function Attachments() {
 function Question() {
   const {data} = useNode();
   return <div className="conversation-surface"><QuestionSection nodeId={nodeId} question={data.question} attachments={data.attachments}
-    isHuman isEditing={data.isEditing} penActive={false} highlights={new Set()} /></div>;
+    isHuman isEditing={data.isEditing} penActive={false} highlights={[]} /></div>;
 }
 function Response() {
   const {data} = useNode();
   const ref = useRef<HTMLDivElement>(null);
-  const highlighter = useTextHighlighter({ scopeKey: nodeId, enabled: true, surfaceRef: ref });
+  const highlighter = useTextHighlighter({ scopeKey: nodeId, enabled: true, surfaceRef: ref, nodeId });
   const {questionHighlights, responseHighlights} = useConversationHighlights(data.highlights);
   return <div className="conversation-surface" ref={ref}><ResponseSection nodeId={nodeId} data={data} hasMultipleVersions
     highlightedTexts={responseHighlights} questionHighlights={questionHighlights} highlighter={highlighter} /></div>;

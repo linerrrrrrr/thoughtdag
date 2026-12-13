@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
-import { renderingOptimizeDeps, renderingPlugins } from '../scripts/vite-rendering';
+import { renderingPlugins } from '../scripts/vite-rendering';
 import { componentStyleRegistry } from './style-registry';
 import { ownershipInstrumentation } from './ownership-instrumentation';
 import { workbenchInventory } from './inventory-plugin';
@@ -9,7 +9,6 @@ import { workbenchCanvasFiles } from './canvas-files-host';
 // The application Vite config mounts the local database during development.
 // The workbench renders its own fixtures on a separate origin.
 export default defineConfig({
-  optimizeDeps: renderingOptimizeDeps,
   // Match the product build so document workers can split their imports.
   worker: { format: 'es' },
   plugins: [...renderingPlugins({babel:{plugins:[ownershipInstrumentation]}}), workbenchInventory(), componentStyleRegistry(), workbenchCanvasFiles(), {

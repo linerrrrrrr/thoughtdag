@@ -1,8 +1,11 @@
-import type { ThoughtNode, ThoughtEdge } from '../types';
+import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { isNotebook } from './notebook';
 import { hasNativeOfficeSource } from './office-formats';
 import { normalizeConversationGraph } from './normalize-graph';
 import { splitLegacyFileNodes } from './single-file-nodes';
+import { isViewerMode } from './viewer-mode';
+
+export { isViewerMode };
 
 // Legacy local read-only viewer: graph data travels in the URL hash
 // (#view=<deflate+base64url>). Remote deployments do not open these links.
@@ -14,8 +17,6 @@ export function isLocalViewerOrigin(location: Pick<Location, 'protocol' | 'hostn
   return location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
 }
 
-export const isViewerMode =
-  typeof window !== 'undefined' && window.location.hash.startsWith('#view=');
 export const isViewerUnavailable = isViewerMode && !isLocalViewerOrigin(window.location);
 
 const b64url = {
@@ -42,6 +43,28 @@ export interface ViewerPayload {
   edges: ThoughtEdge[];
 }
 
+/** The viewer carries the readable copy, never original binary payloads or vault handles.
+ * Apply the same boundary to every version's guidance and the initial question. */
+function viewerAttachment(a: Attachment): Attachment {
+  return {
+    ...a,
+    nodeFileRevision: undefined,
+    pdfFileRevision: undefined,
+    pdfFileContent: undefined,
+    pdfSavedAnnotations: undefined,
+    content: a.opaqueFile || a.type.startsWith('image/') || a.type === 'application/pdf' || hasNativeOfficeSource(a) || isNotebook(a) ? '' : a.content,
+    contentInVault: undefined,
+    contentVaultId: undefined,
+    editedDocxContent: undefined,
+    editedDocxRevision: undefined,
+    legacyDocumentHtml: undefined,
+    legacyDocumentText: undefined,
+    pageImages: undefined,
+    figures: undefined,
+    isExtracting: false,
+  };
+}
+
 /** Build a local viewer URL for legacy compatibility and viewer fixtures. */
 export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]): Promise<string> {
   if (!isLocalViewerOrigin(window.location)) throw new Error('Read-only viewer links are only available locally.');
@@ -53,26 +76,9 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
         ...n.data,
         isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
         codexVisuals: undefined,
-        // Heavy asset bytes stay home: original PDF bytes, rendered page
-        // images, a notebook's JSON and figures, and full-size image
-        // originals would blow the URL past what address bars and share
-        // intents carry (and sharing a paper's file is not ours to do).
-        // Extracted text, digests and thumbnails may still travel.
-        attachments: (n.data.attachments ?? []).map((a) => ({
-          ...a,
-          nodeFileRevision: undefined,
-          pdfFileRevision: undefined,
-          pdfFileContent: undefined,
-          pdfSavedAnnotations: undefined,
-          content: a.opaqueFile || a.type.startsWith('image/') || a.type === 'application/pdf' || hasNativeOfficeSource(a) || isNotebook(a) ? '' : a.content,
-          contentInVault: undefined,
-          editedDocxContent: undefined,
-          editedDocxRevision: undefined,
-          legacyDocumentHtml: undefined,
-          legacyDocumentText: undefined,
-          pageImages: undefined,
-          figures: undefined,
-          isExtracting: false,
+        attachments: (n.data.attachments ?? []).map(viewerAttachment),
+        promptGuidance: n.data.promptGuidance?.map(record => ({
+          ...record, attachments: (record.attachments ?? []).map(viewerAttachment),
         })),
       },
     })),

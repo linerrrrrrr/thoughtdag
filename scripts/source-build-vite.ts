@@ -22,6 +22,18 @@ export function verifySourceOutput(): Plugin {
         initialKey = build.sourceKey(config.root, process.env, config.mode, config.base);
       }
     },
+    generateBundle(_options, bundle) {
+      // Inspect every chunk, including lazy imports and the staging builds used
+      // by the desktop launcher. A working editor alone cannot prove removal.
+      const retired = /superdoc|docx-engine_false-|docx-engine\.es-|docx-zip-worker-|data-docx-equation-editor/i;
+      for (const output of Object.values(bundle)) {
+        const contents = output.type === 'chunk' ? output.code : typeof output.source === 'string' ? output.source : '';
+        if (retired.test(output.fileName) || retired.test(contents)
+          || (output.type === 'chunk' && output.moduleIds.some(id => retired.test(id)))) {
+          this.error('Retired document editor in build output: ' + output.fileName);
+        }
+      }
+    },
     writeBundle(_options, bundle) {
       if (!initialKey || !bundle['index.html']) return;
       if (initialKey !== build.sourceKey(config.root, process.env, config.mode, config.base)) {

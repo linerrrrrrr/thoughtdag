@@ -12,12 +12,29 @@ const { overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRu
   buildIncomingContext, upstreamFingerprint, upstreamParts } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 const base = { question: '', response: '', attachments: [], highlights: [] };
+const instruction = '## Instruction\n\nKeep this chapter.';
+const original = { ...base, question: '# Original\n\nRead this.\n\n' + instruction, responseIndex: 0 };
+const split = { ...original, agentActivities: [[{ id: 'manual', kind: 'user', status: 'completed', text: instruction }]],
+  highlights: [{ id: 'instruction', text: 'Keep this', source: 'question', guidanceId: 'activity:manual' }] };
+const originalChapters = overviewRulerMarks(original);
+const splitMarks = overviewRulerMarks(split);
+assert.deepEqual(splitMarks.filter(mark => mark.chapter).map(m => m.id), originalChapters.map(m => m.id));
+assert.equal(rulerChapterExcerpt(split, originalChapters[1].id), instruction);
+assert.equal(splitMarks.at(-1).guidanceId, 'activity:manual');
 const mark = { id: 'id/含%20', text: 'read here' };
 const passage = 'read **here** and [there](https://example.org/a/long/url)\n\n```txt\nread here\n```\n\nread here';
 const answer = { ...base, response: passage, highlights: [mark] };
 const repeat = overviewRulerMarks(answer);
-assert.equal(repeat.length, 2, 'Only highlighted prose has ruler handles');
-assert.deepEqual(repeat.map(item => item.occurrence), [0, 1]);
+assert.equal(repeat.length, 2, 'A prose mark does not include matching code');
+assert.deepEqual(repeat.map(item => item.occurrence), [0, 2]);
+const codeMark = { ...mark, id: 'code', codeBlock: true };
+const withCode = overviewRulerMarks({ ...answer, highlights: [mark, codeMark] });
+assert.deepEqual(withCode.map(item => item.occurrence), [0, 1, 2]);
+assert.deepEqual(withCode.map(item => item.id), [repeat[0].id, 'ruler/text//code/0', repeat[1].id]);
+assert.ok(repeat[1].id.endsWith('/1'), 'The old wire still addresses the last prose occurrence');
+assert.deepEqual(overviewRulerMarks({ ...answer, highlights: [codeMark], attachments: [
+  { id: 'same-code', type: 'text/markdown', content: passage },
+] }).map(item => item.id), ['ruler/text//code/0'], 'A marked code passage belongs to the answer');
 assert.notEqual(repeat[0].id, repeat[1].id);
 const fallbackTicks = overviewRulerTicks(repeat, 100);
 const measuredTicks = overviewRulerTicks(repeat, 100, new Map([[repeat[1].id, 0]]));
@@ -42,7 +59,7 @@ assert.equal(isOverviewRulerHandle('source-right'), false);
 const prompt = { ...mark, id: 'instruction', source: 'question' };
 const conversation = { ...answer, question: 'read here', attachments: [], highlights: [prompt, mark] };
 const scoped = overviewRulerMarks(conversation);
-assert.deepEqual(scoped.map(item => [item.source, item.occurrence]), [['question', 0], [undefined, 0], [undefined, 1]]);
+assert.deepEqual(scoped.map(item => [item.source, item.occurrence]), [['question', 0], [undefined, 0], [undefined, 2]]);
 assert.deepEqual(scoped.slice(1).map(item => item.id), repeat.map(item => item.id), 'Existing response wires keep their handles');
 const [questionOnly, ...leaked] = overviewRulerMarks({ ...conversation, highlights: [prompt], attachments: [
   { id: 'also-read-here', type: 'text/plain', content: 'read here' },

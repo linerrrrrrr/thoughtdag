@@ -7,7 +7,7 @@ export const readonlyOmissions = {
   geometry: '.react-flow__resize-control, .react-flow__controls-interactive, [data-frame-carry-toggle], [data-panel-resize], [data-reader-resize], [data-edge-inspector]',
   edit: '[data-export-omit], .object-action-danger, [data-edit-question], [data-edit-response], .node-metadata-actions, [data-edit-toggles], [data-edit-submit], [data-edit-cancel], [data-highlighter-toggle], [data-reader-clip-toggle], [data-clip-overlay], [data-attachment-remove], .question-attach-button, .material-upload',
   execution: '.node-ask-actions, [data-question-send], [data-ask-submit], [data-ask-toggles], [data-agent-instruction], [data-agent-session-pin], [data-agent-stop], [data-open-in-terminal], [data-reader-askbar], [data-web-toggle], [data-scholar-toggle], [data-image-recognize], [data-chat-suggestions], [data-chat-input], [data-chat-send]',
-  files: '[data-document-original], [data-superdoc-toolbar], [data-docx-reader-toolbar], [data-superdoc-save], [data-superdoc-export], [data-pdf-mode], [data-pdf-save], [data-pdf-delete-annotation], [data-pdf-region-layer], [data-v2-ime-host]',
+  files: '[data-document-original], [data-office-status], [data-pdf-mode], [data-pdf-save], [data-pdf-delete-annotation], [data-pdf-region-layer]',
 } as const;
 
 // These controls use the original markup and have a local reading action.

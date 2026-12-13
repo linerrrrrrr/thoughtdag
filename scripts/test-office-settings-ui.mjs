@@ -38,7 +38,6 @@ const host = createOfficeRuntime({
   },
 });
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
-process.env.VITE_DOCX_ENGINE = 'onlyoffice';
 process.env.VITE_API_BASE = '';
 const server = await createTestServer({ logLevel: 'error', cacheDir: 'node_modules/.vite-office-settings',
   server: { hmr: false, watch: null, open: false }, plugins: [{

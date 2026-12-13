@@ -1,5 +1,5 @@
 // A Pi extension the desktop shell loads into every run it starts
-// (`pi -e <this file>`). One rule: the working directory is the boundary.
+// (`pi -e <this file>`). The canvas and its added folders form the boundary.
 // A tool call that reaches outside it — a read, write or edit by path, a
 // bash command naming a path elsewhere — asks the person first; in rpc
 // mode that question travels to the canvas and comes back as an
@@ -7,11 +7,12 @@
 // sees. Paths the system owns (/usr, /bin, /dev, /tmp…) pass: a command
 // that runs /usr/bin/env is not an excursion.
 //
-// The canvas tunes the rule through <cwd>/.thoughtdag/guard.json, read on
-// every call so a change takes effect mid-run:
+// Each process receives the current Pi permission mode and workspace roots.
+// The canvas can still add explicit allow-list entries through guard.json.
+// Older callers also set the mode there:
 //   { "mode": "ask" | "allow", "allow": ["/a/directory", …] }
 // `allow` mode asks nothing; a path under an allowed directory passes.
-import { resolve, sep, dirname, join, isAbsolute } from 'node:path';
+import { resolve, relative, sep, dirname, join, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { readFileSync, statSync } from 'node:fs';
 
@@ -19,6 +20,7 @@ const SYSTEM_PREFIXES = ['/dev/', '/usr/', '/bin/', '/sbin/', '/opt/', '/etc/', 
 /** the separator between the human message and the structured tail of a confirm */
 const TAIL = '␟';
 const fileDirs = JSON.parse(process.env.TD_CANVAS_FILE_DIRS || '[]');
+const permissionMode = process.env.TD_CANVAS_PERMISSION_MODE;
 
 function expand(p, cwd) {
   if (p === '~') return homedir();
@@ -26,7 +28,10 @@ function expand(p, cwd) {
   return resolve(cwd, p);
 }
 
-const inside = (abs, root) => abs === root || abs.startsWith(root + sep);
+const inside = (abs, root) => {
+  const part = relative(root, abs);
+  return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
+};
 const systemOwned = (abs) => SYSTEM_PREFIXES.some((pre) => abs.startsWith(pre));
 
 /** Paths a bash command names: absolute ones, ~ ones, and cd targets. */
@@ -49,11 +54,12 @@ function pathsOf(event, cwd) {
 }
 
 function config(cwd) {
+  let raw;
   try {
-    const raw = JSON.parse(readFileSync(join(cwd, '.thoughtdag', 'guard.json'), 'utf8'));
-    const configuredDirs = Array.isArray(raw?.allow) ? raw.allow.filter(x => typeof x === 'string' && isAbsolute(x)).map(x => resolve(x)) : [];
-    return { mode: raw?.mode === 'allow' ? 'allow' : 'ask', allow: [...fileDirs, ...configuredDirs] };
-  } catch { return { mode: 'ask', allow: fileDirs }; }
+    raw = JSON.parse(readFileSync(join(cwd, '.thoughtdag', 'guard.json'), 'utf8'));
+  } catch { /* no saved allowances */ }
+  const configuredDirs = Array.isArray(raw?.allow) ? raw.allow.filter(x => typeof x === 'string' && isAbsolute(x)).map(x => resolve(x)) : [];
+  return { mode: permissionMode || raw?.mode || 'ask', allow: [...fileDirs, ...configuredDirs] };
 }
 
 /** The directory to offer as "allow this location": the path itself when

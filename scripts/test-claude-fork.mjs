@@ -34,7 +34,7 @@ async function bundleCanvas() {
     '../ui-store': 'export const useUiStore={getState:()=>({})},toast=()=>{};',
     '../../i18n': 'export const t=x=>x;',
     './node-file-context': 'export const agentFileContext=async()=>({note:"",targets:[]}),finishAgentFileEdits=async()=>{},showAgentFilePreview=()=>false;',
-    '../node-files': 'export const groupNodeFileEdits=()=>{};',
+    '../node-files': 'export const groupNodeFileEdits=()=>{},nodeAttachmentBytes=async att=>att.content;',
     '../persistence': 'export const flushPendingWrites=async()=>{};',
     './canvas-node-tools': 'export const createCanvasNodeTools=()=>({});',
     './harness-bridge': 'export const currentDshSession=()=>null;',
@@ -47,7 +47,7 @@ async function bundleCanvas() {
     define: { 'import.meta.env': '{}' },
     plugins: [{ name: 'canvas-fixture', setup(b) {
       b.onResolve({ filter: /.*/ }, args => {
-        const stub = args.importer.endsWith('agent-runtime.ts') ? stubs[args.path] : undefined;
+        const stub = args.importer.endsWith('agent-runtime.ts') || args.importer.endsWith('canvas-settings.ts') ? stubs[args.path] : undefined;
         if (stub) return { path: args.path, namespace: 'fixture', pluginData: stub };
         if (args.path === '../layout' || args.path === './layout') return { path: 'layout', namespace: 'fixture', pluginData: 'export const autoLayout=nodes=>nodes;' };
       });
@@ -90,7 +90,7 @@ try {
   let reads = 0;
   let listed = [sourceRel];
   globalThis.workspace = cwd;
-  globalThis.localStorage = { getItem: () => null };
+  globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
   globalThis.projects = { activeId: 'canvas', projects: [{ id: 'canvas' }] };
   globalThis.window = {
     addEventListener() {}, dispatchEvent() {}, location: { origin: 'http://localhost' },
@@ -167,8 +167,11 @@ try {
   }
   const other = join(scratch, 'elsewhere');
   projects.projects[0].agentCwd = other;
-  assert.deepEqual(await route(), { cwd: other });
+  assert.deepEqual(await route(), branch, 'Legacy cwd cannot redirect an in-workspace continuation');
   delete projects.projects[0].agentCwd;
+  globalThis.workspace = other;
+  assert.deepEqual(await route(), { cwd: other }, 'A transcript from another folder cannot redirect the canvas');
+  globalThis.workspace = cwd;
   graph.edges.push({ source: c.id, target: next.id });
   assert.deepEqual(await route(), fresh, 'Two context parents start fresh');
   graph.edges.pop();

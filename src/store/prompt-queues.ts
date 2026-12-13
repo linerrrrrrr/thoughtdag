@@ -2,7 +2,6 @@ import { useStore } from './index';
 import { useProjects, projectStorageKey } from './projects';
 import type { StoreState } from './types';
 import { buildQuestionDraft } from '../lib/question-draft';
-import { pixelDimension } from '../lib/node-content-height';
 import { flushPendingWrites } from '../lib/persistence';
 import { processFile } from '../lib/attachments';
 import { sendPromptGuidance } from '../lib/agents/agent-runtime';
@@ -50,9 +49,7 @@ const updatedEntry = (entry: PromptQueueEntry, state: QueueState) => ({ ...entry
 function makeChild(store: StoreState, item: PromptItem, parentId: string, nodeId: string, position: QueuePoint) {
   const draft = buildQuestionDraft(store, { parentId, position }, nodeId);
   if (!draft?.edge) throw new Error('Cannot reserve a prompt without its context node.');
-  const parent = store.nodes.find(node => node.id === parentId);
-  const width = parent?.width ?? pixelDimension(parent?.style?.width) ?? parent?.measured?.width;
-  const node: ThoughtNode = { ...draft.node, width: width ?? draft.node.width,
+  const node: ThoughtNode = { ...draft.node,
     data: { ...draft.node.data, initialDraftText: item.text, attachments: item.attachments.map(ref => queueAttachment(ref, store.queueResources)) } };
   return { node, edge: draft.edge };
 }

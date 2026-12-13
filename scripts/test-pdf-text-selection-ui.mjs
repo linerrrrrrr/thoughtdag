@@ -162,7 +162,6 @@ try {
   assert.equal(await firstLayer.getAttribute('lang'), 'zh-CN');
   // Adding the fixture node schedules a 400ms camera animation after 100ms.
   await page.waitForTimeout(550);
-  await compact.locator('[data-pdf-mode="highlight"]').click();
   const camera = { x: 90, y: 10, zoom: .65 };
   await page.evaluate(camera => window.__rf.setViewport(camera, { duration: 0 }), camera);
   // Pointer input uses painted screen coordinates. The flow store can already
@@ -174,13 +173,51 @@ try {
       && Math.abs(card.top - flow.top - camera.y - position.y * camera.zoom) < 1
       && Math.abs(card.width - width * camera.zoom) < 1;
   }, { camera, position: node.position, width: node.width });
+  const canvasPen = compact.locator('[data-pdf-mode="highlight"]');
+  await drag(compact, [1, 0, 7], [1, 0, 19]);
+  assert.equal((await marks()).length, 0, 'Reading a passage does not annotate it');
+  await canvasPen.click();
+  assert.equal(await canvasPen.getAttribute('aria-pressed'), 'true');
+  assert.equal((await marks()).length, 1);
+  checkSelection((await marks())[0], 1, 0, 7, 0, 19);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal((await marks()).length, 0);
+  console.log('PASS canvas PDF selection before the first pen click and one-step undo');
   await drag(compact, [1, 4, 36], [1, 0, 24]);
   await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].pdfAnnotations?.length === 1);
   checkSelection((await marks())[0], 1, 0, 24, 4, 36);
   console.log('PASS reverse multiline drag from printed glyphs on the zoomed canvas');
 
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-geometry', { attachmentId: 'pdf-geometry-att' }));
-  await reader.locator('[data-pdf-mode="highlight"]').click();
+  const readerPen = reader.locator('[data-pdf-mode="highlight"]');
+  const quoteInput = page.locator('[data-reader-askbar] textarea');
+  await readerPen.waitFor();
+  await drag(reader, [1, 0, 7], [2, 2, 25]);
+  await quoteInput.waitFor();
+  await quoteInput.fill('Pending question');
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  await readerPen.click();
+  assert.equal(await readerPen.getAttribute('aria-pressed'), 'true');
+  assert.equal(await quoteInput.count(), 0);
+  assert.equal(await reader.locator('[data-pdf-comment-editor]').count(), 0);
+  const selected = (await marks()).slice(1);
+  assert.equal(selected.length, 2);
+  assert.ok(selected.every(item => !item.commentGroupId && item.kind === 'highlight'));
+  checkSelection(selected[0], 1, 0, 7, 11, lineText(1, 0).length);
+  checkSelection(selected[1], 2, 0, 0, 2, 25);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal((await marks()).length, 1);
+  await reader.locator('[data-pdf-mode="read"]').click();
+  // Lines 0–4 still belong to the saved annotation, whose click opens its editor.
+  await drag(reader, [1, 6, 4], [1, 6, 12]);
+  await quoteInput.waitFor();
+  assert.equal(await quoteInput.inputValue(), 'Pending question');
+  await quoteInput.fill('');
+  await quoteInput.press('Escape');
+  await quoteInput.waitFor({ state: 'hidden' });
+  await readerPen.click();
+  assert.equal((await marks()).length, 1, 'Dismissed quotes cannot be applied later');
+  console.log('PASS cross-page quote survives focus until pen click, Escape expires the selection and keeps the draft');
   await drag(reader, [1, 0, 7], [2, 2, 25]);
   const cross = (await marks()).slice(1);
   assert.equal(cross.length, 2);
@@ -196,12 +233,12 @@ try {
   await page.evaluate(() => {
     const { nodes } = window.__store.getState();
     const obstacle = { ...nodes[0], id: 'clip-obstacle', position: { x: 1760, y: 100 }, width: 1000, height: 400,
-      data: { ...nodes[0].data, stepKind: undefined, question: 'Obstacle', attachments: [] } };
+      data: { ...nodes[0].data, stepKind: 'markdown', question: 'Obstacle', attachments: [] } };
     window.__store.setState({ nodes: [...nodes, obstacle] });
   });
   await drag(reader, [1, 0, 7], [2, 2, 25]);
   await page.locator('[data-reader-clip-markdown]').click();
-  const { data: note, width, position } = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'markdown'));
+  const { data: note, width, position } = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'markdown' && n.id !== 'clip-obstacle'));
   assert.equal(width, 860);
   assert.deepEqual(position, { x: 960, y: 524 }, 'Clipped Markdown node clears the obstacle with its actual capped width');
   assert.equal(normalize(note.question), normalize(prefix + suffix));
@@ -257,7 +294,18 @@ try {
   await drag(reader, [1, 0, 1], [2, 5, 12]);
   const askBar = page.locator('[data-reader-askbar]');
   await askBar.locator('textarea').fill('Which passage?');
+  const snapshot = () => page.evaluate(() => window.__store.getState().nodes.map(n => [n.id, n.data.anchor]));
+  await page.evaluate(() => {
+    window.__store.getState().setSelectedNodeId('pdf-geometry');
+    window.__ui.getState().setCondenseRun({ status: 'building' });
+  });
+  const beforeBlocked = await snapshot();
   await askBar.locator('textarea').press('Enter');
+  assert.deepEqual(await snapshot(), beforeBlocked, 'A blocked question cannot overwrite the selected source anchor');
+  assert.equal(await askBar.locator('textarea').inputValue(), 'Which passage?');
+  await page.evaluate(() => window.__ui.getState().setCondenseRun({ status: 'idle' }));
+  await askBar.locator('textarea').press('Enter');
+  assert.equal((await snapshot()).length, beforeBlocked.length + 1);
   const question = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.question?.endsWith('Which passage?')).data);
   assert.equal(question.anchor.attId, attachment.id);
   assert.equal(question.anchor.page, 1);

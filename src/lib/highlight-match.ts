@@ -1,74 +1,38 @@
-import { micromark } from 'micromark';
+import { compile, parse, postprocess, preprocess } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import type { Highlight, ThoughtData } from '../types';
+import { activeAgentActivity, canonicalQuestionPassages, currentHighlights } from './question-passages';
 
-export function conversationHighlights(highlights: Highlight[] | undefined, turn: 'question' | 'response'): Highlight[] {
-  return (highlights ?? []).filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn);
+export function conversationHighlights(highlights: Highlight[] | undefined, turn: 'question' | 'response', guidanceId?: string): Highlight[] {
+  return (highlights ?? []).filter(mark => !mark.attachmentId && (mark.source ?? 'response') === turn && mark.guidanceId === guidanceId);
 }
 
-export function conversationHighlightTexts(highlights: Highlight[] | undefined, turn: 'question' | 'response'): Set<string> {
-  return new Set(conversationHighlights(highlights, turn).map(mark => mark.text));
-}
+type SourceLocations = { inline: [number, number][]; openFence?: boolean };
 
-// Highlights are captured from the rendered passage but must be located in
-// the markdown SOURCE for context tagging and stale-highlight pruning. The
-// fuzzy pattern tolerates inline syntax, link destinations and common HTML
-// entities; the reading surface marks the rendered text separately.
-const MD_NOISE = '(?:\\]\\([^\\n)]*\\)|[*_`~()#>\\[\\]|-])*';
-// A whitespace gap in the selection may be a BLOCK boundary in the source:
-// "\n- item", "\n\n2. item", "\n> quote", " | " between table cells, or a
-// whole table delimiter row ("|---|---|") between header and body. After
-// the whitespace, allow any run of list/quote/heading/cell prefixes —
-// without this, any highlight crossing a list item or table cell can
-// never match.
-// A code fence line ("```bash", "~~~") is one more such boundary: a
-// selection running from prose into a code block or out of one.
-const SPACE = '(?:\\s|&nbsp;|&#0*160;|&#x0*a0;)';
-const WS_GAP = `${SPACE}+(?:(?:\\d{1,3}[.)]|[-*+>|]|#{1,6}|[-:|]{3,}|[\`~]{3,}[^\\s\`~]*)${SPACE}+)*`;
-const ENTITIES: Record<string, string> = {
-  '&': '(?:&amp;|&#0*38;|&#x0*26;|&)',
-  '<': '(?:&lt;|&#0*60;|&#x0*3c;|<)',
-  '>': '(?:&gt;|&#0*62;|&#x0*3e;|>)',
-  '"': '(?:&quot;|&#0*34;|&#x0*22;|")',
-  "'": "(?:&apos;|&#0*39;|&#x0*27;|')",
-};
-
-export function fuzzyHighlightRegex(text: string): RegExp | null {
-  const chars = [...text.trim()];
-  if (chars.length === 0) return null;
-  const parts: string[] = [];
-  let pendingWs = false;
-  for (const ch of chars) {
-    if (/\s/.test(ch)) { pendingWs = true; continue; }
-    const escaped = ENTITIES[ch] ?? ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (parts.length === 0) parts.push(escaped);
-    else if (pendingWs) parts.push(`${MD_NOISE}${WS_GAP}${MD_NOISE}${escaped}`);
-    else parts.push(`${MD_NOISE}${escaped}`);
-    pendingWs = false;
-  }
-  try {
-    // Leading/trailing noise is swallowed into the match, so a wrapper
-    // (<mark>, [Important]) encloses the WHOLE **bold** span instead of
-    // splitting its delimiters apart.
-    return new RegExp(MD_NOISE + parts.join('') + MD_NOISE, 'g');
-  } catch {
-    return null;
-  }
-}
-
-/** True when a selection starts and ends inside the same code block: no mark
-    can be drawn there, so the pen leaves it alone. */
-export function withinOneCodeBlock(range: Range): boolean {
-  const pre = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('pre') ?? null;
-  const a = pre(range.startContainer);
-  return !!a && a === pre(range.endContainer);
-}
-
-// CommonMark may decode named or numeric entities and escapes that the source
-// matcher cannot represent. This fallback keeps such visible marks on edits.
-export function renderedHighlightText(source: string) {
+/** Match what was rendered. Only ordinary Markdown text tokens are safe
+ * inline destinations. A selection spanning syntax gets a separate quote. */
+export function renderedHighlightText(source: string, locations?: SourceLocations) {
   const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-  const html = micromark(source, { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] })
+  const options = { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] };
+  const events = postprocess(parse(options).document().write(preprocess()(source, undefined, true)));
+  if (locations) {
+    // The tokenizer skips a leading BOM. Ignore data tokens inside links,
+    // image alt text, definitions, code info strings and literal HTML.
+    const offset = source.charCodeAt(0) === 0xfeff ? 1 : 0;
+    let protectedUntil = 0;
+    for (const [phase, token] of events) {
+      if (phase !== 'enter') continue;
+      if (token.type === 'codeFenced') locations.openFence = false;
+      if (token.type === 'codeFencedFence') locations.openFence = !locations.openFence;
+      if (token.start.offset < protectedUntil) continue;
+      if (token.type === 'data') {
+        locations.inline.push([offset + token.start.offset, offset + token.end.offset]);
+      } else if (/^(codeFenced|codeIndented|codeText|link|image|resource|definition|autolink|literalAutolink|htmlFlow|htmlText)$/.test(token.type)) {
+        protectedUntil = token.end.offset;
+      }
+    }
+  }
+  const html = compile(options)(events)
     .replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
   let text = '';
   const codeBlocks: [number, number][] = [];
@@ -85,11 +49,16 @@ export function renderedHighlightText(source: string) {
   return { text, codeBlocks };
 }
 
-/** Match only passages the Markdown highlighter can paint. */
-export function* proseOccurrences({ text, codeBlocks }: ReturnType<typeof renderedHighlightText>, needle: string) {
+/** Keep code-only marks independent of matching prose. DOM navigation counts
+ * every occurrence, while saved handles count matches in their own scope. */
+export function* highlightOccurrences({ text, codeBlocks }: ReturnType<typeof renderedHighlightText>, needle: string, codeBlock = false) {
   if (!needle) return;
+  let occurrence = 0, block = 0;
   for (let index = text.indexOf(needle); index !== -1; index = text.indexOf(needle, index + needle.length)) {
-    if (!codeBlocks.some(([start, end]) => start <= index && index + needle.length <= end)) yield index;
+    while (block < codeBlocks.length && codeBlocks[block][1] <= index) block++;
+    const inside = block < codeBlocks.length && codeBlocks[block][0] <= index && index + needle.length <= codeBlocks[block][1];
+    if (inside === codeBlock) yield { index, occurrence };
+    occurrence++;
   }
 }
 
@@ -106,28 +75,140 @@ export function attachmentHighlights(data: ThoughtData, attachmentId: string): H
       if (mark.source) return false;
       if (mark.attachmentId || material || !data.response) return true;
       answer ??= renderedHighlightText(data.response);
-      return proseOccurrences(answer, mark.text.replace(/\s+/g, ' ').trim()).next().done === true;
+      return highlightOccurrences(answer, mark.text.replace(/\s+/g, ' ').trim(), mark.codeBlock).next().done === true;
     });
     attachmentCandidates.set(data, candidates);
   }
   return candidates.filter(mark => !mark.attachmentId || mark.attachmentId === attachmentId);
 }
 
-export function highlightFoundIn(haystack: string, text: string): boolean {
-  const re = fuzzyHighlightRegex(text);
-  if (!re) return false;
-  return re.test(haystack) || renderedHighlightText(haystack).text.includes(text.replace(/\s+/g, ' ').trim());
+export function highlightFoundIn(haystack: string, text: string, codeBlock?: boolean): boolean {
+  const needle = text.replace(/\s+/g, ' ').trim();
+  if (!needle) return false;
+  const content = renderedHighlightText(haystack);
+  return codeBlock === undefined ? content.text.includes(needle) : !highlightOccurrences(content, needle, codeBlock).next().done;
 }
 
-/** Revalidate marks only for the changed parts of a turn. An omitted part
- * keeps its marks, as do attachments, which have separate source text. */
-export function pruneHighlights<T extends { text: string; source?: 'question'; attachmentId?: string }>(
-  highlights: T[] | undefined, response?: string, question?: string,
+/** Tag safe source ranges once. Literal code, URLs and mixed selections
+ * remain intact and receive a separate quote when no inline range is safe. */
+export function tagHighlights(source: string, marks: Highlight[]): string {
+  if (!marks.length) return source;
+  const locations: SourceLocations = { inline: [] };
+  const content = renderedHighlightText(source, locations);
+  const ranges: [number, number][] = [];
+  const quotes = new Set<string>();
+  for (const mark of marks) {
+    const text = mark.text.replace(/\s+/g, ' ').trim();
+    if (highlightOccurrences(content, text, mark.codeBlock).next().done) continue;
+    const before = ranges.length;
+    if (!mark.codeBlock && !/<(?:pre|script|style)\b/i.test(source)) {
+      let token = 0;
+      // Searching literal passages keeps a long directory or row of dashes
+      // linear even when an earlier near-match differs at its last character.
+      for (let start = source.indexOf(text); start !== -1; start = source.indexOf(text, start + text.length)) {
+        while (token < locations.inline.length && locations.inline[token][1] <= start) token++;
+        if (token === locations.inline.length) break;
+        const end = start + text.length;
+        if (locations.inline[token][0] <= start && locations.inline[token][1] >= end) ranges.push([start, end]);
+      }
+    }
+    if (ranges.length === before) quotes.add(text);
+  }
+  const wrap = (text: string) => `[Important] ${text} [/Important]`;
+  const merged: [number, number][] = [];
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    const previous = merged.at(-1);
+    if (previous && start < previous[1]) previous[1] = Math.max(previous[1], end);
+    else merged.push([start, end]);
+  }
+  let result = '', at = 0;
+  for (const [start, end] of merged) {
+    result += source.slice(at, start) + wrap(source.slice(start, end));
+    at = end;
+  }
+  result += source.slice(at);
+  if (!quotes.size) return result;
+  const excerpt = [...quotes].map(wrap).join('\n');
+  return locations.openFence ? `${excerpt}\n\n${result}` : `${result}\n\n${excerpt}`;
+}
+
+type PassageMark = Pick<Highlight, 'text' | 'source' | 'attachmentId' | 'codeBlock' | 'guidanceId'>;
+
+/** Resolve each source once, even when it carries many marks. A word
+ * present only inside a code block cannot keep a prose mark alive. */
+function passageMatcher() {
+  const rendered = new Map<string, ReturnType<typeof renderedHighlightText>>();
+  return (source: string, mark: PassageMark) => {
+    if (!rendered.has(source)) rendered.set(source, renderedHighlightText(source));
+    const content = rendered.get(source)!;
+    return !highlightOccurrences(content, mark.text.replace(/\s+/g, ' ').trim(), !!mark.codeBlock).next().done;
+  };
+}
+
+/** Old records did not distinguish a manual instruction from the first
+ * question. Recover an unambiguous owner without mutating a saved graph. */
+export function resolvedHighlights(data: ThoughtData): Highlight[] {
+  const marks = data.highlights ?? [];
+  if (!marks.some(mark => mark.source === 'question' && !mark.guidanceId)) return marks;
+  const [first, ...instructions] = canonicalQuestionPassages(data.question ?? '', activeAgentActivity(data));
+  if (!instructions.length) return marks;
+  const matches = passageMatcher();
+  let changed = false;
+  const resolved = marks.map(mark => {
+    if (mark.source !== 'question' || mark.guidanceId || matches(first.text, mark)) return mark;
+    const owners = instructions.filter(part => matches(part.text, mark));
+    if (owners.length !== 1) return mark;
+    changed = true;
+    return { ...mark, guidanceId: owners[0].guidanceId };
+  });
+  return changed ? resolved : marks;
+}
+
+const displayCache = new WeakMap<ThoughtData, Highlight[]>();
+
+export function visibleHighlights(data: ThoughtData): Highlight[] {
+  const interrupted = !data.isLoading && data.interruptedResponses?.[data.responseIndex];
+  if (!data.highlights?.length || (!interrupted && !data.promptGuidance?.length && !data.agentActivities?.length && !data.agentActivity?.length
+    && !data.highlights.some(mark => mark.guidanceId))) return data.highlights ?? [];
+  const cached = displayCache.get(data);
+  if (cached) return cached;
+  const current = currentHighlights(data, resolvedHighlights(data));
+  // Recovery snapshots are taken on every stream update. Check the partial
+  // answer on display, keeping the old version's marks in the saved graph.
+  const marks = interrupted ? pruneHighlights(current, data.response) : current;
+  displayCache.set(data, marks);
+  return marks;
+}
+
+type TurnVersions = Pick<ThoughtData, 'responseIndex' | 'questions' | 'agentActivities' | 'promptVersions' | 'promptGuidance'>;
+
+/** Revalidate only changed parts. A scoped instruction survives a version
+ * switch while its owner is present in any retained version. */
+export function pruneHighlights<T extends PassageMark>(
+  highlights: T[] | undefined, response?: string, question?: string, versions?: TurnVersions,
 ): T[] {
   const list = highlights ?? [];
+  if (!list.length) return list;
+  const matches = passageMatcher();
+  const instructions = new Map<string, string>();
+  let initial = question;
+  if (versions && question !== undefined && list.some(mark => mark.source === 'question')) {
+    const keys = new Set(versions.promptVersions);
+    for (const record of versions.promptGuidance ?? []) {
+      if (keys.has(record.target.versionKey)) instructions.set(record.id, record.text);
+    }
+    versions.agentActivities?.forEach((entries, index) => {
+      if (!entries?.length) return;
+      const [first, ...parts] = canonicalQuestionPassages(versions.questions?.[index] ?? question, entries);
+      if (index === versions.responseIndex) initial = first.text;
+      for (const part of parts) if (part.guidanceId) instructions.set(part.guidanceId, part.text);
+    });
+  }
   const kept = list.filter(mark => {
-    const source = mark.source === 'question' ? question : response;
-    return mark.attachmentId || source === undefined || highlightFoundIn(source, mark.text);
+    const source = mark.source === 'question' ? initial : response;
+    if (mark.attachmentId || source === undefined) return true;
+    if (mark.guidanceId) return !versions || matches(instructions.get(mark.guidanceId) ?? '', mark);
+    return matches(source, mark);
   });
   return kept.length === list.length ? list : kept;
 }

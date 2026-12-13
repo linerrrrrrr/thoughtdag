@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttribut
 import { FileText, GripVertical, Image, Loader2, Paperclip, Trash2, X } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
+import { focusComposerBackground } from '../../lib/editor-focus';
 import { handleDismissableLayerKeyDown } from '../../lib/use-dismissable-layer';
 import type { AttachmentRef, PromptItem, PromptMode } from '../../lib/prompt-queue/types';
 import { isImeComposing } from '../../utils';
@@ -101,7 +102,10 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
     data-mode-surface={modeSurface || undefined}
     data-has-files={item.attachments.length > 0 || undefined} data-ghost={ghost || undefined}
     data-editing={isEditing || undefined} aria-hidden={ghost || undefined} inert={ghost || undefined}
-    onBlur={onBlur} onKeyDown={keyDown} onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
+    data-cursor={canEditText ? 'text' : 'neutral'}
+    onBlur={onBlur} onKeyDown={keyDown}
+    onMouseDown={event => { event.stopPropagation(); if (canEditText) focusComposerBackground(event); }}
+    onClick={event => event.stopPropagation()}
     onPaste={event => {
       const incoming = Array.from(event.clipboardData.files);
       if (!incoming.length) return;
@@ -145,7 +149,7 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
       aria-label={t('promptQueue.body')} placeholder={isEditing ? undefined : t('promptQueue.placeholder')}
       onFocus={() => { if (canEditText) { setEditing(true); onEditStart?.(item.id); } }}
       onChange={event => { if (canEditText) onTextChange(item.id, event.target.value); }} />
-    <div className="prompt-queue-footer">
+    <div className="prompt-queue-footer" data-cursor="native">
       <div ref={files} className="prompt-queue-files" role="group" aria-label={t('promptQueue.attachments')}>
         {item.attachments.map(file => {
           const dot = file.name.lastIndexOf('.'), extension = dot > 0 ? file.name.slice(dot) : '';

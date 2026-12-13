@@ -4,7 +4,7 @@ import type { Attachment } from '../types';
 import { useT } from '../i18n';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { attachmentOfficeFormat, hasNativeOfficeSource } from '../lib/office-formats';
+import { hasNativeOfficeSource } from '../lib/office-formats';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { confirmDialog, toast } from '../lib/ui-store';
 
@@ -28,16 +28,12 @@ export default function DocumentFreezeButton({ nodeId, attachment }: { nodeId: s
     setPending(true);
     try {
       if (!frozen && hasNativeOfficeSource(attachment)) {
-        const { discoverDocumentEngine } = await import('../lib/document-engine');
-        const engine = attachmentOfficeFormat(attachment) === 'docx' ? await discoverDocumentEngine() : 'office';
-        const prepareFreeze = engine === 'office'
-          ? (await import('../lib/office-document-session')).prepareOfficeFreeze
-          : (await import('../lib/docx-session')).prepareDocxFreeze;
-        const result = await prepareFreeze(projectId, nodeId, attachment.id, false, commit);
+        const { prepareOfficeFreeze } = await import('../lib/office-document-session');
+        const result = await prepareOfficeFreeze(projectId, nodeId, attachment.id, false, commit);
         if (result === 'needs-save' && await confirmDialog({
           title: attachment.name, message: t('document.freezeUnsaved'), confirmLabel: t('document.saveAndFreeze'),
           cancelLabel: t('document.continueEditing'), initialFocus: 'cancel',
-        })) await prepareFreeze(projectId, nodeId, attachment.id, true, commit);
+        })) await prepareOfficeFreeze(projectId, nodeId, attachment.id, true, commit);
       } else {
         if (!frozen && attachment.type === 'application/pdf') {
           const { isPdfDocumentSaving } = await import('../lib/pdf-document-cache');

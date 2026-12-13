@@ -4,7 +4,6 @@ import { fmt, useT } from '../../i18n';
 import { useStore } from '../../store';
 import { hasNativeOfficeSource } from '../../lib/office-formats';
 import { switchProject, useProjects } from '../../store/projects';
-import { activateDocx, docxSnapshot, exportDocxSession, pendingDocxSessions, subscribeDocx, type DocxSession } from '../../lib/docx-session';
 import { exportOfficeSession, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
 import { clearExitPdfFailures, getExitPdfFailures, getPendingPdfSaves, pdfDocumentKey, subscribePdfSaves } from '../../lib/pdf-document-cache';
 import { flushLocalSaves, getLocalSaveStatus, getLocalSaveVersion, subscribeLocalSaveStatus } from '../../lib/persistence';
@@ -17,31 +16,26 @@ const button = 'min-h-control-size rounded-control border border-line px-3 py-1.
 // A discard decision covers only the versions the person reviewed. Native
 // writes and editor changes can still arrive behind a modal.
 function discardSnapshot() {
-  const documents = pendingDocxSessions();
-  const office = pendingOfficeSessions();
-  if (getLocalSaveStatus() === 'saving' || getPendingPdfSaves().length || documents.some(doc => doc.saving) || office.length) return null;
-  return JSON.stringify([getLocalSaveVersion(), documents.map(doc =>
-    [doc.key, doc.generation, doc.instance?.ui.document.getVersion(), doc.conflict])]);
+  if (getLocalSaveStatus() === 'saving' || getPendingPdfSaves().length || pendingOfficeSessions().length) return null;
+  return getLocalSaveVersion();
 }
 
 export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void }) {
   const t = useT();
   const title = useId();
   const dialog = useRef<HTMLDivElement>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<ReturnType<typeof discardSnapshot>>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { projects, activeId, switching } = useProjects();
   const nodes = useStore(state => state.nodes);
-  useSyncExternalStore(subscribeDocx, docxSnapshot);
   useSyncExternalStore(subscribeOfficeDocuments, officeDocumentSnapshot);
   const storage = useSyncExternalStore(subscribeLocalSaveStatus, getLocalSaveStatus);
   const pdfs = useSyncExternalStore(subscribePdfSaves, getPendingPdfSaves);
-  const docs = pendingDocxSessions();
   const officeDocs = pendingOfficeSessions();
-  const saving = storage === 'saving' || docs.some(doc => doc.saving) || officeDocs.some(doc => doc.saving || doc.closing) || pdfs.length > 0;
+  const saving = storage === 'saving' || officeDocs.some(doc => doc.saving || doc.closing) || pdfs.length > 0;
   const pdfFailures = useSyncExternalStore(subscribePdfSaves, getExitPdfFailures);
-  const ready = storage === 'saved' && !docs.length && !officeDocs.length && !pdfs.length && !pdfFailures.length;
+  const ready = storage === 'saved' && !officeDocs.length && !pdfs.length && !pdfFailures.length;
   const desktopClose = window.desktop?.closeWindow;
   const finish = () => { clearExitPdfFailures(); onDismiss(); };
   const dismiss = () => {
@@ -59,22 +53,21 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
     catch { setError(failure); }
     finally { setBusy(false); }
   };
-  const review = async (projectId: string, nodeId: string, attachmentId: string, doc?: DocxSession) => {
+  const review = async (projectId: string, nodeId: string, attachmentId: string, office = false) => {
     if (!dismissModalsForNavigation(dialog.current)) { setError(t('exit.finishOperation')); return; }
     if ((activeId ?? 'default') !== projectId) await switchProject(projectId);
     const current = useProjects.getState();
     if (current.switching || (current.activeId ?? 'default') !== projectId) { setError(t('exit.openFailed')); return; }
     const att = useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(att => att.id === attachmentId);
-    if (!att || att.documentFrozen || (doc && !hasNativeOfficeSource(att))) {
-      setError(t(doc ? 'exit.documentUnavailable' : 'document.originalUnavailable')); return;
+    if (!att || att.documentFrozen || (office && !hasNativeOfficeSource(att))) {
+      setError(t(office ? 'exit.documentUnavailable' : 'document.originalUnavailable')); return;
     }
-    if (doc) activateDocx(doc);
     useUiStore.getState().setReaderNodeId(nodeId, { attachmentId: att.id, editDocument: true });
     finish();
   };
   const discard = () => {
     const current = discardSnapshot();
-    if (!current || current !== confirming) {
+    if (current === null || current !== confirming) {
       setConfirming(null);
       setError(t('exit.changed'));
       return;
@@ -101,30 +94,6 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
             onClick={discard}>{t('exit.discardClose')}</button>
         </div>
       </> : <>
-        {!!docs.length && <ul className="mt-3 divide-y divide-line" aria-label={t('exit.documents')}>
-          {docs.map((doc, index) => {
-            const name = doc.attachment.name;
-            const description = title + '-doc-' + index;
-            const project = projects.find(item => item.id === doc.projectId);
-            const current = (activeId ?? 'default') === doc.projectId;
-            const node = current ? nodes.find(item => item.id === doc.nodeId) : undefined;
-            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeOfficeSource(att)) : !!project;
-            return <li key={doc.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div id={description} className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
-                <p className="font-medium text-body">{name}</p>
-                <p className="text-ink-muted">{[project?.name, doc.draftLocation, t(doc.saving ? 'richDocument.saving' : 'docx.unsaved')].filter(Boolean).join(' · ')}</p>
-              </div>
-              <div className="flex items-center gap-1">
-                <button type="button" className="canvas-toolbar-button" disabled={busy || doc.saving || doc.status !== 'ready'}
-                  aria-label={fmt(t('exit.exportDocument'), { name })} data-tooltip={t('richDocument.exportDocx')} data-tooltip-icon-only
-                  onClick={() => void run(() => exportDocxSession(doc), t('richDocument.exportFailed'))}><FileDown size={16} /></button>
-                {available && <button type="button" className={button} disabled={busy || switching} aria-describedby={description}
-                  onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id, doc), t('exit.openFailed'))}>{t('exit.review')}</button>}
-              </div>
-              {!available && <p className="w-full text-ink-muted">{t('exit.documentUnavailable')}</p>}
-            </li>;
-          })}
-        </ul>}
         {!!officeDocs.length && <ul className="mt-3 divide-y divide-line" aria-label={t('exit.documents')}>
           {officeDocs.map((doc, index) => {
             const name = doc.attachment.name;
@@ -145,7 +114,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
                 <button type="button" className={button} disabled={busy || switching || saving} aria-describedby={description}
                   onClick={() => void requestOfficeClose(doc)}>{t('officeDocument.close')}</button>
                 {available && <button type="button" className={button} disabled={busy || switching} aria-describedby={description}
-                  onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id), t('exit.openFailed'))}>{t('exit.review')}</button>}
+                  onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id, true), t('exit.openFailed'))}>{t('exit.review')}</button>}
               </div>
               {!available && <p className="w-full text-ink-muted">{t('exit.documentUnavailable')}</p>}
             </li>;

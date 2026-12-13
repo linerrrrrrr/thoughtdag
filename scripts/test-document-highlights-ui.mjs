@@ -4,12 +4,15 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
 import JSZip from 'jszip';
 import { documentBrowser, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
+import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
-const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5187';
+const folder = 'local-tests/overview-ruler';
+const server = process.env.APP_URL ? null : await createOfficeTestServer({ cacheDir: 'node_modules/.vite-office-highlights', output: folder });
+const appUrl = process.env.APP_URL ?? server.origin;
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
 ].find(existsSync);
-const { context, close } = await documentBrowser(appUrl, { executablePath,
+const { context, close } = await documentBrowser(appUrl, { executablePath, serviceWorkers: 'block',
   viewport: { width: 1600, height: 1000 }, locale: 'en', reducedMotion: 'reduce' });
 const page = await context.newPage();
 page.setDefaultTimeout(45000);
@@ -20,12 +23,11 @@ page.on('requestfailed', request => failedRequests.push([request.url(), request.
 page.on('response', response => { if (response.status() >= 400) failedRequests.push([response.url(), response.status()]); });
 await context.routeWebSocket('**', listener => listener.close());
 await context.route('https://api.github.com/repos/chenxiachan/thoughtdag', route => route.fulfill({ json: { stargazers_count: 0 } }));
-await context.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
+await context.route(new URL('/api/**', appUrl).href, route => new URL(route.request().url()).pathname.startsWith('/api/office/') ? route.continue() : route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
 await context.addInitScript(() => {
   localStorage.setItem('thoughtdag.seeded', 'yes'); localStorage.setItem('thoughtdag.tutorialDone', '1');
   localStorage.setItem('thoughtdag.canvasDetail', 'full');
 });
-const folder = 'local-tests/overview-ruler';
 const file = `${folder}/highlighted-passages.docx`;
 const phrase = 'Repeated mark';
 const highlightedParagraph = (pageBreakBefore = false) => new Paragraph({ pageBreakBefore, children: [
@@ -67,29 +69,22 @@ try {
     'The overview uses its shared theme ink for all highlight ports');
   console.log('PASS file drop imports real DOCX highlight colors, repeated passages and adjacent formatted runs');
 
-  await ticks.nth(2).click();
-  const editor = node.locator('[data-superdoc-ready="true"]');
-  const scroll = editor.locator('[data-superdoc-scroll]');
-  const hitAddresses = await scroll.evaluate(async (element, text) => {
-    const doc = element.__docxSession.instance.activeEditor.doc;
-    const matches = await doc.query.match({ select: { type: 'text', pattern: text, caseSensitive: true } });
-    return matches.items.filter(item => item.blocks[0].runs.every(run => !!run.styles.highlight))
-      .map(({ blocks: [block] }) => ({ kind: 'text', blockId: block.blockId, range: block.range }));
-  }, phrase);
-  assert.equal(hitAddresses.length, 2);
-  const hitInView = (address, inReader = false) => page.waitForFunction(({ address, id, inReader }) => {
-    const owner = inReader ? '[data-material-reader]' : `.react-flow__node[data-id="${id}"]`;
-    const el = document.querySelector(owner + ' [data-superdoc-scroll]');
-    const rect = el?.__docxSession.instance.ui.viewport.getRect({ target: address }).rect;
-    if (!rect) return false;
-    const port = el.getBoundingClientRect();
-    return rect.top >= port.top - 1 && rect.bottom <= port.bottom + 1;
-  }, { address, id, inReader });
+  await node.locator('[data-office-preview-revision] .tdag-textlayer').first().waitFor();
+  const hitInView = (index, inReader = false) => page.waitForFunction(({ index, id, inReader }) => {
+    const owner = document.querySelector(inReader ? '[data-material-reader]' : `.react-flow__node[data-id="${id}"]`);
+    const ranges = [...(CSS.highlights?.get('ruler-destination') ?? [])].filter(range =>
+      owner?.contains(range.startContainer) && range.startContainer.parentElement.closest('[data-pdf-page]')?.dataset.page === String(index + 1));
+    const viewport = owner?.querySelector('.pdf-page-viewport')?.getBoundingClientRect();
+    if (!viewport || ranges.map(range => range.toString()).join('').replace(/\s+/g, '') !== 'Repeatedmark') return false;
+    const rect = ranges[0].getBoundingClientRect();
+    return rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1;
+  }, { index, id, inReader });
   for (const index of [1, 0]) {
     await ticks.nth(index).click();
-    await hitInView(hitAddresses[index]);
+    await hitInView(index);
     assert.equal(await page.locator('[data-material-reader]').count(), 0);
-    assert.equal(await scroll.evaluate(el => el.__docxSession.dirty), false);
+    assert.equal(await node.locator('[data-office-dirty="true"]').count(), 0);
+    assert.equal(await page.locator('[data-office-frame] iframe').count(), 0);
   }
   console.log('PASS clicking identical DOCX highlights on separate pages reveals the specific original range in-place');
   await page.evaluate(async id => {
@@ -98,25 +93,37 @@ try {
   }, id);
   await node.locator('[data-node-detail-level="compact"]').waitFor();
   await ticks.nth(1).click();
-  await hitInView(hitAddresses[1], true);
+  await hitInView(1, true);
   await ticks.nth(0).click();
-  await hitInView(hitAddresses[0], true);
+  await hitInView(0, true);
   await page.evaluate(async id => {
     window.__ui.getState().setReaderNodeId(null);
     (await import('/src/lib/node-detail.ts')).setNodeDetail(id, 'full');
   }, id);
   console.log('PASS a compact DOCX opens at its highlighted text and subsequent clicks navigate the open reader');
-  await scroll.click({ position: { x: 120, y: 90 } });
-  await scroll.evaluate(element => element.__docxSession.instance.focus({ preventScroll: true, restoreSelection: true }));
+  await node.locator('[data-office-open]').click();
+  await node.locator('[data-office-ready="true"]').waitFor();
+  const frame = page.locator(`[data-office-frame="${first.attachment.id}"] > iframe`);
+  const handle = await frame.elementHandle();
+  const box = await frame.boundingBox();
+  await page.mouse.click(box.x + box.width * .46, box.y + box.height * .58);
   await page.keyboard.press('Control+Home');
-  const prefix = 'New introductory sentence. '.repeat(4);
-  await page.keyboard.insertText(prefix);
-  const draftVersion = await scroll.evaluate(el => el.__docxSession.instance.ui.document.getVersion());
+  await page.keyboard.type('New introductory sentence. '.repeat(4), { delay: 10 });
+  await node.locator('[data-office-dirty="true"]').waitFor();
+  await page.waitForFunction(async id => {
+    const { findOfficeSession } = await import('/src/lib/office-document-session.ts');
+    const file = window.__store.getState().nodes.find(node => node.id === id).data.attachments[0];
+    const session = findOfficeSession(window.__projects.getState().activeId, file);
+    return !!session?.readingSnapshot && session.readingEpoch === session.epoch;
+  }, id);
   await ticks.nth(1).click();
-  await hitInView(hitAddresses[1]);
-  assert.equal(await scroll.evaluate(el => el.__docxSession.instance.ui.document.getVersion()), draftVersion);
-  assert.equal(await scroll.evaluate(el => el.__docxSession.dirty), true);
-  await page.locator('[data-docx-save]').click();
+  await hitInView(1);
+  assert.ok(await handle.evaluate(el => el.isConnected));
+  assert.equal((await snapshot()).attachment.editedDocxRevision, undefined);
+  await node.locator('[data-office-open]').click();
+  await node.locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
+  assert.ok(await frame.evaluate((el, prior) => el === prior, handle));
+  await node.locator('[data-office-save]').click();
   await page.waitForFunction(id => window.__store.getState().nodes.find(node => node.id === id).data.attachments[0].editedText?.includes('New introductory sentence'), id);
   const saved = (await snapshot()).attachment;
   assert.ok(saved.editedDocxRevision);
@@ -127,21 +134,11 @@ try {
   assert.deepEqual(await handles(), originalHandles);
   console.log('PASS native editor save moves the ruler ticks while preserving the identities of duplicate passages');
 
+  await node.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
   await node.locator('[data-document-freeze]').click();
-  await node.locator('.docx-frozen-reading').getByText(/Repeated mark/).first().waitFor();
+  await node.locator('[data-office-readonly="true"]').waitFor();
   await ticks.nth(1).click();
-  await page.waitForFunction(phrase => {
-    const article = document.querySelector('.docx-frozen-reading');
-    for (const range of CSS.highlights.get('ruler-destination') ?? []) {
-      if (!article.contains(range.startContainer) || range.toString() !== phrase) continue;
-      const before = document.createRange();
-      before.selectNodeContents(article);
-      before.setEnd(range.startContainer, range.startOffset);
-      // There is also an unmarked occurrence in the opening paragraph.
-      return before.toString().split(phrase).length - 1 === 2;
-    }
-    return false;
-  }, phrase);
+  await hitInView(1);
   assert.deepEqual(await handles(), originalHandles);
   await node.locator('[data-document-freeze]').click();
   console.log('PASS a frozen projection uses the second marked occurrence and preserves the original handles');
@@ -192,4 +189,5 @@ try {
   throw error;
 } finally {
   await close();
+  await server?.close();
 }

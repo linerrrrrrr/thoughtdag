@@ -122,8 +122,12 @@ export interface Ladder {
 export interface Highlight {
   id: string;
   text: string;
+  /** A selection wholly inside a preformatted block, separate from identical prose. */
+  codeBlock?: boolean;
   /** Conversation marks without a source belong to the answer in older canvases. */
   source?: 'question';
+  /** Queued record ID or activity-prefixed ID of an appended manual instruction. */
+  guidanceId?: string;
   /** A passage marked in one attachment's reading view. Older marks are node-scoped. */
   attachmentId?: string;
   at?: string; // ISO timestamp: when the user marked it (thinking-timeline raw data)
@@ -433,6 +437,8 @@ export interface ThoughtData extends Record<string, unknown> {
   /** The runtime session this node's last agent turn ran in (desktop agent lanes). */
   agentSession?: {
     runtime: AgentRuntime; sessionId: string | null; sessionFile: string | null; cwd: string;
+    /** Opaque local revision used to avoid resuming stale workspace permissions. */
+    workspaceRevision?: string;
     /** the effort level the turn actually ran at, in the runtime's own words, from its own record */
     effort?: string;
     /** the turn continued an existing session instead of opening a fresh one */

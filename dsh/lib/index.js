@@ -589,6 +589,7 @@ async function ownStream(res, target, body, signal) {
   const upstream = await ownRequest(target, body, true, signal)
   const decoder = new TextDecoder()
   let buffer = ''
+  let finishReason = 'unknown'
   for await (const chunk of upstream.body) {
     if (signal.aborted) break
     buffer += decoder.decode(chunk, { stream: true })
@@ -597,11 +598,13 @@ async function ownStream(res, target, body, signal) {
       const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1)
       if (!line.startsWith('data:')) continue
       const data = line.slice(5).trim()
-      if (data === '[DONE]') return
+      if (data === '[DONE]') return finishReason
       let parsed
       try { parsed = JSON.parse(data) } catch { continue }
       if (parsed?.error) { res.write(`data: ${JSON.stringify({ error: parsed.error.message ?? String(parsed.error) })}\n\n`); return }
-      const delta = parsed?.choices?.[0]?.delta ?? {}
+      const choice = parsed?.choices?.[0]
+      if (choice?.finish_reason) finishReason = choice.finish_reason
+      const delta = choice?.delta ?? {}
       const reasoning = delta.reasoning_content ?? delta.reasoning
       if (typeof reasoning === 'string' && reasoning) res.write(`data: ${JSON.stringify({ reasoning })}\n\n`)
       if (typeof delta.content === 'string' && delta.content) res.write(`data: ${JSON.stringify({ text: delta.content })}\n\n`)
@@ -697,7 +700,7 @@ const SEARCH_LIMIT_NOTE = '\n\n(That was the last search for this answer: write 
 function chunkAssembler() {
   const parts = new Map()
   const order = []
-  let finish = { kind: 'stop' }
+  let finish = { kind: 'unknown' }
   let replayState
   const at = (index, blockType) => {
     let p = parts.get(index)
@@ -770,6 +773,7 @@ async function harnessStream(ctx, target, options, search, write, isClosed) {
     ? { ...options, tools: [WEB_SEARCH_TOOL], system: options.system ? `${options.system}\n\n${SEARCH_DIRECTIVE}` : SEARCH_DIRECTIVE }
     : options
   let searched = 0
+  let finishReason = 'unknown'
   for (let round = 0; round <= SEARCH_LIMIT + 1; round++) {
     const asm = chunkAssembler()
     for await (const chunk of ctx.llm.stream({ ...request, messages })) {
@@ -779,8 +783,9 @@ async function harnessStream(ctx, target, options, search, write, isClosed) {
       else if (chunk.type === 'reasoning-delta' && chunk.text) write({ reasoning: chunk.text })
     }
     const finish = asm.finish
+    finishReason = finish.kind
     if (finish.kind === 'error') throw new Error(finish.failure?.message ?? finish.failure?.code ?? 'the model call failed')
-    if (finish.kind === 'aborted') return
+    if (finish.kind === 'aborted') return finish.kind
     // a call cut off by the output limit cannot run safely (the host's rule)
     const calls = finish.kind === 'max-tokens' ? [] : asm.blocks().filter(b => b.type === 'tool-call')
     if (!search || calls.length === 0 || round === SEARCH_LIMIT + 1) break
@@ -799,6 +804,7 @@ async function harnessStream(ctx, target, options, search, write, isClosed) {
     }
   }
   if (sources.length > 0) write({ sources })
+  return finishReason
 }
 
 /** The canvas's compiled messages, split for the agent: the last user
@@ -1064,6 +1070,8 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
   let fullText = ''
   let done
   const finished = new Promise(resolve => { done = resolve })
+  let turnEnded = false
+  let finishReason = 'stop'
   // The session is shared with the person chatting in the harness: their
   // turns may run before, after or around ours (ours is queued behind
   // whatever is running). Everything below is scoped to OUR turn. dsh stamps
@@ -1078,6 +1086,7 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
   const isOurs = (event) => ourTurn !== null && (typeof event.data?.turn === 'number' ? event.data.turn === ourTurn : currentTurn === ourTurn)
   turnEntry.current = () => currentTurn
   const onDelta = (c) => {
+    if (c?.type === 'finish') finishReason = c.reason?.kind ?? 'unknown'
     if (c?.type === 'text-delta' && c.text) { sawChunk = true; fullText += c.text; emit({ text: c.text }) }
     else if (c?.type === 'reasoning-delta' && c.text) { sawReasoning = true; emit({ reasoning: c.text }) }
   }
@@ -1136,6 +1145,7 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
       if (event.data?.callId) turnEntry.calls.set(event.data.callId, { name: event.data?.name ?? 'tool', arguments: event.data?.arguments })
       emit({ tool: { name: event.data?.name ?? 'tool', query: toolQuery(event.data?.name, event.data?.arguments) } })
     } else if (event.type === 'turn/end') {
+      turnEnded = true
       done()
     }
   })
@@ -1158,7 +1168,7 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
     if (canvasTurns.get(sessionId) === turnEntry) canvasTurns.delete(sessionId)
     restorePermission?.()
   }
-  return { sessionId, text: fullText }
+  return { sessionId, text: fullText, finishReason: turnEnded ? finishReason : 'interrupted' }
 }
 
 /** A vision-capable model id ("provider/model") from the catalog, or null. */
@@ -1483,8 +1493,8 @@ export async function apply(ctx, config) {
           let closed = false
           res.once('close', () => { closed = true })
           try {
-            await runAgentTurn(ctx, body, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
-            if (!closed) res.write('data: [DONE]\n\n')
+            const { finishReason } = await runAgentTurn(ctx, body, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
+            if (!closed) res.write(`data: ${JSON.stringify({ finishReason })}\n\ndata: [DONE]\n\n`)
           } catch (error) {
             if (!closed) res.write(`data: ${JSON.stringify({ error: error instanceof Error ? error.message : String(error) })}\n\n`)
           }
@@ -1509,9 +1519,9 @@ export async function apply(ctx, config) {
           const left = new AbortController()
           res.once('close', () => { if (!res.writableFinished) left.abort() })
           try {
-            await ownStream(res, own, body, left.signal)
+            const finishReason = await ownStream(res, own, body, left.signal) ?? 'interrupted'
             if (!left.signal.aborted) {
-              res.write(`data: ${JSON.stringify({ model: body.model })}\n\n`)
+              res.write(`data: ${JSON.stringify({ model: body.model, finishReason })}\n\n`)
               res.write('data: [DONE]\n\n')
             }
           } catch (error) {
@@ -1533,9 +1543,9 @@ export async function apply(ctx, config) {
         res.once('close', () => { closed = true })
         try {
           const search = body?.webSearch === true && typeof ctx.web?.search === 'function'
-          await harnessStream(ctx, target, options, search, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
+          const finishReason = await harnessStream(ctx, target, options, search, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
           if (!closed) {
-            res.write(`data: ${JSON.stringify({ model: `${target.provider}/${target.model}` })}\n\n`)
+            res.write(`data: ${JSON.stringify({ model: `${target.provider}/${target.model}`, finishReason })}\n\n`)
             res.write('data: [DONE]\n\n')
           }
         } catch (error) {

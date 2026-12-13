@@ -35,6 +35,7 @@ const highlightSection = surface => surface.locator('[data-node-highlights]');
 const disclosure = surface => highlightSection(surface).locator('[data-highlight-disclosure]');
 const marks = id => page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.highlights, id);
 const count = async id => (await marks(id)).length;
+const visibleMarks = surface => surface.locator('mark.highlight-mark').allTextContents();
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const clearSelection = () => page.evaluate(() => window.getSelection()?.removeAllRanges());
 // Select rendered text across any nested inline markup, then release within its owning surface.
@@ -131,6 +132,16 @@ try {
   // Selection opens its inspector after a delay; let that outer layer mount
   // before activating the pen whose Escape behavior this fixture exercises.
   await page.locator('[data-selection-properties]').waitFor();
+  await toggle(card).click();
+  assert.deepEqual(await visibleMarks(answer), ['Alpha evidence matters.'], 'Clicking the pen marks the existing selection immediately');
+  assert.equal(await toggle(card).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => window.getSelection().isCollapsed), true);
+  await toggle(card).click();
+  await page.evaluate(() => window.__store.getState().undo());
+  await settle();
+  assert.equal(await count('highlight-answer'), 0);
+  check('clicking the pen applies the selection once and a single undo removes it');
+
   await disclosure(card).click();
   await highlightSection(card).getByRole('button', { name: '仅供阅读', exact: true }).click();
   await disclosure(card).click();
@@ -153,12 +164,28 @@ try {
   await selectText(answer, 'Beta finding stays visible.');
   assert.equal(await count('highlight-answer'), 2);
   assert.equal(await answer.locator('mark.highlight-mark').count(), 2);
+  const code = answer.locator('pre code');
+  const codeText = 'const codeOnly = 42;';
+  const original = await code.textContent();
+  const proseMarks = await marks('highlight-answer');
+  await selectText(code, codeText);
+  const codeMarks = await marks('highlight-answer');
+  assert.equal(codeMarks.length, 3);
+  assert.equal(codeMarks.at(-1).text, codeText);
+  assert.equal((await visibleMarks(code)).join(''), codeText);
+  assert.ok(await code.locator('span mark.highlight-mark').count() >= 2, 'Ink crosses syntax tokens');
+  assert.equal(await code.textContent(), original);
+  await selectText(code, codeText);
+  assert.deepEqual(await marks('highlight-answer'), proseMarks);
+  assert.deepEqual(await visibleMarks(code), []);
+  assert.equal(await code.textContent(), original);
+  check('the active pen marks and unmarks a whole syntax-highlighted line without changing the code');
+
   await selectText(answer, 'Alpha evidence matters.');
   assert.deepEqual((await marks('highlight-answer')).map(mark => mark.text), ['Beta finding stays visible.']);
   await selectText(answer, 'Alpha evidence matters.');
-  await selectText(answer, 'const codeOnly = 42;');
   assert.equal(await count('highlight-answer'), 2);
-  check('the active pen removes an exact repeat selection, can mark it again, and skips fenced code');
+  check('the active pen removes an exact repeat selection and can mark it again');
 
   const beforeFold = await marks('highlight-answer');
   await disclosure(card).click();
@@ -191,15 +218,15 @@ try {
   assert.equal(await highlightSection(card).locator('[data-highlight-list]').isVisible(), false);
   check('collapsing saved highlights preserves the active pen and stored passages without duplicate chips');
 
-  await clearSelection();
-  await card.evaluate(element => {
-    const start = element.querySelector('[data-conversation-question]').lastChild;
+  const selectAcrossTurns = () => card.evaluate(element => {
+    const start = element.querySelector('.conversation-user-message strong');
     const end = element.querySelector('[data-conversation-answer] p').firstChild;
     const range = document.createRange();
     range.setStart(start, 0); range.setEnd(end, 1);
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     end.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
+  await selectAcrossTurns();
   await settle();
   assert.equal(await count('highlight-answer'), 2);
   await clearSelection();
@@ -212,7 +239,20 @@ try {
   assert.equal(await count('highlight-answer'), 1);
   check('cross-boundary selections do not write; Escape exits the tool and highlights remain undoable');
 
+  const validMarks = await marks('highlight-answer');
+  await selectAcrossTurns();
   await toggle(card).click();
+  assert.deepEqual(await marks('highlight-answer'), validMarks);
+  assert.equal(await toggle(card).getAttribute('aria-pressed'), 'true');
+  await toggle(card).click();
+  const otherAnswer = page.locator('.react-flow__node[data-id="highlight-rail"] [data-conversation-answer]');
+  await selectText(otherAnswer, 'Rail answer to mark.');
+  await toggle(card).click();
+  assert.deepEqual(await marks('highlight-answer'), validMarks);
+  assert.equal(await count('highlight-rail'), 0);
+  assert.equal(await toggle(card).getAttribute('aria-pressed'), 'true');
+  check('clicking the pen ignores existing selections across turns or on a different node');
+
   await card.locator('[data-edit-response]').click();
   await card.locator('[data-canvas-response-editor]').waitFor();
   await page.keyboard.press('Escape');
@@ -226,9 +266,7 @@ try {
 
   const question = card.locator('.conversation-user-message');
   const sharedText = 'Version two';
-  const visibleMarks = surface => surface.locator('mark.highlight-mark').allTextContents();
   const countBeforeQuestion = await count('highlight-answer');
-  await toggle(card).click();
   const questionDrag = await question.locator('strong').evaluate(element => {
     const range = document.createRange();
     range.selectNodeContents(element);
@@ -240,7 +278,11 @@ try {
   await page.mouse.move(questionDrag.end, questionDrag.y, { steps: 12 });
   await page.mouse.up();
   await settle();
-  assert.deepEqual(await visibleMarks(question), [sharedText], 'A mouse drag marks the formatted instruction text');
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString()), sharedText);
+  assert.equal(await count('highlight-answer'), countBeforeQuestion);
+  await toggle(card).click();
+  assert.deepEqual(await visibleMarks(question), [sharedText], 'The pen marks the formatted question selected with the mouse');
+  assert.equal((await marks('highlight-answer')).at(-1).source, 'question');
   assert.ok(!(await visibleMarks(answer)).includes(sharedText));
   await selectText(question, sharedText);
   assert.equal(await count('highlight-answer'), countBeforeQuestion);
@@ -249,7 +291,10 @@ try {
   const activity = card.locator('[data-agent-activity]');
   const supplementary = activity.locator('.activity-user-message');
   await activity.locator('[data-activity-user-summary]').waitFor();
+  await toggle(card).click();
   await selectText(supplementary, '回归验证');
+  await toggle(card).click();
+  assert.equal((await marks('highlight-answer')).at(-1).source, 'question');
   await activity.locator('[data-activity-history]').click();
   assert.deepEqual(await visibleMarks(supplementary), ['回归验证']);
   await selectText(supplementary, '请补充');
@@ -276,6 +321,9 @@ try {
   assert.equal(await page.evaluate(() => window.getSelection()?.toString()), '第二段保留阅读节奏。');
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 3);
   await toggle(panel).click();
+  assert.ok((await visibleMarks(panelAnswer)).includes('第二段保留阅读节奏。'));
+  assert.deepEqual(await visibleMarks(answer), await visibleMarks(panelAnswer));
+  assert.equal(await toggle(panel).getAttribute('aria-pressed'), 'true');
   const panelQuestion = panel.locator('[data-conversation-user-message]');
   assert.deepEqual(await visibleMarks(panelQuestion), [sharedText]);
   assert.deepEqual(await visibleMarks(panel.locator('.activity-user-message')), ['请补充', '回归验证']);
@@ -287,11 +335,8 @@ try {
   await selectText(panelAnswer, sharedText);
   assert.deepEqual(await visibleMarks(question), ['阅读中的重点', sharedText]);
   assert.ok((await visibleMarks(answer)).includes(sharedText));
-  assert.equal(await count('highlight-answer'), countBeforeQuestion + 5);
+  assert.equal(await count('highlight-answer'), countBeforeQuestion + 6);
   check('panel question marks sync to the card and identical question and answer passages are marked independently');
-  await selectText(panelAnswer, '第二段保留阅读节奏。');
-  assert.ok((await marks('highlight-answer')).some(h => h.text === '第二段保留阅读节奏。'));
-  assert.equal(await toggle(panel).getAttribute('aria-pressed'), 'true');
   const panelMarks = await marks('highlight-answer');
   await disclosure(panel).click();
   assert.equal(await highlightSection(panel).locator('[data-highlight-list]').isVisible(), true);
@@ -335,7 +380,6 @@ try {
   });
   await reader.waitFor();
   const materialToggle = toggle(reader).first();
-  await materialToggle.click();
   const material = reader.locator('[data-reader-highlight-surface]');
   const cell = material.locator('td').filter({ hasText: 'Material passage one.' });
   const dragCell = async () => {
@@ -358,6 +402,9 @@ try {
     await settle();
   };
   await dragCell();
+  assert.equal(await count('highlight-material'), 0);
+  await materialToggle.click();
+  assert.equal(await materialToggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await count('highlight-material'), 1);
   assert.equal((await visibleMarks(material)).join(''), 'Material passage one.');
   await materialToggle.click();
@@ -371,8 +418,12 @@ try {
   await selectText(material, 'Material passage one.');
   const rail = reader.locator('[data-turn-answer="highlight-rail"]');
   await rail.waitFor();
-  await reader.locator('[data-reader-rail] [data-highlighter-toggle]').click();
+  const railToggle = toggle(reader.locator('[data-reader-rail]'));
   await selectText(rail, 'Rail answer to mark.');
+  assert.equal(await count('highlight-rail'), 0);
+  await railToggle.click();
+  assert.equal(await materialToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await railToggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await count('highlight-rail'), 1);
   const railQuestion = reader.locator('[data-turn-question="highlight-rail"]');
   await selectText(railQuestion, 'reading question');
@@ -380,11 +431,11 @@ try {
   assert.deepEqual(await visibleMarks(rail), ['Rail answer to mark.']);
   assert.equal(await count('highlight-rail'), 2);
   assert.equal(await count('highlight-material'), 1);
-  assert.equal(await reader.locator('[data-reader-askbar]').count(), 0);
+  assert.equal(await page.locator('[data-reader-askbar]').count(), 0);
   assert.equal(await reader.locator('[data-reader-highlight]').count(), 0);
   await page.screenshot({ path: `${output}/material-light-zh.png` });
   await page.keyboard.press('Escape');
-  assert.equal(await reader.locator('[data-reader-rail] [data-highlighter-toggle]').getAttribute('aria-pressed'), 'false');
+  assert.equal(await railToggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await reader.count(), 1);
   check('material and rail highlights write to their own nodes; Escape leaves the reader open');
 
@@ -447,9 +498,10 @@ try {
     window.__ui.getState().setReaderNodeId('highlight-files', { attachmentId: 'alpha' });
   });
   const file = id => reader.locator(`[data-reader-highlight-content][data-reading-attachment="${id}"]`);
-  await materialToggle.click();
   await selectText(file('alpha'), 'Shared passage.');
+  await materialToggle.click();
   const alphaMarks = await marks('highlight-files');
+  assert.equal(alphaMarks.find(mark => mark.text === 'Shared passage.')?.attachmentId, 'alpha');
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('highlight-files', { attachmentId: 'beta' }));
   await file('beta').waitFor();
   assert.equal(await bodyList.count(), 0, 'A different attachment has its own list, including for legacy marks');

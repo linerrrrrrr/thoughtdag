@@ -8,6 +8,7 @@ import { bindPythonCompletions, diagnosePython, diagnosticMarkers } from '../lib
 import type { CodeDiagnostic, PythonAnalysis } from '../lib/runnable-language';
 import { runnableCodePreview } from '../lib/runnable-preview';
 import { handleDismissableLayerKeyDown } from '../lib/use-dismissable-layer';
+import { isPlainEditorPress } from '../lib/editor-focus';
 import './RunnableCodeEditor.css';
 
 hljs.registerLanguage('python', python);
@@ -181,6 +182,13 @@ export default function RunnableCodeEditor({
   </div>;
 
   return <div className={`runnable-code-editor nodrag nowheel nopan text-body ${className}`} data-runnable-code-editor data-editor="body"
+    data-editor-border="line" data-cursor={loadState === 'loading' ? 'neutral' : 'text'}
+    onMouseDown={event => {
+      if (loadState === 'loading' || event.target !== event.currentTarget || !isPlainEditorPress(event)) return;
+      event.preventDefault();
+      if (active.current) active.current.instance.focus();
+      else event.currentTarget.querySelector<HTMLTextAreaElement>('[data-runnable-source-fallback]')?.focus({ preventScroll: true });
+    }}
     onCompositionStartCapture={() => { composing.current = true; }}
     onCompositionEndCapture={() => { composing.current = false; }}
     onContextMenu={event => event.stopPropagation()}
@@ -203,8 +211,8 @@ export default function RunnableCodeEditor({
         spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" autoFocus={autoFocus}
         value={source} onChange={event => onChange(event.target.value)} />}
     </div>
-    {loadState === 'failed' && <p className="runnable-code-service text-control text-ink-muted" role="status">{t('runnable.editorUnavailable')}</p>}
-    {language === 'python' && <div className="runnable-code-service text-control" data-runnable-analysis={checkState}>
+    {loadState === 'failed' && <p className="runnable-code-service text-control text-ink-muted" role="status" data-cursor="native">{t('runnable.editorUnavailable')}</p>}
+    {language === 'python' && <div className="runnable-code-service text-control" data-runnable-analysis={checkState} data-cursor="native">
       <p className="text-ink-muted" role="status" aria-description={t('runnable.analysisHint')}>
         {!projectKey || checkState === 'unavailable' ? t('runnable.checkUnavailable') : checkState === 'checking' ? t('runnable.checking')
           : analysis?.provider === 'python-ast' ? t('runnable.syntaxOnly') : analysis?.diagnostics.length

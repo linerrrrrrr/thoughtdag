@@ -46,6 +46,11 @@ const one = async name => {
     : Math.abs(panel.x - anchor.x) <= 1, `${name} docks on its owning side`);
 };
 const check = name => console.log('PASS', name);
+const assertFieldFocus = async (input, target, position) => {
+  await input.blur();
+  await target.click({ position });
+  assert.equal(await input.evaluate(el => el === document.activeElement), true, `${target} should focus ${input}`);
+};
 const none = async () => {
   await page.waitForTimeout(400);
   assert.equal(await page.locator('.canvas-tool-panel:visible, [data-settings-panel], [data-canvas-chat]').count(), 0,
@@ -119,7 +124,9 @@ try {
   await selectFormat();
   check('the layout entry replaces selection properties and toggles closed without reopening them');
 
-  await page.locator('[data-node-format-field="width"]').fill('420');
+  const widthInput = page.locator('[data-node-format-field="width"]');
+  await assertFieldFocus(widthInput, widthInput.locator('..').getByText('px', { exact: true }));
+  await widthInput.fill('420');
   await card('canvas-detail-trigger').click(); await one('canvas-detail-panel');
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'a').width), 420,
     'leaving geometry for another card saves the local edit');
@@ -139,6 +146,11 @@ try {
   check('detail, overflow, and frame cards replace each other at 320 logical pixels');
 
   await card('search-entry').click();
+  const searchRow = card('canvas-search').locator('.canvas-search-row');
+  // Let the opening autofocus finish before testing each independent click.
+  await searchRow.locator('[data-search-input]:focus').waitFor();
+  await assertFieldFocus(card('search-input'), searchRow, { x: 60, y: 2 });
+  await assertFieldFocus(card('search-input'), searchRow.locator('svg').first());
   await card('search-input').fill('研究问题 b');
   await card('canvas-search').locator('li').first().click();
   assert.equal(await card('canvas-search').isVisible(), true);
@@ -173,6 +185,10 @@ try {
   await one('canvas-layout-panel');
   await card('layout-direction').locator('label:has(input[value="horizontal"])').click();
   await openSettingsSection(page, 'edges'); await one('settings-panel');
+  for (const [name, unit] of [['lead-length', 'px'], ['curvature', '%']]) {
+    const row = card(`routing-${name}`);
+    await assertFieldFocus(row.getByRole('spinbutton'), row.getByText(unit, { exact: true }));
+  }
   assert.equal(await card('layout-entry').getAttribute('aria-expanded'), 'false');
   assert.equal(await card('settings-entry').getAttribute('aria-expanded'), 'true');
   await page.keyboard.press('Escape');

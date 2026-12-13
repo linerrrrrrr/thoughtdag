@@ -71,6 +71,24 @@ try {
   assert.deepEqual((await a.managed.prepareManagedRun(a.root, request)).managedFileDirs, [renamed]);
   assert.deepEqual((await a.managed.prepareManagedRun(a.root, { ...request, cwd: other })).managedFileDirs, []);
   await assert.rejects(a.managed.prepareManagedRun(a.root, { ...request, managedFileDirs: [a.collection] }));
+  const extra = path.join(scratch, 'Shared 资料');
+  await fs.mkdir(extra);
+  const shared = { cwd, canvasFileScope: scope, additionalDirectories: [extra, extra + path.sep, cwd, first, renamed] };
+  const prepared = await a.managed.prepareManagedRun(a.root, shared);
+  assert.equal(prepared.cwd, cwd);
+  assert.deepEqual(prepared.managedFileDirs, [renamed]);
+  assert.deepEqual(prepared.additionalDirectories, [extra]);
+  assert.deepEqual((await a.managed.prepareManagedRun(a.root, { ...shared, additionalDirectories: [] })).managedFileDirs, [renamed]);
+  await assert.rejects(a.managed.prepareManagedRun(a.root, { ...shared, cwd: other }), /canvas working directory/);
+  await assert.rejects(a.managed.prepareManagedRun(a.root, { ...shared, canvasFileScope: undefined }), /canvas working directory/);
+  const missing = path.join(scratch, 'missing');
+  for (const invalid of [[missing], ['relative'], [42], [path.join(renamed, key.name)], extra]) {
+    await assert.rejects(a.managed.prepareManagedRun(a.root, { ...shared, additionalDirectories: invalid }));
+  }
+  await assert.rejects(fs.stat(missing), { code: 'ENOENT' });
+  const review = await a.managed.prepareManagedRun(a.root, { ...shared, reviewOffice: true, additionalDirectories: [extra, a.collection, first] });
+  assert.deepEqual(review.managedFileDirs, []);
+  assert.deepEqual(review.additionalDirectories, [extra]);
   const legacy = a.managed.canvasFilePaths(a.root, namespace, 'old').external;
   await fs.mkdir(legacy, { recursive: true });
   await fs.writeFile(path.join(legacy, 'legacy.txt'), 'original');

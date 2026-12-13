@@ -5,6 +5,7 @@ npm-debug.log*
 
 # Dependencies
 node_modules
+/.office-runtime/
 .env
 
 # Build

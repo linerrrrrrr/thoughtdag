@@ -9,7 +9,7 @@ import { resetMemoryWriteCaps } from '../lib/memory';
 import { buildRuleOutRuleIn } from '../lib/paradigms/rule-out-rule-in';
 import { toast } from '../lib/ui-store';
 import { t } from '../i18n';
-import type { AgentPermissionMode, ThoughtData } from '../types';
+import type { AgentPermissionMode, AgentRuntime, ThoughtData } from '../types';
 import { normalizeConversationGraph } from '../lib/normalize-graph';
 import { ensureCanvasWorkspace } from '../lib/canvas-workspace';
 import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
@@ -44,11 +44,14 @@ export interface ProjectMeta {
   kind?: 'chat' | 'paradigm';
   /** Provenance: which paradigm this run canvas was instantiated from. */
   instantiatedFrom?: { name: string; at: string };
-  /** Optional working directory for runtimes with a selectable directory. */
+  /** Legacy selection still used by independent embedded harness sessions. */
   agentCwd?: string;
-  /** How the agent's boundary guard behaves for this canvas: ask on every
-      step outside the working directory (default), or let everything
-      through; `allow` lists directories that never ask. */
+  /** Local canvas metadata, never read from a graph or an imported session. */
+  agentDirectories?: string[];
+  /** Invalidate session permissions on a folder or mode change without exporting paths. */
+  agentWorkspaceRevisions?: Partial<Record<AgentRuntime, string>>;
+  agentPermissionModes?: Partial<Record<AgentRuntime, AgentPermissionMode>>;
+  /** Legacy shared mode and Pi's separately approved locations. */
   agentGuard?: { mode: AgentPermissionMode; allow: string[] };
   /** Archived = hidden from the dropdown and Recent work, data untouched.
       Tidying and destroying are different verbs. */
@@ -354,8 +357,14 @@ export async function setProjectAgentCwd(id: string, cwd: string | undefined): P
   await patchProject(id, { agentCwd: cwd });
 }
 
-export async function setProjectAgentGuard(id: string, guard: { mode: AgentPermissionMode; allow: string[] } | undefined): Promise<void> {
-  await patchProject(id, { agentGuard: guard });
+type AgentSettings = Pick<ProjectMeta, 'agentDirectories' | 'agentWorkspaceRevisions' | 'agentPermissionModes' | 'agentGuard'>;
+
+/** Apply the change to the latest catalog, including edits made in another window. */
+export async function editProjectAgentSettings(id: string, change: (project: ProjectMeta) => AgentSettings): Promise<void> {
+  await editIndex(index => {
+    if (!index.projects.some(project => project.id === id)) throw new Error(t('library.actionFailed'));
+    return { ...index, projects: index.projects.map(project => project.id === id ? { ...project, ...change(project) } : project) };
+  });
 }
 
 export async function renameProject(id: string, name: string): Promise<void> {
@@ -392,7 +401,11 @@ async function registerProject(
     checkFolder(index, options?.folderId);
     return {
       ...index, projects: [...index.projects, {
-        id, name, createdAt: now, updatedAt: now, kind, ...extras, ...(options?.folderId && { folderId: options.folderId }),
+        id, name, createdAt: now, updatedAt: now, kind,
+        // Imported graph metadata must never grant host directories or permission modes.
+        ...(extras?.instantiatedFrom && { instantiatedFrom: extras.instantiatedFrom }),
+        ...(extras?.fileFolders && { fileFolders: extras.fileFolders }),
+        ...(options?.folderId && { folderId: options.folderId }),
       }],
       // New canvases append to their custom group without invalidating a
       // receipt for another canvas. Legacy catalogs keep their default sort.

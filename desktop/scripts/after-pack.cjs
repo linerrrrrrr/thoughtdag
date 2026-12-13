@@ -23,12 +23,11 @@ module.exports = async function afterPack(context) {
   );
   console.log('afterPack: payload node_modules restored into', resources);
   const runtime = context.packager.config.extraMetadata?.documentRuntime;
-  const native = runtime === 'native-evaluation';
-  if (runtime === 'wasm-evaluation' || native) {
-    const { readCatalog, digest } = await import('../../runtime/embedded-office.mjs');
-    const source = path.resolve(__dirname, '../../node_modules/.cache/thoughtdag-office', native ? 'native' : 'engine');
-    const destination = path.join(resources, 'payload', native ? 'native-office' : 'office');
-    const catalog = native ? await (await import('../../runtime/native-office.mjs')).readNativeCatalog(source) : await readCatalog(source);
+  if (runtime === 'native-evaluation' || runtime === 'native') {
+    const { digest } = await import('../../runtime/embedded-office.mjs');
+    const source = path.resolve(__dirname, '../../.office-runtime/native');
+    const destination = path.join(resources, 'payload', 'native-office');
+    const catalog = await (await import('../../runtime/native-office.mjs')).readNativeCatalog(source);
     for (const [name, expected] of catalog) {
       const file = path.join(destination, name);
       mkdirSync(path.dirname(file), { recursive: true });
@@ -36,9 +35,9 @@ module.exports = async function afterPack(context) {
       if (digest(readFileSync(file)) !== expected) throw new Error('Invalid document engine file: ' + name);
     }
     cpSync(path.join(source, 'catalog.json'), path.join(destination, 'catalog.json'));
-    console.log('afterPack: verified local evaluation engine', catalog.size);
-    if (native && process.env.THOUGHTDAG_BUNDLE_OFFICE_SERVER === '1') {
-      const extension = path.resolve(__dirname, '../../node_modules/.cache/thoughtdag-office/office-server');
+    console.log('afterPack: verified local document engine', catalog.size);
+    if (process.env.THOUGHTDAG_BUNDLE_OFFICE_SERVER === '1') {
+      const extension = path.resolve(__dirname, '../../.office-runtime/office-server');
       const { offlineManifest } = await import('../../runtime/office-image.mjs');
       const { createHash } = require('node:crypto');
       const { config, layers } = await offlineManifest(extension, 'amd64');

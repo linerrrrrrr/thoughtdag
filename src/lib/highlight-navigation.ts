@@ -8,33 +8,36 @@ function indexScope(scope: HTMLElement) {
   const chunks: { node: Text; start: number; end: number }[] = [];
   let length = 0;
   const append = (value: string) => { pieces.push(value); length += value.length; };
-  const walk = (node: Node, code: boolean) => {
+  const walk = (node: Node) => {
     if (node instanceof Text) {
       const start = length;
       append(node.data);
-      if (!code && length > start) chunks.push({ node, start, end: length });
+      if (length > start) chunks.push({ node, start, end: length });
     } else if (node instanceof Element) {
       if (node.matches(excludedPassageElements)) return;
       const block = BLOCK.test(node.tagName);
       if (block) append(' ');
-      for (const child of node.childNodes) walk(child, code || node.tagName === 'PRE');
+      for (const child of node.childNodes) walk(child);
       if (block) append(' ');
     }
   };
-  walk(scope, false);
-  return { content: pieces.join(''), chunks };
+  walk(scope);
+  const guidanceId = scope.closest<HTMLElement>('[data-prompt-guidance-turn]')?.dataset.promptGuidanceTurn;
+  return { content: pieces.join(''), chunks, guidanceId };
 }
 
 /** Index one snapshot of the reading DOM. Each lookup may span inline nodes
  * and blocks within a scope. Occurrences follow the supplied scope order. */
-export function indexHighlightedPassages(scopes: Iterable<HTMLElement>): (text: string) => Iterable<Range> {
+export function indexHighlightedPassages(scopes: Iterable<HTMLElement>): (text: string, guidanceId?: string) => Iterable<Range> {
   const sections = Array.from(scopes, indexScope);
-  return function* (text) {
+  return function* (text, guidanceId) {
     const words = text.trim().split(/\s+/);
     if (!words[0]) return;
     const pattern = words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
     const search = new RegExp(pattern, 'g');
-    for (const { content, chunks } of sections) {
+    for (const section of sections) {
+      if (section.guidanceId !== guidanceId) continue;
+      const { content, chunks } = section;
       search.lastIndex = 0;
       let chunk = 0;
       for (let match = search.exec(content); match; match = search.exec(content)) {
@@ -53,23 +56,21 @@ export function indexHighlightedPassages(scopes: Iterable<HTMLElement>): (text: 
   };
 }
 
-export function findHighlightedPassage(scopes: Iterable<HTMLElement>, text: string, occurrence = 0): Range | null {
-  for (const range of indexHighlightedPassages(scopes)(text)) {
+export function findHighlightedPassage(scopes: Iterable<HTMLElement>, text: string, occurrence = 0, guidanceId?: string): Range | null {
+  for (const range of indexHighlightedPassages(scopes)(text, guidanceId)) {
     if (occurrence-- === 0) return range;
   }
   return null;
 }
 
-/** The DOM between two passage endpoints can contain controls, duplicate math,
- * or a code block. Native rich-document formatting can explicitly mark code. */
-export function highlightedTextRuns(range: Range, nativeFormatting: boolean) {
+/** Skip controls and duplicate math between the passage endpoints. */
+export function highlightedTextRuns(range: Range) {
   const root = range.commonAncestorContainer;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const excluded = nativeFormatting ? excludedPassageElements : `pre, ${excludedPassageElements}`;
   const runs: { text: Text; from: number; to: number }[] = [];
   for (let node: Node | null = root instanceof Text ? root : walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text;
-    if (!range.intersectsNode(text) || text.parentElement?.closest(excluded)) continue;
+    if (!range.intersectsNode(text) || text.parentElement?.closest(excludedPassageElements)) continue;
     const from = text === range.startContainer ? range.startOffset : 0;
     const to = text === range.endContainer ? range.endOffset : text.length;
     if (from < to) runs.push({ text, from, to });
@@ -79,9 +80,9 @@ export function highlightedTextRuns(range: Range, nativeFormatting: boolean) {
 
 /** Move only the local reading viewport. DOM rects use screen pixels, while
  * scrollTop/Left use CSS layout units even on a zoomed canvas. */
-export function revealHighlight(scroller: HTMLElement, target: Range | Element, nativeFormatting = false): void {
+export function revealHighlight(scroller: HTMLElement, target: Range | Element): void {
   centerHighlight(scroller, target);
-  showDestination(target, nativeFormatting);
+  showDestination(target);
 }
 
 function centerHighlight(scroller: HTMLElement, target: Range | Element) {
@@ -93,21 +94,25 @@ function centerHighlight(scroller: HTMLElement, target: Range | Element) {
   const scaleY = viewport.height / scroller.offsetHeight;
   const scaleX = viewport.width / scroller.offsetWidth;
   const top = (rect.top - viewport.top) / scaleY - scroller.clientTop;
-  const left = (rect.left - viewport.left) / scaleX - scroller.clientLeft;
   scroller.scrollTop += top + rect.height / scaleY / 2 - scroller.clientHeight / 2;
-  if (left < 0 || left + rect.width / scaleX > scroller.clientWidth) {
-    scroller.scrollLeft += left + rect.width / scaleX / 2 - scroller.clientWidth / 2;
+  // A long code line scrolls inside its block, independently of the answer.
+  const pre = target instanceof Range ? target.startContainer.parentElement?.closest('pre') : null;
+  const horizontal = pre && pre.scrollWidth > pre.clientWidth ? pre : scroller;
+  const bounds = horizontal === scroller ? viewport : horizontal.getBoundingClientRect();
+  const left = (rect.left - bounds.left) / scaleX - horizontal.clientLeft;
+  if (left < 0 || left + rect.width / scaleX > horizontal.clientWidth) {
+    horizontal.scrollLeft += left + rect.width / scaleX / 2 - horizontal.clientWidth / 2;
   }
 }
 
 let clearFeedback: (() => void) | undefined;
-function showDestination(target: Range | Element, nativeFormatting = false, onClear?: () => void) {
+function showDestination(target: Range | Element, onClear?: () => void) {
   clearFeedback?.();
   let clear: () => void;
   if (target instanceof Range) {
     if (!globalThis.CSS?.highlights || typeof Highlight === 'undefined') return;
     const highlight = new Highlight();
-    for (const { text, from, to } of highlightedTextRuns(target, nativeFormatting)) {
+    for (const { text, from, to } of highlightedTextRuns(target)) {
       const fragment = text.ownerDocument.createRange();
       fragment.setStart(text, from);
       fragment.setEnd(text, to);
@@ -148,7 +153,7 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
         observer.disconnect();
       });
       observer.observe(page);
-      showDestination(target, false, () => observer.disconnect());
+      showDestination(target, () => observer.disconnect());
       return true;
     }
   }

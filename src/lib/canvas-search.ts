@@ -1,5 +1,7 @@
 import type { ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
+import { currentHighlights } from './question-passages';
+import { shownGuidance } from './prompt-queue/canvas-data';
 
 // Canvas-wide exact search, entirely local: every field a user might
 // remember lives in node data already (questions, active answers, Markdown
@@ -59,7 +61,8 @@ export function searchCanvas(nodes: ThoughtNode[], rawQuery: string): SearchHit[
     const fields: string[] = [
       d.question ?? '',
       d.response ?? '',
-      ...(d.highlights ?? []).map((h) => h.text),
+      ...shownGuidance(d).flatMap(record => [record.text, ...record.attachments.map(file => file.name)]),
+      ...currentHighlights(d).map((h) => h.text),
       d.linkTitle ?? '',
       ...(d.attachments ?? []).map((a) => a.name),
       d.summaries?.[d.responseIndex] ?? d.summary ?? '',

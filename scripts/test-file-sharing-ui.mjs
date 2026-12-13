@@ -143,12 +143,30 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   await page.evaluate(async () => (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh'));
 
+  // Opening a link must not import or consume the editor's legacy credentials.
+  const priorJudge = JSON.stringify({ provider: 'custom', customKey: 'viewer-fixture-only' });
+  await page.evaluate(saved => {
+    localStorage.setItem('thoughtdag.judge', saved);
+    localStorage.setItem('thoughtdag.anysearchKey', 'viewer-fixture-search');
+  }, priorJudge);
   const localViewer = await context.newPage();
   await localViewer.goto(`${local}${hash}`);
   await localViewer.locator('[data-viewer-badge]').waitFor();
   await localViewer.getByText('用于验证的示例问题').first().waitFor();
   assert.equal(await localViewer.evaluate(() => window.__store.getState().edges[0].data.isAssociation), true);
   assert.equal(await localViewer.locator('[data-share-canvas]').count(), 0);
+  assert.equal(await localViewer.evaluate(() => localStorage.getItem('thoughtdag.judge')), priorJudge);
+  const guest = await localViewer.evaluate(() => {
+    const ui = window.__ui;
+    const before = ui.getState();
+    before.setJudge({ provider: 'custom', customKey: 'rejected' });
+    before.setAnysearchKey('rejected');
+    return { initial: [before.judge.provider, before.judge.customKey, before.anysearchKey],
+      after: [ui.getState().judge.provider, ui.getState().judge.customKey, ui.getState().anysearchKey],
+      stored: [localStorage.getItem('thoughtdag.judge'), localStorage.getItem('thoughtdag.anysearchKey')] };
+  });
+  assert.deepEqual(guest, { initial: ['off', '', ''], after: ['off', '', ''], stored: [priorJudge, 'viewer-fixture-search'] });
+  console.log('PASS a read-only link neither loads nor modifies local judge and search credentials');
   console.log('PASS file exports retain their read-only mark and legacy local viewer still opens');
 
   // Route a synthetic remote origin to the same local Vite source. This checks

@@ -221,23 +221,7 @@ export function richTextHighlights(html: string, previous: readonly DocumentHigh
 
 /** A rich document's saved fraction belongs to that document alone. It identifies
  * the right repeated excerpt even when only one occurrence carries formatting. */
-export function projectedHighlightOffset(body: string, mark: DocumentHighlight) {
-  const normalize = (value: string) => value.replace(/\s+/g, ' ');
-  const prefix = normalize(mark.prefix ?? ''), suffix = normalize(mark.suffix ?? '');
-  let candidate = -1, count = 0, only = -1, occurrences = 0;
-  if (!mark.text) return;
-  for (let at = body.indexOf(mark.text); at >= 0; at = body.indexOf(mark.text, at + mark.text.length)) {
-    only = at; occurrences++;
-    const end = at + mark.text.length;
-    if (normalize(body.slice(Math.max(0, at - 120), at)).endsWith(prefix) && normalize(body.slice(end, end + 120)).startsWith(suffix)) {
-      candidate = at; count++;
-    }
-  }
-  if (occurrences === 1) return only;
-  if (count === 1) return candidate;
-}
-
-export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighlight, projection = false): Range | null {
+export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighlight): Range | null {
   if (!mark.text) return null;
   let length = 0;
   const chunks: { node: Text; start: number; end: number }[] = [];
@@ -250,11 +234,7 @@ export function findRichHighlightRange(root: HTMLElement, mark: DocumentHighligh
   const body = pieces.join('');
   const expected = mark.fraction * length - mark.text.length / 2;
   let closest = -1;
-  if (projection) {
-    const offset = projectedHighlightOffset(body, mark);
-    if (offset === undefined) return null;
-    closest = offset;
-  } else for (let at = body.indexOf(mark.text); at !== -1; at = body.indexOf(mark.text, at + mark.text.length)) {
+  for (let at = body.indexOf(mark.text); at !== -1; at = body.indexOf(mark.text, at + mark.text.length)) {
     if (closest < 0 || Math.abs(at - expected) < Math.abs(closest - expected)) closest = at;
   }
   if (closest < 0) return findHighlightedPassage([root], mark.text);

@@ -7,7 +7,8 @@ import { COLORS, FRAME_COLORS } from '../../lib/constants';
 import { healLegacyMarkdownEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
 import { carriesContext, chapterReferenceHandle, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
-import { pruneHighlights } from '../../lib/highlight-match';
+import { pruneHighlights, resolvedHighlights } from '../../lib/highlight-match';
+import { summariesForVersions } from '../node-content';
 import { toast, useUiStore } from '../../lib/ui-store';
 import { t, fmt, type MessageKey } from '../../i18n';
 import type { StoreState, NodeSlice } from '../types';
@@ -190,11 +191,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
                 responses: n.data.responses.map((r, i) => (i === n.data.responseIndex ? response : r)),
                 codexVisuals: visualsAfterResponseEdit(n.data, response),
                 // a hand-edited answer invalidates its auto summary
-                summaries: n.data.summaries?.map((s, i) => (i === n.data.responseIndex ? undefined : s)),
-                summaryTypes: n.data.summaryTypes?.map((s, i) => (i === n.data.responseIndex ? undefined : s)),
-                summaryTopics: n.data.summaryTopics?.map((s, i) => (i === n.data.responseIndex ? undefined : s)),
-                // the zoom ladder was selected from the old text; the plaque falls back to a local one
-                summaryLadders: n.data.summaryLadders?.map((s, i) => (i === n.data.responseIndex ? undefined : s)),
+                ...summariesForVersions(n.data, n.data.responses.map((_, i) => i === n.data.responseIndex ? undefined : i)),
                 // timeline: the human revised this version (generation stamp stays)
                 editedAts: n.data.responses.map((_, i) => (i === n.data.responseIndex ? new Date().toISOString() : n.data.editedAts?.[i])),
                 highlights: pruneHighlights(n.data.highlights, response),
@@ -520,7 +517,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
           // navigating away from a failed placeholder reclaims the older answer;
           // the question mirrors its version's wording (a version is a PAIR)
           data: { ...n.data, responseIndex: newIndex, response, agentActivity: undefined, question, generationFailed: undefined,
-            highlights: pruneHighlights(n.data.highlights, response, question) },
+            highlights: pruneHighlights(resolvedHighlights(n.data), response, question, { ...n.data, responseIndex: newIndex }) },
         };
       }),
     }));
@@ -535,9 +532,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         const newResponses = n.data.responses.filter((_, i) => i !== versionIndex);
         if (newResponses.length === 0) return n; // Don't delete last version
         const remainingReferences = webReferenceVersions(n.data)?.filter((_, i) => i !== versionIndex);
-        const newIndex = Math.min(n.data.responseIndex, newResponses.length - 1);
+        if (newResponses.length === n.data.responses.length) return n;
+        const current = n.data.responseIndex;
+        const newIndex = Math.min(current > versionIndex ? current - 1 : current, newResponses.length - 1);
         const questions = n.data.questions?.filter((_, i) => i !== versionIndex);
         const question = questions?.[newIndex] ?? n.data.question;
+        const promptVersions = n.data.promptVersions?.filter((_, i) => i !== versionIndex);
+        const agentActivities = n.data.agentActivities?.filter((_, i) => i !== versionIndex);
         const bubbleVersion = n.data.questionBubbleVersion;
         return {
           ...n,
@@ -552,21 +553,24 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             questions, question,
             questionBubbleVersion: bubbleVersion === undefined || bubbleVersion === versionIndex ? undefined
               : bubbleVersion > versionIndex ? bubbleVersion - 1 : bubbleVersion,
-            summaries: n.data.summaries?.filter((_, i) => i !== versionIndex),
+            ...summariesForVersions(n.data, n.data.responses.map((_, i) => i).filter(i => i !== versionIndex)),
             generatedBy: n.data.generatedBy?.filter((_, i) => i !== versionIndex),
-            summaryTypes: n.data.summaryTypes?.filter((_, i) => i !== versionIndex),
             reasonings: n.data.reasonings?.filter((_, i) => i !== versionIndex),
             reasoningTokens: n.data.reasoningTokens?.filter((_, i) => i !== versionIndex),
-            agentActivities: n.data.agentActivities?.filter((_, i) => i !== versionIndex),
+            agentActivities,
             codexHistories: n.data.codexHistories?.filter((_, i) => i !== versionIndex),
             codexThreadIds: codexVersionThreadIds(n.data)?.filter((_, i) => i !== versionIndex),
             codexVisuals: n.data.codexVisuals?.filter((_, i) => i !== versionIndex),
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
-            promptVersions: n.data.promptVersions?.filter((_, i) => i !== versionIndex),
+            promptVersions,
+            gatewaySearches: n.data.gatewaySearches?.filter((_, i) => i !== versionIndex),
+            generatedEfforts: n.data.generatedEfforts?.filter((_, i) => i !== versionIndex),
             responseDurationsMs: n.data.responseDurationsMs?.filter((_, i) => i !== versionIndex),
             editedAts: n.data.editedAts?.filter((_, i) => i !== versionIndex),
-            highlights: pruneHighlights(n.data.highlights, newResponses[newIndex], question),
+            highlights: pruneHighlights(resolvedHighlights(n.data), newResponses[newIndex], question, {
+              questions, responseIndex: newIndex, promptVersions, agentActivities, promptGuidance: n.data.promptGuidance,
+            }),
           },
         };
       }),
@@ -615,7 +619,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
 
   setNodeAgentOptions: (nodeId, agentOptions) => {
     const node = get().nodes.find(n => n.id === nodeId);
-    if (!node || node.data.isLoading || nodeExecutionKind(node.data) !== 'codex') return;
+    if (!node || node.data.isLoading || nodeExecutionKind(node.data) === 'api') return;
     if (node.data.agentOptions?.effort === agentOptions?.effort && node.data.agentOptions?.fast === agentOptions?.fast) return;
     get().pushHistory();
     set(state => ({ nodes: state.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data, agentOptions } } : n) }));

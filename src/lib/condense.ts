@@ -6,6 +6,7 @@ import { newNodeWidth } from './node-geometry';
 import { activeSummary, countTokens, generateId } from '../utils';
 import type { ThoughtNode, ThoughtEdge, ThoughtData, Highlight } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
+import { currentHighlights } from './question-passages';
 import { edgeRelation, isStructuralEdge } from './graph';
 
 // Condense v4: the COPY-TREE model.
@@ -187,7 +188,7 @@ function collectHighlights(seg: CondenseSegment, byId: Map<string, ThoughtNode>)
   const out: Highlight[] = [];
   for (const id of seg.nodeIds) {
     const n = byId.get(id);
-    for (const h of (n?.data as ThoughtData | undefined)?.highlights ?? []) out.push(h);
+    if (n) out.push(...currentHighlights(n.data));
   }
   return out;
 }
@@ -223,7 +224,7 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
   const idMap = new Map<string, string>();
   const copies: ThoughtNode[] = [];
   const distillIds: string[] = [];
-  const distillWidth = newNodeWidth(nodes);
+  const distillWidth = newNodeWidth(nodes, 'distill');
 
   // 1. distill nodes: one per segment, anchored at the segment head's spot
   segments.forEach((seg, i) => {

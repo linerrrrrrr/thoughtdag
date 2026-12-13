@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { Archive, ClipboardList, Files, FileDown, Highlighter, Layers, Minus, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
+import { currentHighlights } from '../lib/question-passages';
 import type { ThoughtNode } from '../types';
 import { confirmDialog, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
@@ -158,7 +159,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
             }
           }}
           className="flex-1 h-full px-2 tabular-nums" />
-        <span className="pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</span>
+        <label htmlFor={id} data-cursor="text" className="flex h-full items-center pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</label>
         {dimension && <div className="flex h-full shrink-0 items-center border-l border-line px-0.5">
           {([-1, 1] as const).map(delta => {
             const label = fmt(t(delta < 0 ? 'format.decrease' : 'format.increase'), { field: t(fieldLabels[name]) });
@@ -215,6 +216,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const [pending, setPending] = useState<PendingAction>(null);
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const confirmingMerge = useRef(false);
   const contentEditor = useRef<HTMLDivElement>(null);
   const { nodes: contentNodes, frames } = selection;
   const contentIds = contentNodes.map(node => node.id);
@@ -225,7 +227,8 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     if (pending) useUiStore.getState().setDraft(draftKey(pending), '');
     setPending(null); setInput('');
   };
-  const dismiss = useInlineEditDismiss({ active: pending !== null, ref: contentEditor, onOutside: () => setPending(null), onCancel: cancelInput });
+  const dismiss = useInlineEditDismiss({ active: pending !== null, ref: contentEditor, onOutside: () => setPending(null), onCancel: cancelInput,
+    ignoreFocusOutside: () => confirmingMerge.current });
   useEffect(() => { if (pending) inputRef.current?.focus(); }, [pending]);
   const [prevSelectionKey, setPrevSelectionKey] = useState(selectionKey);
   if (prevSelectionKey !== selectionKey) {
@@ -239,11 +242,24 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const name = singleNode ? getNodeDisplayName(singleNode.data, t('ctx.unnamedNode')) : '';
   const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
   const totalTokens = contentNodes.reduce((sum, node) => sum + (node.data.tokenCount || 0), 0);
-  const allHighlights = contentNodes.flatMap(node => node.data.highlights || []);
+  const allHighlights = contentNodes.flatMap(node => currentHighlights(node.data));
   const run = async () => {
-    if (!contentIds.length) return;
+    if (!contentIds.length || confirmingMerge.current) return;
     const text = input.trim();
-    if (pending === 'mergeDelete' && !await runnableDeletionReady(contentIds, true)) return;
+    if (pending === 'mergeDelete') {
+      const editor = inputRef.current;
+      const current = () => editor && editor === inputRef.current && editor.value.trim() === text
+        && useProjects.getState().activeId === project && !useProjects.getState().switching;
+      confirmingMerge.current = true;
+      try {
+        const confirmed = await confirmDialog({ title: t('toolbar.mergeDelete'),
+          message: fmt(t('toolbar.mergeDeleteConfirm'), { n: contentIds.length }),
+          confirmLabel: t('toolbar.mergeDelete'), danger: true });
+        if (!confirmed || !current() || !await runnableDeletionReady(contentIds) || !current()) return;
+      } finally {
+        confirmingMerge.current = false;
+      }
+    }
     if (pending === 'merge') batchMergeSummarize(contentIds, false, text || undefined);
     else if (pending === 'mergeDelete') batchMergeSummarize(contentIds, true, text || undefined);
     else if (pending === 'weave') void weaveHighlights(contentIds, text || undefined);

@@ -81,7 +81,7 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
   // in-app browser when reached remotely), and the canvas asks for it by
   // message. On a plain local server the field stays a typed path.
   const embedded = IN_HARNESS_FRAME;
-  const capabilities = { nativePicker: embedded };
+  const capabilities = { nativePicker: embedded, additionalDirectories: localFiles };
   const pickThroughHarness = (): Promise<string | null> => new Promise((resolve) => {
     if (!embedded) return resolve(null);
     const requestId = `cwd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -104,6 +104,7 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
       return r.json();
     },
     run: async (request) => {
+      if (!localFiles && request.additionalDirectories?.length) throw new Error('Shared folders require a local or same-origin agent host.');
       await ensureFeed();
       const source = feed;
       const r = await post<{ runId: string }>('/agents/run', request);

@@ -8,11 +8,28 @@ interface DesktopUpdateEvent {
   percent?: number;
 }
 
+interface WaitingNotice {
+  token: string;
+  request: import('./types').ApprovalRequest;
+  draft: import('./components/ui/ApprovalPrompt').ApprovalDraft;
+  count: number;
+  lang: import('./i18n').Lang;
+  theme: 'light' | 'dark';
+}
+
+type WaitingAction = { token: string } & (
+  | { type: 'dismiss' | 'open' }
+  | { type: 'draft'; draft: WaitingNotice['draft'] }
+  | { type: 'answer'; answer: import('./lib/api').QuestionAnswer; allowDir?: string }
+);
+
 interface DesktopBridge {
   offlineEvaluation?: boolean;
   startupLighting?: 'light' | 'dark' | 'system';
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
   closeWindow?: () => Promise<void>;
+  setWaiting?: (notice: WaitingNotice | null) => void;
+  onWaitingAction?: (cb: (action: WaitingAction) => void) => () => void;
   getPathForFile?: (file: File) => string;
   checkForUpdates: () => Promise<void>;
   downloadUpdate?: () => Promise<void>;
@@ -92,6 +109,10 @@ interface DesktopAgentRunRequest {
   queueRun?: import('./lib/prompt-queue/types').RunIdentity;
   /** Inherit the installed runtime's permissions unless the canvas selects an override. */
   nativePermissions?: boolean;
+  /** The explicit mode for this runtime, independent of other runtimes sharing the same cwd. */
+  permissionMode?: import('./types').AgentPermissionMode;
+  /** User-selected directories in addition to the host-managed canvas workspace. */
+  additionalDirectories?: string[];
   /** Canvas Codex runs pass their permission mode directly, leaving their external folder unmanaged. */
   codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode };
   /** This run has a live canvas that can handle native node tool calls. */
@@ -126,8 +147,8 @@ interface DesktopAgentRunRequest {
 }
 
 interface DesktopAgentsBridge {
-  /** what this host can do beyond the calls: a native folder dialog */
-  capabilities?: { nativePicker: boolean };
+  /** Whether the host can pick and receive additional folders. */
+  capabilities?: { nativePicker: boolean; additionalDirectories?: boolean };
   /** where the runtime's binary is, or null when not installed */
   available(): Promise<Record<string, string | null>>;
   models(runtime?: 'pi' | 'codex' | 'claude-code'): Promise<{ installed: boolean; models: DesktopAgentModel[]; default: string | null; thinkingLevel?: string | null; /** where the host looked, when the CLI was not found (PATH, the login shell's PATH, the usual homes) */ searched?: string[]; error?: string }>;
@@ -249,6 +270,12 @@ interface WhyJudgeCall { url: string; headers: Record<string, string>; model?: s
 interface WhySuggestions { term: string; known: number; suggestions: { term: string; count: number; distance: number }[] }
 
 interface Window {
+  /** Only the independent notification window receives this restricted bridge. */
+  waitingPopup?: {
+    onRequest(cb: (notice: WaitingNotice) => void): () => void;
+    resize(token: string, height: number): void;
+    act(action: WaitingAction): void;
+  };
   desktop?: DesktopBridge;
   desktopWhy?: DesktopWhyBridge;
   desktopSessions?: DesktopSessionsBridge;

@@ -35,8 +35,9 @@ for (const envFile of ['.env.local', '.env']) {
 // than silently opening an empty one under the new location.
 const dataDirArg = process.argv.find((a) => a.startsWith('--user-data-dir='));
 const isolatedTest = Boolean(dataDirArg && process.env.THOUGHTDAG_ISOLATED_TEST === '1');
-const nativeBuild = app.isPackaged && require('./package.json').documentRuntime === 'native-evaluation';
-const evaluationBuild = nativeBuild || (app.isPackaged && require('./package.json').documentRuntime === 'wasm-evaluation');
+const documentRuntime = app.isPackaged && require('./package.json').documentRuntime;
+const evaluationBuild = documentRuntime === 'native-evaluation';
+const nativeBuild = evaluationBuild || documentRuntime === 'native';
 let dataDir = dataDirArg ? path.resolve(dataDirArg.slice('--user-data-dir='.length)) : null;
 const { projectStorage } = require(path.join(ROOT, 'runtime', 'project-storage.cjs'));
 const packagedHome = app.isPackaged ? (dataDir ?? app.getPath('userData')) : undefined;
@@ -215,12 +216,8 @@ async function waitReady(port, tries = 120) {
 }
 
 async function boot() {
-  // Evaluation packages are self-contained, even if a previous installation
-  // used a server. A corrupt engine must surface an error instead of switching.
-  const embedded = app.isPackaged ? evaluationBuild && !nativeBuild
-    : process.env.THOUGHTDAG_EMBEDDED_OFFICE === '1';
   const { loadDesktopOfficeEnvironment } = require(path.join(ROOT, 'runtime', 'desktop-office-config.cjs'));
-  const officeEnvironment = embedded ? {} : await loadDesktopOfficeEnvironment(app.getPath('userData'));
+  const officeEnvironment = await loadDesktopOfficeEnvironment(app.getPath('userData'));
   const webDir = app.isPackaged ? path.join(ROOT, 'dist')
     : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs')).desktopWebDir(ROOT);
   // Direct launches (including electron .) must prepare the checkout as well.
@@ -250,7 +247,6 @@ async function boot() {
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
     env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
-      THOUGHTDAG_EMBEDDED_OFFICE: embedded ? '1' : '0',
       ...(app.isPackaged && { THOUGHTDAG_NATIVE_OFFICE: nativeBuild ? '1' : '0' }),
       THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
     stdio: 'pipe',
@@ -284,6 +280,7 @@ async function boot() {
   // splash first: the window exists from the first moment, breathing,
   // while the bundled server warms up behind it
   const w = win;
+  require('./waiting-popup.cjs')(w, showWindow, () => quitting || !!explicitClose);
   w.on('close', (e) => {
     if (quitting || explicitClose || !hidesOnClose()) return;
     e.preventDefault();

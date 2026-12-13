@@ -1,4 +1,5 @@
-import { AGENT_PROVIDER, agentTarget, runtimeLabelOf } from './agents/agent-runtime';
+import { AGENT_PROVIDER, AGENT_RUNTIMES, LIVE_RUNTIMES, agentTarget, runtimeLabelOf } from './agents/agent-runtime';
+import { preferredAgentEffort, type AgentEffortDefaults } from './agent-effort';
 import type { ModelData, ModelInfo } from './use-models';
 import type { AgentTurnOptions } from '../types';
 import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
@@ -13,13 +14,49 @@ export function defaultModelId(data: ModelData | null, selected: string | null) 
   return catalogModel(data?.models ?? [], selected)?.id ?? data?.default ?? null;
 }
 
-export function modelEffort(model: ModelInfo | undefined, options: AgentTurnOptions | undefined, preference: string) {
+/** Merge native scales without moving an intermediate level to the end when a model omits it. */
+function addEffortLevels(levels: string[], offered: string[]) {
+  let before = levels.length;
+  for (let index = offered.length - 1; index >= 0; index--) {
+    const level = offered[index];
+    if (!level) continue;
+    const existing = levels.indexOf(level);
+    if (existing === -1) levels.splice(before, 0, level);
+    else before = existing;
+  }
+}
+
+export function agentEffortGroups(data: ModelData | null) {
+  if (!data || typeof window === 'undefined' || !window.desktopAgents) return [];
+  const connected = LIVE_RUNTIMES.filter(runtime => data.runtimes?.[runtime]?.installed);
+  connected.sort((a, b) => Number(b === 'codex') - Number(a === 'codex'));
+  return connected.map(runtime => {
+    const levels: string[] = [];
+    const byProvider = new Map<string, string[]>();
+    for (const model of data.models) {
+      if (model.provider !== AGENT_PROVIDER) continue;
+      const target = agentTarget(model.id);
+      if (target?.runtime !== runtime) continue;
+      const sourceLevels = byProvider.get(target.provider) ?? [];
+      addEffortLevels(sourceLevels, model.efforts ?? []);
+      addEffortLevels(levels, model.efforts ?? []);
+      byProvider.set(target.provider, sourceLevels);
+    }
+    const sources = Array.from(byProvider, ([provider, levels]) => ({ provider, levels }));
+    return { runtime, label: AGENT_RUNTIMES[runtime].label, levels, sources };
+  });
+}
+
+export function modelEffort(model: ModelInfo | undefined, options: AgentTurnOptions | undefined, defaults: AgentEffortDefaults) {
   const levels = model?.efforts ?? [];
   const defaultEffort = model?.defaultEffort;
-  const inherited = levels.includes(preference) ? preference
-    : defaultEffort && levels.includes(defaultEffort) ? defaultEffort : undefined;
-  const effort = options?.effort && levels.includes(options.effort) ? options.effort : inherited;
-  return { levels, inherited, effort };
+  const target = model && agentTarget(model.id);
+  const preference = target && preferredAgentEffort(defaults, target);
+  const override = preference && levels.includes(preference) ? preference : undefined;
+  const inherited = override ?? (defaultEffort && levels.includes(defaultEffort) ? defaultEffort : undefined);
+  const requested = options?.effort && levels.includes(options.effort) ? options.effort : override;
+  // Display the model's reported default, but let the runtime resolve it at dispatch.
+  return { levels, inherited, effort: requested ?? inherited, requested };
 }
 
 export function modelFast(model: ModelInfo | undefined, options?: AgentTurnOptions): boolean {

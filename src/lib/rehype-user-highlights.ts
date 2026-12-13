@@ -1,33 +1,41 @@
 import type { Element, ElementContent, Root, RootContent, Text } from 'hast';
+import type { Highlight } from '../types';
+import { highlightOccurrences } from './highlight-match';
 
 type TextParent = Root | Element;
 type TextChunk = { node: Text; parent: TextParent; ranges: [number, number][] };
-type TextPosition = { chunk: TextChunk; offset: number } | null;
+type TextPosition = { chunk: TextChunk; offset: number; end: number } | null;
 
 const BLOCKS = new Set(['p', 'div', 'blockquote', 'li', 'pre', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 /** Mark rendered text, so a selection cannot split Markdown links or emphasis. */
-export function rehypeUserHighlights(highlights: readonly string[]) {
+export function rehypeUserHighlights(highlights: readonly Highlight[]) {
   return (tree: Root) => {
     const chunks: TextChunk[] = [];
     const positions: TextPosition[] = [];
     const characters: string[] = [];
+    const codeBlocks: [number, number][] = [];
     let lastWasSpace = true;
     const boundary = () => {
       if (!lastWasSpace) { characters.push(' '); positions.push(null); lastWasSpace = true; }
     };
-    const walk = (node: Root | RootContent, parent: TextParent | null, inCodeBlock: boolean) => {
+    const walk = (node: Root | RootContent, parent: TextParent | null) => {
       if (node.type === 'text' && parent) {
         const chunk: TextChunk = { node, parent, ranges: [] };
         chunks.push(chunk);
         for (let i = 0; i < node.value.length; i++) {
           const char = node.value[i];
           if (/\s/.test(char)) {
-            if (lastWasSpace) continue;
+            if (lastWasSpace) {
+              // Match collapsed whitespace but paint the complete indentation.
+              const previous = positions.at(-1);
+              if (previous?.chunk === chunk) previous.end = i + 1;
+              continue;
+            }
             characters.push(' ');
             lastWasSpace = true;
           } else { characters.push(char); lastWasSpace = false; }
-          positions.push(inCodeBlock ? null : { chunk, offset: i });
+          positions.push({ chunk, offset: i, end: i + 1 });
         }
         return;
       }
@@ -37,27 +45,25 @@ export function rehypeUserHighlights(highlights: readonly string[]) {
         && node.properties.className.includes('katex-mathml')) return;
       const block = node.type === 'element' && BLOCKS.has(node.tagName);
       if (block || (node.type === 'element' && node.tagName === 'br')) boundary();
-      const code = inCodeBlock || (node.type === 'element' && node.tagName === 'pre');
-      for (const child of node.children) walk(child, node, code);
+      const start = characters.length;
+      for (const child of node.children) walk(child, node);
+      if (node.type === 'element' && node.tagName === 'pre') codeBlocks.push([start, characters.length]);
       if (block) boundary();
     };
-    walk(tree, null, false);
-    const text = characters.join('');
+    walk(tree, null);
+    const rendered = { text: characters.join(''), codeBlocks };
 
     for (const highlight of highlights) {
-      const needle = highlight.replace(/\s+/g, ' ').trim();
-      if (!needle) continue;
-      let start = 0;
-      while ((start = text.indexOf(needle, start)) !== -1) {
+      const needle = highlight.text.replace(/\s+/g, ' ').trim();
+      for (const { index: start } of highlightOccurrences(rendered, needle, highlight.codeBlock)) {
         for (let i = start; i < start + needle.length; i++) {
           const position = positions[i];
           if (!position) continue;
           const ranges = position.chunk.ranges;
           const last = ranges.at(-1);
-          if (last?.[1] === position.offset) last[1]++;
-          else ranges.push([position.offset, position.offset + 1]);
+          if (last?.[1] === position.offset) last[1] = position.end;
+          else ranges.push([position.offset, position.end]);
         }
-        start += needle.length;
       }
     }
 

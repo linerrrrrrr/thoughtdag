@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 const candidates = process.platform === 'win32'
@@ -66,9 +67,9 @@ async function wheel(locator, deltaY, deltaX = 0) {
   await page.waitForTimeout(350);
 }
 
-async function alignActivity(scope, outer) {
-  const offset = await scope.locator('[data-agent-activity]').evaluate(el => {
-    const outer = el.closest('[data-thought-body], .focus-panel-content');
+async function alignOutput(output, outer) {
+  const offset = await output.evaluate(el => {
+    const outer = el.closest('[data-conversation-split-answer]');
     const box = outer.getBoundingClientRect();
     const scale = box.height / outer.offsetHeight;
     return outer.scrollTop + (el.getBoundingClientRect().top - box.top) / scale - 20;
@@ -93,7 +94,7 @@ async function exerciseActivity(scope, outer, label, baseline = false) {
   await Promise.all([assertOverflow(outer), assertOverflow(timeline), assertOverflow(first), assertOverflow(last)]);
   await setTop(timeline, 0);
   await setTop(first, 60);
-  await alignActivity(scope, outer);
+  await alignOutput(first, outer);
   const initialViewport = await viewport();
   const outerStart = await top(outer);
   await wheel(first, 90);
@@ -118,17 +119,22 @@ async function exerciseActivity(scope, outer, label, baseline = false) {
   assertClose(await top(outer), outerStart, 'Timeline consumes wheel before the card');
   check(`${label}: output bottom continues into timeline`);
 
-  await setTop(timeline, 'end');
+  // Reach the actual wheel boundary. At fractional CSS zoom, assigning scrollHeight
+  // can put the main thread one physical pixel past the compositor's last offset.
+  await timeline.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 5; });
   await setTop(last, 'end');
-  await alignActivity(scope, outer);
+  await alignOutput(last, outer);
   const beforeDown = await top(outer);
+  await wheel(last, 12);
+  assertClose(await timeline.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop), 0, 'Timeline reached its bottom');
+  assertClose(await top(outer), beforeDown, 'Timeline consumes its final movement');
   await wheel(last, 90);
   assert.ok(await top(outer) > beforeDown + 20, 'Timeline bottom hands wheel to outer card');
   check(`${label}: both inner bottoms continue into outer card`);
 
   await setTop(timeline, 'end');
   await setTop(last, 0);
-  await alignActivity(scope, outer);
+  await alignOutput(last, outer);
   const timelineEnd = await top(timeline);
   const outerBeforeUp = await top(outer);
   await wheel(last, -90);
@@ -136,7 +142,7 @@ async function exerciseActivity(scope, outer, label, baseline = false) {
   assertClose(await top(outer), outerBeforeUp, 'Timeline consumes upward wheel before the card');
   await setTop(timeline, 0);
   await setTop(first, 0);
-  await alignActivity(scope, outer);
+  await alignOutput(first, outer);
   const beforeUp = await top(outer);
   await wheel(first, -90);
   assert.ok(await top(outer) < beforeUp - 20, 'Timeline top hands wheel upward to outer card');
@@ -145,7 +151,7 @@ async function exerciseActivity(scope, outer, label, baseline = false) {
 }
 
 try {
-  await page.goto(appUrl, { waitUntil: 'networkidle' });
+  await page.goto(appUrl, { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
   await page.evaluate(() => {
     window.__ui.getState().setTutorialOpen(false);
@@ -168,25 +174,26 @@ try {
   });
   const node = page.locator('.react-flow__node[data-id="nested-scroll"]');
   await node.waitFor({ state: 'visible' });
+  await waitForInitialCamera(page);
   await page.evaluate(() => window.__rf.setViewport({ x: 110, y: 130, zoom: 1 }, { duration: 0 }));
-  await page.waitForTimeout(350);
-  const body = node.locator('[data-thought-body]');
+  await waitForInitialCamera(page);
+  const body = node.locator('[data-conversation-split-answer]');
   await exerciseActivity(node, body, 'canvas card', true);
 
-  const question = node.locator('.conversation-user-message');
-  await setTop(body, 0);
+  const question = node.locator('[data-conversation-split-question]');
+  await assertOverflow(question);
+  await setTop(body, 100);
   await setTop(question, 60);
   await wheel(question, 90);
   assert.ok(await top(question) > 60);
-  assertClose(await top(body), 0, 'Question scrolls locally first');
+  assertClose(await top(body), 100, 'Question scrolls independently of the answer');
   await setTop(question, 'end');
   await wheel(question, 90);
-  assert.ok(await top(body) > 20, 'Question bottom hands wheel to card');
+  assertClose(await top(body), 100, 'The question bottom cannot move the separate answer pane');
   await setTop(question, 0);
-  const questionOuter = await top(body);
   await wheel(question, -60);
-  assert.ok(await top(body) < questionOuter - 20, 'Question top hands wheel upward');
-  check('question fragment scrolls locally and hands off in both directions');
+  assertClose(await top(body), 100, 'The question top cannot move the separate answer pane');
+  check('the split question scrolls locally and preserves the answer position at both boundaries');
 
   await setTop(body, 0);
   await setTop(question, 0);
@@ -205,6 +212,8 @@ try {
   assert.ok((await viewport()).zoom > boundaryViewport.zoom, 'Ctrl+wheel must still zoom the canvas');
   check('Ctrl+wheel over nested content still zooms canvas');
   await page.evaluate(() => window.__rf.setViewport({ x: 110, y: 130, zoom: 0.75 }, { duration: 0 }));
+  await waitForInitialCamera(page);
+  assert.equal((await viewport()).zoom, 0.75);
   await exerciseActivity(node, body, 'canvas card at 75%');
   await page.screenshot({ path: `${outputDir}/canvas.png` });
 
@@ -217,7 +226,7 @@ try {
   const panel = page.locator('[data-focus-panel]');
   await panel.waitFor({ state: 'visible' });
   await page.waitForTimeout(350);
-  const panelBody = panel.locator('.focus-panel-content');
+  const panelBody = panel.locator('[data-conversation-split-answer]');
   await exerciseActivity(panel, panelBody, 'focus panel');
   await page.screenshot({ path: `${outputDir}/focus-panel.png` });
   assert.deepEqual(errors, [], 'No browser runtime errors');

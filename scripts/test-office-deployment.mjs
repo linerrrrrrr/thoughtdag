@@ -11,7 +11,7 @@ import { createOfficeRuntime } from '../runtime/onlyoffice-service.mjs';
 import { image, offlineAvailable, prepareOfflineImage } from '../runtime/office-image.mjs';
 
 const endpoint = 'npipe:////./pipe/dockerDesktopLinuxEngine';
-const bundleDir = path.resolve('node_modules/.cache/thoughtdag-office/office-server');
+const bundleDir = path.resolve('.office-runtime/office-server');
 const fakeError = code => Object.assign(new Error(code), { code, public: true });
 function engine() {
   const calls = [], volumes = new Map(), containers = new Map();

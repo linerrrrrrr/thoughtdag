@@ -1,92 +1,101 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CircleCheck, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
-import { AgentSourceIcon } from '../../lib/ui-icons';
-import { useT, fmt } from '../../i18n';
-import { availableExecutionModels, ensureAgentsFresh, recheckAgents, useModels } from '../../lib/use-models';
+import { ChevronDown, ChevronRight, Loader2, PanelsTopLeft, Plug, RefreshCw } from 'lucide-react';
+import { fmt, useT } from '../../i18n';
+import { ensureAgentsFresh, recheckAgents, useModels } from '../../lib/use-models';
 import { canRetryAgentHost } from '../../lib/agents/host';
+import { runtimeOf } from '../../lib/agents/agent-runtime';
 import { diskStorageNamespace } from '../../lib/disk-storage';
+import { agentEffortGroups } from '../../lib/model-sources';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
+import { useProjects } from '../../store/projects';
+import type { AgentRuntime } from '../../types';
 import AgentCwdChip from './AgentCwdChip';
 import AgentPermissionChip from './AgentPermissionChip';
-import '../ConversationSurface.css';
+import AgentEffortSettings from './AgentEffortSettings';
 import './AgentConnectionSection.css';
 
-/** Connection discovery never starts a model turn or changes canvas permissions. */
+/** Discovery is independent of the canvas. It never starts a turn or changes access. */
 export default function AgentConnectionSection() {
   const t = useT();
   const data = useModels();
-  const available = !!window.desktopAgents;
-  const models = availableExecutionModels(data, 'codex');
-  const status = data?.runtimes?.codex;
+  const canvas = useProjects(state => state.projects.find(project => project.id === state.activeId));
+  const groups = agentEffortGroups(data);
   const [checking, setChecking] = useState(true);
+  const [expanded, setExpanded] = useState<AgentRuntime | 'connection' | null>(null);
+  const connectionId = useId();
+  const permissionId = useId();
+  const page = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const pending = checking || !!data?.agentsPending;
-  const connected = models.length > 0;
-  const hasCanvasWorkspace = diskStorageNamespace() !== 'browser' || !!window.desktopAgents?.canvasWorkspace;
-  const [setting, setSetting] = useState<'cwd' | 'approvals'>('cwd');
-  const [settingOpen, setSettingOpen] = useState(false);
-  const connectionHeadingId = useId();
-  const canvasHeadingId = useId();
-  const settingsRef = useRef<HTMLDivElement>(null);
-  const cwdTriggerRef = useRef<HTMLButtonElement>(null);
-  const approvalsTriggerRef = useRef<HTMLButtonElement>(null);
+  const connected = groups.length > 0;
+  const showDetails = expanded === 'connection' || !connected;
+  const hasWorkspace = diskStorageNamespace() !== 'browser' || !!window.desktopAgents?.canvasWorkspace;
+
   useEffect(() => {
-    let open = true;
-    void ensureAgentsFresh().finally(() => { if (open) setChecking(false); });
-    return () => { open = false; };
+    let active = true;
+    void ensureAgentsFresh().finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
   }, []);
+  useDismissableLayer({
+    open: !!expanded && connected, refs: [page], restoreFocusRef: trigger,
+    onDismiss: () => setExpanded(null),
+  });
+  const toggle = (key: AgentRuntime | 'connection', button: HTMLButtonElement) => {
+    trigger.current = button;
+    setExpanded(previous => previous === key ? null : key);
+  };
   const reconnect = () => {
     setChecking(true);
     void recheckAgents().finally(() => setChecking(false));
   };
-  // Keep both triggers inside one boundary so collapsing a menu cannot move
-  // the other trigger between pointerdown and click.
-  useDismissableLayer({
-    open: settingOpen && (setting === 'cwd' ? hasCanvasWorkspace : connected),
-    refs: [settingsRef],
-    dismissOnFocusOutside: true,
-    restoreFocusRef: setting === 'cwd' ? cwdTriggerRef : approvalsTriggerRef,
-    onDismiss: () => setSettingOpen(false),
-  });
-  const showSetting = (next: typeof setting, open: boolean) => {
-    setSetting(next);
-    setSettingOpen(open);
-  };
 
-  return <div className="agent-connection" data-agent-connection-page>
-    <section className="agent-connection-overview settings-field-section" aria-labelledby={connectionHeadingId}>
-      <h4 id={connectionHeadingId} className="text-title font-semibold">{t('settings.agentConnection')}</h4>
-      <div className="agent-connection-runtime">
-        <span className="agent-connection-runtime-icon" aria-hidden="true"><AgentSourceIcon size={20} strokeWidth={1.75} /></span>
-        <div className="min-w-0">
-          <p className="text-control font-medium text-ink">Codex</p>
-          <div className="agent-connection-status text-control" role="status"
-            data-agent-connection-status={pending ? 'pending' : connected ? 'connected' : 'disconnected'}>
-            <span className="agent-connection-state">
-              {pending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                : connected ? <CircleCheck size={14} strokeWidth={1.75} aria-hidden="true" />
-                  : <CircleDashed size={14} strokeWidth={1.75} aria-hidden="true" />}
-              {t(pending ? 'connection.checking' : connected ? 'connection.ready' : 'connection.disconnected')}
-            </span>
-            {connected && !pending && <span className="agent-connection-model-count">{fmt(t('connection.modelCount'), { n: models.length })}</span>}
-          </div>
+  return <div ref={page} className="agent-connection text-control" data-agent-connection-page>
+    <div data-agent-connection-status={pending ? 'pending' : connected ? 'connected' : 'disconnected'}>
+      <div className="agent-context">
+        <div className="agent-context-name">
+          <span className="font-medium">{t('settings.agentCanvas')}</span>
+          <span className="agent-canvas-name" data-tooltip={canvas?.name}>
+            <PanelsTopLeft size={15} aria-hidden="true" /><span className="truncate">{canvas?.name}</span>
+          </span>
         </div>
-        <button type="button" disabled={!canRetryAgentHost() || pending} onClick={reconnect} data-agent-connect className="agent-connection-action">
-          <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>{t(connected ? 'model.recheck' : 'connection.connect')}</span>
+        <button type="button" className="settings-add-button" data-agent-connection-toggle
+          aria-expanded={showDetails} aria-controls={connectionId} disabled={!connected}
+          onClick={event => toggle('connection', event.currentTarget)}>
+          {pending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plug size={15} aria-hidden="true" />}
+          {t('settings.agentConnection')}
+          {showDetails ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
         </button>
       </div>
-      {!connected && <p className="agent-connection-message text-control text-ink-muted">
-        {pending ? t('connection.agentIntro') : !available
-          ? t(canRetryAgentHost() ? 'connection.agentHostUnavailable' : 'connection.agentHostRequired')
-          : status?.error || t('connection.agentUnavailable')}
-      </p>}
-    </section>
-    {(hasCanvasWorkspace || connected) && <div ref={settingsRef} className="agent-connection-settings settings-field-section settings-section-divider" role="group" aria-labelledby={canvasHeadingId} data-agent-connection-settings>
-      <h4 id={canvasHeadingId} className="text-title font-semibold">{t('settings.agentCanvas')}</h4>
-      <div className="agent-connection-fields">
-        {hasCanvasWorkspace && <AgentCwdChip open={settingOpen && setting === 'cwd'} onOpenChange={open => showSetting('cwd', open)} triggerRef={cwdTriggerRef} />}
-        {connected && <AgentPermissionChip open={settingOpen && setting === 'approvals'} onOpenChange={open => showSetting('approvals', open)} triggerRef={approvalsTriggerRef} />}
-      </div>
-    </div>}
+      {showDetails && <div className="agent-connection-overview" id={connectionId}>
+        <div className="min-w-0" role="status">
+          {groups.map(({ runtime, label }) => <div key={runtime} className="agent-connection-runtime">
+            <span className="font-medium">{label}</span>
+            <span className="agent-connection-model-count text-ink-muted">{fmt(t('connection.modelCount'), {
+              n: data?.models.filter(model => runtimeOf(model.id) === runtime).length ?? 0,
+            })}</span>
+          </div>)}
+          {!connected && <p className="agent-connection-message text-ink-muted">
+            {pending ? t('connection.checking') : !window.desktopAgents
+              ? t(canRetryAgentHost() ? 'connection.agentHostUnavailable' : 'connection.agentHostRequired')
+              : Object.values(data?.runtimes ?? {}).find(status => status.error)?.error || t('connection.agentUnavailable')}
+          </p>}
+        </div>
+        <button type="button" disabled={!canRetryAgentHost() || pending} onClick={reconnect} data-agent-connect className="settings-add-button">
+          <RefreshCw size={14} aria-hidden="true" />{t(connected ? 'model.recheck' : 'connection.connect')}
+        </button>
+      </div>}
+    </div>
+    <div className="agent-connection-fields" data-agent-connection-settings>
+      {canvas && <AgentCwdChip key={canvas.id + String(hasWorkspace)} canvas={canvas} />}
+      <section className="agent-group" aria-labelledby={permissionId}>
+        <header className="agent-group-heading">
+          <h4 id={permissionId} className="text-title font-semibold">{t('agent.permissions')}</h4>
+        </header>
+        {canvas && groups.map(({ runtime, label }) => <AgentPermissionChip key={runtime} runtime={runtime} label={label}
+          canvas={canvas} open={expanded === runtime} onToggle={button => toggle(runtime, button)} />)}
+        {!connected && <p className="agent-empty text-ink-muted">{t(pending ? 'connection.checking' : 'agent.permDisconnected')}</p>}
+      </section>
+      <AgentEffortSettings groups={groups} />
+    </div>
   </div>;
 }

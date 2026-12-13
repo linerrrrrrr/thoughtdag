@@ -67,7 +67,7 @@ const geometry = () => page.evaluate(() => {
   return { end: { x: end.x, y: end.y }, port: {
     x: side === 'left' ? box.x : side === 'right' ? box.right : box.x + box.width / 2,
     y: side === 'top' ? box.y : side === 'bottom' ? box.bottom : box.y + box.height / 2 },
-    side: edge.targetHandle, position: target.position, nodeId: target.id, data: state.edges[0].data,
+    side: edge.targetHandle, position: target.position, width: target.width, nodeId: target.id, data: state.edges[0].data,
     historyIndex: state.historyIndex, editing: target.data.isEditing, response: target.data.response };
 });
 const near = (actual, expected, label) => assert.ok(Math.hypot(actual.x - expected.x, actual.y - expected.y) < 1.5,
@@ -119,6 +119,7 @@ try {
       await page.waitForTimeout(650);
       const actual = await geometry();
       assert.ok(actual, 'The new continuation and its input port must render');
+      assert.equal(actual.width, 420, 'Dragging a wire copies the source width in canvas units');
       near(actual.end, end, `${direction} ${zoom}: wire endpoint`);
       near(actual.port, end, `${direction} ${zoom}: input port`);
       assert.deepEqual(await page.evaluate(() => window.__rf.getViewport()), viewport, 'Wire creation keeps the camera and zoom unchanged');
@@ -165,6 +166,7 @@ try {
     assert.equal(extension.targetHandle, `in-${opposite}`);
     assert.deepEqual([extension.crossLink, extension.editing, extension.question, extension.response], [false, true, '', '']);
     const { sourceBox, targetBox } = extension;
+    assert.equal(targetBox.width, sourceBox.width, 'Double-clicking an output keeps both cards equally wide');
     const clearance = { bottom: targetBox.y - sourceBox.y - sourceBox.height, right: targetBox.x - sourceBox.x - sourceBox.width,
       left: sourceBox.x - targetBox.x - targetBox.width, top: sourceBox.y - targetBox.y - targetBox.height }[side];
     assert.ok(clearance > 0, 'The draft is beyond the clicked side of the node');
@@ -187,6 +189,35 @@ try {
     checks.push(`${layout ?? 'auto'} ${side} double-click at ${zoom}`);
     console.log(`PASS ${checks.at(-1)}`);
   }
+  await fixture(1, 'dark', 'plain');
+  await page.evaluate(() => {
+    const [turn] = window.__store.getState().nodes;
+    const material = { ...turn, width: 340, data: { ...turn.data, stepKind: 'markdown' } };
+    const others = [420, 600, 960].map((width, index) => ({
+      ...turn, id: 'far-' + index, width, position: { x: 20000, y: index * 500 },
+    }));
+    const nodes = [material, ...others];
+    window.__store.setState({ nodes, history: [{ nodes, edges: [] }], historyIndex: 0 });
+  });
+  await page.waitForTimeout(650);
+  await page.evaluate(() => window.__rf.setViewport({ x: 800, y: 480, zoom: 1 }, { duration: 0 }));
+  const material = page.locator('.react-flow__node[data-id="source"]');
+  await material.hover();
+  await material.locator('[data-connection-role="source"][data-connection-side="right"]').dblclick();
+  await page.waitForFunction(() => window.__store.getState().edges.length === 1);
+  const continuation = page.locator('.react-flow__node:has([data-awaiting-ask])');
+  await continuation.waitFor();
+  assert.equal((await continuation.boundingBox()).width, (await material.boundingBox()).width,
+    'A question also matches a source narrower than the question resize minimum');
+  await page.evaluate(() => window.__store.getState().undo());
+  await continuation.waitFor({ state: 'detached' });
+  await page.mouse.dblclick(500, 500);
+  await continuation.waitFor();
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.at(-1).width), 660,
+    'A blank question averages all offscreen turns and excludes the visible material');
+  assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 0);
+  checks.push('mixed kinds and offscreen widths');
+  console.log(`PASS ${checks.at(-1)}`);
   assert.deepEqual(errors, [], 'No browser errors');
   assert.deepEqual(writes, [], 'Extending a wire leaves a draft without an API write');
 } catch (error) {

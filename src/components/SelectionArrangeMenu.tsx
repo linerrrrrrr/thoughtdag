@@ -109,7 +109,7 @@ function SelectionActionPopover({ kind, label, icon: Icon, ids, getViewportRect,
   return <>
     <button type="button" ref={button} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={label}
       data-selection-align={kind === 'align' ? '' : undefined} data-selection-layers={kind === 'layers' ? '' : undefined}
-      className={`h-8 px-2.5 rounded-control transition-colors flex items-center gap-1.5 text-control whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-accent ${open ? 'bg-accent/10 text-accent' : 'bg-wash hover:bg-line text-ink-muted'}`}
+      className={`h-8 px-2 rounded-control transition-colors flex items-center gap-1.5 text-control whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-accent ${open ? 'bg-accent/10 text-accent' : 'bg-wash hover:bg-line text-ink-muted'}`}
       onClick={() => { if (open) close(); else onOpenChange(true); }}>
       <Icon size={14} strokeWidth={1.75} aria-hidden="true" />{label}<ChevronDown size={12} aria-hidden="true" />
     </button>
@@ -134,7 +134,7 @@ export default function SelectionArrangeMenu({ ids, getViewportRect }: { ids: st
       ids={ids} getViewportRect={getViewportRect} open={open === 'layers'} onOpenChange={value => setOpen(value ? 'layers' : null)} />
     <button type="button" data-create-selection-frame disabled={!selectedNodes.length || hasFrame}
       aria-label={t('frame.createFromSelection')}
-      className="h-8 px-2.5 rounded-control transition-colors flex items-center gap-1.5 text-control whitespace-nowrap shrink-0 bg-wash hover:bg-line text-ink-muted focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable"
+      className="h-8 px-2 rounded-control transition-colors flex items-center gap-1.5 text-control whitespace-nowrap shrink-0 bg-wash hover:bg-line text-ink-muted focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable"
       onClick={() => { setOpen(null); useStore.getState().createFrameFromSelection(ids); }}>
       <Frame size={14} strokeWidth={1.75} aria-hidden="true" />{t('frame.create')}
     </button>

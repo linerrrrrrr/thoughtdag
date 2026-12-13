@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
 import { toast } from '../lib/ui-store';
+import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { fmt, useT } from '../i18n';
 
 // The original view for HTML materials: sanitized pages rendered in
@@ -26,7 +27,7 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
   canvas?: boolean;
   onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
-  onClipped?: (pageNo: number, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => void;
+  onClipped?: ClipHandler;
   /** set for link snapshots: relative URLs resolve against the source page */
   baseUrl?: string;
 }) {
@@ -72,14 +73,12 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
   canvas: boolean;
   onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
-  onClipped?: (pageNo: number, rect: [number, number, number, number], dataUrl: string, screenRect?: { left: number; top: number; width: number; height: number }) => void;
+  onClipped?: ClipHandler;
   clipFailedText: string;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
-  // clip-mode rubber band, in page-fraction space (same grammar as PdfPage)
-  const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [clipping, setClipping] = useState(false);
 
   const fitToColumn = useCallback((frame: HTMLIFrameElement) => {
@@ -145,38 +144,22 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
     });
   };
 
-  const frac = (e: React.MouseEvent) => {
-    const pb = holderRef.current!.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (e.clientX - pb.left) / pb.width)), y: Math.min(1, Math.max(0, (e.clientY - pb.top) / pb.height)) };
-  };
-
-  const finishClip = () => {
-    if (!band || clipping) { setBand(null); return; }
-    const x = Math.min(band.x0, band.x1), y = Math.min(band.y0, band.y1);
-    const w = Math.abs(band.x1 - band.x0), h = Math.abs(band.y1 - band.y0);
-    setBand(null);
-    if (w < 0.02 || h < 0.01) return; // a stray click, not a capture
+  const { band, regionProps } = useRegionSelection(holderRef, !!clipMode && !clipping && 'clip', (rect, screen) => {
+    if (rect[2] < 0.02 || rect[3] < 0.01) return;
     const idoc = ref.current?.contentDocument;
-    if (!idoc?.documentElement || !onClipped) return;
+    const overlay = holderRef.current?.querySelector('[data-clip-overlay]');
+    if (!idoc?.documentElement || !overlay || !onClipped) return;
+    const current = () => overlay.isConnected && ref.current?.contentDocument === idoc;
     setClipping(true);
     (async () => {
-      // rasterize the whole page once, then crop in fraction space — the
-      // fractions hold whatever internal scale the rasterizer chose
       const { toCanvas } = await import('html-to-image');
+      if (!current()) return;
       const src = await toCanvas(idoc.documentElement, { pixelRatio: 2 });
-      const sx = Math.floor(x * src.width), sy = Math.floor(y * src.height);
-      const sw = Math.max(1, Math.floor(w * src.width)), sh = Math.max(1, Math.floor(h * src.height));
-      const out = document.createElement('canvas');
-      out.width = sw;
-      out.height = sh;
-      out.getContext('2d')!.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
-      const pb = holderRef.current!.getBoundingClientRect();
-      const screenRect = { left: pb.left + x * pb.width, top: pb.top + y * pb.height, width: w * pb.width, height: h * pb.height };
-      onClipped(page ?? 1, [x, y, w, h], out.toDataURL('image/png'), screenRect);
+      if (current()) onClipped(page ?? 1, rect, cropRegion(src, rect), screen);
     })()
-      .catch(() => toast('error', clipFailedText))
+      .catch(() => { if (current()) toast('error', clipFailedText); })
       .finally(() => setClipping(false));
-  };
+  });
 
   return (
     <div ref={holderRef} className="relative">
@@ -195,29 +178,16 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
       {clipMode && (
         <div
           data-cursor="crosshair" className="absolute inset-0"
-          style={{ zIndex: 6 }}
+          style={{ zIndex: 6, touchAction: 'none' }}
           data-clip-overlay={page ?? 1}
-          onMouseDown={(e) => { e.preventDefault(); const p = frac(e); setBand({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); }}
-          onMouseMove={(e) => { if (band) { const p = frac(e); setBand({ ...band, x1: p.x, y1: p.y }); } }}
-          onMouseUp={finishClip}
-          onMouseLeave={() => { if (band) finishClip(); }}
+          {...regionProps}
         >
           {clipping && (
             <div className="absolute top-2 right-2 flex items-center gap-1.5 text-control text-warm bg-card border border-line rounded-content px-2 py-1">
               <Loader2 size={11} strokeWidth={1.75} className="animate-spin" />
             </div>
           )}
-          {band && (
-            <div
-              className="absolute border-2 border-warm bg-warm/10 rounded-none pointer-events-none"
-              style={{
-                left: `${Math.min(band.x0, band.x1) * 100}%`,
-                top: `${Math.min(band.y0, band.y1) * 100}%`,
-                width: `${Math.abs(band.x1 - band.x0) * 100}%`,
-                height: `${Math.abs(band.y1 - band.y0) * 100}%`,
-              }}
-            />
-          )}
+          {band && <div className="absolute border-2 border-warm bg-warm/10 rounded-none pointer-events-none" style={areaStyle(band)} />}
         </div>
       )}
     </div>

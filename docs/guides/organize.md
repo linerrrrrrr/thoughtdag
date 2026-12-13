@@ -6,9 +6,13 @@
 
 <img src="../organize-merge-en.png" alt="Two nodes selected on a real ThoughtDAG canvas, with Merge Summary and Merge and Delete in the toolbar" width="100%" loading="lazy"/>
 
+For **Merge & delete**, check the number of original nodes before confirming. Only those originals are removed after a complete synthesis. Unselected descendants stay on the canvas. If generation is interrupted or an original changes while you wait, the originals stay too.
+
 ## Highlight and weave
 
-Turn on the pen in the highlights section of a node or its [panel](/guides/conversations#floating-panel-areas), then select a passage in the question, a follow-up instruction, or the answer. **Reading only** keeps the marks and passes the full original text downstream. **Tag important** labels marked passages in the full text. **Highlights only** treats each speaker separately. It passes a speaker’s marked passages if there are any, or their full text otherwise. You can choose a mode before marking text, and switching modes preserves existing highlights. When selected nodes contain highlights, choose **Weave highlights** to create cited prose from those excerpts.
+Select text in a node or its [panel](/guides/conversations#floating-panel-areas), then click **Highlighter**. You can also turn the pen on first and mark several passages in a question, follow-up instruction, or answer.
+
+**Reading only** keeps the marks and passes the full original text downstream. **Tag important** labels marked passages in the full text and quotes code selections separately to preserve the original code. **Highlights only** treats each message separately. It passes the marked passages if there are any, or the full message otherwise. You can choose a mode before marking text, and switching modes preserves existing highlights. When selected nodes contain highlights, choose **Weave highlights** to create cited prose from those excerpts.
 
 <img src="../highlight-panel-en.png" alt="Highlighted text and the Highlights area in a real ThoughtDAG node panel" width="100%" loading="lazy"/>
 

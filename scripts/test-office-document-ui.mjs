@@ -121,7 +121,6 @@ parent.postMessage({type:'ready'}, '*');
 </script></body></html>`;
 
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
-process.env.VITE_DOCX_ENGINE = 'onlyoffice';
 const server = await createTestServer({ logLevel: 'error',
   server: { hmr: false, watch: null, open: false } });
 await mkdir(path.dirname(output), { recursive: true });

@@ -278,12 +278,12 @@ function identity(body) {
 /** The control API stays on the app's loopback listener. Only the external
  * service transport needs an ingress for signed callbacks and scoped source
  * downloads. The embedded transport exchanges bytes with the app directly. */
-export function createOnlyOfficeHost({ dataRoot, embeddedOrigin, nativeOrigin, nativeConvert, verifyServer, protectLiveEditors = false,
+export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, verifyServer, protectLiveEditors = false,
   env = process.env, fetchImpl = fetch, now = Date.now,
   saveTimeoutMs = 30000, previewTimeoutMs = 60000 } = {}) {
   if (!path.isAbsolute(dataRoot || '')) throw new Error('An absolute document data root is required');
   const native = nativeOrigin !== undefined;
-  if (native) embeddedOrigin = typeof nativeConvert === 'function' ? nativeOrigin : '';
+  const embeddedOrigin = native && typeof nativeConvert !== 'function' ? '' : nativeOrigin;
   const root = path.join(dataRoot, 'office-sessions'), options = configuration(env, embeddedOrigin);
   const editors = new Map();
   const embedded = Boolean(options.embeddedOrigin);
@@ -521,7 +521,6 @@ export function createOnlyOfficeHost({ dataRoot, embeddedOrigin, nativeOrigin, n
   function sourceDocument(body) {
     const fileType = officeType(body?.name);
     if (!fileType) throw fail(400, 'invalid_document_name');
-    if (embedded && !native && fileType !== 'docx') throw fail(415, 'unsupported_document_type');
     const bytes = decodeContent(body.content, options.maxBytes, fileType), sourceRevision = hash(bytes);
     if (body.baseRevision !== undefined && body.baseRevision !== sourceRevision) throw fail(409, 'source_revision_mismatch');
     return { bytes, sourceRevision };
@@ -531,7 +530,7 @@ export function createOnlyOfficeHost({ dataRoot, embeddedOrigin, nativeOrigin, n
     track(session);
     if (embedded && !session.previewOnly) localActivity.set(session.id, now());
     return { ...status(session), clientToken: session.clientToken,
-      ...(embedded ? { embeddedOrigin, apiUrl: '', ...(native && { native: true }) } : { apiUrl: new URL('web-apps/apps/api/documents/api.js', options.publicUrl).href }),
+      ...(embedded ? { embeddedOrigin, apiUrl: '', native: true } : { apiUrl: new URL('web-apps/apps/api/documents/api.js', options.publicUrl).href }),
       config: configurationFor(session, lang) };
   }
 
@@ -1200,17 +1199,17 @@ export function createOnlyOfficeHost({ dataRoot, embeddedOrigin, nativeOrigin, n
 
 /** One process-wide mode for every canvas. An inactive server is never given
  * a document or a callback listener. A settings query may probe its health. */
-export function createOfficeRuntime({ dataRoot, nativeOrigin, nativeConvert, embeddedOrigin,
+export function createOfficeRuntime({ dataRoot, nativeOrigin, nativeConvert,
   env = process.env, getServerEnv, defaultMode = 'local', ...options } = {}) {
   if (!path.isAbsolute(dataRoot || '')) throw new Error('An absolute document data root is required');
   const valid = mode => mode === 'local' || mode === 'server';
   if (!valid(defaultMode)) throw fail(400, 'invalid_mode');
   const file = path.join(dataRoot, 'office-mode.json');
   const create = async (mode, active = true) => {
-    if (mode === 'local' && nativeOrigin === undefined && embeddedOrigin === undefined) return undefined;
+    if (mode === 'local' && nativeOrigin === undefined) return undefined;
     const { verifyServer, ...service } = mode === 'server' && getServerEnv ? await getServerEnv({ active }) : {};
     return createOnlyOfficeHost({ dataRoot, env: { ...env, ...service }, verifyServer, ...options, protectLiveEditors: true,
-      ...(mode === 'local' && { nativeOrigin, nativeConvert, embeddedOrigin }) });
+      ...(mode === 'local' && { nativeOrigin, nativeConvert }) });
   };
   let mode = defaultMode, active, startup, changing, deploying, stopped = false, requests = 0, damaged = false;
   const unavailable = { configured: false, available: false };
@@ -1300,7 +1299,7 @@ export function createOfficeRuntime({ dataRoot, nativeOrigin, nativeConvert, emb
     if (!url.pathname.startsWith(PREFIX + '/')) return next();
     try {
       const origin = req.headers.origin;
-      if (!permitted(req) || (origin && (origin === nativeOrigin || origin === embeddedOrigin
+      if (!permitted(req) || (origin && (origin === nativeOrigin
         || (env.THOUGHTDAG_PACKAGED_HOME && origin !== `http://${req.headers.host}`)))) throw fail(403, 'forbidden');
       await start();
       if (stopped) throw fail(503, 'document_service_stopped');

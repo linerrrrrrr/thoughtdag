@@ -18,8 +18,9 @@ import { requestAgentStop } from '../../lib/agents/agent-runtime';
 import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-execution';
 import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
 import { resolveNodeNumberReferences } from '../../lib/node-numbers';
-import { pruneHighlights } from '../../lib/highlight-match';
+import { pruneHighlights, resolvedHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { pauseOwnerQueues } from '../prompt-queues';
+import { sameContent } from '../node-content';
 
 /** A picker mention or typed number adds the same visible reference wire. */
 function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode[], edges: ThoughtEdge[], picked: string[] = []): ThoughtEdge[] {
@@ -46,12 +47,13 @@ function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode
 export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, get) => ({
   addQuestion: async (question: string, opts: AddQuestionOptions = {}) => {
     if (condenseGuard()) return;
+    const { parentId, initialAttachments, excludeAllInheritedAttachments, mentions } = opts;
+    const parent = parentId ? get().nodes.find(n => n.id === parentId) : undefined;
+    if (parentId && !parent) return;
     // the ask is one step, recorded when its answer lands (settleNode); settle what came before it
     get().pushHistory();
-    const { parentId, initialAttachments, excludeAllInheritedAttachments, mentions } = opts;
     const id = generateId();
     get().logEvent('ask', id, { chars: question.length, ...(parentId ? {} : { root: true }) });
-    const parent = parentId ? get().nodes.find(n => n.id === parentId) : undefined;
     const execution = inheritedNodeExecution(opts.execution ?? parent?.data, useUiStore.getState().selectedModel);
     const newNode: ThoughtNode = {
       id,
@@ -61,10 +63,11 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       dragHandle: '.drag-handle',
       data: {
         question,
+        ...(opts.anchor && { anchor: opts.anchor }),
         createdAt: new Date().toISOString(),
         askedAt: new Date().toISOString(),
         ...execution,
-        ...(opts.execution?.executionKind === 'codex' && opts.execution.agentOptions ? { agentOptions: opts.execution.agentOptions } : {}),
+        ...(opts.execution?.agentOptions && execution.executionKind !== 'api' ? { agentOptions: opts.execution.agentOptions } : {}),
         response: '',
         responses: [],
         responseIndex: -1,
@@ -109,7 +112,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         } } : n)
       : get().nodes;
     const newNodes = placeNewNodes([...updatedNodes, newNode], newEdges, [id]);
-    set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
+    set({ nodes: newNodes, edges: newEdges, ...(!opts.preserveSelection && { selectedNodeId: id }) });
+    opts.onCreated?.(id);
 
     // The new turn already contains its saved files and question. Compile it
     // through the same path as existing turns, including per-file provenance.
@@ -138,7 +142,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       edges: withMentionEdges(nodeId, q, state.nodes, state.edges),
       nodes: state.nodes.map((n) =>
         n.id === nodeId ? { ...n, data: { ...n.data, question: q, askedAt: new Date().toISOString(), isEditing: false,
-          highlights: pruneHighlights(n.data.highlights, undefined, q) } } : n
+          highlights: pruneHighlights(resolvedHighlights(n.data), undefined, q) } } : n
       ),
     }));
     get().pushHistory();
@@ -177,7 +181,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
             : {}),
           ...firstAsk,
           question, initialDraftText: undefined, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
-          highlights: pruneHighlights(n.data.highlights, undefined, question),
+          highlights: pruneHighlights(resolvedHighlights(n.data), undefined, question),
         } } : n
       ),
     }));
@@ -248,18 +252,36 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
   },
 
   batchMergeSummarize: async (nodeIds: string[], deleteAfter?: boolean, intent?: string) => {
+    // Capture the exact originals before the first await. Never infer deletion
+    // targets from the graph or the canvas selection after generation.
+    const originals = new Map(get().nodes.map(node => [node.id, node]));
+    const selected = [...new Set(nodeIds)]
+      .map(id => originals.get(id))
+      .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame');
+    if (!selected.length || (deleteAfter && selected.length < 2) || condenseGuard()) return;
+    const ids = selected.map(node => node.id);
+    const originalsUnchanged = () => {
+      const current = new Map(get().nodes.map(node => [node.id, node.data]));
+      return selected.every(({ id, data }) => {
+        const live = current.get(id);
+        return live && !live.isLoading && !live.isEditing && !live.isEditingResponse
+          && data.promptGuidance === live.promptGuidance && sameContent(live, data)
+          // History ignores automatic vault hydration. A destructive merge
+          // must also preserve a same-ID file replaced while waiting.
+          && (data.attachments ?? []).every((attachment, index) =>
+            attachment.content === live.attachments?.[index]?.content);
+      });
+    };
     // Load only for an explicit merge-and-delete action, after store startup;
     // the deletion guard itself observes the store and execution service.
     const deletionBlocked = deleteAfter ? (await import('../../lib/runnable-deletion')).runnableDeletionBlocked : undefined;
+    if (deleteAfter && !originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
+    if (deletionBlocked?.(ids)) return;
     // One-Rule honest converge: the synthesis node hangs from the selection's
     // SINKS with real edges — ancestors flow in along the chains (transitive
     // reduction), nothing embedded as invisible text.
     const { nodes, edges } = get();
-    const selected = nodeIds
-      .map((id) => nodes.find((n) => n.id === id))
-      .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame');
-    if (selected.length === 0) return;
-    const sinkIds = selectionSinks(selected.map((n) => n.id), edges);
+    const sinkIds = selectionSinks(ids, edges);
 
     // Create summary node — the user's intent (if any) becomes the visible
     // question, so the card says what this synthesis is FOR
@@ -292,8 +314,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       },
     };
 
-    // Fan-in edges from every selected node
-    const fanIn: ThoughtEdge[] = sinkIds.map((nid) => ({
+    const mergeEdge = (nid: string): ThoughtEdge => ({
       id: `edge-${nid}-${id}`,
       source: nid,
       target: id,
@@ -303,10 +324,10 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       style: { stroke: COLORS.accent, strokeWidth: 2 },
       markerEnd: { type: 'arrowclosed' as const, color: COLORS.accent, width: 18, height: 18 },
       data: {},
-    }));
+    });
 
     get().pushHistory();
-    const newEdges = [...edges, ...fanIn];
+    const newEdges = [...edges, ...sinkIds.map(mergeEdge)];
     const newNodes = placeNewNodes([...nodes, newNode], newEdges, [id]);
     set({ nodes: newNodes, edges: newEdges, selectedNodeId: id, selectedNodeIds: [] });
 
@@ -342,48 +363,25 @@ ${intent.trim()}` : ''}` },
       images: ctx.images,
       // the fan-in parents ARE the members, plus whatever the compiler drew
       sources: [...selected.map((n) => ({ layer: 'chain' as const, nodeId: n.id, part: 'response' as const })), ...ctx.sources],
-      onSuccess: () => {
-        // Optionally delete the merged originals (and their descendants),
-        // rewiring the synthesis to the boundary parents so it keeps its
-        // ancestry instead of becoming an orphan root
-        if (deleteAfter) {
-          const allRemove = new Set<string>();
-          for (const { id: nid } of selected) {
-            allRemove.add(nid);
-            for (const d of getDescendantIds(nid, get().edges)) {
-              allRemove.add(d);
-            }
-          }
-          // Don't delete the newly created merge node
-          allRemove.delete(id);
-          // A run may have started while synthesis was in flight. Keep both
-          // the completed summary and its originals instead of hiding it.
-          if (deletionBlocked?.([...allRemove])) return;
-          const boundaryParents = [...new Set(
-            get().edges
-              .filter((e) => allRemove.has(e.target) && !allRemove.has(e.source) && e.source !== id && isStructuralEdge(e))
-              .map((e) => e.source)
-          )];
-          const rewired: ThoughtEdge[] = boundaryParents.map((pid) => ({
-            id: `edge-${pid}-${id}`,
-            source: pid,
-            target: id,
-            sourceHandle: 'continue',
-            targetHandle: 'top',
-            type: 'smoothstep',
-            style: { stroke: COLORS.accent, strokeWidth: 2 },
-            markerEnd: { type: 'arrowclosed' as const, color: COLORS.accent, width: 18, height: 18 },
-            data: {},
-          }));
-          set((state) => ({
-            nodes: state.nodes.filter((n) => !allRemove.has(n.id)),
-            edges: [
-              ...state.edges.filter((e) => !allRemove.has(e.source) && !allRemove.has(e.target)),
-              ...rewired,
-            ],
-          }));
-        }
-      },
+      onSuccess: deleteAfter ? () => {
+        if (!get().nodes.some(node => node.id === id) || condenseGuard() || deletionBlocked?.(ids)) return;
+        if (!originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
+        const remove = new Set(ids);
+        const state = get();
+        const kept = state.edges.filter(edge => !remove.has(edge.source) && !remove.has(edge.target));
+        // Preserve the summary's ancestry without duplicating a connection
+        // or closing a cycle through an edge added while the answer streamed.
+        const blocked = new Set([id, ...getDescendantIds(id, kept),
+          ...kept.filter(edge => edge.target === id).map(edge => edge.source)]);
+        const parents = new Set(state.edges.filter(edge => remove.has(edge.target) && !remove.has(edge.source)
+          && !blocked.has(edge.source) && isStructuralEdge(edge)).map(edge => edge.source));
+        set({
+          nodes: state.nodes.filter(node => !remove.has(node.id)),
+          edges: [...kept, ...[...parents].map(mergeEdge)],
+          selectedNodeId: state.selectedNodeId && remove.has(state.selectedNodeId) ? null : state.selectedNodeId,
+          selectedNodeIds: state.selectedNodeIds.filter(nodeId => !remove.has(nodeId)),
+        });
+      } : undefined,
     });
   },
 
@@ -403,7 +401,7 @@ ${intent.trim()}` : ''}` },
     for (const node of nodes) {
       if (!selected.some((s) => s.id === node.id)) continue;
       const title = node.data.question.replace(/\s+/g, ' ').trim().slice(0, 60);
-      for (const h of node.data.highlights || []) {
+      for (const h of visibleHighlights(node.data)) {
         if (wanted && !wanted.has(h.id)) continue;
         entries.push({ n: entries.length + 1, text: h.text, from: title });
       }
