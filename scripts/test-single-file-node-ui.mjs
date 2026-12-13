@@ -53,6 +53,7 @@ try {
         content: '', contentInVault: true, editedDocxRevision: 'revision-1', editedText: 'third document' },
     ];
     const material = base('old', 'file', attachments);
+    material.width = 240;
     material.data.displayName = 'My old collection';
     material.data.question = 'Notes saved with the files';
     material.data.tokenCount = 5;
@@ -103,6 +104,8 @@ try {
       staleHash: staleSplit.nodes.find(node => node.id === 'question').data.lastContextHash };
   });
   const files = migrated.split.nodes.filter(node => node.data.stepKind === 'file');
+  assert.deepEqual(files.map(node => [node.width, node.position.x]), [[240, 0], [240, 1200], [240, 300]],
+    'Split files retain the source width and use it to find room among existing nodes');
   assert.deepEqual(files.map(node => node.data.attachments.map(att => att.id)), [['a'], ['b'], ['c']]);
   assert.equal(files[0].id, 'old');
   assert.notEqual(files[1].id, 'old~file~2', 'migration avoids existing node IDs');

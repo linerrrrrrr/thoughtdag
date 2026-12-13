@@ -49,23 +49,10 @@ export function restoreResizeGeometry(live: ThoughtNode, original: ThoughtNode):
   return data !== live.data || moved ? { ...sized, data, position: moved ? original.position : live.position } : sized;
 }
 
-const materialLimits = { minWidth: 340, minHeight: 120, maxWidth: 860 };
-const conversationLimits = { minWidth: 360, minHeight: 240, maxWidth: Infinity };
-const frameLimits = { minWidth: FRAME_MIN_WIDTH, minHeight: FRAME_MIN_HEIGHT, maxWidth: Infinity };
+const conversationMinWidth = 360;
 
-function geometryLimits(kind: ThoughtData['stepKind']) {
-  if (kind === 'frame') return frameLimits;
-  return isMaterial(kind) ? materialLimits : conversationLimits;
-}
-
-function effectiveNodeWidth(node: ThoughtNode): number {
-  return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
-}
-
-/** A legacy material wrapper can be narrower than the working card inside it. */
 export function workingCardWidth(node: ThoughtNode): number {
-  const width = effectiveNodeWidth(node);
-  return isMaterial(node.data.stepKind) ? Math.max(materialLimits.minWidth, width) : width;
+  return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
 }
 
 /** Average the same kind across the entire canvas, including offscreen cards. */
@@ -78,31 +65,29 @@ export function newNodeWidth(nodes: readonly ThoughtNode[], kind: Exclude<Return
   }
   if (!count) return DEFAULT_NODE_WIDTH;
   const mean = total / count;
-  // Conversations can inherit a material card's width below the manual resize minimum.
-  if (kind === 'qa' || kind === 'distill') return mean;
-  const { minWidth, maxWidth } = geometryLimits(kind);
-  return Math.min(maxWidth, Math.max(minWidth, mean));
+  if (kind === 'qa' || kind === 'distill' || isMaterial(kind)) return mean;
+  return Math.max(conversationMinWidth, mean);
 }
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */
 export function effectiveNodeGeometry(node: ThoughtNode): { width: number; height: number } {
   const styleHeight = pixelDimension(node.style?.height);
   return {
-    width: effectiveNodeWidth(node),
+    width: workingCardWidth(node),
     height: positive(node.height) ? node.height : styleHeight ?? (positive(node.measured?.height) ? node.measured.height : isFrameNode(node) ? 420 : isMaterial(node.data.stepKind) ? 240 : estimateNodeHeight(node)),
   };
 }
 
 export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height: number } {
-  const { minWidth, minHeight } = geometryLimits(node.data.stepKind);
-  return { width: minWidth, height: minHeight };
+  if (isFrameNode(node)) return { width: FRAME_MIN_WIDTH, height: FRAME_MIN_HEIGHT };
+  if (isMaterial(node.data.stepKind)) return { width: 0, height: 120 };
+  return { width: conversationMinWidth, height: 240 };
 }
 
-export function nodeGeometryMaximum(node: ThoughtNode, width?: number): { width: number; height: number } {
-  const { minHeight, maxWidth } = geometryLimits(node.data.stepKind);
-  const limit = isFrameNode(node) || isMaterial(node.data.stepKind) ? undefined : getNodeContentHeightLimit(node.id, width);
-  const intended = intendedContentHeight(node.data);
-  return { width: maxWidth, height: Math.max(minHeight, positive(limit) ? Math.max(limit, intended ?? 0) : Infinity) };
+export function nodeMaximumHeight(node: ThoughtNode, width?: number): number {
+  if (isFrameNode(node) || isMaterial(node.data.stepKind)) return Infinity;
+  const limit = getNodeContentHeightLimit(node.id, width);
+  return positive(limit) ? Math.max(nodeGeometryMinimum(node).height, limit, intendedContentHeight(node.data) ?? 0) : Infinity;
 }
 
 /** Apply deltas from a frozen drag snapshot without moving nodes or replacing live content. */
@@ -135,9 +120,9 @@ type Size = { width: number; height: number };
 type Direction = { x: number; y: number };
 type RatioLimit = { sign: number; contentHeight: number; data: ThoughtNode['data'] };
 
-function scaledDimension(base: number, scale: number, minimum: number, maximum: number, requested?: number) {
+function scaledDimension(base: number, scale: number, minimum: number, requested?: number, maximum?: number) {
   if (scale === minimum / base) return minimum;
-  if (scale === maximum / base) return maximum;
+  if (maximum !== undefined && scale === maximum / base) return maximum;
   return requested !== undefined && scale === requested / base ? requested : base * scale;
 }
 
@@ -150,15 +135,6 @@ function edgeSize(node: ThoughtNode, overview?: boolean): Size {
   return size;
 }
 
-/** The displayed width stops at the card's limit. Within one gesture, reverse
- * travel first consumes the excess, including when height drives a locked ratio. */
-function stepAtWidthLimit(item: { width: number; maxWidth: number; excessWidth: number }, step: number, widthPerUnit: number) {
-  if (item.width !== item.maxWidth || !step || (step < 0 && !item.excessWidth)) return step;
-  const remaining = item.excessWidth + step * widthPerUnit;
-  item.excessWidth = Math.max(0, remaining);
-  return Math.min(0, remaining) / widthPerUnit;
-}
-
 /** All projections use the original geometry, aspect and opposite edge.
  * The optional direction is unquantized pointer travel in canvas coordinates. */
 export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, overviewIds?: ReadonlySet<string>) {
@@ -166,8 +142,8 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
   const objects = new Map(originals.map(node => {
     const overview = overviewIds?.has(node.id);
     const size = edgeSize(node, overview);
-    return [node.id, { node, size, overview, width: size.width, height: size.height, maxWidth: geometryLimits(node.data.stepKind).maxWidth,
-      excessWidth: 0, editedHeight: false, ratioLimit: undefined as RatioLimit | undefined }];
+    return [node.id, { node, size, overview, width: size.width, height: size.height,
+      editedHeight: false, ratioLimit: undefined as RatioLimit | undefined }];
   }));
   return {
     advance(nodes: ThoughtNode[], dx: number, dy: number, direction: Direction = { x: dx, y: dy }): ThoughtNode[] {
@@ -184,35 +160,26 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
         const { question, response, responseIndex } = live.data;
         const node = question === original.data.question && response === original.data.response && responseIndex === original.data.responseIndex
           ? original : { ...original, data: { ...original.data, question, response, responseIndex } };
-        const byWidth = !node.data.lockAspectRatio || !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
-        const widthStep = byWidth ? stepAtWidthLimit(item, dw, 1) : dw;
-        const heightStep = byWidth ? dh : stepAtWidthLimit(item, dh, size.width / size.height);
-        if (!widthStep && !heightStep) return live;
-        let widthDelta: number | undefined = item.width !== size.width || widthStep ? item.width - size.width + widthStep : undefined;
+        let widthDelta: number | undefined = item.width !== size.width || dw ? item.width - size.width + dw : undefined;
         // A width-only reflow can cap a saved height without becoming an explicit height edit.
-        let heightDelta: number | undefined = heightStep || item.editedHeight ? item.height - size.height + heightStep : undefined;
+        let heightDelta: number | undefined = dh || item.editedHeight ? item.height - size.height + dh : undefined;
         let ratioStep = 0;
         if (node.data.lockAspectRatio) {
-          ratioStep = byWidth ? widthStep : heightStep;
+          const byWidth = !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
+          ratioStep = byWidth ? dw : dh;
           if (!ratioStep) return live;
           const limit = item.ratioLimit;
           if (limit?.sign === Math.sign(ratioStep) && limit.data === live.data &&
-            (overview || nodeGeometryMaximum(node, item.width).height === limit.contentHeight)) return live;
+            (overview || nodeMaximumHeight(node, item.width) === limit.contentHeight)) return live;
           if (byWidth) heightDelta = undefined;
           else widthDelta = undefined;
         }
         // A round trip of fractional pixel steps can differ by machine epsilon.
         if (widthDelta !== undefined && Math.abs(widthDelta) < 1e-9) widthDelta = 0;
         if (heightDelta !== undefined && Math.abs(heightDelta) < 1e-9) heightDelta = 0;
-        const previousWidth = item.width;
-        const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, previousWidth);
+        const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, item.width);
         const previous = widthDelta === undefined ? item.height : item.width;
         item.width = resized.width === node.width ? size.width : resized.width ?? size.width;
-        // Let the normal constraint solver establish which limit we actually hit.
-        if (previousWidth < item.maxWidth && item.width === item.maxWidth) {
-          const requestedGrowth = byWidth ? dw : dh * (size.width / size.height);
-          item.excessWidth = Math.max(0, requestedGrowth - (item.width - previousWidth));
-        }
         const reducedHeight = resized.data.overviewResizeHeight;
         item.height = overview && reducedHeight === node.data.overviewResizeHeight ? size.height :
           (overview ? reducedHeight : resized.height) ?? size.height;
@@ -223,7 +190,7 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
           // while the pointer presses a boundary. New content or a reversal reopens it.
           const sign = Math.sign(ratioStep);
           item.ratioLimit = sign * (ratioStep - (attained - previous)) > 1e-8 ? {
-            sign, contentHeight: overview ? Infinity : nodeGeometryMaximum(node, item.width).height,
+            sign, contentHeight: overview ? Infinity : nodeMaximumHeight(node, item.width),
             data: resized.data,
           } : undefined;
         }
@@ -257,7 +224,7 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
       if (reduced.height !== data.overviewResizeHeight) data = { ...data, overviewResizeHeight: reduced.height };
     }
   } else {
-    // Returning to the drag origin restores even a legacy size above today's cap.
+    // Restore the original geometry when the gesture returns to its origin.
     const resized = patch.width === undefined && patch.height === undefined
       ? node : applyGeometry([node], [node.id], patch, previousWidth)[0];
     width = resized.width;
@@ -292,15 +259,14 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
 /** Reduced cards share the normal width but own a separate optional visible height. */
 function resizeOverview(node: ThoughtNode, size: Size, patch: NodeGeometryPatch, previousWidth?: number) {
   const minWidth = Math.min(nodeGeometryMinimum(node).width, previousWidth ?? Infinity);
-  const maxWidth = Math.max(geometryLimits(node.data.stepKind).maxWidth, previousWidth ?? 0);
   const minHeight = Math.min(32, size.height);
-  let width = patch.width === undefined ? size.width : Math.max(minWidth, Math.min(maxWidth, patch.width));
+  let width = patch.width === undefined ? size.width : Math.max(minWidth, patch.width);
   let height = patch.height === undefined ? size.height : Math.max(minHeight, patch.height);
   if (node.data.lockAspectRatio && (patch.width !== undefined || patch.height !== undefined)) {
     const scale = patch.width !== undefined ? patch.width / size.width : height / size.height;
-    const bounded = Math.min(maxWidth / size.width, Math.max(minWidth / size.width, minHeight / size.height, scale));
-    width = scaledDimension(size.width, bounded, minWidth, maxWidth, patch.width);
-    height = scaledDimension(size.height, bounded, minHeight, Infinity, patch.width === undefined ? patch.height : undefined);
+    const bounded = Math.max(minWidth / size.width, minHeight / size.height, scale);
+    width = scaledDimension(size.width, bounded, minWidth, patch.width);
+    height = scaledDimension(size.height, bounded, minHeight, patch.width === undefined ? patch.height : undefined);
   }
   return { width: width === size.width ? node.width : width,
     height: height === size.height ? node.data.overviewResizeHeight : height };
@@ -334,7 +300,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
     if (ids.has(node.id)) {
       const current = effectiveNodeGeometry(node);
       const min = nodeGeometryMinimum(node);
-      // A legacy width can travel toward today's range without jumping to it or farther outside it.
+      // A narrow inherited conversation can grow gradually toward its manual minimum.
       min.width = Math.min(min.width, previousWidth ?? Infinity);
       // Natural content height cannot maintain a fixed geometric ratio.
       const autoHeight = (patch.autoHeight === true || patch.fitContentHeight === true) && !isFrameNode(node);
@@ -345,10 +311,8 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
       const candidateWidth = locked && requestedScale !== undefined
         ? current.width * Math.max(minimumScale, requestedScale)
         : patch.width !== undefined ? Math.max(min.width, patch.width) : undefined;
-      const max = nodeGeometryMaximum(node, candidateWidth);
-      max.width = Math.max(max.width, previousWidth ?? 0);
-      const maximumHeight = max.height;
-      let width = patch.width === undefined ? undefined : Math.min(max.width, Math.max(min.width, patch.width));
+      const maximumHeight = nodeMaximumHeight(node, candidateWidth);
+      let width = patch.width === undefined ? undefined : Math.max(min.width, patch.width);
       let height = autoHeight || patch.height === undefined ? undefined : Math.min(maximumHeight, Math.max(min.height, patch.height));
       // A saved oversized height must not bypass the current content cap,
       // including width-only edits that change text wrapping.
@@ -356,19 +320,17 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
       if (locked && (width !== undefined || height !== undefined)) {
         // If a caller supplies both axes, width is the source. The editor can
         // send only its last edited axis to make that choice explicit.
-        const maximumWidthScale = max.width / current.width;
-        if (minimumScale > maximumWidthScale) return node;
-        let scale = Math.min(maximumWidthScale, Math.max(minimumScale, requestedScale ?? 1));
+        let scale = Math.max(minimumScale, requestedScale ?? 1);
         let correctedBounds = false;
         if (current.height * scale > maximumHeight) {
           let lower = Math.max(minimumScale, maximumHeight / current.height);
-          const lowerMaximum = nodeGeometryMaximum(node, current.width * lower).height;
+          const lowerMaximum = nodeMaximumHeight(node, current.width * lower);
           if (current.height * lower > lowerMaximum) {
             // An inherited extreme ratio may have no solution within both
             // the minimum width and content height. Enforce those bounds
             // once; subsequent locked edits use the corrected card ratio.
-            width = Math.min(max.width, Math.max(min.width, patch.width ?? current.width));
-            height = Math.min(nodeGeometryMaximum(node, width).height, Math.max(min.height, patch.height ?? current.height));
+            width = Math.max(min.width, patch.width ?? current.width);
+            height = Math.min(nodeMaximumHeight(node, width), Math.max(min.height, patch.height ?? current.height));
             correctedBounds = true;
           }
           // Constant limits resolve exactly. With reflow, solve on the same
@@ -379,7 +341,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
             while (low < high) {
               const middle = low + Math.ceil((high - low) / 2);
               const candidateHeight = middle / 4;
-              const allowed = nodeGeometryMaximum(node, current.width * (candidateHeight / current.height)).height;
+              const allowed = nodeMaximumHeight(node, current.width * (candidateHeight / current.height));
               if (candidateHeight <= allowed) low = middle;
               else high = middle - 1;
             }
@@ -388,8 +350,8 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
           if (!correctedBounds) scale = lower;
         }
         if (!correctedBounds) {
-          width = scaledDimension(current.width, scale, min.width, max.width, patch.width);
-          height = scaledDimension(current.height, scale, min.height, maximumHeight, patch.width === undefined ? patch.height : undefined);
+          width = scaledDimension(current.width, scale, min.width, patch.width);
+          height = scaledDimension(current.height, scale, min.height, patch.width === undefined ? patch.height : undefined, maximumHeight);
         }
       }
       // Locking a fitted card holds its current ratio across subsequent content changes.

@@ -4,7 +4,7 @@ import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
 import { readerDockGeometry } from './reader-dock';
 import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
-import { uiRect, uiViewport } from './ui-scale';
+import { browserZoom, canvasZoom, screenZoom, uiRect, uiScale, uiViewport } from './ui-scale';
 import { handleFocusPanelTabKey } from './focus-panel-tabs';
 
 // No app bundle or store is loaded. Only camera and document reading actions
@@ -13,6 +13,8 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
   const flow = document.querySelector('.react-flow[data-export-camera]');
   const world = flow.querySelector('.react-flow__viewport');
   const initial = JSON.parse(flow.dataset.exportCamera);
+  browserZoom.setState(Number(document.documentElement.style.getPropertyValue('--app-zoom')) || 1);
+  const clampZoom = value => Math.max(screenZoom(.04), Math.min(screenZoom(2), value));
   const typography = JSON.parse(flow.dataset.exportTypography);
   const variables = canvasFunctionStyles(typography, flow.dataset.exportFunctionContext && JSON.parse(flow.dataset.exportFunctionContext));
   const panelHost = flow.closest('[data-canvas-workspace]');
@@ -59,7 +61,7 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
       const box = byElement.get(target.closest('.react-flow__node'));
       if (!box) continue;
       if (box.minimapRect) {
-        // React Flow measures its node wrapper, including when the card inside has a larger minimum width.
+        // Match the node wrapper measured by React Flow.
         const mapWidth = box.el.offsetWidth, mapHeight = box.el.offsetHeight;
         if (box.minimapRect.width.baseVal.value !== mapWidth) box.minimapRect.setAttribute('width', mapWidth);
         if (box.minimapRect.height.baseVal.value !== mapHeight) box.minimapRect.setAttribute('height', mapHeight);
@@ -111,13 +113,14 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
     flow.style.setProperty('--export-camera-zoom', zoom);
     if (zoom !== styledZoom) {
       styledZoom = zoom;
-      flow.style.setProperty('--tdag-zoom', zoom);
-      for (const [name, value] of Object.entries(variables(zoom))) {
+      const logical = canvasZoom(zoom);
+      flow.style.setProperty('--tdag-zoom', logical);
+      for (const [name, value] of Object.entries(variables(logical))) {
         flow.style.setProperty(name, value);
       }
       queueGeometry(shells);
       for (const { element, width, topSpace, naturalWidth, naturalHeight } of frameHeaders) {
-        const scale = frameHeaderScale(zoom, width, topSpace, naturalWidth, naturalHeight);
+        const scale = frameHeaderScale(logical, width, topSpace, naturalWidth, naturalHeight);
         element.style.setProperty('--frame-label-scale', scale);
         element.style.width = Math.max(0, width - FRAME_HEADER_INSET * 2) / scale + 'px';
       }
@@ -140,12 +143,12 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
     const w = svg.width.baseVal.value, h = svg.height.baseVal.value;
     if (!w || !h) return;
     const scale = Math.max(bw / w, bh / h);
-    const uiScale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
-    const pad = 5 * uiScale * scale;
+    const density = uiScale();
+    const pad = 5 * density * scale;
     const mw = w * scale + 2 * pad, mh = h * scale + 2 * pad;
     const mx = bx - (mw - bw) / 2, my = by - (mh - bh) / 2;
     svg.setAttribute('viewBox', [mx,my,mw,mh].join(' '));
-    svg.closest('.react-flow__minimap')?.style.setProperty('--xy-minimap-mask-stroke-width-props', String(uiScale * scale));
+    svg.closest('.react-flow__minimap')?.style.setProperty('--xy-minimap-mask-stroke-width-props', String(density * scale));
     svg.querySelector('.react-flow__minimap-mask')?.setAttribute('d', `M${mx - pad},${my - pad}h${mw + 2 * pad}v${mh + 2 * pad}h${-mw - 2 * pad}z M${vx},${vy}h${vw}v${vh}h${-vw}z`);
   }
   let flowWidth = flow.clientWidth, flowHeight = flow.clientHeight;
@@ -155,13 +158,13 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
     updateMinimap();
   }).observe(flow);
   function zoomAt(factor, cx = flow.clientWidth / 2, cy = flow.clientHeight / 2) {
-    const next = Math.max(.04, Math.min(2, zoom * factor));
+    const next = clampZoom(zoom * factor);
     x = cx - (cx - x) * next / zoom; y = cy - (cy - y) * next / zoom;
     zoom = next; paint();
   }
   function fit() {
     if (!boxes.length) return;
-    zoom = Math.max(.04, Math.min(2, flow.clientWidth / ((right - left || 1) * 1.2), flow.clientHeight / ((bottom - top || 1) * 1.2)));
+    zoom = clampZoom(Math.min(flow.clientWidth / ((right - left || 1) * 1.2), flow.clientHeight / ((bottom - top || 1) * 1.2)));
     x = (flow.clientWidth - (right + left) * zoom) / 2;
     y = (flow.clientHeight - (bottom + top) * zoom) / 2;
     paint();
@@ -294,7 +297,7 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
     const panel = document.querySelector('template[data-offline-frame-menu]')?.content.firstElementChild.cloneNode(true);
     if (!panel || !frameTrigger) return;
     const header = frameTrigger.closest('[data-canvas-header]').getBoundingClientRect();
-    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
+    const scale = uiScale();
     const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-canvas-inset')) || 16;
     panel.style.top = header.bottom / scale + inset + 'px';
     panel.style.right = Math.max(inset, (window.innerWidth - header.right) / scale) + 'px';
@@ -323,7 +326,7 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
       closeFrames(true);
       if (node) {
         const m = new DOMMatrixReadOnly(getComputedStyle(node).transform);
-        zoom = Math.max(.04, Math.min(2, flow.clientWidth / (node.offsetWidth * 1.15), flow.clientHeight / (node.offsetHeight * 1.15)));
+        zoom = clampZoom(Math.min(flow.clientWidth / (node.offsetWidth * 1.15), flow.clientHeight / (node.offsetHeight * 1.15)));
         x = flow.clientWidth / 2 - (m.e + node.offsetWidth / 2) * zoom;
         y = flow.clientHeight / 2 - (m.f + node.offsetHeight / 2) * zoom; paint();
       }

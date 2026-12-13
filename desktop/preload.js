@@ -1,12 +1,20 @@
 // The one bridge between the web layer and the desktop shell. The page
 // stays a normal web app (no node integration); anything the shell can do
 // for it is declared here, explicitly, one method at a time.
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
   offlineEvaluation: process.argv.includes('--thoughtdag-offline-evaluation'),
   startupLighting: ipcRenderer.sendSync('shell:get-startup-lighting'),
   setStartupLighting: (lighting) => ipcRenderer.invoke('shell:set-startup-lighting', lighting),
+  pageZoom: {
+    factor: () => webFrame.getZoomFactor(),
+    // Match the half-level steps of the native View menu accelerators.
+    step: (direction) => {
+      if (direction === 0) webFrame.setZoomLevel(0);
+      else if (direction === -1 || direction === 1) webFrame.setZoomLevel(webFrame.getZoomLevel() + direction * 0.5);
+    },
+  },
   // Only File objects selected or dropped by the user can provide a path.
   getPathForFile: (file) => {
     try { return webUtils.getPathForFile(file); } catch { return ''; }

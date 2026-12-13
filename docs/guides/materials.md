@@ -23,6 +23,14 @@ A material node shows its source name, type, and connection state. Unwired mater
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
+## Read HTML with figures and formulas
+
+Keep the HTML file and its figures together in the local canvas folder. If `answer.html` references `figures/a.png`, put the `figures` folder next to `answer.html`. Dragging in the HTML file alone does not copy neighboring files.
+
+The canvas and the reader's **Original** view display embedded images and PNG, JPEG, GIF and WebP files in the same folder or its subfolders. Each HTML file can reference up to 64 distinct local image paths totaling 16 MiB. Reopen the original view to pick up a replacement image. Page scripts stay disabled.
+
+**Extracted text** retains table headers and captions. MathML formulas with TeX annotations become typeset expressions. If the source already contains `�`, check the original material for the missing text.
+
 ## Read and ask from a PDF
 
 Select text on a PDF page in the canvas or reader, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. The pen can still use the selection after the question box takes focus. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.

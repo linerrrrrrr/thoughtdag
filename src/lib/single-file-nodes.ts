@@ -8,7 +8,7 @@ import { carriesContext, chapterReferenceHandle, edgeRelation, isStructuralEdge 
 
 /** Find room for another file without moving any existing canvas object. */
 export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width: number): { x: number; y: number } {
-  const anchorWidth = Math.max(recordedNodeWidth(anchor) ?? 400, 340);
+  const anchorWidth = recordedNodeWidth(anchor) ?? 400;
   const height = Math.max(anchor.height ?? anchor.measured?.height ?? 0, 620);
   const gap = 60;
   const occupied = nodes.filter(node => node.data.stepKind !== 'frame').map(node => ({
@@ -61,6 +61,7 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
     for (const mark of marks) if (mark.attachmentId === attachments[0].id) {
       owners.set(mark.id, { source: first.id, sourceHandle: mark.id });
     }
+    const width = recordedNodeWidth(node);
     const added = attachments.slice(1).map((attachment, index): ThoughtNode => {
       const id = uniqueId(`${node.id}~file~${index + 2}`, usedNodeIds);
       const text = attachmentText(attachment);
@@ -76,7 +77,8 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
       const next: ThoughtNode = {
         ...node,
         id,
-        position: adjacentFilePosition(placed, node, Math.max(recordedNodeWidth(node) ?? 400, 340)),
+        width,
+        position: adjacentFilePosition(placed, node, width ?? 400),
         selected: false, dragging: false, measured: undefined,
         data: {
           ...node.data,

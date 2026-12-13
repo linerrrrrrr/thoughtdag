@@ -146,6 +146,16 @@
     "storyId": "parts-controls--agent-rerun-button"
   },
   {
+    "key": "AgentRulesFile",
+    "file": "src/components/AgentRulesFile.tsx",
+    "symbol": "AgentRulesFile",
+    "group": "content",
+    "title": "画布规则节点",
+    "category": "文档与附件",
+    "description": "编辑 AGENTS.md，点外部暂存草稿，再继续编辑并保存。",
+    "storyId": "parts-content--agent-rules-file"
+  },
+  {
     "key": "AgentSessionLine",
     "file": "src/components/focus-panel/AgentSessionLine.tsx",
     "symbol": "AgentSessionLine",
@@ -307,16 +317,6 @@
     "storyId": "parts-canvas--arrange-items"
   },
   {
-    "key": "Artifact",
-    "file": "src/components/ui/ThoughtMapDialog.tsx",
-    "symbol": "Artifact",
-    "group": "controls",
-    "title": "思维图导出作品",
-    "category": "对话框与通知",
-    "description": "修改标题或导出设置，观察导出作品的实时变化。",
-    "storyId": "parts-controls--artifact"
-  },
-  {
     "key": "AttachmentBody",
     "file": "src/components/AttachmentHost.tsx",
     "symbol": "AttachmentBody",
@@ -470,6 +470,28 @@
     "storyId": "parts-content--canvas-export-reader"
   },
   {
+    "key": "CanvasFileMenu",
+    "file": "src/components/CanvasFileMenu.tsx",
+    "symbol": "CanvasFileMenu",
+    "group": "canvas",
+    "selector": "[data-canvas-file-menu], [data-canvas-file-apps]",
+    "title": "画布文件右键菜单",
+    "category": "画布工具",
+    "description": "右键单击文件或文件夹，选择打开方式、剪切、复制、重命名或删除。",
+    "storyId": "parts-canvas--canvas-file-menu"
+  },
+  {
+    "key": "CanvasFileProperties",
+    "file": "src/components/CanvasFileMenu.tsx",
+    "symbol": "CanvasFileProperties",
+    "group": "canvas",
+    "selector": "[data-canvas-file-properties]",
+    "title": "画布文件属性",
+    "category": "画布工具",
+    "description": "在文件树里右键选择属性，查看路径、大小、日期和关联节点。",
+    "storyId": "parts-canvas--canvas-file-properties"
+  },
+  {
     "key": "CanvasFilesPanel",
     "file": "src/components/CanvasFilesPanel.tsx",
     "symbol": "CanvasFilesPanel",
@@ -576,6 +598,15 @@
     "title": "CanvasLibrarySidebar",
     "preview": "product-page",
     "storyId": "parts-canvas--canvas-library-sidebar"
+  },
+  {
+    "key": "CanvasLibraryStack",
+    "file": "src/components/CanvasLibraryStack.tsx",
+    "symbol": "CanvasLibraryStack",
+    "group": "canvas",
+    "title": "CanvasLibraryStack",
+    "preview": "product-page",
+    "storyId": "parts-canvas--canvas-library-stack"
   },
   {
     "key": "CanvasMiniMap",
@@ -804,6 +835,16 @@
     "category": "节点阅读侧栏",
     "description": "用上下箭头调整两条上游对话进入此节点的顺序。",
     "storyId": "parts-content--context-order-section"
+  },
+  {
+    "key": "ContinueLastThread",
+    "file": "src/App.tsx",
+    "symbol": "ContinueLastThread",
+    "group": "workspace",
+    "title": "继续上次思路",
+    "category": "画布工具",
+    "description": "缩远画布后，悬停在按钮上可高亮最近活跃的节点。点击回到该节点，窗口足够宽时还会打开详情。",
+    "storyId": "parts-workspace--continue-last-thread"
   },
   {
     "key": "ConversationLink",
@@ -1580,16 +1621,6 @@
     "category": "阅读与展示",
     "description": "点击样例图片，或使用右键查看文件操作。",
     "storyId": "parts-content--local-image"
-  },
-  {
-    "key": "LOGO_SVG",
-    "file": "src/components/ui/ThoughtMapDialog.tsx",
-    "symbol": "LOGO_SVG",
-    "group": "controls",
-    "title": "思维图署名图标",
-    "category": "对话框与通知",
-    "description": "查看实际导出作品中的图标与名称。",
-    "storyId": "parts-controls--logo-svg"
   },
   {
     "key": "ManualCopy",
@@ -2624,16 +2655,6 @@
     "storyId": "parts-content--runnable-workspace"
   },
   {
-    "key": "S",
-    "file": "src/components/ui/ThoughtMapDialog.tsx",
-    "symbol": "S",
-    "group": "controls",
-    "title": "思维图结构图形",
-    "category": "对话框与通知",
-    "description": "在作品预览中查看由节点和连线构成的矢量结构。",
-    "storyId": "parts-controls--s"
-  },
-  {
     "key": "SearchBar",
     "file": "src/components/SearchBar.tsx",
     "symbol": "SearchBar",
@@ -2720,7 +2741,7 @@
     "group": "canvas",
     "title": "选区尺寸摇杆",
     "category": "画布选区与分区",
-    "description": "按住圆点向右推，笔记到 860 像素宽时停住，对话继续变宽。按住往左推，对话先收窄，抵消超出上限的距离后笔记也开始收窄。松手再拖，从各自当前的宽度开始。",
+    "description": "按住圆点向右推，笔记和对话一起变宽。保持按住并向左推，两者立即收窄。回到中心暂停，松手后可一步撤销。",
     "storyId": "parts-canvas--selection-spring-pad"
   },
   {
@@ -2768,9 +2789,9 @@
     "file": "src/components/ui/ShareDialog.tsx",
     "symbol": "ShareDialog",
     "group": "controls",
-    "title": "分享与导出",
+    "title": "分享画布",
     "category": "对话框与通知",
-    "description": "选择导出方式，或进入思维图预览。",
+    "description": "选择是否附加只读标记，导出完整画布文件。",
     "storyId": "parts-controls--share-dialog"
   },
   {
@@ -2795,6 +2816,15 @@
     "storyId": "parts-controls--source-property-detail"
   },
   {
+    "key": "StackThumbnail",
+    "file": "src/components/CanvasLibraryStack.tsx",
+    "symbol": "StackThumbnail",
+    "group": "canvas",
+    "title": "StackThumbnail",
+    "preview": "product-page",
+    "storyId": "parts-canvas--stack-thumbnail"
+  },
+  {
     "key": "StartupFailure",
     "file": "src/main.tsx",
     "symbol": "start",
@@ -2813,16 +2843,6 @@
     "category": "应用启动",
     "description": "查看数据核对进度；样例读取完成后进入画布。",
     "storyId": "parts-workspace--startup-progress"
-  },
-  {
-    "key": "StatGlyph",
-    "file": "src/components/ui/ThoughtMapDialog.tsx",
-    "symbol": "StatGlyph",
-    "group": "controls",
-    "title": "思维图统计标记",
-    "category": "对话框与通知",
-    "description": "切换显示统计，查看各类节点和连线的计数标记。",
-    "storyId": "parts-controls--stat-glyph"
   },
   {
     "key": "StreamingFileText",
@@ -2873,26 +2893,6 @@
     "category": "画布连线",
     "description": "拖动节点查看点线走向，切换连线用途，对照目标节点收到的问答和附件。",
     "storyId": "parts-canvas--thought-edge-view"
-  },
-  {
-    "key": "ThoughtMapDialog",
-    "file": "src/components/ui/ThoughtMapDialog.tsx",
-    "symbol": "ThoughtMapDialog",
-    "group": "controls",
-    "title": "思维图导出",
-    "category": "对话框与通知",
-    "description": "编辑图题和说明，调整导出布局并预览实例。",
-    "storyId": "parts-controls--thought-map-dialog"
-  },
-  {
-    "key": "ThoughtMapPill",
-    "file": "src/App.tsx",
-    "symbol": "ThoughtMapPill",
-    "group": "workspace",
-    "title": "思路地图与继续工作入口",
-    "category": "画布工具",
-    "description": "在缩远的画布底边打开思路地图，或回到最近处理的节点。",
-    "storyId": "parts-workspace--thought-map-pill"
   },
   {
     "key": "ThoughtNode",

@@ -11,6 +11,7 @@ import DocumentOriginalButton from '../../../src/components/DocumentOriginalButt
 import DocumentRichBody from '../../../src/components/DocumentRichBody';
 import FileIdentity from '../../../src/components/FileIdentity';
 import FileAttachmentHeader from '../../../src/components/FileAttachmentHeader';
+import AgentRulesFile from '../../../src/components/AgentRulesFile';
 import FileTextPreview, { StreamingFileText } from '../../../src/components/FileTextPreview';
 import OfficeDocumentEditor from '../../../src/components/OfficeDocumentEditor';
 import PdfDocumentView from '../../../src/components/PdfDocumentView';
@@ -45,6 +46,18 @@ function NativeFile({ format, children }: { format: 'pdf' | 'docx'; children: (a
   return file ? children(file) : <p role="status">正在打开示例文件…</p>;
 }
 
+function RulesExample() {
+  const file = useStore(s => s.nodes.find(n => n.id === nodeId)?.data.attachments[0]);
+  useEffect(() => {
+    const content = '# 观察记录\n\n- 写明观察时间和地点。\n- 标出还需实地核对的细节。';
+    const rules = { ...plain, id: 'walking-rules', name: 'AGENTS.md', content, size: new TextEncoder().encode(content).length };
+    useStore.setState(state => ({ nodes: state.nodes.map(node => node.id === nodeId
+      ? { ...node, data: { ...node.data, stepKind: 'file', attachments: [rules] } } : node) }));
+  }, []);
+  return file?.id === 'walking-rules' ? <AgentRulesFile canvasId="walk-survey" nodeId={nodeId}
+    attachment={file} fill={false} onEditingChange={() => {}} /> : null;
+}
+
 function NativeDocument() {
   return <NativeFile format="docx">{file => <div data-reader-body className="w-full min-w-0 flex flex-col" style={{height:'88vh'}}>
     <OfficeDocumentEditor nodeId={nodeId} attachment={file} compact />
@@ -62,6 +75,7 @@ function HtmlExample() {
 }
 
 export const documentExamples = {
+  AgentRulesFile: entry('画布规则节点', group, '编辑 AGENTS.md，点外部暂存草稿，再继续编辑并保存。', RulesExample),
   DocumentAttachmentCard: entry('节点文档卡片', group, '在节点内阅读两页 PDF，尝试翻页、标注或移除附件。', () =>
     <NativeFile format="pdf">{file => <Again label="重新添加附件">{close => <div className="w-full" style={{ height: '78vh' }}>
       <DocumentAttachmentCard nodeId={nodeId} attachment={file} onRemove={close} fill /></div>}</Again>}</NativeFile>),

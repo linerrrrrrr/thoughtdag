@@ -381,6 +381,23 @@ try {
       await context.close();
     }
   }
+  // Compare the app setting with the actual commands behind the shell shortcuts.
+  const runMenuZoom = role => desktop.evaluate(({ BrowserWindow, Menu }, role) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const item = Menu.getApplicationMenu().items.flatMap(menu => menu.submenu?.items ?? [])
+      .find(entry => entry.role === role);
+    item.click({}, win, win.webContents);
+    return win.webContents.getZoomFactor();
+  }, role);
+  for (const [direction, role] of [[1, 'zoomin'], [-1, 'zoomout']]) {
+    const expected = await runMenuZoom(role);
+    await runMenuZoom('resetzoom');
+    await window.evaluate(direction => window.desktop.pageZoom.step(direction), direction);
+    await window.waitForFunction(value => Math.abs(window.desktop.pageZoom.factor() - value) < .0001, expected);
+    await window.evaluate(() => window.desktop.pageZoom.step(0));
+    await window.waitForFunction(() => window.desktop.pageZoom.factor() === 1);
+  }
+  console.log('PASS app zoom and native menu zoom use identical factors and reset');
 } finally {
   try { await desktop?.close(); }
   finally {

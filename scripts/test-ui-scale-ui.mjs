@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -94,8 +95,58 @@ try {
   await modal.waitFor({ state: 'hidden' });
   console.log('PASS body-portal modal has the same density');
 
-  for (const zoom of [1, 0.5]) {
-    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }), zoom);
+  const zoomRow = item('appearance-zoom');
+  const decrease = zoomRow.getByRole('button', { name: '缩小整个应用' });
+  const increase = zoomRow.getByRole('button', { name: '放大整个应用' });
+  const reset = zoomRow.getByRole('button', { name: '恢复 100%' });
+  const readout = zoomRow.locator('output');
+  const graph = () => page.evaluate(() => {
+    const { nodes, historyIndex } = window.__store.getState();
+    const flow = document.querySelector('.react-flow');
+    return { geometry: nodes.map(n => [n.position, n.width, n.height]), historyIndex,
+      tier: flow.dataset.zoomTier, zoom: Number(flow.style.getPropertyValue('--tdag-zoom')) };
+  });
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 32, zoom: 1 }));
+  await settle();
+  const original = await graph();
+  const sample = page.locator('.react-flow__node[data-id="scale-a"]');
+  const initialNode = await bounds(sample);
+  await openSettingsSection(page, 'general');
+  assert.equal(await readout.innerText(), '100%');
+  assert.ok(await reset.isDisabled());
+  const initialSettings = await bounds(item('settings-panel'));
+  await increase.hover();
+  await page.getByRole('tooltip').filter({ hasText: '放大整个应用' }).waitFor();
+  await page.mouse.move(0, 0);
+  await decrease.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await increase.evaluate(button => button === document.activeElement));
+  await page.getByRole('tooltip').filter({ hasText: '放大整个应用' }).waitFor();
+  await increase.click();
+  await increase.press('Enter');
+  await settle();
+  assert.equal(await readout.innerText(), '125%');
+  near((await bounds(item('settings-panel'))).width, initialSettings.width * 1.25, 'settings scale once');
+  near((await bounds(item('canvas-header'))).x, header.x * 1.25, 'toolbar inset scales');
+  near((await bounds(page.locator('.react-flow__controls-zoomin'))).width, button.width * 1.25, 'canvas controls scale once');
+  const enlargedNode = await bounds(sample);
+  for (const key of ['x', 'y', 'width', 'height']) near(enlargedNode[key], initialNode[key] * 1.25, 'projected node ' + key);
+  assert.deepEqual(await graph(), original, 'app zoom preserves canvas detail, geometry and undo history');
+  await page.keyboard.press('Escape');
+  await item('settings-panel').waitFor({ state: 'hidden' });
+  console.log('PASS app zoom scales chrome, portals, controls and nodes together');
+
+  await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['scale-a', 'scale-b']));
+  await settle();
+  const pad = await bounds(item('selection-size-pad'));
+  const band = await bounds(page.locator('[data-selection-region-edge="left"]'));
+  near(pad.width, 64 * 1.25, 'selection pad scales once');
+  near(band.width, 10 * 1.25, 'selection resize band follows app zoom');
+  await page.evaluate(() => window.__store.getState().setSelectedNodeIds([]));
+  console.log('PASS selection pad and resize targets follow app zoom');
+
+  for (const [zoom, factor] of [[1, 1.25], [1, 1], [0.5, 1]]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }), zoom * factor);
     await settle();
     const node = page.locator('.react-flow__node[data-id="scale-a"]');
     const handle = node.locator('.drag-handle').first();
@@ -112,16 +163,28 @@ try {
     await page.mouse.up();
     await settle();
     const after = await position('scale-a');
-    near(after.x - before.x, 90 / zoom, `node drag horizontal delta at zoom ${zoom}`, 2);
-    near(after.y - before.y, 45 / zoom, `node drag vertical delta at zoom ${zoom}`, 2);
+    near(after.x - before.x, 90 / (zoom * factor), `node drag horizontal delta at zoom ${zoom}`, 2);
+    near(after.y - before.y, 45 / (zoom * factor), `node drag vertical delta at zoom ${zoom}`, 2);
     const control = await bounds(page.locator('.react-flow__controls-zoomin'));
-    near(control.width, 24, `control remains screen-sized at canvas zoom ${zoom}`);
+    near(control.width, 24 * factor, `control remains screen-sized at canvas zoom ${zoom}`);
     await page.keyboard.press('Escape');
+    if (factor !== 1) {
+      await openSettingsSection(page, 'general');
+      await reset.click();
+      await page.keyboard.press('Escape');
+    }
   }
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }));
+  await openSettingsSection(page, 'general');
+  await decrease.click();
+  await decrease.click();
+  await settle();
+  assert.equal(await readout.innerText(), '80%');
+  assert.equal((await graph()).tier, 'work', 'shrinking the app must not collapse the node');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => {
     window.__ui.getState().setPanelOpen(false);
     window.__store.getState().setSelectedNodeIds([]);
-    window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
   });
   await settle();
   const drop = { x: 820, y: 720 };
@@ -136,6 +199,10 @@ try {
 
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds([]));
+  await openSettingsSection(page, 'general');
+  await reset.click();
+  await page.keyboard.press('Escape');
+  await settle();
   const minimap = page.locator('.react-flow__minimap');
   const restingMap = await bounds(minimap);
   near(restingMap.width, 150, '200px minimap width renders at 75%');
@@ -190,6 +257,35 @@ try {
     }
   }
   console.log('PASS 20 theme/language/viewport combinations without toolbar overlap');
+  await page.setViewportSize({ width: 390, height: 700 });
+  await openSettingsSection(page, 'general');
+  const [minus, plus, restore] = await zoomRow.getByRole('button').all();
+  for (let i = 0; i < 5; i++) await plus.click();
+  assert.equal(await readout.innerText(), '200%');
+  assert.ok(await plus.isDisabled());
+  assert.ok(await zoomRow.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'narrow zoom controls fit');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.keyboard.press('Escape');
+  await settle();
+  const controls = await bounds(page.locator('.react-flow__controls'));
+  assert.ok(controls.x + controls.width <= (await bounds(minimap)).x, 'minimap leaves zoom buttons reachable');
+  const palette = await bounds(item('content-palette'));
+  const narrowHeader = await bounds(item('canvas-header'));
+  assert.ok(palette.y >= narrowHeader.y + narrowHeader.height &&
+    palette.y + palette.height <= controls.y, 'short layout keeps the tool palette clear');
+  await openSettingsSection(page, 'general');
+  assert.equal(await readout.innerText(), '200%', 'settings can be reopened at maximum zoom');
+  await restore.click();
+  for (let i = 0; i < 5; i++) await minus.click();
+  assert.ok(await minus.isDisabled());
+  assert.equal(await readout.innerText(), '50%');
+  await page.reload();
+  await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated());
+  await openSettingsSection(page, 'general');
+  assert.equal(await readout.innerText(), '50%', 'app zoom is restored before opening settings');
+  await restore.click();
+  assert.equal(await readout.innerText(), '100%');
+  console.log('PASS zoom limits, narrow window, restoration after reload and reset');
   assert.deepEqual(errors, [], 'no page runtime errors');
   assert.deepEqual(writes, [], 'no API writes');
 } finally {

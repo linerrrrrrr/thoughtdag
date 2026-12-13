@@ -14,8 +14,9 @@ const stubs = {
   './context-builder': 'export const upstreamFingerprint=()=>"hash", upstreamParts=()=>[], recordParts=x=>x, recordsForAgent=x=>x, recordsWithTools=x=>x;',
   '../lib/context-bundle': 'export const sha256Hex=async()=>"hash", canonicalStringify=JSON.stringify;',
   '../lib/api': 'export const llmCallStream=(...args)=>globalThis.testStream(...args), declaresTools=()=>false;',
-  '../lib/agents/harness-bridge': 'export const harnessOutbound=async()=>undefined, markHarnessTurn=()=>{}, stampHarnessTurn=()=>{}, isHarnessAgentModel=()=>false;',
-  '../lib/agents/agent-runtime': 'export const agentOutbound=async()=>undefined, adoptAgentTurn=async()=>false, deriveFollowupModel=d=>d?.model, isAgentModel=()=>true, runtimeOf=id=>id?.split("/")[0];',
+  '../lib/agents/harness-bridge': 'export const harnessOutbound=async(_id,model)=>isHarnessAgentModel(model)?globalThis.harnessRoute:undefined, markHarnessTurn=()=>{}, stampHarnessTurn=()=>{}, isHarnessAgentModel=model=>model==="harness/agent";',
+  '../lib/agents/canvas-rules': 'export const canvasAgentRules=id=>globalThis.readRules(id);',
+  '../lib/agents/agent-runtime': 'export const agentOutbound=async()=>undefined, adoptAgentTurn=async()=>false, deriveFollowupModel=d=>d?.model, isAgentModel=id=>id?.startsWith("codex/"), runtimeOf=id=>id?.split("/")[0];',
   '../utils': 'export const countTokens=x=>x.length, activeSummary=()=>"";',
   '../lib/ui-store': uiStub,
   '../lib/use-models': 'export const getCachedModels=()=>null, availableExecutionModels=()=>[], getModelsOnce=async()=>({models:[],default:"codex/model"}), reconcileModelId=x=>x, describeModel=x=>x;',
@@ -30,7 +31,7 @@ const stubs = {
   '../i18n': 'export const t=x=>x, fmt=x=>x;',
   '../lib/agents/waiting': 'export const notifyWaiting=(request,nodeId)=>globalThis.notices.push([nodeId,request.id]);',
   '../lib/viewer': 'export const isViewerMode=false;',
-  './projects': 'export const useProjects={getState:()=>({projects:[],activeId:"canvas"})};',
+  './projects': 'export const useProjects={getState:()=>({projects:globalThis.testProjects ?? [],activeId:"canvas"})};',
 };
 
 try {
@@ -125,6 +126,50 @@ try {
     return () => state.nodes[0].data;
   }
   globalThis.notices = [];
+  const rulesProject = { id: 'canvas', agentRulesNodeId: 'rules' };
+  globalThis.testProjects = [rulesProject];
+  globalThis.readRules = async id => id + ' AGENTS.md rules';
+  const generateWithModel = (model, stream) => {
+    const initial = stateFor();
+    initial.nodes[0].data.model = model;
+    return generate(stream, initial);
+  };
+  for (const route of [{}, { session: 'continued' }, { forkSession: 'fork', forkAnchor: 'turn' }]) {
+    globalThis.harnessRoute = { ...route };
+    let received;
+    const result = await generateWithModel('harness/agent', async (messages, _chunk, _signal, _images, callbacks, _prefs, _model, request) => {
+      received = { messages, request };
+      callbacks.onRunCompleted();
+      return 'answer';
+    });
+    assert.deepEqual(received.messages, [{ role: 'system', content: 'canvas AGENTS.md rules' }, { role: 'user', content: 'q' }]);
+    assert.equal(received.request.extraContext, route.session || route.forkSession ? 'canvas AGENTS.md rules' : undefined);
+    assert.equal(result().question, 'q');
+  }
+  globalThis.readRules = async () => { throw new Error('Unreadable rules'); };
+  let dispatched = false;
+  const ruleFailure = await generateWithModel('harness/agent', async () => { dispatched = true; });
+  assert.equal(dispatched, false);
+  assert.equal(ruleFailure().generationFailed, true, 'rule errors use normal generation failure handling');
+  globalThis.readRules = async () => { rulesProject.agentRulesNodeId = 'replacement'; return 'stale'; };
+  await generateWithModel('harness/agent', async () => { dispatched = true; });
+  assert.equal(dispatched, false, 'changing the binding during the read cancels the pending request');
+  globalThis.readRules = async () => 'pending';
+  await generateWithModel('harness/agent', async (messages, _chunk, _signal, _images, callbacks) => {
+    rulesProject.agentRulesAttachmentId = 'other-file';
+    callbacks.onDispatch({ messages, images: [], model: 'harness/agent', toolPrefs: {}, lane: 'proxy' });
+    dispatched = true;
+    return 'answer';
+  });
+  assert.equal(dispatched, false, 'a change during image preparation also cancels dispatch');
+  globalThis.readRules = async () => { throw new Error('Ordinary API questions must not load canvas rules'); };
+  let apiMessages;
+  await generateWithModel('api/model', async messages => { apiMessages = messages; return 'answer'; });
+  assert.deepEqual(apiMessages, [{ role: 'user', content: 'q' }], 'plain API questions never load canvas rules');
+  delete globalThis.testProjects;
+  delete globalThis.harnessRoute;
+  delete globalThis.readRules;
+  console.log('PASS harness rules on fresh, continued and forked turns, failure handling and API isolation');
   const retry = stateFor();
   retry.nodes[0].data.pendingApprovals = [{ id: 'q1', name: 'old run' }];
   const decisions = await generate(async (_messages, _chunk, _signal, _images, callbacks) => {

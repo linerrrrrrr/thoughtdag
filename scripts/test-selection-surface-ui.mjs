@@ -54,6 +54,7 @@ const undo = () => page.evaluate(() => window.__store.getState().undo());
 const redo = () => page.evaluate(() => window.__store.getState().redo());
 const selectPair = () => page.evaluate(() => window.__store.getState().setSelectedNodeIds(['a', 'b']));
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
+const cursorAt = point => page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, point);
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
 const waitForPaintedZoom = zoom => page.waitForFunction(zoom => {
   const viewport = document.querySelector('.react-flow__viewport');
@@ -142,7 +143,8 @@ async function fixture({ zoom = 1, preselect = false, locked = false, frames = f
 async function marqueeNodes(ids, rightPadding = 12, initiallySelected = ids, beforeRelease) {
   const boxes = await Promise.all(ids.map(id => node(id).boundingBox()));
   assert.ok(boxes.every(Boolean));
-  const left = Math.min(...boxes.map(box => box.x)) - 12, top = Math.min(...boxes.map(box => box.y)) - 12;
+  // Start on the pane, beyond a fitted selection's padding and outer corner grip.
+  const left = Math.min(...boxes.map(box => box.x)) - 20, top = Math.min(...boxes.map(box => box.y)) - 20;
   const right = Math.max(...boxes.map(box => box.x + box.width)) + rightPadding;
   const bottom = Math.max(...boxes.map(box => box.y + box.height)) + 12;
   await page.mouse.move(left, top); await page.mouse.down();
@@ -223,6 +225,90 @@ async function assertFrameOutlines(ids) {
       assert.equal(style.color, style.accent);
     } else assert.equal(style.border, 'dashed');
   }
+}
+
+async function checkFramePicks() {
+  for (const [modifier, zoom, theme] of [['Control', .4, 'dark'], ['Shift', .6, 'light']]) {
+    await page.evaluate(async theme => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme), theme);
+    await fixture({ zoom, frames: true });
+    const pair = ['partial-in', 'partial-out'];
+    await page.mouse.click(1100, 840);
+    await selected([]);
+    if (modifier === 'Control') await marqueeNodes(pair);
+    else {
+      await node(pair[0]).locator('.drag-handle').first().click();
+      await node(pair[1]).locator('.drag-handle').first().click({ modifiers: [modifier] });
+      await selected(pair);
+    }
+    const before = await geometry();
+    const box = await node('frame').boundingBox();
+    const top = { x: box.x + box.width * .65, y: box.y };
+    const corner = { x: box.x, y: box.y + box.height };
+    await page.mouse.move(top.x, top.y);
+    assert.equal(await cursorAt(top), 'ns-resize');
+    // The inspector handles its own keyboard events. Hover must still update
+    // under a stationary pointer, before the first canvas press.
+    await page.locator('[data-node-format-field="width"]').first().focus();
+    await page.keyboard.down(modifier);
+    try {
+      assert.equal(await cursorAt(top), 'pointer', 'Inspector focus must not swallow the selection modifier');
+      for (const point of [top, corner]) {
+        await page.mouse.move(point.x, point.y);
+        assert.equal(await cursorAt(point), 'pointer', 'A modifier turns the frame contour into a selection target');
+        await page.mouse.click(point.x, point.y);
+        await selected([...pair, 'frame']);
+        assert.equal(await marquee.count(), 0, 'An explicit pick replaces the drawn range');
+        await assertSelectionPadding([...pair, 'frame']);
+        assert.equal(await cursorAt(point), 'pointer', 'The selected frame can be removed at the same point');
+        await page.mouse.click(point.x, point.y);
+        await selected(pair);
+        await assertSelectionPadding(pair);
+      }
+      await page.mouse.click(top.x, top.y);
+      await selected([...pair, 'frame']);
+      await page.screenshot({ path: `${output}/frame-mixed-${zoom}.png` });
+      const header = await node('frame').locator('[data-frame-header]').boundingBox();
+      await page.mouse.click(header.x + header.width / 2, header.y + header.height / 2);
+      await selected(pair);
+      // The uncovered header goes through the native node click path.
+      await page.keyboard.press(modifier === 'Control' ? 'Shift' : 'Control');
+      assert.equal(await cursorAt(top), 'pointer', 'Releasing a second modifier preserves the held one');
+      await page.mouse.click(header.x + header.width / 2, header.y + header.height / 2);
+      await selected([...pair, 'frame']);
+      await assertSelectionPadding([...pair, 'frame']);
+      await page.mouse.click(top.x, top.y);
+      await selected(pair);
+    } finally { await page.keyboard.up(modifier); }
+    await page.mouse.move(top.x, top.y);
+    assert.equal(await cursorAt(top), 'ns-resize');
+    assert.deepEqual(await geometry(), before);
+    check(`${modifier} toggles a frame by its edges, corner and covered header at ${zoom} zoom without resizing`);
+  }
+  await page.mouse.click(1100, 840);
+  await selected([]);
+  await node('empty-a').locator('[data-frame-header]').click();
+  await node('empty-b').locator('[data-frame-header]').click({ modifiers: ['Meta'] });
+  await selected(['empty-a', 'empty-b']);
+  await assertSelectionPadding(['empty-a', 'empty-b']);
+  check('A selection of only frames has the same padding as a mixed selection');
+
+  const box = await node('frame').boundingBox();
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y);
+  await page.keyboard.down('Control'); await page.mouse.down();
+  await page.keyboard.up('Control'); await page.mouse.up();
+  await selected(['frame', 'empty-a', 'empty-b']);
+  await page.mouse.click(1100, 840); await selected([]);
+  await page.mouse.move(x, box.y); await page.mouse.down();
+  await page.mouse.move(x, box.y + 12);
+  await page.keyboard.down('Shift');
+  try {
+    assert.equal(await cursorAt({ x, y: box.y + 12 }), 'ns-resize');
+    await page.mouse.up();
+  } finally { await page.keyboard.up('Shift'); }
+  await selected(['frame']);
+  near((await node('frame').boundingBox()).height, box.height - 12, 'Frame keeps its resize gesture');
+  check('Changing modifiers between press and release does not swap a frame pick and a resize');
 }
 
 async function checkFrameMarquees() {
@@ -345,6 +431,7 @@ async function checkFrameMarquees() {
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5206', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
+  await checkFramePicks();
   await checkFrameMarquees();
   await fixture({ zoom: 0.6 });
   await marqueeNodes(['a'], 80);
@@ -352,7 +439,6 @@ try {
   const singleRegion = await page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
   assert.deepEqual(singleRegion.edgeIds, ['ab'], 'One node and its incident line were captured');
   const fill = { x: singleBox.x + singleBox.width - 40, y: singleBox.y + singleBox.height / 2 };
-  const cursorAt = point => page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, point);
   await page.mouse.move(fill.x, fill.y);
   assert.equal(await cursorAt(fill), 'grab');
   await page.mouse.down();
@@ -738,6 +824,7 @@ try {
   await dragPoint({ x: surface.x + 30, y: surface.y + surface.height * 0.5 }, 30, 25);
   assertMoved(frameBefore, await geometry(), ['frame', 'inside', 'inside-two', 'partial-in'], 60, 50);
   await undo(); assert.deepEqual(await geometry(), frameBefore);
+  await assertSelectionPadding(['frame', 'inside']);
   check('a linked frame carries each contained node once and ignores obsolete group metadata across its boundary');
   await page.screenshot({ path: `${output}/frame-move.png` });
 

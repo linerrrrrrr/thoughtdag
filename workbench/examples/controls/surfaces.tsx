@@ -8,7 +8,6 @@ import { ruleScene, type RuleFamily } from '../../../src/lib/design-rule-familie
 import { DraftExecutionPicker } from '../../../src/components/ui/ModelPicker';
 import { type AgentTurnOptions } from '../../../src/types';
 import { Copy, Memory } from './feedback';
-import { Map } from './dialogs';
 import { approval, agentModel, apiModel, modelData } from './fixtures';
 import './surfaces.css';
 
@@ -119,7 +118,3 @@ export function ManualCopy() {
   }, []);
   return <div data-copy-sample><Copy /></div>;
 }
-export function Artwork() { return <FocusPart target="[data-tmap-art]"><Map /></FocusPart>; }
-export function Stat() { return <FocusPart target=".tmap-sg"><Map /></FocusPart>; }
-export function Logo() { return <FocusPart target=".tmap-brand img"><Map /></FocusPart>; }
-export function Graph() { return <FocusPart target=".tmap-graph svg"><Map /></FocusPart>; }

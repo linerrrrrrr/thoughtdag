@@ -8,6 +8,8 @@ import { isImeComposing } from '../utils';
 import { FRAME_COLORS } from '../lib/constants';
 import { useT } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
+import { canvasZoom } from '../lib/ui-scale';
+import { hasSelectionModifier } from '../lib/canvas-selection';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { frameHeaderScale, FRAME_HEADER_INSET, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from '../lib/frame-sizing';
 
@@ -36,7 +38,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
   const t = useT();
   const setFrameProperties = useStore((s) => s.setFrameProperties);
   const setSelectedNodeId = useStore((s) => s.setSelectedNodeId);
-  const zoom = useRfStore(s => s.transform[2]);
+  const zoom = useRfStore(s => canvasZoom(s.transform[2]));
   const width = useRfStore(s => {
     const node = s.nodeLookup.get(id);
     return node?.width ?? node?.measured.width ?? FRAME_MIN_WIDTH;
@@ -105,7 +107,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
       data-frame-node data-cursor="inherit" data-type-surface="canvas-geometry"
       className={`relative w-full h-full pointer-events-none rounded-content border border-dashed flex flex-col transition-[background-color,border-color] ${color.border} ${color.bg}`}
       style={{ '--frame-selection-pixel': `${1 / zoom}px` } as CSSProperties}
-      onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
+      onClick={(event) => { if (!hasSelectionModifier(event)) setSelectedNodeId(id); }}
     >
       <span ref={measureRef} aria-hidden="true" data-frame-label-measure data-type-surface="canvas-object" className="absolute invisible pointer-events-none whitespace-nowrap font-semibold text-control">{label}</span>
       {/* The label adapts to existing space; it never expands the region. */}
@@ -131,7 +133,11 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
           />
         ) : (
           <span
-            data-cursor="inherit" onDoubleClick={() => { if (isViewerMode) return; setDraft(data.question); setEditing(true); }}
+            data-cursor="inherit" onDoubleClick={event => {
+              if (isViewerMode || hasSelectionModifier(event)) return;
+              setDraft(data.question);
+              setEditing(true);
+            }}
             className="flex-1 min-w-0 truncate font-semibold text-ink-muted/80 select-none text-control"
             data-tooltip={data.question || t('frame.titlePlaceholder')} data-tooltip-overflow
           >

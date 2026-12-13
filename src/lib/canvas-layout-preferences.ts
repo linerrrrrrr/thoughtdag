@@ -12,6 +12,7 @@ import { nodeHeight } from './layout';
 import { NODE_CSS_WIDTH } from './constants';
 import { toast } from './ui-store';
 import { canvasToolViewport } from './use-canvas-panel-position';
+import { browserZoom, screenZoom } from './ui-scale';
 import { useProjects } from '../store/projects';
 import { resolveEdgeRoute } from './edge-path';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
@@ -100,6 +101,15 @@ export function canvasLayoutBounds(nodes: ThoughtNode[]): Rect | undefined {
   };
 }
 
+/** Preview and applied layouts fit the same logical padding and zoom limits. */
+export function layoutViewport(bounds: Rect, { x, y, width, height }: Rect) {
+  const scale = browserZoom.getState();
+  const zoom = Math.max(screenZoom(0.04), Math.min(screenZoom(1),
+    (width - 48 * scale) / bounds.width, (height - 32 * scale) / bounds.height));
+  return { x: x + width / 2 - (bounds.x + bounds.width / 2) * zoom,
+    y: y + height / 2 - (bounds.y + bounds.height / 2) * zoom, zoom };
+}
+
 export async function quickCanvasLayout(flow?: ReactFlowInstance<ThoughtNode, ThoughtEdge> | null, selectedIds?: string[]) {
   const state = useStore.getState();
   const ids = selectedIds ?? (state.selectedNodeIds.length ? state.selectedNodeIds : undefined);
@@ -148,14 +158,13 @@ export function fitCanvasLayout(flow?: ReactFlowInstance<ThoughtNode, ThoughtEdg
     if (canvas && panel) {
       const viewport = canvasToolViewport(canvas, panel);
       // Keep the left creation tools and timeline rail clear as well.
-      const inset = Math.min(80, viewport.width / 5);
+      const clearance = 80 * browserZoom.getState();
+      const inset = Math.min(clearance, viewport.width / 5);
       const { y } = viewport;
       // Export / resume actions remain at the bottom of the canvas.
-      const height = Math.max(80, viewport.height - 80);
+      const height = Math.max(clearance, viewport.height - clearance);
       const x = viewport.x + inset, width = viewport.width - inset;
-      const zoom = Math.max(0.04, Math.min(1, (width - 48) / bounds.width, (height - 32) / bounds.height));
-      void flow.setViewport({ x: x + width / 2 - (bounds.x + bounds.width / 2) * zoom,
-        y: y + height / 2 - (bounds.y + bounds.height / 2) * zoom, zoom }, { duration: 250 });
+      void flow.setViewport(layoutViewport(bounds, { x, y, width, height }), { duration: 250 });
     } else void flow.fitBounds(bounds, { duration: 250, padding: 0.22 });
   };
   pendingFit = requestAnimationFrame(fit);

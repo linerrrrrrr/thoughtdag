@@ -196,9 +196,10 @@
   --ruler-section-color: var(--color-ink-faint);
   --ruler-highlight-color: #846300;
   --ui-scale: 0.75;
-  --ui-vw: calc(1vw / var(--ui-scale));
-  --ui-vh: calc(1vh / var(--ui-scale));
-  --ui-dvh: calc(1dvh / var(--ui-scale));
+  --ui-zoom: calc(var(--ui-scale) * var(--app-zoom, 1));
+  --ui-vw: calc(1vw / var(--ui-zoom));
+  --ui-vh: calc(1vh / var(--ui-zoom));
+  --ui-dvh: calc(1dvh / var(--ui-zoom));
   /* canvas texture (React Flow Background strokes) */
   --canvas-dot: #D4DAE3;
   --canvas-grid-fine: rgba(84, 100, 128, 0.10);
@@ -262,56 +263,6 @@
 
 /* code highlighting flips with the theme (github.css is light-only) */
 
-/* ── thought map: the structure-only share artifact. A self-contained
-   print design (its own light/dark), independent of the app theme —
-   the exported picture must look identical from any appearance. ── */
-.tmap-art { width: 460px; height: 575px; display: flex; flex-direction: column; position: relative;
-            font-family: 'Georgia', 'Songti SC', 'STSong', serif; --tmt: 1.15; --tms: 1; --tmx: 1;
-            --tm-mono: 'SF Mono', 'JetBrains Mono Variable', 'PingFang SC', monospace; }
-/* the graph is the ground layer, full bleed; text floats above it —
-   long titles run over the picture instead of being cut at a column */
-.tmap-art .tmap-graph { position: absolute; inset: 0; z-index: 0; }
-.tmap-art .tmap-head, .tmap-art .tmap-footrow { position: relative; z-index: 2; }
-.tmap-art.tmap-light { background: #F8F4EB; color: #1A1713;
-  --tm-ink: #1A1713; --tm-ink-min: #C9C1B1; --tm-mut: #6B6355; --tm-faint: #8A8272; --tm-red: #C73E2E; --tm-edge: rgba(26, 23, 19, .5); }
-.tmap-art.tmap-dark { background: #201D17; color: #EDE7DA;
-  --tm-ink: #EDE7DA; --tm-ink-min: #57503F; --tm-mut: #B5AB97; --tm-faint: #8F8570; --tm-red: #E06A50; --tm-edge: rgba(237, 231, 218, .42); }
-.tmap-art.tmap-scroll { flex-direction: row; }
-.tmap-art.tmap-scroll .tmap-head { width: 200px; padding: 26px 0 22px 24px; display: flex; flex-direction: column; height: 100%; }
-.tmap-art.tmap-cover .tmap-head { padding: 24px 26px 0; }
-.tmap-art .tmap-head { flex-shrink: 0; }
-.tmap-art .tmap-graph { flex: 1; min-height: 0; }
-.tmap-art .tmap-footrow { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 26px 18px; flex-shrink: 0; margin-top: auto; }
-.tmap-art .tmap-k { font-family: var(--tm-mono); letter-spacing: .16em; color: var(--tm-faint); text-transform: uppercase; }
-.tmap-art .tmap-date { font-family: var(--tm-mono); letter-spacing: .08em; color: var(--tm-faint); margin-top: 5px; }
-.tmap-art .tmap-t { line-height: 1.22; font-weight: 600; margin-top: 10px; letter-spacing: .01em;
-                    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tmap-art.tmap-scroll .tmap-t { -webkit-line-clamp: 5; }
-.tmap-art.tmap-scroll .tmap-s { -webkit-line-clamp: 3; }
-.tmap-art.tmap-cover .tmap-t { -webkit-line-clamp: 2; }
-.tmap-art .tmap-s { color: var(--tm-mut); margin-top: 9px; line-height: 1.55;
-                    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; -webkit-line-clamp: 2; }
-.tmap-art .tmap-sig-byline { font-style: italic; color: var(--tm-mut); margin-top: 9px; }
-.tmap-art .tmap-sig-corner { position: absolute; right: 20px; bottom: 16px; z-index: 2; font-style: italic; color: var(--tm-mut); }
-/* cover: the brand rides the kicker line at top right, a letterhead —
-   the bottom-right corner stays reserved for the signature */
-.tmap-art.tmap-cover .tmap-brand { position: absolute; top: 24px; right: 26px; z-index: 2; }
-.tmap-art .tmap-rule { width: 30px; height: 2.5px; background: var(--tm-ink); margin: 16px 0 13px; }
-.tmap-art .tmap-stats { color: var(--tm-mut); line-height: 2.0; }
-.tmap-art .tmap-stats b { color: var(--tm-ink); font-weight: 600; font-family: var(--tm-mono); margin-right: 2px; }
-.tmap-art .tmap-statline { color: var(--tm-mut); }
-.tmap-art .tmap-sg { display: inline-block; width: calc(9px * var(--tmx)); height: calc(9px * var(--tmx)); margin-right: 5px; vertical-align: calc(0.4px * var(--tmx)); }
-.tmap-art .tmap-sg-ink { fill: var(--tm-ink); }
-.tmap-art .tmap-sg-red { fill: var(--tm-red); }
-.tmap-art .tmap-sg-dia { fill: none; stroke: var(--tm-ink); stroke-width: 1.2; }
-.tmap-art .tmap-si { white-space: nowrap; }
-.tmap-art .tmap-statline b { color: var(--tm-ink); font-family: var(--tm-mono); font-weight: 600; }
-.tmap-art .tmap-spacer { flex: 1; }
-.tmap-art .tmap-brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.tmap-art .tmap-brand img { width: 21px; height: 21px; flex-shrink: 0; }
-.tmap-art .tmap-brand .tmap-bt { font-family: var(--tm-mono); letter-spacing: .06em; color: var(--tm-faint); line-height: 1.55; }
-.tmap-art .tmap-brand .tmap-bt b { color: var(--tm-mut); font-weight: 600; letter-spacing: .09em; }
-
 html, body, #root {
   width: 100%;
   height: 100%;
@@ -328,6 +279,7 @@ code, pre {
 
 /* ReactFlow overrides */
 [data-canvas-workspace] {
+  container: canvas-workspace / size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
@@ -473,7 +425,7 @@ code, pre {
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-toolbar-secondary { display: none; }
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-toolbar-overflow { display: block; }
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-project-button { max-width: 110px; }
-.canvas-header[data-toolbar-density="minimal"] { column-gap: 8px; }
+.canvas-header[data-toolbar-density="minimal"] { column-gap: 8px; flex-wrap: wrap; }
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-toolbar-main { gap: 8px; }
 /* The triggers collapse, but their open cards must stay mounted and visible. */
 .canvas-header[data-toolbar-density="minimal"] .canvas-toolbar-context { display: contents; }
@@ -524,7 +476,7 @@ code, pre {
   bottom: var(--spacing-canvas-inset);
 }
 /* Narrow workspaces keep canvas tools available and collapse the reading panel. */
-@media (max-width: 719px) {
+@container canvas-workspace (width < 960px) {
   [data-focus-panel] { display: none; }
 }
 .canvas-palette {
@@ -540,10 +492,9 @@ code, pre {
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
 }
-.canvas-map-dock { bottom: var(--spacing-canvas-inset); }
 .canvas-timeline {
   /* The rail begins after the centered palette and the gap below it. */
-  --palette-rows: 7;
+  --palette-rows: 8;
   --palette-offset: calc(((var(--spacing-control-size) + var(--spacing-control-gap)) * var(--palette-rows) - var(--spacing-control-gap)) / 2 + var(--spacing-toolbar-inset) + var(--spacing-surface-inset));
   --controls-height: calc(5 * var(--spacing-control-size) + 4 * var(--spacing-control-gap) + 2 * var(--spacing-toolbar-inset) + 2px);
   left: var(--spacing-canvas-inset);
@@ -551,7 +502,7 @@ code, pre {
   max-height: max(0px, calc(62% - var(--palette-offset) - var(--controls-height) - var(--spacing-canvas-inset)));
 }
 .canvas-timeline > button { flex-shrink: 0; }
-@media (max-height: 440px) {
+@container canvas-workspace (height < 587px) {
   .canvas-palette { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
   .canvas-timeline { --palette-rows: 2; }
 }
@@ -600,13 +551,13 @@ code, pre {
 .react-flow__minimap {
   background: var(--color-card) !important;
   border: 1px solid var(--color-line) !important;
-  border-radius: calc(var(--radius-overlay) * var(--ui-scale)) !important;
+  border-radius: calc(var(--radius-overlay) * var(--ui-zoom)) !important;
   box-shadow: 0 0.75px 2.25px rgb(24 35 52 / 0.06) !important;
   overflow: hidden;
   isolation: isolate;
   margin: 0 !important;
-  right: calc(var(--spacing-canvas-inset) * var(--ui-scale)) !important;
-  bottom: calc(var(--spacing-canvas-inset) * var(--ui-scale)) !important;
+  right: calc(var(--spacing-canvas-inset) * var(--ui-zoom)) !important;
+  bottom: calc(var(--spacing-canvas-inset) * var(--ui-zoom)) !important;
   /* hover = intent to read: the svg scales up losslessly from its corner */
   transition: transform 0.18s ease, border-color 0.18s ease;
   transform-origin: bottom right;
@@ -616,6 +567,15 @@ code, pre {
   border-color: var(--color-line-strong) !important;
 }
 .react-flow__minimap-svg { display: block; background: var(--color-card); }
+/* Leave room for the zoom controls even in a magnified narrow window. */
+@container canvas-workspace (width < 300px) {
+  .react-flow__minimap {
+    max-width: calc(100% - 100px * var(--ui-zoom));
+    height: auto !important;
+  }
+  .react-flow__minimap-svg { width: 100%; height: auto; aspect-ratio: 10 / 7; }
+  .react-flow__minimap:hover { transform: none; }
+}
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 5px; }
@@ -725,7 +685,6 @@ textarea:where(:not([data-editor])):focus-visible {
    its actions still fit at the minimum node height. */
 [data-material-short] .material-header { padding-block: 2px; }
 [data-material-short] .material-header .material-node-name { display: block; flex-shrink: 1; white-space: nowrap; text-overflow: ellipsis; }
-[data-material-short] .material-label { flex-shrink: 0; }
 [data-material-short] .material-content { padding-top: 4px; }
 [data-material-short] .material-file-header { gap: 6px; margin-bottom: 4px; padding-bottom: 4px; }
 [data-material-short] .file-identity { flex-basis: 32px; min-height: 28px; }

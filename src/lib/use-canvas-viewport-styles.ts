@@ -4,6 +4,7 @@ import { canvasFunctionStyles } from './canvas-function-styles';
 import { observeDesignRuleTokens, readDesignRuleTokens } from './design-rule-tokens';
 import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { useZoomTier } from './use-map-mode';
+import { canvasZoom } from './ui-scale';
 
 /** Publish camera-dependent styles once per React Flow viewport. */
 export function useCanvasViewportStyles() {
@@ -41,7 +42,8 @@ export function useCanvasViewportStyles() {
     const onWheel = (event: WheelEvent) => {
       if (pendingReadingScale !== undefined && event.target instanceof Node && canvas.contains(event.target)) deferReadingScale();
     };
-    const publish = (zoom: number, changing = false) => {
+    const publish = (projectedZoom: number, changing = false) => {
+      const zoom = canvasZoom(projectedZoom);
       if (changing && !canvas.hasAttribute('data-reading-zoom-pending')) {
         canvas.setAttribute('data-reading-zoom-pending', '');
       }

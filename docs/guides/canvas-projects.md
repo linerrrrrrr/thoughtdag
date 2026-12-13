@@ -26,32 +26,9 @@ Select one or more nodes and **Detail** applies only to those nodes. The panel t
 
 Changing detail levels preserves node positions, connections, and model context and uses existing node summaries. Editors and pending human-input controls stay expanded until the interaction ends. Use a locked node’s reading action to read its content while keeping its lock.
 
-At the map and glyph tiers, two actions appear at the bottom of the canvas: **Export thought map** and **Continue last thread**.
-
-<img src="../map-dock-en.png" alt="A real ThoughtDAG map tier showing Export thought map and Continue last thread at the bottom" width="100%" loading="lazy"/>
-
-## Generate a thought map from the canvas
-
-Choose **Export thought map** to recompose the current nodes, wires, materials, and key marks as a shareable image. It is not a screenshot of the current viewport.
-
-You can:
-
-- write a public title, note, and signature, or ask the current model to draft the words;
-- switch between **Tidy** and **As arranged**;
-- adjust rotation, paper, map language, type size, counts, time ink, and date;
-- check the feed thumbnail before downloading the PNG.
-
-<img src="../thought-map-dialog-en.png" alt="The real ThoughtDAG thought-map exporter with text, layout, paper, language, counts, and date controls" width="100%" loading="lazy"/>
-
-Exporting creates a separate image. It does not move canvas nodes or change model context.
-
-Four exports, from a single thread to a branching literature review:
-
-<img src="../thought-map-four-en.png" alt="Four Thought Map exports showing different patterns of exploration, from a single thread to a branching literature review." width="100%" loading="lazy"/>
-
 ## Continue the last thread
 
-Hover **Continue last thread** to reveal the most recently active conversation node on the map. Click it to fly back, restore a readable zoom, and open that node's panel.
+If the canvas has at least two nodes and a record of conversation activity, zoom out to see **Continue last thread** at the bottom. Hover to highlight the most recently active conversation node. Click to return to that node at a readable zoom. If the window is wide enough, its details panel also opens.
 
 <img src="../continue-last-thread-en.gif" alt="Clicking Continue last thread on a zoomed-out map, flying back to the most recently active node, and opening its panel" width="100%" loading="lazy"/>
 
@@ -75,9 +52,9 @@ Choose **Python script**, **Notebook cell**, or **CLI command** on an empty canv
 - Use the arrow keys to move along structural wires and press `Esc` to step out. See [Keyboard shortcuts](/reference/shortcuts) for the complete list.
 - When frames exist, the **Frame navigator** appears at the top right and jumps between named regions.
 
-<img src="../canvas-navigation-en.gif" alt="The real interface showing node search, the frame navigator, and Tidy layout in the More actions menu" width="100%" loading="lazy"/>
+<img src="../canvas-navigation-en.gif" alt="Searching for a node, opening the frame navigator, and previewing the canvas layout" width="100%" loading="lazy"/>
 
-The recording cycles through **Search nodes → Frame navigator → Tidy layout**. It shows the previous entry; the layout panel now opens from **Layout** in the upper-right toolbar.
+Use the upper-right toolbar to **search for nodes**, **navigate frames**, or open **Layout** to preview changes.
 
 ## Arrange the graph
 

@@ -18,7 +18,7 @@ function test(name, run) {
 try {
   await build({ entryPoints: [join(root, 'src/lib/canvas-selection.ts')], bundle: true, platform: 'node', format: 'esm', outfile: output,
     logLevel: 'silent', loader: { '.css': 'empty' }, define: { 'import.meta.env': '{}' } });
-  const { enclosedSelection: enclosed, partitionSpatialSelection, resolveCanvasSelection, resolveSelectionGeometry, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
+  const { enclosedSelection: enclosed, fittedSelectionBounds, partitionSpatialSelection, resolveCanvasSelection, resolveSelectionGeometry, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
   const node = (id, x, y, extra = {}) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {}, ...extra });
   const rect = (x, y, width, height) => ({ x, y, width, height });
   test('a marquee follows a shared translation and releases on unrelated geometry edits', () => {
@@ -97,6 +97,18 @@ try {
     assert.deepEqual(enclosed(nodes, rect(0, 0, 200, 100)), ['f']);
   });
   const frame = (id, x, y, width, height) => node(id, x, y, { width, height, data: { stepKind: 'frame' } });
+  test('fitted outlines use the same screen gap for picked cards, frames and mixed objects', () => {
+    const card = node('card', 400, 100, { measured: { width: 300, height: 160 } });
+    const group = frame('frame', -100, 80, 320, 900);
+    assert.equal(fittedSelectionBounds([group], 1), undefined);
+    for (const zoom of [.25, .4, 1, 2]) {
+      const gap = 8 / zoom;
+      const expected = rect(-100 - gap, 80 - gap, 800 + gap * 2, 900 + gap * 2);
+      assert.deepEqual(fittedSelectionBounds([card, group], zoom), expected);
+      assert.deepEqual(fittedSelectionBounds([group, frame('other', 400, 100, 300, 160)], zoom), expected);
+      assert.deepEqual(fittedSelectionBounds([card, node('other', -100, 80, { width: 320, height: 900 })], zoom), expected);
+    }
+  });
   test('commands and properties receive the same eligible objects in a mixed selection', () => {
     const card = node('a', 0, 0);
     const group = frame('frame', 0, 0, 400, 300);

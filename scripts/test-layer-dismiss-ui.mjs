@@ -63,16 +63,6 @@ try {
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
   check('nested Escape closes one layer, restores parent focus, then returns to the invoker');
 
-  await page.evaluate(() => window.__ui.getState().setThoughtMapOpen(true));
-  const title = page.locator('[data-tmap-title]');
-  await title.fill('Retained map draft');
-  await page.mouse.click(10, 500);
-  await title.waitFor({ state: 'detached' });
-  await page.evaluate(() => window.__ui.getState().setThoughtMapOpen(true));
-  assert.equal(await title.inputValue(), 'Retained map draft');
-  await page.keyboard.press('Escape');
-  check('map export form preserves its draft on outside dismissal and reopen');
-
   await page.locator('[data-settings-entry]').click();
   const dialog = await assertSettingsModal(page);
   await dialog.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true });

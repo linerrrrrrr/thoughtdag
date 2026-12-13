@@ -19,10 +19,12 @@
    Its exposed marquee fill sits below the objects and above the editing range. */
 .selection-resizer[data-single-selection-move] { z-index: auto; }
 .selection-resizer[data-single-selection-move] > .selection-move-surface { z-index: calc(var(--selection-below-graph) + 1); }
-.react-flow__pane:has(.selection-region[data-selection-additive]) .selection-resizer[data-single-selection-move] > .selection-move-surface { pointer-events: none; }
 .selection-resizer[data-single-selection-move] > .selection-resize-handle { z-index: calc(var(--selection-above-graph) + 1); }
 .selection-region-hit { position: absolute; z-index: 1; inset: 0; pointer-events: auto; padding: 0; border: 0; background: transparent; }
-.selection-region[data-selection-additive] > .selection-region-hit { pointer-events: none; }
+/* Let modifier clicks reach object contours even where a range grip overlaps them. */
+.react-flow[data-selection-additive] .selection-region-hit,
+.react-flow[data-selection-additive] .selection-resizer[data-single-selection-move] > .selection-move-surface,
+.react-flow[data-selection-additive] .selection-region-grips > [data-resize-edge]:not([data-resize-active]) { pointer-events: none; }
 .selection-region-hit:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); }
 .react-flow:has([data-selection-region-surface], .react-flow__selection) .react-flow__nodesselection-rect { visibility: hidden; }
 /* Live hits during a marquee are a preview. Only the committed editing target owns grips. */

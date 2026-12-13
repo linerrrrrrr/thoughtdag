@@ -135,21 +135,16 @@ async function shapeFixture({ touchCorner = false, summaryId } = {}) {
   await selected(['a', 'b'], []);
 }
 const readScope = () => page.evaluate(() => window.__canvasEditing.getState().selectionRegion);
-const readHistoryPosition = () => page.evaluate(() => {
-  const { history, historyIndex } = window.__store.getState();
-  return [history.length, historyIndex];
-});
-async function limitFixture(bothAtLimit = false) {
+async function mixedWidthFixture(narrowFile = false) {
   await fixture();
-  await page.evaluate(bothAtLimit => window.__store.setState(state => {
+  await page.evaluate(narrowFile => window.__store.setState(state => {
     const nodes = state.nodes.map(item => {
       if (!['a', 'b'].includes(item.id)) return item;
-      const material = item.id === 'a' || bothAtLimit;
-      return { ...item, width: bothAtLimit ? 860 : material ? 850 : 500, height: 290,
-        data: { ...item.data, stepKind: material ? 'markdown' : undefined, detailLevel: 'full' } };
+      const [width, stepKind] = item.id === 'a' ? [900, 'markdown'] : narrowFile ? [240, 'file'] : [500, undefined];
+      return { ...item, width, height: 290, data: { ...item.data, stepKind, detailLevel: 'full' } };
     });
     return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
-  }), bothAtLimit);
+  }), narrowFile);
   await frameMarquee();
   await selected(['a', 'b'], []);
 }
@@ -257,8 +252,8 @@ try {
       }
     }
   });
-  await probe('the spring pad retains excess width while held and clears it on release', async () => {
-    await limitFixture();
+  await probe('the spring pad widens and reverses a note and conversation together in one hold', async () => {
+    await mixedWidthFixture();
     const before = await readGeometry(), scope = await readScope(), range = page.locator('[data-selection-region]');
     const rect = await range.boundingBox(), start = await padMiddle(), originalPad = await springPad.boundingBox();
     await page.mouse.move(start.x, start.y); await page.mouse.down();
@@ -267,42 +262,30 @@ try {
     await assertPadThumbDirection(1, -1);
     await page.mouse.move(start.x, start.y);
     const neutral = await readGeometry(), note = neutral.find(n => n.id === 'a'), conversation = neutral.find(n => n.id === 'b');
-    assert.equal(note.width, 860);
+    assert.equal(note.width - 900, conversation.width - 500);
     assert.ok(note.height < 290 && conversation.height < 290, 'An upward-right drag shrinks height while increasing width');
     await page.waitForTimeout(140); assert.deepEqual(await readGeometry(), neutral);
     await page.mouse.move(start.x - 13, start.y);
     await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width - 3, conversation.width);
     await page.mouse.move(start.x, start.y);
     const partial = await readGeometry(), a = partial.find(n => n.id === 'a'), b = partial.find(n => n.id === 'b');
-    const decrement = conversation.width - b.width, excess = conversation.width - 500 - 10;
-    assert.ok(decrement > 0 && decrement < excess, 'The conversation shrinks while there is still excess width');
-    assert.equal(a.width, 860);
+    assert.ok(a.width < note.width);
+    assert.equal(note.width - a.width, conversation.width - b.width, 'Both widths reverse immediately');
     assert.equal(a.height, note.height); assert.equal(b.height, conversation.height);
-    await page.mouse.move(start.x - 30, start.y);
-    await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width <= 500);
-    await page.mouse.move(start.x, start.y);
-    const inside = await readGeometry();
-    assert.equal(inside.find(n => n.id === 'a').width, 850 + inside.find(n => n.id === 'b').width - 500,
-      'After crossing back through the limit, both widths follow the same net displacement');
-    await page.mouse.move(start.x + 30, start.y);
-    await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width >= 650);
-    await page.mouse.move(start.x, start.y);
-    const released = await readGeometry();
-    assert.equal(released.find(n => n.id === 'a').width, 860);
     assert.deepEqual(await springPad.boundingBox(), originalPad);
     assert.deepEqual(await range.boundingBox(), rect); assert.deepEqual(await readScope(), scope);
     await page.mouse.up(); await page.waitForTimeout(140);
-    assert.deepEqual(await readGeometry(), released); assert.equal(await springPad.getAttribute('data-pad-axis'), null);
+    assert.deepEqual(await readGeometry(), partial); assert.equal(await springPad.getAttribute('data-pad-axis'), null);
     await undo(); assert.deepEqual(await readGeometry(), before);
-    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), released);
-    const next = await padMiddle(), releasedWidth = released.find(n => n.id === 'b').width;
+    await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), partial);
+    const next = await padMiddle(), releasedWidth = b.width;
     await page.mouse.move(next.x, next.y); await page.mouse.down(); await page.mouse.move(next.x - 13, next.y);
     await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width, releasedWidth);
     await page.mouse.move(next.x, next.y);
     const fresh = await readGeometry(), freshShrink = releasedWidth - fresh.find(n => n.id === 'b').width;
-    assert.equal(fresh.find(n => n.id === 'a').width, 860 - freshShrink, 'A new hold starts from the visible width');
+    assert.equal(fresh.find(n => n.id === 'a').width, a.width - freshShrink, 'A new hold starts from the visible width');
     await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(120);
-    assert.deepEqual(await readGeometry(), released); assert.deepEqual(await readScope(), scope);
+    assert.deepEqual(await readGeometry(), partial); assert.deepEqual(await readScope(), scope);
   });
   await probe('the spring pad vertical rail grows down and shrinks up in the same hold', async () => {
     await shapeFixture();
@@ -329,54 +312,51 @@ try {
     await page.mouse.up(); await assertPadThumbDirection(0, 0);
     await undo(); assert.deepEqual(await readGeometry(), baseline);
   });
-  await probe('direct group and single corners retain excess width without disturbing height', async () => {
+  await probe('direct group and single corners follow wide and narrow drags without disturbing height', async () => {
     for (const single of [false, true]) {
-      await limitFixture();
+      await mixedWidthFixture();
       if (single) await select(['a']);
       const before = await readGeometry(), box = await node('a').boundingBox(), scope = await readScope();
       await dragShapeEdge(box, 'bottom-right', .5, 110, 11, async () => {
-        const capped = await readGeometry(), note = capped.find(n => n.id === 'a');
-        assert.equal(note.width, 860); assert.ok(Math.abs(note.height - 310) < 1);
-        if (!single) assert.ok(Math.abs(capped.find(n => n.id === 'b').width - 700) < 1);
+        const grown = await readGeometry(), note = grown.find(n => n.id === 'a');
+        assert.ok(Math.abs(note.width - 1100) < 1); assert.ok(Math.abs(note.height - 310) < 1);
+        if (!single) assert.ok(Math.abs(grown.find(n => n.id === 'b').width - 700) < 1);
         await page.mouse.move(box.x + box.width + 99, box.y + box.height + 11);
         const reversed = await readGeometry();
-        assert.equal(reversed.find(n => n.id === 'a').width, 860, 'A 20-unit reversal only reduces the excess width');
+        assert.ok(Math.abs(reversed.find(n => n.id === 'a').width - 1080) < 1, 'The first reversal moves the note edge');
         assert.equal(reversed.find(n => n.id === 'a').height, note.height);
         const neighbor = reversed.find(n => n.id === 'b');
         if (single) assert.deepEqual(neighbor, before.find(n => n.id === 'b'));
         else {
           assert.ok(Math.abs(neighbor.width - 680) < 1);
-          assert.equal(neighbor.height, capped.find(n => n.id === 'b').height);
+          assert.equal(neighbor.height, grown.find(n => n.id === 'b').height);
         }
-        await page.mouse.move(box.x + box.width - 11, box.y + box.height + 11);
-        const inside = await readGeometry();
-        assert.ok(Math.abs(inside.find(n => n.id === 'a').width - 830) < 1, 'The capped note follows the net drag once it falls below 860');
-        assert.ok(Math.abs(inside.find(n => n.id === 'b').width - (single ? 500 : 480)) < 1);
-        assert.equal(inside.find(n => n.id === 'a').height, note.height);
+        await page.mouse.move(box.x + box.width - 363, box.y + box.height + 11);
+        const narrow = await readGeometry();
+        assert.ok(Math.abs(narrow.find(n => n.id === 'a').width - 240) < 1);
+        assert.equal(narrow.find(n => n.id === 'b').width, single ? 500 : 360);
+        assert.equal(narrow.find(n => n.id === 'a').height, note.height);
         if (single) await page.keyboard.press('Escape');
       });
       if (!single) await undo();
       assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readScope(), scope);
     }
   });
-  await probe('pushing already capped widths through the spring pad or the border creates no undo step', async () => {
-    await limitFixture(true);
-    const before = await readGeometry(), history = await readHistoryPosition(), scope = await readScope();
-    const start = await padMiddle();
-    await page.mouse.move(start.x + 20, start.y); await page.mouse.down();
-    await page.waitForTimeout(250); await page.mouse.up();
+  await probe('keyboard nudges resize wide notes and narrow files together in one undo step', async () => {
+    await mixedWidthFixture(true);
+    const before = await readGeometry(), scope = await readScope();
     await springPad.focus(); await page.keyboard.press('Shift+ArrowRight');
-    await dragShapeEdge(await node('a').boundingBox(), 'right', .63, 77, 20);
-    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readHistoryPosition(), history);
+    assertResized(before, await readGeometry(), ['a', 'b'], 'right', 10, 0);
+    await undo(); assert.deepEqual(await readGeometry(), before);
     assert.deepEqual(await readScope(), scope);
-    await select(['a']);
-    const singleHistory = await readHistoryPosition();
-    await dragShapeEdge(await node('a').boundingBox(), 'right', .63, 77, 20);
-    assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readHistoryPosition(), singleHistory);
+    await select(['b']);
+    await node('b').locator('[data-resize-edge="right"]').press('ArrowLeft');
+    assertResized(before, await readGeometry(), ['b'], 'right', -1, 0);
+    await undo(); assert.deepEqual(await readGeometry(), before);
   });
   await probe('a spring hold stops when a captured member disappears or the selection switches to connections', async () => {
     for (const remove of [true, false]) {
-      await limitFixture();
+      await mixedWidthFixture();
       const start = await padMiddle();
       await page.mouse.move(start.x + 23, start.y); await page.mouse.down();
       await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width > 520);
@@ -719,10 +699,10 @@ try {
       assert.equal(await page.locator('[data-node-format-apply], [data-node-format-cancel]').count(), 0);
     }
   });
-  await probe('geometry errors appear with their field group and material width is limited to 860 px', async () => {
+  await probe('geometry errors stay with their fields and files accept narrow, wide and proportional edits', async () => {
     await fixture();
     await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === 'a'
-      ? { ...node, data: { ...node.data, stepKind: 'file' } } : node) })));
+      ? { ...node, data: { ...node.data, stepKind: 'file', detailLevel: 'full' } } : node) })));
     await select(['a']);
     const size = section('nodes').getByRole('region', { name: '尺寸' });
     const position = section('nodes').getByRole('region', { name: '位置' });
@@ -730,21 +710,25 @@ try {
     const height = section('nodes').locator('[data-node-format-field="height"]');
     const x = section('nodes').locator('[data-node-format-field="x"]');
     const before = await readGeometry();
-    await width.fill('900'); await height.fill('230'); await x.fill('310');
+    await width.fill('0'); await height.fill('230'); await x.fill('310');
     assert.doesNotMatch(await panel().innerText(), /Enter 或点击外部保存|Esc 取消/);
     await x.press('Enter');
     assert.deepEqual(await readGeometry(), before, 'An invalid size prevents the whole geometry draft from saving');
     const widthError = size.getByRole('alert');
-    assert.equal(await widthError.innerText(), '宽度不能大于 860 px。');
+    assert.ok(await widthError.innerText());
     assert.equal(await position.getByRole('alert').count(), 0);
     assert.equal(await width.getAttribute('aria-invalid'), 'true');
     assert.equal(await width.getAttribute('aria-describedby'), await widthError.getAttribute('id'));
     assert.equal(await height.getAttribute('aria-invalid'), null);
     assert.equal(await x.getAttribute('aria-invalid'), null);
 
-    await width.fill('860'); await width.press('Enter');
-    assert.equal((await readGeometry()).find(node => node.id === 'a').width, 860, 'The maximum width itself is valid');
+    await width.fill('240'); await width.press('Enter');
+    assert.equal((await readGeometry()).find(node => node.id === 'a').width, 240);
     assert.equal((await readGeometry()).find(node => node.id === 'a').position.x, 310);
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.react-flow__node[data-id="a"] .content-card.material-file');
+      return card && Math.abs(card.getBoundingClientRect().width - 240 * window.__rf.getZoom()) < 1;
+    });
     assert.equal(await size.getByRole('alert').count(), 0);
 
     await height.fill('119'); await height.press('Enter');
@@ -760,9 +744,19 @@ try {
     assert.equal(await x.getAttribute('aria-invalid'), 'true');
     await x.fill('310'); await x.press('Enter');
 
+    const lock = section('nodes').locator('[data-node-format-lock]');
+    await width.fill('1150'); await width.press('Shift+ArrowUp'); await width.press('Enter');
+    assert.equal((await readGeometry()).find(node => node.id === 'a').width, 1160);
+    await lock.check();
+    await height.fill('460'); await height.press('Enter');
+    const locked = (await readGeometry()).find(node => node.id === 'a');
+    assert.deepEqual([locked.width, locked.height], [2320, 460]);
+    await lock.uncheck();
+
     await select(['a', 'b']);
-    await width.fill('900'); await width.press('Enter');
-    assert.equal(await size.getByRole('alert').innerText(), '宽度不能大于 860 px。');
+    await width.fill('1200'); await width.press('Enter');
+    assert.deepEqual((await readGeometry()).filter(node => ['a', 'b'].includes(node.id)).map(node => node.width), [1200, 1200]);
+    assert.equal(await size.getByRole('alert').count(), 0);
     assert.equal(await position.count(), 0, 'Multi-selection does not create an empty position section');
     assert.doesNotMatch(await panel().innerText(), /Enter 或点击外部保存|Esc 取消/);
 
@@ -775,9 +769,9 @@ try {
         (await live('/src/i18n/index.ts')).useI18n.getState().setLang(lang);
         (await live('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme);
       }, { lang, theme });
-      await width.fill('901'); await width.fill('900'); await width.press('Enter');
+      await height.fill('118'); await height.fill('119'); await height.press('Enter');
       const currentSize = section('nodes').locator('[data-node-format-geometry] > section').first();
-      assert.match(await currentSize.getByRole('alert').innerText(), lang === 'zh' ? /宽度不能大于 860 px/ : /Width must be at most 860 px/);
+      assert.match(await currentSize.getByRole('alert').innerText(), lang === 'zh' ? /高度不能小于 120 px/ : /Height must be at least 120 px/);
       const card = await panel().boundingBox(); assert.ok(card && card.x >= 0 && card.x + card.width <= viewportWidth);
       await panel().screenshot({ path: `${output}/geometry-error-${lang}-${theme}-${viewportWidth}.png` });
     }

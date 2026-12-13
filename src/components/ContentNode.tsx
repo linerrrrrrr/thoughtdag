@@ -6,6 +6,7 @@ import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
 import { deleteNodeWithRunnableProtection } from '../lib/runnable-deletion';
 import { useNodeDetail } from '../lib/node-detail';
+import { screenZoom } from '../lib/ui-scale';
 import { toast, useUiStore } from '../lib/ui-store';
 import { useProjects } from '../store/projects';
 import { nodeDraftKey } from '../lib/node-draft-key';
@@ -23,6 +24,8 @@ import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import FileTextPreview from './FileTextPreview';
+import AgentRulesFile from './AgentRulesFile';
+import { isRulesNode } from '../lib/agents/canvas-rule-source';
 import { HtmlMaterialView } from './HtmlMaterialView';
 import DocumentOriginalButton from './DocumentOriginalButton';
 import { fileIdentity } from '../lib/file-identity';
@@ -37,11 +40,12 @@ import DocumentAttachmentCard from './DocumentAttachmentCard';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { pixelDimension } from '../lib/node-content-height';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { NODE_CSS_WIDTH } from '../lib/constants';
 import { usePdfImportProgress } from '../lib/pdf-import-progress';
 
 // Content nodes: canvas material, not turns. An editable Markdown source, a file
 // (attachments) or a link (stamped web snapshot) that never generates — it
-// feeds downstream context ONLY via its outgoing edge (the One Rule), so it
+// feeds downstream context via outgoing edges (except explicitly enabled Agent rules), so it
 // has no target handle: nothing flows INTO material. autoLayout never moves
 // them. In a paradigm, an empty content node is a MATERIAL SLOT: the
 // cascade waits until the human fills it, like a human turn.
@@ -101,6 +105,7 @@ function ExtractionEditor({ nodeId, attachment, draftKey, onClose }: { nodeId: s
 export default function ContentNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   const t = useT();
   const projectId = useProjects(state => state.activeId);
+  const agentRules = useProjects(state => !isViewerMode && isRulesNode(state.projects.find(p => p.id === state.activeId), id, data));
   const pdfImport = usePdfImportProgress(id);
   const removeAttachment = useStore((s) => s.removeAttachment);
   const selectedNodeId = useStore((s) => s.selectedNodeId);
@@ -153,7 +158,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const attachments = data.attachments || [];
   const singleNativeDocument = kind === 'file' && attachments.length === 1 && hasNativeOfficeSource(attachments[0]);
   const fileTypes = [...new Set(attachments.map(att => fileIdentity(att.name).extension).filter(Boolean))];
-  const materialLabel = t(kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
+  const materialLabel = t(agentRules ? 'agent.rules' : kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
   const linkLoading = kind === 'link' && !data.question && !data.linkSnapshotHtml && !data.linkTitle?.startsWith('⚠');
   const linkFailed = data.linkTitle?.startsWith('⚠');
 
@@ -178,7 +183,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   };
   const linkDomain = (() => { try { return new URL(data.linkUrl ?? '').hostname; } catch { return data.linkUrl ?? ''; } })();
 
-  const KindIcon = nodeKindIcons[kind];
+  const KindIcon = nodeKindIcons[agentRules ? 'rules' : kind];
   const headerIcon = <KindIcon size={14} strokeWidth={1.75}
     className={`shrink-0 ${kind === 'markdown' ? 'text-amber-600' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
 
@@ -194,7 +199,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const overview = (glyphTier && overviewAllowed) || showPlaque;
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
   const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
-    [id, data.question, data.stepKind, data.attachments, overview, fitContentHeight], customWidth,
+    [id, data.question, data.stepKind, data.attachments, overview, fitContentHeight, agentRules], customWidth,
     editingMaterial, fitContentHeight);
   const resized = configuredHeight != null || viewHeight.height != null;
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
@@ -206,21 +211,22 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const bodyLimit = kind === 'markdown' && !fitContentHeight ? MARKDOWN_BODY_MAX : attachments.some(isEditableDocument) ? documentHeight : undefined;
   const nameLabel = data.displayName && <div className="material-node-name text-title font-semibold text-ink"
     data-tooltip={nodeNameSource} data-tooltip-overflow={nodeNameSource === nodeName || undefined} data-node-name>{nodeName}</div>;
+  const cardStyle = { ...nodeShellMetrics(customWidth ?? width, height), height: overview ? data.overviewResizeHeight : viewHeight.height };
+  const openOverview = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (kind === 'file' || kind === 'link' || fixedDetail) useUiStore.getState().setReaderNodeId(id);
+    else rf.setCenter((nodePos?.x ?? 0) + (customWidth ?? width ?? NODE_CSS_WIDTH) / 2, (nodePos?.y ?? 0) + 120, { zoom: screenZoom(1), duration: 300 });
+  };
 
   if (glyphTier && overviewAllowed) {
     // Stored dimensions belong to the complete material, not its overview.
     return (
       <div data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="compact" data-node-detail-locked={data.detailLevel || undefined} className={`material-${kind} drag-handle w-full ${selected || selectedNodeId === id ? 'glyph-selected' : ''}`}
-        style={{ ...nodeShellMetrics(width, height), height: data.overviewResizeHeight }}
+        style={cardStyle}
         data-node-overview-surface="compact" data-node-overview-kind={kind}
         data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }} data-glyph-node
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          // documents open where they are read; Markdown nodes zoom to working scale
-          if (kind === 'file' || kind === 'link' || fixedDetail) useUiStore.getState().setReaderNodeId(id);
-          else rf.setCenter((nodePos?.x ?? 0) + 200, (nodePos?.y ?? 0) + 120, { zoom: 1, duration: 300 });
-        }}>
+        onDoubleClick={openOverview}>
         <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined} />
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
@@ -235,13 +241,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         className={`content-card material-${kind} w-full flex flex-col animate-fade-in ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
         data-cursor="inherit" data-type-surface="canvas-geometry" data-node-overview-surface="summary" data-node-overview-kind={kind}
         data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
-        style={{ ...nodeShellMetrics(width, height), height: data.overviewResizeHeight }}
+        style={cardStyle}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          if (kind === 'file' || kind === 'link' || fixedDetail) useUiStore.getState().setReaderNodeId(id);
-          else rf.setCenter((nodePos?.x ?? 0) + 200, (nodePos?.y ?? 0) + 120, { zoom: 1, duration: 300 });
-        }}
+        onDoubleClick={openOverview}
         onDrop={async (e) => {
           if (kind !== 'file' || isViewerMode) return;
           e.preventDefault();
@@ -275,8 +277,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   return (
     <div
       ref={nodeRef}
-      style={{ ...nodeShellMetrics(width, height), height: viewHeight.height }}
-      className={`content-card material-${kind} w-full h-full min-w-[340px] flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
+      style={cardStyle}
+      className={`content-card material-${kind} w-full h-full min-w-0 flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
       data-material-short={shortCard || undefined}
       data-material-tight={availableHeight <= 160 || undefined}
       data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="full" data-node-detail-locked={data.detailLevel || undefined}
@@ -298,13 +300,13 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         {...(canStartMarkdownEdit && markdownPreviewProps)}>
       {/* Header: drag handle, material identity and actions. */}
       <div className="material-header flex items-center justify-between px-surface-inset py-section-gap border-b drag-handle shrink-0" data-type-surface="canvas-object">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           {headerIcon}
-          <span className="text-control font-medium material-label">{materialLabel}</span>
+          <span className="text-control font-medium material-label truncate" data-tooltip={materialLabel} data-tooltip-overflow>{materialLabel}</span>
           {shortCard && nameLabel}
           {kind === 'link'
-            ? <span className="text-control text-ink-muted truncate">{linkDomain}</span>
-            : kind === 'markdown' && <span className="text-meta text-ink-faint font-mono">{data.tokenCount} tokens</span>}
+            ? <span className="material-domain text-control text-ink-muted truncate">{linkDomain}</span>
+            : kind === 'markdown' && <span className="material-token-count text-meta text-ink-faint font-mono truncate">{data.tokenCount} tokens</span>}
           {clipSourceName && (
             <button
               onClick={openClipSource}
@@ -316,8 +318,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
             </button>
           )}
         </div>
-        <div className="nodrag nopan flex items-center gap-1 shrink-0">
-          {kind === 'file' && <div ref={setDocumentActionsHost} className="material-document-actions" />}
+        <div className="nodrag nopan flex items-center gap-1 shrink-0 max-w-full overflow-x-auto [&>*]:shrink-0">
+          {(kind === 'file' || (kind === 'link' && data.linkSnapshotHtml)) &&
+            <div ref={setDocumentActionsHost} className="material-document-actions" />}
           {kind === 'file' && attachments.length === 1 && !hasNativeOfficeSource(attachments[0])
             && <DocumentOriginalButton attachment={attachments[0]} compact />}
           {kind === 'file' && !isViewerMode && attachments.length === 1 && hasNodeFileHost() && window.desktopLocal?.reveal &&
@@ -383,8 +386,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               <textarea
                 value={markdownDraft.value}
                 onChange={(event) => markdownDraft.change(event.target.value)}
-                placeholder={t('content.markdownPlaceholder')}
-                aria-label={t('content.editMarkdown')}
+                placeholder={t(agentRules ? 'agent.rulesPlaceholder' : 'content.markdownPlaceholder')}
+                aria-label={t(agentRules ? 'agent.rulesEdit' : 'content.editMarkdown')}
                 aria-describedby={`markdown-edit-hint-${id}`}
                 rows={5}
                 autoFocus
@@ -404,7 +407,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 <div data-cursor="text" className="markdown-body text-body text-ink nopan">
                   {data.question
                     ? <HighlightedMarkdown content={data.question} highlights={(data.highlights ?? []).filter(mark => !mark.attachmentId)} />
-                    : <span className="text-ink-faint italic text-body">{t('content.markdownPlaceholder')}</span>}
+                    : <span className="text-ink-faint italic text-body">{t(agentRules ? 'agent.rulesPlaceholder' : 'content.markdownPlaceholder')}</span>}
                 </div>
               </div>
               {canStartMarkdownEdit && markdownDraft.hasDraft && <p data-export-omit="edit" className="mt-2 shrink-0 text-control text-ink-muted">{t('reader.markdownDraftStatus')}</p>}
@@ -433,7 +436,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               {(data.linkSnapshotHtml || data.question) && (
                 <div data-content-body className={`material-preview nowheel ${resized || fitContentHeight ? '' : 'max-h-[200px]'}`}>
                   {data.linkSnapshotHtml
-                    ? <HtmlMaterialView source={data.linkSnapshotHtml} baseUrl={data.linkUrl} canvas />
+                    ? <HtmlMaterialView source={data.linkSnapshotHtml} baseUrl={data.linkUrl} canvas nodeId={id} actionsHost={documentActionsHost} />
                     : <div data-cursor="text" className="text-body text-ink-muted whitespace-pre-wrap">{data.question.slice(0, 1200)}{data.question.length > 1200 ? '…' : ''}</div>}
                 </div>
               )}
@@ -461,7 +464,10 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               </div>}
             </div>}
             {attachments.map((att) => (
-              isEditableDocument(att) ? (
+              agentRules && projectId && att === attachments[0] ? (
+                <AgentRulesFile key={att.id} canvasId={projectId} nodeId={id} attachment={att} fill={configuredHeight != null || fitContentHeight}
+                  onEditingChange={onNativeEditingChange} />
+              ) : isEditableDocument(att) ? (
                 <DocumentAttachmentCard key={att.id} nodeId={id} attachment={att}
                   onNativeEditingChange={onNativeEditingChange}
                   actionsHost={documentActionsHost}
@@ -509,7 +515,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               ) : (
                 <div key={att.id} className="flex-auto min-h-0 flex flex-col">
                   <FileAttachmentHeader attachment={att} onRemove={() => removeAttachment(id, att.id)} />
-                  <FileTextPreview nodeId={id} attachment={att} fill={resized || fitContentHeight} />
+                  <FileTextPreview nodeId={id} attachment={att} actionsHost={documentActionsHost} fill={resized || fitContentHeight} />
                 </div>
               )
             ))}

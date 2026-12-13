@@ -6,7 +6,9 @@ const { spawn } = require('node:child_process');
 
 const MAX_TEXT = 1024 * 1024;
 const LAUNCH_TIMEOUT = 10000;
-const VIEWABLE = new Set(require('./local-file-types.json').viewableExtensions);
+const { viewableExtensions, canvasTextExtensions } = require('./local-file-types.json');
+const VIEWABLE = new Set(viewableExtensions);
+const CANVAS_VIEWABLE = new Set([...viewableExtensions, ...canvasTextExtensions]);
 const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 const viewable = p => VIEWABLE.has(path.extname(p).slice(1).toLowerCase());
 
@@ -55,15 +57,16 @@ function launch(command, args) {
   });
 }
 
-function launchWindows(p, select) {
-  const explorer = path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe');
+function launchWindows(p, select, chooseApp = false) {
+  const root = process.env.SystemRoot || 'C:\\Windows';
+  const program = chooseApp ? path.join(root, 'System32', 'OpenWith.exe') : path.join(root, 'explorer.exe');
   // Explorer parses commas itself. Quote the path, not the /select switch;
   // nativePath rejects quotes and no command shell interprets the argument.
   const argument = `${select ? '/select,' : ''}"${p}"`;
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn(explorer, [argument], {
+      child = spawn(program, [argument], {
         shell: false, windowsVerbatimArguments: true, detached: true, windowsHide: false, stdio: 'ignore',
       });
     } catch (error) { resolve(failure(error)); return; }
@@ -71,6 +74,46 @@ function launchWindows(p, select) {
     // This acknowledges a shell handoff, not that a window became visible.
     // Explorer may reuse a window or live until the person closes it.
     child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
+  });
+}
+
+// Only the managed tree can call these helpers, after checking the canvas
+// boundary and file identity. They are deliberately absent from /local/*.
+async function openCanvasFile(file, app) {
+  const p = nativePath(file);
+  if (!p || !CANVAS_VIEWABLE.has(path.extname(p).slice(1).toLowerCase())) return false;
+  if (app === 'choose') return process.platform === 'win32' && (await launchWindows(p, false, true)).ok;
+  if (app !== 'default') return false;
+  const result = process.platform === 'win32' ? await launchWindows(p, false)
+    : process.platform === 'darwin' ? await launch('/usr/bin/open', [p]) : await launch('xdg-open', [p]);
+  return result.ok;
+}
+
+// Ask the platform to recycle the item. Never fall back to unlink/rm on a
+// volume without a trash service. The filename is always data, never code.
+async function trashCanvasItem(file, folder) {
+  const p = nativePath(file);
+  if (!p) return false;
+  let command, args, env;
+  if (process.platform === 'win32') {
+    command = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    env = { ...process.env, THOUGHTDAG_TRASH_ITEM: p };
+    const method = folder ? 'DeleteDirectory' : 'DeleteFile';
+    args = ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; " +
+      "[Microsoft.VisualBasic.FileIO.FileSystem]::" + method +
+      "($env:THOUGHTDAG_TRASH_ITEM, 'OnlyErrorDialogs', 'SendToRecycleBin', 'ThrowException')"];
+  } else if (process.platform === 'darwin') {
+    command = '/usr/bin/osascript';
+    args = ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', p];
+  } else {
+    command = 'gio';
+    args = ['trash', '--', p];
+  }
+  return new Promise(resolve => {
+    const child = spawn(command, args, { shell: false, windowsHide: true, stdio: 'ignore', env });
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 0));
   });
 }
 
@@ -155,4 +198,4 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
   }
   return { open, reveal, read, image, codexVisual, handle };
 }
-module.exports = { createLocalFiles, nativePath };
+module.exports = { createLocalFiles, nativePath, openCanvasFile, trashCanvasItem };

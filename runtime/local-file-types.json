@@ -1,3 +1,4 @@
 {
-  "viewableExtensions": ["png", "jpg", "jpeg", "gif", "webp", "pdf", "zip", "docx", "xlsx", "pptx", "odt", "ods", "odp"]
+  "viewableExtensions": ["png", "jpg", "jpeg", "gif", "webp", "pdf", "zip", "docx", "xlsx", "pptx", "odt", "ods", "odp"],
+  "canvasTextExtensions": ["txt", "md", "csv", "tsv", "json", "log"]
 }

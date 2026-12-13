@@ -1,4 +1,4 @@
-import { uiScale } from './ui-scale';
+import { uiDensity } from './ui-scale';
 import settingsSpacing from '../design-system/settings-spacing.json';
 
 export const typeRoles = {
@@ -63,7 +63,7 @@ export function readDesignRuleTokens(element: HTMLElement): DesignRuleTokens {
     });
     return {
       rootSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
-      density: uiScale(),
+      density: uiDensity(),
       type: Object.fromEntries(samples.map(([role, size, line]) => [role, { size: px(size), line: px(line) }])) as DesignRuleTokens['type'],
       length: Object.fromEntries(dimensions.map(([name, item]) => [name, px(item)])) as DesignRuleTokens['length'],
       settingsGap: Object.fromEntries(gaps) as DesignRuleTokens['settingsGap'],

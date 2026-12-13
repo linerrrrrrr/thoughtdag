@@ -9,7 +9,7 @@ import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
-import { isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots } from '../lib/canvas-selection';
+import { hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots } from '../lib/canvas-selection';
 import type { Rect } from '../lib/frames';
 import './SelectionResizeControls.css';
 
@@ -27,6 +27,12 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   const selectedNodeIds = useStore(state => state.selectedNodeIds);
   const root = useFlowStore(state => state.domNode);
   const additive = useFlowStore(state => state.multiSelectionActive);
+  // Share the modifier state with every contour, even without a drawn marquee.
+  useLayoutEffect(() => {
+    if (!root || !additive) return;
+    root.setAttribute('data-selection-additive', '');
+    return () => root.removeAttribute('data-selection-additive');
+  }, [root, additive]);
   const ref = useRef<HTMLDivElement>(null);
   const geometry = useRef<{ region: typeof region; nodes: typeof nodes } | null>(null);
   const t = useT();
@@ -79,7 +85,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
     },
     ignoreOutside: event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || isCanvasPanTarget(event.target)) return true;
+      if (hasSelectionModifier(event) || isCanvasPanTarget(event.target)) return true;
       if (!(event.target instanceof Element)) return false;
       if (event.target.closest('[data-selection-region-grips], [data-selection-resizer], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-edge-inspector], [data-batch-edge-inspector], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]')) return true;
       // Canvas objects finish their own click or drag. Detaching on pointerdown
@@ -97,7 +103,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   const independentPick = mode === 'inactive' && (selectedNodeIds.length > 0 || edges.some(edge => edge.selected));
   return <>{createPortal(<><div ref={ref} data-type-surface="canvas-geometry"
     data-selection-region data-selection-region-target={target}
-    data-selection-region-mode={mode} data-selection-region-surface data-selection-additive={additive || undefined}
+    data-selection-region-mode={mode} data-selection-region-surface
     data-zero-width={rect.width === 0 || undefined} data-zero-height={rect.height === 0 || undefined}
     className="selection-region nodrag"
     style={bounds}

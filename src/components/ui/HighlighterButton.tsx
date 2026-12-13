@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { Highlighter } from 'lucide-react';
 import { useT } from '../../i18n';
+import { focusedHtmlPage } from '../../lib/html-highlights';
 
 export default function HighlighterButton({ active, onClick, buttonRef, className = '', disabled = false, showLabel = false }: {
   active: boolean;
@@ -22,9 +23,11 @@ export default function HighlighterButton({ active, onClick, buttonRef, classNam
       aria-pressed={active}
       onMouseDown={event => {
         // Keep the passage selected until click confirms the action.
-        if (event.button === 0 && window.getSelection()?.isCollapsed === false) event.preventDefault();
+        const selection = (focusedHtmlPage() ?? document).getSelection();
+        if (event.button === 0 && selection?.isCollapsed === false) event.preventDefault();
       }}
       onClick={event => { event.stopPropagation(); onClick(); }}
+      onDoubleClick={event => event.stopPropagation()}
       className={`highlighter-toggle nodrag nopan rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${className}`}
     >
       <Highlighter size={15} strokeWidth={1.75} />

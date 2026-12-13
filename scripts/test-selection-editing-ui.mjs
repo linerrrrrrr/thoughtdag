@@ -218,8 +218,8 @@ try {
     return { sizes: next.map(node => [node.width, node.height]), minimum: min.slice(0, 2).map(node => [node.width, node.height]),
       positions: next.every((node, i) => node.position === live[i].position), content: next.every(node => node.data.response === 'live streamed answer') };
   });
-  assert.deepEqual(clampCheck, { sizes: [[1200, 600], [860, 300], [600, 300], [600, 300]], minimum: [[480, 240], [340, 300]], positions: true, content: true });
-  check('mixed ratios, minimum/maximum sizes, unselected nodes and live streamed content are preserved');
+  assert.deepEqual(clampCheck, { sizes: [[1200, 600], [1200, 300], [600, 300], [600, 300]], minimum: [[480, 240], [1, 300]], positions: true, content: true });
+  check('a note resizes independently of the locked conversation while positions, unselected nodes and streamed content stay intact');
 
   assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
   await scopeFixture(['a', 'b', 'c', 'outside'], ['ab', 'bc', 'co']);

@@ -5,6 +5,7 @@ import { fmt, useT } from '../i18n';
 import { overviewRulerMarks, overviewRulerTicks, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
 import { rulerDimensionStyles } from '../lib/canvas-dimensions';
 import { findHighlightedPassage, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
+import { revealHtmlHighlight } from '../lib/html-highlights';
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
 import { revealMountedDocxHighlight } from '../lib/docx-ruler-navigation';
 import { observeRulerLayout, type RulerLayout, type RulerTextSurface } from '../lib/overview-ruler-layout';
@@ -47,6 +48,7 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
     if (panel && revealConversationTurn(panel, conversationTurn, mark)) return;
   }
   if (card) {
+    if (mark.htmlAnchor && revealHtmlHighlight(card, mark)) return;
     if (mark.attachmentId) {
       const doc = card.querySelector<HTMLElement>(`[data-document-card="${CSS.escape(mark.attachmentId)}"]`);
       if (doc && mark.documentMarkId) {

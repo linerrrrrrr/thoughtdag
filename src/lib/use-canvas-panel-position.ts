@@ -1,13 +1,12 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { PANEL_MIN_WINDOW_WIDTH } from './constants';
 import { useCanvasEditing } from './canvas-editing';
-import { uiRect, uiViewport, uiToScreen, UI_SCALE } from './ui-scale';
+import { uiRect, uiViewport, uiToScreen } from './ui-scale';
 
 export const hasFocusPanelSpace = () => uiViewport().width >= PANEL_MIN_WINDOW_WIDTH;
 const subscribeToFocusPanelSpace = (onChange: () => void) => {
-  const media = window.matchMedia(`(min-width: ${PANEL_MIN_WINDOW_WIDTH * UI_SCALE}px)`);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
 };
 
 /** Hide the reader before paint when the canvas no longer has room beside it. */

@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand';
 import { visualsAfterResponseEdit } from '../../lib/codex-visuals';
+import { insertedAfterResponseEdit } from '../../lib/answer-assets';
 import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
@@ -190,6 +191,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
                 response,
                 responses: n.data.responses.map((r, i) => (i === n.data.responseIndex ? response : r)),
                 codexVisuals: visualsAfterResponseEdit(n.data, response),
+                insertedAnswers: insertedAfterResponseEdit(n.data, response),
                 // a hand-edited answer invalidates its auto summary
                 ...summariesForVersions(n.data, n.data.responses.map((_, i) => i === n.data.responseIndex ? undefined : i)),
                 // timeline: the human revised this version (generation stamp stays)
@@ -561,6 +563,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             codexHistories: n.data.codexHistories?.filter((_, i) => i !== versionIndex),
             codexThreadIds: codexVersionThreadIds(n.data)?.filter((_, i) => i !== versionIndex),
             codexVisuals: n.data.codexVisuals?.filter((_, i) => i !== versionIndex),
+            insertedAnswers: n.data.insertedAnswers?.filter((_, i) => i !== versionIndex),
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
             promptVersions,

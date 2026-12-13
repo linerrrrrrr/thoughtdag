@@ -298,11 +298,13 @@ try {
     const note = node('offscreen-note', 4200, 40, { stepKind: 'markdown', displayName: '远处的笔记', detailLevel: 'full',
       question: ['# 记录', Array(12).fill('- 事项').join('\n'), '## 数据',
         '| 名称 | 数量 |\n| --- | ---: |\n| 已复核 | 42 |', '补充说明。'.repeat(500)].join('\n\n') });
+    note.width = 240;
     const section = overviewRulerMarks(note.data).find(mark => mark.chapter?.kind === 'section');
     const legacy = node('offscreen-document', 4900, 40, { stepKind: 'file', detailLevel: 'full', attachments: [
       { id: 'legacy-text', name: 'Legacy.docx', type: 'text/plain', size: 15, content: '', editedText: 'Saved legacy document text' },
     ] });
-    const distantReview = node('offscreen-review', 5400, 40, { stepKind: 'human', question: '复核远处的笔记', detailLevel: 'compact' });
+    legacy.width = 1040;
+    const distantReview = node('offscreen-review', 6100, 40, { stepKind: 'human', question: '复核远处的笔记', detailLevel: 'compact' });
     useConnectionLayoutPreferences.getState().setSettings({ enabled: false });
     await createProject('阅读示例', 'paradigm');
     // The canvas centers the newest node. Keep that target in the visible group
@@ -598,6 +600,10 @@ try {
   await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
   assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
   const exportedSection = page.locator(remoteTick);
+  for (const [id, width] of [['offscreen-note', 240], ['offscreen-document', 1040]]) {
+    assert.equal(await card(id).locator('.content-card').evaluate(el => el.offsetWidth), width,
+      'An offscreen material keeps its saved width in the exported HTML');
+  }
   assert.ok(Math.abs(await exportedSection.evaluate(positionOnRail) - liveSectionPosition) < .002,
     'An offscreen chapter port retains its measured reading position in the exported HTML');
   const exportedTipGap = await exportedSection.evaluate(el => {

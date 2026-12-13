@@ -144,6 +144,8 @@ try {
     assert.equal(await card.locator('[data-runnable-source-view] code').textContent(), replacement);
     assert.equal((await card.locator('[data-runnable-output]').textContent()).trim(), '15');
     const schema = canvasProtocol.canvasTools.find(tool => tool.name === 'canvas_create_node').inputSchema;
+    assert.ok(schema.properties.kind.enum.includes('qa'));
+    assert.deepEqual(schema.properties.answerFrom.required, ['nodeNumber', 'revision']);
     assert.ok(schema.properties.kind.enum.includes('markdown'));
     assert.ok(schema.properties.kind.enum.includes('file'));
     assert.equal(schema.properties.filePath.type, 'string');
@@ -154,6 +156,52 @@ try {
     const createdMarkdown = success(await call('canvas_read_node', { nodeNumber: created.nodeNumber }));
     assert.equal(createdMarkdown.source, args.source);
     success(await call('canvas_edit_node', { nodeNumber: created.nodeNumber, revision: createdMarkdown.revision, source: 'Derivative: 3*x**2' }));
+    const asAnswer = revision => ({ kind: 'qa', question: 'What is the derivative?',
+      answerFrom: { nodeNumber: created.nodeNumber, revision } });
+    assert.equal((await call('canvas_create_node', asAnswer(createdMarkdown.revision))).success, false);
+    const latest = success(await call('canvas_read_node', { nodeNumber: created.nodeNumber }));
+    const blankDraft = await page.evaluate(async request => {
+      const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+      const { nodeDraftKey } = await import('/src/lib/node-draft-key.ts');
+      const { activeId } = window.__projects.getState();
+      const { nodes } = window.__store.getState();
+      const { nodeNumber } = request.answerFrom;
+      const key = nodeDraftKey('markdown', activeId, nodes.find(n => n.data.nodeNumber === nodeNumber).id);
+      const tools = createCanvasNodeTools(activeId, nodes.find(n => n.data.isLoading).id, '#' + nodeNumber, []);
+      const { revision } = await tools.execute('canvas_read_node', { nodeNumber });
+      const pending = tools.execute('canvas_create_node', { ...request, answerFrom: { nodeNumber, revision } });
+      window.__ui.getState().setDraft(key, '', true);
+      try { await pending; return null; }
+      catch (error) { return { message: error.message, draft: window.__ui.getState().drafts[key] }; }
+      finally { window.__ui.getState().setDraft(key, ''); }
+    }, asAnswer(latest.revision));
+    assert.match(blankDraft.message, /draft/i);
+    assert.equal(blankDraft.draft, '');
+    const copied = success(await call('canvas_create_node', asAnswer(latest.revision)));
+    assert.equal(copied.sourceFormat, 'markdown');
+    assert.equal(success(await call('canvas_read_node', { nodeNumber: copied.nodeNumber })).answer, 'Derivative: 3*x**2');
+    const pair = { kind: 'qa', question: '  给我 #7 的示例  ', answer: 'First line\n\n**Second line**\n' };
+    const inserted = success(await call('canvas_create_node', pair, 'same-qa-call'));
+    assert.deepEqual(success(await call('canvas_create_node', pair, 'same-qa-call')), inserted);
+    const original = success(await call('canvas_read_node', { nodeNumber: inserted.nodeNumber }));
+    assert.equal(original.question, pair.question);
+    assert.equal(original.answer, pair.answer);
+    assert.equal((await call('canvas_edit_node', { nodeNumber: inserted.nodeNumber, revision: inserted.revision, source: 'overwrite' })).success, false);
+    assert.equal((await call('canvas_read_node', { nodeNumber: 7 })).success, false, 'Text in a new question never expands scope');
+    const qaNodes = success(await call('canvas_list_nodes', {})).nodes.filter(n => n.kind === 'qa');
+    assert.deepEqual(qaNodes.map(n => n.nodeNumber), [copied.nodeNumber, inserted.nodeNumber]);
+    for (const invalid of [{ ...pair, source: pair.answer }, { ...pair, filePath: 'answer.md' },
+      { ...pair, parentId: 5 }, { ...pair, generate: true }, { ...pair, answer: '   ' }, { ...pair, question: '' },
+      { ...pair, question: 'q'.repeat(16385) }, { ...pair, answer: 'a'.repeat(262145) },
+      { ...asAnswer(latest.revision), answerFrom: { ...asAnswer(latest.revision).answerFrom, filePath: 'outside.html' } },
+      { ...pair, answerFrom: asAnswer(latest.revision).answerFrom }, { kind: 'qa', question: 'empty' },
+      { kind: 'qa', question: 'unsupported', answerFrom: { nodeNumber: 6, revision: read.revision } },
+      { ...pair, kind: 'markdown', source: 'wrong kind' }]) {
+      assert.equal((await call('canvas_create_node', invalid)).success, false, JSON.stringify(invalid).slice(0, 160));
+    }
+    assert.equal((await call('canvas_read_node', { nodeNumber: 5 })).success, false, 'A prior conversation is not a material');
+    assert.deepEqual(success(await call('canvas_list_nodes', {})).nodes.filter(n => n.kind === 'qa'), qaNodes);
+    console.log('PASS: complete Q&A, saved Markdown, stale sources, scoped readback, replay and rejected extra authority.');
     const legacy = success(await call('canvas_create_node', { kind: 'note', source: 'Created by an older client' }));
     assert.equal(legacy.kind, 'markdown');
     assert.equal(success(await call('canvas_read_node', { nodeNumber: legacy.nodeNumber })).kind, 'markdown');

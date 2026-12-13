@@ -29,7 +29,6 @@ const overlays: {selector:string;key:string}[] = [
   {selector:'[data-highlights-overview-dialog] > [role="dialog"]',key:'HighlightsOverviewModal'},
   {selector:'[data-timeline-overview-dialog] > [role="dialog"]',key:'TimelineOverviewModal'},
   {selector:'[data-memory-manager] > [role="dialog"]',key:'MemoryManagerModal'},
-  {selector:'[data-thought-map] > [role="dialog"]',key:'ThoughtMapDialog'},
   {selector:'[data-release-notes]',key:'ReleaseNotesDialog'},
   {selector:'[data-whats-new]',key:'WhatsNewDialog'},
   {selector:'[data-import-chat-dialog]',key:'ImportChatModal'},
@@ -41,7 +40,7 @@ const registered = [
   {selector:'.react-flow__controls',key:'CanvasControls'},
   {selector:'.canvas-pannable-minimap',key:'CanvasMiniMap'},
   {selector:'[data-content-palette]',key:'ContentPalette'},
-  {selector:'[data-map-dock]',key:'ThoughtMapPill'},
+  {selector:'[data-continue-pill]',key:'ContinueLastThread'},
   {selector:'[data-timeline-bar]',key:'TimelineBar'},
   {selector:'[data-selection-target-control]',key:'SelectionTargetControl'},
   {selector:'[data-reader-rail]',key:'ReaderThreadRail'},
@@ -107,9 +106,6 @@ const named: [string,string][] = [
   ['[data-appearance-paper] > .settings-field-row','画布背景设置项'],
   ['[data-diagnostic-tier="1"]','确定问题列表'],
   ['[data-diagnostic-tier="2"]','诊断观察列表'],
-  ['[data-artwork-preview="full"]','思维图导出大图预览'],
-  ['[data-artwork-preview="thumbnail"]','思维图导出缩略图预览'],
-  ['[data-artwork-preview="share"]','思维图发布预览'],
 ];
 
 const modal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"]';
@@ -121,7 +117,7 @@ export const chromeOverlaySelector = [
 export const chromeObjectSelector = [
   '[data-canvas-library-card],[data-search-result],[data-search-hit-row]',
   ...registered.map(surface => surface.selector), ...named.map(([selector]) => selector),
-  scrim,'[data-project-option],.settings-nav-group,[data-memory-preference],[data-mp-toggle],[data-diagnostic-finding],[data-artwork-setting]',
+  scrim,'[data-project-option],.settings-nav-group,[data-memory-preference],[data-mp-toggle],[data-diagnostic-finding]',
 ].join(',');
 
 function registeredKey(el:Element) {
@@ -152,7 +148,6 @@ export function chromeInspectionTitle(el:Element): string | undefined {
     const project = el.querySelector('.canvas-library-card-name')?.textContent?.trim();
     if (project) return '画布预览卡 · ' + project;
   }
-  if (el.matches('[data-artwork-setting]')) return '思维图' + elementLabel(el) + '设置项';
   if (el.matches('[data-memory-preference]')) return elementLabel(el) + '设置项';
   if (el.matches('[data-mp-toggle]')) return elementLabel(el) + '开关';
   if (el.matches('[data-diagnostic-finding]')) {

@@ -1,47 +1,76 @@
 import type { OverviewRulerMark } from './overview-ruler';
 
 const BLOCK = /^(?:P|DIV|BLOCKQUOTE|LI|PRE|TABLE|TR|TD|TH|H[1-6]|BR)$/;
-const excludedPassageElements = 'script, style, button, .katex-mathml, [hidden]';
+const HTML_BLOCK = /^(?:ARTICLE|ASIDE|SECTION|HEADER|FOOTER|MAIN|NAV|FIGURE|FIGCAPTION|HR|UL|OL|DL|DT|DD|ADDRESS|DETAILS|SUMMARY|CAPTION)$/;
+const excludedPassageElements = 'script, style, noscript, button, input, textarea, select, .katex-mathml, [hidden]';
 
-function indexScope(scope: HTMLElement) {
+function indexScope(scope: Element, html: boolean, selection?: Range) {
   const pieces: string[] = [];
   const chunks: { node: Text; start: number; end: number }[] = [];
   let length = 0;
   const append = (value: string) => { pieces.push(value); length += value.length; };
   const walk = (node: Node) => {
-    if (node instanceof Text) {
+    // A same-origin document frame has its own Text and Element constructors.
+    if (selection && !selection.intersectsNode(node)) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node as Text;
       const start = length;
-      append(node.data);
-      if (length > start) chunks.push({ node, start, end: length });
-    } else if (node instanceof Element) {
-      if (node.matches(excludedPassageElements)) return;
-      const block = BLOCK.test(node.tagName);
+      append(text.data.slice(text === selection?.startContainer ? selection.startOffset : 0,
+        text === selection?.endContainer ? selection.endOffset : undefined));
+      if (!selection && length > start) chunks.push({ node: text, start, end: length });
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as Element;
+      if (el.matches(excludedPassageElements)) return;
+      const display = html && el.ownerDocument.defaultView?.getComputedStyle(el).display;
+      if (display === 'none') return;
+      const block = html && display
+        ? el.tagName === 'BR' || /^(block|list-item|table|table-row|table-cell|flex|grid|flow-root)$/.test(display)
+        : BLOCK.test(el.tagName) || (html && HTML_BLOCK.test(el.tagName));
       if (block) append(' ');
       for (const child of node.childNodes) walk(child);
       if (block) append(' ');
     }
   };
   walk(scope);
-  const guidanceId = scope.closest<HTMLElement>('[data-prompt-guidance-turn]')?.dataset.promptGuidanceTurn;
-  return { content: pieces.join(''), chunks, guidanceId };
+  const guidanceId = html ? undefined : scope.closest<HTMLElement>('[data-prompt-guidance-turn]')?.dataset.promptGuidanceTurn;
+  // Keep only offsets where collapsing whitespace changes the length. A
+  // whole-page selection must never become a generated regular expression.
+  const gaps: { at: number; removed: number }[] = [];
+  let removed = 0;
+  const content = pieces.join('').replace(/\s+/g, (space, offset) => {
+    if (!selection && space.length > 1) {
+      const at = offset - removed;
+      removed += space.length - 1;
+      gaps.push({ at, removed });
+    }
+    return ' ';
+  });
+  return { content, chunks, gaps, guidanceId };
+}
+
+/** Use the same block breaks for saving and rendering original pages. Browser
+ * selection text can include CSS casing, table tabs and generated list labels. */
+export function htmlPassageText(range: Range, element: Element) {
+  return indexScope(element, true, range).content.trim();
 }
 
 /** Index one snapshot of the reading DOM. Each lookup may span inline nodes
  * and blocks within a scope. Occurrences follow the supplied scope order. */
-export function indexHighlightedPassages(scopes: Iterable<HTMLElement>): (text: string, guidanceId?: string) => Iterable<Range> {
-  const sections = Array.from(scopes, indexScope);
+export function indexHighlightedPassages(scopes: Iterable<HTMLElement>, html = false): (text: string, guidanceId?: string) => Iterable<Range> {
+  const sections = Array.from(scopes, scope => indexScope(scope, html));
   return function* (text, guidanceId) {
-    const words = text.trim().split(/\s+/);
-    if (!words[0]) return;
-    const pattern = words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-    const search = new RegExp(pattern, 'g');
+    const needle = text.replace(/\s+/g, ' ').trim();
+    if (!needle) return;
     for (const section of sections) {
       if (section.guidanceId !== guidanceId) continue;
-      const { content, chunks } = section;
-      search.lastIndex = 0;
-      let chunk = 0;
-      for (let match = search.exec(content); match; match = search.exec(content)) {
-        const start = match.index, end = start + match[0].length;
+      const { content, chunks, gaps } = section;
+      let chunk = 0, gap = 0;
+      const rawOffset = (offset: number) => {
+        while (gap < gaps.length && gaps[gap].at < offset) gap++;
+        return offset + (gap ? gaps[gap - 1].removed : 0);
+      };
+      for (let at = content.indexOf(needle); at >= 0; at = content.indexOf(needle, at + needle.length)) {
+        const start = rawOffset(at), end = rawOffset(at + needle.length);
         while (chunk < chunks.length && chunks[chunk].end <= start) chunk++;
         const first = chunks[chunk];
         if (!first || first.start >= end) continue;
@@ -66,9 +95,9 @@ export function findHighlightedPassage(scopes: Iterable<HTMLElement>, text: stri
 /** Skip controls and duplicate math between the passage endpoints. */
 export function highlightedTextRuns(range: Range) {
   const root = range.commonAncestorContainer;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = (root.ownerDocument ?? document).createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const runs: { text: Text; from: number; to: number }[] = [];
-  for (let node: Node | null = root instanceof Text ? root : walker.nextNode(); node; node = walker.nextNode()) {
+  for (let node: Node | null = root.nodeType === Node.TEXT_NODE ? root : walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text;
     if (!range.intersectsNode(text) || text.parentElement?.closest(excludedPassageElements)) continue;
     const from = text === range.startContainer ? range.startOffset : 0;
@@ -76,6 +105,16 @@ export function highlightedTextRuns(range: Range) {
     if (from < to) runs.push({ text, from, to });
   }
   return runs;
+}
+
+export function insideCodeBlock(range: Range, element: Element) {
+  if (element.closest('pre')) return true;
+  if (!element.querySelector('pre')) return false;
+  // A drag just past the last line may end in the following paragraph.
+  // Ignore whitespace-only endpoints when identifying the selected block.
+  const runs = highlightedTextRuns(range).filter(({ text, from, to }) => text.data.slice(from, to).trim());
+  const block = runs[0]?.text.parentElement?.closest('pre');
+  return !!block && block.contains(runs.at(-1)!.text);
 }
 
 /** Move only the local reading viewport. DOM rects use screen pixels, while

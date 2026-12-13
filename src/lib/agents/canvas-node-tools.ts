@@ -15,10 +15,47 @@ import { placeTreeFile } from '../canvas-files';
 import { hasNativeOfficeSource } from '../office-formats';
 import { validCanvasPath } from '../canvas-file-layout';
 import { isFileMaterial, openNodeFile } from '../node-files';
+import { isHtmlFile } from '../html-file';
+import { qaNodeTool } from './qa-node-tool';
 
 type EditableKind = 'markdown' | RunnableKind;
 const editableKind = (kind: unknown): kind is EditableKind => kind === 'markdown' || isRunnableKind(kind);
 const readableKind = (kind: unknown) => editableKind(kind) || kind === 'file';
+
+// Sample one mounted original at the requested revision. A node may be
+// off-screen, collapsed or reloading. Never open a reader or load a URL
+// just to answer a metadata request.
+function htmlPreview(nodeId: string, attachmentId: string, revision: string) {
+  if (typeof document === 'undefined') return { status: 'unavailable' };
+  const surfaces = Array.from(document.querySelectorAll<HTMLElement>('[data-html-pages]'))
+    .filter(el => el.dataset.htmlNode === nodeId && el.dataset.htmlRevision === revision
+      && el.querySelector<HTMLIFrameElement>('iframe[data-html-material]')?.dataset.readingAttachment === attachmentId);
+  const surface = surfaces.find(el => !el.querySelector('iframe[data-html-material]:not([data-html-loaded])')) ?? surfaces[0];
+  if (!surface) return { status: 'unavailable' };
+  const frames = surface.querySelectorAll<HTMLIFrameElement>('iframe[data-html-material]');
+  const result = { pages: frames.length, loadedPages: 0, headingsWithReplacementCharacters: 0,
+    mathElements: 0, tables: 0, tablesWithHeaders: 0, imagesLoaded: 0, imagesPending: 0, imagesMissing: 0 };
+  for (const frame of frames) {
+    if (frame.dataset.readingAttachment !== attachmentId || !frame.dataset.htmlLoaded) continue;
+    const doc = frame.contentDocument;
+    if (doc?.URL !== 'about:srcdoc') continue;
+    result.loadedPages++;
+    for (const heading of doc.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+      if (heading.textContent?.includes('\uFFFD')) result.headingsWithReplacementCharacters++;
+    }
+    result.mathElements += doc.querySelectorAll('math').length;
+    for (const table of doc.querySelectorAll('table')) {
+      result.tables++;
+      if (table.querySelector('th')) result.tablesWithHeaders++;
+    }
+    for (const img of doc.images) {
+      if (!img.complete) result.imagesPending++;
+      else if (img.naturalWidth) result.imagesLoaded++;
+      else result.imagesMissing++;
+    }
+  }
+  return result;
+}
 
 function fileNodeResult(node: ThoughtNode) {
   const attachments = node.data.attachments?.filter(isFileMaterial) ?? [];
@@ -64,6 +101,7 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     }
   }
   const versions = new Map<string, ReadVersion>();
+  const qa = qaNodeTool(canvasId);
   let revisionNumber = 0;
 
   function currentCanvas() {
@@ -107,8 +145,9 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected a JSON object.');
     const args = input as Record<string, unknown>;
     if (name === 'canvas_list_nodes') {
-      return { nodes: state.nodes.filter(node => node.id !== nodeId && allowed.has(node.id) && readableKind(node.data.stepKind))
-        .map(({ data }) => ({ nodeNumber: data.nodeNumber, kind: data.stepKind, displayName: data.displayName ?? '',
+      return { nodes: state.nodes.filter(node => node.id !== nodeId
+        && ((allowed.has(node.id) && readableKind(node.data.stepKind)) || qa.read(node)))
+        .map(({ data }) => ({ nodeNumber: data.nodeNumber, kind: data.stepKind ?? 'qa', displayName: data.displayName ?? '',
           preview: (data.stepKind === 'file' ? data.attachments?.[0]?.name ?? '' : data.question.split('\n', 1)[0]).slice(0, 120) })) };
     }
     if (name === 'canvas_read_office' || name === 'canvas_propose_office') {
@@ -125,14 +164,17 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (name === 'canvas_create_node') {
       // A worker may still be completing a turn with the previous tool schema.
       const kind = args.kind === 'note' ? 'markdown' : args.kind;
+      const assertCurrent = () => {
+        assertTurnCurrent?.();
+        const canvas = currentCanvas();
+        if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
+        return canvas;
+      };
+      if (kind === 'qa') return qa.insert(args, assertCurrent);
+      if ('question' in args || 'answer' in args || 'answerFrom' in args) throw new Error('Question and answer fields require kind=qa.');
       if (kind === 'file') {
         if (source !== undefined) throw new Error('File nodes require filePath and do not accept source. Save the native file first.');
         if (!validCanvasPath(args.filePath)) throw new Error('Supply filePath relative to the visible canvas folder, using forward slashes.');
-        const assertCurrent = () => {
-          assertTurnCurrent?.();
-          currentCanvas();
-          if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
-        };
         assertCurrent();
         return placeTreeFile(canvasId, args.filePath, owner.position, {
           displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true, assertCurrent, signal,
@@ -155,6 +197,11 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (!Number.isSafeInteger(args.nodeNumber) || Number(args.nodeNumber) < 1) throw new Error('Supply a positive integer nodeNumber.');
     const node = state.nodes.find(item => item.data.nodeNumber === args.nodeNumber);
     const kind = node?.data.stepKind;
+    const pair = node && qa.read(node);
+    if (pair) {
+      if (name === 'canvas_edit_node') throw new Error('Q&A nodes cannot be edited with canvas tools.');
+      return pair;
+    }
     if (!node || !allowed.has(node.id) || node.id === nodeId || !readableKind(kind)) {
       throw new Error('No available node with that number in this turn. Use canvas_list_nodes.');
     }
@@ -171,12 +218,19 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
         if (!file || !live || live.data.stepKind !== 'file' || !live.data.attachments?.some(item => item.id === attachments[0].id)) {
           throw new Error('The native file is no longer available.');
         }
-        return fileNodeResult({ ...live, data: { ...live.data, attachments: live.data.attachments.map(item =>
+        const result = fileNodeResult({ ...live, data: { ...live.data, attachments: live.data.attachments.map(item =>
           item.id === attachments[0].id ? { ...item, treePath: file.relativePath ?? item.treePath, nodeFileRevision: file.revision } : item) } });
+        qa.remember(live, result.revision);
+        return isHtmlFile(attachments[0])
+          ? { ...result, htmlPreview: htmlPreview(live.id, result.attachmentId, result.revision) } : result;
       });
     }
     if (!editableKind(kind)) throw new Error('This node does not have an editable source.');
-    if (name === 'canvas_read_node') return read(node, kind);
+    if (name === 'canvas_read_node') {
+      const result = read(node, kind);
+      qa.remember(node, result.revision);
+      return result;
+    }
     if (source === undefined && displayName === undefined) throw new Error('Supply source or displayName to edit.');
     const version = versions.get(node.id);
     if (!version || args.revision !== version.revision || version.source !== node.data.question

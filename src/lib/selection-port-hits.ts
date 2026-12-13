@@ -3,11 +3,12 @@ import { useStore as useFlowStore } from '@xyflow/react';
 import { shallow } from 'zustand/shallow';
 import { RESIZE_HIT_SIZE } from './resize-controls';
 import type { Rect } from './frames';
+import { canvasZoom, screenZoom } from './ui-scale';
 
 // Clip only the transparent selection surfaces. The real React Flow handle
 // receives the original mouse or touch event, including at overlapping ports.
 function portClip(bounds: Rect, ports: Rect[], zoom: number) {
-  const margin = RESIZE_HIT_SIZE / zoom;
+  const margin = RESIZE_HIT_SIZE / canvasZoom(zoom);
   const surface = { x: bounds.x - margin, y: bounds.y - margin,
     width: bounds.width + 2 * margin, height: bounds.height + 2 * margin };
   let parts = [surface];
@@ -34,13 +35,14 @@ export function useSelectionPortClips(ids: string[], enabled: boolean, bounds: R
   const members = useFlowStore(state => {
     if (!enabled || !state.nodesConnectable) return [];
     const [panX, panY, zoom] = state.transform;
+    const margin = screenZoom(RESIZE_HIT_SIZE);
     return ids.flatMap(id => {
       const node = state.nodeLookup.get(id);
       if (!node || node.hidden) return [];
       const { x, y } = node.internals.positionAbsolute;
       const left = panX + x * zoom, top = panY + y * zoom;
-      return left + (node.measured.width ?? 0) * zoom < -RESIZE_HIT_SIZE || left > state.width + RESIZE_HIT_SIZE
-        || top + (node.measured.height ?? 0) * zoom < -RESIZE_HIT_SIZE || top > state.height + RESIZE_HIT_SIZE ? [] : [node];
+      return left + (node.measured.width ?? 0) * zoom < -margin || left > state.width + margin
+        || top + (node.measured.height ?? 0) * zoom < -margin || top > state.height + margin ? [] : [node];
     });
   }, shallow);
   const x = bounds?.x, y = bounds?.y, width = bounds?.width, height = bounds?.height;

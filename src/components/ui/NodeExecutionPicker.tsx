@@ -43,6 +43,8 @@ export default function NodeExecutionPicker({ nodeId, revision = false, onOpenCh
 /** Only version-aligned evidence describes a saved answer, even on older imports. */
 function answerExecution(data: Partial<ThoughtData>) {
   const index = data.responseIndex ?? 0;
+  const origin = data.insertedAnswers?.[index]?.origin;
+  if (origin === 'material' || origin === 'assistant') return { kind: origin };
   const author = data.generatedBy?.[index];
   if (author) return { kind: modelExecutionKind(author), runtime: runtimeOf(author) };
   const question = data.questions?.[index] ?? data.question;
@@ -65,6 +67,7 @@ export function NodeExecutionBadge({ data }: { data: Partial<ThoughtData> }) {
     ? answerExecution(data) : { kind: nodeExecutionKind(data), runtime: runtimeOf(data.model) ?? data.agentSession?.runtime };
   return <span className="text-meta text-ink-muted shrink-0" data-node-execution-kind={kind}>
     {kind === 'legacy-agent' && runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'unknown' ? 'insight.usageUnrecorded'
+      : kind === 'material' ? 'nodeExecution.fromMaterial' : kind === 'assistant' ? 'nodeExecution.assembled'
       : kind === 'api' ? 'nodeExecution.api' : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
   </span>;
 }

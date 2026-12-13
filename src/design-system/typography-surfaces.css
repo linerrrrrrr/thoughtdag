@@ -3,7 +3,7 @@
 /* React Flow measures in physical canvas coordinates. Its floating tools
    recover the interface density exactly once inside that coordinate system. */
 [data-type-surface='canvas-viewport'] {
-  zoom: calc(1 / var(--ui-scale));
+  zoom: calc(1 / var(--ui-zoom));
   --ui-vw: 1vw;
   --ui-vh: 1vh;
   --ui-dvh: 1dvh;
@@ -16,10 +16,10 @@
 }
 [data-type-surface='canvas-viewport'] [data-type-surface='canvas-screen-tools'],
 [data-type-surface='canvas-controls'] > .react-flow__controls {
-  zoom: var(--ui-scale);
-  --ui-vw: calc(1vw / var(--ui-scale));
-  --ui-vh: calc(1vh / var(--ui-scale));
-  --ui-dvh: calc(1dvh / var(--ui-scale));
+  zoom: var(--ui-zoom);
+  --ui-vw: calc(1vw / var(--ui-zoom));
+  --ui-vh: calc(1vh / var(--ui-zoom));
+  --ui-dvh: calc(1dvh / var(--ui-zoom));
 }
 
 /* Keep changes to an overview's scale out of unrelated node subtrees. At a
@@ -66,7 +66,7 @@
 /* Node menus are siblings of the camera. Apply the camera and reading scales
    together so text, icons and hit targets match their opener. */
 [data-type-surface='node-model-menu'] {
-  zoom: calc(var(--tdag-zoom, 1) * var(--canvas-conversation-scale, 1));
+  zoom: calc(var(--app-zoom, 1) * var(--tdag-zoom, 1) * var(--canvas-conversation-scale, 1));
 }
 [data-type-surface='node-input'],
 [data-type-surface='node-badge'] {

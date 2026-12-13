@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from 'react';
+import { Minus, Plus } from 'lucide-react';
 import { useT } from '../i18n';
+import { useAppZoom } from '../lib/app-zoom';
 import { useAppearance } from '../lib/appearance';
 import { useUiStore } from '../lib/ui-store';
 import { DETAIL_LEVELS } from '../lib/node-detail';
@@ -49,6 +51,8 @@ function AppearanceChoices<T extends string>({ title, value, options, preview, o
 
 export function InterfacePreferences() {
   const t = useT();
+  const zoom = useAppZoom();
+  const zoomLabel = useId();
   const lighting = useAppearance(state => state.lighting);
   const paper = useAppearance(state => state.paper);
   const wheelPans = useUiStore(state => state.wheelPans);
@@ -59,6 +63,29 @@ export function InterfacePreferences() {
       <div className="settings-field-row" data-menu-language>
         <span className="settings-field-title">{t('lang.label')}</span>
         <div className="settings-appearance-choice"><LangSwitch variant="menu" /></div>
+      </div>
+      <div className="settings-field-row" data-appearance-zoom>
+        <span id={zoomLabel} className="settings-field-title">{t('settingsCanvas.zoom')}</span>
+        <div role="group" aria-labelledby={zoomLabel}
+          className="settings-appearance-choice flex flex-wrap items-center gap-control-gap text-control">
+          <div className="flex items-center overflow-hidden rounded-control border border-line">
+            <button type="button" aria-label={t('settingsCanvas.zoomOut')} disabled={!zoom.canDecrease}
+              onClick={() => zoom.step(-1)} className="grid w-10 place-items-center enabled:hover:bg-wash disabled:opacity-40">
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <output aria-labelledby={zoomLabel} className="grid min-h-control-size w-16 place-items-center border-x border-line font-medium tabular-nums">
+              {zoom.percent}%
+            </output>
+            <button type="button" aria-label={t('settingsCanvas.zoomIn')} disabled={!zoom.canIncrease}
+              onClick={() => zoom.step(1)} className="grid w-10 place-items-center enabled:hover:bg-wash disabled:opacity-40">
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <button type="button" disabled={zoom.percent === 100} onClick={() => zoom.step(0)}
+            className="min-h-control-size self-stretch rounded-control border border-line px-3 text-ink enabled:hover:bg-wash disabled:text-ink-faint">
+            {t('settingsCanvas.zoomReset')}
+          </button>
+        </div>
       </div>
       <div data-appearance-lighting>
         <AppearanceChoices title={t('settingsCanvas.theme')} value={lighting}

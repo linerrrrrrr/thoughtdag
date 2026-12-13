@@ -4,6 +4,7 @@ import App from './App'
 import { bootProjects } from './store/projects'
 import { isViewerMode, bootViewer } from './lib/viewer'
 import { initAppearance } from './lib/appearance'
+import { initAppZoom } from './lib/app-zoom'
 import { installDshSessionsBridge } from './lib/agents/harness-bridge'
 import { ensureAgentHost } from './lib/agents/host'
 import { onDiskStorageError } from './lib/disk-storage'
@@ -11,6 +12,7 @@ import { toast, useUiStore } from './lib/ui-store'
 import { bindDocumentLanguage, t } from './i18n'
 
 initAppearance()
+initAppZoom()
 const stopLanguageSync = bindDocumentLanguage()
 import.meta.hot?.dispose(stopLanguageSync)
 const stopStorageAlerts = onDiskStorageError(conflict => {

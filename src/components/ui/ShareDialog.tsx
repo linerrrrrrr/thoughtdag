@@ -1,12 +1,11 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileDown, ImageDown, Share2, X } from 'lucide-react';
+import { FileDown, Share2, X } from 'lucide-react';
 import { useUiStore } from '../../lib/ui-store';
 import { exportActiveProjectJson } from '../../lib/export';
 import { useT } from '../../i18n';
 
-// Share a canvas as a file or a thought-map image.
 export default function ShareDialog() {
   const open = useUiStore((s) => s.shareDialogOpen);
   const t = useT();
@@ -31,7 +30,7 @@ export default function ShareDialog() {
         </div>
 
         <p className="text-control text-ink-muted mb-3">{t('share.fileNote')}</p>
-        <div className="flex items-center gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => void exportActiveProjectJson({ sharedReadonly: readonlyMark })}
             data-share-fullfile
@@ -45,20 +44,6 @@ export default function ShareDialog() {
               className="accent-[color:var(--color-accent)]" />
             {t('share.readonlyMark')}
           </label>
-        </div>
-
-        {/* The thought-map console owns image export and captions. */}
-        <div className="border-t border-line pt-3">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => { close(); useUiStore.getState().setThoughtMapOpen(true); }}
-              data-share-thought-map
-              className="text-control px-3 py-1.5 rounded-control bg-accent/10 text-accent hover:bg-accent/20 transition-colors flex items-center gap-1.5 font-medium"
-            >
-              <ImageDown size={13} strokeWidth={1.75} />
-              {t('tmap.export')}
-            </button>
-          </div>
         </div>
       </div>
     </div>

@@ -15,7 +15,7 @@
     },
     "src/App.tsx": {
       "ReactFlow": "canvas-viewport",
-      "[data-map-dock]": "canvas-screen-tools"
+      "[data-continue-pill]": "canvas-screen-tools"
     },
     "src/design-system/StyleGuide.tsx": {
       "[data-node-detail-level]": "canvas-geometry",

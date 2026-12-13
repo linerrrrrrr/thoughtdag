@@ -4,6 +4,7 @@ import { hasNativeOfficeSource } from './office-formats';
 import { normalizeConversationGraph } from './normalize-graph';
 import { splitLegacyFileNodes } from './single-file-nodes';
 import { isViewerMode } from './viewer-mode';
+import { insertedOrigins } from './answer-assets';
 
 export { isViewerMode };
 
@@ -76,6 +77,7 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
         ...n.data,
         isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
         codexVisuals: undefined,
+        insertedAnswers: insertedOrigins(n.data),
         attachments: (n.data.attachments ?? []).map(viewerAttachment),
         promptGuidance: n.data.promptGuidance?.map(record => ({
           ...record, attachments: (record.attachments ?? []).map(viewerAttachment),

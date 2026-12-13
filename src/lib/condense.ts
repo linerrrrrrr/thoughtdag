@@ -306,9 +306,8 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
 // ── The background runner: lives at module level so closing the window
 // never cancels a build. Progress flows through uiStore.condenseRun; the
 // editing guard (condenseGuard) holds the graph still while it runs.
-import { useUiStore } from './ui-store';
+import { toast, useUiStore } from './ui-store';
 import { t as i18nT } from '../i18n';
-import { toast } from './ui-store';
 
 let runCounter = 0;
 
@@ -344,11 +343,7 @@ export async function startCondenseRun(picked: CondenseSegment[], lang: 'zh' | '
     const res = buildCondensedCopy(picked, distillates, lang);
     if (runCounter !== token) return;
     useUiStore.getState().setCondenseRun({ status: 'done', streaming: '', distillIds: res.distillIds });
-    // completion is when sharing intent peaks — one unobtrusive offer
-    toast('success', i18nT('condense.copyReady'), 8000, {
-      label: i18nT('tmap.export'),
-      run: () => useUiStore.getState().setThoughtMapOpen(true),
-    });
+    toast('success', i18nT('condense.copyReady'), 8000);
   } catch (err) {
     if (runCounter !== token) return;
     useUiStore.getState().setCondenseRun({ status: 'error', error: err instanceof Error ? err.message : String(err) });

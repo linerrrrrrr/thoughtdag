@@ -28,7 +28,9 @@ export function StreamingFileText({ parts, canvas = false, fill = false }: {
   </>;
 }
 
-export default function FileTextPreview({ nodeId, attachment, fill }: { nodeId: string; attachment: Attachment; fill?: boolean }) {
+export default function FileTextPreview({ nodeId, attachment, fill, actionsHost }: {
+  nodeId: string; attachment: Attachment; fill?: boolean; actionsHost?: HTMLElement | null;
+}) {
   const project = useProjects(state => state.activeId) ?? 'default';
   const preview = useFileEditPreview(project, nodeId, attachment.id);
   const text = attachment.extractedText || (attachment.opaqueFile ? '' : attachment.content);
@@ -37,7 +39,7 @@ export default function FileTextPreview({ nodeId, attachment, fill }: { nodeId: 
   const html = isHtmlFile(attachment) ? attachment.content : '';
   if (!html && !text) return null;
   return <div className={`${viewportClass} ${fill ? '' : 'max-h-[380px]'}`} data-content-body>
-    {html ? <HtmlMaterialView source={html} canvas /> : (
+    {html ? <HtmlMaterialView source={html} canvas nodeId={nodeId} attachmentId={attachment.id} actionsHost={actionsHost} /> : (
       <pre data-file-text-preview={attachment.id}
         data-cursor="text" className="whitespace-pre-wrap break-words text-control text-ink-muted font-mono">{text.slice(0, 12000)}</pre>
     )}

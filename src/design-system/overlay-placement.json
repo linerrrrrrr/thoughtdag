@@ -322,6 +322,15 @@
       "evidence": [],
       "surfaces": [
         {
+          "id": "canvas-file-context",
+          "name": "画布文件右键菜单与打开方式",
+          "entry": "在画布文件树中右键文件、文件夹或空白处，或选中一项后按菜单键或 Shift + F10",
+          "natural": "主菜单从指针或当前行下方展开。打开方式在对应选项旁展开。",
+          "fallback": "先测量主菜单并为子菜单留出一侧。靠边时向窗口内调整，空间不足时菜单内部滚动。",
+          "coexistence": "保留画布文件面板。重命名在原行编辑，属性和删除确认在窗口中央打开。",
+          "evidence": ["src/components/CanvasFileMenu.tsx#data-canvas-file-menu", "src/components/CanvasFileMenu.tsx#data-canvas-file-apps"]
+        },
+        {
           "id": "node-context",
           "name": "节点右键菜单",
           "entry": "编辑态右键节点或选区中命中的节点",
@@ -383,6 +392,14 @@
         "src/lib/use-dismissable-layer.ts#useDismissableLayer"
       ],
       "surfaces": [
+        {
+          "id": "canvas-file-properties",
+          "name": "画布文件属性",
+          "entry": "在画布文件右键菜单中选择属性，或在文件树中按 Alt + Enter",
+          "natural": "在窗口中央显示文件或文件夹的属性，关闭后可继续操作文件树。",
+          "fallback": "窗口四边留出 16 个界面单位，长路径可换行，内容过高时滚动。",
+          "evidence": ["src/components/CanvasFileMenu.tsx#data-canvas-file-properties"]
+        },
         {
           "id": "workspace-settings",
           "name": "工作区设置",
@@ -447,20 +464,9 @@
           "entry": "「更多操作」中的分享入口",
           "natural": "窗口中央。",
           "fallback": "宽度取 480 个界面单位与窗口宽度 92% 的较小值。",
-          "coexistence": "从分享进入思路地图时关闭分享框。",
+          "coexistence": "导出文件后分享框保持打开，可调整只读标记后再次导出。",
           "evidence": [
             "src/components/ui/ShareDialog.tsx#data-share-dialog"
-          ]
-        },
-        {
-          "id": "thought-map",
-          "name": "思路地图",
-          "entry": "画布缩远后的底部地图入口、分享画布、时间线总览或凝练后的操作",
-          "natural": "窗口中央，预览与导出选项共用同一面板。",
-          "fallback": "宽高受视口限制，面板可滚动，内部预览保留自己的尺寸。",
-          "evidence": [
-            "src/components/ui/ThoughtMapDialog.tsx#data-thought-map",
-            "src/lib/condense.ts#setThoughtMapOpen(true)"
           ]
         },
         {
@@ -501,7 +507,7 @@
           "entry": "画布时间条上的总览按钮",
           "natural": "窗口中央，按时间浏览节点活动。",
           "fallback": "框高为界面视口的 80%，列表内部滚动。",
-          "coexistence": "转入思路地图前关闭时间线。",
+          "coexistence": "选择时间线记录时关闭总览，画布定位到对应节点。",
           "evidence": [
             "src/components/ui/TimelineOverviewModal.tsx#data-timeline-overview-dialog",
             "src/components/ui/TimelineBar.tsx#data-timeline-overview-btn"
@@ -971,9 +977,9 @@
   "related": [
     {
       "name": "画布底边、左边与工具栏上的常驻或条件控件",
-      "position": "缩远时的思路地图入口贴可用画布底边居中，时间条贴左边并为底部控制条预留高度。小地图、缩放工具与待处理请求按钮也是位置审查的邻居。",
+      "position": "缩远时「继续上次思路」贴可用画布底边居中，时间条贴左边并为底部控制条预留高度。小地图、缩放工具与待处理请求按钮也是位置审查的邻居。",
       "evidence": [
-        "src/App.tsx#data-map-dock",
+        "src/App.tsx#data-continue-pill",
         "src/index.css#.canvas-timeline {",
         "src/components/CanvasControls.tsx#data-canvas-controls",
         "src/components/ui/WaitingPill.tsx#data-waiting-pill",

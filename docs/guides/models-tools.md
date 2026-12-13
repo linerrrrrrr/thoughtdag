@@ -7,18 +7,21 @@ Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Ans
 For local agents, open **Settings → Agent execution**. Check the active canvas at the top. Open **Local connection** to see detected agents, inspect their model counts, or run discovery again.
 
 - **Working directory** lists the folders shared by local agents on this canvas. The first entry is the fixed canvas folder. Agents use its `.thoughtdag/work/` subfolder for intermediate files. Choose **Add folder** and select a folder, or paste its absolute path in a regular browser. Hover over a shortened path to see the full path. Removing a folder ends sharing and keeps the files on disk.
+- **Canvas rules** creates or locates this canvas’s `AGENTS.md` node. You can also use the left toolbar. An existing file needs confirmation before it becomes active. Write your goals, constraints and acceptance criteria, then choose **Save**. Starting with the next turn, agents on this canvas receive the saved text each turn. No wire or copy in an additional folder is needed. API chats do not receive the rules automatically.
 - **Agent permissions** apply to one agent on this canvas. Expand its row to choose how it handles approvals. Choose **Use local settings** to clear an override. An agent’s actual permissions still apply to shared directories.
 - **Default agent reasoning effort** applies to every canvas on this device. Choose from the levels each agent reports. If an agent has multiple model sources, expand its row to set a source’s own level or follow the agent. You can override that choice for one turn before sending. Models fall back to their own defaults if they do not support a level.
 
 Changes take effect on the next turn. Open **Canvas files** in the toolbar for reading materials and deliverables.
 
-![The model-interface window with provider, plan, local-runtime, and custom-endpoint choices; the API-key field is empty and shows no real credential](../model-connect-en.png)
+Choose **Stop attaching** under **Canvas rules** to keep the file and node without sending the rules automatically. Saving empty text, archiving the node or deleting it also stops automatic inclusion. Previously sent rules remain in session history.
+
+![Answer model settings with connection options and an empty API key field](../model-connect-en.png)
 
 The upper-left toolbar shows the **default model for new nodes**. Open the model menu, expand a provider or agent and select a model to change the default. To use a different model for one node, select it in that node’s question composer. The shortcut in the model menu opens **Settings → Answer model**, where you can choose the default and manage API connections. Under **Models and tools**, **Decision model** manages auxiliary decisions. **Search, vision & memory** contains web search, image recognition and memory.
 
 ![The canvas model picker with models grouped by source](../model-capabilities-en.png)
 
-Each answer version records the model that produced it. Local models can run without sending model requests to a remote provider; remote costs and retention follow the endpoint you connect.
+Generated answers record the model used for each version. Completed Q&A pairs placed on the canvas show their origin. Local models can run without sending model requests to a remote provider. Remote costs and retention follow the endpoint you connect.
 
 ## Respond while using another app
 
@@ -34,6 +37,15 @@ Existing output belongs to the last run. Select **Run** on the code node to exec
 
 You can also ask Codex to place document files on the canvas. For example, “Split this .docx by chapter and add each chapter as a file node.” It saves the chapter files in the canvas folder and creates a native file node for each one. The nodes retain the original files and use the same reading and editing controls as files added through **Canvas files**. Refer to a file node's number when requesting later changes to its document.
 
+### Turn material into a Q&A
+
+Choose Codex on the open canvas and connect a material or name its number. Try “Create a new Q&A node from the HTML report in #20. Use ‘How does the target method work?’ as the question and use the report body as the answer.”
+
+- **From material** copies a saved Markdown node or converts a local HTML file node to Markdown. Supported figures in HTML are saved with the answer. Local links to files such as PDFs and ZIP archives still depend on the original directory and may break if you move the files. If you manually edited the text provided to the model, only that saved text is copied.
+- **Compiled by assistant** identifies a composed answer. Try “Explain the main conclusion of #20 in three sentences and save it as a new Q&A node.”
+
+The new pair stands on its own. You can ask a follow-up or undo the insertion in one step. The original material, conversation and connections stay intact. Inserting the pair makes no additional model request. If the source changes after the agent reads it, check the latest version before trying again.
+
 ## Enable search and tools
 
 Every ask box has **web search** and **scholarly search** switches. They determine which retrieval capabilities the generation may use; the model still decides whether to call them for the question. Search progress and supported references remain with the answer. Enable only the tools needed for the current task.
@@ -46,7 +58,7 @@ Ambient memory admits selected long-lived facts in three categories: preferences
 
 Use the global memory switch, category controls, import/export, or deletion when persistent background context is not appropriate. Machine steps and generated guides are not admitted as ambient memory.
 
-![The memory manager labels preference, project, and identity memories and lets you edit, import, export, or disable them](../memory-manager-en.png)
+![Memory settings and the sections for preferences, identity, and projects](../memory-manager-en.png)
 
 Use the memory manager to inspect the entries admitted as ambient memory. Graph wires and ambient memory remain separate layers; conversation details do not display a context tree.
 

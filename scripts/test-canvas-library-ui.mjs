@@ -17,6 +17,8 @@ const executablePath = process.env.CHROME_PATH ?? [
 ].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser');
 const output = await mkdtemp(join(tmpdir(), 'thoughtdag-library-ui-'));
+// Allow four full-size canvases and room to drag the directory divider.
+const desktopViewport = { width: 1680, height: 1000 };
 
 function graph(id, question) {
   return { version: 1, nodes: [{ id, type: 'thought', position: { x: 100, y: 120 }, data: {
@@ -139,15 +141,20 @@ async function checkPageInsets(page, label, inlineInset, requireScroll = false) 
       const bottom = top + el.clientHeight * scale;
       const path = el.querySelector('.canvas-library-path');
       const results = el.querySelector('[data-collection-part="items"], .canvas-library-empty');
-      const anchors = [path, el.querySelector('.canvas-library-titlebar'),
-        ...el.querySelectorAll('.canvas-library-group-heading, [data-collection-part="items"], .canvas-library-empty')].filter(Boolean);
+      const anchors = [path, el.querySelector('.canvas-library-titlebar')];
       const edges = anchors.map(anchor => {
         const rect = anchor.getBoundingClientRect();
         return { name: anchor.className || anchor.dataset.collectionPart, left: rect.left - left, right: right - rect.right };
       });
-      const resultCards = [...el.querySelectorAll('[data-canvas-library-card]')];
-      if (resultCards.length) {
-        edges.push({ name: 'first card', left: resultCards[0].getBoundingClientRect().left - left });
+      for (const section of el.querySelectorAll('[data-collection-part="section"]')) {
+        const box = section.getBoundingClientRect();
+        edges.push({ name: 'section', left: box.left - left, right: right - box.right });
+        for (const child of section.children) {
+          const rect = child.getBoundingClientRect();
+          edges.push({ name: child.className, left: rect.left - box.left, right: box.right - rect.right, expected: 0 });
+        }
+        const first = section.querySelector('[data-canvas-library-card], [data-library-folder-stack]');
+        if (first) edges.push({ name: 'first item', left: first.getBoundingClientRect().left - box.left, expected: 0 });
       }
       const firstInset = path.getBoundingClientRect().top - top;
       scrollTo(el.scrollHeight);
@@ -165,9 +172,9 @@ async function checkPageInsets(page, label, inlineInset, requireScroll = false) 
     const expected = logical * sample.scale;
     assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${edge} inset ${actual}px, expected ${expected}px`);
   };
-  for (const { name, left, right } of sample.edges) {
-    if (left !== undefined) near(name + ' left', left, inlineInset);
-    if (right !== undefined) near(name + ' right', right, inlineInset);
+  for (const { name, left, right, expected = inlineInset } of sample.edges) {
+    if (left !== undefined) near(name + ' left', left, expected);
+    if (right !== undefined) near(name + ' right', right, expected);
   }
   near('top', sample.top, 16);
   if (requireScroll) assert.ok(sample.scrolled, label + ': exercise the actual end of a scrolling collection');
@@ -189,14 +196,15 @@ async function checkCardSpacing(page, label) {
     const body = item.querySelector('.canvas-library-card-body');
     const actions = item.querySelector('.canvas-library-card-actions');
     const path = item.querySelector('.canvas-library-card-path');
+    const grid = item.closest('[data-collection-part="items"]');
     const scale = item.currentCSSZoom;
     const ruler = document.createElement('div');
+    // Read both dimensions in one layout, before any motion rules can interpolate a change.
+    ruler.style.width = 'var(--spacing-control-size)';
     ruler.style.height = 'var(--collection-detail-gap)';
     ruler.style.position = 'absolute';
     item.append(ruler);
-    const gap = rect(ruler).height;
-    ruler.style.height = 'var(--spacing-control-size)';
-    const controlHeight = rect(ruler).height;
+    const { height: gap, width: controlHeight } = rect(ruler);
     ruler.remove();
     const bodyStyle = getComputedStyle(body);
     const firstTrack = parseFloat(bodyStyle.gridTemplateRows.split(' ')[0]) * scale;
@@ -205,7 +213,7 @@ async function checkCardSpacing(page, label) {
     return {
       id: item.dataset.canvasLibraryCard, top: rect(item).top, bottom: rect(item).bottom,
       group: item.closest('[data-collection-part="section"]').getAttribute('aria-labelledby'),
-      gridGap: parseFloat(getComputedStyle(item.closest('[data-collection-part="items"]')).rowGap) * scale,
+      gridGap: parseFloat(getComputedStyle(grid).rowGap) * scale, gridWidth: rect(grid).width / scale,
       nameGap: rect(uuid).top - (firstTrackTop + firstTrack), gap,
       titleCenterOffset: rect(title).top + rect(title).height / 2 - (firstTrackTop + firstTrack / 2),
       nameHeight: rect(item.querySelector('[data-library-name]')).height, controlHeight,
@@ -217,7 +225,8 @@ async function checkCardSpacing(page, label) {
       menuCount: item.querySelectorAll('[data-library-card-menu]').length,
       directActions: actions.querySelectorAll('button').length,
       previewCount: item.querySelectorAll('[data-library-preview]').length,
-      ratio: rect(item).width / rect(item).height,
+      width: rect(item).width / scale, ratio: rect(item).width / rect(item).height,
+      bodyHeight: rect(body).height,
     };
   }));
   let rowTop = null, rowBottom = null, currentGroup = null;
@@ -230,7 +239,12 @@ async function checkCardSpacing(page, label) {
     assert.equal(sample.hasUuid, true, 'Every canvas card exposes its compact UUID');
     assert.equal(sample.directActions, 5, 'Rename, archive/restore, duplicate, move and delete remain directly reachable');
     assert.equal(sample.previewCount, 1, 'A separate overview entry is visible on every card');
-    assert.ok(Math.abs(sample.ratio - 5 / 3) < .015, 'Whole cards retain a 5:3 ratio');
+    assert.ok(Math.abs(sample.width - Math.min(390, sample.gridWidth)) <= 1,
+      'A 390px card contracts only when a single column needs to fit the viewport');
+    assert.ok(Math.abs(sample.ratio - 25 / 16) < .015, 'Whole cards retain a 25:16 ratio');
+    const expectedBodyHeight = 2 * sample.controlHeight + gap + 2 * inset;
+    assert.ok(Math.abs(sample.bodyHeight - expectedBodyHeight) < .75,
+      `${label} / ${id}: two control rows, gap and insets measure ${sample.bodyHeight}px, expected ${expectedBodyHeight}px`);
     assert.equal(sample.menuCount, 0, 'Card actions do not require an overflow menu');
     assert.ok(Math.abs(bottomGap - inset) <= .75,
       `${label} / ${id}: bottom inset after visible content ${bottomGap}px, expected ${inset}px`);
@@ -362,6 +376,81 @@ async function move(page, projectId, destination) {
   await folder(page, '').click();
   await runCardAction(page, projectId, /^移动画布/);
   await page.locator('[data-library-move-to="' + destination + '"]').click();
+}
+
+async function checkFolderStack(page, id, name, count) {
+  const before = await activeGraph(page);
+  const section = library(page).locator(`main section[data-library-section-folder="${id}"]`);
+  const stack = section.locator(`button[data-library-folder-stack="${id}"]`);
+  await stack.waitFor();
+  const previews = section.locator('[data-canvas-library-card]');
+  const firstIds = await previews.evaluateAll(items => items.map(el => el.dataset.canvasLibraryCard));
+  assert.equal(firstIds.length, 3, 'Only three canvases precede the folder stack');
+  const row = await section.locator('[data-canvas-library-card], [data-library-folder-stack]')
+    .evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
+  assert.equal(row.length, 4);
+  assert.ok(row.every((box, i) => Math.abs(box.y - row[0].y) < 1 && (!i || box.x > row[i - 1].right)),
+    'The stack occupies the fourth slot on the same row');
+  assert.ok(row.every(box => Math.abs(box.width - row[0].width) < 1 && Math.abs(box.height - row[0].height) < 1),
+    'The stack and ordinary cards have matching dimensions');
+  if (id) await stack.click();
+  else await stack.press('Enter');
+  await library(page).getByRole('heading', { level: 1, name, exact: true }).waitFor();
+  await waitForCards(page, count);
+  assert.equal(await library(page).locator('[data-library-folder-stack]').count(), 0);
+  const expanded = await cards(page).evaluateAll(items => items.map(el => ({
+    id: el.dataset.canvasLibraryCard, ...el.getBoundingClientRect().toJSON(),
+  })));
+  assert.deepEqual(expanded.slice(0, 3).map(item => item.id), firstIds, 'Opening the folder preserves its preview order');
+  assert.ok(expanded.slice(0, 4).every((box, i) => Math.abs(box.y - expanded[0].y) < 1 && (!i || box.x > expanded[i - 1].right)),
+    'The opened folder shows four canvases across');
+  if (count > 4) assert.ok(expanded[4].y > expanded[0].bottom && Math.abs(expanded[4].x - expanded[0].x) < 1,
+    'The fifth canvas starts the next row');
+  assert.deepEqual(await activeGraph(page), before, 'Entering a folder does not switch the active canvas');
+  console.log(`PASS ${name}: stack opens all ${count} canvases in a four-column grid`);
+}
+
+async function checkFolderRows(page, researchId, longFolderName) {
+  await folder(page, 'all').click();
+  await waitForCards(page, 4);
+  await checkPageInsets(page, 'Folder rows', 40);
+  const sections = library(page).locator('main section[data-library-section-folder]');
+  const rows = await sections.evaluateAll(items => items.map(el => el.getBoundingClientRect().toJSON()));
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((box, i) => !i || box.y > rows[i - 1].bottom), 'Small folders and unfiled canvases each occupy their own row');
+
+  // The empty end of the second row belongs to that folder.
+  const source = await card(page, 'legacy-active').boundingBox();
+  const second = sections.nth(1);
+  const grid = await second.locator('.canvas-library-grid').boundingBox();
+  await page.mouse.move(source.x + 40, source.y + 32);
+  await page.mouse.down();
+  await page.mouse.move(grid.x + grid.width - 24, grid.y + 40, { steps: 10 });
+  await second.locator('.is-drag-placeholder').waitFor({ state: 'attached' });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await sections.locator('.is-drag-placeholder').waitFor({ state: 'detached' });
+  assert.ok(await sections.last().locator('[data-canvas-library-card="legacy-active"]').isVisible());
+
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1400, height: viewport.height });
+  await library(page).locator('[data-library-nav-toggle]').waitFor();
+  await checkPageInsets(page, 'Folder rows with directory drawer', 35);
+  await page.setViewportSize({ width: 375, height: viewport.height });
+  const research = library(page).locator(`main section[data-library-section-folder="${researchId}"]`);
+  await research.locator('[data-library-folder-stack]').waitFor();
+  assert.equal(await research.locator('[data-canvas-library-card]').count(), 0, 'A single available slot holds the entire two-canvas folder');
+  assert.equal(await cards(page).count(), 2, 'A single canvas still uses an ordinary card');
+  await checkPageInsets(page, 'Single-column folder rows', 16);
+  const longName = sections.getByRole('button', { name: longFolderName, exact: true });
+  await longName.hover();
+  await page.locator('.tdag-tooltip').waitFor();
+  assert.equal(await page.locator('.tdag-tooltip').innerText(), longFolderName);
+  await page.setViewportSize(viewport);
+  await waitForCards(page, 4);
+  await research.locator('.canvas-library-group-open').press('Enter');
+  await waitForCards(page, 2);
+  console.log('PASS one row per folder, trailing drop area, narrow stacks, clipped title hint and keyboard entry');
 }
 
 function file(name, backup) {
@@ -534,6 +623,7 @@ async function checkBackgroundCardActions(page) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready(page);
   await openLibrary(page);
+  await folder(page, '').click();
   assert.equal(await title.innerText(), '另一份计划');
   await rename();
   await editor.fill(name);
@@ -569,7 +659,7 @@ async function checkLastActiveCardActions(page) {
     const { projects, activeId } = useProjects.getState();
     for (const p of projects.filter(p => p.id !== activeId && !p.archived)) await setProjectArchived(p.id, true);
   });
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(desktopViewport);
   await openLibrary(page);
   await folder(page, 'all').click();
   await runCardAction(page, before.id, /^Archive canvas/);
@@ -599,7 +689,7 @@ async function checkLastActiveCardActions(page) {
 }
 
 async function checkExistingFileEntries(page, folderId) {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(desktopViewport);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready(page);
   const before = await activeGraph(page);
@@ -652,7 +742,7 @@ try {
   const origin = new URL(url).origin;
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({
-    viewport: { width: 1400, height: 900 }, locale: 'zh-CN', reducedMotion: 'reduce', serviceWorkers: 'block', acceptDownloads: true,
+    viewport: desktopViewport, locale: 'zh-CN', reducedMotion: 'reduce', serviceWorkers: 'block', acceptDownloads: true,
   });
   await context.route('**/*', route => {
     const request = new URL(route.request().url());
@@ -676,10 +766,9 @@ try {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await ready(page);
   await checkLibraryEntryPoints(page);
-  await folder(page, '').click();
-  await waitForCards(page, 4);
+  await checkFolderStack(page, '', '未归类', 4);
   const populatedHeadingGap = await checkCollectionHierarchy(page, 'Chinese light desktop');
-  await checkPageInsets(page, 'Chinese light desktop', 35);
+  await checkPageInsets(page, 'Chinese light desktop', 40);
   await page.screenshot({ path: join(output, 'light-zh-collection.png') });
   await checkBackgroundCardActions(page);
 
@@ -687,10 +776,10 @@ try {
   const emptySection = library(page).getByRole('region', { name: '文件夹内的画布', exact: true });
   const emptyMessage = emptySection.getByText('这里还没有画布。', { exact: true });
   await emptyMessage.waitFor();
-  await checkPageInsets(page, 'Empty folder', 35);
-  await page.setViewportSize({ width: 1400, height: 150 });
-  await checkPageInsets(page, 'Empty folder, short window', 35, true);
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await checkPageInsets(page, 'Empty folder', 40);
+  await page.setViewportSize({ ...desktopViewport, height: 150 });
+  await checkPageInsets(page, 'Empty folder, short window', 40, true);
+  await page.setViewportSize(desktopViewport);
   const [emptyBox, headingBox] = await Promise.all([
     emptySection.locator('.canvas-library-empty').boundingBox(),
     emptySection.locator('.canvas-library-group-heading').boundingBox(),
@@ -708,7 +797,7 @@ try {
   await move(page, 'legacy-research', researchId);
   await move(page, 'legacy-archive', researchId);
   await move(page, 'legacy-other', otherId);
-  await folder(page, researchId).click();
+  await checkFolderRows(page, researchId, longFolderName);
   await runCardAction(page, 'legacy-archive', /^归档画布/);
   await folder(page, researchId).click();
   await waitForCards(page, 1);
@@ -736,6 +825,8 @@ try {
   const first = file('第一份.thoughtdag.json', { ...interview, name: named });
   await pickFiles(page, [empty, first]);
   await waitForCards(page, 4);
+  // The last card can render before the picker finishes writing its files.
+  await library(page).locator('[data-library-upload][aria-busy="false"]:enabled').waitFor();
   const second = file('第二份.json', { ...graph('second-interview', '拖入加入的第二份'), name: named });
   await dropFiles(page, [second, file('损坏.thoughtdag.json', '{')]);
   await waitForCards(page, 5);
@@ -788,6 +879,8 @@ try {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await folder(page, 'all').click();
   await page.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
+  await checkFolderStack(page, researchId, '用户研究', 5);
+  await folder(page, 'all').click();
   await checkCardSpacing(page, 'Chinese dark desktop');
   await page.screenshot({ path: join(output, 'dark-zh-desktop.png') });
   await page.setViewportSize({ width: 1920, height: 600 });
@@ -818,6 +911,10 @@ try {
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.canvas-library-main')).paddingInlineStart === '12px',
     undefined, { timeout: 4000 });
   await checkPageInsets(page, '280px, compact page', 12);
+  await checkCardSpacing(page, '280px, compact card');
+  const compactControls = cards(page).first().locator('[data-library-preview], [data-project-uuid], .canvas-library-card-actions button');
+  assert.equal(await compactControls.count(), 7, 'The narrowest card keeps its overview, UUID and five direct actions');
+  for (const control of await compactControls.all()) await control.click({ trial: true });
   await page.setViewportSize({ width: 375, height: 812 });
   await nav.click();
   await folder(page, researchId).click();

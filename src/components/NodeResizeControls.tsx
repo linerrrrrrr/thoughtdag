@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStore as useFlowStore, useStoreApi, useUpdateNodeInternals } from '@xyflow/react';
 import { useStore } from '../store';
-import { useCanvasEditing } from '../lib/canvas-editing';
+import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
+import { hasSelectionModifier } from '../lib/canvas-selection';
 import { condenseGuard } from '../lib/condense-guard';
 import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
 import { createResizeGesture, effectiveNodeGeometry, restoreResizeGeometry } from '../lib/node-geometry';
@@ -56,12 +57,17 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
     return { ...original, measured: { width: box.width / zoom, height: box.height / zoom } };
   };
   const start = (event: PointerEvent<HTMLButtonElement>, edge: ResizeEdge) => {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || gesture.current || unavailable || multi || condenseGuard()) return;
+    if (event.button !== 0 || gesture.current || unavailable || multi || condenseGuard()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Decide at press time so changing modifiers mid-drag cannot toggle the object.
+    if (hasSelectionModifier(event)) {
+      toggleNodeSelection(id);
+      return;
+    }
     const state = useStore.getState();
     const original = state.nodes.find(node => node.id === id);
     if (!original || original.selectable === false) return;
-    event.preventDefault();
-    event.stopPropagation();
     event.currentTarget.focus({preventScroll: true});
     event.currentTarget.setPointerCapture(event.pointerId);
     const zoom = flow.getState().transform[2];
@@ -128,7 +134,10 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
       onPointerDown={event => start(event, edge)} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
       onClick={event => { event.stopPropagation(); if (edge === 'bottom' && event.detail === 0) fitHeight(); }}
-      onDoubleClick={event => { event.stopPropagation(); if (edge === 'bottom') fitHeight(); }}
+      onDoubleClick={event => {
+        event.stopPropagation();
+        if (edge === 'bottom' && !hasSelectionModifier(event)) fitHeight();
+      }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         if (gesture.current) {

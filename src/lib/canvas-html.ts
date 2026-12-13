@@ -10,6 +10,7 @@ import { canvasHtmlAssets, mathStyles } from './canvas-html-assets';
 import { escapeHtml, renderNodeReadingHtml } from './canvas-html-content';
 import { captureNativeGraph } from './canvas-html-native-graph';
 import { readDesignRuleTokens } from './design-rule-tokens';
+import { canvasZoom } from './ui-scale';
 import { canvasFunctionStyles } from './canvas-function-styles';
 import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { captureCanvasSurface, clonePassiveElement } from './canvas-html-surface';
@@ -45,8 +46,9 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   flow.dataset.exportCamera = JSON.stringify(surface.camera);
   flow.dataset.exportTypography = JSON.stringify(typography);
   if (context) flow.dataset.exportFunctionContext = JSON.stringify(context);
-  flow.style.setProperty('--tdag-zoom', String(surface.camera.zoom));
-  for (const [key, value] of Object.entries(canvasFunctionStyles(typography, context)(surface.camera.zoom))) {
+  const zoom = canvasZoom(surface.camera.zoom);
+  flow.style.setProperty('--tdag-zoom', String(zoom));
+  for (const [key, value] of Object.entries(canvasFunctionStyles(typography, context)(zoom))) {
     flow.style.setProperty(key, String(value));
   }
   flow.dataset.readerMode = readerMode;

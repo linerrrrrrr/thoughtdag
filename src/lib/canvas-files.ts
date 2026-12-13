@@ -3,14 +3,35 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import type { Attachment, ThoughtNode } from '../types';
 import { t } from '../i18n';
-import { canvasFiles, type FileBinding } from './managed-document-file';
+import { canvasFiles, type CanvasFileEntry, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { newNodeWidth } from './node-geometry';
 import { placeNewNodes } from './layout';
 import { officeFormat, officeMime } from './office-formats';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
-export const useFilePanel = create<{ canvasId?: string; target?: FileTarget }>(() => ({}));
+export interface FileClipboard extends CanvasFileEntry {
+  canvasId: string;
+  mode: 'cut' | 'copy';
+  // Capture identity on copy/cut without blocking selection of the destination.
+  identity: Promise<string | undefined>;
+}
+export type FileCommand = 'open' | 'reader' | 'default' | 'choose' | 'newFolder' | 'cut' | 'copy' | 'paste' | 'rename' | 'delete' | 'properties';
+export function fileShortcut(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): FileCommand | undefined {
+  if (event.shiftKey) return;
+  const key = event.key.toLowerCase();
+  if (event.metaKey || event.ctrlKey) {
+    if (event.altKey) return;
+    if (key === 'x') return 'cut';
+    if (key === 'c') return 'copy';
+    if (key === 'v') return 'paste';
+    return;
+  }
+  if (event.altKey) return key === 'enter' ? 'properties' : undefined;
+  if (key === 'f2') return 'rename';
+  if (key === 'delete') return 'delete';
+}
+export const useFilePanel = create<{ canvasId?: string; target?: FileTarget; clipboard?: FileClipboard }>(() => ({}));
 export const closeFilePanel = () => useFilePanel.setState({ canvasId: undefined, target: undefined });
 export function showFilePanel(target?: FileTarget) {
   const canvasId = useProjects.getState().activeId;

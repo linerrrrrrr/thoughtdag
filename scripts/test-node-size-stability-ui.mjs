@@ -209,6 +209,20 @@ try {
       { id: 'text-1', name: 'sample.txt', type: 'text/plain', size: materialText.length, content: materialText },
     ] } : kind === 'link' ? { linkTitle: 'Material preview' } : {};
     await seed({ kind, question: materialText, response: '', extra });
+    for (const width of [1240, 1, 180, 520]) {
+      await page.evaluate(({ id, width }) => window.__store.getState().setSelectionGeometry([id], { width }), { id, width });
+      const size = await snapshot();
+      assert.deepEqual([size.width, size.wrapper[0], size.card[0]], [width, width, width], kind + ' shares the saved width with its wrapper');
+      if (width === 180) {
+        const header = node().locator('.material-header');
+        assert.ok(await header.evaluate(el => {
+          const [identity, actions] = el.children;
+          const end = identity.getBoundingClientRect().right;
+          return end <= actions.getBoundingClientRect().left && actions.scrollWidth <= actions.clientWidth;
+        }), kind + ' header leaves room for its actions');
+        await header.locator('[data-open-export-reader]').click({ trial: true });
+      }
+    }
     const body = node().locator('[data-content-body]').first();
     const overflow = () => body.evaluate(element => element.scrollHeight - element.clientHeight);
     assert.ok(await overflow() > 2, `Default ${kind} preview has a bounded height`);
@@ -217,7 +231,11 @@ try {
     await node().locator('[data-node-resize="height"]').dblclick({ position: { x: 35, y: 4 } });
     await settle();
     assert.ok(await overflow() <= 2, `Fitted ${kind} preview shows all rendered content`);
-    if (kind === 'markdown') await openAndClose('fitted Markdown node edit', '[data-content-body]', '[data-markdown-editor] button', 2);
+    if (kind === 'markdown') {
+      // Bring the bottom editor actions of the fitted long note into the viewport.
+      await page.evaluate(() => window.__rf.fitView({ padding: .12, duration: 0 }));
+      await openAndClose('fitted Markdown node edit', '[data-content-body]', '[data-markdown-editor] button', 2);
+    }
   }
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n7sAAAAASUVORK5CYII=';
   await seed({ kind: 'file', response: '', question: '', extra: { attachments: [

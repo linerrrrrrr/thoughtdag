@@ -29,6 +29,7 @@ import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
 import { HtmlMaterialView } from './HtmlMaterialView';
 import { webSourceUrl } from '../lib/html-material';
+import { revealHtmlHighlight } from '../lib/html-highlights';
 import { isHtmlFile } from '../lib/attachments';
 import { NotebookView } from './NotebookView';
 import { isNotebook } from '../lib/notebook';
@@ -334,6 +335,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const [view, setView] = useState<'original' | 'text' | 'digest'>(documentAttachment
     ? (pdfAtt ? 'original' : 'text')
     : imageAtts.length || htmlAtt || nbAtt || linkHtml ? 'original' : 'text');
+  const htmlOriginal = view === 'original' && !pdfAtt ? htmlAtt?.content || linkHtml : undefined;
   // image view zoom: 1 = fit the column; beyond it the row scrolls sideways
   const [imgZoom, setImgZoom] = useState(1);
   // zoomed past the column, the mouse drags the picture around: horizontal
@@ -368,7 +370,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const [ask, setAsk] = useState<{
     text: string; range?: Range; page: number | null; x: number; y: number; targetNodeId?: string;
     attachmentId?: string; guidanceId?: string; geometry?: SelectionGeometry;
-    sourceVersion?: string | number; sourceText?: string;
+    sourceVersion?: string | number; sourceText?: string; htmlSource?: string;
     pdfSelection?: { attachment: Attachment; pages: PageSelection[] };
   } | null>(null);
   const askPages = ask?.page != null && !ask.geometry?.officeTarget?.sheet ? formatAnchorPages(ask.page, ask.geometry?.additionalPages) : null;
@@ -668,12 +670,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     }
   };
 
-  const canMarkBody = !editingMarkdown && !documentAttachment && !previewParts && view === 'text' && !!textBody.trim()
+  const canMarkBody = !editingMarkdown && !documentAttachment && !previewParts && !exportBody
+    && (!!htmlOriginal || (view === 'text' && !!textBody.trim()))
     && (conversationTurn ? canHighlightConversation(data) : canHighlightText(data));
   const materialHighlighter = useTextHighlighter({
     nodeId: node.id,
     materialTurn: conversationTurn ?? 'response',
-    scopeKey: `${draftPrefix}:${view}:${textBody}`,
+    scopeKey: htmlOriginal ?? `${draftPrefix}:${view}:${textBody}`,
     enabled: canMarkBody && !collapsed,
     surfaceRef: bodyRef,
   });
@@ -757,6 +760,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   if (ask && ((ask.targetNodeId && (!quotedTurn || ask.sourceVersion !== readerVersion(quotedTurn.data)))
     || (!ask.targetNodeId && ask.sourceVersion !== undefined && ask.sourceVersion !== version)
     || (ask.sourceText !== undefined && (previewParts || ask.sourceText !== textBody))
+    || (ask.htmlSource !== undefined && (previewParts || ask.htmlSource !== htmlOriginal))
     || (ask.pdfSelection && ask.pdfSelection.attachment !== pdfAtt))) setAsk(null);
   const [followDraft, setFollowDraft] = useSessionDraft(`${draftPrefix}:follow:${JSON.stringify([threadId, lastTurn?.id, lastTurn && readerVersion(lastTurn.data)])}`);
   const submitFollow = () => {
@@ -778,7 +782,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     surfaceRef: railRef,
   });
   useDismissableLayer({
-    open: !!ask, refs: [askRef, materialHighlighter.buttonRef, railHighlighter.buttonRef, pdfPenRef], onDismiss: () => setAsk(null),
+    open: !!ask, refs: [askRef, materialHighlighter.buttonRef, railHighlighter.buttonRef, pdfPenRef],
+    onDismiss: () => {
+      if (ask?.htmlSource) ask.range?.startContainer.ownerDocument?.getSelection()?.removeAllRanges();
+      setAsk(null);
+    },
   });
   const pendingPassage = ask?.range ? { text: ask.text, range: ask.range } : undefined;
   const questionLabel = t('panel.question'), responseLabel = t('panel.response'), turnLabel = t('recall.turn');
@@ -840,7 +848,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       if (dock.collapsed) setExpandedForJump(true);
       // Legacy text highlights may refer to the extracted copy of a native file.
       setReadDocumentCopy(!!editableAttachment && !mark.documentMarkId);
-      setView(mark.page ? 'original' : 'text');
+      setView(mark.page || mark.htmlAnchor ? 'original' : 'text');
     } else if (pdfAtt) setView('original');
     else if (editableAttachment) {
       setReadDocumentCopy(false);
@@ -858,6 +866,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       let target: Range | Element | null;
       if (!mark) {
         target = body.querySelector(`[data-page="${landing.page}"]`);
+      } else if (mark.htmlAnchor) {
+        if (revealHtmlHighlight(body, mark) === undefined) return false;
+        setLanding(null);
+        return true;
       } else if (mark.page && mark.documentMarkId) {
         if (!revealMountedPdfHighlight(body, mark)) return false;
         setLanding(null);
@@ -882,7 +894,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     if (attempt()) return;
     // Lazy PDF pages and rich document bodies arrive after the reader's shell.
     const observer = new MutationObserver(() => { if (attempt()) observer.disconnect(); });
-    observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-pdf-sized', 'style'] });
+    observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-pdf-sized', 'data-html-loaded', 'style'] });
     return () => observer.disconnect();
   }, [landing, nativeOffice, editableAttachment, view, collapsed]);
 
@@ -943,6 +955,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       buttonRef={materialHighlighter.buttonRef}
       onClick={() => {
         if (!materialHighlighter.active && railHighlighter.active) railHighlighter.toggle();
+        if (htmlOriginal) setClipMode(false);
         setAsk(null);
         materialHighlighter.toggle(pendingPassage);
       }}
@@ -1186,7 +1199,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 )}
                 {(pdfAtt || imageAtts.length > 0 || htmlAtt || linkHtml) && view === 'original' && !isViewerMode && (
                   <button
-                    onClick={() => { setAsk(null); setClipMode(v => !v); }}
+                    onClick={() => {
+                      if (materialHighlighter.active) materialHighlighter.toggle();
+                      setAsk(null);
+                      setClipMode(v => !v);
+                    }}
                     data-reader-clip-toggle aria-pressed={clipMode} data-tooltip={clipMode ? undefined : t('reader.clipTitle')}
                     className="reader-heading-action"
                   >
@@ -1303,16 +1320,15 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             </Suspense>
           )}
 
-          {view === 'original' && !pdfAtt && htmlAtt && (
-            <HtmlMaterialView key={htmlAtt.id} source={htmlAtt.content} onSelect={(s) => setAsk(s ? { ...s, attachmentId: htmlAtt.id } : null)} clipMode={clipMode} onClipped={handleClipped} />
+          {htmlOriginal && (
+            <HtmlMaterialView key={htmlAtt?.id ?? node.id} source={htmlOriginal} baseUrl={htmlAtt ? undefined : data.linkUrl}
+              nodeId={node.id} attachmentId={htmlAtt?.id} highlighter={materialHighlighter}
+              onSelect={previewParts ? undefined : s => setAsk(s ? { ...s, attachmentId: htmlAtt?.id, htmlSource: htmlOriginal } : null)}
+              clipMode={clipMode} onClipped={handleClipped} />
           )}
 
           {view === 'original' && !pdfAtt && !htmlAtt && nbAtt && (
             <NotebookView key={nbAtt.id} att={nbAtt} />
-          )}
-
-          {view === 'original' && !pdfAtt && !htmlAtt && linkHtml && (
-            <HtmlMaterialView key={node.id} source={linkHtml} baseUrl={data.linkUrl} onSelect={(s) => setAsk(s ? { ...s } : null)} clipMode={clipMode} onClipped={handleClipped} />
           )}
 
           {imagePane}

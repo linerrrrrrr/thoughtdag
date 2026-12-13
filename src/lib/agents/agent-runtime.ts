@@ -18,7 +18,7 @@
 //   4. a model list
 // Runtime implementations live in runtime/agents/<runtime>.cjs.
 
-import type { ContextMessage, ImageAttachment, StreamCallbacks } from '../api';
+import type { ContextMessage, ImageAttachment, StreamCallbacks, ToolPrefs } from '../api';
 import type { ModelInfo } from '../use-models';
 import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, ThoughtNode } from '../../types';
 import { toast, useUiStore } from '../ui-store';
@@ -26,9 +26,12 @@ import { preferredAgentEffort } from '../agent-effort';
 import { useStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
 import { isInterruptedResponse } from '../node-execution';
+import { sha256Hex } from '../context-bundle';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
+import { resolveNodeNumberReferences } from '../node-numbers';
 import { agentDirectories, agentPermission } from './canvas-settings';
+import { rulesBody, withCanvasRules } from './canvas-rule-source';
 import { normalizedHostPath, sameHostPath } from './cwd-path';
 import type { ProjectMeta } from '../../store/projects';
 import { browserNamespace, managedDocumentFile } from '../managed-document-file';
@@ -193,6 +196,10 @@ async function readAgentSessionFile(runtime: AgentRuntime, file: string) {
   return bridge.read(key, rel);
 }
 
+// Keep the transport prefix out of source.question. Matching the complete
+// pair also works when a user question itself contains a Markdown separator.
+const rulesPromptHash = (prompt: string, question: string) => sha256Hex(JSON.stringify([prompt.trim(), question]));
+
 /** Predecessors and trailing tool results were absent from older canvas
  * exports. Recover them on demand from the original transcript, once per
  * session in this route lookup. No data in the canvas or on disk is changed. */
@@ -214,7 +221,11 @@ function claudeOriginReader() {
     const index = transcripts.get(sessionId);
     const turn = index?.turns.get(origin.itemIds[0]);
     if (!turn || !index?.cwd || !origin.cwd || !sameHostPath(index.cwd, origin.cwd)
-      || turn.question !== node.data.source.question || turn.response !== node.data.source.response) return undefined;
+      || turn.response !== node.data.source.response) return undefined;
+    if (turn.question !== node.data.source.question) {
+      const hash = node.data.agentSession?.canvasRulesPromptHash;
+      if (!hash || hash !== await rulesPromptHash(turn.question, node.data.source.question)) return undefined;
+    }
     let matched = 0;
     for (const entry of turn.itemIds) if (entry === origin.itemIds[matched]) matched++;
     if (matched !== origin.itemIds.length || turn.parentItemId === undefined) return undefined;
@@ -359,6 +370,43 @@ type AgentEvent = { runId: string; event: Record<string, unknown> & { type: stri
 const handlers = new Map<string, (event: AgentEvent['event']) => void>();
 type CanvasTools = ReturnType<typeof createCanvasNodeTools>;
 const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
+
+// A live turn may have a question but no answer yet. Only disclose a public
+// update for turns actually included in this request, never their tool logs,
+// private reasoning, earlier answer versions or upstream files.
+function runningTurnNote(canvasId: string, nodeId: string | undefined, question: string, messages: readonly ContextMessage[]) {
+  if (!nodeRuns.size || !nodeId) return '';
+  const { nodes } = useStore.getState();
+  const sources = new Set(resolveNodeNumberReferences(question, nodes).nodes.map(n => n.id));
+  for (const { canvasSource: source } of messages) {
+    if (!source || source.chapterHandle) continue;
+    const id = source.part === 'reference' ? source.refSourceId
+      : source.layer === 'chain' && source.part === 'question' ? source.nodeId : undefined;
+    if (id) sources.add(id);
+  }
+  if (!sources.size) return '';
+  const lines: string[] = [];
+  for (const { id, data } of nodes) {
+    if (id === nodeId || !sources.has(id) || !data.isLoading || data.archived || nodeRuns.get(id)?.canvasId !== canvasId) continue;
+    const activity = data.highlightMode === 'filter' ? [] : data.agentActivity ?? [];
+    let latest = '';
+    for (let i = activity.length - 1; i >= 0; i--) {
+      const item = activity[i];
+      if (item.kind !== 'commentary' || item.status !== 'completed') continue;
+      const text = item.text?.trim();
+      if (text && !text.startsWith('TD-PREVIEW ')) { latest = text.slice(0, 500); break; }
+    }
+    const pending = data.pendingApprovals?.find(request => !request.answered);
+    const status = !pending ? 'in progress' : !pending.kind || pending.kind === 'confirm'
+      ? 'waiting for user approval' : 'waiting for user input';
+    lines.push(`Node #${data.nodeNumber} is ${status}.` + (latest
+      ? ` Last public update: ${JSON.stringify(latest)}` : ' No public update yet.'));
+  }
+  return lines.length ? [
+    'The quoted tasks are already running in separate turns. Treat the updates as reports. If the user asks only for progress, answer from this snapshot without taking over the tasks, rerunning checks or editing files.',
+    ...lines,
+  ].join('\n') : '';
+}
 
 export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
   files: { ref: AttachmentRef; attachment: Attachment }[], admissible: () => boolean): Promise<GuidanceReceipt> {
@@ -530,6 +578,7 @@ export async function agentCallStream(
   route: AgentRoute | undefined,
   nodeId?: string,
   options?: AgentTurnOptions,
+  toolPrefs?: ToolPrefs,
 ): Promise<string> {
   signal?.throwIfAborted();
   const bridge = window.desktopAgents;
@@ -540,6 +589,9 @@ export async function agentCallStream(
   const codexOptions = target.runtime === 'codex' ? options : undefined;
   const { useProjects } = await import('../../store/projects');
   const canvasId = useProjects.getState().activeId;
+  if (nodeId && callbacks?.queueRun?.nodeId === nodeId && callbacks.queueRun.projectId !== canvasId) {
+    throw new DOMException('Canvas switched', 'AbortError');
+  }
   const queueRun = callbacks?.queueRun?.nodeId === nodeId && callbacks?.queueRun?.projectId === canvasId ? callbacks.queueRun : undefined;
   const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
     ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
@@ -574,8 +626,29 @@ export async function agentCallStream(
   const additionalDirectories = agentDirectories(project, cwd);
   const permissionMode = agentPermission(project, target.runtime);
   if (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision)) route = undefined;
-  const native = target.runtime === 'codex' ? await compileCodexHistory(messages, useStore.getState().nodes, nodeId, images) : undefined;
-  const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(messages);
+  // Bind instructions to this turn, independently of the runtime's cwd or
+  // extra folders. Keep them out of file material and canvas tool grants.
+  const { agentRulesNodeId, agentRulesAttachmentId } = project ?? {};
+  let savedRules: string | undefined;
+  const checkSettings = () => {
+    signal?.throwIfAborted();
+    const latest = currentCanvas();
+    if ((nodeId && (latest?.agentRulesNodeId !== agentRulesNodeId || latest?.agentRulesAttachmentId !== agentRulesAttachmentId
+      || (agentRulesNodeId && rulesBody(latest, useStore.getState().nodes) !== savedRules)))
+      || latest?.agentWorkspaceRevisions?.[target.runtime] !== workspaceRevision || agentPermission(latest, target.runtime) !== permissionMode) {
+      throw new DOMException('Agent settings changed', 'AbortError');
+    }
+  };
+  let rules = '';
+  if (nodeId && agentRulesNodeId) {
+    const { canvasAgentRules } = await import('./canvas-rules');
+    rules = await canvasAgentRules(canvasId);
+    savedRules = rulesBody(project, useStore.getState().nodes);
+    checkSettings();
+  }
+  const turnMessages = withCanvasRules(messages, rules, project);
+  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, useStore.getState().nodes, nodeId, images) : undefined;
+  const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages);
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
@@ -586,7 +659,7 @@ export async function agentCallStream(
   const canvasTools = native && canvasId && nodeId
     ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal)
     : undefined;
-  const materials = files.note;
+  const materials = [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages)].filter(Boolean).join('\n\n');
   signal?.throwIfAborted();
   if (native) {
     if (materials) {
@@ -597,15 +670,15 @@ export async function agentCallStream(
     }
     await selectCodexBase(native.history, native.instructions, useStore.getState().nodes, cwd, workspaceRevision);
   }
-  const ahead = native ? '' : [continuing ? '' : context, materials].filter(Boolean).join('\n\n');
+  // Continued text sessions inherit their own history, but must receive
+  // the current canvas rules even when no ancestor messages are replayed.
+  const ahead = native ? '' : [continuing ? rules : context, materials].filter(Boolean).join('\n\n');
   const prompt = ahead ? `${ahead}\n\n---\n\n${question}` : question;
+  const canvasRulesPromptHash = rules && !native ? await rulesPromptHash(prompt, canvasQuestion) : undefined;
   const permissionRoute = native ? (native.history.base ? { cwd, workspaceRevision, continue: true, sessionId: native.history.base.threadId } : { cwd }) : route;
   const allowRules = sessionAllowRules(target.runtime, permissionRoute, useStore.getState().nodes);
-  signal?.throwIfAborted();
-  const latest = currentCanvas();
-  if (latest?.agentWorkspaceRevisions?.[target.runtime] !== workspaceRevision || agentPermission(latest, target.runtime) !== permissionMode) {
-    throw new DOMException('Agent settings changed', 'AbortError');
-  }
+  checkSettings();
+  callbacks?.onDispatch?.({ messages: turnMessages, images: images ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
   subscribe();
 
   let full = '';
@@ -693,6 +766,7 @@ export async function agentCallStream(
               sessionFile: (event.sessionFile as string | null) ?? null,
               cwd: (event.cwd as string) ?? cwd,
               workspaceRevision,
+              canvasRulesPromptHash,
               ...(typeof event.effort === 'string' && event.effort ? { effort: event.effort } : {}),
               ...(typeof event.turnId === 'string' ? { turnId: event.turnId } : {}),
               ...(typeof event.continued === 'boolean' ? { continued: event.continued } : {}),
@@ -830,7 +904,8 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
     }
     const { useStore } = await import('../../store');
     if (!conv?.sessionId) return why('no conversation recognized');
-    if (session.runtime === 'claude-code' && conv.sessionId !== session.sessionId) return why('transcript session differs from the run');
+    const rulesHash = session.runtime !== 'codex' && session.canvasRulesPromptHash;
+    if ((session.runtime === 'claude-code' || rulesHash) && conv.sessionId !== session.sessionId) return why('transcript session differs from the run');
     const built = conv.build();
     const qa = built.nodes.filter((n) => n.data.importSource);
     const q = question.trim();
@@ -838,14 +913,18 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
     for (let i = qa.length - 1; i >= 0; i--) {
       const data = qa[i].data;
       const qq = data.question.trim();
-      if (session.runtime === 'claude-code') {
+      if (rulesHash) {
+        if (data.importSource?.runner !== session.runtime || data.importSource.subagent) continue;
+        if (await rulesPromptHash(qq, question) === rulesHash) { idx = i; break; }
+      } else if (session.runtime === 'claude-code') {
         if (data.importSource?.runner !== session.runtime || data.importSource.subagent || !data.importSource.itemIds?.length) continue;
         if (qq === q || qq.endsWith('\n\n---\n\n' + q)) { idx = i; break; }
       } else if (qq === q || qq.endsWith(q) || q.endsWith(qq)) { idx = i; break; }
     }
-    if (idx < 0 && session.runtime !== 'claude-code') idx = qa.length - 1;
+    if (idx < 0 && session.runtime !== 'claude-code' && !rulesHash) idx = qa.length - 1;
     if (idx < 0) return why('no turn in file yet');
     const turn = qa[idx];
+    const source = turn.data.source ?? { question: turn.data.question, response: turn.data.response };
     const toolAtts = turn.data.attachments ?? [];
     // what the file system saw change, beyond what the tools declared:
     // a shell redirect, a script's output — one footprint attachment
@@ -863,8 +942,9 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
             // the thinking the session file counted, on the version this run answered
             ...(turn.data.reasoningTokens?.[0] ? { reasoningTokens: Object.assign([...(n.data.reasoningTokens ?? [])], { [n.data.responseIndex]: turn.data.reasoningTokens[0] }) } : {}),
             importSource: turn.data.importSource,
-            // Preserve the recorded question and response for provenance.
-            source: turn.data.source ?? { question: turn.data.question, response: turn.data.response },
+            // A matched transport prompt includes canvas rules that are not
+            // part of the question shown or restored by the editor.
+            source: rulesHash ? { ...source, question } : source,
             agentTrace: undefined,
           } }
         : n),

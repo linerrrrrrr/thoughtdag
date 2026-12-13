@@ -27,6 +27,7 @@ interface DesktopBridge {
   offlineEvaluation?: boolean;
   startupLighting?: 'light' | 'dark' | 'system';
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
+  pageZoom?: { factor: () => number; step: (direction: -1 | 0 | 1) => void };
   closeWindow?: () => Promise<void>;
   setWaiting?: (notice: WaitingNotice | null) => void;
   onWaitingAction?: (cb: (action: WaitingAction) => void) => () => void;

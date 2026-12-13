@@ -30,6 +30,20 @@ Editable attachments have ordinary files in the visible canvas folder. Each prom
 
 Codex turns with a live canvas can list, read, create, and edit canvas nodes through native dynamic tools. The host routes each `item/tool/call` to the renderer that owns the run and returns its result through the same request. Edits target the visible node number and the revision returned by a read. A legacy thread without the current tool definitions starts a new thread with the compiled native history. Later turns can resume that thread with its registered tools.
 
+### Placing a completed question and answer
+
+When the person explicitly requests a completed pair, use `canvas_create_node` with `kind: "qa"`, a nonempty `question`, an optional `displayName`, and exactly one answer input. For an authored Markdown answer, pass `answer` directly. To copy a saved Markdown node or convert a local HTML file node, call `canvas_read_node` first and use the returned node number and exact revision in `answerFrom`.
+
+```json
+{ "kind": "qa", "question": "How does the target method work?", "answerFrom": { "nodeNumber": 20, "revision": "<from canvas_read_node>" } }
+```
+
+This operation adds one independent node. It never sends a prompt, attaches a session, changes edges or updates an existing answer. Source identity, version, pending text edits, active canvas and turn are checked before insertion. A successful receipt includes the assigned number, answer length, stored figure count, local HTML link count and omission counts. For a material copy, `sourceFormat` is `markdown`, `html` or `edited-text`. The last value means the person's saved text took precedence over the HTML. Local links still depend on the source directory. A receipt does not verify their destinations. Report omissions. If a write was applied but persistence failed, do not repeat it.
+
+Only unchanged pairs created during this turn can be listed or read back as Q&A. They are never editable by this tool. Use `npm run test:agent-canvas-nodes` and `npm run test:agent-qa` for the tool and rendering regressions. See the [canvas tool design](../../docs/reference/canvas-agent-tools.md).
+
+### Placing native files
+
 To place a finished document on the canvas, save it in the visible canvas folder and call `canvas_create_node` with `kind: "file"`, its `filePath`, and an optional `displayName`. `filePath` is relative to that folder, uses forward slashes, and identifies an existing file; omit `source`. For example, after saving `../../chapters/01.docx` from `.thoughtdag/work/`, call:
 
 ```json

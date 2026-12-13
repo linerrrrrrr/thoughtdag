@@ -4,7 +4,7 @@
 
 [Box-select the nodes](/guides/canvas-projects#multi-selection-toolbar), then choose **Merge summary** to keep the originals and create a synthesis. Choose **Merge & delete** only when you also intend to remove the selected originals from the canvas.
 
-<img src="../organize-merge-en.png" alt="Two nodes selected on a real ThoughtDAG canvas, with Merge Summary and Merge and Delete in the toolbar" width="100%" loading="lazy"/>
+<img src="../organize-merge-en.png" alt="Two selected nodes with the merge actions in the selection properties panel" width="100%" loading="lazy"/>
 
 For **Merge & delete**, check the number of original nodes before confirming. Only those originals are removed after a complete synthesis. Unselected descendants stay on the canvas. If generation is interrupted or an original changes while you wait, the originals stay too.
 

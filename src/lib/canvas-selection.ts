@@ -1,10 +1,14 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { savedDocxRulerEdges } from './docx-ruler-data';
-import { frameMembers, isFrameNode, nodeRect, type Rect } from './frames';
+import { frameMembers, isFrameNode, nodeRect, nodesRect, type Rect } from './frames';
 
 export type SelectionTarget = 'nodes' | 'edges' | 'frames';
 
 export type CanvasFragment = { nodes: ThoughtNode[]; edges: ThoughtEdge[] };
+
+export function hasSelectionModifier(event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
+  return event.ctrlKey || event.metaKey || event.shiftKey;
+}
 
 /** Capture the selected nodes and the saved endpoints of their internal connections. */
 export function canvasSelectionFragment(nodes: ThoughtNode[], edges: ThoughtEdge[], nodeIds: string[]): CanvasFragment {
@@ -88,6 +92,19 @@ export function resolveSelectionGeometry(nodes: ThoughtNode[], pickedIds: string
   const spatial = selectedSpatialObjects(nodes, ids, region ? new Set(region.frameIds) : ids);
   const move = selectionMoveRoots(spatial, region ? target : null);
   return { move, resize: region && target === 'nodes' ? spatial.nodes : move };
+}
+
+const SELECTION_PADDING_PX = 8;
+
+/** Only explicit multi-picks get a fitted outline. A drawn range already owns its whitespace. */
+export function fittedSelectionBounds(picked: ThoughtNode[], zoom: number): Rect | undefined {
+  if (picked.length < 2) return;
+  const bounds = nodesRect(picked)!;
+  const padding = SELECTION_PADDING_PX / zoom;
+  return {
+    x: bounds.x - padding, y: bounds.y - padding,
+    width: bounds.width + 2 * padding, height: bounds.height + 2 * padding,
+  };
 }
 
 /** Size edits keep the captured range and members. A rigid move carries the marquee. */

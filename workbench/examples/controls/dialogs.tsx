@@ -9,7 +9,6 @@ import OfficeReviewDialog from '../../../src/components/ui/OfficeReviewDialog';
 import ReleaseNotesDialog from '../../../src/components/ui/ReleaseNotesDialog';
 import WhatsNewDialog from '../../../src/components/ui/WhatsNewDialog';
 import ShareDialog from '../../../src/components/ui/ShareDialog';
-import ThoughtMapDialog from '../../../src/components/ui/ThoughtMapDialog';
 import TimelineOverviewModal from '../../../src/components/ui/TimelineOverviewModal';
 import HighlightsOverviewModal from '../../../src/components/ui/HighlightsOverviewModal';
 import MaterialsOverviewModal from '../../../src/components/ui/MaterialsOverviewModal';
@@ -18,10 +17,9 @@ import WorkspaceSettings from '../../../src/components/ui/WorkspaceSettings';
 import { Reopen } from './feedback';
 
 const locate = (id: string) => useStore.getState().setSelectedNodeId(id);
-function TimelineOverview() { return <><TimelineOverviewModal onLocate={locate} /><ThoughtMapDialog /></>; }
+function TimelineOverview() { return <TimelineOverviewModal onLocate={locate} />; }
 function Highlights() { return <HighlightsOverviewModal onLocate={locate} />; }
 function Materials() { return <MaterialsOverviewModal onLocate={locate} />; }
-function Share() { return <><ShareDialog /><ThoughtMapDialog /></>; }
 function MemoryManager() { return <><MemoryManagerModal /><WorkspaceSettings /></>; }
 
 function dialog(View: ComponentType, label: string, start: () => void) {
@@ -53,8 +51,7 @@ export const ProviderForm = dialog(WorkspaceSettings, '添加 API 连接', () =>
   ui().setApiKeyModalOpen(true, 'providers');
 });
 export const History = dialog(ReleaseNotesDialog, '查看版本记录', () => ui().setReleaseNotesOpen(true));
-export const ShareMenu = dialog(Share, '打开分享菜单', () => ui().setShareDialogOpen(true));
-export const Map = dialog(ThoughtMapDialog, '打开思维图导出', () => ui().setThoughtMapOpen(true));
+export const ShareMenu = dialog(ShareDialog, '打开分享画布', () => ui().setShareDialogOpen(true));
 export const TimelineList = dialog(TimelineOverview, '打开时间线', () => ui().setTimelineOverviewOpen(true));
 export const HighlightsList = dialog(Highlights, '打开高亮总览', () => ui().setHighlightsOverviewOpen(true));
 export const FilesList = dialog(Materials, '打开材料总览', () => ui().setMaterialsOverviewOpen(true));

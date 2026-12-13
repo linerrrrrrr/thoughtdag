@@ -1,4 +1,5 @@
 import { canvasHtmlAssets } from './canvas-html-assets';
+import { htmlInkOverlay } from './html-highlights';
 
 // Material, graph geometry and camera navigation are supplied by the exporter.
 // The surrounding application is copied without React, the store or native actions.
@@ -120,9 +121,13 @@ async function passiveCopy(source: Node, ctx: CopyOptions): Promise<Node | null>
     try {
       const body = source.hasAttribute('srcdoc') && source.contentDocument?.body;
       if (body) {
-        const { toPng } = await import('html-to-image');
-        picture = await toPng(body, { width: source.clientWidth, height: source.clientHeight, pixelRatio: 1,
+        const { toCanvas } = await import('html-to-image');
+        const { clientWidth: width, clientHeight: height } = source;
+        const paintInk = htmlInkOverlay(body, width, height);
+        const canvas = await toCanvas(body, { width, height, pixelRatio: 1,
           preferredFontFormat: 'woff2', style: { margin: '0', transform: 'translateY(-' + source.contentWindow!.scrollY + 'px)' } });
+        paintInk?.(canvas);
+        picture = canvas.toDataURL();
       }
     } catch { /* Cross-origin frames cannot be read back. */ }
     return asPicture(source, copy, picture, ctx.document);

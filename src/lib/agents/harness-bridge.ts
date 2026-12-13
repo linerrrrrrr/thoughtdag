@@ -90,7 +90,7 @@ async function activeCanvasCwd(): Promise<string | null> {
 }
 
 /** `permission`: the canvas's mode for this turn (absent = ask, the session as set). */
-type HarnessRoute = { cwd?: string; session?: string; forkSession?: string; forkAnchor?: string; permission?: 'auto' | 'allow' };
+type HarnessRoute = { cwd?: string; session?: string; forkSession?: string; forkAnchor?: string; extraContext?: string; permission?: 'auto' | 'allow' };
 
 /** Route an unchanged tail to its own session; fork older turns by their anchor. */
 export async function harnessOutbound(nodeId: string, model: string | undefined): Promise<HarnessRoute | undefined> {

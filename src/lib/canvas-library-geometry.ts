@@ -107,59 +107,46 @@ export interface LibraryPanelMetrics {
   divider: number;
   edge: number;
   border: number;
-  narrow: boolean;
+  compact: boolean;
   collapsed: boolean;
 }
-export interface LibraryPanelWidths { nav: number; panel: number }
-export type LibraryPanelPreferences = Partial<LibraryPanelWidths>;
-export type LibraryResizeKind = 'nav' | 'panel';
-/** An omitted boundary follows the responsive default. Changing one boundary
- * must not freeze the measured width of the other one into a preference. */
-export function updateLibraryPanelPreference(preferred: LibraryPanelPreferences, kind: LibraryResizeKind, value?: number): LibraryPanelPreferences {
-  const next = { ...preferred };
-  if (value === undefined) delete next[kind];
-  else next[kind] = value;
-  return next;
+export interface LibraryPanelWidths {
+  nav: number;
+  panel: number;
+  navMin: number;
+  navMax: number;
+  narrow: boolean;
+  columns: number;
 }
-export function libraryPanelChrome(metrics: LibraryPanelMetrics) {
-  return metrics.insetStart + metrics.insetEnd + metrics.scrollbar + metrics.edge + metrics.border;
+
+/** Layout v1 may also contain a manual outer width. Only the directory is
+ * resizable, so restoring that setting can never change the collection. */
+export function libraryNavPreference(stored: unknown): number | undefined {
+  if (!stored || typeof stored !== 'object' || !('navWidth' in stored)) return;
+  const { navWidth } = stored;
+  return typeof navWidth === 'number' && Number.isFinite(navWidth) && navWidth > 0 ? navWidth : undefined;
 }
-export function libraryPanelLimits(widths: LibraryPanelWidths, metrics: LibraryPanelMetrics) {
+
+/** Reserve the grid before allocating the directory. Round the collection
+ * alone so even fractional pointer deltas move both edges by the same amount. */
+export function constrainLibraryPanels(preferredNav: number | undefined, metrics: LibraryPanelMetrics): LibraryPanelWidths {
+  const { viewport, peek, cardWidth, gap, divider, compact, collapsed } = metrics;
   const scale = metrics.scale > 0 ? metrics.scale : 1;
-  const navMin = 224 / scale, navMax = 360 / scale, navDefault = 288 / scale;
-  const navVisible = !metrics.narrow && !metrics.collapsed;
-  const chrome = libraryPanelChrome(metrics), navigation = navVisible ? widths.nav + metrics.divider : 0;
-  const viewportMax = Math.max(0, metrics.viewport - metrics.peek);
-  const natural = Math.ceil(navigation + metrics.cardWidth * 3 + metrics.gap * 2 + chrome);
-  const panelDefault = Math.min(viewportMax, natural);
-  // A narrower sidebar leaves the live outer boundary where the user put it.
-  // Keep that allocation inside the handle's bounds until an outer resize or
-  // responsive remeasure; resetting still chooses the current three-card fit.
-  const panelMax = Math.min(viewportMax, Math.max(natural, widths.panel));
-  const panelMin = Math.min(panelMax, Math.ceil(navigation + metrics.cardWidth + chrome));
-  const availableNav = metrics.narrow || metrics.collapsed ? navMax
-    : Math.max(navMin, Math.min(navMax, Math.floor(widths.panel - metrics.divider - metrics.cardWidth - chrome)));
-  return {
-    nav: { min: navMin, max: availableNav, default: libraryClamp(navDefault, navMin, availableNav) },
-    panel: { min: panelMin, max: panelMax, default: panelDefault },
-  };
+  const chrome = metrics.insetStart + metrics.insetEnd + metrics.scrollbar + metrics.edge + metrics.border;
+  const available = Math.max(0, viewport - (compact ? 0 : peek));
+  const natural = Math.ceil(4 * cardWidth + 3 * gap + chrome);
+  const collection = compact ? available : Math.min(available, natural);
+  const roomForNav = available - collection - divider;
+  const navMin = 224 / scale;
+  const narrow = compact || roomForNav < navMin;
+  const navMax = narrow ? 360 / scale : Math.min(360 / scale, roomForNav);
+  const nav = libraryClamp(preferredNav ?? 288 / scale, navMin, navMax);
+  const panel = collection + (narrow || collapsed ? 0 : nav + divider);
+  const columns = libraryClamp(Math.floor((collection - chrome + gap) / (cardWidth + gap)), 1, 4);
+  return { nav, panel, navMin, navMax, narrow, columns };
 }
-export function constrainLibraryPanels(preferred: LibraryPanelPreferences, metrics: LibraryPanelMetrics): LibraryPanelWidths {
-  const scale = metrics.scale > 0 ? metrics.scale : 1;
-  const maxViewport = Math.max(0, metrics.viewport - metrics.peek);
-  const navLimit = libraryPanelLimits({ nav: 288 / scale, panel: maxViewport }, metrics).nav;
-  const nav = libraryClamp(preferred.nav ?? 288 / scale, navLimit.min, navLimit.max);
-  // Stored sizes do not expand the responsive maximum. Only a live allocation
-  // kept during a sidebar gesture may temporarily exceed the natural width.
-  const bounds = libraryPanelLimits({ nav, panel: 0 }, metrics).panel;
-  return { nav, panel: libraryClamp(preferred.panel ?? bounds.default, bounds.min, bounds.max) };
-}
-/** A pointer adjusts only its own boundary. The outer reset is computed from
- * the current navigation allocation when the user explicitly requests it. */
-export function resizeLibraryPanel(
-  initial: LibraryPanelWidths, kind: LibraryResizeKind, deltaClient: number, metrics: LibraryPanelMetrics,
-): LibraryPanelWidths {
-  const bounds = libraryPanelLimits(initial, metrics)[kind];
-  const value = libraryClamp(initial[kind] + deltaClient / metrics.scale, bounds.min, bounds.max);
-  return { ...initial, [kind]: value };
+
+export function resizeLibraryPanel(initial: LibraryPanelWidths, deltaClient: number, metrics: LibraryPanelMetrics) {
+  if (initial.narrow || metrics.collapsed) return initial;
+  return constrainLibraryPanels(initial.nav + deltaClient / metrics.scale, metrics);
 }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import { SHAPE_CORNER_HIT } from './canvas-dimensions';
+import { browserZoom } from './ui-scale';
 
 type Obstacle = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
@@ -10,8 +11,9 @@ const chromeSelector = [
   '[data-selection-properties]', '[data-focus-panel]',
 ].join(',');
 
-/** Cache screen-space chrome bounds. Panning and node measurements only move the anchor. */
+/** Match the pad's page coordinates. Panning and node measurements only move the anchor. */
 export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
+  const scale = browserZoom.getState();
   const [obstacles, setObstacles] = useState<Obstacle[]>([]);
   useLayoutEffect(() => {
     const workspace = pane?.closest('[data-canvas-workspace]');
@@ -21,8 +23,8 @@ export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
       const origin = pane.getBoundingClientRect();
       setObstacles(elements.map(element => element.getBoundingClientRect())
         .filter(rect => rect.width > 0 && rect.height > 0)
-        .map(rect => ({ left: rect.left - origin.left, right: rect.right - origin.left,
-          top: rect.top - origin.top, bottom: rect.bottom - origin.top })));
+        .map(rect => ({ left: (rect.left - origin.left) / scale, right: (rect.right - origin.left) / scale,
+          top: (rect.top - origin.top) / scale, bottom: (rect.bottom - origin.top) / scale })));
     };
     const sizes = new ResizeObserver(measure);
     const changes = new MutationObserver(records => {
@@ -47,7 +49,7 @@ export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
     };
     track();
     return () => { sizes.disconnect(); changes.disconnect(); };
-  }, [pane]);
+  }, [pane, scale]);
   return pane ? obstacles : [];
 }
 

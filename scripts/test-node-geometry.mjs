@@ -55,7 +55,7 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nodeGeometryMaximum, resizeSelectionBy,
+  const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nodeMaximumHeight, resizeSelectionBy,
     resizeFromEdge, restoreResizeGeometry, resizeEdges, newNodeWidth, registerNodeContentHeightMeasure,
     measureConversationContentHeight, contentHeightKey, repeatsNodeMeasurements, onlyObservedDimensions, editedNodesChanged, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
@@ -156,8 +156,8 @@ try {
     assert.deepEqual(cards.map(card => card.id), ['far', 'frame', 'material', 'middle', 'near']);
   });
   test('ordinary questions keep inherited narrow widths and do not mix with condensed turns', () => {
-    const cards = [node('question', 340), node('condensed', 800, 300, { condensedFrom: ['a', 'b'] })];
-    assert.equal(newNodeWidth(cards), 340);
+    const cards = [node('question', 220), node('condensed', 800, 300, { condensedFrom: ['a', 'b'] })];
+    assert.equal(newNodeWidth(cards), 220);
     assert.equal(newNodeWidth(cards, 'distill'), 800);
   });
   test('legacy cards contribute saved, style, or measured widths in working canvas units', () => {
@@ -169,28 +169,28 @@ try {
     assert.equal(newNodeWidth([measured]), 470);
     assert.equal(newNodeWidth([{ ...measured, width: NaN, style: { width: 'auto' }, measured: { width: 0 } }]), 520);
     assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'markdown' }),
-      node('note', 600, 300, { stepKind: 'markdown' })], 'markdown'), 470);
+      node('note', 600, 300, { stepKind: 'markdown' })], 'markdown'), 445);
   });
-  test('each material, runnable and template kind samples independently and respects width limits', () => {
-    const kinds = ['markdown', 'link', 'file', 'human', 'prompt', 'python', 'cli', 'notebook-cell'];
+  test('each material, runnable and template kind samples its own widths', () => {
+    const materials = ['markdown', 'link', 'file'];
+    const kinds = [...materials, 'human', 'prompt', 'python', 'cli', 'notebook-cell'];
     const cards = kinds.map((stepKind, i) => node(stepKind, 400 + i * 30, 300, { stepKind }));
     for (const card of cards) assert.equal(newNodeWidth(cards, card.data.stepKind), card.width);
-    for (const kind of ['markdown', 'link', 'file']) {
-      assert.equal(newNodeWidth([node('wide', 1000, 300, { stepKind: kind })], kind), 860);
-      assert.equal(newNodeWidth([node('narrow', 320, 300, { stepKind: kind })], kind), 340);
-    }
-    for (const kind of [undefined, 'human', 'prompt', 'python', 'cli', 'notebook-cell']) {
+    for (const kind of [undefined, ...kinds]) {
       assert.equal(newNodeWidth([node('wide', 1400, 300, { stepKind: kind })], kind), 1400);
+    }
+    for (const stepKind of kinds) {
+      assert.equal(newNodeWidth([node('narrow', 185.5, 300, { stepKind })], stepKind), materials.includes(stepKind) ? 185.5 : 360);
     }
   });
 
-  test('left-edge drags retain excess width independently at each maximum and keep the right edges fixed', () => {
-    const cards = [node('a', 600, 300, { stepKind: 'markdown' }, -40), node('b', 800, 400, { stepKind: 'markdown' }, 700)];
+  test('left-edge drags follow reversals immediately and keep the right edges fixed', () => {
+    const cards = [node('a', 600, 300, { stepKind: 'markdown' }, -40), node('b', 800, 400, { stepKind: 'file' }, 700)];
     const drag = createResizeGesture(cards, 'left');
     let current = cards;
     for (const [dx, expected] of [
-      [-100, [700, 860]], [-80, [780, 860]], [40, [740, 860]], [80, [660, 860]],
-      [5, [655, 855]], [365, [340, 490]], [-10, [350, 500]],
+      [-600, [1200, 1400]], [1, [1199, 1399]], [1000, [199, 399]],
+      [250, [1, 149]], [-10, [11, 159]],
     ]) {
       current = drag.advance(current, dx, 0);
       assert.deepEqual(current.map(n => n.width), expected);
@@ -204,36 +204,36 @@ try {
     assert.equal(createResizeGesture([], 'right').advance(current, 10, 0), current);
   });
 
-  test('mixed full and reduced cards keep each opposite corner through independent two-axis clipping', () => {
+  test('mixed full and reduced cards keep each opposite corner while the reduced height reaches its minimum', () => {
     const full = node('full', 400, 300, {stepKind: 'markdown'}, 30, 40);
     const reduced = { ...node('small', 800, 600, {stepKind: 'markdown'}, 500, 100), measured: { width: 800, height: 60 } };
     const cards = [full, reduced];
     const drag = createResizeGesture(cards, 'top-right', new Set(['small']));
     let current = drag.advance(cards, 300, 70);
     assert.deepEqual([current[0].width, current[0].height, current[0].position.y], [700, 230, 110]);
-    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [860, 32, 128, 600]);
+    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [1100, 32, 128, 600]);
     current = drag.advance(current, -10, -6);
     assert.deepEqual([current[0].width, current[0].height, current[0].position.y], [690, 236, 104]);
-    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [860, 38, 122, 600]);
+    assert.deepEqual([current[1].width, current[1].data.overviewResizeHeight, current[1].position.y, current[1].height], [1090, 38, 122, 600]);
   });
 
-  test('legacy widths stay still going farther out, move one increment inward and rejoin current limits', () => {
+  test('wide and narrow saved documents resize in both directions in full and reduced views', () => {
     for (const overview of [false, true]) {
       for (const lockAspectRatio of [false, true]) {
-        const cards = [node('m', 940, 470, {stepKind: 'markdown', lockAspectRatio})];
-        const drag = createResizeGesture(cards, 'right', overview ? new Set(['m']) : undefined);
-        assert.equal(drag.advance(cards, 20, 0), cards);
-        let current = drag.advance(cards, -1, 0);
-        assert.equal(current[0].width, 939);
-        assert.equal(drag.advance(current, 1, 0), current);
-        current = drag.advance(current, -100, 0);
-        assert.equal(current[0].width, 839);
-        current = drag.advance(current, 22, 0);
-        assert.equal(current[0].width, 860);
-        assert.equal(drag.advance(current, 90, 0), current);
+        const cards = [node('wide', 1200, 600, { stepKind: 'file', lockAspectRatio }),
+          node('narrow', 240, 240, { stepKind: 'link', lockAspectRatio })];
+        const drag = createResizeGesture(cards, 'right', overview ? new Set(['wide', 'narrow']) : undefined);
+        let current = drag.advance(cards, 32, 0);
+        assert.deepEqual(current.map(n => n.width), [1232, 272]);
+        current = drag.advance(current, -64, 0);
+        assert.deepEqual(current.map(n => n.width), [1168, 208]);
+        assert.deepEqual(current.map(n => n.data.overviewResizeHeight ?? n.height), lockAspectRatio ? [584, 208] : [600, 240]);
       }
     }
-    const cards = [node('small', 250, 300, {stepKind: 'markdown'})], drag = createResizeGesture(cards, 'left');
+  });
+
+  test('a conversation with an inherited narrow width can grow without jumping to its manual minimum', () => {
+    const cards = [node('small', 250, 300)], drag = createResizeGesture(cards, 'left');
     assert.equal(drag.advance(cards, 10, 0), cards);
     const current = drag.advance(cards, -5, 0);
     assert.equal(current[0].width, 255);
@@ -250,30 +250,31 @@ try {
     assert.deepEqual(restored, {...original, measured: live.measured, data: {...original.data, response: 'new'}});
     assert.equal(restoreResizeGeometry(restored, original), restored);
   });
-  test('locked ratio multiplication lands exactly on stored width bounds', () => {
+  test('a locked document keeps fractional widths and scales down to the active view’s minimum height', () => {
     const cards = [node('odd', 369, 243, {stepKind: 'markdown', lockAspectRatio: true})];
     for (const overview of [undefined, new Set(['odd'])]) {
       const drag = createResizeGesture(cards, 'right', overview);
-      const capped = drag.advance(cards, 990, 0);
-      assert.equal(capped[0].width, 860);
-      assert.equal(drag.advance(capped, .01, 0), capped);
-      const minimum = drag.advance(capped, -1300, 0);
-      assert.equal(minimum[0].width, 340);
+      const wider = drag.advance(cards, 990.25, 0);
+      assert.equal(wider[0].width, 1359.25);
+      const minimum = drag.advance(wider, -1350, 0);
+      const height = overview ? 32 : 120;
+      assert.equal(minimum[0].data.overviewResizeHeight ?? minimum[0].height, height);
+      assert.ok(Math.abs(minimum[0].width - 369 * height / 243) < 1e-9);
       assert.equal(drag.advance(minimum, -.01, 0), minimum);
     }
   });
 
-  test('a locked corner carries the same excess width when its driving axis changes', () => {
+  test('a locked corner follows changes of driving axis and direction', () => {
     const cards = [node('note', 800, 400, { stepKind: 'markdown', lockAspectRatio: true })];
     const drag = createResizeGesture(cards, 'bottom-right');
-    const capped = drag.advance(cards, 0, 100);
-    assert.deepEqual(sizes(capped), [[860, 430]]);
-    assert.equal(drag.advance(capped, 0, -20), capped);
-    const inward = drag.advance(capped, -105, 0);
-    assert.ok(Math.abs(inward[0].width - 855) < 1e-9);
-    assert.ok(Math.abs(inward[0].height - 427.5) < 1e-9);
-    const fresh = createResizeGesture(capped, 'bottom');
-    assert.deepEqual(sizes(fresh.advance(capped, 0, -1)), [[858, 429]]);
+    const taller = drag.advance(cards, 0, 100);
+    assert.deepEqual(sizes(taller), [[1000, 500]]);
+    const shorter = drag.advance(taller, 0, -20);
+    assert.deepEqual(sizes(shorter), [[960, 480]]);
+    const narrower = drag.advance(shorter, -60, 0);
+    assert.deepEqual(sizes(narrower), [[900, 450]]);
+    const fresh = createResizeGesture(narrower, 'bottom');
+    assert.deepEqual(sizes(fresh.advance(narrower, 0, -1)), [[898, 449]]);
   });
 
   test('fractional steps round-trip to natural fields while preserving fresh content and ignoring remeasurement', () => {
@@ -302,9 +303,10 @@ try {
     assert.equal(current[0].height, 239);
     assert.deepEqual(sizes(current).at(1), [401, 401]);
     current = drag.advance(current, 200, -1, {x: 300, y: -1});
-    assert.deepEqual(sizes(current), [[860, 258], [601, 601]]);
+    assert.ok(Math.abs(current[0].height - 299) < 1e-9);
+    assert.deepEqual(sizes(current).at(1), [601, 601]);
     current = drag.advance(current, -7, 0, {x: -10, y: 0});
-    assert.deepEqual(sizes(current)[0], [860, 258]);
+    assert.ok(Math.abs(current[0].height - 296.9) < 1e-9);
     assert.deepEqual(sizes(current).at(1), [594, 594]);
     current = drag.advance(current, -130, 0);
     const intendedWidth = 800 * 239 / 240 + 200 - 7 - 130;
@@ -334,17 +336,17 @@ try {
       assert.equal(resizeFromEdge(state, [original], edge, NaN, -25), state);
     }
   });
-  test('group corner drags keep each original anchor after clipping and aspect locking', () => {
+  test('group corner drags keep each original anchor with mixed aspect locks', () => {
     const cards = [node('a', 600, 300, { stepKind: 'markdown' }, 50, -30),
       node('b', 800, 400, { stepKind: 'markdown', lockAspectRatio: true }, 700, -80)];
     const resized = resizeFromEdge(cards, cards, 'top-left', -400, -50);
-    assert.deepEqual(sizes(resized), [[860, 350], [860, 430]]);
+    assert.deepEqual(sizes(resized), [[1000, 350], [1200, 600]]);
     for (const [index, card] of resized.entries()) {
       const original = cards[index];
       assert.equal(card.position.x + card.width, original.position.x + original.width);
       assert.equal(card.position.y + card.height, original.position.y + original.height);
     }
-    assert.equal(resizeFromEdge(resized, cards, 'top-left', -500, -50), resized);
+    assert.deepEqual(sizes(resizeFromEdge(resized, cards, 'top-left', -500, -50)), [[1100, 350], [1300, 650]]);
     const upper = resizeFromEdge(cards, cards, 'top', 80, -20);
     assert.deepEqual(sizes(upper), [[600, 320], [840, 420]]);
     assert.deepEqual(upper.map(card => card.position), [{ x: 50, y: -50 }, { x: 700, y: -100 }]);
@@ -566,10 +568,18 @@ try {
     assert.deepEqual(sizes(apply(nodes, ['a'], { width: 100 })), [[480, 240]]);
     assert.deepEqual(sizes(apply(nodes, ['a'], { height: 50 })), [[480, 240]]);
   });
-  test('material bounds match the visible CSS floor and existing resize maximum', () => {
-    const nodes = [node('a', 600, 300, { stepKind: 'markdown' })];
-    assert.deepEqual(sizes(apply(nodes, ['a'], { width: 1, height: 1 })), [[340, 120]]);
-    assert.deepEqual(sizes(apply(nodes, ['a'], { width: 1000, lockAspectRatio: true })), [[860, 430]]);
+  test('material size inputs accept positive widths and keep the minimum height and aspect lock', () => {
+    for (const stepKind of ['file', 'markdown', 'link']) {
+      const nodes = [node('a', 600, 300, { stepKind })];
+      assert.deepEqual(sizes(apply(nodes, ['a'], { width: 0.5, height: 1 })), [[0.5, 120]]);
+      assert.deepEqual(sizes(apply(nodes, ['a'], { width: 1536.5, lockAspectRatio: true })), [[1536.5, 768.25]]);
+      assert.deepEqual(sizes(apply(nodes, ['a'], { height: 900, lockAspectRatio: true })), [[1800, 900]]);
+      assert.deepEqual(sizes(apply(nodes, ['a'], { width: 100, lockAspectRatio: true })), [[240, 120]]);
+    }
+  });
+  test('a shared resize keeps the separate minimum sizes for conversations and frames', () => {
+    const nodes = [node('document', 600, 300, { stepKind: 'file' }), node('question'), node('frame', 600, 300, { stepKind: 'frame' })];
+    assert.deepEqual(sizes(resizeSelectionBy(nodes, nodes, -500, -220)), [[100, 120], [360, 240], [280, 180]]);
   });
   const withHeightLimits = (limits, run) => {
     const unregister = Object.entries(limits).map(([id, height]) => registerNodeContentHeightMeasure(id, typeof height === 'function' ? height : () => height));
@@ -577,7 +587,7 @@ try {
   };
   test('measured conversation content caps explicit heights and gesture deltas', () => withHeightLimits({ a: 500 }, () => {
     const nodes = [node('a')];
-    assert.equal(nodeGeometryMaximum(nodes[0]).height, 500);
+    assert.equal(nodeMaximumHeight(nodes[0]), 500);
     assert.equal(apply(nodes, ['a'], { height: 900 })[0].height, 500);
     assert.equal(resizeSelectionBy(nodes, nodes, undefined, 600)[0].height, 500);
     assert.equal(nodes[0].height, 300);
@@ -643,8 +653,8 @@ try {
   }));
   test('single-axis drags restore their original geometry and flags after reaching a limit', () => withHeightLimits({ a: 500 }, () => {
     const original = [node('a', 600, 800), node('b', 600, 300, { stepKind: 'markdown', lockAspectRatio: true })];
-    for (const [dx, dy, expected] of [[500, undefined, [[1100, 500], [860, 430]]],
-      [undefined, -700, [[600, 240], [340, 170]]]]) {
+    for (const [dx, dy, expected] of [[500, undefined, [[1100, 500], [1100, 550]]],
+      [undefined, -700, [[600, 240], [240, 120]]]]) {
       const changed = resizeSelectionBy(original, original, dx, dy);
       assert.deepEqual(sizes(changed), expected);
       const returned = resizeSelectionBy(changed, original, dx === undefined ? undefined : 0, dy === undefined ? undefined : 0);
@@ -663,7 +673,7 @@ try {
       const original = node('a', 600, 300);
       const chosen = apply([original], ['a'], { height: 650 })[0];
       measured = 350;
-      assert.equal(nodeGeometryMaximum(chosen).height, 650);
+      assert.equal(nodeMaximumHeight(chosen), 650);
       assert.equal(apply([chosen], ['a'], { width: 700 })[0].height, 650);
       const store = makeStore(), edges = [], nodes = [chosen];
       store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
@@ -687,18 +697,18 @@ try {
   }));
   test('unmeasured, material and frame cards retain their existing height behavior', () => {
     const unmeasured = [node('a')];
-    assert.equal(nodeGeometryMaximum(unmeasured[0]).height, Infinity);
+    assert.equal(nodeMaximumHeight(unmeasured[0]), Infinity);
     assert.equal(apply(unmeasured, ['a'], { height: 9000 })[0].height, 9000);
     withHeightLimits({ a: undefined, m: 500, f: 500 }, () => {
-      assert.equal(nodeGeometryMaximum(unmeasured[0]).height, Infinity);
+      assert.equal(nodeMaximumHeight(unmeasured[0]), Infinity);
       const nodes = [node('m', 600, 300, { stepKind: 'markdown' }), node('f', 600, 300, { stepKind: 'frame' })];
-      assert.ok(nodes.every(n => nodeGeometryMaximum(n).height === Infinity));
+      assert.ok(nodes.every(n => nodeMaximumHeight(n) === Infinity));
       assert.deepEqual(sizes(apply(nodes, ['m', 'f'], { height: 9000 })), [[600, 9000], [600, 9000]]);
     });
   });
   test('measured limits preserve the conversation minimum height', () => withHeightLimits({ a: 120 }, () => {
     const nodes = [node('a')];
-    assert.equal(nodeGeometryMaximum(nodes[0]).height, 240);
+    assert.equal(nodeMaximumHeight(nodes[0]), 240);
     assert.equal(apply(nodes, ['a'], { height: 1 })[0].height, 240);
   }));
   test('content height caps preserve aspect ratio for either edited axis', () => withHeightLimits({ a: 400, b: 500 }, () => {
@@ -760,9 +770,10 @@ try {
     assert.ok(next.every((n, i) => n.position === nodes[i].position));
   });
   test('invalid numeric edits are atomic no-ops', () => {
-    const nodes = [node('a')];
-    for (const patch of [{ width: NaN }, { height: Infinity }, { width: 0 }, { height: -1 }, { x: Infinity, width: 700 }]) {
-      assert.equal(apply(nodes, ['a'], patch), nodes);
+    for (const nodes of [[node('a')], [node('a', 180, 300, { stepKind: 'file' })]]) {
+      for (const patch of [{ width: NaN }, { width: Infinity }, { width: 0 }, { width: -1 }, { height: Infinity }, { height: -1 }, { x: Infinity, width: 700 }]) {
+        assert.equal(apply(nodes, ['a'], patch), nodes);
+      }
     }
   });
   test('repeating a committed value and empty selections create no changes', () => {
@@ -802,7 +813,7 @@ try {
   });
   test('a multi-field store commit is one undo step and restores ratio and sizes on redo', () => {
     const store = makeStore();
-    const nodes = [node('a'), node('b', 600, 400, {}, 0, 700)];
+    const nodes = [node('a'), node('b', 240, 160, { stepKind: 'file' }, 0, 700)];
     const edges = [{ id: 'a-b', source: 'a', target: 'b', data: {} }];
     store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
     store.getState().setSelectionGeometry(['a', 'b'], { width: 900, lockAspectRatio: true });

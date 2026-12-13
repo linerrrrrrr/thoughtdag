@@ -6,6 +6,7 @@ import type { ThoughtEdge } from '../types';
 import { chapterReferenceHandle, partitionContext, type ContextReference } from '../lib/graph';
 import { rulerChapterExcerpt } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
+import { isHtmlFile } from '../lib/html-file';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
 import { countTokens } from '../utils';
 import { conversationHighlights, tagHighlights, visibleHighlights } from '../lib/highlight-match';
@@ -363,7 +364,7 @@ function compileContext(
             : `[File: ${att.name} — no extracted text yet]` });
         }
         sources.push(attSource(att));
-      } else if (att.type === 'text/html') {
+      } else if (isHtmlFile(att)) {
         // HTML: the extracted Markdown IS the model channel — raw source
         // (tags, styles, boilerplate) never enters context
         const body = att.extractedText?.trim();

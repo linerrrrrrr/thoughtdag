@@ -62,6 +62,18 @@
   font-size: var(--text-control);
 }
 .canvas-file-row svg, .canvas-file-indent { flex: none; color: var(--color-ink-muted); }
+.canvas-file-row[data-cut] { opacity: .55; }
+.canvas-file-row input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  color: var(--color-ink);
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.canvas-file-row input:focus { border-color: var(--color-accent); outline: none; }
 .canvas-file-indent { width: 12px; }
 .canvas-file-row[aria-level="1"] .canvas-file-name { font-weight: 600; }
 .canvas-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -85,3 +97,97 @@
   background: var(--color-wash);
   font-weight: 500;
 }
+
+.canvas-file-menu {
+  position: fixed;
+  z-index: 90;
+  width: min(232px, calc(50 * var(--ui-vw) - 8px));
+  max-height: calc(100 * var(--ui-dvh) - 16px);
+  padding: var(--spacing-control-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-card);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-lg);
+}
+.canvas-file-menu button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  width: 100%;
+  min-height: var(--spacing-control-size);
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.canvas-file-menu button[data-divider] { margin-top: 9px; }
+.canvas-file-menu button[data-divider]::before {
+  content: '';
+  position: absolute;
+  inset: -5px 6px auto;
+  border-top: 1px solid var(--color-line);
+}
+.canvas-file-menu button:disabled { opacity: .45; }
+.canvas-file-menu button:not(.object-action-danger):is(:hover:not(:disabled), :focus-visible, [aria-expanded="true"]),
+.canvas-file-properties button:hover { background: var(--color-wash); }
+.canvas-file-menu button:focus-visible, .canvas-file-properties button:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
+}
+.canvas-file-menu svg { flex: none; }
+.canvas-file-menu button:not(.object-action-danger) svg { color: var(--color-ink-muted); }
+.canvas-file-menu kbd, .canvas-file-menu button > svg + svg { margin-inline-start: auto; }
+.canvas-file-menu kbd { color: var(--color-ink-muted); font-family: inherit; }
+.canvas-file-properties-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-surface-inset);
+  background: rgb(0 0 0 / 25%);
+}
+.canvas-file-properties {
+  width: min(440px, calc(100 * var(--ui-vw) - 32px));
+  max-height: calc(100 * var(--ui-dvh) - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-card);
+  color: var(--color-ink);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-lg);
+  overflow-wrap: anywhere;
+}
+.canvas-file-properties header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.canvas-file-properties header > svg { flex: none; color: var(--color-ink-muted); }
+.canvas-file-properties h2 { flex: 1; }
+.canvas-file-properties button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--spacing-control-size);
+  height: var(--spacing-control-size);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+}
+.canvas-file-properties dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--spacing-section-gap) var(--spacing-surface-inset);
+  padding: var(--spacing-surface-inset);
+}
+.canvas-file-properties dt { color: var(--color-ink-muted); }
+.canvas-file-properties dd { user-select: text; }
+.canvas-file-properties .canvas-files-path { align-items: flex-start; color: var(--color-ink); }
+.canvas-file-properties .canvas-files-path button { margin: -5px -4px -5px 0; }

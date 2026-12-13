@@ -339,9 +339,8 @@ try {
     ['more','[data-toolbar-more]','[data-toolbar-more-panel]'],
     ['default-model','[data-project-switcher] [data-model-picker-trigger]','[data-model-picker-panel="default"]'],
   ]) await overlay('overlay:'+name,q(trigger).first(),q(surface),undefined,scrollSelector);
-  if (wants('overlay:timeline','overlay:timeline:bottom','overlay:thought-map')) {
+  if (wants('overlay:timeline','overlay:timeline:bottom')) {
     await focus('all');
-    await overlay('overlay:thought-map',q('[data-tmap-pill]'),q('[data-thought-map]'));
     await overlay('overlay:timeline',q('[data-timeline-overview-btn]'),q('[data-timeline-overview-dialog]'),undefined,'[data-timeline-overview]');
     await focus('conversation');
   }

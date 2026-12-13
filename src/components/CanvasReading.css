@@ -14,7 +14,10 @@
 .content-card.material-markdown { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }
 .content-card.material-file { background: var(--color-card); border-color: var(--color-material-file-line); }
 .content-card.material-link { background: var(--color-card); border-color: var(--color-line); }
-.material-header { border-color: var(--color-line); }
+.material-header { container: material-header / inline-size; gap: var(--spacing-control-gap); border-color: var(--color-line); }
+@container material-header (max-width: 16rem) {
+  .material-header :is(.material-token-count, .material-domain, .material-label:has(~ .material-node-name)) { display: none; }
+}
 .material-markdown .material-header { border-color: var(--color-material-markdown-line); }
 .material-markdown .material-label { color: var(--color-material-markdown-ink); }
 .material-file .material-label { color: var(--color-material-file-ink); }
@@ -38,6 +41,8 @@
 .material-file-header { align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--color-line); margin-bottom: var(--spacing-related); padding-top: 0; padding-bottom: var(--spacing-related); }
 .material-file-path { margin-top: 2px; overflow-wrap: anywhere; user-select: text; }
 .material-file-header .material-file-meta { margin-top: 3px; }
+.material-content .material-file-header { overflow-x: auto; }
+.material-content .material-file-details { overflow: hidden; }
 .material-document-actions { display: flex; align-items: center; gap: 4px; }
 .material-document-actions button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-control); color: var(--color-ink-faint); }
 .material-document-actions button:hover:not(:disabled) { color: var(--color-accent); }

@@ -149,14 +149,18 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
   if (file.base64 !== undefined) await accept(key, live, file.base64, file.revision);
   else if (live.nodeFileRevision !== file.revision) useStore.getState().setAttachmentData(key.nodeId, att.id, { nodeFileRevision: file.revision });
   let updated = current(key);
-  if (updated && file.officeFileId && hasNativeOfficeSource(updated) && file.relativePath &&
-    (updated.officeFileId !== file.officeFileId || updated.officeNodeId !== file.officeNodeId || updated.treePath !== file.relativePath)) {
+  const native = updated && file.officeFileId && hasNativeOfficeSource(updated);
+  if (updated && file.relativePath && (updated.treePath !== file.relativePath ||
+    (native && (updated.officeFileId !== file.officeFileId || updated.officeNodeId !== file.officeNodeId)))) {
     const name = file.relativePath.split('/').at(-1)!;
-    // Preserve a custom display label. Follow a renamed working file if it
-    // previously supplied the label and still has the same native format.
-    const rename = updated.treePath?.split('/').at(-1) === updated.name && officeFormat(name) === attachmentOfficeFormat(updated);
+    // Follow a working file's name only when it supplied the old label.
+    // Keep custom labels and never infer a format conversion from a rename.
+    const previous = (updated.treePath ?? prior?.file.relativePath)?.split('/').at(-1);
+    const extension = (value: string) => value.match(/\.[^.]+$/)?.[0].toLowerCase();
+    const rename = previous === updated.name && (native ? officeFormat(name) === attachmentOfficeFormat(updated)
+      : extension(name) === extension(previous));
     useStore.getState().setAttachmentData(key.nodeId, att.id, {
-      officeNodeId: file.officeNodeId, officeFileId: file.officeFileId, treePath: file.relativePath,
+      treePath: file.relativePath, ...(native && { officeNodeId: file.officeNodeId, officeFileId: file.officeFileId }),
       ...(rename && { name }),
     });
     updated = current(key);

@@ -5,6 +5,8 @@
 // never pay for them (same pattern as mammoth for .docx).
 
 import documentTypography from '../design-system/typography-document.css?raw';
+import { figureLabel, rasterData } from './answer-assets';
+import { canvasTextExtensions, viewableExtensions } from '../../runtime/local-file-types.json';
 
 export interface HtmlExtraction {
   markdown: string;
@@ -15,28 +17,35 @@ export interface HtmlExtraction {
 export interface ReaderPage {
   page: number | null;
   srcdoc: string;
+  images?: (string | null)[];
 }
 
 export interface HtmlSourceOptions {
   /** Set for fetched web pages: relative URLs get absolutized against it and
    *  external stylesheets survive (a saved page without its CSS is a wall of
-   *  unstyled text). Local .html files leave it unset — decks embed styles,
-   *  and their relative paths point nowhere anyway. */
+   *  unstyled text). Managed local files resolve images through their binding. */
   baseUrl?: string;
 }
 
-async function sanitize(source: string, opts?: HtmlSourceOptions): Promise<Document> {
+async function sanitize(source: string, opts?: HtmlSourceOptions, extractText = false) {
   const { default: DOMPurify } = await import('dompurify');
   const clean = DOMPurify.sanitize(source, {
     WHOLE_DOCUMENT: true,
-    ADD_TAGS: ['style'],
+    // Keep TeX annotations only in the detached converter. Unwrapping them
+    // into a visible MathML text node would duplicate the presentation.
+    ADD_TAGS: extractText ? ['style', 'annotation'] : ['style'],
+    ADD_FORBID_CONTENTS: ['annotation'],
     // scripts/handlers go regardless; meta/base close off URL rebasing.
     // link stays only for remote snapshots (filtered to stylesheets below)
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', ...(opts?.baseUrl ? [] : ['link'])],
   });
   const doc = new DOMParser().parseFromString(clean, 'text/html');
   if (opts?.baseUrl) rebaseUrls(doc, opts.baseUrl);
-  return doc;
+  // Capture the report before another conversion can replace the sanitizer's
+  // diagnostic list. Authorization never depends on this count.
+  const removedLinks = DOMPurify.removed.filter(item => 'attribute' in item
+    && item.attribute?.name === 'href' && item.from.nodeName === 'A').length;
+  return { doc, removedLinks };
 }
 
 /** Make a fetched page renderable away from home: absolutize the URLs the
@@ -115,7 +124,7 @@ export async function sanitizeDocumentHtml(source: string): Promise<string> {
 /** Converted documents are already the complete body, so do not run article
  * extraction or deck detection. Image bytes stay in the original document. */
 export async function documentHtmlToMarkdown(source: string): Promise<string> {
-  const doc = await sanitize(source);
+  const { doc } = await sanitize(source);
   const td = await makeTurndown();
   td.addRule('document-image-label', {
     filter: 'img',
@@ -174,10 +183,38 @@ export function detectSlides(doc: Document): Element[] | null {
  *  sections and p.N provenance ride for free); article → Defuddle main
  *  content, falling back to a boilerplate-stripped body conversion. */
 export async function extractHtmlMaterial(source: string, opts?: HtmlSourceOptions): Promise<HtmlExtraction> {
-  const doc = await sanitize(source, opts);
+  const { doc } = await sanitize(source, opts, true);
+  return extractDocument(doc, opts);
+}
+
+async function extractDocument(doc: Document, opts?: HtmlSourceOptions, answer = false): Promise<HtmlExtraction> {
   const td = await makeTurndown();
 
-  const slides = detectSlides(doc);
+  // A completed answer includes the whole report. The reader's page
+  // heuristic can omit an introduction or appendix outside those pages.
+  const slides = answer ? null : detectSlides(doc);
+  const structured = answer || (!opts?.baseUrl && doc.querySelector('math, thead, figure'));
+  // A rendered formula and its TeX alternative describe one expression.
+  // Use the original TeX, before Markdown escaping or whitespace folding.
+  td.addRule('mathml-tex', {
+    filter: node => node.localName === 'math' || node.classList.contains('katex'),
+    replacement: (content, node) => {
+      const element = node as Element;
+      const tex = element.querySelector('annotation[encoding="application/x-tex" i]')?.textContent?.trim();
+      if (!tex) return content;
+      const display = element.getAttribute('display') === 'block' || !!element.closest('.katex-display');
+      return display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
+    },
+  });
+  if (!opts?.baseUrl && !answer) {
+    // The model channel carries a caption, never image bytes or URLs
+    // resolved against the app's own origin.
+    for (const img of doc.querySelectorAll('img')) {
+      const alt = img.getAttribute('alt')?.trim().replace(/\s+/g, ' ');
+      const caption = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim().replace(/\s+/g, ' ');
+      img.replaceWith(alt && alt !== caption ? alt : '');
+    }
+  }
   if (slides) {
     const parts = slides.map(
       (s, i) => `<!-- tdag-page:${i + 1} -->\n\n${td.turndown((s.cloneNode(true) as Element).outerHTML).trim()}`,
@@ -186,6 +223,19 @@ export async function extractHtmlMaterial(source: string, opts?: HtmlSourceOptio
   }
 
   let title = doc.title || undefined;
+  // A local report is already a complete document. Article extraction
+  // otherwise treats table rows named "header" as site navigation.
+  if (structured) {
+    doc.body.querySelectorAll('nav').forEach(el => el.remove());
+    // Some documents supply a separate accessible transcript after a
+    // visual math copy. Keep other visible text, including aria-hidden captions.
+    for (const visual of doc.body.querySelectorAll('[aria-hidden="true"]')) {
+      const transcript = visual.nextElementSibling;
+      if (visual.querySelector('math') && transcript?.matches('[class*="transcript" i], .sr-only, .visually-hidden')
+        && transcript.textContent?.trim()) visual.remove();
+    }
+    return { markdown: td.turndown(doc.body).trim(), title };
+  }
   let contentHtml: string | null = null;
   try {
     const { default: Defuddle } = await import('defuddle');
@@ -206,12 +256,66 @@ export async function extractHtmlMaterial(source: string, opts?: HtmlSourceOptio
   return { markdown: contentHtml ? td.turndown(contentHtml).trim() : '', title };
 }
 
+/** Convert a saved report locally, independently of the model's text-only
+ * view. Keep figures out of the answer text and retain relative document
+ * links without trusting an HTML base URL or opening any linked file. */
+export async function extractHtmlAnswer(source: string, read: ReadImages) {
+  const { validCanvasPath } = await import('./canvas-file-layout');
+  const { doc, removedLinks } = await sanitize(source, undefined, true);
+  doc.body.querySelectorAll('nav').forEach(el => el.remove());
+  const images = await localImages(doc, read);
+  const figures: string[] = [];
+  const seen = new Map<string, number>();
+  let omittedImages = 0, omittedLinks = removedLinks, localLinks = 0;
+  // Match the native HTML reader's per-document budget, including inline data.
+  let remaining = Math.ceil(16 * 1024 * 1024 / 3) * 4;
+  for (const img of [...doc.images]) {
+    const value = img.getAttribute('src')?.replace(/\s+/g, '') ?? images?.[Number(img.dataset.tdagImage)];
+    let index = value ? seen.get(value) : undefined;
+    if (index === undefined && figures.length < 64 && value && value.length <= remaining && rasterData(value)) {
+      index = figures.push(value) - 1;
+      seen.set(value, index);
+      remaining -= value.length;
+    }
+    if (index === undefined) {
+      omittedImages++;
+      img.replaceWith(img.alt || '');
+    } else {
+      img.setAttribute('src', figureLabel(index));
+    }
+  }
+  const extensions = new Set([...viewableExtensions, ...canvasTextExtensions]);
+  for (const link of doc.body.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href')!.trim();
+    if (/^(?:https?:\/\/|mailto:|#)/i.test(href)) continue;
+    let path = '';
+    try { path = decodeURIComponent(href.split(/[?#]/, 1)[0]).replace(/^(?:\.\/)+/, ''); }
+    catch { /* A malformed path keeps only the label. */ }
+    if (!validCanvasPath(path) || path.startsWith('~/') || /(?:^|\/)\.thoughtdag\//i.test(path)
+      || !extensions.has(path.split('.').at(-1)!.toLowerCase())) {
+      omittedLinks++;
+      link.removeAttribute('href');
+    } else {
+      localLinks++;
+      link.setAttribute('href', path.split('/').map(encodeURIComponent).join('/').replace(/\(/g, '%28').replace(/\)/g, '%29'));
+    }
+  }
+  const { markdown } = await extractDocument(doc, undefined, true);
+  return { markdown, figures, localLinks, omittedImages, omittedLinks };
+}
+
 // ── reader pages: sanitized HTML rendered per page in same-origin,
 // script-less iframes (selection readable, styles isolated, nothing runs) ──
 
 const BASE_CSS = [
   ':root{color-scheme:light}',
   'html{margin:0;padding:0}html,body{overflow-x:hidden}',
+  '::highlight(thoughtdag-ink){background-color:var(--tdag-ink,Mark);color:var(--tdag-ink-text,MarkText)}',
+  '::highlight(ruler-destination){background-color:Mark;color:MarkText}',
+  'html[data-tdag-pen] a{pointer-events:none!important}',
+  // Decks often suppress selection for slide gestures. Here they are static
+  // reading surfaces, so a passage must be selectable before turning on the pen.
+  'html[data-type-surface] body,html[data-type-surface] body :not(button,input,textarea,select,option){user-select:text!important}',
   // ancestor shells exist so the deck's descendant selectors still match a
   // detached slide; their own sizing/positioning must not (they were built
   // for a stage, we render a scroll)
@@ -247,14 +351,47 @@ function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bod
   return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8">${policy}<style>${reset}</style>${styles}<style>${slide ? reset : ''}\n${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
 }
 
-export async function buildReaderPages(source: string, opts?: HtmlSourceOptions & { embeddedOnly?: boolean }): Promise<ReaderPage[]> {
-  const doc = await sanitize(source, opts);
+type ReadImages = (paths: string[]) => Promise<(string | null)[]>;
+
+// Resolve filenames, not URLs. The host independently checks the document
+// binding and every path component. Nothing is saved in the HTML or graph.
+async function localImages(doc: Document, read: ReadImages) {
+  const images = new Map<string, number>();
+  doc.querySelectorAll('img[srcset], picture source[srcset]').forEach(el => el.removeAttribute('srcset'));
+  for (const img of doc.images) {
+    img.removeAttribute('data-tdag-image');
+    const src = img.getAttribute('src')?.trim();
+    if (!src || /^data:image\//i.test(src)) continue;
+    img.removeAttribute('src');
+    let path: string;
+    try { path = decodeURIComponent(src.split(/[?#]/, 1)[0]).replace(/^(?:\.\/)+/, ''); }
+    catch { continue; }
+    if (!/\.(png|jpe?g|gif|webp)$/i.test(path) || /[:\\]/.test(path) ||
+        path.split('/').some(part => !part || part === '.' || part === '..') || path.length > 4096) continue;
+    if (!images.has(path) && images.size < 64) images.set(path, images.size);
+    const index = images.get(path);
+    if (index !== undefined) img.dataset.tdagImage = String(index);
+  }
+  if (!images.size) return;
+  return read([...images.keys()]).catch(() => undefined);
+}
+
+export async function buildReaderPages(source: string, opts?: HtmlSourceOptions & {
+  embeddedOnly?: boolean; readImages?: ReadImages;
+}): Promise<ReaderPage[]> {
+  const { doc } = await sanitize(source, opts);
+  // A drag starting on a link selects text in a reading surface. A click
+  // still follows the host's normal link policy when the pen is off.
+  for (const el of doc.querySelectorAll('a[href], [draggable]')) el.setAttribute('draggable', 'false');
+  // Keep potentially large image data out of serialized srcdoc, including
+  // when the same resource is used repeatedly across a slide deck.
+  const images = !opts?.baseUrl && opts?.readImages ? await localImages(doc, opts.readImages) : undefined;
   const styles = Array.from(doc.querySelectorAll('style, link[rel="stylesheet" i]')).map((s) => s.outerHTML).join('\n');
   const bodyClass = doc.body?.getAttribute('class');
   const bodyStyle = doc.body?.getAttribute('style');
   const slides = detectSlides(doc);
   if (!slides) {
-    return [{ page: null, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle, opts?.embeddedOnly) }];
+    return [{ page: null, images, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle, opts?.embeddedOnly) }];
   }
   return slides.map((slide, i) => {
     const copy = slide.cloneNode(true) as Element;
@@ -263,6 +400,6 @@ export async function buildReaderPages(source: string, opts?: HtmlSourceOptions 
     for (let anc = slide.parentElement; anc && anc !== doc.body && anc.tagName !== 'HTML'; anc = anc.parentElement) {
       html = shellWrap(anc, html);
     }
-    return { page: i + 1, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle, opts?.embeddedOnly, true) };
+    return { page: i + 1, images, srcdoc: pageDoc(styles, html, bodyClass, bodyStyle, opts?.embeddedOnly, true) };
   });
 }

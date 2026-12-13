@@ -4,6 +4,7 @@ import { useProjects } from '../../store/projects';
 import { resolveNodeNumberReferences } from '../node-numbers';
 import { hasNativeOfficeSource } from '../office-formats';
 import { isNotebook } from '../notebook';
+import { isHtmlFile } from '../html-file';
 import { fileEditPreview } from '../document-edit-preview';
 import { isFileMaterial, openNodeFile, ownsNodeFileEdits, releaseNodeFileEdits } from '../node-files';
 import { managedDocumentFile } from '../managed-document-file';
@@ -18,6 +19,7 @@ export interface AgentFileContext { note: string; targets: Target[]; office?: bo
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
 export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string): Promise<AgentFileContext> {
   const targets: Target[] = [];
+  const htmlFiles: string[] = [];
   let office = false;
   if (!nodeId) return { targets, note: '' };
   const { nodes } = useStore.getState();
@@ -40,14 +42,26 @@ export async function agentFileContext(nodeId: string | undefined, question: str
       if (!file) throw new Error('This local agent host cannot open the canvas file. Update or reconnect the local host.');
       const pathFromCwd = canvasFolder && file.relativePath && file.path.replaceAll('\\', '/') === canvasFolder + '/' + file.relativePath
         ? '../../' + file.relativePath : undefined;
-      targets.push({ label: '#' + n.data.nodeNumber + (attachments.length > 1 ? '/' + (index + 1) : ''), canvasId, pathFromCwd,
+      const label = '#' + n.data.nodeNumber + (attachments.length > 1 ? '/' + (index + 1) : '');
+      const html = isHtmlFile(att);
+      if (html) {
+        htmlFiles.push(label);
+        const live = useStore.getState().nodes.find(node => node.id === n.id)?.data.attachments?.find(item => item.id === att.id);
+        if (live?.content?.includes('\uFFFD')) {
+          notes.push(`HTML ${label} contains U+FFFD in its decoded source. Check the original bytes and any matching source document before reconstructing damaged text.`);
+        }
+      }
+      targets.push({ label, canvasId, pathFromCwd,
         nodeId: n.id, attachmentId: att.id, name: att.name, path: file.path, previewPath: file.previewPath, revision: file.revision,
-        supportsPreview: !att.opaqueFile && !isNotebook(att) && !att.type.startsWith('image/') && !['application/pdf', 'text/html'].includes(att.type) });
+        supportsPreview: !att.opaqueFile && !html && !isNotebook(att) && !att.type.startsWith('image/') && att.type !== 'application/pdf' });
     }
   }
   if (targets.length) notes.push(
     'Canvas file addresses for this turn. Relative paths start from the turn working directory. Save edits at the path for the requested node.',
     ...targets.map(f => `${f.label} ${JSON.stringify(f.name)} → ${JSON.stringify(f.pathFromCwd ?? f.path)}${f.supportsPreview ? ` (previewPath ${JSON.stringify(f.previewPath)}, baseRevision ${f.revision})` : ''}`),
+  );
+  if (htmlFiles.length) notes.push(
+    `HTML ${htmlFiles.join(', ')}: the supplied text is extracted Markdown. Check the native file and, when available, canvas_read_node.htmlPreview for display issues. The original view disables scripts and supports embedded styles, native MathML and local PNG/JPEG/GIF/WebP images beside or below the HTML file. Preserve working relative paths. The text view uses table headers and TeX annotations from MathML.`,
   );
   if (targets.some(t => t.supportsPreview)) notes.push(
     'When rewriting a paragraph in a file with a previewPath, stream its preview before saving: start a separate commentary message with TD-PREVIEW, a space, the exact node label above, a space, and the JSON-quoted original paragraph or unique sentence on the first line. From the next line stream only the replacement text, without a code fence. One message per replacement. Then edit the actual file with your normal tools.',

@@ -3,7 +3,7 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { commitSelectionRegion, useCanvasEditing } from './canvas-editing';
-import { measureSelectionRegion, partitionSpatialSelection, snapshotEdgeSelectionPaths } from './canvas-selection';
+import { hasSelectionModifier, measureSelectionRegion, partitionSpatialSelection, snapshotEdgeSelectionPaths } from './canvas-selection';
 import { selectionPreview } from './selection-preview';
 import { useDismissableLayer } from './use-dismissable-layer';
 
@@ -80,7 +80,7 @@ export function useCanvasMarquee(flow: RefObject<Flow | null>, enabled: boolean,
       target.setPointerCapture(event.pointerId);
       pane.current = target;
       drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY },
-        additive: event.ctrlKey || event.metaKey || event.shiftKey };
+        additive: hasSelectionModifier(event) };
     },
     onPointerMoveCapture(event: PointerEvent<HTMLDivElement>) {
       const current = drag.current;

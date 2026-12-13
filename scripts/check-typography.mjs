@@ -305,15 +305,6 @@ function checkStyleSheet(file, css, roles, central, report) {
 
 function surface(node) { return stringChoices(attrValue(attribute(node, attrName))); }
 
-function usesPosterFonts(node) {
-  if (ts.isConditionalExpression(node)) return usesPosterFonts(node.whenTrue) && usesPosterFonts(node.whenFalse);
-  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return false;
-  return node.getSourceFile().statements.some(statement => ts.isImportDeclaration(statement) &&
-    /(?:^|\/)design-system\/poster-typography(?:\.[jt]s)?$/.test(statement.moduleSpecifier.text) &&
-    statement.importClause?.namedBindings && ts.isNamedImports(statement.importClause.namedBindings) &&
-    statement.importClause.namedBindings.elements.some(spec => (spec.propertyName?.text ?? spec.name.text) === 'posterFonts' && spec.name.text === node.expression.text));
-}
-
 function projectCode(file, source, registry, styles, trace, report) {
   const line = node => 1 + source.getLineAndCharacterOfPosition(node.getStart(source)).line;
   const fail = (node, reason) => report(file, line(node), reason);
@@ -466,7 +457,7 @@ function projectCode(file, source, registry, styles, trace, report) {
       ts.isPropertyAccessExpression(node.left)) {
       const prop = node.left.name.text;
       if (prop === 'className') imperativeClasses(node.right);
-      if (prop === 'font' && !usesPosterFonts(node.right) && literalText(node.right) !== 'inherit') fail(node, 'use a registered font for this renderer');
+      if (prop === 'font' && literalText(node.right) !== 'inherit') fail(node, 'imperative font bypasses the typography registry');
       if (prop === 'fontSize' && !validFont(literalText(node.right), roles)) fail(node, 'imperative fontSize bypasses the typography registry');
       if (['zoom', 'scale'].includes(prop) && /\.style\b/.test(node.left.getText())) fail(node, 'imperative ' + prop + ' bypasses the typography registry');
       if (prop === 'transform' && /\.style\b/.test(node.left.getText()) && isScale(literalText(node.right))) fail(node, 'imperative transform scale bypasses the typography registry');

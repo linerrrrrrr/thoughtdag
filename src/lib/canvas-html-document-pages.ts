@@ -1,9 +1,10 @@
 import { fmt, t } from '../i18n';
 import { buildReaderPages } from './html-material';
+import { markHtmlCopy } from './html-highlights';
 import { openOfficeDocument } from './office-document-client';
 import { loadOfficePreview, officePreviewAttachment } from './office-document-preview';
 import { renderPdfReadingPages } from './canvas-html-pdf';
-import type { Attachment } from '../types';
+import type { Attachment, Highlight } from '../types';
 
 async function pagePicture(element: HTMLElement, width: number, height: number, page: number) {
   const { toCanvas } = await import('html-to-image');
@@ -44,7 +45,7 @@ export async function officePagePictures(att: Attachment, content: string): Prom
 
 /** A slide or a styled HTML material has its own page layout. Rasterize that
  * layout in a scriptless, isolated frame; retain the selectable body alongside it. */
-export async function htmlPagePictures(source: string): Promise<string> {
+export async function htmlPagePictures(source: string, highlights: Highlight[] = []): Promise<string> {
   if (!/<(?:style|svg)\b|\sstyle\s*=|class=["'][^"']*\bslides?\b/i.test(source)) return '';
   const pages = await buildReaderPages(source, { embeddedOnly: true });
   const frame = document.createElement('iframe');
@@ -67,6 +68,7 @@ export async function htmlPagePictures(source: string): Promise<string> {
       const doc = frame.contentDocument!;
       await doc.fonts.ready;
       const body = doc.body;
+      markHtmlCopy(body, highlights);
       const width = Math.max(body.scrollWidth, body.offsetWidth);
       const height = Math.max(body.scrollHeight, body.offsetHeight);
       if (!width || !height) return '';

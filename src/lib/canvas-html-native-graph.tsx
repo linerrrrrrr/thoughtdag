@@ -12,7 +12,7 @@ import { currentNativeGraph } from './canvas-html-native-source';
 import { clonePassiveElement } from './canvas-html-surface';
 import { canvasHtmlAssets } from './canvas-html-assets';
 import { isContentKind } from './content';
-import { effectiveNodeGeometry, nodeGeometryMinimum } from './node-geometry';
+import { effectiveNodeGeometry } from './node-geometry';
 import { handleSide, resolveEdgeAnchors } from './edge-anchors';
 import { createEdgeRoutingContext, resolveEdgeRoute } from './edge-path';
 import { carriesContext } from './graph';
@@ -121,13 +121,6 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   const trackHeight = (node.measured?.height ?? 0) - 2 * rulerGeometry.inset;
   const frozenTops = new Map<string, number>();
   if (!mounted && trackHeight > 0 && marks.length) {
-    // A legacy material can declare a narrower wrapper than its CSS minimum.
-    // The full card places its absolute ruler against that wrapper.
-    const ruler = element.querySelector<HTMLElement>('.content-card[data-node-detail-level="full"] > [data-overview-ruler]');
-    if (ruler && node.measured?.width) {
-      const overhang = nodeGeometryMinimum(node).width - node.measured.width;
-      if (overhang > 0) ruler.style.marginLeft = `${overhang}px`;
-    }
     for (const handle of node.handles ?? []) {
       if (handle.type !== 'source' || !handle.id || !indices.has(handle.id)) continue;
       frozenTops.set(handle.id, (handle.y + (handle.height ?? 0) / 2 - rulerGeometry.inset) / trackHeight * 100);

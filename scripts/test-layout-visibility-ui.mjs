@@ -531,7 +531,7 @@ try {
       const dialog = page.locator(`[data-${name}-overview-dialog]`).getByRole('dialog');
       await dialog.getByRole('listitem').first().waitFor();
       const heading = dialog.locator('.overview-dialog-heading');
-      const required = name === 'timeline' ? ['.overview-dialog-heading > button', 'input[type="range"]', '[data-tmap-from-timeline]']
+      const required = name === 'timeline' ? ['.overview-dialog-heading > button', 'input[type="range"]']
         : ['.overview-dialog-heading > button', 'button[aria-pressed="true"]', 'button[aria-pressed="false"]'];
       const singleRow = '.overview-dialog-title span, button, input, label, output';
       await check(heading, `${name} overview heading / ${width} / ${lang}`, { selector: 'button, input', required, singleRow }, async () => {

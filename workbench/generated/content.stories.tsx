@@ -4,6 +4,7 @@ import { componentStory } from '../RegisteredStory';
 export default { id: 'parts-content', title: '组件/内容与阅读' };
 
 export const AgentInstructionInput = { ...componentStory('AgentInstructionInput'), name: "追加运行指令" };
+export const AgentRulesFile = { ...componentStory('AgentRulesFile'), name: "画布规则节点" };
 export const AgentSessionLine = { ...componentStory('AgentSessionLine'), name: "会话来源与目录" };
 export const Anchor = { ...componentStory('Anchor'), name: "Markdown 链接" };
 export const AnswerMarkdown = { ...componentStory('AnswerMarkdown'), name: "回答正文" };

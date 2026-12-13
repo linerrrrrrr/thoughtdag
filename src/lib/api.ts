@@ -292,7 +292,7 @@ export async function llmCallStream(
   /** Agent lanes only: which working directory the turn runs in, which
       session it continues, or which DSH session+turn anchor it forks from.
       The harness fields are ignored by every non-Harness backend. */
-  harness?: { cwd?: string; workspaceRevision?: string; session?: string; forkSession?: string; forkAnchor?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; nodeId?: string; continue?: boolean; permission?: 'auto' | 'allow'; agentOptions?: AgentTurnOptions },
+  harness?: { cwd?: string; workspaceRevision?: string; session?: string; forkSession?: string; forkAnchor?: string; extraContext?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; nodeId?: string; continue?: boolean; permission?: 'auto' | 'allow'; agentOptions?: AgentTurnOptions },
 ): Promise<string> {
   // On the Workers deployment, OpenRouter models stream straight from the
   // browser — the proxy's CPU allowance can't survive big contexts + heavy
@@ -302,8 +302,7 @@ export async function llmCallStream(
   // agent runtimes keep their own context transport contract.
   if (modelId && isAgentModel(modelId)) {
     if (!window.desktopAgents) throw new Error('The local agent connection is unavailable. Start the local server or desktop app and retry.');
-    callbacks?.onDispatch?.({ messages: contextMessages, images: images ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
-    return agentCallStream(contextMessages, onChunk, signal, images, callbacks, modelId, harness?.cwd ? { ...harness, cwd: harness.cwd } : undefined, harness?.nodeId, harness?.agentOptions);
+    return agentCallStream(contextMessages, onChunk, signal, images, callbacks, modelId, harness?.cwd ? { ...harness, cwd: harness.cwd } : undefined, harness?.nodeId, harness?.agentOptions, toolPrefs);
   }
   contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));

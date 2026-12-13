@@ -4,6 +4,7 @@ import { isImeComposing } from '../utils';
 import { attachmentOpenSurface } from '../lib/attachment-open-target';
 import { isEditableDocument } from '../lib/document-copy';
 import { isNotebook } from '../lib/notebook';
+import { isHtmlFile } from '../lib/html-file';
 import { questionAttachmentText } from '../lib/question-attachment-edit';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { discardAttachmentDraft } from '../lib/open-attachment';
@@ -19,7 +20,7 @@ export default function AttachmentEditFields({ attachment, draftKey, onClose, on
   const t = useT();
   const isImage = attachmentOpenSurface(attachment) === 'image-dialog';
   const textLabel = isImage ? 'attach.imageDescription'
-    : isEditableDocument(attachment) || isNotebook(attachment) || attachment.type === 'text/html'
+    : isEditableDocument(attachment) || isNotebook(attachment) || isHtmlFile(attachment)
       ? 'attach.modelText' : 'attach.fileText';
   const lastDot = attachment.name.lastIndexOf('.');
   const extension = lastDot > 0 ? attachment.name.slice(lastDot) : '';

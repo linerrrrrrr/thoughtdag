@@ -28,7 +28,7 @@ const require = createRequire(import.meta.url);
 async function bundleCanvas() {
   const outfile = join(scratch, 'canvas.mjs');
   const stubs = {
-    '../../store': 'export const useStore={getState:()=>globalThis.graph};',
+    '../../store': 'export const useStore={getState:()=>globalThis.graph,setState:fn=>Object.assign(globalThis.graph,fn(globalThis.graph))};',
     '../../store/projects': 'export const useProjects={getState:()=>globalThis.projects};',
     '../canvas-workspace': 'export const ensureCanvasWorkspace=async()=>globalThis.workspace;',
     '../ui-store': 'export const useUiStore={getState:()=>({})},toast=()=>{};',
@@ -37,12 +37,13 @@ async function bundleCanvas() {
     '../node-files': 'export const groupNodeFileEdits=()=>{},nodeAttachmentBytes=async att=>att.content;',
     '../persistence': 'export const flushPendingWrites=async()=>{};',
     './canvas-node-tools': 'export const createCanvasNodeTools=()=>({});',
+    './canvas-rules': 'export const canvasAgentRules=async()=>"AGENTS.md: include tests";',
     './harness-bridge': 'export const currentDshSession=()=>null;',
-    '../adapters': 'export const anyRunnerSessionConversation=()=>null;',
+    '../adapters': 'export const anyRunnerSessionConversation=text=>globalThis.readConversation(text);',
     '../adapters/codex-appserver': 'export const appServerThreadConversation=()=>null;',
   };
   await build({
-    stdin: { contents: "export { agentOutbound, previewAgentFollowup, agentCallStream } from './lib/agents/agent-runtime'; export { claudeCodeSessionConversation } from './lib/adapters/claude-code-session';", resolveDir: join(repo, 'src'), loader: 'ts' },
+    stdin: { contents: "export { agentOutbound, previewAgentFollowup, agentCallStream, adoptAgentTurn } from './lib/agents/agent-runtime'; export { claudeCodeSessionConversation } from './lib/adapters/claude-code-session';", resolveDir: join(repo, 'src'), loader: 'ts' },
     outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
     define: { 'import.meta.env': '{}' },
     plugins: [{ name: 'canvas-fixture', setup(b) {
@@ -110,7 +111,8 @@ try {
       },
     },
   };
-  const { agentOutbound, previewAgentFollowup, agentCallStream, claudeCodeSessionConversation } = await import(canvasModule);
+  const { agentOutbound, previewAgentFollowup, agentCallStream, adoptAgentTurn, claudeCodeSessionConversation } = await import(canvasModule);
+  globalThis.readConversation = claudeCodeSessionConversation;
   const imported = claudeCodeSessionConversation(transcript).build();
   const [a, b, c] = imported.nodes;
   assert.deepEqual(b.data.importSource.itemIds, sourceRows.slice(2, 7).map(row => row.uuid));
@@ -216,6 +218,25 @@ try {
   assert.equal(resolve(fork.sessionFile), forkFile);
   assert.equal(readFileSync(sourceFile, 'utf8'), transcript);
   console.log('PASS fork flags, native prompt, new session identity and permission isolation');
+
+  projects.projects[0].agentRulesNodeId = 'canvas-rules';
+  assert.equal(await send(branch, 'follow up'), 'done');
+  const withRules = JSON.parse(readFileSync(traceFile));
+  assert.ok(withRules.args.includes('--fork-session'));
+  assert.equal(withRules.prompt, 'AGENTS.md: include tests\n\n---\n\nfollow up');
+  assert.equal(next.data.question, 'follow up');
+  const ruledFork = sessions.at(-1);
+  listed.push('sample/' + ruledFork.sessionId + '.jsonl');
+  const originalNodes = graph.nodes;
+  graph.nodes = graph.nodes.map(node => node === next ? { ...next, data: { ...next.data, response: 'done', agentSession: ruledFork } } : node);
+  assert.equal(await adoptAgentTurn(next.id, ruledFork, next.data.question), true);
+  const adopted = graph.nodes.find(node => node.id === next.id);
+  assert.deepEqual(adopted.data.source, { question: 'follow up', response: 'done' });
+  assert.equal((await previewAgentFollowup(next.id, model)).sessionId, ruledFork.sessionId);
+  delete adopted.data.importSource.parentItemId;
+  assert.equal((await previewAgentFollowup(next.id, model)).sessionId, ruledFork.sessionId, 'legacy anchors recover from the matching transport prompt');
+  graph.nodes = originalNodes;
+  delete projects.projects[0].agentRulesNodeId;
 
   const forkTurn = claudeCodeSessionConversation(readFileSync(forkFile, 'utf8')).build().nodes.at(-1);
   Object.assign(next.data, forkTurn.data, { agentSession: fork,

@@ -28,7 +28,7 @@ The upper-right **⋯** contains lower-frequency canvas-wide actions:
 | [**All materials**](/guides/materials#other-material-flows) | Lists files, images, links, and other material nodes and locates them on the canvas. Appears only when material exists. |
 | [**Condense**](/guides/organize#condense-a-path) | Finds conversation runs whose granularity can drop and creates a condensed copy beside the original graph. The original stays unchanged. |
 | [**Diagnose canvas**](/features#organize-and-review) | Reports structural issues such as residual edges, shadow references, blind-pool breaches, and unusually long chains; it does not silently repair them. |
-| [**Share canvas**](/guides/data-sharing#share-a-canvas-file) | Exports a complete canvas file or thought-map image; the canvas file can carry a read-only mark. |
+| [**Share canvas**](/guides/data-sharing#share-a-canvas-file) | Exports the full canvas as a JSON file with an optional read-only mark. |
 | [**Export backup (.json)**](/guides/data-sharing#import-and-export) | Exports the active project's nodes, wires, and content as a local JSON backup for migration or recovery. |
 | [**Export event log (.csv)**](/guides/data-sharing#import-and-export) | Exports timestamped asks, generations, highlights, archiving, and other canvas events. Appears only when events exist. |
 | [**Memory**](/guides/models-tools#manage-ambient-memory) | Opens cross-canvas ambient memory for viewing, editing, importing, or exporting. When memory is enabled, admitted entries join the system layer of ordinary generations. |

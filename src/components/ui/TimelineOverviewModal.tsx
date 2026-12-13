@@ -1,7 +1,7 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { History, ImageDown, Sparkles, X } from 'lucide-react';
+import { History, Sparkles, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useDateLocale, useI18n, useT, fmt } from '../../i18n';
@@ -106,24 +106,12 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
             <span className="text-section font-semibold text-ink" data-tooltip={t('tlov.title')} data-tooltip-overflow>{t('tlov.title')}</span>
             <span className="text-meta text-ink-faint">{fmt(t('tlov.count'), { n: entries.length })}</span>
           </div>
-          <div className="overview-dialog-controls">
-            <div className="overview-detail flex items-center gap-2 text-control text-ink-faint">
-              <label className="overview-detail-label" htmlFor={detailId}>{t('tlov.detail')}</label>
-              <input id={detailId} type="range" min={0} max={3} step={0.01} value={detail}
-                aria-label={t('tlov.detail')} aria-valuetext={levelName}
-                onChange={(e) => changeDetail(Number(e.target.value))} className="overview-detail-slider min-w-0 w-28 accent-accent" data-tlov-detail />
-              <output htmlFor={detailId} className="text-ink-muted" aria-live="off">{levelName}</output>
-            </div>
-            <button
-              onClick={() => { close(); useUiStore.getState().setThoughtMapOpen(true); }}
-              disabled={entries.length === 0}
-              aria-label={t('tmap.export')}
-              data-tmap-from-timeline
-              className="flex items-center gap-1.5 text-control text-ink-muted hover:text-accent hover:bg-accent/10 rounded-tag px-2.5 py-1 transition-colors disabled:opacity-50"
-            >
-              <ImageDown size={13} strokeWidth={1.75} />
-              <span className="overview-export-label">{t('tmap.export')}</span>
-            </button>
+          <div className="overview-detail flex items-center gap-2 text-control text-ink-faint">
+            <label className="overview-detail-label" htmlFor={detailId}>{t('tlov.detail')}</label>
+            <input id={detailId} type="range" min={0} max={3} step={0.01} value={detail}
+              aria-label={t('tlov.detail')} aria-valuetext={levelName}
+              onChange={(e) => changeDetail(Number(e.target.value))} className="overview-detail-slider min-w-0 w-28 accent-accent" data-tlov-detail />
+            <output htmlFor={detailId} className="text-ink-muted" aria-live="off">{levelName}</output>
           </div>
           <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />

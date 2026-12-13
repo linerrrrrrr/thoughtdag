@@ -1,5 +1,6 @@
 import type { Attachment } from '../types';
 import { internAttachment } from './attachment-vault';
+import { isHtmlFile } from './html-file';
 import { isNotebook, notebookMaterial, parseNotebook } from './notebook';
 
 /** Rebuild the same reader/model channels that the initial upload produced. */
@@ -19,7 +20,7 @@ export async function readMaterialChange(att: Attachment, base64: string): Promi
     return { ...common, content: vaulted.content, contentInVault: vaulted.contentInVault, contentVaultId: vaulted.contentVaultId,
       extractedText: material.text, figures: material.figures };
   }
-  if (att.type === 'text/html') {
+  if (isHtmlFile(att)) {
     const { extractHtmlMaterial } = await import('./html-material');
     const { markdown, numPages } = await extractHtmlMaterial(content);
     return { ...common, content, extractedText: markdown, numPages };

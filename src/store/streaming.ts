@@ -9,6 +9,7 @@ import { summariesForVersions } from './node-content';
 import { llmCallStream, declaresTools, type ContextMessage, type ImageAttachment } from '../lib/api';
 import { harnessOutbound, markHarnessTurn, stampHarnessTurn, isHarnessAgentModel } from '../lib/agents/harness-bridge';
 import { agentOutbound, adoptAgentTurn, deriveFollowupModel, isAgentModel, runtimeOf } from '../lib/agents/agent-runtime';
+import { rulesBody, withCanvasRules } from '../lib/agents/canvas-rule-source';
 import { countTokens, activeSummary } from '../utils';
 import { toast, useUiStore } from '../lib/ui-store';
 import { availableExecutionModels, getCachedModels, getModelsOnce, reconcileModelId, describeModel } from '../lib/use-models';
@@ -287,6 +288,7 @@ export async function runNodeGeneration(
         const now = new Date().toISOString();
         const responses = [...kept.map(({ r }) => r), response];
         const summaries = summariesForVersions(n.data, [...kept.map(({ i }) => i), undefined]);
+        const insertedAnswers = n.data.insertedAnswers ? [...kept.map(({ i }) => n.data.insertedAnswers?.[i]), undefined] : undefined;
         const oldReferences = webReferenceVersions(n.data);
         const priorReferences = oldReferences && kept.length ? kept.map(({ i }) => oldReferences[i]) : undefined;
         const interruptedResponses = [...kept.map(({ i }) => isInterruptedResponse(n.data, i)), activityStatus === 'interrupted'];
@@ -315,7 +317,7 @@ export async function runNodeGeneration(
         const highlights = pruneHighlights(n.data.highlights, response, n.data.question, {
           questions, responseIndex: responses.length - 1, agentActivities, promptVersions, promptGuidance: n.data.promptGuidance,
         });
-        return { ...n, data: { ...n.data, ...summaries, promptVersions, livePromptVersion: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
+        return { ...n, data: { ...n.data, ...summaries, insertedAnswers, promptVersions, livePromptVersion: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
   };
@@ -396,6 +398,31 @@ export async function runNodeGeneration(
   try {
     if (executionData?.executionKind === 'api' && !requestedModel && isAgentModel(useUiStore.getState().selectedModel)) {
       throw new Error('No API chat model is available. Configure an API provider before sending this node.');
+    }
+    const harnessCanvas = isHarnessAgentModel(requestedModel) ? projectId : null;
+    const harnessProject = () => harnessCanvas ? useProjects.getState().projects.find(p => p.id === harnessCanvas) : undefined;
+    const { agentRulesNodeId, agentRulesAttachmentId } = harnessProject() ?? {};
+    let savedRules: string | undefined;
+    const checkHarness = () => {
+      if (!harnessCanvas) return;
+      const latest = harnessProject();
+      if (!isCurrent() || latest?.agentRulesNodeId !== agentRulesNodeId || latest?.agentRulesAttachmentId !== agentRulesAttachmentId
+        || (agentRulesNodeId && rulesBody(latest, get().nodes) !== savedRules)) {
+        throw new DOMException('Canvas settings changed', 'AbortError');
+      }
+    };
+    if (harnessCanvas && agentRulesNodeId) {
+      if (!isCurrent()) return;
+      const { canvasAgentRules } = await import('../lib/agents/canvas-rules');
+      const rules = await canvasAgentRules(harnessCanvas);
+      savedRules = rulesBody(harnessProject(), get().nodes);
+      checkHarness();
+      if (rules) {
+        // A resumed or forked session inherits its own context. The host
+        // uses the system message only when it has to start a fresh session.
+        messages = withCanvasRules(messages, rules, harnessProject());
+        if (harnessRoute?.session || harnessRoute?.forkSession) harnessRoute.extraContext = rules;
+      }
     }
     // Context budget: browser-configured models carry their probed window.
     // When the wired context alone clearly exceeds it, fail fast with the
@@ -495,7 +522,10 @@ export async function runNodeGeneration(
         observed = { ...observed, canSteer: true, canSteerAttachments: files };
         publishQueueRun(observed);
       },
-      onDispatch: (p) => { void commitDispatch(p).catch(() => undefined); },
+      onDispatch: (p) => {
+        checkHarness();
+        void commitDispatch(p).catch(() => undefined);
+      },
       onToolCall: (name, query) => {
         if (!isCurrent()) return;
         if (harnessRoute) {

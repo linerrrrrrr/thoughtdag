@@ -1,6 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
+import { readHtmlImages } from '../lib/managed-document-file';
+import { hasCanvasFileHost } from '../lib/canvas-file-layout';
+import { useProjects } from '../store/projects';
+import { paintHtmlHighlights } from '../lib/html-highlights';
+import { useAppearance } from '../lib/appearance';
+import { attachmentHighlights, conversationHighlights } from '../lib/highlight-match';
+import { canHighlightText, useTextHighlighter } from '../lib/use-text-highlighter';
+import { handleDismissableLayerKeyDown } from '../lib/use-dismissable-layer';
+import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
+import { useStore } from '../store';
+import { isViewerMode } from '../lib/viewer';
+import type { Highlight } from '../types';
+import HighlighterButton from './ui/HighlighterButton';
 import { toast } from '../lib/ui-store';
 import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { fmt, useT } from '../i18n';
@@ -17,14 +31,22 @@ import { fmt, useT } from '../i18n';
 
 export interface HtmlSelection {
   text: string;
+  range: Range;
   page: number | null;
   x: number;
   y: number;
 }
 
-export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, onClipped, baseUrl }: {
+type PagePen = Pick<ReturnType<typeof useTextHighlighter>, 'active' | 'markPageSelection'>;
+
+export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, onClipped, baseUrl,
+  nodeId, attachmentId, actionsHost, highlighter }: {
   source: string;
   canvas?: boolean;
+  nodeId?: string;
+  attachmentId?: string;
+  actionsHost?: HTMLElement | null;
+  highlighter?: PagePen;
   onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
   onClipped?: ClipHandler;
@@ -32,16 +54,33 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
   baseUrl?: string;
 }) {
   const t = useT();
-  const [pages, setPages] = useState<ReaderPage[] | null>();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const data = useStore(state => nodeId ? state.nodes.find(node => node.id === nodeId)?.data : undefined);
+  const canvasId = useProjects(state => state.activeId);
+  const attachment = data?.attachments?.find(a => a.id === attachmentId && a.content === source);
+  const path = attachment?.treePath, revision = attachment?.nodeFileRevision;
+  const readImages = useMemo(() => {
+    if (baseUrl || isViewerMode || !canvasId || !nodeId || !attachmentId || !path || !revision || !hasCanvasFileHost()) return;
+    return (paths: string[]) => readHtmlImages(canvasId, {
+      op: 'treeHtmlImages', nodeId, attachmentId, path, revision, paths,
+    });
+  }, [baseUrl, canvasId, nodeId, attachmentId, path, revision]);
+  const [loaded, setLoaded] = useState<{ source: string; baseUrl?: string; readImages: typeof readImages; pages: ReaderPage[] | null }>();
+  const pages = loaded?.source === source && loaded.baseUrl === baseUrl && loaded.readImages === readImages ? loaded.pages : undefined;
+  const highlights = useMemo(() => attachmentId && data ? attachmentHighlights(data, attachmentId)
+    : conversationHighlights(data?.highlights, 'response'), [data, attachmentId]);
+  const canMark = !!(canvas && actionsHost && data && canHighlightText(data) && pages?.length && !isViewerMode);
+  const canvasPen = useTextHighlighter({ nodeId, materialTurn: 'response', scopeKey: source, surfaceRef, enabled: canMark });
+  const pen = canvas ? canvasPen : highlighter;
 
   // A managed file can change on disk while the same node and reader stay open.
   useEffect(() => {
     let dead = false;
-    buildReaderPages(source, { baseUrl, embeddedOnly: canvas })
-      .then((p) => { if (!dead) setPages(p); })
-      .catch(() => { if (!dead) setPages(null); });
+    buildReaderPages(source, { baseUrl, embeddedOnly: canvas || !!readImages, readImages })
+      .then(pages => { if (!dead) setLoaded({ source, baseUrl, readImages, pages }); })
+      .catch(() => { if (!dead) setLoaded({ source, baseUrl, readImages, pages: null }); });
     return () => { dead = true; };
-  }, [source, baseUrl, canvas]);
+  }, [source, baseUrl, canvas, readImages]);
 
   if (pages === null) {
     return <p className="reader-prose text-body text-ink-muted">{t('reader.htmlNoText')}</p>;
@@ -54,23 +93,30 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
     );
   }
   return (
-    <div className={canvas ? 'grid min-w-0 gap-section-gap' : 'reader-original-pages'}>
+    <div ref={surfaceRef} data-html-pages data-html-node={nodeId} data-html-revision={revision}
+      className={canvas ? 'grid min-w-0 gap-section-gap' : 'reader-original-pages'}>
+      {canMark && actionsHost && createPortal(
+        <span data-type-surface="portal" data-html-pen className="contents">
+          <HighlighterButton buttonRef={canvasPen.buttonRef} active={canvasPen.active} onClick={() => canvasPen.toggle()} />
+        </span>, actionsHost)}
       {pages.map((p) => (
         <div key={p.page ?? 0} data-page={p.page ?? undefined} className="w-full">
           {p.page != null && (
             <div className="reader-page-caption text-meta">{fmt(t('pdfDocument.page'), { page: p.page })}</div>
           )}
-          <PageFrame srcdoc={p.srcdoc} page={p.page} canvas={canvas} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
+          <PageFrame srcdoc={p.srcdoc} images={p.images} page={p.page} canvas={canvas} attachmentId={attachmentId}
+            highlights={highlights} pen={pen} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
         </div>
       ))}
     </div>
   );
 }
 
-function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFailedText }: {
-  srcdoc: string;
-  page: number | null;
+function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen, onSelect, clipMode, onClipped, clipFailedText }: ReaderPage & {
   canvas: boolean;
+  attachmentId?: string;
+  highlights: Highlight[];
+  pen?: PagePen;
   onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
   onClipped?: ClipHandler;
@@ -78,7 +124,10 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLIFrameElement>(null);
+  const [pageDocument, setPageDocument] = useState<Document>();
   const [height, setHeight] = useState(120);
+  const [rendered, setRendered] = useState({ width: 0, height: 0 });
+  const theme = useAppearance(state => highlights.length ? state.resolved : undefined);
   const [clipping, setClipping] = useState(false);
 
   const fitToColumn = useCallback((frame: HTMLIFrameElement) => {
@@ -109,6 +158,9 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
     if (!frame) return;
     let lastWidth = frame.clientWidth;
     const observer = new ResizeObserver(() => {
+      // Committing a new height and laying out the frame can be a frame
+      // apart. A ruler jump into the placeholder would be clamped to zero.
+      setRendered({ width: frame.clientWidth, height: frame.offsetHeight });
       if (lastWidth === frame.clientWidth) return;
       lastWidth = frame.clientWidth;
       fitToColumn(frame);
@@ -120,29 +172,84 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
   const handleLoad = () => {
     const frame = ref.current;
     const idoc = frame?.contentDocument;
-    if (!frame || !idoc?.body) return;
+    if (!frame || !idoc?.body || idoc.URL !== 'about:srcdoc') return;
+    const pending: Promise<void>[] = [];
+    if (images) {
+      for (const img of idoc.querySelectorAll<HTMLImageElement>('img[data-tdag-image]')) {
+        const url = images[Number(img.dataset.tdagImage)];
+        if (!url || !/^data:image\/(?:png|jpeg|gif|webp);base64,/.test(url)) continue;
+        // Wait for intrinsic dimensions, without forcing off-screen figures
+        // to decode into full bitmaps just to measure the page.
+        pending.push(new Promise<void>(resolve => {
+          img.onload = img.onerror = () => { img.onload = img.onerror = null; resolve(); };
+        }));
+        img.loading = 'eager';
+        img.src = url;
+      }
+    }
     fitToColumn(frame);
+    if (pending.length) {
+      void Promise.all(pending).then(() => {
+        if (ref.current?.contentDocument !== idoc) return;
+        fitToColumn(frame);
+        setPageDocument(idoc);
+      });
+    } else setPageDocument(idoc);
 
     if (canvas) {
       // Native text selection and ordinary scrolling belong to the document.
       // Clicks and modified wheel gestures still operate the surrounding node.
       bindCanvasPage(frame, idoc);
     }
-    if (!onSelect) return;
-    idoc.addEventListener('mouseup', () => {
-      const sel = frame.contentWindow?.getSelection();
-      // a plain click inside the page dismisses the ask bar, same as the
-      // reader body (whose own mouseup never hears frame-internal clicks)
-      if (!sel || sel.isCollapsed) { onSelect(null); return; }
-      const text = sel.toString().replace(/\s+/g, ' ').trim();
-      if (text.length < 2) return;
-      const rect = sel.getRangeAt(0).getBoundingClientRect();
-      const fr = frame.getBoundingClientRect();
-      // Frame-local coordinates do not include the reader's outer UI scale.
-      const scale = frame.offsetWidth ? fr.width / frame.offsetWidth : 1;
-      onSelect({ text, page, x: fr.left + (rect.left + rect.width / 2) * scale, y: fr.top + rect.bottom * scale });
-    });
   };
+
+  useLayoutEffect(() => {
+    // A responsive article can replace the visible passage at a breakpoint.
+    // Its document is also a separate CSS context from the application theme.
+    if (pageDocument) return paintHtmlHighlights(pageDocument, highlights);
+  }, [pageDocument, highlights, rendered.width, theme]);
+
+  useLayoutEffect(() => {
+    pageDocument?.documentElement.toggleAttribute('data-tdag-pen', !!pen?.active);
+  }, [pageDocument, pen?.active]);
+
+  // Frame listeners must follow the current tool without reloading the page.
+  const onPageMouseUp = useEffectEvent((event: MouseEvent) => {
+    const frame = ref.current;
+    const doc = frame?.contentDocument;
+    if (!frame || !doc || doc !== event.currentTarget || event.button !== 0 || clipMode) return;
+    if ((event.target as Element | null)?.closest?.('input, button, textarea, select, option')) return;
+    if (pen?.active) return pen.markPageSelection(doc);
+    if (!onSelect || isViewerMode) return;
+    const sel = doc.getSelection();
+    const text = sel?.toString().replace(/\s+/g, ' ').trim();
+    if (!sel || sel.rangeCount !== 1 || !text || text.length < 2) { onSelect(null); return; }
+    const range = sel.getRangeAt(0).cloneRange();
+    const rect = range.getBoundingClientRect();
+    const fr = frame.getBoundingClientRect();
+    // Frame-local coordinates do not include the reader's outer UI scale.
+    const scale = frame.offsetWidth ? fr.width / frame.offsetWidth : 1;
+    onSelect({ text, range, page, x: fr.left + (rect.left + rect.width / 2) * scale, y: fr.top + rect.bottom * scale });
+  });
+  useLayoutEffect(() => {
+    if (!pageDocument) return;
+    const mouseUp = (event: MouseEvent) => onPageMouseUp(event);
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleDismissableLayerKeyDown(event);
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !canvasHistoryCommand(event)) return;
+      const target = pageDocument.activeElement;
+      if (target?.closest('input, textarea, select, [contenteditable]')) return;
+      // Keep native editing and copying in the frame. Canvas history belongs
+      // to the same keyboard route as the rest of the node.
+      if (!ref.current?.dispatchEvent(new KeyboardEvent('keydown', event))) event.preventDefault();
+    };
+    pageDocument.addEventListener('mouseup', mouseUp);
+    pageDocument.addEventListener('keydown', keyDown);
+    return () => {
+      pageDocument.removeEventListener('mouseup', mouseUp);
+      pageDocument.removeEventListener('keydown', keyDown);
+    };
+  }, [pageDocument]);
 
   const { band, regionProps } = useRegionSelection(holderRef, !!clipMode && !clipping && 'clip', (rect, screen) => {
     if (rect[2] < 0.02 || rect[3] < 0.01) return;
@@ -165,6 +272,8 @@ function PageFrame({ srcdoc, page, canvas, onSelect, clipMode, onClipped, clipFa
     <div ref={holderRef} className="relative">
       <iframe
         ref={ref}
+        data-html-material data-reading-attachment={attachmentId}
+        data-html-loaded={(!!pageDocument && Math.abs(height - rendered.height) <= 1) || undefined}
         data-type-surface="native-document" sandbox="allow-same-origin"
         srcDoc={srcdoc}
         loading={canvas && page != null && page > 1 ? 'lazy' : undefined}
@@ -199,6 +308,10 @@ function bindCanvasPage(frame: HTMLIFrameElement, doc: Document) {
   // context menu and zoom handlers, with pointer coordinates in the canvas.
   doc.addEventListener('pointerdown', event => frame.dispatchEvent(new PointerEvent('pointerdown', event)));
   const relayMouse = (event: MouseEvent) => {
+    if (doc.documentElement.hasAttribute('data-tdag-pen') && (event.type === 'click' || event.type === 'dblclick')) {
+      event.preventDefault();
+      return;
+    }
     if (event.type === 'contextmenu' && doc.getSelection()?.toString()) return;
     const bounds = frame.getBoundingClientRect();
     const scale = frame.offsetWidth ? bounds.width / frame.offsetWidth : 1;

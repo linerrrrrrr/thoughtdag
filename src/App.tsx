@@ -16,7 +16,7 @@ import {
   applyEdgeChanges,
   BackgroundVariant,
 } from '@xyflow/react';
-import { ArrowRight, Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, ImageDown, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
+import { ArrowRight, Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
 import './index.css';
 import { nodeKindIcons } from './lib/content-icons';
 import { Link2Off, ListFilter } from 'lucide-react';
@@ -83,7 +83,8 @@ import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
-import { canvasSelectionFragment, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionTarget } from './lib/canvas-selection';
+import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionTarget } from './lib/canvas-selection';
+import { useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
 import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
@@ -94,6 +95,7 @@ import { projectStorageKey } from './store/projects';
 import { set as idbSet } from './lib/disk-storage';
 import { instantiateParadigm } from './lib/paradigm';
 import { createBlankOffice, isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
+import { openCanvasRules } from './lib/agents/canvas-rules';
 import { createQuestionDraft } from './lib/question-draft';
 import { generateId, isImeComposing } from './utils';
 import { recapToMarkdown, recapCamera } from './lib/recap';
@@ -108,7 +110,7 @@ import { buildExampleGraph } from './lib/example-graph';
 import { EDGE_ARROW_GEOMETRY } from './lib/constants';
 import { newNodeWidth, repeatsNodeMeasurements } from './lib/node-geometry';
 import { panelShift } from './lib/panel-shift';
-import { screenToUi, uiToScreen } from './lib/ui-scale';
+import { browserZoom, canvasZoom, screenZoom, screenToUi, uiToScreen } from './lib/ui-scale';
 import { handleDismissableLayerKeyDown, hasModalDismissableLayer, useDismissableLayer } from './lib/use-dismissable-layer';
 import { migrateActiveCanvasToVault, gcVaultAtBoot } from './lib/attachment-vault-boot';
 import { watchNodeFiles } from './lib/node-files';
@@ -125,7 +127,6 @@ import GlobalTooltip from './components/ui/GlobalTooltip';
 import MemoryManagerModal from './components/ui/MemoryManagerModal';
 import WorkspaceSettings from './components/ui/WorkspaceSettings';
 import ShareDialog from './components/ui/ShareDialog';
-import ThoughtMapDialog from './components/ui/ThoughtMapDialog';
 import BackupDialog from './components/ui/BackupDialog';
 import CondenseDialog from './components/ui/CondenseDialog';
 import { backupCapable } from './lib/local-backup';
@@ -245,7 +246,6 @@ export default function App() {
       <MemoryManagerModal />
       <WorkspaceSettings />
       <ShareDialog />
-      <ThoughtMapDialog />
       <BackupDialog />
       <ConfirmDialog />
       <OfficeCloseDialog />
@@ -322,6 +322,16 @@ function Canvas() {
   const materialCount = useStore((s) => s.nodes.reduce((sum, n) =>
     sum + (n.data.attachments?.length ?? 0) + (['markdown', 'link'].includes(n.data.stepKind ?? '') ? 1 : 0), 0));
   const rfInstance = useRef<ReactFlowInstance<ThoughtNodeType, ThoughtEdge> | null>(null);
+  const pageScale = useSyncExternalStore(browserZoom.subscribe, browserZoom.getState);
+  useLayoutEffect(() => browserZoom.subscribe((next, previous) => {
+    // React Flow consumes client pixels. Reproject its entire view from the
+    // top left so pointer coordinates and the logical camera stay aligned.
+    const flow = rfInstance.current;
+    if (!flow) return;
+    const { x, y, zoom } = flow.getViewport();
+    const ratio = next / previous;
+    void flow.setViewport({ x: x * ratio, y: y * ratio, zoom: zoom * ratio });
+  }), []);
   const canvasRef = useRef<HTMLDivElement>(null);
   const queueGesture = useRef<{ projectId: string; nodeId: string } | null>(null);
   const [queueReveal, setQueueReveal] = useState<QueueReveal | null>(null);
@@ -363,7 +373,7 @@ function Canvas() {
     if (!n) return;
     useUiStore.getState().setArrivalFocusNodeId(null);
     window.setTimeout(() => {
-      rfInstance.current?.setCenter(n.position.x + 260, n.position.y + 140, { zoom: 0.9, duration: 400 });
+      rfInstance.current?.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: 400 });
     }, 150);
   }, [arrivalFocus]);
   // Appearance: lighting swaps the token set, paper swaps the canvas texture
@@ -390,7 +400,7 @@ function Canvas() {
   const centerNode = useCallback((n: { id: string; position: { x: number; y: number } }, opts: { zoom?: number; duration?: number; offX?: number } = {}) => {
     const rf = rfInstance.current;
     if (!rf) return;
-    const zoom = opts.zoom ?? rf.getZoom();
+    const zoom = opts.zoom === undefined ? rf.getZoom() : screenZoom(opts.zoom);
     rf.setCenter(
       n.position.x + (opts.offX ?? 260) + panelShift(n.id) / (2 * zoom),
       n.position.y + 110,
@@ -423,10 +433,10 @@ function Canvas() {
       // where every teaching card is unreadable. After the overview beat,
       // land on the oldest node (the welcome card) at takeaway zoom.
       setTimeout(() => {
-        if (inst.getViewport().zoom < 0.34) {
+        if (canvasZoom(inst.getZoom()) < 0.34) {
           const first = [...useStore.getState().nodes]
             .sort((x, y) => (x.data.createdAt ?? '').localeCompare(y.data.createdAt ?? ''))[0];
-          if (first) inst.setCenter(first.position.x + 300, first.position.y + 240, { zoom: 0.6, duration: 550 });
+          if (first) inst.setCenter(first.position.x + 300, first.position.y + 240, { zoom: screenZoom(0.6), duration: 550 });
         }
       }, 680);
     }, 100);
@@ -1509,7 +1519,7 @@ function Canvas() {
             const n = useStore.getState().nodes.find((x) => x.id === focusId);
             if (n) {
               window.setTimeout(() => {
-                instance.setCenter(n.position.x + 260, n.position.y + 140, { zoom: 0.9, duration: 400 });
+                instance.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: 400 });
               }, 150);
             }
           }
@@ -1531,7 +1541,7 @@ function Canvas() {
         onEdgeContextMenu={onEdgeContextMenu}
         onEdgeClick={(event, edge) => {
           if (isViewerMode) return;
-          if (event.ctrlKey || event.metaKey || event.shiftKey) {
+          if (hasSelectionModifier(event)) {
             leaveRegionForObjectPick(true);
             useCanvasEditing.getState().requestProperties();
           } else openEdgeEditor(edge.id);
@@ -1539,7 +1549,7 @@ function Canvas() {
         onEdgeDoubleClick={(_event, edge) => openEdgeEditor(edge.id)}
         onNodeClick={event => {
           useCanvasEditing.getState().requestProperties();
-          const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+          const additive = hasSelectionModifier(event);
           leaveRegionForObjectPick(additive);
           if (!additive) {
             useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
@@ -1562,8 +1572,9 @@ function Canvas() {
         // 0.04, not 0.1: a canvas with a condensed copy beside the original
         // doubles in width — the overview must still fit in one screen for
         // whole-branch selection and cleanup.
-        minZoom={0.04}
-        maxZoom={2}
+        defaultViewport={{ x: 0, y: 0, zoom: pageScale }}
+        minZoom={0.04 * pageScale}
+        maxZoom={2 * pageScale}
         defaultEdgeOptions={{
           type: 'smoothstep',
           animated: false,
@@ -1583,7 +1594,8 @@ function Canvas() {
         connectionRadius={40}
         selectionMode={SelectionMode.Full}
         selectionKeyCode={null}
-        multiSelectionKeyCode={['Control', 'Meta', 'Shift']}
+        // useCanvasSelectionModifiers owns the shared click and cursor state.
+        multiSelectionKeyCode={null}
         selectionOnDrag={marqueeOnDrag}
         nodesDraggable={canvasNodesDraggable}
         nodesConnectable={!isViewerMode && !layoutPreview}
@@ -1614,7 +1626,7 @@ function Canvas() {
           reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
         {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
-        <ThoughtMapPill />
+        <ContinueLastThread />
         <TimelineBar />
         {!showLanding && !isViewerUnavailable && <CanvasControls leftDragPans={leftDragPans} onTogglePan={() => setLeftDragPans(active => !active)}>
         {nodes.length > 0 && <MiniMap className="canvas-pannable-minimap" nodeClassName={minimapNodeClass}
@@ -1735,6 +1747,13 @@ function Canvas() {
           >
             <nodeKindIcons.markdown size={17} strokeWidth={1.75} />
           </button>
+          {!isParadigm && activeProjectId && <button type="button" data-create-agent-rules
+            onPointerDown={event => paletteDrag(event, point => void openCanvasRules(activeProjectId, flowPosAt(point)))}
+            onClick={event => { if (event.detail === 0) void openCanvasRules(activeProjectId, flowPosAt(null)); }}
+            data-cursor="draggable" aria-label={t('agent.rulesEntry')}
+            className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
+            <nodeKindIcons.rules size={17} strokeWidth={1.75} aria-hidden />
+          </button>}
           <button
             onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('file', flowPosAt(screen)))}
             data-cursor="draggable"
@@ -2265,10 +2284,10 @@ function Canvas() {
           if (rf && canvas && inspector) {
             const region = canvasToolViewport(canvas, inspector);
             const height = node.measured?.height ?? node.height ?? 240;
-            const zoom = Math.max(0.04, Math.min(1, region.width / width, region.height / height));
+            const zoom = Math.max(screenZoom(0.04), Math.min(screenZoom(1), region.width / width, region.height / height));
             void rf.setViewport({ zoom, x: region.x + region.width / 2 - (node.position.x + width / 2) * zoom,
               y: region.y + region.height / 2 - (node.position.y + height / 2) * zoom }, { duration: 300 });
-          } else centerNode(node, { zoom: Math.max(0.7, rf?.getZoom() ?? 1), offX: width / 2 });
+          } else centerNode(node, { zoom: Math.max(0.7, rf ? canvasZoom(rf.getZoom()) : 1), offX: width / 2 });
         }} /></CanvasQuickLayoutContext.Provider>}
 
       {/* Material reading overlay: select a passage, ask, the node lands on
@@ -2285,24 +2304,15 @@ function Canvas() {
   );
 }
 
-
-// Stamps the current semantic-zoom tier on the canvas element so CSS can
-// restyle global layers, and streams the live zoom into a CSS variable so
-// glyph seals and edges can counter-scale (POI style: world position,
-// fixed screen size — the icon map stays dense however far you zoom out).
-// The moment of looking at the shape IS the moment of wanting to share it:
-// the pill exists only in the map/glyph tiers, the working tier stays
-// silent. Must live inside <ReactFlow> to reach the flow store.
-function ThoughtMapPill() {
+function ContinueLastThread() {
   const tier = useZoomTier();
   const t = useT();
   const rf = useReactFlow();
-  const nodeCount = useStore((s) => s.nodes.length);
   const nodes = useStore((s) => s.nodes);
 
-  // The flight destination: the thought node touched most recently.
-  // Content nodes (Markdown, files, links, frames) never count as "work".
+  // Only conversation activity sets the return destination.
   const lastActive = useMemo(() => {
+    if (isViewerMode || tier === 'work' || nodes.length < 2) return null;
     let best: (typeof nodes)[number] | null = null;
     let bestAt = '';
     for (const n of nodes) {
@@ -2311,47 +2321,32 @@ function ThoughtMapPill() {
         ...(n.data.editedAts ?? [])].filter(Boolean).sort().pop() as string | undefined;
       if (at && at > bestAt) { bestAt = at; best = n; }
     }
-    return best ? { node: best, at: bestAt } : null;
-  }, [nodes]);
+    return best;
+  }, [nodes, tier]);
 
-  if (isViewerMode || tier === 'work' || nodeCount < 2) return null;
+  if (!lastActive) return null;
 
   const flyBack = async () => {
-    if (!lastActive) return;
     useUiStore.getState().setBeaconNodeId(null);
-    const { node } = lastActive;
-    await rf.setCenter(node.position.x + 260, node.position.y + 110, { zoom: 1, duration: 1100 });
-    useStore.getState().setSelectedNodeId(node.id);
-    useUiStore.getState().setPanelOpen(true, node.id);
+    await rf.setCenter(lastActive.position.x + 260, lastActive.position.y + 110, { zoom: screenZoom(1), duration: 1100 });
+    useStore.getState().setSelectedNodeId(lastActive.id);
+    useUiStore.getState().setPanelOpen(true, lastActive.id);
     toast('success', t('continue.arrived'), 12000,
-      { label: t('continue.summarize'), run: () => void recapToMarkdown(node.id) });
+      { label: t('continue.summarize'), run: () => void recapToMarkdown(lastActive.id) });
   };
 
   return (
-    <div
-      className="canvas-map-dock absolute left-1/2 z-10 flex items-center gap-related -translate-x-1/2"
-      data-map-dock data-type-surface="canvas-screen-tools"
+    <button
+      type="button"
+      onClick={flyBack}
+      onMouseEnter={() => useUiStore.getState().setBeaconNodeId(lastActive.id)}
+      onMouseLeave={() => useUiStore.getState().setBeaconNodeId(null)}
+      data-tooltip={t('continue.buttonTitle')}
+      data-continue-pill data-type-surface="canvas-screen-tools"
+      className="absolute bottom-canvas-inset left-1/2 z-10 -translate-x-1/2 flex h-10 items-center gap-related bg-action text-white rounded-control px-surface-inset whitespace-nowrap text-control hover:bg-action-strong transition-colors"
     >
-      <button
-        onClick={() => useUiStore.getState().setThoughtMapOpen(true)}
-        data-tmap-pill
-        className="flex h-10 items-center gap-related bg-card border border-line-strong rounded-control px-surface-inset whitespace-nowrap text-control text-ink hover:border-accent/40 hover:text-accent transition-colors"
-      >
-        <ImageDown size={16} strokeWidth={1.75} /> {t('tmap.export')}
-      </button>
-      {lastActive && (
-        <button
-          onClick={flyBack}
-          onMouseEnter={() => useUiStore.getState().setBeaconNodeId(lastActive.node.id)}
-          onMouseLeave={() => useUiStore.getState().setBeaconNodeId(null)}
-          data-tooltip={t('continue.buttonTitle')}
-          data-continue-pill
-          className="flex h-10 items-center gap-related bg-action text-white rounded-control px-surface-inset whitespace-nowrap text-control hover:bg-action-strong transition-colors"
-        >
-          <Rewind size={16} strokeWidth={1.75} /> {t('continue.button')}
-        </button>
-      )}
-    </div>
+      <Rewind size={16} strokeWidth={1.75} /> {t('continue.button')}
+    </button>
   );
 }
 
@@ -2361,6 +2356,7 @@ function ZoomTierTag({ scene, retained, onRetentionChange }: {
 }) {
   useDocumentSceneRetention(scene, retained, onRetentionChange);
   useCanvasViewportStyles();
+  useCanvasSelectionModifiers();
   useCanvasPdfMotion();
   return null;
 }

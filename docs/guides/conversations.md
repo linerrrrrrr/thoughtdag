@@ -49,6 +49,8 @@ Select text in a question, follow-up instruction, or answer, then click **Highli
 
 The pen stays on. You can also turn it on first, then drag to mark each passage as you release the mouse. Select the same passage again to remove its highlight. Press Esc or click the pen again to resume ordinary text selection and copying. In the material reader, you can also open **Highlights** beside the pen and delete an entry.
 
+In an HTML file or a web snapshot, select text and click **Highlighter** at the top right of the node. You can do the same in the reader’s **Original** view. Matching passages in **Extracted text** share the same highlights. The canvas stores the marks and leaves the original file unchanged.
+
 The **overview ruler** on the right of a node shows Markdown headings and highlights in reading order. Blue ticks mark chapters, gray ticks mark sections and yellow ticks mark highlights. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
 
 Highlight ticks can also start connections. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Click the color arrow beside the pen to choose a color, or click the separate **Erase highlighting** button and drag across the ink you want to remove. Click the active tool again or press Esc to stop marking. Switching back to the pen keeps its last color. Save writes your highlights and text edits to the node document.

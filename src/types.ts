@@ -130,6 +130,8 @@ export interface Highlight {
   guidanceId?: string;
   /** A passage marked in one attachment's reading view. Older marks are node-scoped. */
   attachmentId?: string;
+  /** Original HTML may contain passages absent from the extracted copy. */
+  htmlAnchor?: { page?: number; fraction: number };
   at?: string; // ISO timestamp: when the user marked it (thinking-timeline raw data)
 }
 
@@ -359,6 +361,12 @@ export interface AgentTurnOptions {
   fast?: boolean;
 }
 
+/** Passive resources for one converted answer. Never sent as prompt attachments. */
+export interface AnswerAssets {
+  figures: (string | null)[];
+  linkBase?: string;
+}
+
 export interface ThoughtData extends Record<string, unknown> {
   livePromptVersion?: string;
   initialDraftText?: string;
@@ -385,6 +393,8 @@ export interface ThoughtData extends Record<string, unknown> {
   displaySummary?: string;
   response: string;
   responses: string[];
+  /** Per-version provenance for a completed pair inserted without a model run. */
+  insertedAnswers?: ({ origin: 'material' | 'assistant'; assets?: AnswerAssets } | null | undefined)[];
   /** Whole-turn interruptions, in answer version order. Older canvases may omit this. */
   interruptedResponses?: boolean[];
   /** Question wording per version, parallel to `responses` — a version is a
@@ -439,6 +449,8 @@ export interface ThoughtData extends Record<string, unknown> {
     runtime: AgentRuntime; sessionId: string | null; sessionFile: string | null; cwd: string;
     /** Opaque local revision used to avoid resuming stale workspace permissions. */
     workspaceRevision?: string;
+    /** Matches a text runtime's rule-prefixed prompt to its original canvas question. */
+    canvasRulesPromptHash?: string;
     /** the effort level the turn actually ran at, in the runtime's own words, from its own record */
     effort?: string;
     /** the turn continued an existing session instead of opening a fresh one */
@@ -664,7 +676,7 @@ export type CanvasOp =
   | 'highlight-add' | 'highlight-remove'
   | 'connect' | 'disconnect'
   | 'merge' | 'weave' | 'explore'
-  | 'material-add' | 'undo' | 'redo'
+  | 'material-add' | 'insert-qa' | 'undo' | 'redo'
   /** a request left for a model: the hash of what was sent, and which
       nodes it was built from — the alignment fact, recorded at send time */
   | 'commit';

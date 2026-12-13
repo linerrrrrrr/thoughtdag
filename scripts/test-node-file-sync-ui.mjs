@@ -183,6 +183,13 @@ try {
   assert.equal(await launchError.count(), 0);
   assert.deepEqual(folderLaunches, [path.dirname(fixture.path), path.dirname(fixture.path)]);
   console.log('PASS the file panel opens the active canvas directory through its file host and supports retry after a failed launch');
+  await tree.locator('[data-tree-path="' + path.basename(fixture.path) + '"]').click({ button: 'right' });
+  await page.locator('[data-canvas-file-menu] [data-command="delete"]').click();
+  await tree.getByRole('alert').filter({ hasText: /未保存|unsaved changes/ }).waitFor();
+  assert.equal(await page.getByRole('alertdialog').count(), 0);
+  await card.locator('[data-office-dirty="true"]').waitFor();
+  assert.deepEqual(await readFile(fixture.path), source);
+  console.log('PASS deleting a document with unsaved edits preserves the editor, its draft and the saved file');
   await tree.getByRole('button', { name: /新建文件夹|New folder/ }).click();
   await tree.getByRole('textbox').fill('Working');
   await tree.getByRole('textbox').press('Enter');

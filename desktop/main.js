@@ -16,9 +16,8 @@ const ROOT = app.isPackaged
   ? path.join(process.resourcesPath, 'payload')
   : path.join(__dirname, '..');
 const appImage = path.join(ROOT, 'runtime', 'design-system', 'app-icon.png');
-const taskbarDetails = process.platform === 'win32'
-  ? require('./windows-taskbar.cjs')(app, ROOT, identity.appId)
-  : null;
+const windowsTaskbar = process.platform === 'win32' ? require('./windows-taskbar.cjs') : null;
+const taskbarDetails = windowsTaskbar?.(app, ROOT, identity.appId);
 // Read only the local data-location switches; credentials stay with the
 // existing server configuration rather than entering the shell's settings.
 for (const envFile of ['.env.local', '.env']) {
@@ -274,7 +273,9 @@ async function boot() {
     },
   });
   if (taskbarDetails) {
-    win.setAppDetails({ ...taskbarDetails, relaunchDisplayName: win.getTitle() });
+    const details = { ...taskbarDetails, relaunchDisplayName: win.getTitle() };
+    if (!app.isPackaged && !dataDirArg) windowsTaskbar.repairSourceShortcut(app, shell, details);
+    win.setAppDetails(details);
     win.show();
   }
   // splash first: the window exists from the first moment, breathing,

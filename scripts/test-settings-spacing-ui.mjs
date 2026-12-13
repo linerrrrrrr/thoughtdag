@@ -96,7 +96,13 @@ try {
     const controls = '[data-interface-preferences] section:nth-of-type(2)';
     assert.equal(await panel.locator(appearance + ' h4').innerText(), lang === 'zh' ? '外观' : 'Appearance');
     await gap('Appearance heading and first row', 'heading', appearance + ' h4', '[data-menu-language]');
-    await gap('Language and theme rows', 'row', '[data-menu-language]', '[data-appearance-lighting]');
+    await gap('Language and zoom rows', 'row', '[data-menu-language]', '[data-appearance-zoom]');
+    const zoomRow = panel.locator('[data-appearance-zoom]');
+    assert.equal(await zoomRow.locator('.settings-field-hint').count(), 0);
+    const resetZoom = zoomRow.getByRole('button', { name: lang === 'zh' ? '恢复 100%' : 'Reset to 100%' });
+    assert.ok(await resetZoom.evaluate(button => parseFloat(getComputedStyle(button).borderTopWidth) > 0),
+      'Reset zoom keeps its border at 100%');
+    await gap('Zoom and theme rows', 'row', '[data-appearance-zoom]', '[data-appearance-lighting]');
     await gap('Theme and paper rows', 'row', '[data-appearance-lighting]', '[data-appearance-paper]');
     await gap('Appearance and controls sections', 'section', '[data-appearance-paper]', controls + ' h4', controls);
     await page.screenshot({ path: shots + '/' + width + '-' + lang + '-' + theme + '.png' });
@@ -116,7 +122,8 @@ try {
       '[data-agent-permission-chip] .agent-copy > :first-child', '[data-agent-permission-summary]');
     const agentGroups = await panel.locator('[data-agent-connection-settings] > *').evaluateAll(nodes =>
       nodes.map(node => node.getBoundingClientRect().toJSON()));
-    assert.equal(agentGroups.length, 3);
+    assert.equal(agentGroups.length, 4);
+    assert.equal(await panel.locator('[data-agent-rules] [data-open-agent-rules]').count(), 1);
     agentGroups.slice(1).forEach((group, i) => assert.ok(Math.abs((group.y - agentGroups[i].bottom) / scale - expected.section / 2) < 0.25));
     await openSettingsSection(page, 'tools');
     const memory = '[data-picker-caps] + .settings-field-section';

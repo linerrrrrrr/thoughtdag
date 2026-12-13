@@ -177,7 +177,7 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     if (!root || !hit || !root.contains(hit)) { park(); return; }
     const pane = latest.current.scrollRef.current;
     if (!pane || !pane.contains(hit) || !libraryContainsPoint(readScrollport(pane), current.current)) { park(); return; }
-    const row = hit.closest<HTMLElement>('[data-library-folder-row]');
+    const row = hit.closest<HTMLElement>('[data-library-folder-row], [data-library-folder-stack]');
     if (latest.current.surface === 'sidebar' && !row) {
       const list = hit.closest<HTMLElement>('[data-library-sidebar-group]');
       const group = list && current.initialGroups.find(item => item.id === list.dataset.librarySidebarGroup);
@@ -200,7 +200,7 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
       return;
     }
     if (row) {
-      const key = row.dataset.libraryFolderRow ?? '';
+      const key = row.dataset.libraryFolderRow ?? row.dataset.libraryFolderStack ?? '';
       hoverFolder(key);
       const folderId = key || null;
       const intent: LibraryPlacementIntent = { projectId: current.projectId, folderId, targetId: null, placement: 'end' };
@@ -223,14 +223,15 @@ export function useCanvasLibraryDrag(options: CanvasLibraryDragOptions) {
     if (!chosen) {
       // Natural blank space after the last result remains a drop target. Empty
       // directories do not need a visible target box or an artificial card.
-      const firstTop = Math.min(...entries.map(({ grid }) => libraryRect(grid).y));
-      if (current.current.y < firstTop - LIBRARY_DRAG_DETACH) { park(); return; }
-      chosen = entries.reduce<{ group: LibraryDragGroup; grid: HTMLElement } | undefined>((nearest, entry) => {
-        const r = libraryRect(entry.grid), distance = Math.max(r.y - current.current.y, current.current.y - r.y - r.height, 0);
-        if (!nearest) return entry;
-        const n = libraryRect(nearest.grid), previous = Math.max(n.y - current.current.y, current.current.y - n.y - n.height, 0);
-        return distance < previous ? entry : nearest;
-      }, undefined);
+      const { y } = current.current;
+      let firstTop = Infinity, nearest = Infinity;
+      for (const entry of entries) {
+        const r = libraryRect(entry.grid);
+        firstTop = Math.min(firstTop, r.y);
+        const distance = Math.max(r.y - y, y - r.y - r.height, 0);
+        if (distance < nearest) { chosen = entry; nearest = distance; }
+      }
+      if (y < firstTop - LIBRARY_DRAG_DETACH) { park(); return; }
     }
     if (!chosen) { park(); return; }
     const ids = chosen.group.ids.filter(id => id !== current.projectId), slotIds = new Map([...slots.current].map(([id, slot]) => [slot, id]));

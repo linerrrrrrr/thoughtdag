@@ -17,6 +17,16 @@ export function leaveRegionForObjectPick(additive: boolean) {
   else state.detachSelectionRegion();
 }
 
+/** Resize handles and the selection fill intercept the normal React Flow node click. */
+export function toggleNodeSelection(id: string) {
+  const { nodes, selectedNodeIds: ids, setSelectedNodeIds } = useStore.getState();
+  const node = nodes.find(item => item.id === id);
+  if (!node || node.hidden || node.selectable === false) return;
+  leaveRegionForObjectPick(true);
+  useCanvasEditing.getState().requestProperties();
+  setSelectedNodeIds(ids.includes(id) ? ids.filter(selected => selected !== id) : [...ids, id]);
+}
+
 function withSelection<T extends { id: string; selected?: boolean }>(items: T[], selected: ReadonlySet<string> | null): T[] {
   let result = items;
   for (const [index, item] of items.entries()) {

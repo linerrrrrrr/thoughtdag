@@ -19,6 +19,7 @@ function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge
       if (!mounted) return;
       const graph = makeExampleGraph();
       graph.nodes.forEach((node, i) => { node.position = { x: i * 610, y: (i % 2) * 170 }; });
+      if (initial === 'map') graph.nodes.at(-1)!.data.lastGeneratedAt = '2025-06-01T10:00:00Z';
       useStore.setState(graph);
       const now = Date.now();
       useProjects.setState({ activeId: 'workbench', projects: [{ id:'workbench', name:'街区观察', createdAt: now, updatedAt: now }] });
@@ -28,7 +29,7 @@ function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge
       mounted = false;
       if (bridge && window.desktopAgents === bridge) window.desktopAgents = previous;
     };
-  }, [files]);
+  }, [files, initial]);
   useEffect(() => {
     if (!ready || initial === 'canvas') return;
     let tries = 0;
@@ -43,7 +44,7 @@ function Workspace({ initial = 'canvas' }: { initial?: 'canvas' | 'more' | 'edge
           edge.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, clientX:innerWidth / 2, clientY:innerHeight / 2 }));
           clearInterval(timer);
         }
-      } else if (document.querySelector('[data-map-dock]')) clearInterval(timer);
+      } else if (document.querySelector('[data-continue-pill]')) clearInterval(timer);
       else document.querySelector<HTMLButtonElement>('.react-flow__controls-zoomout')?.click();
     }, 125);
     return () => clearInterval(timer);
@@ -77,7 +78,7 @@ export const workspaceExamples: Record<string,Example> = {
   StartupFailure: entry('本地数据启动失败','应用启动','在示例错误提示中点击重试，重新读取并进入画布。',Startup),
   MoreActions: entry('更多操作菜单','画布工具','从已展开的更多菜单选择一个工具，按 Esc 收起。',() => <Workspace initial="more" />),
   EdgeContextMenu: entry('连线右键菜单','画布工具','从连线的右键菜单查看或编辑连线属性。关闭后可在示例连线上再次右键打开。',() => <Workspace initial="edge" />),
-  ThoughtMapPill: entry('思路地图与继续工作入口','画布工具','在缩远的画布底边打开思路地图，或回到最近处理的节点。',() => <Workspace initial="map" />),
+  ContinueLastThread: entry('继续上次思路','画布工具','缩远画布后，悬停在按钮上可高亮最近活跃的节点。点击回到该节点，窗口足够宽时还会打开详情。',() => <Workspace initial="map" />),
   DesktopSplash: entry('启动等待页','桌面状态','查看桌面应用启动时的标志与进度动画。',() => <StatusPage page="splash.html" />),
   DesktopAuthorization: entry('授权完成页','桌面状态','查看授权完成后呈现给用户的确认信息。',() => <StatusPage page="authorized.html" />),
   DesktopStartupError: entry('启动失败页','桌面状态','查看启动失败时显示的服务端口和提示。',() => <StatusPage page="startup-error.html?port=3001" />),

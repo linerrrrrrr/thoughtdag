@@ -66,6 +66,11 @@
 .react-flow .react-flow__node > [data-node-overview-kind='human'] { border-color: color-mix(in srgb, var(--color-warm) 45%, var(--color-line)); }
 .react-flow .react-flow__node > [data-node-overview-kind='markdown'], [data-rule-pair-card][data-node-overview-kind='markdown'] { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }
 .react-flow .react-flow__node > [data-node-overview-kind='file'] { border-color: var(--color-material-file-line); }
+/* Even the two side strokes must fit inside the requested material width. */
+.react-flow .react-flow__node > :is(.material-markdown, .material-file, .material-link)[data-node-detail-level] {
+  border-inline-width: min(var(--node-shell-stroke, 1px), round(down, var(--node-shell-width, 520px) / 2, 1px));
+}
+[data-node-overview-kind='file'] > .node-overview--compact { overflow: clip; }
 .react-flow .react-flow__node > [data-node-overview-surface][data-node-paradigm] { border-style: dashed; }
 .react-flow .react-flow__node > [data-node-overview-surface][data-node-stale] { border-color: var(--color-warm); }
 .react-flow .react-flow__node > [data-node-overview-surface]:is(.glyph-selected, .node-selected, .beacon-node) {

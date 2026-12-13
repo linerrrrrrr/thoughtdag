@@ -72,6 +72,8 @@ body[data-minimap-dragging], body[data-minimap-dragging] * { cursor: grabbing !i
 .react-flow__resize-control.top.left, .react-flow__resize-control.bottom.right,
 .node-resize-both, .selection-resize-both { cursor: nwse-resize; }
 .react-flow__resize-control.top.right, .react-flow__resize-control.bottom.left { cursor: nesw-resize; }
+.react-flow[data-selection-additive] :is([data-node-resize], [data-selection-resize], [data-frame-header],
+  [data-frame-border], .selection-move-surface):not([data-resize-active], .is-moving) { cursor: pointer; }
 .overview-ruler .react-flow__handle.overview-ruler-mark { cursor: pointer; }
 body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { cursor: crosshair; }
 

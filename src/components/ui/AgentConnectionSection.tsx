@@ -8,6 +8,10 @@ import { diskStorageNamespace } from '../../lib/disk-storage';
 import { agentEffortGroups } from '../../lib/model-sources';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useProjects } from '../../store/projects';
+import { useStore } from '../../store';
+import { AGENT_RULES_FILE, disableCanvasRules, openCanvasRules } from '../../lib/agents/canvas-rules';
+import { rulesNode } from '../../lib/agents/canvas-rule-source';
+import { nodeKindIcons } from '../../lib/content-icons';
 import type { AgentRuntime } from '../../types';
 import AgentCwdChip from './AgentCwdChip';
 import AgentPermissionChip from './AgentPermissionChip';
@@ -19,6 +23,11 @@ export default function AgentConnectionSection() {
   const t = useT();
   const data = useModels();
   const canvas = useProjects(state => state.projects.find(project => project.id === state.activeId));
+  const rules = useStore(state => rulesNode(canvas, state.nodes));
+  const rulesFile = rules?.data.stepKind === 'file' ? rules.data.attachments[0] : undefined;
+  const rulesHint = !rules && canvas?.agentRulesNodeId ? 'agent.rulesInactive'
+    : rules && !(rulesFile?.content ?? rules.data.question).trim() ? 'agent.rulesEmpty' : 'agent.rulesHint';
+  const rulesId = useId();
   const groups = agentEffortGroups(data);
   const [checking, setChecking] = useState(true);
   const [expanded, setExpanded] = useState<AgentRuntime | 'connection' | null>(null);
@@ -87,6 +96,25 @@ export default function AgentConnectionSection() {
     </div>
     <div className="agent-connection-fields" data-agent-connection-settings>
       {canvas && <AgentCwdChip key={canvas.id + String(hasWorkspace)} canvas={canvas} />}
+      {canvas && canvas.kind !== 'paradigm' && <section className="agent-group" aria-labelledby={rulesId} data-agent-rules>
+        <header className="agent-group-heading">
+          <h4 id={rulesId} className="text-title font-semibold">{t('agent.rules')}</h4>
+          {canvas.agentRulesNodeId && <button type="button" className="agent-inline-action text-ink-muted"
+            data-disable-agent-rules onClick={() => void disableCanvasRules(canvas)}>{t('agent.rulesDisable')}</button>}
+        </header>
+        <div className="agent-row agent-directory-form">
+          <div className="agent-copy">
+            <span className="flex items-center gap-related font-medium">
+              <nodeKindIcons.rules size={16} aria-hidden />{rulesFile?.name ?? rules?.data.displayName ?? AGENT_RULES_FILE}
+            </span>
+            <span className="text-ink-muted">{t(rulesHint)}</span>
+          </div>
+          <button type="button" className="agent-inline-action text-accent" data-open-agent-rules
+            onClick={() => void openCanvasRules(canvas.id)}>
+            {rules ? fmt(t('agent.rulesLocate'), { n: rules.data.nodeNumber ?? '–' }) : t('agent.rulesCreate')}
+          </button>
+        </div>
+      </section>}
       <section className="agent-group" aria-labelledby={permissionId}>
         <header className="agent-group-heading">
           <h4 id={permissionId} className="text-title font-semibold">{t('agent.permissions')}</h4>

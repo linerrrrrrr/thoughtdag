@@ -9,6 +9,8 @@ const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const internal = name => name.toLowerCase() === '.thoughtdag' || name.startsWith('.write-') || name.startsWith('~$');
 const keyOf = key => JSON.stringify([key.nodeId, key.attachmentId]);
 const identity = stat => stat.ino ? [stat.dev, stat.ino, stat.birthtimeNs].join(':') : '';
+const itemStamp = stat => [identity(stat), stat.mode, stat.size, stat.ctimeNs, stat.mtimeNs].join('/');
+const copySuffix = rel => rel.match(/\.(?:thoughtdag|paradigm)\.json$/i)?.[0];
 const parentOf = rel => rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
 const join = (parent, name) => parent ? parent + '/' + name : name;
 const underneath = (rel, parent) => rel === parent || rel.startsWith(parent + '/');
@@ -24,6 +26,27 @@ function relative(value, allowRoot = false) {
     !part || part === '.' || part === '..' || /[\x00-\x1f\\<>:"|?*]/.test(part) || /[. ]$/.test(part)
     || part.length > 255 || reserved.test(part) || internal(part))) fail('invalid');
   return value;
+}
+
+function singleName(name) {
+  if (relative(name).includes('/')) fail('invalid');
+  return name;
+}
+
+// Preview only raster files. An HTML document cannot opt into a broader
+// file reader by naming an active document or a renamed non-image.
+function rasterType(name, bytes) {
+  const ext = path.extname(name).toLowerCase();
+  if (ext === '.png' && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'png';
+  if ((ext === '.jpg' || ext === '.jpeg') && bytes.subarray(0, 3).toString('hex') === 'ffd8ff') return 'jpeg';
+  if (ext === '.gif' && /^GIF8[79]a/.test(bytes.toString('latin1', 0, 6))) return 'gif';
+  if (ext === '.webp' && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+
+function checkDestination(source, destination, stat) {
+  relative(destination, true);
+  if (stat.isDirectory() && underneath(destination.toLowerCase(), source.toLowerCase())) fail('invalid');
 }
 
 async function statOrNull(file) {
@@ -167,6 +190,7 @@ class CanvasFiles {
       if (other.pending || other.path !== previousPath || other.identity !== previousIdentity) continue;
       other.path = rel;
       other.identity = nextIdentity;
+      delete other.deleted;
       if (revision !== undefined) other.revision = revision;
     }
     this.dirty = true;
@@ -184,7 +208,13 @@ class CanvasFiles {
   }
   async follow(row) {
     const stat = await this.inspect(row.path);
-    if (stat?.isFile() && stat.nlink === 1n && identity(stat) === row.identity) return true;
+    if (stat?.isFile() && stat.nlink === 1n && identity(stat) === row.identity) {
+      if (row.deleted) this.updateBinding(row, row.path, stat);
+      return true;
+    }
+    // A deliberate deletion is different from an editor's atomic save.
+    // Never silently connect a new namesake to a deleted document's nodes.
+    if (row.deleted) return false;
     const miss = keyOf(row) + '/' + row.path;
     if (!stat && this.view.missing.has(miss)) return false;
     const version = this.view.version;
@@ -273,20 +303,57 @@ class CanvasFiles {
     if (!await this.follow(row)) return { missing: true, registered: true };
     return { ...legacy, file: path.join(this.root, row.path), relativePath: row.path, row };
   }
-  async move(source, destination, expected) {
-    const stat = await this.inspect(source);
-    if (!stat || (!stat.isFile() && !stat.isDirectory()) || (expected && identity(stat) !== expected)) fail('changed');
-    const target = join(relative(destination, true), path.posix.basename(source));
+  async item(rel, expected) {
+    const stat = rel === '' ? await statOrNull(await this.directory('')) : await this.inspect(rel);
+    if (!stat || (expected !== undefined && (!expected || identity(stat) !== expected))) fail('changed');
+    if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1n)) fail('invalid');
+    return stat;
+  }
+  async move(source, destination, expected, name = path.posix.basename(source)) {
+    const stat = await this.item(source, expected);
+    checkDestination(source, destination, stat);
+    const target = join(destination, name);
     if (target === source) return { path: source, identity: identity(stat) };
-    if (stat.isDirectory() && underneath(destination, source)) fail('invalid');
     await this.directory(destination);
-    if (await this.inspect(target)) fail('exists');
+    const occupied = await this.inspect(target);
+    const caseChange = source.toLowerCase() === target.toLowerCase();
+    if (occupied && !(caseChange && identity(stat) && identity(occupied) === identity(stat))) fail('exists');
+    if (stat.isFile() && path.extname(name).toLowerCase() !== path.extname(source).toLowerCase() &&
+        [...this.records.values()].some(row => row.path === source && !row.deleted)) fail('extension');
     await fs.rename(path.join(this.root, source), path.join(this.root, target));
-    for (const row of this.records.values()) if (underneath(row.path, source)) {
+    for (const row of this.records.values()) if (!row.deleted && underneath(row.path, source)) {
       row.path = target + row.path.slice(source.length); this.dirty = true;
     }
     this.view.invalidate();
     return { path: target, identity: identity(stat) };
+  }
+  async copy(source, destination, expected) {
+    const stat = await this.item(source, expected);
+    checkDestination(source, destination, stat);
+    const dir = await this.directory(destination);
+    const preferred = join(destination, path.posix.basename(source));
+    const target = await this.available(preferred, stat.isDirectory() ? '' : copySuffix(preferred));
+    const from = path.join(this.root, source), to = path.join(this.root, target);
+    if (stat.isFile()) {
+      await fs.copyFile(from, to, constants.COPYFILE_EXCL);
+    } else {
+      // Publish a complete directory only. A copy has no node bindings and
+      // must not include private working files or traverse filesystem links.
+      const staging = await fs.mkdtemp(path.join(dir, '.write-'));
+      try {
+        const staged = path.join(staging, 'copy');
+        await fs.cp(from, staged, { recursive: true, force: false, errorOnExist: true, filter: async file => {
+          if (internal(path.basename(file))) return false;
+          const rel = path.relative(this.root, file).split(path.sep).join('/');
+          await this.item(rel);
+          return true;
+        } });
+        if (await this.inspect(target)) fail('exists');
+        await fs.rename(staged, to);
+      } finally { await fs.rm(staging, { recursive: true, force: true }); }
+    }
+    this.view.invalidate();
+    return { path: target };
   }
   async snapshot(request) {
     const revision = this.view.version;
@@ -302,15 +369,73 @@ class CanvasFiles {
       const present = !row.pending && await this.follow(row);
       bindings.push({ nodeId: row.nodeId, attachmentId: row.attachmentId, path: row.path, missing: !present });
     }
-    return { entries, bindings, root: this.display, version: revision };
+    return { entries, bindings, root: this.display, version: revision, canChooseApp: process.platform === 'win32' };
+  }
+  // Resolve all figures in one host call, anchored to the current binding,
+  // never to a document-supplied base URL or an imported absolute path.
+  async htmlImages(request, io) {
+    const version = this.view.version;
+    const row = this.records.get(keyOf(request));
+    if (!row || row.pending || row.deleted || row.path !== request.path || row.revision !== request.revision ||
+        !/\.x?html?$/i.test(row.path) || !Array.isArray(request.paths) || request.paths.length > 64) fail('invalid');
+    const source = await this.inspect(row.path);
+    if (!source?.isFile() || source.nlink !== 1n || identity(source) !== row.identity ||
+        (await io.inspect(path.join(this.root, row.path))).revision !== row.revision) fail('changed');
+    let remaining = 16 * 1024 * 1024;
+    const images = [];
+    for (const name of request.paths) {
+      let uri = null;
+      try {
+        const rel = join(parentOf(row.path), relative(name));
+        if (remaining && /\.(?:png|jpe?g|gif|webp)$/i.test(rel)) {
+          const stat = await this.inspect(rel);
+          if (stat?.isFile() && stat.nlink === 1n && stat.size <= remaining) {
+            const { bytes } = await io.inspect(path.join(this.root, rel), true, remaining);
+            remaining -= bytes.length;
+            const type = rasterType(rel, bytes);
+            if (type) uri = `data:image/${type};base64,${bytes.toString('base64')}`;
+          }
+        }
+      } catch { /* A missing, locked or invalid image keeps its alternative text. */ }
+      images.push(uri);
+    }
+    return { images, version };
   }
   async command(request, io) {
     const { op } = request;
+    if (op === 'treeHtmlImages') return this.htmlImages(request, io);
     if (op === 'treeList') return this.snapshot(request);
+    if (op === 'treeInfo') {
+      const rel = relative(request.path, true), stat = await this.item(rel);
+      return { path: path.join(this.display, rel), identity: identity(stat), stamp: itemStamp(stat),
+        folder: stat.isDirectory(), created: Number(stat.birthtimeMs), modified: Number(stat.mtimeMs),
+        ...(stat.isDirectory() ? (request.details ? { count: (await this.children(rel)).length } : {}) : { size: Number(stat.size) }) };
+    }
+    if (op === 'treeOpen') {
+      const rel = relative(request.path);
+      if (!(await this.item(rel)).isFile()) fail('invalid');
+      if (!await io.openFile(path.join(this.root, rel), request.app)) fail('openFailed');
+      return { ok: true };
+    }
+    if (op === 'treeDelete') {
+      const rel = relative(request.path), stat = await this.item(rel);
+      if (itemStamp(stat) !== request.expectedStamp) fail('changed');
+      if (!await io.trashItem(path.join(this.root, rel), stat.isDirectory())) fail('trashFailed');
+      for (const row of this.records.values()) if (underneath(row.path, rel)) {
+        row.deleted = true;
+        this.dirty = true;
+      }
+      this.view.invalidate();
+      return { ok: true };
+    }
+    if (op === 'treeRename') {
+      const source = relative(request.path);
+      return this.move(source, parentOf(source), request.expectedIdentity, singleName(request.name));
+    }
+    if (op === 'treeCopy') return this.copy(relative(request.source), request.destination, request.expectedIdentity);
     if (op === 'treeMove') return this.move(relative(request.source), request.destination, request.expectedIdentity);
     if (op === 'treeMkdir') {
-      const name = relative(request.name);
-      if (name.includes('/')) fail('invalid');
+      const name = singleName(request.name);
       const dir = await this.directory(request.parent);
       await fs.mkdir(path.join(dir, name));
       this.view.invalidate();
@@ -337,10 +462,7 @@ class CanvasFiles {
     }
     let rel = relative(request.path);
     if (op === 'treeUpload') {
-      if (request.uniqueName) {
-        const suffix = rel.match(/\.(?:thoughtdag|paradigm)\.json$/i)?.[0];
-        rel = await this.available(rel, suffix);
-      }
+      if (request.uniqueName) rel = await this.available(rel, copySuffix(rel));
       const bytes = io.decode(request.base64);
       const dir = await this.directory(parentOf(rel));
       const staging = path.join(dir, '.write-' + randomUUID());

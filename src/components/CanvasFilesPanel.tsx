@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, ClipboardCopy, FileJson, Folder, FolderOpen, FolderPlus, FolderTree, Link2, Plus, Upload, X } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import { useStore } from '../store';
@@ -7,13 +7,18 @@ import { isImeComposing } from '../utils';
 import { encodeBytes } from '../lib/attachment-vault';
 import { copyText, importCanvasWorkspaceCopy, writeCanvasWorkspaceCopy } from '../lib/export';
 import { fileIconFor } from '../lib/content-icons';
-import { closeFilePanel, fileTreeChanged, placeTreeFile, readTreeDrag, treeMime, useFilePanel, type FileTarget } from '../lib/canvas-files';
-import { canvasFiles, type CanvasFileSnapshot } from '../lib/managed-document-file';
+import { closeFilePanel, fileShortcut, fileTreeChanged, placeTreeFile, readTreeDrag, treeMime, useFilePanel, type FileCommand, type FileTarget } from '../lib/canvas-files';
+import { canvasFiles, type CanvasFileEntry as Entry, type CanvasFileInfo, type CanvasFileSnapshot } from '../lib/managed-document-file';
 import { openNodeFile } from '../lib/node-files';
 import { getNodeDisplayName } from '../lib/node-display-name';
-import { toast, useUiStore } from '../lib/ui-store';
+import { pendingOfficeSessions } from '../lib/office-document-session';
+import { isPdfDocumentSaving } from '../lib/pdf-document-cache';
+import { confirmDialog, toast, useUiStore } from '../lib/ui-store';
+import { screenToUi, uiRect } from '../lib/ui-scale';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
+import { CanvasFileMenu, CanvasFileProperties, type FileMenuTarget } from './CanvasFileMenu';
 import './CanvasFilesPanel.css';
 
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
@@ -22,8 +27,9 @@ const join = (dir: string, name: string) => dir ? dir + '/' + name : name;
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 const rowHeight = 32;
 const names = new Intl.Collator(undefined, { numeric: true });
-type Entry = CanvasFileSnapshot['entries'][number];
 type Picker = { source: string; repair?: FileTarget };
+const containsPath = (dir: string, path: string) => !dir || path === dir || path.startsWith(dir + '/');
+const destinationOf = (row: Entry) => row.folder ? row.path : parent(row.path);
 
 function scrollToRow(tree: HTMLDivElement, index: number) {
   const top = index * rowHeight;
@@ -36,8 +42,13 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   const canvasName = useProjects(s => s.projects.find(p => p.id === canvasId)?.name);
   const panel = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null);
   const upload = useRef<HTMLInputElement>(null), viewport = useRef<HTMLDivElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
   const position = useCanvasPanelPosition(true, 'left');
   const target = useFilePanel(s => s.target);
+  const clipboard = useFilePanel(s => s.clipboard?.canvasId === canvasId ? s.clipboard : undefined);
+  const [menu, setMenu] = useState<FileMenuTarget>();
+  const [properties, setProperties] = useState<{ info: CanvasFileInfo; linked: number }>();
+  const [rename, setRename] = useState<{ path: string; identity: string; name: string }>();
   const [expanded, setExpanded] = useState<string[]>(['']);
   const [snapshot, setSnapshot] = useState<CanvasFileSnapshot>();
   const [epoch, setEpoch] = useState(0);
@@ -46,6 +57,13 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   const [picker, setPicker] = useState<Picker>();
   const [newFolder, setNewFolder] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const clipboardHint = useRef<string | null>(null);
+  const clearClipboardHint = useCallback(() => {
+    if (clipboardHint.current) useUiStore.getState().dismissToast(clipboardHint.current);
+    clipboardHint.current = null;
+  }, []);
+  useEffect(() => clearClipboardHint, [clearClipboardHint]);
   const [folderLaunch, setFolderLaunch] = useState<'idle' | 'opening' | 'failed'>('idle');
   const [error, setError] = useState('');
   const [over, setOver] = useState<string>();
@@ -56,8 +74,27 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   const toggle = (path: string) => setExpanded(dirs => dirs.includes(path)
     ? dirs.filter(d => !!path && d !== path && !d.startsWith(path + '/')) : [...dirs, path]);
   const cancelPicker = () => { setPicker(undefined); useFilePanel.setState({ target: undefined }); };
-  useDismissableLayer({ open: true, refs: [panel], dismissOnOutside: false, onDismiss: () => picker ? cancelPicker() : closeFilePanel() });
+  useDismissableLayer({ open: true, refs: [panel], dismissOnOutside: false, restoreFocus: clipboard?.mode !== 'cut', onDismiss: () => {
+    if (picker) cancelPicker();
+    else if (clipboard?.mode === 'cut') {
+      clearClipboardHint();
+      useFilePanel.setState({ clipboard: undefined });
+    }
+    else closeFilePanel();
+  } });
   useDismissableLayer({ open: newFolder !== undefined, refs: [form], onDismiss: () => setNewFolder(undefined) });
+  const renameDismiss = useInlineEditDismiss({ active: !!rename && !busy, ref: renameInput, restoreFocus: false,
+    onOutside: () => finishRename(false), onCancel: () => {
+      setRename(undefined); setError(''); viewport.current?.focus({ preventScroll: true });
+    } });
+  const renamePath = rename?.path;
+  useLayoutEffect(() => {
+    const input = renameInput.current;
+    if (!input || !renamePath) return;
+    const dot = input.value.lastIndexOf('.');
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(0, input.dataset.folder || dot <= 0 ? input.value.length : dot);
+  }, [renamePath]);
 
   useEffect(() => {
     window.addEventListener('thoughtdag:canvas-files-changed', refresh);
@@ -69,7 +106,13 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     async function read() {
       try {
         const data = await canvasFiles(canvasId, { op: 'treeList', folders: expanded, version });
-        if (active && 'entries' in data) { version = data.version; setSnapshot(data); }
+        if (active && 'entries' in data) {
+          version = data.version;
+          setSnapshot(data);
+          // A file can disappear in another application while a command is open.
+          setRename(edit => edit && !data.entries.some(e => e.path === edit.path) ? undefined : edit);
+          setMenu(target => target?.path && !data.entries.some(e => e.path === target.path) ? undefined : target);
+        }
       } catch (e) { if (active) setError(describe(e)); }
       if (active) timer = setTimeout(read, document.hidden ? 3500 : 900);
     }
@@ -141,7 +184,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     selectionToReveal.current = path;
     select(path);
   }
-  const directory = current?.folder ? selected : current ? parent(selected) : '';
+  const directory = current ? destinationOf(current) : '';
   const links = linkedNodes.get(selected) ?? [];
   const copyPath = (path: string) => void copyText(path).catch(() => toast('error', t('local.copyFailed')));
   const locateNode = (id: string) => useUiStore.getState().setArrivalFocusNodeId(id);
@@ -153,19 +196,36 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     } catch { setFolderLaunch('failed'); }
   }
   async function run(action: () => Promise<unknown>) {
-    if (busy) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true); setError('');
-    try { await action(); } catch (e) { setError(describe(e)); }
-    finally { setBusy(false); refresh(); }
+    // Mutations emit fileTreeChanged. Read-only commands keep the versioned
+    // snapshot, but a failed command may mean the file moved outside the app.
+    try { await action(); } catch (e) { setError(describe(e)); refresh(); }
+    finally { pending.current = false; setBusy(false); }
   }
-  async function move(source: string, destination: string) {
+  function relocated(source: string, path: string, revealItem = true) {
+    setExpanded(dirs => dirs.map(dir => containsPath(source, dir) ? path + dir.slice(source.length) : dir));
+    if (revealItem) revealSelection(path);
+    else select(current => containsPath(source, current) ? path + current.slice(source.length) : current);
+    const item = useFilePanel.getState().clipboard;
+    if (item?.canvasId === canvasId && containsPath(source, item.path)) {
+      clearClipboardHint();
+      useFilePanel.setState({ clipboard: { ...item, path: path + item.path.slice(source.length) } });
+    }
+    fileTreeChanged();
+  }
+  async function move(source: string, destination: string, expectedIdentity?: string) {
     if (parent(source) === destination) return;
-    const result = await canvasFiles(canvasId, { op: 'treeMove', source, destination });
-    cancelPicker(); revealSelection(result.path); fileTreeChanged();
+    const result = await canvasFiles(canvasId, { op: 'treeMove', source, destination, expectedIdentity });
+    cancelPicker(); relocated(source, result.path);
     toast('success', fmt(t('canvasFiles.moved'), { name: leaf(result.path), folder: destination || t('canvasFiles.root') }), 8000, {
       label: t('richDocument.undo'), run: () => {
         void canvasFiles(canvasId, { op: 'treeMove', source: result.path, destination: parent(source), expectedIdentity: result.identity })
-          .then(() => { setExpanded(expanded); select(source); fileTreeChanged(); }).catch(e => toast('error', describe(e)));
+          .then(() => {
+            relocated(result.path, source);
+            setExpanded(expanded);
+          }).catch(e => toast('error', describe(e)));
       },
     });
   }
@@ -189,9 +249,144 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     if (linked) locateNode(linked.id);
     else addFileNode(path);
   }
+  function finishRename(returnFocus: boolean) {
+    if (!rename || pending.current) return;
+    const { path, identity } = rename, name = rename.name.trim();
+    const done = () => {
+      setRename(undefined); setError('');
+      if (returnFocus) viewport.current?.focus({ preventScroll: true });
+    };
+    if (!name || name === leaf(path)) { done(); return; }
+    void run(async () => {
+      const result = await canvasFiles(canvasId, { op: 'treeRename', path, name, expectedIdentity: identity });
+      done(); relocated(path, result.path, returnFocus);
+      toast('success', fmt(t('canvasFiles.renamed'), { name }), 8000, {
+        label: t('richDocument.undo'), run: () => {
+          void canvasFiles(canvasId, { op: 'treeRename', path: result.path, name: leaf(path), expectedIdentity: result.identity })
+            .then(() => relocated(result.path, path)).catch(e => toast('error', describe(e)));
+        },
+      });
+    });
+  }
+  function prepareClipboard({ path, folder }: Entry, mode: 'copy' | 'cut') {
+    setError('');
+    const identity: Promise<string | undefined> = canvasFiles(canvasId, { op: 'treeInfo', path }).then(info => {
+      if (!info.identity || info.folder !== folder) throw new Error(t('canvasFiles.changed'));
+      return info.identity;
+    }).catch((e): undefined => {
+      if (useFilePanel.getState().clipboard?.identity !== identity) return;
+      useFilePanel.setState({ clipboard: undefined });
+      clearClipboardHint();
+      setError(describe(e)); refresh();
+    });
+    useFilePanel.setState({ clipboard: { path, folder, canvasId, identity, mode } });
+    clipboardHint.current = toast('info', fmt(t(mode === 'cut' ? 'canvasFiles.cutReady' : 'canvasFiles.copyReady'), { name: leaf(path) }), 2200);
+  }
+  function canPaste(row: Entry) {
+    const dir = destinationOf(row);
+    return !!clipboard && !(clipboard.mode === 'cut' && dir === parent(clipboard.path))
+      && !(clipboard.folder && containsPath(clipboard.path, dir));
+  }
+  async function paste(row: Entry) {
+    if (!clipboard || !canPaste(row)) return;
+    const identity = await clipboard.identity;
+    if (!identity || useFilePanel.getState().clipboard !== clipboard || useProjects.getState().activeId !== canvasId) return;
+    const destination = destinationOf(row);
+    if (clipboard.mode === 'cut') {
+      await move(clipboard.path, destination, identity);
+      useFilePanel.setState({ clipboard: undefined });
+    } else {
+      const { path } = await canvasFiles(canvasId, { op: 'treeCopy', source: clipboard.path, destination, expectedIdentity: identity });
+      revealSelection(path); fileTreeChanged();
+      toast('success', fmt(t('canvasFiles.copied'), { name: leaf(path) }));
+    }
+  }
+  async function openReader(path: string) {
+    const existing = linkedNodes.get(path)?.[0];
+    const node = existing ?? await placeTreeFile(canvasId, path, canvasPosition());
+    if (!node || useProjects.getState().activeId !== canvasId) return;
+    const attachmentId = existing ? snapshot?.bindings.find(b => b.path === path && b.nodeId === node.id && !b.missing)?.attachmentId
+      : node.data.attachments?.[0]?.id;
+    useUiStore.getState().setReaderNodeId(node.id, { attachmentId });
+  }
+  async function deleteItem(row: Entry, info: CanvasFileInfo, linked: Set<string>) {
+    const { path, folder } = row, name = leaf(path);
+    const checkEdits = () => {
+      const sessions = pendingOfficeSessions();
+      if (snapshot?.bindings.some(b => !b.missing && linked.has(b.nodeId) && containsPath(path, b.path) &&
+        (isPdfDocumentSaving(canvasId, b.nodeId, b.attachmentId) || sessions.some(s =>
+          s.projectId === canvasId && s.nodeId === b.nodeId && s.attachment.id === b.attachmentId)))) {
+        throw new Error(t('canvasFiles.unsaved'));
+      }
+    };
+    checkEdits();
+    const message = fmt(t(folder ? 'canvasFiles.trashFolder' : 'canvasFiles.trashFile'), { name })
+      + (linked.size ? '\n' + fmt(t('canvasFiles.keepNodes'), { n: linked.size }) : '');
+    if (!await confirmDialog({ title: t(folder ? 'canvasFiles.deleteFolder' : 'canvasFiles.deleteFile'),
+      message, confirmLabel: t('common.delete'), danger: true })) return;
+    checkEdits();
+    await canvasFiles(canvasId, { op: 'treeDelete', path, expectedStamp: info.stamp });
+    if (clipboard && containsPath(path, clipboard.path)) useFilePanel.setState({ clipboard: undefined });
+    setExpanded(dirs => dirs.filter(dir => !containsPath(path, dir)));
+    revealSelection(parent(path)); fileTreeChanged();
+    toast('success', fmt(t('canvasFiles.trashed'), { name }));
+  }
+  function command(row: Entry, action: FileCommand) {
+    setMenu(undefined);
+    if (pending.current || picker || rename) return;
+    clearClipboardHint();
+    viewport.current?.focus({ preventScroll: true });
+    const { path, folder } = row;
+    if (action === 'open') { if (folder) toggle(path); else activateFile(path); return; }
+    if (action === 'newFolder') { setNewFolder(''); return; }
+    if (action === 'paste') { if (canPaste(row)) void run(() => paste(row)); return; }
+    if (!path && action !== 'properties') return;
+    if (action === 'copy' || action === 'cut') { prepareClipboard(row, action); return; }
+    void run(async () => {
+      if (action === 'reader') return openReader(path);
+      if (action === 'default' || action === 'choose') return canvasFiles(canvasId, { op: 'treeOpen', path, app: action });
+      const info = await canvasFiles(canvasId, { op: 'treeInfo', path, details: action === 'properties' });
+      if (!panel.current || useProjects.getState().activeId !== canvasId) return;
+      if (info.folder !== folder) throw new Error(t('canvasFiles.changed'));
+      if (action === 'rename') {
+        if (viewport.current && selectedIndex >= 0) scrollToRow(viewport.current, selectedIndex);
+        setRename({ path, name: leaf(path), identity: info.identity });
+      } else {
+        const linked = new Set<string>();
+        for (const [file, nodes] of linkedNodes) if (containsPath(path, file)) for (const node of nodes) linked.add(node.id);
+        if (action === 'properties') setProperties({ info, linked: linked.size });
+        else if (action === 'delete') await deleteItem(row, info, linked);
+      }
+    });
+  }
+  function contextMenu(event: MouseEvent, row?: Entry) {
+    event.preventDefault(); event.stopPropagation();
+    if (busy || picker || rename) return;
+    const item = row ?? { path: '', folder: true };
+    select(item.path);
+    setNewFolder(undefined); setError('');
+    setMenu({ ...item, blank: !row, x: screenToUi(event.clientX), y: screenToUi(event.clientY) });
+  }
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (isImeComposing(event) || !rows.length) return;
+    if (isImeComposing(event) || !rows.length || rename) return;
     const i = Math.max(0, selectedIndex), row = rows[i];
+    if (!picker) {
+      const action = fileShortcut(event);
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault(); event.stopPropagation();
+        if (!busy) {
+          scrollToRow(event.currentTarget, i);
+          const rect = uiRect(event.currentTarget);
+          setMenu({ ...row, x: rect.left + 40, y: rect.top + (i + 1) * rowHeight - event.currentTarget.scrollTop });
+        }
+        return;
+      }
+      if (action) {
+        event.preventDefault(); event.stopPropagation();
+        if (!event.repeat && current) command(row, action);
+        return;
+      }
+    }
     let next = i;
     if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = rows.length - 1;
@@ -213,9 +408,14 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     }
   }
   const first = Math.max(0, Math.min(rows.length - 1, Math.floor(scroll / rowHeight) - 4));
-  const end = first + Math.ceil(height / rowHeight) + 9;
+  const end = Math.min(rows.length, first + Math.ceil(height / rowHeight) + 9);
+  const visible = Array.from({ length: end - first }, (_, i) => first + i);
+  if (rename) {
+    const editing = rows.findIndex(row => row.path === rename.path);
+    if (editing >= 0 && (editing < first || editing >= end)) visible.push(editing);
+  }
   return <div ref={panel} id="canvas-files-panel" style={position} className="canvas-tool-panel canvas-files-panel nodrag nopan nowheel"
-    role="region" aria-labelledby="canvas-files-title" data-canvas-files-panel>
+    role="region" aria-labelledby="canvas-files-title" aria-busy={busy} data-canvas-files-panel>
     <header className="canvas-files-heading">
       <FolderTree size={18} aria-hidden /><h2 id="canvas-files-title" className="text-title">{t('canvasFiles.title')}</h2>
       <button type="button" disabled={folderLaunch === 'opening'} aria-busy={folderLaunch === 'opening'}
@@ -255,18 +455,33 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     {picker && <p className="canvas-files-hint text-control">{fmt(t(picker.repair ? 'canvasFiles.chooseFile' : 'canvasFiles.chooseFolder'), { name: leaf(picker.source) })}</p>}
     <div ref={viewport} className="canvas-files-tree" role="tree" data-cursor="neutral" tabIndex={0} aria-label={t('canvasFiles.title')}
       aria-activedescendant={selectedIndex >= first && selectedIndex < end ? 'canvas-file-row-' + selectedIndex : undefined}
-      onScroll={e => setScroll(e.currentTarget.scrollTop)} onKeyDown={keyboard}>
+      onScroll={e => setScroll(e.currentTarget.scrollTop)} onKeyDown={keyboard}
+      onContextMenu={e => contextMenu(e)} onCopy={e => e.stopPropagation()} onCut={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}>
       <div style={{ height: rows.length * rowHeight, position: 'relative' }}>
-        {rows.slice(first, end).map((row, offset) => {
-          const i = first + offset, open = expanded.includes(row.path);
+        {visible.map(i => {
+          const row = rows[i], open = expanded.includes(row.path);
           const depth = row.path ? row.path.split('/').length : 0;
           const name = row.path ? leaf(row.path) : canvasName || t('canvasFiles.root');
           const Icon = row.folder ? open ? FolderOpen : Folder : fileIconFor(row.path);
           const linkCount = linkedNodes.get(row.path)?.length ?? 0;
+          const style = { top: i * rowHeight, paddingInlineStart: 8 + Math.min(depth, 12) * 13, height: rowHeight };
+          if (rename?.path === row.path) return <div key={row.path} role="treeitem" aria-selected="true" aria-level={depth + 1}
+            className="canvas-file-row" id={'canvas-file-row-' + i} data-tree-path={row.path} data-cursor="neutral" style={style}>
+            <span className="canvas-file-indent" /><Icon size={15} aria-hidden />
+            <input data-editor="field" ref={renameInput} data-folder={row.folder || undefined} maxLength={255}
+              aria-label={t('canvasFiles.rename')} value={rename.name} readOnly={busy} onBlur={renameDismiss.onBlur}
+              onChange={e => setRename({ ...rename, name: e.target.value })}
+              onContextMenu={e => e.stopPropagation()}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || isImeComposing(e)) return;
+                e.preventDefault(); e.stopPropagation(); finishRename(true);
+              }} />
+          </div>;
           return <button type="button" tabIndex={-1} role="treeitem" key={row.path} id={'canvas-file-row-' + i}
             data-tree-path={row.path} data-over={over === row.path || undefined} data-tooltip={name} data-tooltip-overflow
-            style={{ top: i * rowHeight, paddingInlineStart: 8 + Math.min(depth, 12) * 13, height: rowHeight }}
+            data-cut={clipboard?.mode === 'cut' && clipboard.path === row.path || undefined} style={style}
             aria-selected={selected === row.path} aria-level={depth + 1} aria-expanded={row.folder ? open : undefined}
+            onContextMenu={e => contextMenu(e, row)}
             className="canvas-file-row" draggable={!!row.path && !picker && !busy} data-cursor={row.path && !picker && !busy ? 'draggable' : 'action'}
             onDragStart={e => { e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData(treeMime, JSON.stringify({ canvasId, ...row })); }}
             onDragEnd={() => setOver(undefined)} onDragOver={e => {
@@ -322,5 +537,11 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
         </button>}
       </div>
     </footer>}
+    {menu && current?.path === menu.path && !picker && <CanvasFileMenu key={menu.path} target={menu}
+      expanded={expanded.includes(menu.path)} linked={!!links.length} tree={viewport}
+      canPaste={canPaste(menu)} canChooseApp={!!snapshot?.canChooseApp}
+      onAction={action => command(menu, action)} onClose={() => setMenu(undefined)} />}
+    {properties && <CanvasFileProperties {...properties} tree={viewport} onClose={() => setProperties(undefined)}
+      onCopy={() => copyPath(properties.info.path)} />}
   </div>;
 }

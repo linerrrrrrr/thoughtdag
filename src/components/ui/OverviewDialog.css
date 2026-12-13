@@ -38,13 +38,6 @@
   .overview-dialog-heading { padding-inline: var(--spacing-section-gap); }
   .overview-dialog-controls { gap: var(--spacing-control-gap); }
   .overview-detail-slider { width: 5rem; }
-  .overview-dialog-controls [data-tmap-from-timeline] {
-    justify-content: center;
-    width: var(--spacing-control-size);
-    height: var(--spacing-control-size);
-    padding: 0;
-  }
-  .overview-export-label { display: none; }
 }
 @container overview-dialog (max-width: 25rem) {
   .overview-dialog-heading, .overview-dialog-title, .overview-detail { gap: var(--spacing-control-gap); }

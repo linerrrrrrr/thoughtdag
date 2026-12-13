@@ -1,9 +1,9 @@
 import { Archive, ArchiveRestore, Check, Files, Folder, FolderInput, Inbox, Pencil, Scan, Trash2, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEventHandler } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type PointerEventHandler } from 'react';
 import { fmt, useDateLocale, useT } from '../i18n';
 import { toast } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { useLibraryPreview } from '../lib/use-library-preview';
+import { useLibraryPreview, useLibraryPreviewVisible } from '../lib/use-library-preview';
 import type { ProjectAction } from '../lib/use-project-actions';
 import { renameProject, type ProjectMeta } from '../store/projects';
 import { isImeComposing } from '../utils';
@@ -39,7 +39,7 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
   const focusAfterSave = useRef(false);
   const [draftName, setDraftName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  const visible = useLibraryPreviewVisible(cardRef);
   const editing = draftName !== null;
   const draggable = !!onPointerDown && !busy && !editing && !project.archived;
   const preview = useLibraryPreview(project, active, visible);
@@ -79,14 +79,6 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
     restoreFocusRef: { get current() { return (renameFromName.current ? nameButton : renameButton).current; } },
     onOutside: () => void saveName(), onCancel: () => setDraftName(null),
   });
-  useEffect(() => {
-    if (visible || !cardRef.current) return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
-    }, { rootMargin: '160px' });
-    observer.observe(cardRef.current);
-    return () => observer.disconnect();
-  }, [visible]);
   return <article className="canvas-library-card" ref={cardRef} data-canvas-library-card={project.id}
       draggable={false} data-cursor={dragging ? 'dragging' : draggable ? 'draggable' : 'neutral'}
       onPointerDown={event => {
@@ -106,9 +98,9 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
           aria-current={active ? 'page' : undefined} aria-label={fmt(t('library.openCanvas'), { name: project.name })} aria-describedby={infoId}>
           <span aria-hidden="true"><CanvasLibraryPreview preview={preview} active={active} /></span>
         </button>
-        <button type="button" className="canvas-library-button canvas-library-card-preview" data-library-preview={project.id}
-          disabled={busy || editing} aria-label={fmt(t('library.previewCanvas'), { name: project.name })}
-          onClick={event => onPreview(event.currentTarget)}><Scan size={16} aria-hidden />{t('library.previewTitle')}</button>
+        <button type="button" className="canvas-library-icon-button canvas-library-card-preview" data-library-preview={project.id}
+          disabled={busy || editing} aria-label={fmt(t('library.previewCanvas'), { name: project.name })} data-tooltip={t('library.previewTitle')} data-tooltip-icon-only
+          onClick={event => onPreview(event.currentTarget)}><Scan size={16} aria-hidden /></button>
       </div>
       <div className="canvas-library-card-body" data-collection-part="item-copy">
         <div className="canvas-library-card-name-row">
@@ -129,15 +121,14 @@ export default function CanvasLibraryCard({ project, active, busy, folderLabel, 
             <button type="button" className="canvas-library-icon-button" disabled={saving} aria-label={t('common.cancel')}
               onClick={() => { focusAfterSave.current = true; setDraftName(null); }}><X size={16} aria-hidden /></button>
           </div>}
+          <span id={infoId} className="canvas-library-card-meta" data-collection-part="metadata">
+            {preview && <span className="sr-only">{fmt(t('library.nodeCount'), { n: preview.count })}</span>}
+            {Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()} data-tooltip={`${t('timeline.created')} ${date.toLocaleString(locale)}`}>
+              <span className="sr-only">{t('timeline.created')} </span>
+              {date.toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            </time>}
+          </span>
         </div>
-        <span id={infoId} className="canvas-library-card-meta" data-collection-part="metadata">
-          {preview && <span className="sr-only">{fmt(t('library.nodeCount'), { n: preview.count })}</span>}
-          {Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>
-            <span data-tooltip={`${t('timeline.created')} ${date.toLocaleString(locale)}`}>
-              {t('timeline.created')} {date.toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-            </span>
-          </time>}
-        </span>
         <div className="canvas-library-card-uuid" data-collection-part="metadata"><ProjectUuid id={project.id} compact /></div>
         <div className="canvas-library-card-actions">
           <button ref={renameButton} type="button" className="canvas-library-icon-button" disabled={busy || editing} data-library-rename={project.id}

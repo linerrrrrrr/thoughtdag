@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { RESIZE_HIT_SIZE, SHAPE_EDGE_HIT, SHAPE_CORNER_HIT } from './canvas-dimensions';
+import { canvasZoom } from './ui-scale';
 
 /** Screen-space targets stay usable independently of the visible grip. */
 export { RESIZE_HIT_SIZE };
@@ -17,7 +18,7 @@ export function resizeEdgeAxes(edge: ResizeEdge): { x: -1 | 0 | 1; y: -1 | 0 | 1
 
 export function resizeControlStyle(zoom: number, canvasSpace = false): CSSProperties {
   return {
-    '--resize-scale': canvasSpace ? zoom : 1,
+    '--resize-scale': canvasSpace ? canvasZoom(zoom) : 1,
     '--shape-edge-hit': `${SHAPE_EDGE_HIT}px`,
     '--shape-corner-hit': `${SHAPE_CORNER_HIT}px`,
     '--resize-hit-size': `${RESIZE_HIT_SIZE}px`,

@@ -86,10 +86,10 @@ function AttachmentBody({ nodeId, attachment }: { nodeId?: string; attachment: A
     return <p role="status">{t('document.originalUnavailable')}</p>;
   }
   if (isNotebook(attachment)) return <NotebookView att={attachment} />;
-  return <FileContent attachment={attachment} />;
+  return <FileContent nodeId={nodeId} attachment={attachment} />;
 }
 
-function FileContent({ attachment }: { attachment: Attachment }) {
+function FileContent({ nodeId, attachment }: { nodeId?: string; attachment: Attachment }) {
   const t = useT();
   const source = useAttachmentContent(attachment);
   if (source === undefined) return <p role="status">{t('reader.loading')}</p>;
@@ -101,7 +101,7 @@ function FileContent({ attachment }: { attachment: Attachment }) {
     {binary && source && <a className="text-control text-accent" download={attachment.name}
       href={`data:application/octet-stream;base64,${source}`}>{t('attach.download')}</a>}
   </>;
-  if (isHtmlFile(attachment)) return <HtmlMaterialView source={source} />;
+  if (isHtmlFile(attachment)) return <HtmlMaterialView source={source} nodeId={nodeId} attachmentId={attachment.id} />;
   if (isMarkdownAttachment(attachment)) return <div className="markdown-body text-body"><Markdown>{source}</Markdown></div>;
   return <pre className="text-body whitespace-pre-wrap break-words">{source}</pre>;
 }

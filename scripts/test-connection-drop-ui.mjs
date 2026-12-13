@@ -192,7 +192,7 @@ try {
   await fixture(1, 'dark', 'plain');
   await page.evaluate(() => {
     const [turn] = window.__store.getState().nodes;
-    const material = { ...turn, width: 340, data: { ...turn.data, stepKind: 'markdown' } };
+    const material = { ...turn, width: 260, data: { ...turn.data, stepKind: 'markdown' } };
     const others = [420, 600, 960].map((width, index) => ({
       ...turn, id: 'far-' + index, width, position: { x: 20000, y: index * 500 },
     }));

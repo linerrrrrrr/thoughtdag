@@ -305,6 +305,12 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   // Width has pointer, keyboard, reset, and cancellation routes.
   const resize = library(page).locator('[data-library-resize]');
   const nav = library(page).locator('.canvas-library-nav');
+  const collection = library(page).getByRole('main');
+  const collectionWidth = (await collection.boundingBox()).width;
+  const checkCollectionWidth = async () => {
+    assert.ok(Math.abs((await collection.boundingBox()).width - collectionWidth) <= 1,
+      'The four-column collection keeps its width while the directory changes');
+  };
   const initialWidth = (await nav.boundingBox()).width;
   const waitForWidth = (growth = 0) => page.waitForFunction(({ initialWidth, growth }) => {
     const current = document.querySelector('.canvas-library-nav').getBoundingClientRect().width;
@@ -315,14 +321,17 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 45);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width / 2 + dragDistance, bounds.y + 45, { steps: 6 });
+  await checkCollectionWidth();
   await page.mouse.up();
   // Pointer dispatch can finish before React commits the last move to the grid.
   await waitForWidth(dragDistance);
+  await checkCollectionWidth();
   await resize.dblclick();
   await waitForWidth();
   await resize.focus();
   await resize.press('ArrowRight');
   await waitForWidth(2);
+  await checkCollectionWidth();
   await resize.dblclick();
   await waitForWidth();
   const cancelBounds = await resize.boundingBox();
@@ -345,10 +354,12 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   await waitForWidth();
   await nav.locator('.canvas-library-desktop-only').click();
   await nav.waitFor({ state: 'hidden' });
+  await checkCollectionWidth();
   const navToggle = library(page).locator('[data-library-nav-toggle]');
   await navToggle.and(page.locator(':focus')).waitFor();
   await navToggle.press('Enter');
   await nav.waitFor();
+  await checkCollectionWidth();
   console.log('PASS sidebar collapse, pointer and keyboard sizing, reset, Escape and pointer cancellation');
 
   // Foreign text/forged MIME never moves a canvas. A real internal drag never imports a file.

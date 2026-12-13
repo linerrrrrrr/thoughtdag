@@ -6,6 +6,7 @@ import { CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context
 import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { isViewerMode } from '../lib/viewer';
 import { useT } from '../i18n';
+import { canvasZoom } from '../lib/ui-scale';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
@@ -36,7 +37,7 @@ export default function ThoughtEdgeView({
   const routingContext = useContext(CanvasEdgeRouting);
   const visibleNodes = useFlowStore((s) => s.nodes as ThoughtNode[]);
   const edges = useFlowStore((s) => s.edges as ThoughtEdge[]);
-  const zoom = useFlowStore((s) => s.transform[2]);
+  const zoom = useFlowStore((s) => canvasZoom(s.transform[2]));
   const t = useT();
   const inspectedTarget = useContextInspection((state) => state.targetId);
   const activeEdgeId = useContextInspection((state) => state.activeEdgeId);

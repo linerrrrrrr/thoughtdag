@@ -7,6 +7,7 @@ import { useZoomTier } from '../../lib/use-map-mode';
 import { fmt, useT } from '../../i18n';
 import { collectTimeline } from '../../lib/timeline';
 import { panelShift } from '../../lib/panel-shift';
+import { screenZoom } from '../../lib/ui-scale';
 
 // The map's second axis. Space answers "where is it in the graph"; this rail
 // answers "when did I think it". Not a floating panel — a bare ruler drawn
@@ -119,7 +120,8 @@ export function TimelineBar() {
                 }}
                 onDoubleClick={() => {
                   setSelectedNodeId(e.id);
-                  rf.setCenter(e.x + 260 + panelShift(e.id) / 2, e.y + 110, { zoom: 1, duration: 350 });
+                  const zoom = screenZoom(1);
+                  rf.setCenter(e.x + 260 + panelShift(e.id) / (2 * zoom), e.y + 110, { zoom, duration: 350 });
                 }}
                 className="relative flex items-center w-full h-[14px] shrink-0 pl-[17px]"
                 aria-label={fmt(t('timeline.jumpToNode'), { index: i + 1,

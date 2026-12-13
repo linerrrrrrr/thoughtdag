@@ -167,7 +167,7 @@ const overlayForCard: Record<string,string> = {
   ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
   MaterialSwitcherMenu:'material-switcher', NodeContextMenu:'node-context', EdgeContextMenu:'edge-context',
   ConversationLinkMenu:'conversation-link', ReaderSelectionActions:'reader-selection', WorkspaceSettings:'workspace-settings',
-  ConfirmDialog:'confirm', ImportChatModal:'import-chat', BackupDialog:'backup', ShareDialog:'share', ThoughtMapDialog:'thought-map',
+  ConfirmDialog:'confirm', ImportChatModal:'import-chat', BackupDialog:'backup', ShareDialog:'share',
   MemoryManagerModal:'memory', MaterialsOverviewModal:'materials-overview', HighlightsOverviewModal:'highlights-overview',
   TimelineOverviewModal:'timeline-overview', QuestionAttachmentDialog:'attachment', Tutorial:'tutorial', WhatsNewDialog:'whats-new',
   ReleaseNotesDialog:'release-notes', CanvasLibrary:'library', CanvasLibraryNavigation:'library-nav', CanvasLibraryDialog:'library-action',

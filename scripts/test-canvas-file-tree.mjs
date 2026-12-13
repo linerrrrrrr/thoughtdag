@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFile, link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readFile, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,6 +136,90 @@ try {
   for (const bad of ['../escape', 'C:/escape', 'a\\b', 'NUL', '.thoughtdag', 'a/./b']) {
     assert.deepEqual(await api({ op: 'treeRead', path: bad }), { treeError: 'invalid' });
   }
+  const opened = [], trashed = [], bin = path.join(temporary, 'trash');
+  await mkdir(bin);
+  const menuHost = managed.createManagedDocuments(root, {
+    openFile: async (file, app) => { opened.push([file, app]); return true; },
+    trashItem: async (file, directory) => {
+      if (path.basename(file) === 'locked.txt') return false;
+      assert.ok(file.startsWith(paths.external + path.sep));
+      const recycled = path.join(bin, String(trashed.length));
+      await rename(file, recycled);
+      trashed.push({ file, directory, recycled });
+      return true;
+    },
+  });
+  const menu = request => menuHost({ canvasId, namespace, ...request });
+  const info = path => menu({ op: 'treeInfo', path, details: true });
+  const trash = async path => menu({ op: 'treeDelete', path, expectedStamp: (await info(path)).stamp });
+  await api({ op: 'treeRestore', folders: ['Files/Empty', 'Files/Notes', 'Destination'] });
+  const memo = { nodeId: 'memo', attachmentId: 'data', name: '资料.md', treePath: 'Files/Notes/资料.md' };
+  const memoFile = await api({ op: 'ensure', ...memo, base64: encoded('sample') });
+  const second = { ...memo, nodeId: 'second' };
+  await api({ op: 'treeBind', ...second, path: memo.treePath, revision: memoFile.revision });
+  const meta = await info(memo.treePath);
+  assert.equal(meta.path, memoFile.path);
+  assert.equal(meta.size, 6);
+  assert.ok(meta.modified > 0 && meta.created > 0 && !meta.folder);
+  assert.equal((await info('Files')).count, 2);
+  assert.equal((await info('')).path, paths.external);
+  for (const app of ['choose', 'default']) {
+    assert.deepEqual(await menu({ op: 'treeOpen', path: memo.treePath, app }), { ok: true });
+    assert.deepEqual(opened.at(-1), [memoFile.path, app]);
+  }
+  for (const name of ['../x', 'nested/name.md', 'sub\\file', '.thoughtdag', 'NUL', 'a.', '']) {
+    assert.deepEqual(await menu({ op: 'treeRename', path: memo.treePath, name, expectedIdentity: meta.identity }), { treeError: 'invalid' });
+  }
+  assert.deepEqual(await menu({ op: 'treeRename', path: memo.treePath, name: '资料.xlsx', expectedIdentity: meta.identity }), { treeError: 'extension' });
+  const renamed = await menu({ op: 'treeRename', path: memo.treePath, name: '计划.md', expectedIdentity: meta.identity });
+  assert.equal(renamed.path, 'Files/Notes/计划.md');
+  assert.equal(renamed.identity, meta.identity);
+  const folderInfo = await info('Files');
+  const changedCase = await menu({ op: 'treeRename', path: 'Files', name: 'files', expectedIdentity: folderInfo.identity });
+  assert.equal(changedCase.path, 'files');
+  for (const item of [memo, second]) assert.equal((await api({ op: 'read', ...item })).relativePath, 'files/Notes/计划.md');
+  const clone = await menu({ op: 'treeCopy', source: 'files', destination: '', expectedIdentity: folderInfo.identity });
+  assert.equal(clone.path, 'files (2)');
+  assert.equal(await readFile(absolute('files (2)/Notes/计划.md'), 'utf8'), 'sample');
+  assert.ok((await api({ op: 'treeLayout' })).folders.includes('files (2)/Empty'));
+  assert.ok(!(await api({ op: 'treeLayout' })).bindings.some(b => b.path.startsWith('files (2)/')));
+  const paste = { op: 'treeCopy', source: 'files/Notes/计划.md', destination: 'Destination', expectedIdentity: meta.identity };
+  assert.equal((await menu(paste)).path, 'Destination/计划.md');
+  assert.equal((await menu(paste)).path, 'Destination/计划 (2).md');
+  assert.deepEqual(await menu({ op: 'treeRename', path: 'Destination/计划.md', name: '计划 (2).md',
+    expectedIdentity: (await info('Destination/计划.md')).identity }), { treeError: 'exists' });
+  assert.deepEqual(await menu({ ...paste, source: 'files', destination: 'files/Notes', expectedIdentity: folderInfo.identity }), { treeError: 'invalid' });
+  for (const op of ['treeCopy', 'treeMove']) assert.deepEqual(await menu({ ...paste, op, expectedIdentity: 'stale' }), { treeError: 'changed' });
+  await writeFile(absolute('locked.txt'), 'keep');
+  assert.deepEqual(await trash('locked.txt'), { treeError: 'trashFailed' });
+  assert.equal(await readFile(absolute('locked.txt'), 'utf8'), 'keep');
+  const previous = await info('locked.txt');
+  await writeFile(previous.path, 'edited after confirmation');
+  assert.deepEqual(await menu({ op: 'treeDelete', path: 'locked.txt', expectedStamp: previous.stamp }), { treeError: 'changed' });
+  for (const path of ['', '..', 'a/../b', '.thoughtdag', '.thoughtdag/work', '.write-ignored']) {
+    for (const op of ['treeOpen', 'treeRename', 'treeDelete', 'treeCopy', 'treeMove']) {
+      assert.ok((await menu({ op, path, source: path, destination: 'Destination', name: 'new' })).treeError);
+    }
+  }
+  assert.equal(trashed.length, 0);
+  assert.equal(opened.length, 2);
+  assert.deepEqual(await trash('files'), { ok: true });
+  assert.equal(trashed[0].directory, true);
+  assert.equal(await readFile(path.join(trashed[0].recycled, 'Notes', '计划.md'), 'utf8'), 'sample');
+  await mkdir(absolute('files/Notes'), { recursive: true });
+  await writeFile(absolute('files/Notes/计划.md'), 'unrelated');
+  for (const item of [memo, second]) {
+    assert.deepEqual(await api({ ...item, op: 'ensure', base64: encoded('cached') }), { missing: true, registered: true });
+  }
+  await rename(absolute('files'), absolute('unrelated'));
+  await rename(trashed[0].recycled, trashed[0].file);
+  assert.equal((await api({ op: 'read', ...memo })).base64, encoded('sample'));
+  assert.deepEqual(await trash('files/Notes/计划.md'), { ok: true });
+  assert.equal(trashed[1].directory, false);
+  assert.deepEqual(await api({ op: 'read', ...second }), { missing: true, registered: true });
+  await api({ op: 'treeRelink', ...second, path: 'Destination/计划.md' });
+  assert.equal((await api({ op: 'read', ...memo })).relativePath, 'Destination/计划.md');
+  console.log('PASS menu properties, rename, independent recursive copies, trash, cancellation guards, restored identities and shared-node repair');
   // Agent-created links must not import bytes from outside the canvas folder.
   // Some Windows installations cannot create symlinks without extra privileges.
   const outside = path.join(temporary, 'outside');
@@ -157,9 +241,45 @@ try {
     }
     const unsafe = { path: name, nodeId: 'unsafe-' + name, attachmentId: 'unsafe', revision: unsafeRevision };
     assert.ok((await api({ op: 'treeRead', path: name })).treeError, `treeRead must reject ${name}`);
+    for (const op of ['treeInfo', 'treeOpen', 'treeRename', 'treeCopy', 'treeDelete']) {
+      assert.ok((await menu({ op, path: name, source: name, destination: '', name: 'blocked' })).treeError, op + ' must reject ' + name);
+    }
     assert.ok((await api({ op: 'treeBind', ...unsafe })).treeError, `treeBind must reject ${name}`);
     assert.ok(!(await api({ op: 'treeList', folders: [] })).bindings.some(row => row.nodeId === unsafe.nodeId));
   }
+  const page = '<img src="figure.png">';
+  const report = { nodeId: 'report', attachmentId: 'report-html', path: 'Papers/report.html', revision: hash(page) };
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  await writeFile(absolute(report.path), page);
+  await writeFile(absolute('Papers/figure.png'), png);
+  await writeFile(absolute('Papers/invalid.png'), '<svg></svg>');
+  await writeFile(absolute('escape.png'), png);
+  await writeFile(path.join(outside, 'linked.png'), png);
+  try { await link(path.join(outside, 'linked.png'), absolute('Papers/linked.png')); }
+  catch (error) {
+    if (!['EACCES', 'EPERM', 'ENOTSUP', 'ENOSYS', 'EINVAL'].includes(error.code)) throw error;
+    console.log(`SKIP unsupported filesystem link: linked.png (${error.code})`);
+  }
+  assert.deepEqual(await api({ ...report, op: 'treeBind' }), { ok: true });
+  const figures = { ...report, op: 'treeHtmlImages', paths: ['figure.png', 'invalid.png', '../escape.png',
+    '.thoughtdag/hidden.png', 'linked.png', 'missing.png', 'file:///outside.png', '/absolute.png'] };
+  const assets = await api(figures);
+  assert.deepEqual(assets.images, ['data:image/png;base64,' + png.toString('base64'), ...Array(7).fill(null)]);
+  const signatures = [['chart.JPEG', 'jpeg', 'ffd8ff'], ['animation.gif', 'gif', '474946383961'], ['a.webp', 'webp', '524946460000000057454250']];
+  for (const [name, , signature] of signatures) await writeFile(absolute('Papers/' + name), Buffer.from(signature, 'hex'));
+  const formats = await api({ ...figures, paths: signatures.map(([name]) => name) });
+  assert.deepEqual(formats.images, signatures.map(([, type, signature]) =>
+    'data:image/' + type + ';base64,' + Buffer.from(signature, 'hex').toString('base64')));
+  await writeFile(absolute('Papers/large.png'), png);
+  await truncate(absolute('Papers/large.png'), 16 * 1024 * 1024);
+  const limited = await api({ ...figures, paths: ['figure.png', 'large.png', 'animation.gif'] });
+  assert.deepEqual(limited.images, [assets.images[0], null, formats.images[1]]);
+  assert.ok((await api({ ...figures, paths: Array(65).fill('figure.png') })).treeError);
+  assert.ok((await api({ ...figures, nodeId: 'unbound' })).treeError);
+  assert.ok((await api({ ...figures, path: 'elsewhere.html' })).treeError);
+  await writeFile(absolute(report.path), 'changed');
+  assert.deepEqual(await api(figures), { treeError: 'changed' });
+  console.log('PASS local HTML figures require the current binding, a safe relative path and raster data');
   await api({ op: 'deleteCanvas' });
   assert.deepEqual(await readFile(absolute('replacement.bin')), binary);
   console.log('PASS canvas file migration, name collisions, undo, offline folder relocation, shared-node save conflicts and relink, stale binding rejection, portable references, layout and link isolation');

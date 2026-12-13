@@ -58,7 +58,7 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | React Flow 交互锁定 | 原生样式不合规，需要标识锁定对象 | 删除原生 title，保留统一短提示 |
 | React Flow 小地图 SVG title | 原生窗口，无信息增量 | 删除可视提示，保留 aria-label |
 
-当时的 GlobalTooltip 只渲染显式 data-tooltip；不再代理、暂存或恢复任意 title。画布库的标签适配只观察自己的控件和小地图，保留库原有点击/缩放实现。Markdown 文件链接与图片的标题内容通过同一显式通道展示；任意用户导入的 HTML/图表内部结构不当作应用 UI 批量改写。海报标题、窗口标题、文档标题以及数据字段 title 均不属于本次删除对象。
+当时的 GlobalTooltip 只渲染显式 data-tooltip；不再代理、暂存或恢复任意 title。画布库的标签适配只观察自己的控件和小地图，保留库原有点击/缩放实现。Markdown 文件链接与图片的标题内容通过同一显式通道展示；任意用户导入的 HTML/图表内部结构不当作应用 UI 批量改写。窗口标题、文档标题以及数据字段 title 均不属于本次删除对象。
 
 ### 当时点击后出现的功能表面
 
@@ -207,7 +207,6 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | 28 | [ui/TopicsPanel.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/TopicsPanel.tsx) · 原 136 行 | `{x.description}` | 删除：正文、摘要或描述全文不属于简短提示，避免大块文字跟随悬停。 |
 | 29 | [ui/TopicsPanel.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/TopicsPanel.tsx) · 原 148 行 | `{p.description}` | 删除：正文、摘要或描述全文不属于简短提示，避免大块文字跟随悬停。 |
 | 30 | [ui/TimelineBar.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/TimelineBar.tsx) · 原 106 行 | 打开完整时间线 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
-| 31 | [ui/ThoughtMapDialog.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/ThoughtMapDialog.tsx) · 原 494 行 | 导出 (.png) | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 32 | [ui/ShareDialog.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/ShareDialog.tsx) · 原 75 行 | 导出完整画布 (.json) | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 33 | [ui/SearchToggles.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/SearchToggles.tsx) · 原 62 行 | 当前模型经浏览器直连（保护它的思考流），此通道不支持搜索工具。OpenRouter 通道的模型或桌面版可用搜索。 / 联网搜索：模型自行判断何时搜索 / 联网搜索已关闭 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 34 | [ui/SearchToggles.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ui/SearchToggles.tsx) · 原 75 行 | 当前模型经浏览器直连（保护它的思考流），此通道不支持搜索工具。OpenRouter 通道的模型或桌面版可用搜索。 / 学术检索（arXiv + Semantic Scholar）：模型自行判断何时检索 / 学术检索已关闭 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |

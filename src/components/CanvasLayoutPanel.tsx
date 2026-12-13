@@ -14,7 +14,7 @@ import type { ThoughtNode, ThoughtEdge } from '../types';
 import './CanvasLayoutPanel.css';
 import LayoutChoices from './CanvasLayoutChoices';
 import { canvasToolViewport, useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
-import { beginCanvasLayoutTask, canvasLayoutBounds, canvasLayoutErrorKey, fitCanvasLayout, readCanvasLayoutOptions, saveCanvasLayoutOptions } from '../lib/canvas-layout-preferences';
+import { beginCanvasLayoutTask, canvasLayoutBounds, canvasLayoutErrorKey, fitCanvasLayout, layoutViewport, readCanvasLayoutOptions, saveCanvasLayoutOptions } from '../lib/canvas-layout-preferences';
 
 const actionClass = 'min-h-8 px-2.5 rounded-control text-control text-ink-muted hover:bg-wash transition-colors flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
 type LayoutDraft = CanvasLayoutOptions & { scope: 'all' | 'selection' };
@@ -109,10 +109,7 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
     previewMovedViewport.current = true;
     const canvas = document.querySelector<HTMLElement>('.react-flow');
     if (canvas && panel.current) {
-      const { x, y, width, height } = canvasToolViewport(canvas, panel.current);
-      const zoom = Math.max(0.04, Math.min(1, (width - 48) / bounds.width, (height - 32) / bounds.height));
-      void rf.setViewport({ x: x + width / 2 - (bounds.x + bounds.width / 2) * zoom,
-        y: y + height / 2 - (bounds.y + bounds.height / 2) * zoom, zoom }, { duration: 250 });
+      void rf.setViewport(layoutViewport(bounds, canvasToolViewport(canvas, panel.current)), { duration: 250 });
     } else void rf.fitBounds(bounds, { duration: 250, padding: 0.22 });
   };
   const preview = async () => {

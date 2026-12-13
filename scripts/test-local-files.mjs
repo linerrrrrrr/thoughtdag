@@ -145,6 +145,34 @@ try {
   assert.equal(host.calls.length, callCount, 'An illegal quote cannot become an Explorer argument');
   await windows.open('C:\\work\\unsafe.ps1');
   assert.deepEqual(host.calls.at(-1).args, ['/select,"C:\\work\\unsafe.ps1"'], 'Script files remain reveal-only');
+  const document = 'C:\\work\\提纲 [final], & $(echo).docx';
+  assert.equal(await host.openCanvasFile(document, 'choose'), true);
+  assert.equal(host.calls.at(-1).command, 'C:\\Windows\\System32\\OpenWith.exe');
+  assert.deepEqual(host.calls.at(-1).args, ['"' + document + '"']);
+  assert.equal(await host.openCanvasFile(document, 'default'), true);
+  assert.equal(host.calls.at(-1).command, 'C:\\Windows\\explorer.exe');
+  const beforeUnsafe = host.calls.length;
+  for (const kind of ['choose', 'default', 'custom']) {
+    for (const ext of ['exe', 'cmd', 'ps1', 'lnk', 'vbs', 'js', 'unknown']) {
+      assert.equal(await host.openCanvasFile(document + '.' + ext, kind), false);
+    }
+  }
+  assert.equal(await host.openCanvasFile(document, 'custom'), false);
+  assert.equal(host.calls.length, beforeUnsafe);
+  host.state.launch = 'exit';
+  for (const folder of [true, false]) {
+    assert.equal(await host.trashCanvasItem(document, folder), true);
+    const call = host.calls.at(-1);
+    assert.equal(call.options.shell, false);
+    assert.equal(call.options.windowsHide, true);
+    assert.equal(call.options.env.THOUGHTDAG_TRASH_ITEM, document);
+    assert.ok(!call.args.join(' ').includes(document));
+    assert.match(call.args.at(-1), /SendToRecycleBin/);
+    assert.match(call.args.at(-1), folder ? /DeleteDirectory/ : /DeleteFile/);
+  }
+  host.state.code = 1;
+  assert.equal(await host.trashCanvasItem(document, false), false);
+  console.log('PASS managed files use the system picker and trash service with literal paths, rejecting unsafe extensions and custom commands');
   for (const failure of ['error', 'throw']) {
     host.state.launch = failure;
     for (const action of ['open', 'reveal']) {

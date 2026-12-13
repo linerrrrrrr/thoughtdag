@@ -33,7 +33,8 @@ try {
           if (args.path === './node-file-context') contents = `export const agentFileContext=async()=>({note:'',targets:[]}),finishAgentFileEdits=async()=>{},showAgentFilePreview=()=>false;`;
           if (args.path === '../node-files') contents = 'export const groupNodeFileEdits=()=>{},nodeAttachmentBytes=async att=>att.content;';
           if (args.path === '../persistence') contents = 'export const flushPendingWrites=async()=>{};';
-          if (args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=()=>({grantReferences(){}});';
+          if (args.path === './canvas-node-tools') contents = 'export const createCanvasNodeTools=(_canvas,_node,question,messages)=>{globalThis.toolInput={question,messages};return {grantReferences(){}}};';
+          if (args.path === './canvas-rules') contents = 'export const canvasAgentRules=id=>globalThis.readRules(id);';
           if (args.path === './harness-bridge') contents = `export const currentDshSession=()=>null;`;
         }
         if (args.importer.endsWith('http-bridge.ts') && args.path === '../embedded') contents = 'export const IN_HARNESS=false, IN_HARNESS_FRAME=false;';
@@ -314,6 +315,99 @@ try {
     assert.equal(request.sessionPath, undefined, 'a stale route is rejected at dispatch');
   }
   assert.deepEqual(guardWrites, [{ cwd: workspace, config: { mode: 'ask', allow: ['D:/private'] } }], 'only Pi owns live location approvals');
+
+  // Rules are scoped to an explicitly bound canvas node, even with multiple
+  // shared working directories. The rule text itself grants no node access.
+  project.agentRulesNodeId = 'rules';
+  const rule = 'Canvas AGENTS.md\nCheck #42 before editing.';
+  const withRules = (model, route, callbacks) =>
+    agentCallStream(messages, () => {}, undefined, undefined, callbacks, model, route, 'fresh');
+  let reads = 0;
+  globalThis.readRules = async id => { assert.equal(id, 'canvas'); reads++; return rule; };
+  await agentCallStream(messages, () => {}, undefined, undefined, undefined, 'codex/native-model', undefined);
+  const bare = sent.at(-1);
+  assert.equal(reads, 0, 'non-node calls do not read canvas rules');
+  let dispatch;
+  await withRules('codex/native-model', undefined, { onDispatch: payload => { dispatch = payload; } });
+  const ruled = sent.at(-1);
+  assert.equal(ruled.instructions, rule);
+  assert.deepEqual(ruled.additionalDirectories, folders);
+  assert.equal(ruled.cwd, workspace);
+  assert.equal(ruled.prompt, 'next');
+  assert.deepEqual(ruled.codexHistory.items, bare.codexHistory.items);
+  assert.notEqual(ruled.codexHistory.fingerprint, bare.codexHistory.fingerprint);
+  assert.deepEqual(dispatch.messages, [{ role: 'system', content: rule }, ...messages]);
+  assert.deepEqual(globalThis.toolInput, { question: 'q-fresh', messages });
+  assert.equal(messages.length, 2, 'the question and caller-owned messages are unchanged');
+  const wire = { role: 'user', content: 'prior saved version', canvasSource: { layer: 'material', nodeId: 'rules', part: 'question' } };
+  const other = { ...wire, content: 'separate notes', canvasSource: { ...wire.canvasSource, nodeId: 'notes' } };
+  await agentCallStream([wire, other, ...messages], () => {}, undefined, [], { onDispatch: p => { dispatch = p; } }, 'codex/native-model', undefined, 'fresh');
+  assert.deepEqual(dispatch.messages, [{ role: 'system', content: rule }, other, ...messages]);
+  assert.deepEqual(globalThis.toolInput.messages, [wire, other, ...messages]);
+  for (const [model, runtime] of [['pi/provider/model', 'pi'], ['claude/provider/model', 'claude-code']]) {
+    await withRules(model);
+    const fresh = sent.at(-1);
+    assert.ok(fresh.prompt.includes('history should stay native'));
+    assert.equal(fresh.prompt.split(rule).length, 2, 'fresh requests receive the rules once');
+    assert.ok(fresh.prompt.endsWith('\n\n---\n\nnext'));
+    const route = { ...resumed, workspaceRevision: project.agentWorkspaceRevisions[runtime] };
+    await withRules(model, route);
+    assert.equal(sent.at(-1).sessionPath, resumed.sessionPath);
+    assert.equal(sent.at(-1).prompt, rule + '\n\n---\n\nnext', 'resumed text sessions refresh rules without replaying history');
+    assert.deepEqual(sent.at(-1).additionalDirectories, folders);
+  }
+  // Text sessions record the transport prefix in their native transcript.
+  // Only the matching prompt may be adopted as the original canvas question.
+  const originalQuestion = 'First section\n\n---\n\nSecond section';
+  graph.nodes[0].data.question = originalQuestion;
+  const piSession = {};
+  const piCallbacks = { onAgentSession: session => Object.assign(piSession, session) };
+  await agentCallStream([{ role: 'user', content: originalQuestion }], () => {}, undefined, undefined, piCallbacks, 'pi/provider/model', undefined, 'fresh');
+  assert.match(piSession.canvasRulesPromptHash, /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(piSession).includes('AGENTS.md'));
+  piSession.sessionFile = 'D:/pi/fixture.jsonl';
+  window.desktopSessions = { roots: async () => [{ key: 'pi-sessions', path: 'D:/pi' }], read: async () => 'fixture' };
+  const piTurn = (question, response) => ({ data: {
+    question, response, source: { question, response }, importSource: { runner: 'pi', sessionId: sid, itemIds: [response] },
+  } });
+  const sameSuffix = piTurn('unrelated\n\n---\n\n' + originalQuestion, 'unrelated');
+  const piTurns = [piTurn(sent.at(-1).prompt, 'answer'), sameSuffix];
+  globalThis.conversation = { sessionId: sid, build: () => ({ nodes: piTurns, edges: [] }) };
+  assert.equal(await adoptAgentTurn('fresh', piSession, originalQuestion), true);
+  assert.deepEqual(graph.nodes[0].data.source, { question: originalQuestion, response: 'answer' });
+  assert.equal(graph.nodes[0].data.question, originalQuestion);
+  assert.ok(piTurns[0].data.source.question.includes(rule), 'the native transcript is unchanged');
+  globalThis.readRules = async () => '';
+  await withRules('pi/provider/model', undefined, piCallbacks);
+  assert.equal(piSession.canvasRulesPromptHash, undefined, 'a later turn without rules clears the old marker on merge');
+  piSession.sessionFile = 'D:/pi/fixture.jsonl';
+  assert.equal(await adoptAgentTurn('fresh', piSession, originalQuestion), true);
+  assert.deepEqual(graph.nodes[0].data.source, sameSuffix.data.source, 'ordinary source messages retain their original text');
+  await withRules('codex/native-model');
+  assert.equal(sent.at(-1).codexHistory.fingerprint, bare.codexHistory.fingerprint);
+  const beforeRuleErrors = sent.length;
+  const ruleNode = { id: 'rules', data: { stepKind: 'markdown', question: rule } };
+  graph.nodes.push(ruleNode);
+  globalThis.readRules = async () => rule;
+  const writeGuard = window.desktopAgents.guardWrite;
+  window.desktopAgents.guardWrite = async () => { ruleNode.data.archived = true; return true; };
+  await assert.rejects(withRules('pi/provider/model'), error => error.name === 'AbortError');
+  window.desktopAgents.guardWrite = writeGuard;
+  graph.nodes.pop();
+  globalThis.readRules = async () => { throw new Error('Rule file unavailable'); };
+  await assert.rejects(withRules('codex/native-model'), /Rule file unavailable/);
+  globalThis.readRules = async () => { project.agentRulesAttachmentId = 'replacement'; return rule; };
+  await assert.rejects(withRules('codex/native-model'), error => error.name === 'AbortError');
+  delete project.agentRulesAttachmentId;
+  globalThis.readRules = async () => { project.agentRulesNodeId = 'different'; return rule; };
+  await assert.rejects(withRules('codex/native-model'), error => error.name === 'AbortError');
+  globalThis.readRules = async () => { projects.activeId = 'another'; return rule; };
+  await assert.rejects(withRules('codex/native-model'), error => error.name === 'AbortError');
+  assert.equal(sent.length, beforeRuleErrors, 'unreadable rules and stale canvas bindings cannot dispatch');
+  projects.activeId = 'canvas';
+  delete project.agentRulesNodeId;
+  console.log('PASS canvas rules, history identity, continuation, tool scope and canvas isolation');
+
   await removeAgentDirectory('canvas', 'd:/OTHER');
   assert.deepEqual(agentDirectories(project), [folders[0]]);
   assert.notEqual(project.agentWorkspaceRevisions.pi, shared.pi);

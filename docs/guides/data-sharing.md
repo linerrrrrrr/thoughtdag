@@ -8,7 +8,7 @@ ThoughtDAG keeps canvases in local application storage by default. To keep a **v
 
 ### Turn it on
 
-1. Click the **folder backup** button in the upper-right canvas toolbar to open **Local auto-backup**.
+1. Open **More actions** in the upper-right corner of the canvas and select **Local auto-backup**.
 2. Choose a folder that you intend to keep.
 3. When permission is granted, an existing active canvas is written immediately.
 4. Each later node or wire change restarts a roughly one-minute wait. Once editing stops, ThoughtDAG updates a `.thoughtdag.json` file named after the canvas.
@@ -47,7 +47,7 @@ Imported edits and regenerated alternatives can become visible graph branches ra
 
 ## Share a canvas file
 
-Use **Share canvas** to export a complete `.json` file or a thought-map image. A read-only mark prompts the recipient on import. Importing can still create an editable copy.
+Choose **More actions → Share canvas** to export the full canvas as a `.json` file. If you select **Mark as read-only**, the recipient is asked to confirm before importing an editable copy.
 
 Choose **Export canvas (.html)** in the canvas menu to save the entire canvas in one offline file, including nodes outside the current view. The file opens at the same position and zoom, with the same node detail and colors. The toolbar, minimap and any open reader or node details panel keep their appearance.
 

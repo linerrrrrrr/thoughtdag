@@ -1,8 +1,8 @@
 import { appSettings } from './disk-storage';
 // Background calls: what the canvas asks a model on the person's behalf
 // without them choosing one for it. Plaques and ladders, material labels,
-// memory and profile lines, recall cards and topics, the journey line, the
-// recap, the thought map's title. They are not questions, so the picker does
+// memory and profile lines, recall cards and topics, the journey line, and
+// the recap. They are not questions, so the picker does
 // not decide alone, and an agent never takes them: an agent run is a session
 // with tools (a Harness Agent id reaches the plugin's agent route and would
 // run a whole turn to write one plaque).

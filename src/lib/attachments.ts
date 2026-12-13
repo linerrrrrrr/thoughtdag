@@ -14,6 +14,8 @@ import { officeFormat, officeMime } from './office-formats';
 import { storeVaultFile, supportsVaultBinaryIO } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
 import { extractPdfInBackground } from './pdf-file-background';
+import { isHtmlFile } from './html-file';
+export { HTML_EXTENSIONS, isHtmlFile } from './html-file';
 
 // last-resort readable copy when the HTML extraction pipeline itself fails
 function stripHtmlTags(html: string): string {
@@ -29,20 +31,13 @@ function stripHtmlTags(html: string): string {
 
 export const TEXT_EXTENSIONS = /\.(md|txt|js|ts|tsx|jsx|py|json|csv|yaml|yml|toml|sh|bash|zsh|c|cpp|h|hpp|java|rs|go|rb|swift|kt|css|xml|sql|r|m|lua)$/i;
 
-// HTML gets its own lane (extraction + rendered reader), not the text lane
-export const HTML_EXTENSIONS = /\.x?html?$/i;
-
-export function isHtmlFile(file: Pick<Attachment, 'name' | 'type' | 'opaqueFile'>): boolean {
-  return !file.opaqueFile && (/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(file.type) || HTML_EXTENSIONS.test(file.name));
-}
-
 // Formats we do not parse but whose own apps export PDF in one click — met
 // with guidance instead of silence (readFileToAttachment returns null)
 const OFFICE_EXPORT_HINT = /\.(ppt|key|odp|doc|rtf|odt|xls|numbers|ods)$/i;
 
 // accept attribute for <input type="file"> — keep in sync with TEXT_EXTENSIONS
 export const FILE_INPUT_ACCEPT =
-  'image/*,.pdf,.docx,.xlsx,.pptx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xml,.sql';
+  'image/*,.pdf,.docx,.xlsx,.pptx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xhtml,.xhtm,.xml,.sql';
 export const attachmentFileAccept = () => hasCanvasFileHost() ? undefined : FILE_INPUT_ACCEPT;
 
 // Identity of an attachment's content — used to dedup the same file uploaded
@@ -244,7 +239,7 @@ export async function processFile(file: File, cb: ProcessFileCallbacks, id?: str
     return;
   }
 
-  if (att.type === 'text/html') {
+  if (isHtmlFile(att)) {
     if (cb.add({ ...att, isExtracting: true }) === false) return;
     try {
       const { extractHtmlMaterial } = await import('./html-material');

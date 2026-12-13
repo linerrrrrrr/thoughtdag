@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { useStore } from '../store';
 import type { ProjectMeta } from '../store/projects';
 import { readStoredCanvas } from './canvas-library-files';
@@ -16,6 +16,19 @@ function readPreview(id: string, updatedAt: number) {
     .finally(() => { pending.delete(key); });
   pending.set(key, request);
   return request;
+}
+
+export function useLibraryPreviewVisible(ref: RefObject<HTMLElement | null>) {
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (visible || !ref.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '160px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref, visible]);
+  return visible;
 }
 
 export function useLibraryPreview(project: ProjectMeta, active: boolean, enabled: boolean) {

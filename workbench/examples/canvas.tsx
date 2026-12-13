@@ -25,6 +25,8 @@ const library = '画布库';
 
 export const canvasExamples: Record<string, Example> = {
   CanvasFilesPanel: entry(controls, '画布文件', '在样例画布中整理 PDF 和文档，或打开它们在磁盘上的文件夹。', FilesExample),
+  CanvasFileMenu: entry(controls, '画布文件右键菜单', '右键单击文件或文件夹，选择打开方式、剪切、复制、重命名或删除。', FilesExample),
+  CanvasFileProperties: entry(controls, '画布文件属性', '在文件树里右键选择属性，查看路径、大小、日期和关联节点。', FilesExample),
   CanvasChat: example(controls, '画布问答', '阅读已有的画布问答、编辑新问题，或将回答放回样例画布。', tool.ChatExample),
   CanvasControls: example(controls, '画布导航控件', '用加减按钮缩放、适应画布或切换抓手模式，再拖动画布。', tool.ControlsExample),
   CanvasDetailControl: example(controls, '画布详略菜单', '打开详情菜单，切换整张画布及选中节点的显示层级。', tool.DetailExample),
@@ -76,7 +78,7 @@ export const canvasExamples: Record<string, Example> = {
   SelectionRegion: example(selections, '画布框选区域', '拖动选区的蓝色填色区域，移动选框和所选对象。', selection.RegionExample),
   SelectionRegionResizeHandle: example(selections, '框选范围手柄', '鼠标拖框或按 Ctrl／Shift 加选节点后，拖动外框的边可调整选取范围，拖动角可同时调整宽高。松手后按新范围选取。缩到一点后，拖动右下角可重新展开。', selection.RegionExample, 'SelectionRegion'),
   SelectionResizeControls: example(selections, '批量调整节点边缘', '拖动选中节点自身的边或角可批量调节节点尺寸。也可以使用选区旁的尺寸摇杆。', selection.SelectionResizeExample),
-  SelectionSpringPad: example(selections, '选区尺寸摇杆', '按住圆点向右推，笔记到 860 像素宽时停住，对话继续变宽。按住往左推，对话先收窄，抵消超出上限的距离后笔记也开始收窄。松手再拖，从各自当前的宽度开始。', selection.SpringPadExample),
+  SelectionSpringPad: example(selections, '选区尺寸摇杆', '按住圆点向右推，笔记和对话一起变宽。保持按住并向左推，两者立即收窄。回到中心暂停，松手后可一步撤销。', selection.SpringPadExample),
   SelectionTargetControl: example(selections, '框选对象切换', '切换框内的节点或连线，观察下方示例图的选中状态。', selection.SelectionTargetExample),
   SelectionToolbar: example(selections, '选区对象操作', '查看多选节点的尺寸、排列与批量操作。', selection.SelectionToolbarExample),
   AppearanceChoices: example(controls, '配色与背景选项', '选择明暗配色或纸张背景，观察组内的选中状态与小样。', part.AppearanceExample, 'CanvasPreferences'),

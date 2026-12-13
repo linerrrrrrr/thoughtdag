@@ -48,6 +48,9 @@ export interface ProjectMeta {
   agentCwd?: string;
   /** Local canvas metadata, never read from a graph or an imported session. */
   agentDirectories?: string[];
+  /** Only the explicitly selected node in this local canvas supplies Agent rules. */
+  agentRulesNodeId?: string;
+  agentRulesAttachmentId?: string;
   /** Invalidate session permissions on a folder or mode change without exporting paths. */
   agentWorkspaceRevisions?: Partial<Record<AgentRuntime, string>>;
   agentPermissionModes?: Partial<Record<AgentRuntime, AgentPermissionMode>>;
@@ -357,7 +360,8 @@ export async function setProjectAgentCwd(id: string, cwd: string | undefined): P
   await patchProject(id, { agentCwd: cwd });
 }
 
-type AgentSettings = Pick<ProjectMeta, 'agentDirectories' | 'agentWorkspaceRevisions' | 'agentPermissionModes' | 'agentGuard'>;
+type AgentSettings = Pick<ProjectMeta, 'agentDirectories' | 'agentWorkspaceRevisions' | 'agentPermissionModes' | 'agentGuard'
+  | 'agentRulesNodeId' | 'agentRulesAttachmentId'>;
 
 /** Apply the change to the latest catalog, including edits made in another window. */
 export async function editProjectAgentSettings(id: string, change: (project: ProjectMeta) => AgentSettings): Promise<void> {

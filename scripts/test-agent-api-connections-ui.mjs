@@ -499,6 +499,21 @@ try {
   assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'guard').length), 0);
   await checkModelCatalog();
   await checkSharedSettings();
+  await item('open-agent-rules').click();
+  await item('settings-panel').waitFor({ state: 'detached' });
+  const ruleEditor = item('markdown-editor');
+  await ruleEditor.locator('textarea').fill('Keep the tests reproducible.');
+  const rules = () => page.evaluate(async () => {
+    const { canvasAgentRules } = await window.__importLive('/src/lib/agents/canvas-rules.ts');
+    return canvasAgentRules(window.__projects.getState().activeId);
+  });
+  assert.equal(await rules(), '');
+  await ruleEditor.locator('[data-editor-action="save"]').click();
+  assert.match(await rules(), /Keep the tests reproducible\./);
+  const boundId = (await activeProject()).agentRulesNodeId;
+  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id)?.data.displayName, boundId), 'AGENTS.md');
+  assert.equal(await page.evaluate(() => window.__connectionCalls.filter(call => call.type === 'run').length), 0);
+  pass('Settings on an empty browser canvas create an editable Markdown rules node without a local file host');
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   pass('Light/Chinese and dark/English narrow layouts render with no overflow, implicit writes, model runs or page errors');

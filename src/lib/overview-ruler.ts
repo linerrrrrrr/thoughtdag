@@ -4,6 +4,7 @@ import { documentCopyText, isEditableDocument } from './document-copy';
 import { attachmentHighlights, highlightOccurrences, renderedHighlightText, visibleHighlights } from './highlight-match';
 import { questionPassages } from './question-passages';
 import { isNotebook } from './notebook';
+import { isHtmlFile } from './html-file';
 import { isPdfPointNote } from './pdf-mark';
 import { isChapterRulerHandle } from './graph';
 import { isMarkdownAttachment, markdownChapterMarks, markdownLabel, type RulerChapter } from './ruler-chapters';
@@ -26,6 +27,8 @@ export interface OverviewRulerMark {
   documentMarkId?: string;
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
+  htmlAnchor?: Highlight['htmlAnchor'];
+  codeBlock?: boolean;
   chapter?: RulerChapter;
 }
 
@@ -97,10 +100,19 @@ export function remapOverviewRulerHandle(id: string, attachmentIds: ReadonlyMap<
 function textSection(source: string, highlights: Highlight[], attachmentId?: string, turn?: Highlight['source'],
   chapters: OverviewRulerMark[] = [], measureUnmarked = false) {
   const applicable = highlights.filter(mark => mark.source === turn && mark.text.trim() && (!mark.attachmentId || mark.attachmentId === attachmentId));
-  if ((!applicable.length && !measureUnmarked) || !source.trim()) return { length: source.length, marks: chapters };
-  const rendered = renderedHighlightText(source);
   const result = [...chapters];
+  // The extracted copy may drop headers, slide content or the entire article.
+  // Anchor original-page gestures to the page that was actually selected.
   for (const mark of applicable) {
+    if (!mark.htmlAnchor || !Number.isFinite(mark.htmlAnchor.fraction)) continue;
+    result.push({ id: `${PREFIX}text/${encode(attachmentId ?? '')}/${encode(mark.id)}/0`, text: mark.text,
+      fraction: clamp(mark.htmlAnchor.fraction), htmlAnchor: mark.htmlAnchor, page: mark.htmlAnchor.page,
+      attachmentId, codeBlock: mark.codeBlock });
+  }
+  if ((!applicable.some(mark => !mark.htmlAnchor) && !measureUnmarked) || !source.trim()) return { length: source.length, marks: result };
+  const rendered = renderedHighlightText(source);
+  for (const mark of applicable) {
+    if (mark.htmlAnchor) continue;
     const needle = mark.text.replace(/\s+/g, ' ').trim();
     let handleIndex = 0;
     for (const { index, occurrence } of highlightOccurrences(rendered, needle, mark.codeBlock)) {
@@ -115,7 +127,7 @@ function textSection(source: string, highlights: Highlight[], attachmentId?: str
 
 function attachmentText(attachment: Attachment): string {
   if (isEditableDocument(attachment)) return documentCopyText(attachment);
-  if (attachment.type.startsWith('image/') || attachment.type === 'text/html' || isNotebook(attachment)) return attachment.extractedText ?? '';
+  if (attachment.type.startsWith('image/') || isHtmlFile(attachment) || isNotebook(attachment)) return attachment.extractedText ?? '';
   return attachment.content ?? '';
 }
 
@@ -235,15 +247,15 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   if (material) {
     const question = textSection(data.question ?? '', highlights, undefined, 'question');
     if (question.marks.length) sections.push(question.marks);
-    const primary = data.stepKind === 'file' ? data.response : data.question;
-    if (primary) {
+    const primary = (data.stepKind === 'file' ? data.response : data.question) ?? '';
+    if (primary || data.linkSnapshotHtml) {
       const chapters = data.stepKind === 'file' ? [] : markdownChapterMarks(primary, 'question');
       sections.push(textSection(primary, highlights, undefined, undefined, chapters).marks);
     }
   }
   for (const att of data.attachments ?? []) {
     const source = attachmentText(att);
-    if (!source && !isEditableDocument(att)) continue;
+    if (!source && !isEditableDocument(att) && !highlights.some(mark => mark.attachmentId === att.id && mark.htmlAnchor)) continue;
     const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : docxChapterMarks(att, source);
     sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id, undefined, chapters).marks, ...documentMarks(att)]);
   }

@@ -14,6 +14,7 @@ import { rehypeUserHighlights } from '../lib/rehype-user-highlights';
 import { rehypeWebCitations } from '../lib/rehype-web-citations';
 import { rehypeDigestPages } from '../lib/rehype-digest-pages';
 import { activeWebReferences } from '../lib/web-references';
+import { answerFigure } from '../lib/answer-assets';
 import { useT, fmt } from '../i18n';
 import { localPathOf, basenameOf } from '../lib/local-path';
 import { foldToolCalls } from '../lib/tool-markup';
@@ -27,7 +28,7 @@ import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
 import { remarkRulerHeadings, rulerHeadingAttributes } from '../lib/ruler-heading-navigation';
 import { activeCodexVisuals, isCodexVisualAnswer, parseCodexVisuals } from '../lib/codex-visuals';
-import type { Highlight, Reference, ThoughtData } from '../types';
+import type { AnswerAssets, Highlight, Reference, ThoughtData } from '../types';
 import { CodexVisual } from './CodexVisual';
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
@@ -172,6 +173,7 @@ function Table(props: React.HTMLAttributes<HTMLTableElement>) {
 // The writer's working directory, when the text came from a session: a
 // relative path in it resolves against this, not against the app.
 const BaseContext = createContext<string | undefined>(undefined);
+const AnswerAssetsContext = createContext<AnswerAssets | undefined>(undefined);
 
 function Anchor({ node, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) {
   return <ConversationLink {...props} base={useContext(BaseContext)} labelText={props.title && node ? textOf(node).trim() : undefined} />;
@@ -205,6 +207,8 @@ function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: 
 
 function Img({ title, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   const local = localPathOf(props.src, useContext(BaseContext));
+  const figure = answerFigure(props.src, useContext(AnswerAssetsContext));
+  if (figure !== undefined) return figure ? <img {...props} src={figure} data-cursor="native" data-tooltip={title} /> : <>{props.alt}</>;
   if (local) return <LocalImage path={local} alt={props.alt} title={title} />;
   return <img {...props} data-cursor="native" data-tooltip={title} />;
 }
@@ -297,11 +301,14 @@ function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
 export function AnswerMarkdown({ data, text = data.response, highlights, diagrams }: {
   data: ThoughtData; text?: string; highlights?: Highlight[]; diagrams?: DiagramMode;
 }) {
-  const base = data.agentSession?.cwd ?? data.importSource?.cwd;
+  const inserted = data.isLoading ? undefined : data.insertedAnswers?.[data.responseIndex];
+  const assets = inserted?.assets;
+  const base = inserted ? assets?.linkBase : data.agentSession?.cwd ?? data.importSource?.cwd;
   const visuals = isCodexVisualAnswer(data) ? activeCodexVisuals(data) : undefined;
   const references = activeWebReferences(data);
   const diagramMode = data.isLoading ? 'deferred' : diagrams;
   // Keep the same subtree (and horizontal code scroll) across the first and last mark.
-  return <Markdown base={base} diagrams={diagramMode} highlights={highlights?.length ? highlights : undefined}
+  const body = <Markdown base={base} diagrams={diagramMode} highlights={highlights?.length ? highlights : undefined}
     visuals={visuals} references={references}>{text}</Markdown>;
+  return assets ? <AnswerAssetsContext.Provider value={assets}>{body}</AnswerAssetsContext.Provider> : body;
 }

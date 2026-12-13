@@ -5,7 +5,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { withCanvasFiles } = require('./canvas-file-tree.cjs');
 const { withStorageLock } = require('./storage-lock.cjs');
-const { createLocalFiles } = require('./local-files.cjs');
+const { createLocalFiles, openCanvasFile, trashCanvasItem } = require('./local-files.cjs');
 const { canvasFolder } = require('./named-canvas-folders.cjs');
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -225,11 +225,13 @@ async function lockDocument(dir) {
   throw new Error('Document is busy');
 }
 
-function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles().open } = {}) {
+function createManagedDocuments(workspaceRoot, {
+  openFolder = createLocalFiles().open, openFile = openCanvasFile, trashItem = trashCanvasItem,
+} = {}) {
   if (!path.isAbsolute(workspaceRoot)) throw new Error('An absolute workspace root is required');
   const cache = new Map();
-  async function inspect(file, includeBytes = false) {
-    const stat = await fileStat(file);
+  async function inspect(file, includeBytes = false, limit = MAX_FILE) {
+    const stat = await fileStat(file, limit);
     const fingerprint = stamp(stat);
     const cached = cache.get(file);
     if (cached?.stamp === fingerprint && !includeBytes) return cached;
@@ -314,7 +316,10 @@ function createManagedDocuments(workspaceRoot, { openFolder = createLocalFiles()
     };
     const useFiles = async (canvasId, action, version) => withCanvasFiles(workspaceRoot, await pathsFor(canvasId), checkParents, action, version);
     if (typeof request.op === 'string' && request.op.startsWith('tree')) {
-      try { return await useFiles(request.canvasId, files => files.command(request, { inspect, decode }), request.op === 'treeList' ? request.version : undefined); }
+      try {
+        return await useFiles(request.canvasId, files => files.command(request, { inspect, decode, openFile, trashItem }),
+          request.op === 'treeList' || request.op === 'treeHtmlImages' ? request.version : undefined);
+      }
       catch (error) {
         const codes = { EEXIST: 'exists', ENOTEMPTY: 'exists', EACCES: 'busy', EBUSY: 'busy', EPERM: 'busy', ENOENT: 'missing' };
         return { treeError: error.treeCode ?? codes[error.code] ?? 'failed' };

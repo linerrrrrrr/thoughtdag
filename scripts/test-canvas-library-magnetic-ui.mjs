@@ -17,6 +17,7 @@ const sidebarCanvas = (page, id) => library(page).locator(`aside [data-library-s
 const clone = value => JSON.parse(JSON.stringify(value));
 const nearly = (actual, expected, label, tolerance = 1.5) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected}, received ${actual}`);
+const cardAspect = 25 / 16;
 
 async function catalog(page) {
   return page.evaluate(async () => {
@@ -53,7 +54,8 @@ async function frames(page, count = 2) {
 }
 
 async function dimensions(page) {
-  return main(page).evaluate(el => {
+  return main(page).evaluate(async el => {
+    await document.fonts.ready;
     const page = el.closest('.canvas-library-page'), nav = page.querySelector('.canvas-library-nav');
     const firstCard = el.querySelector('[data-canvas-library-card]');
     const grid = el.querySelector('.canvas-library-grid');
@@ -61,9 +63,42 @@ async function dimensions(page) {
       const { x, y, width, height, right, bottom } = element.getBoundingClientRect();
       return { x, y, width, height, right, bottom };
     };
-    const css = getComputedStyle(el), scale = el.getBoundingClientRect().width / el.offsetWidth;
+    const css = getComputedStyle(el), scale = el.currentCSSZoom;
+    // Measure the text and pencil stroke, excluding both buttons' hit padding.
+    let visualGap, baselineDelta, codeClipped, actions, groupGap;
+    if (firstCard) {
+      const code = firstCard.querySelector('[data-project-uuid] code');
+      const label = firstCard.querySelector('[data-project-uuid] > span');
+      // A zero-height inline box sits on the actual text baseline even if
+      // two font faces have different ascent inside equal line boxes.
+      const baseline = part => {
+        const probe = document.createElement('i');
+        probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        part.append(probe);
+        const top = probe.getBoundingClientRect().top;
+        probe.remove();
+        return top;
+      };
+      baselineDelta = baseline(label) - baseline(code);
+      codeClipped = code.scrollWidth > code.clientWidth;
+      groupGap = rect(firstCard.querySelector('.canvas-library-card-actions')).x - rect(code.parentElement).right;
+      actions = Array.from(firstCard.querySelectorAll('.canvas-library-card-actions button'), button => ({
+        ...rect(button), icon: rect(button.querySelector('svg')),
+        inset: parseFloat(getComputedStyle(button).paddingInlineStart), clip: getComputedStyle(button).backgroundClip,
+      }));
+      const uuid = document.createRange();
+      uuid.selectNodeContents(code);
+      const pencil = firstCard.querySelector('[data-library-rename] svg path');
+      const stroke = parseFloat(getComputedStyle(pencil).strokeWidth) * pencil.getScreenCTM().a;
+      visualGap = pencil.getBoundingClientRect().left - stroke / 2 - uuid.getBoundingClientRect().right;
+    }
     return {
-      page: rect(page), main: rect(el), nav: rect(nav), card: firstCard && rect(firstCard),
+      page: rect(page), main: rect(el), nav: rect(nav), card: firstCard && rect(firstCard), visualGap,
+      baselineDelta, codeClipped, actions, groupGap,
+      footer: firstCard && rect(firstCard.querySelector('.canvas-library-card-body')),
+      preview: firstCard && rect(firstCard.querySelector('.canvas-library-card-visual')),
+      gridWidth: grid && rect(grid).width,
+      cardWidth: parseFloat(css.getPropertyValue('--library-card-width')) * scale,
       columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
       gap: grid ? parseFloat(getComputedStyle(grid).columnGap) * scale : 0,
       scale, inset: (parseFloat(css.paddingLeft) + parseFloat(css.paddingRight)) * scale,
@@ -74,10 +109,45 @@ async function dimensions(page) {
   });
 }
 
+function checkCardGeometry(layout, label) {
+  const { card, cardWidth, visualGap, scale, footer, preview } = layout;
+  nearly(cardWidth / scale, 390, `${label}: the preferred width is 390 logical px`, .25);
+  nearly(card.width, Math.min(cardWidth, layout.gridWidth), `${label}: the card shrinks only when a full column cannot fit`);
+  nearly(card.width / card.height, cardAspect, `${label}: the complete card keeps a 25:16 ratio`, .015);
+  nearly(footer.height / scale, 84, `${label}: the two control rows keep their original height`, .25);
+  nearly(preview.height, card.height - footer.height - 2 * (preview.y - card.y),
+    `${label}: the preview fills all height inside the border above the footer`, .25);
+  nearly(layout.baselineDelta, 0, `${label}: UUID and its value share the same baseline`, .25);
+  assert.equal(layout.codeClipped, false, `${label}: the complete short code fits`);
+  assert.ok(layout.groupGap / scale >= 16, `${label}: the UUID and action group keep independent space`);
+  assert.equal(layout.actions.length, 5);
+  layout.actions.forEach((button, index) => {
+    nearly(button.width / scale, 32, `${label}: each tool retains its full hit width`, .25);
+    nearly(button.height / scale, 32, `${label}: each tool retains its full hit height`, .25);
+    nearly(button.icon.width / scale, 18, `${label}: the library action icon fills more of the control`, .25);
+    assert.equal(button.clip, 'content-box', `${label}: tool feedback stays inside the hit target`);
+    if (index) {
+      const previous = layout.actions[index - 1];
+      nearly(button.x, previous.right, `${label}: adjacent tools have no extra gap or overlap`, .25);
+      nearly(button.inset + previous.inset, 4, `${label}: tool feedback uses the shared control gap`, .25);
+    }
+  });
+  // On narrow screens the 116px gap absorbs the reduction in card width.
+  nearly(visualGap / scale, 116 + (card.width - cardWidth) / scale, `${label}: the UUID-to-pencil gap follows the card width`, 2);
+}
+
+function checkDesktopGrid(layout, label) {
+  const { card, gap, inset, scrollbar } = layout;
+  assert.equal(layout.columns, 4, `${label}: sufficient width keeps four complete columns`);
+  assert.equal(layout.mainOverflow || layout.documentOverflow, false, `${label}: no horizontal overflow`);
+  nearly(layout.main.width - inset - scrollbar, 4 * card.width + 3 * gap, `${label}: four cards and three gutters fill the results area`, 2);
+  checkCardGeometry(layout, label);
+}
+
 async function pointerDrag(page, source, destination, { release = true, hold = 0 } = {}) {
   const bounds = await source.boundingBox();
   assert.ok(bounds, 'The real drag source has a rendered rectangle');
-  const start = { x: bounds.x + bounds.width * .45, y: bounds.y + Math.min(bounds.height * .3, 55) };
+  const start = { x: bounds.x + bounds.width * .45, y: bounds.y + Math.min(bounds.height * .3, 28) };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   if (hold) await page.waitForTimeout(hold);
@@ -173,9 +243,10 @@ async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   await page.keyboard.press('Escape'); await page.mouse.up();
   await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
 
-  // A short viewport makes both panes genuinely scrollable. Hovering at the
-  // other pane's bottom must neither auto-scroll it nor accept the placement.
-  await page.setViewportSize({ width: 1874, height: 360 });
+  // Keep the single filtered card partially below the fold at every density.
+  // Hovering over the other pane must neither scroll it nor accept the drop.
+  const [filteredCard] = filteredLayout;
+  await page.setViewportSize({ width: 1874, height: Math.min(360, Math.floor(filteredCard.y + filteredCard.height - 24)) });
   await sidebarCanvas(page, ids.source).scrollIntoViewIfNeeded();
   await main(page).evaluate(el => { el.scrollTop = 0; });
   await frames(page);
@@ -307,40 +378,54 @@ async function resizeDrag(page, target, delta, { cancel = false } = {}) {
   await frames(page);
 }
 
-async function checkAdaptiveLibraryWidth(page) {
+async function checkAdaptiveLibraryWidth(page, initial) {
   const nav = library(page).locator('aside');
-  const navResize = library(page).locator('.canvas-library-resize');
-  const panelResize = library(page).locator('.canvas-library-panel-resize');
+  const navResize = library(page).locator('[data-library-resize]');
   const preference = () => page.evaluate(() => JSON.parse(localStorage.getItem('thoughtdag:canvas-library:layout:v1') ?? '{}'));
-  const assertThreeColumns = async label => {
+  const checkWidth = async (label, expected = initial.main.width) => {
     await frames(page, 3);
     const layout = await dimensions(page);
-    assert.equal(layout.columns, 3, `${label}: sufficient width keeps three complete columns`);
-    assert.equal(layout.mainOverflow || layout.documentOverflow, false, `${label}: no horizontal overflow`);
-    assert.ok(layout.main.width - layout.inset - layout.scrollbar >= 3 * layout.card.width + 2 * layout.gap - 2,
-      `${label}: measured grid space accommodates its three cards and actual gaps`);
+    checkDesktopGrid(layout, label);
+    nearly(layout.main.width, expected, `${label}: the results pane retains its width`);
+    return layout;
   };
-  await resizeDrag(page, navResize, 45);
+  assert.equal(await library(page).getByRole('separator').count(), 1, 'Only the sidebar has a resize handle');
+  assert.equal(await library(page).locator('[data-library-panel-resize]').count(), 0, 'The outer edge cannot resize the results pane');
+  await resizeDrag(page, navResize, 48);
+  const wider = await checkWidth('Wider directory');
+  nearly(wider.nav.width, initial.nav.width + 48, 'Navigation resizes in screen coordinates', 3);
+  nearly(wider.page.width, initial.page.width + 48, 'The panel follows the directory width', 3);
   const savedNav = await preference();
   assert.equal(typeof savedNav.navWidth, 'number', 'A directory resize persists the changed boundary');
-  assert.equal(savedNav.panelWidth, undefined, 'A directory resize does not freeze the automatic outer-panel width');
-  await navResize.dblclick();
-  assert.equal((await preference()).navWidth, undefined, 'Directory reset clears its fixed-width preference');
+  assert.equal(savedNav.panelWidth, undefined, 'There is no independent outer width preference');
+  await resizeDrag(page, navResize, -45, { cancel: true });
+  nearly((await dimensions(page)).nav.width, wider.nav.width, 'Escape restores the navigation width');
+  assert.deepEqual(await preference(), savedNav, 'Cancelled resizing does not overwrite the saved layout');
+  assert.ok(await library(page).isVisible(), 'Resize Escape does not dismiss the library');
 
-  // A browser zoom changes the effective CSS viewport. Resetting while that
-  // viewport is narrow must not freeze the narrower width after it expands.
-  await page.setViewportSize({ width: 1562, height: 988 });
-  await frames(page, 3);
-  await panelResize.dblclick();
-  assert.equal((await preference()).panelWidth, undefined, 'Panel reset restores automatic width instead of storing the current viewport limit');
-  await page.setViewportSize({ width: 1874, height: 988 });
-  await assertThreeColumns('Returning from a narrower CSS viewport');
   await nav.locator('.canvas-library-desktop-only').click();
   await nav.waitFor({ state: 'hidden' });
-  await assertThreeColumns('Collapsed directory');
+  const collapsed = await checkWidth('Collapsed directory');
+  assert.ok(collapsed.page.width < wider.page.width, 'Collapsing the directory reveals more of the working canvas');
   await library(page).locator('[data-library-nav-toggle]').click();
   await nav.waitFor();
-  await assertThreeColumns('Reopened directory');
+  const reopened = await checkWidth('Reopened directory');
+  nearly(reopened.nav.width, wider.nav.width, 'Reopening restores the chosen directory width');
+  await navResize.dblclick();
+  nearly((await dimensions(page)).nav.width, initial.nav.width, 'Double-click restores default navigation width');
+  assert.equal((await preference()).navWidth, undefined, 'Directory reset clears its fixed-width preference');
+  await resizeDrag(page, navResize, -250);
+  nearly((await checkWidth('Minimum directory')).nav.width, 224, 'Navigation enforces its screen-space minimum', 3);
+  await resizeDrag(page, navResize, 800);
+  nearly((await checkWidth('Maximum directory')).nav.width, 360, 'Navigation enforces its screen-space maximum', 3);
+  await navResize.press('Home');
+  nearly((await dimensions(page)).nav.width, initial.nav.width, 'Home restores default navigation width');
+
+  await page.setViewportSize({ width: 1562, height: 988 });
+  await frames(page, 3);
+  checkDesktopGrid(await dimensions(page), 'Standard desktop');
+  await page.setViewportSize({ width: 1874, height: 988 });
+  await checkWidth('Returning from a narrower CSS viewport');
 
   const beforeZoom = await page.evaluate(() => ({ width: innerWidth, dpr: devicePixelRatio }));
   await page.keyboard.press('Control+Shift+Equal');
@@ -349,11 +434,10 @@ async function checkAdaptiveLibraryWidth(page) {
   if (afterZoom.width !== beforeZoom.width || afterZoom.dpr !== beforeZoom.dpr) {
     try {
       assert.ok(afterZoom.width < beforeZoom.width, 'The native zoom accelerator actually reduces the CSS viewport');
-      await panelResize.dblclick();
-      assert.equal((await preference()).panelWidth, undefined, 'Reset during native browser zoom preserves automatic width');
+      assert.equal((await dimensions(page)).mainOverflow, false, 'Native zoom keeps all cards within the scrollport');
     } finally { await page.keyboard.press('Control+0'); }
     await page.waitForFunction(expected => innerWidth === expected.width && devicePixelRatio === expected.dpr, beforeZoom);
-    await assertThreeColumns('Native Ctrl+Shift++ then Ctrl+0');
+    await checkWidth('Native Ctrl+Shift++ then Ctrl+0');
   } else {
     console.log('SKIP native browser zoom accelerator: this Chromium renderer has no browser-level shortcut handler; CSS viewport and UI-density paths are tested separately');
   }
@@ -362,12 +446,13 @@ async function checkAdaptiveLibraryWidth(page) {
   try {
     await page.setViewportSize({ width: 2600, height: 1200 });
     await page.evaluate(() => document.documentElement.style.setProperty('--ui-scale', '1'));
-    await assertThreeColumns('UI density 100% in a sufficiently wide viewport');
-    nearly((await dimensions(page)).scale, 1, 'The UI-density regression changes the real rendered scale', .01);
-    await resizeDrag(page, panelResize, -300);
-    await panelResize.dblclick();
-    await assertThreeColumns('Panel reset at UI density 100%');
-    assert.equal((await preference()).panelWidth, undefined);
+    await frames(page, 3);
+    const fullScale = await dimensions(page);
+    nearly(fullScale.scale, 1, 'The UI-density regression changes the real rendered scale', .01);
+    checkDesktopGrid(fullScale, 'UI density 100%');
+    await resizeDrag(page, navResize, 40);
+    await checkWidth('Directory resize at UI density 100%', fullScale.main.width);
+    await navResize.dblclick();
   } finally {
     await page.evaluate(value => {
       if (value) document.documentElement.style.setProperty('--ui-scale', value);
@@ -375,8 +460,54 @@ async function checkAdaptiveLibraryWidth(page) {
     }, priorScale);
     await page.setViewportSize({ width: 1874, height: 988 });
   }
-  await assertThreeColumns('Restored UI density and viewport');
-  console.log('PASS independent width preferences, adaptive three-column reset, collapse/reopen and actual UI-density changes');
+  await checkWidth('Restored UI density and viewport');
+  console.log('PASS fixed four-column results pane, independent directory resizing, bounds, reset, collapse/reopen and UI density');
+}
+
+async function checkFolderStacks(page, ids, { gap }) {
+  const expected = [ids.active, ids.source, ids.target, ids.copy, ids.last];
+  const unfiled = [ids.unfiled, 'unfiled-2', 'unfiled-3', 'unfiled-4'];
+  const all = [...expected, ids.other, ...unfiled];
+  const checkFullList = async (members, label) => {
+    const cards = await cardLayout(page);
+    assert.deepEqual(cards.map(item => item.id), members, `${label}: show every matching canvas in order`);
+    assert.equal(await main(page).locator('[data-library-folder-stack]').count(), 0);
+    nearly(cards[3].y, cards[0].y, `${label}: the fourth card stays on the first row`);
+    if (cards.length > 4) assert.ok(cards[4].y > cards[0].y, `${label}: the fifth card starts a new row`);
+  };
+  for (const [folderId, members] of [[ids.folder, expected], ['', unfiled]]) {
+    const section = main(page).locator(`[data-library-section-folder="${folderId}"]`);
+    const visible = await section.locator('[data-canvas-library-card]').evaluateAll(items => items.map(item => item.dataset.canvasLibraryCard));
+    assert.deepEqual(visible, members.slice(0, 3), 'A large group exposes only its first three canvases');
+    const stack = section.locator(`button[data-library-folder-stack="${folderId}"]`);
+    const [third, fourth] = await Promise.all([card(page, members[2]).boundingBox(), stack.boundingBox()]);
+    nearly(fourth.x, third.x + third.width + gap, 'The folder stack occupies the fourth column');
+    nearly(fourth.y, third.y, 'The folder stack stays on the same row');
+    nearly(fourth.width, third.width, 'The folder stack shares the card width');
+    nearly(fourth.height, third.height, 'The folder stack shares the card height');
+    await stack.click();
+    await checkFullList(members, 'Opened folder');
+    await folder(page, 'all').click();
+  }
+  const search = main(page).locator('[data-library-search]');
+  await search.fill('画布');
+  await checkFullList(all, 'Search');
+  await search.fill('');
+  await main(page).locator('[data-library-view="flat"]').click();
+  await checkFullList(all, 'Flat view');
+  await main(page).locator('[data-library-view="folders"]').click();
+  const before = await catalog(page);
+  const stack = main(page).locator('[data-library-folder-stack=""]');
+  const bounds = await stack.boundingBox();
+  await pointerDrag(page, card(page, ids.other), {
+    x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+  }, { release: false });
+  assert.equal(await stack.getAttribute('data-library-drop'), 'inside', 'A stack accepts drops into its folder');
+  nearly((await stack.boundingBox()).y, bounds.y, 'Moving the only card out of the preceding row keeps the stack in place');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.deepEqual(await catalog(page), before, 'Cancelling over a stack preserves the original order and folder');
+  console.log('PASS fourth-slot stacks, stable stack drop targets, full search, folder and flat lists');
 }
 
 async function blankPoint(page, groupId) {
@@ -429,57 +560,13 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await frames(page);
   const baselineGraph = await liveGraph(page);
   const initial = await dimensions(page);
-  assert.equal(initial.columns, 3, 'The default maximum presents exactly three screenshot-sized cards');
-  nearly(initial.card.width / initial.card.height, 5 / 3, 'The complete card keeps the requested 5:3 ratio', .015);
-  nearly(initial.card.height, 227, 'Wide-screen card height stays at the screenshot scale', 2);
+  checkDesktopGrid(initial, 'Wide desktop');
   assert.ok(initial.page.right <= 1674, 'At 1874px the working canvas remains visibly exposed to the right');
-  const fixedChrome = initial.nav.width + initial.inset + initial.scrollbar + (6 + 8 + 1) * initial.scale;
-  assert.ok(initial.page.width <= fixedChrome + initial.card.width * 3 + initial.gap * 2 + 3,
-    'The panel cap includes at most three cards, two gaps, and actual chrome');
-  assert.equal(initial.mainOverflow || initial.documentOverflow, false, 'The collection has no horizontal overflow');
+  nearly(initial.page.right - initial.main.right, (8 + 1) * initial.scale, 'The fixed edge and its border bound the results pane');
   if (output) await page.screenshot({ path: join(output, 'magnetic-desktop.png') });
-  console.log('PASS maximum panel width, exposed canvas, 5:3 cards and horizontal containment');
 
-  const navResize = library(page).locator('.canvas-library-resize');
-  const panelResize = library(page).locator('.canvas-library-panel-resize');
-  await resizeDrag(page, navResize, 48);
-  const wider = await dimensions(page);
-  nearly(wider.nav.width, initial.nav.width + 48, 'Navigation resizes in screen coordinates', 3);
-  nearly(wider.card.width, initial.card.width, 'Navigation resizing does not enlarge the cards');
-  const navPreference = await page.evaluate(() => localStorage.getItem('thoughtdag:canvas-library:layout:v1'));
-  await resizeDrag(page, navResize, -45, { cancel: true });
-  nearly((await dimensions(page)).nav.width, wider.nav.width, 'Escape restores the navigation width');
-  assert.equal(await page.evaluate(() => localStorage.getItem('thoughtdag:canvas-library:layout:v1')), navPreference,
-    'Cancelled resizing does not overwrite the saved layout');
-  assert.ok(await library(page).isVisible(), 'Resize Escape does not dismiss the library');
-  await navResize.dblclick();
-  nearly((await dimensions(page)).nav.width, initial.nav.width, 'Double-click restores default navigation width');
-  await resizeDrag(page, navResize, -250);
-  nearly((await dimensions(page)).nav.width, 224, 'Navigation enforces its screen-space minimum', 3);
-  await resizeDrag(page, navResize, 800);
-  nearly((await dimensions(page)).nav.width, 360, 'Navigation enforces its screen-space maximum', 3);
-  await navResize.dblclick();
-  await resizeDrag(page, panelResize, -initial.card.width * .8);
-  const compact = await dimensions(page);
-  assert.ok(compact.page.width < initial.page.width - 100, 'The panel divider reduces the actual panel');
-  assert.equal(compact.columns, 2, 'Reduced width lays out two complete cards');
-  nearly(compact.card.width, initial.card.width, 'Panel resizing preserves card width');
-  assert.equal(compact.mainOverflow, false, 'Two-column layout stays horizontally contained');
-  await resizeDrag(page, panelResize, -70, { cancel: true });
-  nearly((await dimensions(page)).page.width, compact.page.width, 'Escape restores the panel width');
-  await panelResize.dblclick();
-  nearly((await dimensions(page)).page.width, initial.page.width, 'Double-click restores maximum panel width', 3);
-  await resizeDrag(page, panelResize, 200);
-  nearly((await dimensions(page)).page.width, initial.page.width, 'Panel expansion stops at three-card cap', 3);
-  await resizeDrag(page, panelResize, -1000);
-  const minimum = await dimensions(page);
-  assert.ok(minimum.columns >= 1, 'Panel minimum retains a complete card');
-  nearly(minimum.card.width, initial.card.width, 'Minimum panel does not squeeze the card');
-  assert.equal(minimum.mainOverflow, false, 'Minimum panel has no horizontal overflow');
-  await panelResize.dblclick();
-  console.log('PASS navigation and panel resizing, bounds, cancel and reset');
-
-  await checkAdaptiveLibraryWidth(page);
+  await checkAdaptiveLibraryWidth(page, initial);
+  await checkFolderStacks(page, ids, initial);
   await checkDragSurfaceIsolation(page, ids, output, openLibrary);
   await checkSidebarDropTargets(page, ids);
   await folder(page, ids.folder).click();
@@ -487,7 +574,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   const sourceGraphBefore = await storedGraph(page, ids.source);
   const pendingBefore = await catalog(page);
   const pendingBounds = await card(page, ids.source).locator('.canvas-library-card-open').boundingBox();
-  await page.mouse.move(pendingBounds.x + pendingBounds.width / 2, pendingBounds.y + 35);
+  await page.mouse.move(pendingBounds.x + pendingBounds.width / 2, pendingBounds.y + pendingBounds.height * .3);
   await page.mouse.down();
   await frames(page);
   await page.keyboard.press('Escape');
@@ -505,24 +592,26 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   assert.ok(await library(page).isVisible(), 'A fresh explicit overview click works after cancelling the press');
   const originalGroup = await main(page).locator('[data-canvas-library-card]').evaluateAll(elements =>
     elements.map(element => element.dataset.canvasLibraryCard));
-  const targetBounds = await card(page, ids.target).boundingBox();
+  const targetBounds = await card(page, ids.last).boundingBox();
+  assert.ok(targetBounds.y > pendingBounds.y + pendingBounds.height, 'The drag crosses into the second row of the open folder');
   await pointerDrag(page, card(page, ids.source), { x: targetBounds.x + targetBounds.width * .86, y: targetBounds.y + 55 }, { release: false });
   assert.equal(await main(page).locator('.is-drag-placeholder').count(), 1, 'Exactly one invisible source slot reserves layout');
   const avatar = await page.locator('.canvas-library-drag-preview').boundingBox();
   nearly(avatar.width, initial.card.width, 'The dragged canvas keeps its real card dimensions', 3);
+  nearly(avatar.height, initial.card.height, 'The dragged canvas keeps its full preview and footer height', 3);
   assert.equal(await library(page).locator('aside').getAttribute('data-library-dragging'), null, 'Overview sorting remains owned by the main pane');
   assert.equal(await sidebarCanvas(page, ids.source).evaluate(el => getComputedStyle(el).visibility), 'visible',
     'Dragging an overview card leaves the matching directory row visible');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Pointer dragging does not open a card preview');
   await page.mouse.up();
   await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
-  await page.waitForFunction(({ source, target }) => {
+  await page.waitForFunction(({ source, last }) => {
     const order = window.__projects.getState().projectOrder;
-    return order && order.indexOf(source) > order.indexOf(target);
+    return order && order.indexOf(source) > order.indexOf(last);
   }, ids);
   const ordered = await catalog(page);
   const expectedGroup = originalGroup.filter(id => id !== ids.source);
-  expectedGroup.splice(expectedGroup.indexOf(ids.target) + 1, 0, ids.source);
+  expectedGroup.splice(expectedGroup.indexOf(ids.last) + 1, 0, ids.source);
   const memberIds = new Set(ordered.projects.filter(project => project.folderId === ids.folder && !project.archived).map(project => project.id));
   assert.deepEqual(ordered.projectOrder.filter(id => memberIds.has(id)), expectedGroup,
     'The magnetic preview commits the exact requested slot after the target');
@@ -588,7 +677,15 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
       writeText: async text => { window.__magneticClipboard.push(text); },
     } });
   });
-  await card(page, ids.source).locator('[data-project-uuid]').click();
+  const uuid = card(page, ids.source).locator('[data-project-uuid]');
+  assert.equal(await uuid.locator('code').innerText(), ids.source.slice(0, 8));
+  const restingCode = await uuid.locator('code').boundingBox();
+  await uuid.hover();
+  assert.ok(await uuid.locator('svg').isVisible(), 'Hovering the short UUID shows the copy action');
+  const glyph = await uuid.locator('svg').boundingBox(), hoveredCode = await uuid.locator('code').boundingBox();
+  assert.ok(glyph.x + glyph.width < hoveredCode.x, 'The copy icon never covers the short UUID');
+  nearly(hoveredCode.x, restingCode.x, 'The code stays still when the copy icon appears', .25);
+  await uuid.click();
   assert.deepEqual(await page.evaluate(() => window.__magneticClipboard), [ids.source], 'Compact UUID copies the full identity');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'UUID action does not open the canvas');
   const scopedNew = await createFromBlank(page);
@@ -659,12 +756,36 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   console.log('PASS existing archive/restore semantics and identity preservation');
 
   await folder(page, 'all').click();
-  for (const viewport of [{ width: 1050, height: 800 }, { width: 375, height: 812 }]) {
-    await page.setViewportSize(viewport); await frames(page);
+  // Crossing back from a compact drawer can round a fractional gutter down.
+  // The stack and the cards must agree on the number of tracks after resizing.
+  for (const [width, columns] of [[280, 1], [1562, 4], [1320, 4], [1180, 3], [825, 2], [610, 1], [1050, 3]]) {
+    await page.setViewportSize({ width, height: 810 });
+    await frames(page, 4);
+    const layout = await main(page).locator(`[data-library-section-folder="${ids.folder}"] .canvas-library-grid`).evaluate(grid => ({
+      columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+      count: grid.children.length,
+      rows: new Set([...grid.children].map(item => item.getBoundingClientRect().top)).size,
+    }));
+    assert.equal(layout.rows, 1, `${width}px: the folder uses one row`);
+    assert.equal(layout.columns, columns, `${width}px: the grid reserves the available columns`);
+    assert.equal(layout.columns, layout.count, `${width}px: the stack occupies the last available track`);
+    if (columns === 4) checkDesktopGrid(await dimensions(page), `${width}px after leaving the compact drawer`);
+  }
+  for (const [width, columns] of [[1400, 4], [1100, 3], [825, 2], [375, 1], [280, 1]]) {
+    await page.setViewportSize({ width, height: 812 }); await frames(page, 3);
+    assert.ok(await library(page).locator('aside').isHidden(), `${width}px uses a directory drawer`);
+    assert.ok(await library(page).locator('[data-library-nav-toggle]').isVisible());
+    if (width === 375) {
+      const section = main(page).locator(`[data-library-section-folder="${ids.folder}"]`);
+      assert.equal(await section.locator('[data-canvas-library-card]').count(), 0, 'One-column groups reserve the single slot for the stack');
+      await section.locator('[data-library-folder-stack]').click();
+      await card(page, ids.copy).waitFor();
+    }
     const measured = await dimensions(page);
-    assert.equal(measured.mainOverflow || measured.documentOverflow, false, `${viewport.width}px has no horizontal scrolling`);
+    assert.equal(measured.columns, columns, `${width}px: cards adapt to the available drawer layout`);
+    assert.equal(measured.mainOverflow || measured.documentOverflow, false, `${width}px has no horizontal scrolling`);
     assert.ok(measured.card.width <= measured.main.width, 'A narrow viewport contains each full card');
-    nearly(measured.card.width / measured.card.height, 5 / 3, 'Responsive cards preserve their aspect ratio', .02);
+    checkCardGeometry(measured, `${width}px drawer`);
   }
   await page.setViewportSize({ width: 1874, height: 988 });
   console.log('PASS narrow collection containment and responsive card proportions');
@@ -672,7 +793,7 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
 
 const fixtureIds = {
   active: 'magnetic-active', source: '11223344-5566-4788-99aa-bbccddeeff00', target: 'magnetic-target', copy: '22334455-6677-4899-aabb-ccddeeff0011',
-  other: 'magnetic-other', unfiled: 'magnetic-unfiled', archived: 'magnetic-archived',
+  last: 'magnetic-last', other: 'magnetic-other', unfiled: 'magnetic-unfiled', archived: 'magnetic-archived',
   folder: 'magnetic-folder-a', otherFolder: 'magnetic-folder-b', emptyFolder: 'magnetic-folder-empty',
 };
 
@@ -690,8 +811,9 @@ async function seedFixture(page) {
   const ids = fixtureIds;
   const projects = [
     [ids.active, '当前工作画布', ids.folder], [ids.source, '可拖拽的画布', ids.folder],
-    [ids.target, '顺序目标', ids.folder], [ids.copy, '包含资源的画布', ids.folder],
+    [ids.target, '顺序目标画布', ids.folder], [ids.copy, '包含资源的画布', ids.folder], [ids.last, '第二行画布', ids.folder],
     [ids.other, '另一文件夹的画布', ids.otherFolder], [ids.unfiled, '未归类的画布', undefined],
+    ['unfiled-2', '未归类画布 2'], ['unfiled-3', '未归类画布 3'], ['unfiled-4', '未归类画布 4'],
     [ids.archived, '已归档的画布', ids.otherFolder, true],
   ].map(([id, name, folderId, archived], position) => ({ id, name, folderId, archived,
     createdAt: Date.UTC(2026, 10, 1 + position, 8), updatedAt: Date.UTC(2026, 11, 8, 8) - position * 10000 }));

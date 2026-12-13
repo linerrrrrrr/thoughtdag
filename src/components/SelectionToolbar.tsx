@@ -6,7 +6,7 @@ import { currentHighlights } from '../lib/question-passages';
 import type { ThoughtNode } from '../types';
 import { confirmDialog, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { effectiveNodeGeometry, nodeGeometryMinimum, nodeGeometryMaximum } from '../lib/node-geometry';
+import { effectiveNodeGeometry, nodeGeometryMinimum } from '../lib/node-geometry';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
 import { isImeComposing } from '../utils';
@@ -60,15 +60,6 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     if (!node.data.lockAspectRatio) return min[field];
     return field === 'width' ? Math.max(min.width, min.height * size.width / size.height) : Math.max(min.height, min.width * size.height / size.width);
   })) * 100) / 100;
-  const maximum = (field: 'width' | 'height') => Math.min(...selectedNodes.map((node, index) => {
-    // Content height is clamped at commit using the requested width. Keep
-    // numeric validation for fixed material-width bounds only; a stale
-    // current-width height limit must not reject a valid pending edit.
-    const max = { ...nodeGeometryMaximum(node), height: Infinity };
-    const size = geometries[index];
-    if (!node.data.lockAspectRatio) return max[field];
-    return field === 'width' ? Math.min(max.width, max.height * size.width / size.height) : Math.min(max.height, max.width * size.height / size.width);
-  }));
   const cancel = () => { useUiStore.getState().setDraft(draftKey, ''); setEditing(false); setError(null); };
   useSelectionDraftBoundary(dirty, cancel);
   const parsedDraft = (): Partial<Record<GeometryField, number>> | null => {
@@ -80,12 +71,11 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
         return null;
       }
       if (field === 'width' || field === 'height') {
-        if (value < minimum(field)) {
-          setError({ field, message: fmt(t('format.minimum'), { field: t(fieldLabels[field]), n: minimum(field) }) });
-          return null;
-        }
-        if (value > maximum(field)) {
-          setError({ field, message: fmt(t('format.maximum'), { field: t(fieldLabels[field]), n: numericText(maximum(field)) }) });
+        const min = minimum(field);
+        if (value <= 0 || value < min) {
+          setError({ field, message: min > 0
+            ? fmt(t('format.minimum'), { field: t(fieldLabels[field]), n: min })
+            : fmt(t('format.positive'), { field: t(fieldLabels[field]) }) });
           return null;
         }
       }
@@ -131,11 +121,11 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     const display = displayFor(name);
     const value = display.value.trim() ? Number(display.value) : NaN;
     const min = dimension ? minimum(name) : -Infinity;
-    const max = dimension ? Math.floor(maximum(name) * 100) / 100 : Infinity;
-    const valid = Number.isFinite(value) && value >= min && value <= max;
+    const valid = Number.isFinite(value) && value > 0 && value >= min;
+    const stepMin = min || Math.min(1, value);
     const step = (delta: number) => {
       if (!valid) return;
-      const next = Math.min(max, Math.max(min, value + delta));
+      const next = Math.max(stepMin, value + delta);
       if (next !== value) changeField(name, numericText(next));
     };
     const id = `${errorId}-${name}`;
@@ -165,7 +155,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
             const label = fmt(t(delta < 0 ? 'format.decrease' : 'format.increase'), { field: t(fieldLabels[name]) });
             const Icon = delta < 0 ? Minus : Plus;
             return <button key={delta} type="button" aria-label={label}
-              disabled={!valid || (delta < 0 ? value <= min : value >= max)}
+              disabled={!valid || (delta < 0 && value <= stepMin)}
               onClick={event => {
                 step(delta);
                 // After a pointer nudge, arrows and Enter still operate on the number.

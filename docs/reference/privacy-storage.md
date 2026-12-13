@@ -20,6 +20,10 @@ Packaged desktop installs default to IndexedDB in the Electron user profile. Ena
 
 Organize files directly in your file manager, drag a file or folder onto a folder in the tree, or choose **Move to…**. The app uses filesystem identity to follow moves and preserves the associated nodes, edges and drafts. If a file leaves the folder or its identity cannot be matched, bring it back and use **Locate file**. Archiving or deleting a canvas preserves its visible folder.
 
+Right-click a file or folder to cut, copy, rename or view its properties. Cut and copy work within the current canvas. Right-click a destination folder and choose **Paste**, or right-click empty space in the tree to paste at the root. Copies get a number if the name is taken. **Open with** offers the canvas, the reader and, for supported documents, system apps.
+
+After confirmation, **Delete** moves the file or entire folder to the system trash. Linked nodes stay on the canvas. Restore the original or locate the file to resume syncing. The menu protects the canvas root from deletion.
+
 ## Share or edit the graph
 
 Use the JSON copy action in **Canvas files** to write `canvas.thoughtdag.json` into the current folder. Paradigm canvases use `canvas.paradigm.json`. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.

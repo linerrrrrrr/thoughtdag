@@ -232,9 +232,6 @@ interface UiState {
   /** File-sharing options for the active canvas. */
   shareDialogOpen: boolean;
   setShareDialogOpen: (open: boolean) => void;
-  /** Thought-map export console (structure-only share image). */
-  thoughtMapOpen: boolean;
-  setThoughtMapOpen: (v: boolean) => void;
   /** Viewer boot failed to decode the #view= hash (truncated link). */
   viewerLoadError: boolean;
   setViewerLoadError: (v: boolean) => void;
@@ -426,8 +423,6 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setBackupDialogOpen: (v) => set({ backupDialogOpen: v }),
   shareDialogOpen: false,
   setShareDialogOpen: (open) => set({ shareDialogOpen: open }),
-  thoughtMapOpen: false,
-  setThoughtMapOpen: (v) => set({ thoughtMapOpen: v }),
   viewerLoadError: false,
   setViewerLoadError: (v) => set({ viewerLoadError: v }),
   readerNodeId: null,
