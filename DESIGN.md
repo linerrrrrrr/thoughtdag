@@ -434,6 +434,18 @@ An explicit canvas selection opens Selection Properties in that slot, including 
 
 Responsive overflow is a separate transition: changing available width may shorten labels or move entries into More, but does not itself close an active tool card or discard its draft. Keyboard exit returns to the available trigger, or More when the trigger is collected there. Check visibility transitions in the actual application using the [acceptance sequences](docs/reference/design-acceptance.md#toolbar-card-visibility); a token snapshot or static specimen cannot establish these behaviors.
 
+## Canvas alignment guides
+
+**Design complete; implementation pending.** The [canvas alignment guide specification](docs/reference/canvas-alignment-guides.md) defines the planned interaction, geometry, persistence, and acceptance contract. It does not describe a currently shipped feature.
+
+Smart alignment guides belong to an active geometry gesture. Starting a move or object resize and then holding Ctrl on Windows/Linux or Cmd on macOS shows valid alignment relationships and applies snapping. Modifier-assisted selection at pointerdown retains its current priority. During an owned geometry gesture, modifier changes do not reinterpret the selection or replace the active cursor. Releasing the assist key clears transient guides and continues from the presented geometry; the original gesture cancellation baseline remains intact.
+
+Group movement uses the actual moving objects' bounds, including carried frame members, without the selection outline's screen-space padding. Resizing a selected member uses that member as the snapping source and passes the same corrected input to all resize members, each with its own size and aspect constraints. Resizing the selection range remains a selection operation. Equal-width and equal-height feedback uses dimension marks, distinct from collinear edge guides. Fixed opposite edges, live content limits, and valid geometry take precedence over snapping.
+
+Persistent horizontal and vertical reference lines are separate canvas document objects. More → Guides opens their creation, list, position, visibility, and lock controls in the existing tool-card slot. A hidden reference line does not snap; a locked visible line remains a target but cannot be moved or deleted until unlocked. Guide selection is separate from graph selection and never changes DAG context, node counts, automatic layout, or fit-view bounds. Complete document persistence and backups retain these objects; transient guides and interaction state do not persist.
+
+Guide strokes, labels, and hit areas use screen-space dimensions and existing theme and type roles. Drawing layers do not intercept object edges, ports, editors, or selection-range handles. Position fields follow the short-geometry editing contract, and each completed geometry operation remains one undo step. The linked specification owns numerical parameters, mode transitions, source research, data-path coverage, implementation batches, and pending acceptance cases.
+
 ## Elevation & Depth
 
 Canvas nodes and content cards have no shadow. Borders, selection outlines, and surface tones provide hierarchy. Overlay elevation uses the shared shadow vocabulary: small for the minimap, medium for tooltips, and large for menus. The two reading columns use the shared line color along the canvas edge. Exact shadow and motion values live in the sidecar.

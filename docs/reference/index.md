@@ -15,3 +15,9 @@ description: Stable facts, supported formats, and current product boundaries.
 - [Connect a model](/setup)
 
 Reference pages describe facts and boundaries that may change with the product. Feature guides link here instead of repeating long format or platform lists.
+
+## Design specifications
+
+These documents define planned behavior and implementation acceptance criteria, separately from current product capabilities.
+
+- [Canvas alignment guides](./canvas-alignment-guides) — Chinese specification; design complete, implementation pending.
