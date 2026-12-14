@@ -9,6 +9,7 @@ description: 节点移动、尺寸调整和持久参考线的交互、几何、�
 
 - 设计日期：2026-12-14。
 - 核对基线：[`bc956671627331c341a160893509f23cd78e0ec1`](https://github.com/linerrrrrrr/thoughtdag/commit/bc956671627331c341a160893509f23cd78e0ec1)，分支 `main`。
+- 设计复核：2026-12-14，复核已提交设计 [`314465f`](https://github.com/linerrrrrrr/thoughtdag/commit/314465fe7caa31859827f28ee2ce11aa174424e4) 与同一源码基线；修订与验证范围见第 13 节。
 - 范围：节点与分区的手动移动、对象宽高调整、独立于图结构的手动参考线。
 - 规范关系：视觉角色遵循 [DESIGN.md](https://github.com/linerrrrrrr/thoughtdag/blob/main/DESIGN.md)，输入、退出与焦点遵循[编辑与退出交互标准](interaction-contract.md)。未启用辅助时，选择、移动范围、尺寸约束与网格规则沿用原契约；本文覆盖的几何入口统一采用第 2 节的终止与清理规则，这是本次手势基础设施的明确升级。
 
@@ -62,6 +63,7 @@ description: 节点移动、尺寸调整和持久参考线的交互、几何、�
 | 指针静止时按下/松开辅助键 | 同样立即处理，不等待下一次 `pointermove`。 |
 | 松开辅助键 | 清除智能提示与锁定候选，保留当前已呈现几何，重新建立连续输入段，见 5.5。 |
 | `pointerup` | 同步消费尚未处理的最新指针/修饰键样本，完成最终投影再提交并清理；完整操作最多一个撤销步骤。 |
+| 活动手势中触发画布 Undo/Redo | 先同步结算最新样本、提交本手势并释放事务，再执行一次原历史命令；不先取消再额外撤销前一动作。 |
 | Esc、`pointercancel`、异常丢失捕获、窗口失焦、页面隐藏 | 取消本手势，恢复其拥有的几何字段，保留流式内容与其他实时数据。 |
 | 切换画布、组件卸载、只读状态切换 | 取消并清空瞬态引用；迟到的回调不得写入新画布。 |
 
@@ -69,7 +71,7 @@ description: 节点移动、尺寸调整和持久参考线的交互、几何、�
 
 一次手势的所有者在按下时确定。进入几何手势后，辅助键不再改变光标为加选指针，不重新获取选择、不重新启动 history。选择修饰键监听与辅助键使用同一状态来源，在活动几何手势中禁止选择监听器重解释成员集合。
 
-取消、完成是互斥终态：正常 `pointerup` 后发生的 `lostpointercapture` 不能把已完成操作回滚。完成时用样本序号避免最终 flush 重复消费输入；取消时丢弃待执行样本和 rAF，不先 flush 再回滚。修饰键变化与指针样本按实际到达顺序处理：先结算切键前已经到达的输入，再持位/rebase，不能把同帧的 move→keyup 倒序执行。用 `sessionId + canvasId` 忽略过期回调。Esc 复用 `useDismissableLayer` 的最上层退出；不另设竞争的全局 Esc 监听。组合输入、文本编辑和文档编辑器保留原有快捷键。会替换图状态的撤销/重做、导入等明确动作，先终止未完成的几何手势，再进入各自现有流程。
+取消、完成是互斥终态：正常 `pointerup` 后发生的 `lostpointercapture` 不能把已完成操作回滚。完成时用样本序号避免最终 flush 重复消费输入；取消时丢弃待执行样本和 rAF，不先 flush 再回滚。修饰键变化与指针样本按实际到达顺序处理：先结算切键前已经到达的输入，再持位/rebase，不能把同帧的 move→keyup 倒序执行。用 `sessionId + canvasId` 忽略过期回调。Esc 复用 `useDismissableLayer` 的最上层退出；不另设竞争的全局 Esc 监听。组合输入、文本编辑和文档编辑器保留原有快捷键。Undo/Redo 沿用现有 resize 入口的“完成手势再执行命令”规则；导入或其他替换整个画布的动作先取消手势。隐藏页面、切换画布的取消须发生在记录快照或强制保存之前，不能只依赖组件卸载，见 7.3。
 
 ### 2.3 视图变化与内容变化
 
@@ -136,7 +138,17 @@ distanceCssPx = abs(candidateCorrectionWorld) * s
 
 使用现有 `ui-scale.ts` 与 React Flow 投影约定，区分逻辑 canvas zoom、浏览器 App zoom、界面密度。不能把 `--ui-scale` 再乘进已抵消密度的画布，也不能把 `devicePixelRatio` 用于 CSS 像素距离。屏幕原点包括画布容器、阅读栏与视口平移，不假设画布从窗口 `(0, 0)` 开始。
 
-第一版参数为捕获 6 CSS px、释放 10 CSS px：距离小于等于 6 时可捕获，已锁定关系距离大于 10 时释放。两者是待实际交互验收校准的初始值，不是已测得的性能或体验结论。所有入口共享参数，禁止在各组件单独写阈值。最终关系校验使用数值误差：`abs(a-b) <= max(1e-6, 1e-9 * max(1, abs(a), abs(b)))` 画布单位；不能把 6 px 捕获范围当作“已经对齐”的判定。
+第一版参数为捕获 6 CSS px、释放 10 CSS px：距离小于等于 6 时可捕获，已锁定关系距离大于 10 时释放。两者是待实际交互验收校准的初始值，不是已测得的性能或体验结论。所有入口共享参数，禁止在各组件单独写阈值。
+
+最终关系校验同时满足浮点舍入容差和屏幕残差上限：
+
+```text
+errorWorld = abs(a - b)
+roundoffWorld = max(1e-6, 16 * Number.EPSILON * max(1, abs(a), abs(b)))
+isAligned = errorWorld <= roundoffWorld && errorWorld * s <= 0.1
+```
+
+`a`、`b` 和投影结果须为有限数，`s` 须为正的有限数；无效时撤去相关提示并跳过求解。不能用 `1e-9 * 绝对坐标` 作为对齐容差：在 `a=1e10`、`b=a+5` 时该公式会允许约 10 个画布单位的误差。若浮点精度不足以达到 0.1 CSS px 的上限，就拒绝该关系，不放宽判据。6 px 捕获范围也不能用作“已经对齐”的判定。
 
 ### 4.2 有效矩形
 
@@ -196,7 +208,9 @@ X/Y 候选必须作为完整解再试算：锁比例会使两轴共享自由度�
 
 等宽候选的目标是主对象最终宽度等于参照宽度；等高同理。根据活动边求所需输入修正，再由同一个几何约束求解器试算。侧边只启用对应维度的直接候选；角部可以分别求两轴。
 
-锁比例时继续使用现有未量化方向与相对变化量选择主轴，每个对象独立选择。主对象只接受可行的单自由度解；只有比例自然使另一轴同时满足时，才同时显示两个关系。不能分别吸住两个冲突目标后破坏比例。辅助键单独触发的重算沿用最后一次非零原始方向，不能传入零向量改变主轴。
+锁比例时继续使用现有未量化方向与相对变化量选择主轴，每个对象独立选择。在比例与尺寸界限存在共同可行解时，主对象只接受保持比例的单自由度解；只有另一轴自然同时满足时，才同时显示两个关系。不能分别吸住两个冲突目标后破坏比例。辅助键单独触发的重算沿用最后一次非零原始方向，不能传入零向量改变主轴。
+
+若历史数据的原比例与当前尺寸界限没有共同可行解，沿用 `applyGeometry` 的 `correctedBounds` 纠正，尺寸界限优先。例如原尺寸 360×800、最小宽度 360、内容高度上限 500 时，原比例要求高度至少 800，无法满足上限；基线会纠正为 360×500。辅助线不得另造比例例外，也不得阻止这条已有恢复路径；纠正后只验证实际成立的关系。原始取消基线仍独立保留，snap 内核不擅自改写既有比例基准更新规则。
 
 多选时只用主对象生成候选，再把同一修正输入向量投影给所有成员。其他成员可以因自身限制提前停止，不阻止主对象成立的吸附，也不获得虚假的对齐提示。若主对象被删除或退出可调整集合，取消手势，不静默替换主对象。
 
@@ -223,12 +237,17 @@ function stepResizeIntent(
 function projectResize(
   presented: ResizePresentedState,
   intent: ResizeIntentState,
-  target: ResizeTarget,
+  naturalInput: NaturalResizeInput,
+  target: ResizeTarget | null,
   context: LiveGeometryContext,
 ): ResizeProjection;
 ```
 
-以上类型名是拟新增接口，不代表已有导出。`stepResizeIntent` 每个输入样本只推进一次，按原规则吸收 min/max 夹紧；候选查询和释放距离来自 raw。同一个输入样本的所有候选从同一个 presented pre-state 纯试算，求出主对象满足目标所需的共享有效输入。`acceptedInput` 明确定义为**段内累计有效输入账本**：试算先求所需增量，再加上 `lastAppliedInput` 返回累计值；提交时只应用两者之差，每个样本只接受胜出解的 `nextPresentedState` 一次。无效或落选试算不改任何状态。同帧多个样本仍按顺序推进两种状态，DOM 与 overlay 可以只发布最后结果。
+以上类型名是拟新增接口，不代表已有导出。`stepResizeIntent` 每个输入样本只推进一次，按原规则吸收 min/max 夹紧；候选查询和释放距离来自 raw。`naturalInput` 明确保留该样本未经尺寸夹紧的真实输入向量、最后有效物理方向，以及本入口原网格量化后的自然增量（不适用网格时即真实增量）。无候选且没有待释放的吸附修正时，直接向整组应用自然增量，不能从主对象实际宽高差反推输入。
+
+例如主对象 A 宽 50、B 宽 200、最小宽度均为 1，原始输入 -100 时应得到 A=1/B=100；按 A 的 50→1 反推 -49 则错误地得到 A=1/B=151。随后 +10 应得到 A=11/B=110。主对象因夹紧或比例主轴选择而没有使用的输入，仍可能驱动其他成员，不能丢弃。
+
+同一个样本的候选从同一个 presented pre-state 纯试算，以自然增量为参考求满足约束的共享有效输入。有多个可行输入时，保持未受约束的分量，并在约束允许范围内选择最接近自然增量的解，不一律选最小尺寸差或零向量。已锁定且仍可行的独立输入轴优先保持原 accepted 值；这与下段锁定期间的持位要求一致。`acceptedInput` 明确定义为**段内累计有效输入账本**：试算先求所需增量，再加上 `lastAppliedInput` 返回累计值；提交时只应用两者之差，每个样本只接受胜出解的 `nextPresentedState` 一次。无效或落选试算不改任何状态。同帧多个样本仍按顺序推进两种状态，DOM 与 overlay 可以只发布最后结果。
 
 该区分保证主对象被某轴锁住、另一轴没有输入时，其他成员不会因为 raw 夹紧路径不同而自行变化。例如 A 宽 1（min 1）、B 宽 100，抓 B 右边，raw +4 吸到 B=105 时呈现 A=6/B=105；继续向左，B raw 变为 95 但仍在释放范围内时，呈现应保持 A=6/B=105。不能重新从 A raw=1 加上修正 10，造成鼠标向左却把 A 变为 11。
 
@@ -251,7 +270,7 @@ rebase 必须逐成员处理各自已夹紧的结果，同时重验 `ratioLimit`
 - 从未启用辅助模式的手势保留该入口原有网格行为。
 - 辅助模式激活后读取未量化输入。某轴有有效智能候选时由它决定该轴；没有候选时才使用该入口原有的网格回退。
 - **只有辅助键松开时**，以当前已呈现几何建立新的 raw 输入段和增量网格起点，避免切键时跳回全局格点。此段后续按原步长量化；下一次新手势恢复该入口原有网格起点。
-- 辅助键保持期间，正常捕获、超过释放距离及候选失效均不重置 raw，也不重设网格量化相位。正常脱离以本段 raw 推导的主对象无吸附结果为目标；有网格的入口使用本段既有量化结果。从当前 presented pre-state 求统一有效输入增量推进整组，不用各自 raw 几何覆盖其他成员。这里允许释放阈值及原有量化造成正常的脱离位移，与松开辅助键时的持位规则不同。
+- 辅助键保持期间，正常捕获、超过释放距离及候选失效均不重置 raw，也不重设网格量化相位。需要释放残留吸附修正时，以本段 raw 推导的主对象无吸附结果为目标；有网格的入口使用本段既有量化结果。从当前 presented pre-state 以自然增量为参考求可行的统一输入，遵守 5.4 的多解规则，不用各自 raw 几何覆盖其他成员。残留修正释放后恢复逐样本自然增量，不持续按主对象尺寸差反推。这里允许释放阈值及原有量化造成正常的脱离位移，与松开辅助键时的持位规则不同。
 - 一旦 React Flow 拖动由适配层接管量化，本手势结束前不恢复其内建绝对网格；否则会发生第二次量化。既有 `snapToGrid` 只服务未接管手势。
 - 网格启用时，当前单节点拖动/resize 和选区移动各自沿用原有 22 单位策略。当前多选 resize 与尺寸摇杆没有这套网格量化，不因增加辅助线而新增 22 单位步长。
 
@@ -319,30 +338,44 @@ export type CanvasGuide = {
 | 入口 | 必须完成的行为 |
 | --- | --- |
 | `src/types.ts`、`src/store/types.ts` | 定义 CanvasGuide 与 guide slice；扩展 Snapshot、PersistedState、旧 DAGState 内联 history 及完整画布载荷。 |
-| `src/store/index.ts` | 初始化、partialize、hydrate/merge、默认值与初始历史统一包含 guides；按现有迁移机制兼容旧数据。 |
-| `src/store/slices/history.ts` | push/restore/undo/redo 包含 guides；`sameGraph` 在节点/边引用相同的快速返回前检查 guides。 |
-| `src/store/projects.ts` | 新画布、打开、复制、切换与恢复均传递 guides；脏标记和 updatedAt 订阅识别仅参考线改变。 |
+| `src/store/index.ts` | 初始化、partialize、hydrate/merge、默认值与初始历史包含 guides；partialize 使用已提交几何视图，覆盖 `withNodeNumbers` 派生的队列 dock 位移；兼容旧数据。 |
+| `src/store/slices/history.ts`、`src/store/streaming.ts` | push/restore/undo/redo 包含 guides；`sameGraph` 快速返回前检查 guides；`settleNode`、`normalizeNodeContentHeight` 与 dirty 判定接入已提交几何视图，不能记录活动手势中间态。 |
+| `src/store/projects.ts` | 新画布、打开、复制、切换与恢复均传递 guides；脏标记和 updatedAt 按已提交视图/版本判断，识别仅参考线改变，不把 live 预览引用变化当成提交；切换须在 beforeSwitchHooks/flush 之前取消所属手势。 |
 | `src/store/canvas-sessions.ts` | 会话快照、后台画布、跨画布恢复传递 guides；不能用默认空数组覆盖已存在的画布数据。 |
-| `src/lib/persistence.ts` | 兼容现有持久 envelope 与序列化流程；增量保存不漏掉新字段。 |
+| `src/lib/persistence.ts` | 捕获/排队时即使用已提交几何视图；显式保存、pagehide、切画布强制 flush 不能绕过事务隔离，仅暂停定时自动保存不够。 |
 | `src/lib/export.ts` | 完整 `.thoughtdag.json` 导出、备份构造、导入解析和初始历史保留 guides。 |
-| `src/lib/local-backup.ts` | 独立组包、变化订阅、空文档判定都包含 guides；仅改公共导出函数不够。 |
+| `src/lib/local-backup.ts` | 独立组包、变化订阅、空文档判定都包含 guides；首次捕获冻结 canvasId、名称、revision、目标与已提交数据，同目标异步写入按版本/序列保证新结果不被旧结果覆盖。 |
 | `src/lib/canvas-library-files.ts` | 文件夹 ZIP 导出中活动项目的手工 live 载荷包含 guides；同时覆盖非活动项目分支。 |
 | `src/lib/canvas-record.ts` | payload 与变化订阅识别 guides；纯参考线画布有记录，删除最后一条后清除旧内容或更新空记录。 |
 | `src/lib/viewer.ts` | 文档载荷及初始快照保留可恢复数据；只读呈现不绘制两类辅助线、不生成命中层，也不允许快捷键编辑。此规则优先于 guide 的 visible 字段。 |
 | `src/lib/canvas-html.ts`、`canvas-html-surface.ts`、`canvas-html-readonly.ts` | DOM 捕获与只读清理移除参考线层、临时提示、命中层、手柄与编辑面板；相关元素使用既有 `data-export-omit` 机制，不能只靠载荷不传 guides。 |
-| `src/lib/canvas-library-preview.ts` | 纯参考线画布保持真实节点计数，显示可识别的文档状态；无限线不进入缩略图 fit bounds。 |
+| `src/lib/canvas-library-preview.ts`、`src/lib/use-library-preview.ts`、`src/components/CanvasLibraryPreview.tsx` | 已存载荷与活动订阅传递 guide 存在状态；纯参考线画布显示可识别状态，真实节点数仍为0；不能继续只按 cards/count 显示普通空画布，无限线不进入 fit bounds。 |
 | `src/lib/paradigm.ts`、节点剪贴板 | 明确排除画布参考线，不把全局 guide 隐式带入节点范式/片段。 |
 | `src/App.tsx`、导出入口、CanvasControls | 编辑画布/完整备份入口使用包含 guides 的文档存在性判断；问答、节点统计和排版仍按节点能力判断。 |
 
-可以增加 `hasCanvasObjects = nodes.length > 0 || guides.length > 0` 供相应入口使用，但不能全局替换 `hasNodes`。仅参考线画布不应出现遮住参考线的首次空画布入口；全部隐藏的参考线仍属于文档，必须能从管理入口恢复。删除最后一条之后，允许回到既有空画布状态，同时必须把空集合写回已有文档/备份或移除旧轻量记录，不能因 early return 让已删除参考线在下次恢复时复活。
+可以增加 `hasCanvasObjects = nodes.length > 0 || guides.length > 0` 供相应入口使用，但不能全局替换 `hasNodes`。仅参考线画布不应出现遮住参考线的首次空画布入口；全部隐藏的参考线仍属于文档，必须能从管理入口恢复。删除最后一条之后，允许回到既有空画布状态，同时必须把空集合写回当前存档/最新自动备份或移除旧轻量记录，不能因 early return 让已删除参考线在重开当前存档时复活。删除前用户导出的历史备份仍保留其当时内容，不回写或清除这些历史文件。
+
+备份包含异步资源打包时，归属在第一次捕获时确定：canvasId、名称、文档 revision、备份目标和数据必须来自同一个画布快照。异步结束后不得再用 `activeProjectName()` 等当前活动画布信息拼接旧数据。对同一备份目标串行写入或以 revision 拒绝过期结果，防止“较早的非空备份准备得更慢，最后覆盖删除后的新空备份”。
 
 ### 7.3 历史与事务
 
 一次节点移动/resize 的吸附、松键与再次按键都属于同一几何事务；一次参考线拖动、位置编辑、创建、删除、显隐或锁定也各自成为一个可撤销动作。没有最终变化的手势不入历史。
 
-参考线拖动使用瞬态位置预览，pointerup 再提交正式 guides；取消不触发文档保存。现有对象移动/resize 继续使用各自已建立的 live 或 preview 路径，不为了统一辅助线强制改写所有事务模型。提交和取消只合并拥有的几何字段，不恢复整个旧 nodes 数组来覆盖后台回答、测量、附件或队列。
+参考线拖动使用瞬态位置预览，pointerup 再提交正式 guides；取消不产生该手势的持久变更。现有对象移动/resize 可以保留 live 或 preview 呈现方式，但都必须接入按 canvas store 隔离的几何事务所有者。所有者记录 sessionId、原始取消几何、当前拥有的字段及联动位移；不把整份画布冻结到 pointerdown 时刻。
 
-每次历史恢复、导入或删除后，重新验证 `activeGuideId`：对象不存在就清除其活动操作、预览、草稿与删除路由，不自动恢复旧图选择；仍存在则按最新 locked/visible 计算能力。历史使正式位置改变时，撤销/重做先结束当前几何编辑并清除其旧位置草稿，避免重开时用旧草稿覆盖历史结果。
+**后台历史与持久捕获读取已提交几何视图。** 活动手势期间，将其拥有的几何投影回开始时的已提交值，同时保留最新正文、附件、队列内容和其他对象的明确修改。节点相关字段至少覆盖 position、width/height 及字段是否存在、被本次路径修改的 style 尺寸，以及 `keepOverviewHeight / overviewResizeHeight / contentHeightIntent / fitContentHeight`；不把最新 measured 或整份 data 回滚。用结构共享生成视图，不深复制正文或附件。
+
+该视图必须覆盖 `pushHistory`、`settleNode` 之后的捕获、undo/redo/undoState 的 dirty 判定、persist.partialize、待写队列、自动/手动备份、canvas-record 及完整文档导出。项目脏标记和 updatedAt 也据已提交视图或其 revision 判定，不能仅因 live 几何数组换引用而记录修改。`settleNode` 仍按原规则将完成的回答折叠进已有快照；不能为了避免几何中间态而直接丢弃所有后台 history 请求。若后台有独立的合法结构变化，它按原语义记录，但快照中的活动几何使用已提交视图。
+
+`normalizeNodeContentHeight` 直接更新活动历史快照的旁路同样遵守该边界：保留真实内容约束更新，核对内容与宽度版本，不把中间 resize 宽度测出的高度上限写回不同宽度的已提交历史。
+
+队列也属于此边界：`withNodeNumbers` 会随 owner 的位置变化平移非 bottom 队列的 `dock.rowOrigin`。捕获或取消时须只剥离本次几何事务派生的 dock 位移，保留同期新增/删除的队列行、编辑内容、attempt 状态及独立 dock 操作；不能只恢复节点位置留下错位队列，也不能恢复旧整份 queueEntries。`src/lib/prompt-queue/canvas-data.ts` 的保存、比较与恢复路径一并接入；运行中 attempt 导致 `restoreQueueDrafts` 保留 current.dock 时，也必须正确恢复 owner 联动几何，不能依赖已被显式 queueEntries 跳过的 `withNodeNumbers` 再补位移。bottom 队列继续按原规则依附实时节点底部。
+
+完成时先结算最后样本，再原子发布最终几何及联动位置、释放所有者，最后追加至多一个几何历史步骤；回答折叠和其他合法历史不被抹去。取消时丢弃待执行输入，只恢复该事务拥有且仍存在的对象字段，清理所有者，不添加几何历史，也不复活已被删除的对象。后台内容高度归一仍遵循已有规则，不为恢复旧几何而回写旧内容。Undo/Redo 前走完成路径；Esc、隐藏、失焦、切画布和导入替换走取消路径。
+
+取消次序要先于保存：项目切换在 `beforeSwitchHooks` 与 `flushPendingWrites` 之前取消；页面隐藏/pagehide 的协调入口先取消，再触发各保存通道。由于已有监听器和显式 flush 不保证组件卸载顺序，捕获时的已提交几何视图仍是必需的第二道保证。已排队载荷中也不得留下中间态，不能只在最终落盘时临时读取一次活动对象。
+
+每次历史恢复、导入或删除后，重新验证 `activeGuideId`：对象不存在就清除其活动操作、预览与删除路由，不自动恢复旧图选择；仍存在则按最新 locked/visible 计算能力。位置草稿的失效覆盖本画布所有受影响 guide ID，而不只活动项：对象消失或正式 position 改变，就清除其缓存草稿；未受影响的草稿保留，整体文档替换清除被替换文档的 guide 草稿。这样即使 A 留下无效草稿后转选 B，再 Undo/Redo A，也不会复活 A 的旧输入。历史命令先按既有规则结束当前几何编辑，再应用上述失效处理。
 
 ### 7.4 各种复制与导出
 
@@ -372,6 +405,7 @@ export type CanvasGuide = {
 | `src/lib/snapping/solve-move.ts` | 组移动和单轴参考线移动的纯求解。 |
 | `src/lib/snapping/solve-resize.ts` | 主对象候选、纯投影、比例可行性与等尺寸关系。 |
 | `src/lib/snapping/session.ts` | raw/presented 分离、锁定、模式交接、清理；不直接写 store。 |
+| `src/lib/canvas-geometry-transaction.ts` | 拟新增的画布级事务所有者、已提交几何视图、联动队列投影及完成/取消协调；与纯吸附求解分离。 |
 | `src/components/CanvasGuidesOverlay.tsx` | 只绘制经过校验的关系与手动参考线，不改变节点位置。 |
 | `src/components/CanvasGuidesPanel.tsx` | 创建、列表、位置、显隐、锁定和删除；复用工具卡片与编辑协议。 |
 | `src/store/slices/guides.ts` | 持久 guide 动作及其历史边界；瞬态指针和候选不放入此 slice。 |
@@ -384,6 +418,7 @@ export type CanvasGuide = {
 4. **`node-geometry.ts`。** 抽出纯 transition 和 projected visible rect；保留既有宽度、内容高度、概览、比例与立即反向语义。旧接口可作为适配包装，不能让候选试算推进 live 状态。
 5. **`use-canvas-selection-modifiers.ts`。** 统一 modifier 观测与失焦清理；选择和辅助按手势所有权分发，禁止加一套互相竞争的 document 键盘处理。
 6. **`SelectionRegionResizeHandle.tsx`。** 保持范围选择语义，仅参与命中优先级与取消清理，不接对象尺寸求解。
+7. **history / persistence / projects。** 接入 7.3 的已提交几何视图与终止顺序，保留后台回答折叠、合法历史和队列进度；不能只在 overlay 卸载时清理。
 
 不直接替换为 React Flow NodeResizer，也不并行引入 Moveable/Fabric 的手势控制器。现有预览优化、分区联动和几何规则是必须保留的能力。
 
@@ -396,6 +431,7 @@ export type CanvasGuide = {
 - 每帧最多发布一次最终 DOM/overlay 呈现；modifier-only 更新也进入同一调度通道。raw 和 presented resize 状态按样本到达顺序推进，包括可用的 coalesced events，不能把一帧内路径合成净位移：宽 50、最小宽 1 时先 -100 再 +10 应得 11，净 -90 却会得 1。候选查询复用索引和缓存，每个样本只接受一个解；渲染可以只取最后结果，不能跳过中间的约束状态转换。
 - 记录候选的 geometry revision；目标更新、删除、隐藏、视口变化时局部更新。旧异步结果以 session/canvas/revision 检查丢弃。
 - 智能提示更新不写完整图状态、不触发持久化；选区移动保留其现有 DOM preview 路径。
+- 已提交几何视图按 store/事务版本复用未改变对象引用，避免每帧深复制画布；性能记录同时检查历史捕获与保存投影的成本。
 - 普通非辅助手势不额外扫描全画布。进入辅助模式所需基础指针记录可始终存在，但与昂贵索引计算分开。
 
 实现验收必须运行相同环境、相同数据、相同操作的前后对照。至少记录可见/总节点数、缩放、选区大小、移动/resize 每帧耗时分位数、掉帧、启动延迟、释放提交延迟和随后进入编辑的延迟。修改移动预览或可见节点路径时按[优化验收](optimization-checks.md)执行 `npm run perf:canvas`。不以单个求解函数微基准宣称整条交互已经变快。
@@ -406,7 +442,7 @@ export type CanvasGuide = {
 
 | 批次 | 实现范围 | 完成门槛 |
 | --- | --- | --- |
-| A：统一几何与临时对齐 | raw/presented、纯 resize 投影、modifier 仲裁、单/多移动、分区携带、边角/摇杆、网格交接、overlay。 | 第 11 节 G/R/I 类全部通过；既有几何与选区回归通过。 |
+| A：统一几何与临时对齐 | raw/presented/naturalInput、纯 resize 投影、事务与提交视图、modifier 仲裁、单/多移动、分区携带、边角/摇杆、网格交接、overlay。 | 第 11 节 G/R/I 类及 P11 通过；既有几何与选区回归通过。 |
 | B：参考线文档闭环 | guide 模型、创建/属性/列表/命中、历史、空画布、项目保存、全部完整导入导出与备份路径。 | 第 11 节 P/U 类全部通过；完整文档往返可复现。 |
 | C：等尺寸与整体验收 | 等宽等高候选/标记、主题语言与焦点、性能对照、用户文档和功能状态更新。 | S/V 类通过，覆盖 A/B 交互组合，记录真实验证环境。 |
 
@@ -431,10 +467,11 @@ export type CanvasGuide = {
 | G09 | 网格开启，对齐到非 22 倍数坐标后松键继续 | 不被二次量化拉回网格；后续使用新段起点和原入口步长；下一新手势恢复原网格规则。 |
 | G10 | x=100，普通目标104、手动线109，指针静止反复按松辅助键 | 首次到104后只恢复相同关系；无新输入/场景变化时不沿候选链跳到109。 |
 | G11 | 保持辅助键，超过释放距离后继续拖离，含网格开启 | 回到本段raw导出的主对象目标，允许正常脱离位移；raw不重置，不立即重捕获旧目标。 |
+| G12 | 同一关系从原点平移至正/负1e10，含相差5单位和舍入级误差 | 明显错位始终被拒绝；容差受机器精度与0.1 CSS px上限共同限制，无效投影不画线。 |
 | R01 | 左/上边与四角，命中后触及尺寸限制 | 固定对边/对角不漂；无法到达的关系没有辅助线。 |
 | R02 | 到达 min/max 后继续同向越界，再反向 1 单位 | raw 立即响应、无过界积压；网格关闭且无有效 latch 时 presented 立即跟随，其他情况遵守明确量化/吸附策略。 |
 | R03 | 主对象吸附，其他成员各有不同 min/max/ratio | 相同输入、各自约束；不承诺全体等宽，不改变原位置锚定规则。 |
-| R04 | 不同长宽比成员角拖，各自原规则选择不同主轴 | 共享原始方向，各成员独立求解，不强制采用主对象主轴。 |
+| R04 | 不同长宽比成员角拖，各自原规则选择不同主轴 | 共享完整自然输入和原始方向；主对象未用的轴仍传给其他成员，不强制统一主轴。 |
 | R05 | 吸附时 width 508→510，继续 20 次 +1 | 原始意图继续推进并脱离，不永远吸在 510；候选试算没有污染下一帧。 |
 | R06 | Ctrl-only 重算、目标失效、真实测量迟到 | 不重复消费输入、不丢最后有效方向；提示只对应最终有效 rect。 |
 | R07 | 尺寸摇杆中心/单轴/斜向操作 | 主对象稳定，左上角固定，归中暂停，松开结束；不新增多选网格步长。 |
@@ -442,13 +479,17 @@ export type CanvasGuide = {
 | R09 | 同帧宽 50、min 1，原始样本先 -100 后 +10 | 最终 raw 宽为 11；rAF/coalesced events 不损坏路径相关的夹紧与反向行为。 |
 | R10 | 对同一 raw 状态反复试算，交换或丢弃全部候选 | raw、ratioLimit、live nodes、历史与 DOM 均不被试算修改；稳定排序下输出一致。 |
 | R11 | A宽1/min1、B宽100，以B右边吸到105，再向左至B raw95 | 呈现保持A6/B105；不能因A raw夹紧而扩大到11；只在共享有效输入改变时推进呈现。 |
-| R12 | 无网格/无有效latch，同帧A宽50、B宽200，min均1，先-100后+10 | 最终呈现A11/B110；不因只求帧末主对象净位移而把A误夹在1。 |
+| R12 | 无网格/无有效latch，A宽50、B宽200、min均1，分别以A/B为主对象，先-100后+10 | 每步为A1/B100、A11/B110；同帧与跨帧均一致，不能按主对象夹紧后的尺寸差吞掉输入。 |
+| R13 | 原尺寸360×800、minWidth360、内容cap500，原比例无可行解 | 沿用既有尺寸优先纠正为360×500；吸附不阻断恢复，不显示纠正后不成立的关系。 |
 | I01 | Esc、pointercancel、异常丢捕获、失焦、隐藏、卸载 | 取消 owned geometry，清空 overlay/latch/capture；流式内容保留。 |
 | I02 | 正常松手后 lostpointercapture | 保持已提交结果，不二次回滚或重复 history。 |
 | I03 | 切画布后旧 callback 到达 | 不影响新画布、其 guides 或选择。 |
 | I04 | 操作中回答继续流入，目标高度改变 | 内容继续更新；旧关系失效；提交/取消不回写旧正文。 |
 | I05 | 自动平移；主动缩放或改变显示形态 | 自动平移继续正确投影；主动视图切换按 2.3 取消几何并保留新视图。 |
 | I06 | 最后一条输入尚在rAF队列时松手、松辅助键或取消 | 松手先flush且不重复消费；切键按输入顺序结算；取消丢弃待执行工作；迟到回调不二次写入。 |
+| I07 | x=0→拖到10→回答完成settleNode→拖到20提交，另测完成后Esc | 提交后一次undo回0并保留完成的回答；取消无几何历史，后续undo不会跳回中间位置10。 |
+| I08 | live拖动中强制保存、隐藏页面或切换画布，同时有后台更新 | 保存只含已提交几何与最新非几何数据；隐藏/切换先取消再记录/flush，重开不出现拖动中间态。 |
+| I09 | 已完成一次移动到100，再拖到120时Ctrl/Cmd+Z | 先完成活动手势再执行一次undo，回100；不因cancel+undo回到更早位置。 |
 
 ### 11.2 尺寸关系、文档与界面
 
@@ -459,14 +500,16 @@ export type CanvasGuide = {
 | S03 | 节点与分区、不同展示形态作目标 | 按 4.3 类型与可见维度筛选，隐藏完整高度不参与。 |
 | P01 | 旧文档/旧 snapshot 无 guides | 正常打开、撤销，按空集合处理。 |
 | P02 | 创建、移动、改位置、锁定、隐藏、删除后 undo/redo | 每次明确操作一个步骤；历史未被后续可变数组污染。 |
-| P03 | nodes=[]、guides=[一条] 保存/刷新/重开 | 参考线保留，编辑与完整导出入口可用，没有覆盖它的空白入口。 |
-| P04 | 删除最后一条参考线后刷新、恢复备份 | 空集合正确保存或旧记录清除，参考线不复活。 |
+| P03 | nodes=[]、guides=[一条] 保存/刷新/重开并查看画布库 | 参考线保留，编辑/导出可用；已存与活动预览显示仅参考线状态，节点数0，无普通空白入口覆盖。 |
+| P04 | 删除最后一条线后重开当前存档/最新自动备份，较旧非空打包结果迟到 | 空集合正确保存或旧记录清除；旧异步结果不覆盖新版本；删除前用户保存的历史备份保持原内容。 |
 | P05 | 活动与非活动画布、画布副本、会话切换、文件夹 ZIP | guides 均保留；副本修改不影响原画布。 |
 | P06 | 完整 JSON/手动备份/自动备份往返 | ID、方向、位置、显隐、锁定均一致；无临时线/指针/候选数据。 |
 | P07 | 无效坐标、重复 ID、缺失布尔字段导入 | 按 7.1 归一化或报告跳过，不产生 NaN、重 ID 或零点假线。 |
 | P08 | 节点复制、范式、Markdown、图片、离线 HTML | 按 7.4 排除辅助装饰；完整只读 JSON 仍保留可恢复数据。 |
-| P09 | 撤销刚创建且当前选中的线，再按Delete/方向键 | 无悬空对象或旧图删除目标；重做后按最新锁定/显示状态重新判断能力。 |
+| P09 | 撤销当前线后按Delete/方向键；A留无效草稿转选B后Undo/Redo A | 无悬空目标；所有被删除/改位置的guide草稿均失效，非活动A也不会复活旧输入；未变草稿保留。 |
 | P10 | visible=true的完整文档进入只读viewer | 数据保留，实际画面无两类辅助线/命中层；导入可编辑副本后恢复。 |
+| P11 | 带非bottom队列的节点移动/左上resize，期间队列运行与内容变化，再保存/取消/提交/undo/redo | 节点与rowOrigin共同投影或恢复，含current.dock保留分支；队列新增行、内容与attempt进度保留，无额外几何历史。 |
+| P12 | A画布备份打包期间切到B，或同目标两个revision异步逆序完成 | A的数据、名称、ID与目标保持一致；同目标旧revision不覆盖新revision。 |
 | U01 | 真正空画布、全部guide隐藏，以及菜单/键盘/上下文/选区创建 | 管理入口始终可达，初始位置确定，创建可撤销，焦点落在可操作入口。 |
 | U02 | 参考线经过端口、对象边角、范围边角、正文 | 不抢走连线、resize、框选或文字操作；显式 guide handle 可用。 |
 | U03 | 位置 Enter/外点/内部 Tab/Esc，含空值、IME、关闭/换对象/锁定 | 有效值按边界结算，无效草稿按canvasId+guideId恢复；关闭不阻塞、不错误提交。 |
@@ -500,3 +543,21 @@ export type CanvasGuide = {
 另核对 [tldraw snapping](https://tldraw.dev/sdk-features/snapping) 的临时键与 resize 分工，以及 [React Flow Helper Lines](https://reactflow.dev/examples/interaction/helper-lines) 的集成说明。tldraw SDK 的[当前许可](https://tldraw.dev/community/license)不等同于开源许可，React Flow 该示例标为 Pro；二者只用于交互/架构对照，不作为本项目可直接复制的开源实现。
 
 ThoughtDAG 当前为 MIT。第一版自行实现共享内核和适配层，不导入上述编辑器的运行时；如后续复用具体代码，按该提交、该文件的许可及声明处理，而不是只看仓库首页。Ctrl 交互仲裁、主对象多选 resize、连续输入分段、独立 guide 保存和本项目验收参数，是本设计结合现有代码作出的决策。
+
+## 13. 设计复核记录
+
+2026-12-14 对首次正式设计进行源码与数值复核，修正以下契约缺口：
+
+| 问题 | 已修订的契约 | 对应验收 |
+| --- | --- | --- |
+| 由主对象尺寸差反推输入会丢失夹紧后的拖动量或未用轴 | 显式保留 naturalInput，无修正常态直接消费自然增量；约束多解以自然输入为参考。 | R04、R12 |
+| 相对误差随绝对坐标放大，可能画假对齐线 | 采用机器精度量级容差，并限制最终屏幕残差。 | G12 |
+| 不可行的历史比例与尺寸界限冲突 | 沿用既有 correctedBounds 恢复，不为吸附另建比例规则。 | R13 |
+| 生成完成时 pushHistory 捕获 live 手势中间态 | 按画布隔离事务所有者，历史/保存读取已提交几何视图，后台内容折叠保留。 | I07 |
+| 强制 flush 及联动队列绕过取消或几何投影 | 捕获即隔离；切换/隐藏先取消；节点与派生 rowOrigin 共同处理。 | I08、P11 |
+| 将取消后 Undo 误写成统一终止，会多撤销前一动作 | 保留现有“完成活动手势，再执行一次历史命令”。 | I09 |
+| 非活动参考线草稿漏清、异步备份串画布/覆盖新结果、预览入口丢字段 | 按受影响guide集合清理草稿；冻结备份归属并排序写入；接通活动和已存预览链路。 | P03、P04、P09、P12 |
+
+复核用小型诊断脚本执行了基线 `node-geometry.ts`、`node-content-height.ts` 和 `history.ts` 的相关真实函数，外围依赖使用最小 fixture/stub。几何反例核对了输入夹紧、不可行比例和大坐标误判；历史反例核对了 `settleNode` 在拖动中间产生快照、取消后仍残留中间态的路径。这些结果证明原契约需要修订，不代表新的辅助线、事务隔离、浏览器交互或性能验收已经实现或通过。第 11 节仍是实现阶段的待执行验收标准。
+
+对应源码：[几何约束](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/node-geometry.ts)、[历史与生成结算](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/store/slices/history.ts)、[持久化与队列联动](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/store/index.ts)、[自动备份](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/local-backup.ts)、[画布库预览读取](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/use-library-preview.ts)。
