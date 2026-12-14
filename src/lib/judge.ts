@@ -67,7 +67,7 @@ export const JUDGE_LABELS: Record<JudgeProviderId, string> = {
 
 /** After an answer: is there something durable to remember, and what kind. */
 export interface MemoryVerdictJudged { durable: number; category: 'preference' | 'identity' | 'project' | 'none'; categoryP: number; stated: number; covers: string | null; coversP: number; provider: JudgeProviderId; model: string; calibrated: boolean }
-export async function decideMemory(question: string, response: string, existing: { id: string; text: string }[]): Promise<MemoryVerdictJudged> {
+export async function decideMemory(question: string, response: string, existing: { id: string; text: string }[], signal?: AbortSignal): Promise<MemoryVerdictJudged> {
   const criteria: Record<string, string> = Object.fromEntries(existing.slice(0, 40).map((m) => [m.id, m.text.slice(0, 160)]));
   criteria.none = 'no existing entry covers this';
   const r = await judge(
@@ -78,6 +78,7 @@ export async function decideMemory(question: string, response: string, existing:
       stated: { type: 'noul', instructions: 'Did the user state this about themselves in so many words in `exchange`, rather than it being inferred from their behaviour?' },
       covers: { type: 'choice', instructions: 'Which entry in `existing_entries`, if any, already covers the same topic as what `exchange` reveals (so an update fits better than a new entry)?', criteria },
     },
+    { signal },
   );
   const cat = r.answers.category; const cov = r.answers.covers;
   const category = (cat?.choice ?? 'none') as MemoryVerdictJudged['category'];
@@ -99,7 +100,7 @@ export type TakeawayKind = 'insight' | 'ruleout' | 'decision' | 'pivot' | 'open'
 export const CONCLUSIVE_LEVELS = ['speculative', 'leaning', 'definite', 'verified'] as const;
 /** At or above this level a plain step's takeaway is a conclusion worth a plaque line of its own. */
 export const CONCLUSIVE_SETTLED = 2;
-export async function decideTakeaway(question: string, response: string): Promise<{ kind: TakeawayKind; p: number; conclusive: number; conclusiveP: number; provider: JudgeProviderId; model: string; calibrated: boolean }> {
+export async function decideTakeaway(question: string, response: string, signal?: AbortSignal): Promise<{ kind: TakeawayKind; p: number; conclusive: number; conclusiveP: number; provider: JudgeProviderId; model: string; calibrated: boolean }> {
   const r = await judge({ exchange: { user: question.slice(0, 3000), assistant: response.slice(0, 4000) } }, {
     kind: { type: 'choice', instructions: 'What kind of move does `exchange` make in the line of thinking?', criteria: {
       ruleout: 'something is ruled out, rejected or shown not to work',
@@ -114,7 +115,7 @@ export async function decideTakeaway(question: string, response: string): Promis
       'definite: a clear conclusion, answer or decision is stated',
       'verified: the conclusion is backed by a result, test, measurement or evidence shown in the exchange',
     ] },
-  });
+  }, { signal });
   const a = r.answers.kind;
   const kind = (a?.choice ?? 'insight') as TakeawayKind;
   const c = r.answers.conclusive;
@@ -125,17 +126,17 @@ export async function decideTakeaway(question: string, response: string): Promis
 
 /** Does a question want a specific detail (excerpts help) or an overview (the dossier suffices)? */
 export const DETAIL_BAR = 0.5;
-export async function decideDetail(question: string): Promise<number> {
+export async function decideDetail(question: string, signal?: AbortSignal): Promise<number> {
   const r = await judge({ question: question.slice(0, 1500) }, {
     detail: { type: 'noul', instructions: 'Does `question` ask for a specific detail from the past — a number, a date, a decision, a file or path, what exactly was said or done — rather than an overview or general understanding of a subject?' },
-  });
+  }, { signal });
   return r.answers.detail?.noul ?? 1;
 }
 
 /** "Upstream changed": does the change bear on this answer, so it should be regenerated? */
 export interface StaleCase { id: string; question: string; answer: string; changes: { node: string; before: string; after: string }[] }
 export const STALE_BAR = 0.5;
-export async function decideStaleness(cases: StaleCase[]): Promise<Record<string, number>> {
+export async function decideStaleness(cases: StaleCase[], signal?: AbortSignal): Promise<Record<string, number>> {
   const state: Record<string, unknown> = {};
   const questions: Record<string, JudgeQuestion> = {};
   cases.forEach((c, i) => {
@@ -146,7 +147,7 @@ export async function decideStaleness(cases: StaleCase[]): Promise<Record<string
     };
     questions[`n${i}`] = { type: 'noul', instructions: `\`n${i}.answer\` was written when the content it depended on read as \`n${i}.upstream_changes[*].before\` (opening lines); that content now reads as \`after\`. Does the change bear on the answer — would the answer need to be different now — so that it should be regenerated?` };
   });
-  const r = await judge(state, questions);
+  const r = await judge(state, questions, { signal });
   return Object.fromEntries(cases.map((c, i) => [c.id, r.answers[`n${i}`]?.noul ?? 1]));
 }
 
@@ -265,17 +266,19 @@ export function cleanForJudge<T>(v: T): T {
 
 /** Ask the configured judge. Throws when none is configured or the call fails. */
 export async function judge(rawState: unknown, questions: Record<string, JudgeQuestion>, opts: { settings?: JudgeSettings; signal?: AbortSignal; timeoutMs?: number; force?: boolean } = {}): Promise<JudgeResult> {
+  opts.signal?.throwIfAborted();
   const s = opts.settings ?? judgeSettings();
   if (opts.force ? !judgeConfigured(s) : !judgeAvailable(s)) throw new Error('no judge configured');
   const state = cleanForJudge(rawState);
   const t0 = Date.now();
   if (effectiveProvider(s) === 'llm') {
     // a chat model writing JSON needs longer than a judge endpoint, but not a background call's three minutes
-    const r = await llmJudge(state, questions, Math.max(opts.timeoutMs ?? 0, LLM_JUDGE_TIMEOUT_MS));
+    const r = await llmJudge(state, questions, Math.max(opts.timeoutMs ?? 0, LLM_JUDGE_TIMEOUT_MS), opts.signal);
     return { provider: 'llm', model: r.model, answers: r.answers, ms: Date.now() - t0, calibrated: false };
   }
   const w = wireFor(s, state, questions);
-  const signal = opts.signal ?? AbortSignal.timeout(opts.timeoutMs ?? JUDGE_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? JUDGE_TIMEOUT_MS);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
   try {
     let res: Response;
     if (w.direct) {
@@ -296,6 +299,7 @@ export async function judge(rawState: unknown, questions: Record<string, JudgeQu
     const n = normalize(w.unwrap ? w.unwrap(parsed) : parsed);
     return { provider: effectiveProvider(s), model: n.model, answers: n.answers, usage: n.usage, ms: Date.now() - t0, calibrated: true };
   } catch (e) {
+    opts.signal?.throwIfAborted();
     // a judge that does not answer in time, or cannot be reached, is skipped for a while: every decision has a rule to fall back on
     const msg = signal.aborted ? t('judge.timeout') : (e instanceof Error ? e.message : String(e));
     if (!opts.force) trip(msg);
@@ -311,14 +315,14 @@ export async function judge(rawState: unknown, questions: Record<string, JudgeQu
 const LLM_JUDGE_TIMEOUT_MS = 30_000;
 
 /** The answers and the model that gave them (the background order may pass over the picked one). */
-async function llmJudge(state: unknown, questions: Record<string, JudgeQuestion>, timeoutMs: number): Promise<{ answers: Record<string, JudgeAnswer>; model: string }> {
+async function llmJudge(state: unknown, questions: Record<string, JudgeQuestion>, timeoutMs: number, signal?: AbortSignal): Promise<{ answers: Record<string, JudgeAnswer>; model: string }> {
   const spec = Object.entries(questions).map(([k, q]) => {
     if (q.type === 'noul') return `- "${k}" (noul): ${q.instructions} → {"noul": p(yes) in [0,1]}`;
     if (q.type === 'choice') return `- "${k}" (choice): ${q.instructions}\n  options: ${Object.entries(q.criteria).map(([o, d]) => `${o} = ${d}`).join('; ')} → {"choice": option, "probabilities": {option: p, ...} summing to 1}`;
     return `- "${k}" (score): ${q.instructions}\n  levels (index 0..${q.criteria.length - 1}): ${q.criteria.map((d, i) => `${i} = ${d}`).join('; ')} → {"probabilities": {"0": p, ...} summing to 1}`;
   }).join('\n');
   const prompt = `You are a decision function. Read the STATE, then answer every QUESTION with probabilities only. Output ONE JSON object whose keys are the question ids and whose values follow the shapes given. No prose, no markdown fences.\n\nSTATE:\n${typeof state === 'string' ? state : JSON.stringify(state)}\n\nQUESTIONS:\n${spec}`;
-  const { text, model } = await backgroundCall([{ role: 'user', content: prompt }], { timeoutMs });
+  const { text, model } = await backgroundCall([{ role: 'user', content: prompt }], { timeoutMs, signal });
   const m = /\{[\s\S]*\}/.exec(text);
   if (!m) throw new Error('the model returned no JSON');
   const j = JSON.parse(m[0]) as Record<string, Record<string, unknown>>;

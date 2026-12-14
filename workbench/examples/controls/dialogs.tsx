@@ -52,7 +52,7 @@ export const ProviderForm = dialog(WorkspaceSettings, '添加 API 连接', () =>
   ui().setApiKeyModalOpen(true, 'providers');
 });
 export const History = dialog(ReleaseNotesDialog, '查看版本记录', () => ui().setReleaseNotesOpen(true));
-export const ShareMenu = dialog(ShareDialog, '打开分享画布', () => ui().setShareDialogOpen(true));
+export const ShareMenu = dialog(ShareDialog, '打开「导出画布」', () => ui().setShareDialogOpen(true));
 export const TimelineList = dialog(TimelineOverview, '打开时间线', () => ui().setTimelineOverviewOpen(true));
 export const HighlightsList = dialog(Highlights, '打开高亮总览', () => ui().setHighlightsOverviewOpen(true));
 export const FilesList = dialog(Materials, '打开材料总览', () => ui().setMaterialsOverviewOpen(true));

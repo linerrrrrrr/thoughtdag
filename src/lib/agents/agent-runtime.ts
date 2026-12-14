@@ -21,6 +21,7 @@
 import type { ContextMessage, ImageAttachment, StreamCallbacks, ToolPrefs } from '../api';
 import type { ModelInfo } from '../use-models';
 import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, ThoughtNode } from '../../types';
+import { canResumeTextTurn } from '../context-policy';
 import { toast, useUiStore } from '../ui-store';
 import { preferredAgentEffort } from '../agent-effort';
 import { getCanvasStore } from '../../store';
@@ -271,6 +272,8 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   const cwd = await ensureCanvasWorkspace(projectId, 'agent').catch(() => null);
   if (!cwd) return undefined;
   const fresh = { cwd };
+  const settings = useUiStore.getState();
+  if (settings.explicitContextOnly) return fresh;
   const workspaceRevision = meta?.agentWorkspaceRevisions?.[runtime];
   if (!tail || typeof sessionCwd !== 'string' || !sameHostPath(sessionCwd, cwd)
     || tail.data.agentSession?.workspaceRevision !== workspaceRevision) return fresh;
@@ -306,6 +309,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
     const node = nodes.find((n) => n.id === id);
     if (!node) continue;
     const data = node.data;
+    if (runtime !== 'codex' && !canResumeTextTurn(settings, data)) return fresh;
     const recordedModel = data.generatedBy?.[data.responseIndex];
     if (anchor && (data.generationFailed || isInterruptedResponse(data) || data.includedAttachmentIds?.length
       || (recordedModel && runtimeOf(recordedModel) !== runtime)
@@ -353,10 +357,13 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
 /** The canvas's compiled messages, split for an agent that keeps its own
  *  history: the last user message is the question; everything before it is
  *  the context the canvas wired in, sent ahead of the question as one block. */
-export function compileForAgent(messages: ContextMessage[]): { question: string; context: string } {
+export function compileForAgent(messages: ContextMessage[], explicitContextOnly = false): { question: string; context: string } {
   const msgs = messages.filter((m) => m && typeof m.content === 'string' && m.content.trim());
   const last = msgs[msgs.length - 1];
   if (!last || last.role !== 'user') throw new Error('the last message must be the question');
+  if (explicitContextOnly) return {
+    question: last.content, context: msgs.slice(0, -1).map(m => `[${m.role}]\n${m.content}`).join('\n\n'),
+  };
   const system = msgs.slice(0, -1).filter((m) => m.role === 'system').map((m) => m.content.trim());
   const history = msgs.slice(0, -1).filter((m) => m.role !== 'system');
   const parts: string[] = [];
@@ -373,7 +380,7 @@ const handlers = new Map<string, (event: AgentEvent['event']) => void>();
 type CanvasTools = ReturnType<typeof createCanvasNodeTools>;
 // Imports can preserve node ids. Controls and tool grants belong to one canvas only.
 const nodeRunKey = (nodeId: string, projectId = useProjects.getState().activeId) => JSON.stringify([projectId, nodeId]);
-const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
+const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string; cwd: string; stop: () => void; explicitOnly: boolean; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
 
 // A live turn may have a question but no answer yet. Only disclose a public
 // update for turns actually included in this request, never their tool logs,
@@ -458,12 +465,14 @@ export async function steerAgentNode(nodeId: string, text: string, projectId?: s
   const prompt = text.trim();
   if (!prompt) throw new Error('Additional instructions cannot be empty.');
   if (!active || active.runtime !== 'codex' || !window.desktopAgents?.steer) throw new Error('This agent run is not ready to receive additional instructions.');
-  const files = await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId);
+  const explicitOnly = active.explicitOnly || useUiStore.getState().explicitContextOnly;
+  const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
+    : await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId);
   const input = files.note ? files.note + '\n\n' + prompt : prompt;
   if (nodeRuns.get(key) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
   const store = getCanvasStore(active.canvasId);
   if (!store || !store.getState().nodes.some(n => n.id === nodeId)) return;
-  if (nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt);
+  if (!explicitOnly && nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt);
   for (const f of files.targets) {
     const index = active.files.targets.findIndex(x => x.nodeId === f.nodeId && x.attachmentId === f.attachmentId);
     if (index < 0) active.files.targets.push(f);
@@ -631,9 +640,10 @@ export async function agentCallStream(
   };
   const project = currentCanvas();
   const workspaceRevision = project?.agentWorkspaceRevisions?.[target.runtime];
-  const additionalDirectories = agentDirectories(project, cwd);
+  const explicitOnly = toolPrefs?.explicitContextOnly === true;
+  const additionalDirectories = explicitOnly ? [] : agentDirectories(project, cwd);
   const permissionMode = agentPermission(project, target.runtime);
-  if (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision)) route = undefined;
+  if (explicitOnly || (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision))) route = undefined;
   // Bind instructions to this turn, independently of the runtime's cwd or
   // extra folders. Keep them out of file material and canvas tool grants.
   const { agentRulesNodeId, agentRulesAttachmentId } = project ?? {};
@@ -641,33 +651,34 @@ export async function agentCallStream(
   const checkSettings = () => {
     signal?.throwIfAborted();
     const latest = currentCanvas();
-    if ((nodeId && (latest?.agentRulesNodeId !== agentRulesNodeId || latest?.agentRulesAttachmentId !== agentRulesAttachmentId
+    if ((!explicitOnly && nodeId && (latest?.agentRulesNodeId !== agentRulesNodeId || latest?.agentRulesAttachmentId !== agentRulesAttachmentId
       || (agentRulesNodeId && rulesBody(latest, store.getState().nodes) !== savedRules)))
       || latest?.agentWorkspaceRevisions?.[target.runtime] !== workspaceRevision || agentPermission(latest, target.runtime) !== permissionMode) {
       throw new DOMException('Agent settings changed', 'AbortError');
     }
   };
   let rules = '';
-  if (nodeId && agentRulesNodeId) {
+  if (!explicitOnly && nodeId && agentRulesNodeId) {
     const { canvasAgentRules } = await import('./canvas-rules');
     rules = await canvasAgentRules(canvasId);
     savedRules = rulesBody(project, store.getState().nodes);
     checkSettings();
   }
   const turnMessages = withCanvasRules(messages, rules, project);
-  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, store.getState().nodes, nodeId, images) : undefined;
-  const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages);
+  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, explicitOnly ? [] : store.getState().nodes, nodeId, images) : undefined;
+  const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages, explicitOnly);
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
     ...(images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : [])]);
   const canvasQuestion = store.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
-  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId);
-  const canvasTools = native && canvasId && nodeId
+  const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
+    : await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId);
+  const canvasTools = !explicitOnly && native && canvasId && nodeId
     ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal, queueRun ? store : undefined)
     : undefined;
-  const materials = [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages, store.getState().nodes)].filter(Boolean).join('\n\n');
+  const materials = explicitOnly ? '' : [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages, store.getState().nodes)].filter(Boolean).join('\n\n');
   signal?.throwIfAborted();
   if (native) {
     if (materials) {
@@ -676,7 +687,7 @@ export async function agentCallStream(
       native.history.mappings.push({ nodeId: null, revision: await nodeHistoryRevision(materials, ''), itemStart, itemEnd: itemStart + 1, representation: 'messages' });
       native.history.fingerprint = await historyFingerprint(native.history.items, native.instructions);
     }
-    await selectCodexBase(native.history, native.instructions, store.getState().nodes, cwd, workspaceRevision);
+    if (!explicitOnly) await selectCodexBase(native.history, native.instructions, store.getState().nodes, cwd, workspaceRevision);
   }
   // Continued text sessions inherit their own history, but must receive
   // the current canvas rules even when no ancestor messages are replayed.
@@ -704,7 +715,7 @@ export async function agentCallStream(
       ...(files.office && { reviewOffice: true }),
       nativePermissions: permissionMode === 'native',
       permissionMode, additionalDirectories,
-      ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode } }),
+      ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode, ...(explicitOnly && { explicitContextOnly: true }) } }),
       canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
       ...(files.targets.length > 0 && canvasId && {
         managedFileDirs: [...new Set(files.targets.flatMap(f => [f.path, f.previewPath]).map(p => p.replace(/[\\/][^\\/]+$/, '')))],
@@ -741,7 +752,7 @@ export async function agentCallStream(
         }).finally(() => { stopPending = false; });
       };
       signal?.addEventListener('abort', stop, { once: true });
-      if (key && !signal?.aborted) nodeRuns.set(key, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools, queueRun });
+      if (key && !signal?.aborted) nodeRuns.set(key, { runId, runtime: target.runtime, canvasId, cwd, stop, explicitOnly, files, canvasTools, queueRun });
       callbacks?.onRunStarted?.();
       const respondToTool = canvasToolResponder(canvasTools, () =>
         !ended && !signal?.aborted && !!key && nodeRuns.get(key)?.runId === runId);

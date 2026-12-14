@@ -264,6 +264,7 @@ export interface StreamCallbacks {
 }
 
 export interface ToolPrefs {
+  explicitContextOnly?: boolean;
   web?: boolean;
   scholar?: boolean;
   mcp?: boolean;
@@ -322,7 +323,7 @@ export async function llmCallStream(
     if (direct && modelId) {
       await guardDirectVision(modelId, imgs);
       callbacks?.onDispatch?.({ messages: contextMessages, images: imgs ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'direct' });
-      return directLlmStream(direct, modelId, contextMessages, chunkCb, signal, imgs, cbs, toolPrefs?.web);
+      return directLlmStream(direct, modelId, contextMessages, chunkCb, signal, imgs, cbs, toolPrefs?.web, toolPrefs?.explicitContextOnly);
     }
     callbacks?.onDispatch?.({ messages: contextMessages, images: imgs ?? [], model: modelId ?? '', toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
     return proxyStream(imgs, chunkCb);
@@ -373,13 +374,14 @@ export async function llmCallStream(
       body: JSON.stringify({
         messages: contextMessages,
         images: imgs?.length ? imgs : undefined,
+        ...(toolPrefs?.explicitContextOnly && { explicitContextOnly: true }),
         webSearch: toolPrefs?.web,
         scholarSearch: toolPrefs?.scholar,
         mcpTools: toolPrefs?.mcp,
-        ...(useUiStore.getState().searchEnginePref !== 'server'
+        ...(!toolPrefs?.explicitContextOnly && useUiStore.getState().searchEnginePref !== 'server'
           ? { searchEngine: useUiStore.getState().searchEnginePref }
           : {}),
-        ...(useUiStore.getState().anysearchKey ? { anysearchKey: useUiStore.getState().anysearchKey } : {}),
+        ...(!toolPrefs?.explicitContextOnly && useUiStore.getState().anysearchKey ? { anysearchKey: useUiStore.getState().anysearchKey } : {}),
         model: modelOverride || useUiStore.getState().selectedModel || undefined,
         providers: statelessProviders(),
         ...(harness ? { harness } : {}),

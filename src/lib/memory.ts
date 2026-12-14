@@ -2,6 +2,7 @@ import type { ContextMessage } from './api';
 import { backgroundCall } from './background-model';
 import { getModelsOnce } from './use-models';
 import { toast, useUiStore } from './ui-store';
+import { contextSignal, usesMemory } from './context-policy';
 import { whyBridge } from './why-bridge';
 import { t, fmt } from '../i18n';
 import { judgeAvailable, decideMemory, MEMORY_DURABLE_BAR, MEMORY_PROJECT_BAR, MEMORY_STATED_BAR } from './judge';
@@ -12,11 +13,11 @@ import { profileLines, docLines, mergeIntoDoc, restoreDoc, addInbox, migrateLega
 // 2026-09-25:
 //   - the model decides what to WRITE (a cheap background judge per turn);
 //   - what it writes goes to one of three places: the preferences document,
-//     the identity document (both ride the system layer whole), or — for
+//     the identity document (both sent together when enabled), or — for
 //     project facts — the topic's dossier (merged on the next update; the
 //     inbox when no topic claims it). Documents are rewritten, not appended;
 //   - writes announce themselves (toast with undo): visible ≠ manual;
-//   - one global switch, ON by default; the memory page is the only place
+//   - enabled by default unless the explicit-only policy overrides it; use Memory
 //     to curate; every dossier sentence carries its sources;
 //   - paradigm machine steps never receive memories (experimental control).
 
@@ -56,9 +57,9 @@ export interface MemoryCanvas { id: string; name: string }
 
 /** The [Memory] context block: the two documents, or null when disabled/empty. */
 export function memoryContextBlock(): ContextMessage | null {
+  if (!usesMemory(useUiStore.getState())) return null;
   migrateLegacyMemories();
-  const { memoryEnabled, profile } = useUiStore.getState();
-  if (!memoryEnabled) return null;
+  const { profile } = useUiStore.getState();
   const idn = docLines(profile.identity);
   const pref = docLines(profile.preferences);
   if (!idn.length && !pref.length) return null;
@@ -73,6 +74,7 @@ export function memoryContextBlock(): ContextMessage | null {
 
 /** Rough token weight of the enabled documents (panel display). */
 export function memoryTokens(countTokens: (s: string) => number): number {
+  if (!usesMemory(useUiStore.getState())) return 0;
   const { profile } = useUiStore.getState();
   return countTokens(profileLines(profile).join('\n'));
 }
@@ -135,15 +137,16 @@ function existingLines(): { id: string; text: string; kind: ProfileKind }[] {
 }
 
 /** A project fact goes to the dossier of the topic it belongs to, else the inbox. */
-async function fileProjectFact(text: string, from: string | undefined): Promise<void> {
+async function fileProjectFact(text: string, from: string | undefined, signal: AbortSignal): Promise<void> {
   const bridge = whyBridge();
   if (bridge) {
     try {
       const tt = await bridge.topics();
+      signal.throwIfAborted();
       if (tt.topics.length) {
         let best: { id: string; name: string; p: number } | null = null;
         if (judgeAvailable()) {
-          const of = await topicsOf(text, tt.topics);
+          const of = await topicsOf(text, tt.topics, signal);
           for (const tp of tt.topics) { const p = of[tp.id] ?? 0; if (p >= TOPIC_BAR && (!best || p > best.p)) best = { id: tp.id, name: tp.name, p }; }
         } else {
           const low = text.toLowerCase();
@@ -151,6 +154,7 @@ async function fileProjectFact(text: string, from: string | undefined): Promise<
           if (hit) best = { id: hit.id, name: hit.name, p: 1 };
         }
         if (best) {
+          signal.throwIfAborted();
           await bridge.dossierPending(best.id, { text, ...(from ? { from } : {}) });
           toast('info', fmt(t('memory.filedToDossier'), { name: best.name, t: text.slice(0, 50) }), 8000);
           return;
@@ -158,6 +162,7 @@ async function fileProjectFact(text: string, from: string | undefined): Promise<
       }
     } catch { /* the inbox takes it */ }
   }
+  signal.throwIfAborted();
   const item = addInbox(text, from);
   toast('info', fmt(t('memory.filedToInbox'), { t: text.slice(0, 60) }), 8000, {
     label: t('memory.undo'),
@@ -166,8 +171,8 @@ async function fileProjectFact(text: string, from: string | undefined): Promise<
 }
 
 /** A preference or identity fact is merged into its document; the toast can undo the rewrite. */
-async function mergeProfileFact(kind: ProfileKind, text: string, origin: FactOrigin): Promise<void> {
-  const { before } = await mergeIntoDoc(kind, text, origin);
+async function mergeProfileFact(kind: ProfileKind, text: string, origin: FactOrigin, signal: AbortSignal): Promise<void> {
+  const { before } = await mergeIntoDoc(kind, text, origin, signal);
   toast('info', fmt(t(kind === 'preferences' ? 'memory.mergedPreferences' : 'memory.mergedIdentity'), { t: text.slice(0, 60) }), 8000, {
     label: t('memory.undo'),
     run: () => restoreDoc(kind, before),
@@ -179,12 +184,13 @@ async function mergeProfileFact(kind: ProfileKind, text: string, origin: FactOri
  * the server's default model (cheap/free tier), never the flagship pick.
  */
 export function judgeMemory(question: string, response: string, canvas?: MemoryCanvas): void {
+  if (!usesMemory(useUiStore.getState()) || question.trim().length < 8) return;
+  const signal = contextSignal('memory');
   migrateLegacyMemories();
-  const { memoryEnabled } = useUiStore.getState();
-  if (!memoryEnabled || question.trim().length < 8) return;
   void (async () => {
     try {
       const bg = (await getModelsOnce())?.default ?? undefined;
+      signal.throwIfAborted();
       const existing = existingLines();
       let verdict: JudgeVerdict;
       if (judgeAvailable()) {
@@ -192,23 +198,24 @@ export function judgeMemory(question: string, response: string, canvas?: MemoryC
         // (durable? which kind? did the user say it? does a line cover
         // it?), and the model is called only to phrase what was admitted —
         // most exchanges never reach the model at all.
-        const d = await decideMemory(question, response, existing.slice(0, 40));
+        const d = await decideMemory(question, response, existing.slice(0, 40), signal);
         if (d.category === 'none') return;
         if (d.durable < (d.category === 'project' ? MEMORY_PROJECT_BAR : MEMORY_DURABLE_BAR)) return;
         if (d.category === 'identity' && d.stated < MEMORY_STATED_BAR) return;
         const ask = `Record the durable fact about the user that the exchange below reveals (kind: ${d.category}) as ONE short sentence in the language the user writes in. Output only the sentence.`;
-        const { text: raw } = await backgroundCall([{ role: 'user', content: `${ask}\n\nExchange:\nUser: ${question.slice(0, 2000)}\nAssistant: ${response.slice(0, 2000)}` }], { prefer: [bg] });
+        const { text: raw } = await backgroundCall([{ role: 'user', content: `${ask}\n\nExchange:\nUser: ${question.slice(0, 2000)}\nAssistant: ${response.slice(0, 2000)}` }], { prefer: [bg], signal });
         const text = raw.trim().split('\n').map((l) => l.trim()).find((l) => l.length > 1)?.replace(/^["“「]|["”」]$/g, '') ?? '';
         verdict = { action: d.covers ? 'update' : 'add', ...(d.covers ? { id: d.covers } : {}), text, category: d.category, evidence: d.stated >= MEMORY_STATED_BAR ? 'stated' : 'inferred' };
       } else {
         const listed = existing.slice(0, 40).map((m) => `${m.id}: ${m.text}`).join('\n') || '(none)';
         const { text: raw } = await backgroundCall([
           { role: 'user', content: `Existing memory entries:\n${listed}\n\nExchange:\nUser: ${question.slice(0, 2000)}\nAssistant: ${response.slice(0, 2000)}\n\n${JUDGE_PROMPT}` },
-        ], { prefer: [bg] });
+        ], { prefer: [bg], signal });
         const match = raw.match(/\{[\s\S]*\}/);
         if (!match) return;
         verdict = JSON.parse(match[0]) as JudgeVerdict;
       }
+      signal.throwIfAborted();
       if (verdict.action !== 'add' && verdict.action !== 'update') return;
       if (admissionCheck(verdict, existing, canvas) !== null) return;
       const text = (verdict.text ?? '').trim();
@@ -217,8 +224,8 @@ export function judgeMemory(question: string, response: string, canvas?: MemoryC
         const capKey = canvas?.id ?? '(none)';
         sessionAddCounts.set(capKey, (sessionAddCounts.get(capKey) ?? 0) + 1);
       }
-      if (category === 'project') await fileProjectFact(text, canvas?.name);
-      else await mergeProfileFact(category === 'identity' ? 'identity' : 'preferences', text, { evidence: verdict.evidence === 'stated' ? 'stated' : 'inferred', ...(canvas?.name ? { from: canvas.name } : {}) });
+      if (category === 'project') await fileProjectFact(text, canvas?.name, signal);
+      else await mergeProfileFact(category === 'identity' ? 'identity' : 'preferences', text, { evidence: verdict.evidence === 'stated' ? 'stated' : 'inferred', ...(canvas?.name ? { from: canvas.name } : {}) }, signal);
     } catch { /* background judge failures are silent by design */ }
   })();
 }

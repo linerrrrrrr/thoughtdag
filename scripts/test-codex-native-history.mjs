@@ -196,6 +196,20 @@ try {
     assert.equal(turn.effort, 'low');
     assert.ok(!('serviceTierForTurn' in turn));
   });
+  const strictStart = native.requests.length;
+  const strict = await native.run({
+    codexWorkspace: { permissionMode: 'native', explicitContextOnly: true },
+    canvasTools: true, additionalDirectories: [shared], instructions: '', codexHistory: history(prefix, { base }),
+  });
+  await strict.done;
+  check('explicit context starts fresh without canvas instructions, tool declarations or directory hints', () => {
+    const requests = native.requests.slice(strictStart);
+    assert.ok(!requests.some(r => r.method === 'thread/resume' || r.method === 'thread/fork'));
+    const start = requests.find(r => r.method === 'thread/start').params;
+    assert.ok(!Object.hasOwn(start, 'developerInstructions'));
+    assert.ok(!Object.hasOwn(start, 'dynamicTools'));
+    assert.equal(requests.find(r => r.method === 'turn/start').params.input[0].text, 'current question');
+  });
   const unsupported = await native.run({ model: { id: 'standard-model' }, codexHistory: undefined, effort: 'high', fast: true });
   await unsupported.done;
   check('unavailable reasoning and speed overrides do not cross model boundaries', () => {

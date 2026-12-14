@@ -161,25 +161,33 @@ try {
   assert.equal((await current()).question, '原问题');
   check('the role-free inspection line preserves tokens; panel question drafts suspend and cancel safely');
 
-  const requestConfirm = () => page.evaluate(() => {
-    window.__confirmResult = null;
-    window.__ui.setState({ confirmRequest: { title: '测试确认', message: '焦点决定 Enter 行为', danger: true, confirmLabel: '删除', resolve: value => { window.__confirmResult = value; } } });
-  });
-  await requestConfirm();
+  const requestConfirm = action => page.evaluate(async action => {
+    const { confirmDialog, confirmDeletion } = await import('/src/lib/ui-store.ts');
+    const options = { title: '测试确认', message: '焦点决定 Enter 行为' };
+    const request = action === 'delete' ? confirmDeletion(options)
+      : confirmDialog({ ...options, danger: true, confirmLabel: '重启' });
+    window.__confirmRequest = request;
+  }, action);
+  await requestConfirm('restart');
   const confirm = page.getByRole('alertdialog');
   await confirm.waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '取消');
+  await requestConfirm('delete');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '删除');
+  await requestConfirm('restart');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '取消');
   await page.keyboard.press('Enter');
   await confirm.waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => window.__confirmResult), false);
-  await requestConfirm();
-  await page.keyboard.press('Shift+Tab');
-  assert.ok(await confirm.evaluate(el => el.contains(document.activeElement)));
+  assert.equal(await page.evaluate(() => window.__confirmRequest), false);
+  await requestConfirm('delete');
   await page.keyboard.press('Tab');
-  assert.ok(await confirm.evaluate(el => el.contains(document.activeElement)));
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '取消');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '删除');
   await page.keyboard.press('Escape');
-  assert.equal(await page.evaluate(() => window.__confirmResult), false);
-  check('danger confirmation defaults to Cancel, respects Enter focus, traps Tab, and Escape cancels');
+  await confirm.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.__confirmRequest), false);
+  check('replacing a confirmation resets focus to Delete or Cancel, Tab stays inside, and Escape cancels');
 
   assert.deepEqual(writes, [], 'Dismissal must never cause API writes');
   assert.deepEqual(errors, [], 'No page errors');

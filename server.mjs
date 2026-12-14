@@ -236,7 +236,7 @@ function resolveModel(modelId, hasImages, reqProviders) {
 }
 
 // Convert our wire format ({role, content}[] + images[]) to AI SDK inputs.
-// Base directive prepended to EVERY generation: models default to their
+// Standard requests add a base directive: models default to their
 // training-cutoff sense of "now" (bad for temporal questions and search
 // decisions), drift into English on weak models, and would otherwise echo
 // the canvas' provenance markers back into answers.
@@ -251,7 +251,7 @@ function baseDirective() {
 // System messages are lifted into the top-level `system` option (AI SDK v7
 // rejects system roles inside `messages`); images attach to the last user
 // message, like the previous pi-ai bridge.
-function toSdkPrompt(messages, images) {
+function toSdkPrompt(messages, images, explicitContextOnly = false) {
   const systemParts = [];
   const out = [];
   for (let i = 0; i < messages.length; i++) {
@@ -274,7 +274,7 @@ function toSdkPrompt(messages, images) {
       out.push({ role: m.role, content: m.content });
     }
   }
-  const system = [baseDirective(), ...systemParts].join('\n\n');
+  const system = (explicitContextOnly ? systemParts : [baseDirective(), ...systemParts]).join('\n\n') || undefined;
   return { system, messages: out };
 }
 
@@ -751,13 +751,12 @@ app.post('/api/judge', async (req, res) => {
     const parsed = new URL(String(url));
     if (!/^https?:$/.test(parsed.protocol)) throw new Error('Only http(s) URLs are supported');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 60000);
+    res.once('close', () => { if (!res.writableFinished) controller.abort(); });
     const r = await fetch(parsed.href, {
-      method: 'POST', signal: controller.signal,
+      method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
       headers: { 'Content-Type': 'application/json', ...(headers && typeof headers === 'object' ? headers : {}) },
       body: JSON.stringify(body ?? {}),
     });
-    clearTimeout(timer);
     const text = await r.text();
     res.status(r.status).type('application/json').send(text || '{}');
   } catch (e) {
@@ -1084,6 +1083,7 @@ app.post('/api/claude', async (req, res) => {
 // SSE streaming endpoint. The model decides on its own which tools to use
 // and when; `webSearch: false` / `scholarSearch: false` hide tool groups.
 app.post('/api/stream', async (req, res) => {
+  const explicitContextOnly = req.body.explicitContextOnly === true;
   const { messages, model: modelId, images, webSearch, scholarSearch, mcpTools, searchEngine, providers, anysearchKey } = req.body;
   const resolved = resolveModel(modelId || DEFAULT_MODEL, images && images.length > 0, providers);
   if (!resolved) {
@@ -1116,12 +1116,12 @@ app.post('/api/stream', async (req, res) => {
   // variant searches instead — and the web TOOL stands down (never both,
   // that would run two searches for one question). An explicit 'anysearch'
   // or 'deepseek' engine pref keeps the tool loop instead.
-  const gatewayOnline = !ZHIPU_KEY && webSearch !== false && !!entry.online && searchEngine !== 'anysearch' && searchEngine !== 'deepseek';
+  const gatewayOnline = !explicitContextOnly && !ZHIPU_KEY && webSearch !== false && !!entry.online && searchEngine !== 'anysearch' && searchEngine !== 'deepseek';
   // The gateway searches without tool pings — the UI would show nothing.
   // One frame up front lets it say "searching the web" and stamp the answer.
   if (gatewayOnline) res.write(`data: ${JSON.stringify({ gatewaySearch: true })}\n\n`);
 
-  const tools = makeTools(
+  const tools = explicitContextOnly ? undefined : makeTools(
     sources,
     (name, query) => {
       charsAtLastSearch = emittedChars;
@@ -1136,7 +1136,7 @@ app.post('/api/stream', async (req, res) => {
     }
   );
 
-  const prompt = toSdkPrompt(messages, images);
+  const prompt = toSdkPrompt(messages, images, explicitContextOnly);
   if (tools) {
     // Make sure the model always synthesizes after searching, with citation
     // numbers that match THIS answer's search results (earlier messages in
@@ -1309,7 +1309,7 @@ app.post('/api/stream', async (req, res) => {
         const original = resolveModel(reroutedFrom, false, providers);
         if (original) {
           res.write(`data: ${JSON.stringify({ imageFallback: { model: reroutedFrom } })}\n\n`);
-          const plainPrompt = toSdkPrompt(messages);
+          const plainPrompt = toSdkPrompt(messages, undefined, explicitContextOnly);
           const rescue = streamText({
             maxOutputTokens: MAX_OUTPUT_TOKENS,
             model: original.entry.model(),

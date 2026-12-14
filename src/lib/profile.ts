@@ -89,7 +89,7 @@ export function migrateLegacyMemories(): void {
  *  credential-like line comes in, and one fact may not take more than two
  *  lines away (then the fact is appended instead). Every line keeps or gets
  *  its provenance. Returns what it was and what it is, so a toast can undo. */
-export async function mergeIntoDoc(kind: ProfileKind, fact: string, origin: FactOrigin = { evidence: 'inferred' }): Promise<{ before: MemoryDoc; after: MemoryDoc }> {
+export async function mergeIntoDoc(kind: ProfileKind, fact: string, origin: FactOrigin = { evidence: 'inferred' }, signal?: AbortSignal): Promise<{ before: MemoryDoc; after: MemoryDoc }> {
   const before = useUiStore.getState().profile[kind];
   const lines = docLines(before);
   const now = new Date().toISOString();
@@ -100,7 +100,7 @@ export async function mergeIntoDoc(kind: ProfileKind, fact: string, origin: Fact
     const what = kind === 'preferences' ? 'how the user likes things done (language, style, format, tools, models)' : 'who the user is (role, field, expertise, long-term agenda)';
     const prompt = `A document of durable notes about one user — ${what} — one fact per line:\n\n${asDoc(lines)}\n\nA new fact was observed: "${fact}"\n\nRewrite the document so it includes the new fact: when it refines or contradicts an existing line, rewrite that line (the newest observation wins); otherwise add one line. Keep every line short and in the language the lines are written in; no duplicates, no headings, no commentary. Output the document lines only, each starting with "- ", then one last line "CHANGE: <one short sentence saying what changed>".`;
     const bg = (await getModelsOnce())?.default ?? undefined;
-    const { text: raw } = await backgroundCall([{ role: 'user', content: prompt }], { prefer: [bg] });
+    const { text: raw } = await backgroundCall([{ role: 'user', content: prompt }], { prefer: [bg], signal });
     const out = raw.split('\n').map((l) => l.trim());
     let newLines = out.filter((l) => /^[-•*]\s+/.test(l)).map((l) => l.replace(/^[-•*]\s+/, '').trim()).filter(Boolean);
     let change = out.find((l) => /^CHANGE:/i.test(l))?.replace(/^CHANGE:\s*/i, '').trim() || fact.slice(0, 80);
@@ -115,6 +115,7 @@ export async function mergeIntoDoc(kind: ProfileKind, fact: string, origin: Fact
     after = { text: asDoc(newLines), updatedAt: now, changelog: [...before.changelog, { at: now, note: change }].slice(-CHANGELOG_CAP), notes: carryNotes(before, newLines, origin, now) };
   }
   const st = useUiStore.getState();
+  signal?.throwIfAborted();
   st.setProfile({ ...st.profile, [kind]: after });
   return { before, after };
 }

@@ -1,4 +1,5 @@
-import type { AgentActivityEntry } from '../../types';
+import type { ActivityImage, AgentActivityEntry } from '../../types';
+import { isImageView, projectCodexTool, type MediaBudget } from '../../../runtime/agents/codex-tool-activity.mjs';
 
 // Import and live activity share the same display contract. Keep the public
 // record's text, not the short tool-attachment preview used by graph context.
@@ -8,7 +9,7 @@ const text = (value: unknown): string => typeof value === 'string' ? value : val
 const obj = (value: unknown): Item => value && typeof value === 'object' && !Array.isArray(value) ? value as Item : {};
 const time = (value: unknown): number | undefined => typeof value === 'number' ? value : typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : undefined;
 const statusOf = (item: Item): AgentActivityEntry['status'] =>
-  ['failed', 'declined', 'rejected', 'error'].includes(String(item.status)) || item.error || item.success === false || (typeof item.exitCode === 'number' && item.exitCode !== 0) ? 'failed'
+  ['failed', 'declined', 'rejected', 'error'].includes(String(item.status)) || item.error || item.failure || item.success === false || (typeof item.exitCode === 'number' && item.exitCode !== 0) ? 'failed'
     : ['interrupted', 'cancelled', 'canceled', 'incomplete'].includes(String(item.status)) ? 'interrupted'
       : ['inProgress', 'in_progress', 'running'].includes(String(item.status)) ? 'running' : 'completed';
 
@@ -28,7 +29,7 @@ export function boundedActivity(entry: AgentActivityEntry): AgentActivityEntry {
 }
 
 /** Project a public thread/read item, without inventing missing timing data. */
-export function publicCodexActivity(item: Item, fallbackId: string, fallbackTime = 0): AgentActivityEntry | null {
+export function publicCodexActivity(item: Item, fallbackId: string, fallbackTime = 0, budget?: MediaBudget): AgentActivityEntry | null {
   const type = String(item.type ?? '');
   if (!type || type === 'userMessage') return null;
   const common: AgentActivityEntry = {
@@ -45,10 +46,8 @@ export function publicCodexActivity(item: Item, fallbackId: string, fallbackTime
   } else if (type === 'commandExecution') patch = { kind: 'command', command: text(item.command), cwd: typeof item.cwd === 'string' ? item.cwd : undefined, output: text(item.aggregatedOutput), exitCode: typeof item.exitCode === 'number' ? item.exitCode : null, durationMs: typeof item.durationMs === 'number' ? item.durationMs : null, details: { commandActions: item.commandActions, processId: item.processId } };
   else if (type === 'fileChange') patch = { kind: 'file', details: { changes: item.changes }, ...(item.output != null ? { output: text(item.output) } : {}) };
   else if (type === 'plan') patch = { kind: 'plan', text: text(item.text), ...(Array.isArray(item.plan) ? { details: { plan: item.plan } } : {}) };
-  else if (type === 'mcpToolCall' || type === 'dynamicToolCall') patch = { kind: 'tool', title: item.server ? `${item.server}/${item.tool}` : text(item.tool), output: text(item.result ?? item.error ?? item.contentItems), details: { arguments: item.arguments, error: item.error }, durationMs: typeof item.durationMs === 'number' ? item.durationMs : null };
-  else if (['webSearch', 'imageView', 'imageGeneration', 'collabAgentToolCall', 'collabToolCall', 'subAgentActivity', 'sleep'].includes(type)) patch = { kind: 'tool', title: text(item.tool ?? item.name ?? type), text: text(item.query ?? item.path ?? item.prompt ?? item.agentPath ?? item.savedPath), ...(item.output != null ? { output: text(item.output) } : {}), details: item };
   else if (['contextCompaction', 'enteredReviewMode', 'exitedReviewMode'].includes(type)) patch = { kind: 'status', text: text(item.review), details: item };
-  else patch = { title: type, details: item };
+  else patch = projectCodexTool(item, budget) ?? { title: type, details: item };
   return boundedActivity({ ...common, ...patch });
 }
 
@@ -57,7 +56,10 @@ export function rolloutToolActivity(id: string, name: string, raw: string, start
   try { if (raw.length <= LIMIT) args = obj(JSON.parse(raw)); } catch { /* custom tools take plain text */ }
   const leaf = name.split(/[./]/).at(-1) ?? name;
   const entry: AgentActivityEntry = { id, kind: 'tool', sourceType: name, title: name, status: 'running', startedAt, details: { arguments: Object.keys(args).length ? args : raw } };
-  if (['exec_command', 'local_shell', 'shell', 'Shell', 'Bash'].includes(leaf)) {
+  if (isImageView(name)) {
+    entry.images = [{ path: typeof args.path === 'string' ? args.path : undefined }];
+    entry.cwd = cwd;
+  } else if (['exec_command', 'local_shell', 'shell', 'Shell', 'Bash'].includes(leaf)) {
     entry.kind = 'command';
     entry.command = text(args.cmd ?? args.command ?? raw);
     entry.cwd = text(args.workdir ?? args.cwd ?? cwd);
@@ -75,8 +77,13 @@ export function rolloutToolActivity(id: string, name: string, raw: string, start
   return boundedActivity(entry);
 }
 
-export function completeRolloutActivity(entry: AgentActivityEntry, output: string, endedAt: number): AgentActivityEntry {
+export function completeRolloutActivity(entry: AgentActivityEntry, output: string, endedAt: number,
+  { images = [], audio = [] }: { images?: ActivityImage[]; audio?: (string | null)[] } = {}): AgentActivityEntry {
   const exit = output.match(/(?:Process exited with code|Exit code:)\s*(-?\d+)/i);
-  const failed = exit ? Number(exit[1]) !== 0 : /^Error(?:\b|:)/i.test(output.trim());
-  return boundedActivity({ ...entry, output, endedAt, status: failed ? 'failed' : 'completed', ...(exit ? { exitCode: Number(exit[1]) } : {}) });
+  const failed = exit ? Number(exit[1]) !== 0 : /^Error(?:\b|:)/i.test(output.trim())
+    || (isImageView(entry.sourceType) && /^(?:unable to (?:locate|view|load)|failed to|cannot|could not)\b/i.test(output.trim()));
+  // A viewer's path and returned content describe the same first image.
+  if (images.length && entry.images?.[0]?.path) images[0] = { ...images[0], path: entry.images[0].path };
+  return boundedActivity({ ...entry, output, endedAt, status: failed ? 'failed' : 'completed',
+    ...(images.length && { images }), ...(audio.length && { audio }), ...(exit ? { exitCode: Number(exit[1]) } : {}) });
 }

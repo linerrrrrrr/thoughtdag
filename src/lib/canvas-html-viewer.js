@@ -6,6 +6,7 @@ import { readerDockGeometry } from './reader-dock';
 import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
 import { browserZoom, canvasZoom, screenZoom, uiRect, uiScale, uiViewport } from './ui-scale';
 import { handleFocusPanelTabKey } from './focus-panel-tabs';
+import { semanticZoomSnapshot } from './semantic-zoom-state';
 
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
@@ -47,13 +48,28 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
   const redrawEdges = bindOfflineEdges(flow, world);
   const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
   let right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
-  const shells = [...world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]')];
+  const shells = new Set(world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]'));
+  let semanticZoom = JSON.parse(flow.dataset.exportSemanticZoom);
+  const adaptive = [];
+  for (const { el } of boxes) {
+    if (!el.dataset.initialView) continue;
+    const shell = el.querySelector(':scope > [data-node-detail-level]');
+    if (!shell) continue;
+    const views = new Map([[el.dataset.initialView, shell]]);
+    for (const template of el.querySelectorAll(':scope > template[data-export-view]')) {
+      views.set(template.dataset.exportView, template.content.firstElementChild);
+    }
+    const ports = [...shell.querySelectorAll(':scope > :is(.react-flow__handle, [data-overview-ruler], .node-input-stem)')];
+    adaptive.push({ el, shell, views, ports });
+  }
   const dirtyShells = new Set();
   let geometryFrame = 0;
+  let viewChanged = false;
   function refreshGeometry() {
     geometryFrame = 0;
-    let resized = false;
+    let resized = viewChanged;
     for (const target of dirtyShells) {
+      if (!shells.has(target)) continue;
       const width = target.offsetWidth, height = target.offsetHeight;
       if (!width || !height) continue;
       target.style.setProperty('--node-shell-width', width + 'px');
@@ -66,12 +82,13 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
         if (box.minimapRect.width.baseVal.value !== mapWidth) box.minimapRect.setAttribute('width', mapWidth);
         if (box.minimapRect.height.baseVal.value !== mapHeight) box.minimapRect.setAttribute('height', mapHeight);
       }
-      if (width === box.width && height === box.height) continue;
+      if (!viewChanged && width === box.width && height === box.height) continue;
       box.width = width;
       box.height = height;
       updateOfflineSidePorts(target, height);
       resized = true;
     }
+    viewChanged = false;
     dirtyShells.clear();
     if (resized) {
       right = Math.max(...boxes.map(b => b.x + b.width));
@@ -87,6 +104,35 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
   const shellObserver = new ResizeObserver(entries => queueGeometry(entries.map(entry => entry.target)));
   for (const card of shells) {
     shellObserver.observe(card, { box: 'border-box' });
+  }
+  function updateDetail(logicalZoom) {
+    const previous = semanticZoom;
+    // Wheel deltas can land a fraction of a floating-point step below a boundary.
+    semanticZoom = semanticZoomSnapshot(Number(logicalZoom.toFixed(10)), previous);
+    const { tier, level } = semanticZoom;
+    if (tier === previous.tier && (tier !== 'map' || level === previous.level)) return;
+    flow.dataset.zoomTier = tier;
+    for (const card of adaptive) {
+      const view = tier === 'map' && level === 3 && card.views.has('preview') ? 'preview' : tier;
+      const next = card.views.get(view);
+      if (!next || next === card.shell) continue;
+      const focused = card.shell.contains(document.activeElement);
+      shellObserver.unobserve(card.shell);
+      shells.delete(card.shell);
+      for (const port of card.ports) {
+        if (port.classList.contains('tdag-auto-handle')) port.classList.toggle('tdag-handle-lg', next.hasAttribute('data-node-overview-surface'));
+      }
+      next.prepend(...card.ports);
+      // An open reading panel can outlive the button that launched it.
+      if (trigger && card.shell.contains(trigger)) trigger = card.el;
+      if (detailTrigger && card.shell.contains(detailTrigger)) detailTrigger = next.querySelector('[data-node-details]') ?? card.el;
+      card.shell.replaceWith(next);
+      card.shell = next;
+      shells.add(next);
+      shellObserver.observe(next, { box: 'border-box' });
+      if (focused) card.el.focus({ preventScroll: true });
+      viewChanged = true;
+    }
   }
   let trigger, opened, detailTrigger, moved = false;
   let panEnabled = flow.querySelector('.react-flow__controls-pan')?.getAttribute('aria-pressed') === 'true';
@@ -118,6 +164,7 @@ import { handleFocusPanelTabKey } from './focus-panel-tabs';
       for (const [name, value] of Object.entries(variables(logical))) {
         flow.style.setProperty(name, value);
       }
+      updateDetail(logical);
       queueGeometry(shells);
       for (const { element, width, topSpace, naturalWidth, naturalHeight } of frameHeaders) {
         const scale = frameHeaderScale(logical, width, topSpace, naturalWidth, naturalHeight);

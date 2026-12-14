@@ -134,9 +134,8 @@ export function toolAttachments(turn: Pick<RunnerTurn, 'tools'>): Attachment[] {
 }
 
 /** A turn's work on its node: the tool steps as attachments, left out of
- *  downstream context until the person turns them on (an agent's tool
- *  traffic runs many times its answer; the files it touched still travel
- *  as one pointer line), and the thinking it spent, as a count. */
+ *  downstream context, including file pointers, until enabled. Thinking
+ *  stays on the node as a count. */
 export function seatTurnWork(node: ThoughtNode, turn: Pick<RunnerTurn, 'tools' | 'reasoningTokens' | 'activity' | 'at' | 'durationMs'>): void {
   node.data.attachments = toolAttachments(turn);
   node.data.excludedAttachmentIds = node.data.attachments.map((a) => a.id);

@@ -13,7 +13,7 @@ import { openNodeFile } from '../lib/node-files';
 import { getNodeDisplayName } from '../lib/node-display-name';
 import { pendingOfficeSessions } from '../lib/office-document-session';
 import { isPdfDocumentSaving } from '../lib/pdf-document-cache';
-import { confirmDialog, toast, useUiStore } from '../lib/ui-store';
+import { confirmDeletion, toast, useUiStore } from '../lib/ui-store';
 import { screenToUi, uiRect } from '../lib/ui-scale';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -322,8 +322,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     checkEdits();
     const message = fmt(t(folder ? 'canvasFiles.trashFolder' : 'canvasFiles.trashFile'), { name })
       + (linked.size ? '\n' + fmt(t('canvasFiles.keepNodes'), { n: linked.size }) : '');
-    if (!await confirmDialog({ title: t(folder ? 'canvasFiles.deleteFolder' : 'canvasFiles.deleteFile'),
-      message, confirmLabel: t('common.delete'), danger: true })) return;
+    if (!await confirmDeletion({ title: t(folder ? 'canvasFiles.deleteFolder' : 'canvasFiles.deleteFile'), message })) return;
     checkEdits();
     await canvasFiles(canvasId, { op: 'treeDelete', path, expectedStamp: info.stamp });
     if (clipboard && containsPath(path, clipboard.path)) useFilePanel.setState({ clipboard: undefined });

@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { currentHighlights } from '../lib/question-passages';
 import type { ThoughtNode } from '../types';
-import { confirmDialog, useUiStore } from '../lib/ui-store';
+import { confirmDeletion, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { effectiveNodeGeometry, nodeGeometryMinimum } from '../lib/node-geometry';
 import { updateSummaries } from '../lib/ladder-reselect';
@@ -242,9 +242,9 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
         && useProjects.getState().activeId === project && !useProjects.getState().switching;
       confirmingMerge.current = true;
       try {
-        const confirmed = await confirmDialog({ title: t('toolbar.mergeDelete'),
+        const confirmed = await confirmDeletion({ title: t('toolbar.mergeDelete'),
           message: fmt(t('toolbar.mergeDeleteConfirm'), { n: contentIds.length }),
-          confirmLabel: t('toolbar.mergeDelete'), danger: true });
+          confirmLabel: t('toolbar.mergeDelete') });
         if (!confirmed || !current() || !await runnableDeletionReady(contentIds) || !current()) return;
       } finally {
         confirmingMerge.current = false;
@@ -264,8 +264,8 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const deleteSelection = async () => {
     const canvasId = useProjects.getState().activeId;
     if (!await runnableDeletionReady(contentIds)) return;
-    const confirmed = await confirmDialog({ title: ti('confirm.deleteNodesTitle'),
-      message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }), confirmLabel: ti('common.delete'), danger: true });
+    const confirmed = await confirmDeletion({ title: ti('confirm.deleteNodesTitle'),
+      message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }) });
     if (!confirmed || useProjects.getState().activeId !== canvasId || !await runnableDeletionReady(contentIds)) return;
     batchDelete(contentIds);
   };

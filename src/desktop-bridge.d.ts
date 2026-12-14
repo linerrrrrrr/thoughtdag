@@ -115,7 +115,7 @@ interface DesktopAgentRunRequest {
   /** User-selected directories in addition to the host-managed canvas workspace. */
   additionalDirectories?: string[];
   /** Canvas Codex runs pass their permission mode directly, leaving their external folder unmanaged. */
-  codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode };
+  codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode; explicitContextOnly?: boolean };
   /** This run has a live canvas that can handle native node tool calls. */
   canvasTools?: boolean;
   reviewOffice?: boolean;

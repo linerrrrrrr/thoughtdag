@@ -352,9 +352,8 @@ async function check(browser, url, options) {
       '.react-flow__node[data-id="compact"] .node-overview-name',
       '[data-frame-header] .truncate', '[data-edge-label-for="observations"] [data-edge-annotation]', '.canvas-project-button',
     ];
-    for (const zoom of [afterZoom, .5, .22, .12, .04, options.camera.zoom]) {
-      // A wheel gesture keeps the same exported card projection and exercises
-      // the standalone viewer without exposing an internal camera API.
+    for (const zoom of [afterZoom, .5, .76, .85, .22, .12, .04, .36, options.camera.zoom]) {
+      // Drive the standalone file through both hysteresis bands using wheel gestures.
       if (zoom !== afterZoom) await page.locator('.react-flow').evaluate((flow, target) => {
         const current = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
         flow.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log2(target / current) / .002, ctrlKey: true, cancelable: true }));
@@ -369,6 +368,12 @@ async function check(browser, url, options) {
       await editor.locator('.react-flow__node[data-id="next-row"]').waitFor({ state: 'attached' });
       await editor.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
       await Promise.all([settle(editor), settle(page)]);
+      const detail = (surface, id) => surface.locator(`.react-flow__node[data-id="${id}"] [data-node-detail-level]`).evaluate(el =>
+        [el.dataset.nodeDetailLevel, el.querySelector('[data-node-overview]')?.dataset.overviewDetail]);
+      const liveDetail = await detail(editor, 'record');
+      for (const id of ['record', 'outside']) {
+        assert.deepEqual(await detail(page, id), liveDetail, 'Visible and initially offscreen notes follow the editor at ' + zoom);
+      }
       // Query by paint color so this comparison is independent of the exporter's ID mapping.
       const minimapBoxes = surface => surface.locator('.react-flow__minimap-node[x="510"][y="540"]').evaluateAll(rects =>
         rects.map(rect => [getComputedStyle(rect).fill, rect.width.baseVal.value, rect.height.baseVal.value])

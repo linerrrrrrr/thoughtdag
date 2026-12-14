@@ -1,6 +1,7 @@
 import { Wrench } from 'lucide-react';
 import { useStore } from '../../store';
 import { useT, fmt } from '../../i18n';
+import { useUiStore } from '../../lib/ui-store';
 import { isViewerMode } from '../../lib/viewer';
 import { turnComposition } from '../../lib/turn-insight';
 import type { ThoughtData } from '../../types';
@@ -13,11 +14,13 @@ import type { ThoughtData } from '../../types';
 export default function HandoffLine({ nodeId, data }: { nodeId: string; data: ThoughtData }) {
   const t = useT();
   const setToolRecordForwarded = useStore((s) => s.setToolRecordForwarded);
+  const explicitOnly = useUiStore(s => s.explicitContextOnly);
   const c = turnComposition(data);
   if (!c) return null;
-  const on = c.toolForwarded !== 'none';
-  const label = c.toolForwarded === 'all' ? t('handoff.on')
-    : c.toolForwarded === 'none' ? t('handoff.off')
+  const forwarded = explicitOnly ? 'none' : c.toolForwarded;
+  const on = forwarded !== 'none';
+  const label = forwarded === 'all' ? t('handoff.on')
+    : forwarded === 'none' ? t('handoff.off')
     : fmt(t('handoff.some'), { k: c.toolStepsForwarded, n: c.toolSteps });
 
   return (
@@ -29,10 +32,10 @@ export default function HandoffLine({ nodeId, data }: { nodeId: string; data: Th
         </span>
         <button
           onClick={() => setToolRecordForwarded(nodeId, c.toolForwarded !== 'all')}
-          disabled={isViewerMode}
+          disabled={isViewerMode || explicitOnly}
 
           className={`text-control px-2 py-0.5 rounded-tag shrink-0 transition-colors ${on ? 'bg-warm/15 text-warm hover:bg-warm/25' : 'bg-line text-ink-muted hover:bg-warm/10 hover:text-warm'}`}
-          data-handoff-toggle={c.toolForwarded}
+          data-handoff-toggle={forwarded}
         >
           {label}
         </button>

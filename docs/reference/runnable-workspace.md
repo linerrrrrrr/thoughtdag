@@ -75,7 +75,7 @@ Python 脚本、Notebook 单元格和命令节点保留各自的现有用途。�
 - 输入、保存/取消、诊断区域、编辑器内菜单和尺寸控制属于完整编辑边界。IME 组合输入期间不得触发 Enter/Esc 业务命令。
 - 编辑器中的 Delete、Backspace、选择全部、撤销和重做由编辑器处理。画布快捷键不能删除或移动正在编辑的节点。
 - 运行和保存是独立的明确动作。已有输出可以保留，但不得显示成未执行新代码的结果。
-- 删除使用既有危险操作样式与确认机制；确认默认焦点在取消。删除后通过画布撤销恢复节点与既有连线。
+- 删除确认框沿用危险操作样式，默认聚焦「删除」。删除后通过画布撤销恢复节点与既有连线。
 - 新组件、字号边界和自定义光标必须进入现有注册表；不在组件局部另造字号或光标体系。
 
 ## 验收场景
@@ -112,7 +112,7 @@ npm run typography:check
 
 `test-runnable-nodes-ui.mjs` 保留真实本地进程覆盖。`test-runnable-workspace-ui.mjs` 使用独立工作目录和可控运行传输，重点验证草稿、尺寸、详情、删除与执行状态的组合路径。浏览器测试顺序运行，避免资源争用影响交互判断。若修改影响画布平移、可见节点渲染或返回编辑，继续按[优化验收](./optimization-checks.md)进行同环境基准对照。
 
-规范来源：[交互标准](./interaction-contract.md)、[设计语言](../../DESIGN.md)、[设计验收](./design-acceptance.md)。
+规范来源：[交互标准](./interaction-contract.md)、[设计语言](https://github.com/linerrrrrrr/thoughtdag/blob/main/DESIGN.md)、[设计验收](./design-acceptance.md)。
 
 ## 实测验证（2026-12-08）
 

@@ -556,7 +556,7 @@ async function ownRequest(target, body, stream, left) {
   const { provider, model } = target
   // OpenRouter searches through its `:online` variant and takes a reasoning switch
   const openrouter = isOpenRouterURL(provider.baseURL)
-  const id = openrouter && body?.webSearch && !model.endsWith(':online') ? `${model}:online` : model
+  const id = openrouter && !body?.explicitContextOnly && body?.webSearch && !model.endsWith(':online') ? `${model}:online` : model
   const messages = ownMessagesOf(body)
   const headers = { 'content-type': 'application/json', ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}), ...(openrouter ? { 'HTTP-Referer': 'https://github.com/chenxiachan/thoughtdag', 'X-Title': 'ThoughtDAG' } : {}) }
   const send = async (thinking) => {
@@ -815,6 +815,9 @@ function compileForAgent(body) {
   if (msgs.length === 0) throw new HttpError(400, 'messages: nothing to send')
   const last = msgs[msgs.length - 1]
   if (last.role !== 'user') throw new HttpError(400, 'the last message must be the user\'s question')
+  if (body.explicitContextOnly === true) return {
+    question: last.content, context: msgs.slice(0, -1).map(m => `[${m.role}]\n${m.content}`).join('\n\n'),
+  }
   const system = msgs.slice(0, -1).filter(m => m.role === 'system').map(m => m.content.trim())
   const history = msgs.slice(0, -1).filter(m => m.role !== 'system')
   const parts = []
@@ -1026,8 +1029,8 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
   // the exact point named by its user-message id, so later
   // turns (including sibling work) cannot leak into the branch. Otherwise a
   // fresh session receives the compiled canvas context.
-  const continueId = typeof body?.harness?.session === 'string' && body.harness.session ? body.harness.session : null
-  const forkId = typeof body?.harness?.forkSession === 'string' && body.harness.forkSession ? body.harness.forkSession : null
+  const continueId = !body.explicitContextOnly && typeof body?.harness?.session === 'string' && body.harness.session ? body.harness.session : null
+  const forkId = !body.explicitContextOnly && typeof body?.harness?.forkSession === 'string' && body.harness.forkSession ? body.harness.forkSession : null
   const forkAnchor = typeof body?.harness?.forkAnchor === 'string' && body.harness.forkAnchor ? body.harness.forkAnchor : null
   let sessionId = null
   let forkedFrom = null
@@ -1378,7 +1381,9 @@ export async function apply(ctx, config) {
         const target = typeof body?.url === 'string' ? body.url.trim() : ''
         if (!/^https?:\/\//i.test(target)) return sendJson(res, 400, { error: 'url must be http(s)' })
         try {
-          const r = await fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(body.headers && typeof body.headers === 'object' ? body.headers : {}) }, body: JSON.stringify(body.body ?? {}), signal: AbortSignal.timeout(60000) })
+          const left = new AbortController()
+          res.once('close', () => { if (!res.writableFinished) left.abort() })
+          const r = await fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(body.headers && typeof body.headers === 'object' ? body.headers : {}) }, body: JSON.stringify(body.body ?? {}), signal: AbortSignal.any([left.signal, AbortSignal.timeout(60000)]) })
           const text = await r.text()
           res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' }); res.end(text || '{}'); return
         } catch (error) { return sendJson(res, 502, { error: error instanceof Error ? error.message : String(error) }) }
@@ -1542,7 +1547,7 @@ export async function apply(ctx, config) {
         let closed = false
         res.once('close', () => { closed = true })
         try {
-          const search = body?.webSearch === true && typeof ctx.web?.search === 'function'
+          const search = !body?.explicitContextOnly && body?.webSearch === true && typeof ctx.web?.search === 'function'
           const finishReason = await harnessStream(ctx, target, options, search, frame => { if (!closed) res.write(`data: ${JSON.stringify(frame)}\n\n`) }, () => closed)
           if (!closed) {
             res.write(`data: ${JSON.stringify({ model: `${target.provider}/${target.model}`, finishReason })}\n\n`)

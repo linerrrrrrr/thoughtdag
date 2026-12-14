@@ -316,7 +316,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       get().pushHistory();
       if (converted.data?.isCrossLink) toast('error', t('edge.cycleBlocked'));
       else {
-        const ctx = buildContext(sourceId, get().nodes, get().edges);
+        const ctx = buildContext(sourceId, get().nodes, get().edges, undefined, undefined, undefined, useUiStore.getState().explicitContextOnly);
         const tok = ctx.messages.reduce((s2, m) => s2 + countTokens(m.content), 0);
         toast('success', fmt(t('edge.materialWiredFull'), { n: tok.toLocaleString() }), 8000, {
           label: t('edge.materialMakeQuote'),
@@ -358,7 +358,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       const quoteTok = countTokens(referenceBlockContent({ source: src, edge: newEdge }));
       // Full tier = SOLID wiring: the target reads the source's whole
       // upstream, files included — price the real thing, not a transcript.
-      const ctx = buildContext(sourceId, nodes, edges);
+      const ctx = buildContext(sourceId, nodes, edges, undefined, undefined, undefined, useUiStore.getState().explicitContextOnly);
       const fullTok = ctx.messages.reduce((sum, m) => sum + countTokens(m.content), 0)
         + countTokens(src.data.question + src.data.response);
       toast('info', fmt(t('edge.linkedQuote'), { n: quoteTok }), 8000, {

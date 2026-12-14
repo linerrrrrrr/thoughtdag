@@ -1,18 +1,22 @@
 # Memory: dossiers, your profile, and recall
 
-ThoughtDAG's memory is a set of documents you can read, not a store you have to trust. Everything you discussed with Pi, Codex, Claude Code and DeepSeek Harness on this machine is indexed together; a decision model labels each turn by topic; one dossier per topic is written from those turns and kept up to date; when you ask, the dossiers that bear on the question ride in with it.
-
-Open it from the ⋯ menu → **Memory**. The page has four parts.
+Open **⋯ → Memory** to review your profile, project dossiers and past conversations, and to choose what accompanies a question.
 
 ## Settings
 
-- **Recall past conversations when asking.** Before a question is sent, ThoughtDAG finds the dossiers and conversations that bear on it and brings them into the context. The switch on each node (the clock icon beside the send button) turns it off for that ask.
-- **Update memory from conversations.** After an answer, a decision decides whether something durable was said and writes it into *you* or into the project's dossier. Every write leaves a changelog line and a toast with undo.
+Turn on **Use only the question and connected content** for all canvases on this device. New questions, queued sends and retries use the question, its attachments and connected content. The canvas omits memory, recall, tool history, default system prompts, canvas rules and tool definitions. Automatic memory updates, summaries, image descriptions and checks for outdated answers are paused. Rules you connect as material and text you put in the question still travel with it.
+
+Saved data and preferences are kept. Turn the switch off to restore the previous settings. Agents start a new session each time and can still use their own instructions, workspace and tools. Manually requested model tasks such as image recognition still use tokens. A change cannot withdraw content already sent to a model.
+
+You can also control the two features separately.
+
+- **Recall past conversations when asking**. Turning this off stops retrieval and ignores saved per-node switches and cached results on retries. When enabled, you can still opt out for one question or node.
+- **Use and update long-term memory**. Turning this off keeps your profile out of questions and stops automatic memory updates and dossier merges.
 - **Decision model and amount.** Set up the decision model under **Settings → Decision model**. Use the recall control beside the question to choose how much context to bring in. See [Connect a decision model](/setup#decision-model).
 
 ## You
 
-Two documents. **Preferences** is how you like things done: language, style, format, tools. **Identity** is who you are: role, field, long-term agenda. When the model records something new, it rewrites the line it refines or contradicts (the newest observation wins) rather than appending; the document keeps a changelog. You can edit either by hand. Both ride into every ordinary generation as the `[Memory]` block.
+Two documents. **Preferences** is how you like things done: language, style, format, tools. **Identity** is who you are: role, field, long-term agenda. When the model records something new, it rewrites the line it refines or contradicts (the newest observation wins) rather than appending; the document keeps a changelog. You can edit either by hand. When long-term memory is enabled, both accompany ordinary questions in the `[Memory]` block.
 
 Memory entries from versions before 0.5 fold into these two documents on first use: preferences and identity by category, project facts into the inbox below. The original list is kept in the app's storage.
 
@@ -29,7 +33,7 @@ Open a row to see its **dossier**:
 | Where it stands | The latest state; the newest turn wins |
 | Still open | Questions left unresolved |
 
-Every sentence carries source chips; a chip opens the turn it came from. **Build dossier** has the model read the topic's newest hundred turns and write it. When the topic gains conversations, the row shows *N new turns* and **Update dossier** reads only those; facts the memory judge filed for the topic are merged at the same time, and a dossier merges by itself once six of them wait. **Rebuild from conversations** starts over. Each section can be edited by hand; the changelog records what changed.
+Every sentence carries source chips; a chip opens the turn it came from. **Build dossier** has the model read the topic's newest hundred turns and write it. When the topic gains conversations, the row shows *N new turns* and **Update dossier** reads only those; facts the memory judge filed for the topic are merged at the same time, and a dossier merges automatically once six facts are waiting and long-term memory is enabled. **Rebuild from conversations** starts over. Each section can be edited by hand; the changelog records what changed.
 
 Project facts no topic claimed wait in the **inbox** under the list: file one to a topic, or discard it.
 

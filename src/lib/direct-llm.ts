@@ -63,8 +63,8 @@ type OpenAiContentPart =
   | { type: 'image_url'; image_url: { url: string } };
 interface OpenAiMessage { role: 'system' | 'user' | 'assistant'; content: string | OpenAiContentPart[] }
 
-function toOpenAiMessages(messages: ContextMessage[], images?: ImageAttachment[]): OpenAiMessage[] {
-  const systemParts: string[] = [baseDirective()];
+function toOpenAiMessages(messages: ContextMessage[], images?: ImageAttachment[], explicitContextOnly = false): OpenAiMessage[] {
+  const systemParts: string[] = explicitContextOnly ? [] : [baseDirective()];
   const out: OpenAiMessage[] = [];
   messages.forEach((m, i) => {
     if (m.role === 'system') { systemParts.push(m.content); return; }
@@ -84,6 +84,7 @@ function toOpenAiMessages(messages: ContextMessage[], images?: ImageAttachment[]
       out.push({ role: m.role, content: m.content });
     }
   });
+  if (!systemParts.length) return out;
   return [{ role: 'system', content: systemParts.join('\n\n') }, ...out];
 }
 
@@ -197,11 +198,12 @@ export async function directLlmStream(
   images?: ImageAttachment[],
   callbacks?: StreamCallbacks,
   webSearch?: boolean,
+  explicitContextOnly = false,
 ): Promise<string> {
   const upstreamId = parseApiConnectionModelId(modelId)?.modelId ?? modelId;
-  const body = toOpenAiMessages(contextMessages, images);
+  const body = toOpenAiMessages(contextMessages, images, explicitContextOnly);
   // `:online` is an OpenRouter model-id suffix; other gateways 404 on it.
-  const useOnline = isOpenRouterURL(provider.baseURL) && webSearch !== false;
+  const useOnline = !explicitContextOnly && isOpenRouterURL(provider.baseURL) && webSearch !== false;
   const citations = new Map<string, Reference>();
   let full = '';
   let reasoningFull = '';

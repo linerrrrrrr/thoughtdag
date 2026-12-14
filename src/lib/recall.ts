@@ -10,6 +10,7 @@ import { placeNewNodes } from './layout';
 import { effectiveNodeGeometry } from './node-geometry';
 import { openWhyLink } from './source-navigation';
 import { toast, useUiStore } from './ui-store';
+import { contextSignal, usesRecall } from './context-policy';
 import type { WhyBridge } from './why-bridge';
 import { judge, judgeAvailable, type JudgeQuestion } from './judge';
 import { contextLengthFor } from './runtime-providers';
@@ -117,6 +118,7 @@ export function recallTerms(question: string): string[] {
 }
 
 export interface RecallOptions {
+  signal?: AbortSignal;
   /** hits from this canvas's own record are left out */
   excludeSession?: string | null;
   /** items already on the node (session#turn keys): skipped, so "more" adds new ones */
@@ -177,7 +179,7 @@ const isLatin = (w: string) => /^[A-Za-z]/.test(w);
  *  one, else the closest frequent word wins. Null when nothing is close or
  *  the spelling stands on its own. */
 const DOMINANT = 20;
-async function correctTerm(bridge: WhyBridge, term: string): Promise<{ to: string; p?: number } | null> {
+async function correctTerm(bridge: WhyBridge, term: string, signal: AbortSignal): Promise<{ to: string; p?: number } | null> {
   if (!isLatin(term) || term.length < 4) return null;
   const sug = await bridge.suggest(term, 8).catch(() => null);
   const known = sug?.known ?? 0;
@@ -191,6 +193,7 @@ async function correctTerm(bridge: WhyBridge, term: string): Promise<{ to: strin
       const r = await judge(
         { typed: term, context: 'The user searches their past conversations by keyword and may have mistyped the term.' },
         { meant: { type: 'choice', instructions: 'Which listed term did the user most likely mean by `typed`?', criteria } },
+        { signal },
       );
       const a = r.answers.meant;
       const p = a?.choice && a.probabilities ? a.probabilities[a.choice] : undefined;
@@ -210,6 +213,8 @@ async function correctTerm(bridge: WhyBridge, term: string): Promise<{ to: strin
  *  relevance, otherwise by matched terms and recency. */
 export async function fetchRecallItems(question: string, opts: RecallOptions = {}): Promise<RecallOutcome> {
   const meta: RecallMeta = { corrections: [], pool: 0, total: 0 };
+  const signal = opts.signal ? AbortSignal.any([contextSignal('recall'), opts.signal]) : contextSignal('recall');
+  if (signal.aborted || !usesRecall(useUiStore.getState())) return { items: [], meta };
   const bridge = whyBridge();
   if (!bridge) return { items: [], meta };
   const judged = judgeAvailable();
@@ -226,6 +231,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
   const terms = recallTerms(question);
   // which topics the question is about: the judge decides; without one, a topic named in the question
   const table = await bridge.topics().catch(() => null);
+  if (signal.aborted) return { items: [], meta };
   let about: { id: string; name: string; p: number }[] = [];
   if (table?.topics.length) {
     // a topic whose name (or a distinctive word of it) is in the question counts as named
@@ -236,7 +242,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
       const tokens = [...name.matchAll(/[a-z][a-z0-9_.-]{3,}|[\u3400-\u9fff]{2,}/g)].map((m) => m[0]).filter((w) => !STOP.has(w) && !CJK_STOP.has(w) && !GENERIC_TOPIC_WORDS.has(w));
       return tokens.some((w) => low.includes(w));
     };
-    const of = judged ? await topicsOf(question, table.topics).catch((e: unknown) => { meta.judgeError = e instanceof Error ? e.message : String(e); return {} as Record<string, number>; }) : {};
+    const of = judged ? await topicsOf(question, table.topics, signal).catch((e: unknown) => { meta.judgeError = e instanceof Error ? e.message : String(e); return {} as Record<string, number>; }) : {};
     about = table.topics
       .map((tp) => ({ id: tp.id, name: tp.name, p: of[tp.id] ?? 0, byName: named(tp) }))
       .filter((x) => x.p >= TOPIC_BAR || x.byName)
@@ -244,10 +250,12 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
       .sort((a, b) => b.p - a.p);
     if (about.length) meta.topics = about;
   }
+  if (signal.aborted) return { items: [], meta };
   // the dossiers of those topics come first, whole (at most two)
   const items: RecallItem[] = [];
   let used = 0;
   const dossiers = await dossiersFor(about.slice(0, 2).map((a) => a.id)).catch(() => []);
+  if (signal.aborted) return { items: [], meta };
   for (const d of dossiers) {
     if (items.length && used + d.tokens > budget) continue;
     items.push({ id: generateId(), kind: 'memory', runner: 'thoughtdag', session: `dossier:${d.topicId}`, turn: 0, title: d.name, cwd: '', file: '', open: '', matched: [], text: d.md, tokens: d.tokens, dossier: { topicId: d.topicId, name: d.name, updatedAt: d.updatedAt } });
@@ -258,12 +266,13 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
   // a judge that stopped answering (the breaker) leaves the decision to the rule: fetch them
   if (dossiers.length && judgeAvailable()) {
     try {
-      const p = await decideDetail(question);
+      const p = await decideDetail(question, signal);
       meta.detail = p;
       if (p < DETAIL_BAR) { meta.pool = 0; meta.total = 0; return { items, meta }; }
     } catch (e) { meta.judgeError = e instanceof Error ? e.message : String(e); }
   }
   if (!meta.judgeError && judged && !judgeAvailable()) meta.judgeError = judgeTripped()?.note ?? t('judge.timeout');
+  if (signal.aborted) return { items: [], meta };
   if (!terms.length) return { items, meta };
   const found = new Map<string, { hit: WhyFindHit; matched: string[]; topics: string[]; head?: string }>();
   let total = 0;
@@ -284,12 +293,15 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
     ? bridge.byTopic(about.map((a) => a.id), { limit: Math.floor(findLimit / 2) }).then((r) => ({ about, hits: r.hits })).catch(() => null)
     : Promise.resolve(null);
   for (const term of terms) {
+    if (signal.aborted) return { items: [], meta };
     const r = await bridge.find(term, { limit: findLimit }).catch(() => null);
+    if (signal.aborted) return { items: [], meta };
     if (!r) continue;
     if (r.turns > 0) gather(r, term);
     // no hits, or a rare spelling next to a frequent near word: search what was meant too
     if (r.turns < DOMINANT) {
-      const fix = await correctTerm(bridge, term);
+      const fix = await correctTerm(bridge, term, signal);
+      if (signal.aborted) return { items: [], meta };
       if (!fix) continue;
       meta.corrections.push({ from: term, to: fix.to, ...(fix.p !== undefined ? { p: fix.p } : {}) });
       const rr = await bridge.find(fix.to, { limit: findLimit }).catch(() => null);
@@ -297,6 +309,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
     }
   }
   const topical = await byTopic;
+  if (signal.aborted) return { items: [], meta };
   if (topical) {
     const names = new Map(topical.about.map((a) => [a.id, a.name]));
     for (const h of topical.hits) { const cur = admit(h); if (cur) cur.topics = Object.keys(h.topics).map((id) => names.get(id) ?? id); }
@@ -335,14 +348,17 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
         questions[`e${i}`] = { type: 'noul', instructions: `Does the past excerpt \`excerpts.e${i}\` bear on the question in \`question\`, so that it would help answer it?` };
       }
       try {
-        const r = await judge({ question, excerpts }, questions, { timeoutMs: JUDGE_BATCH_TIMEOUT_MS, force: true });
+        const r = await judge({ question, excerpts }, questions, { timeoutMs: JUDGE_BATCH_TIMEOUT_MS, force: true, signal });
         for (const i of idx) { const p = r.answers[`e${i}`]?.noul; if (typeof p === 'number') rel.set(i, p); }
         judgeMeta ??= { provider: r.provider, model: r.model, calibrated: r.calibrated };
       } catch { failed++; }
       done += idx.length; opts.onProgress?.(done, ranked.length);
     };
     let next = 0;
-    await Promise.all(Array.from({ length: Math.min(JUDGE_PARALLEL, batches.length) }, async () => { while (next < batches.length) await runBatch(batches[next++]); }));
+    await Promise.all(Array.from({ length: Math.min(JUDGE_PARALLEL, batches.length) }, async () => {
+      while (!signal.aborted && next < batches.length) await runBatch(batches[next++]);
+    }));
+    if (signal.aborted) return { items: [], meta };
     if (judgeMeta) meta.judge = judgeMeta;
     if (failed) meta.judgeError = `${failed}/${batches.length} judge batches did not answer`;
     const scored = ranked.map((c, i) => ({ c, p: rel.get(i) })).filter((x): x is { c: typeof ranked[number]; p: number } => x.p !== undefined);
@@ -363,7 +379,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
         excerpts[`e${i}`] = c.text.slice(0, 700);
         questions[`e${i}`] = { type: 'noul', instructions: `Does the past excerpt \`excerpts.e${i}\` bear on the question in \`question\`, so that it would help answer it?` };
       });
-      const r = await judge({ question, excerpts }, questions);
+      const r = await judge({ question, excerpts }, questions, { signal });
       pool = pool.map((c, i) => ({ ...c, relevance: r.answers[`e${i}`]?.noul }));
       meta.judge = { provider: r.provider, model: r.model, calibrated: r.calibrated };
       const keep = pool.filter((c) => (c.relevance ?? 0) >= RELEVANCE_KEEP);
@@ -378,6 +394,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
   }
   // a card, when one exists, is what the model reads and what the budget counts
   const cards = await Promise.all(pool.map((c) => cachedCard(c.rec.session, c.rec.turn)));
+  if (signal.aborted) return { items: [], meta };
   const dossierCount = items.length;
   pool.forEach((c, i) => {
     if (items.length - dossierCount >= limit) return;
@@ -392,12 +409,14 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
 
 /** Bring in what the judge held back (somewhat relevant), all of it. */
 export async function recallHeld(nodeId: string): Promise<number> {
+  const signal = contextSignal('recall');
   const bridge = whyBridge();
   const node = useStore.getState().nodes.find((n) => n.id === nodeId);
   const held = node?.data.recallMeta?.heldBack ?? [];
-  if (!bridge || !node || !held.length) return 0;
+  if (!bridge || !node || !held.length || !usesRecall(useUiStore.getState(), node.data.recall)) return 0;
   const have = new Set((node.data.recallItems ?? []).map(keyOf));
   const recs = await Promise.all(held.filter((h) => !have.has(keyOf(h))).map(async (h) => ({ h, rec: await bridge.recall(h.session, h.turn).catch(() => null) })));
+  if (signal.aborted) return 0;
   const items: RecallItem[] = recs.filter((x): x is typeof x & { rec: WhyRecalledTurn } => !!x.rec).map(({ h, rec }) => {
     const text = clip(recalledMarkdown(rec), ITEM_CAP_CHARS);
     return { id: generateId(), kind: rec.kind, runner: rec.runner, session: rec.session, turn: rec.turn, title: rec.title, ...(rec.at ? { at: rec.at } : {}), cwd: rec.cwd, file: rec.file, open: h.open, matched: [], text, tokens: countTokens(text), relevance: h.relevance };
@@ -411,13 +430,15 @@ export async function recallHeld(nodeId: string): Promise<number> {
 
 /** Bring another round of items onto a node, past the ones it holds. */
 export async function recallMore(nodeId: string): Promise<number> {
+  const signal = contextSignal('recall');
   const st = useStore.getState();
   const node = st.nodes.find((n) => n.id === nodeId);
-  if (!node) return 0;
+  if (!node || !usesRecall(useUiStore.getState(), node.data.recall)) return 0;
   const have = node.data.recallItems ?? [];
   const { useProjects } = await import('../store/projects');
+  if (signal.aborted) return 0;
   const out = await fetchRecallItems(node.data.question, { excludeSession: useProjects.getState().activeId, excludeKeys: new Set(have.map(keyOf)), reach: node.data.recallReach, scale: node.data.recallScale, limit: scale(node.data.recallScale).more, budget: Math.floor(judgedBudget(node.data.model ?? useUiStore.getState().selectedModel ?? undefined) / 2), model: node.data.model ?? useUiStore.getState().selectedModel ?? undefined });
-  if (!out.items.length) return 0;
+  if (signal.aborted || !out.items.length) return 0;
   useStore.setState((s) => ({
     nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, recallItems: [...(n.data.recallItems ?? []), ...out.items], recallMeta: { ...(n.data.recallMeta ?? { corrections: [], pool: 0, total: 0 }), ...out.meta, corrections: [...(n.data.recallMeta?.corrections ?? []), ...out.meta.corrections] } } } : n)),
   }));
@@ -427,6 +448,7 @@ export async function recallMore(nodeId: string): Promise<number> {
 
 /** The items as one context message, or null when nothing is included. */
 export function recallContextBlock(items: RecallItem[] | undefined): { role: 'user'; content: string } | null {
+  if (!usesRecall(useUiStore.getState())) return null;
   const included = (items ?? []).filter((i) => !i.excluded);
   if (!included.length) return null;
   const parts = included.map((i) => `--- ${recallSourceLine({ kind: i.kind, runner: i.runner, session: i.session, turn: i.turn, title: i.title, file: i.file, at: i.at, open: i.open, cwd: i.cwd, dossier: i.dossier })}${i.card ? ' (card)' : ''} ---\n${i.card ?? i.text}`);
@@ -438,4 +460,6 @@ export function recallContextBlock(items: RecallItem[] | undefined): { role: 'us
 }
 
 /** The price of what recall currently brings in. */
-export const recallTokens = (items: RecallItem[] | undefined): number => (items ?? []).filter((i) => !i.excluded).reduce((n, i) => n + (i.card ? (i.cardTokens ?? countTokens(i.card)) : i.tokens), 0);
+export const recallTokens = (items: RecallItem[] | undefined): number => usesRecall(useUiStore.getState())
+  ? (items ?? []).filter((i) => !i.excluded).reduce((n, i) => n + (i.card ? (i.cardTokens ?? countTokens(i.card)) : i.tokens), 0)
+  : 0;

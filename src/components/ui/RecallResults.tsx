@@ -4,6 +4,8 @@ import { whyBridge } from '../../lib/why-bridge';
 import { citeHit, openHit, recalledMarkdown } from '../../lib/recall';
 import { cachedCard, makeCard } from '../../lib/recall-cards';
 import { useStore } from '../../store';
+import { useUiStore } from '../../lib/ui-store';
+import { usesRecall } from '../../lib/context-policy';
 import { useT, fmt } from '../../i18n';
 
 // The answer to "what did we say about X": the dossier of a topic named
@@ -20,6 +22,7 @@ const keyOf = (h: WhyFindHit) => `${h.session}#${h.turn}`;
 
 /** One-line cards for a few hits: cached ones at once, missing ones made in the background, one at a time. */
 function useHitCards(hits: WhyFindHit[]): Record<string, string> {
+  const enabled = useUiStore(usesRecall);
   const [cards, setCards] = useState<Record<string, string>>({});
   const keys = hits.map(keyOf).join('|');
   useEffect(() => {
@@ -32,8 +35,10 @@ function useHitCards(hits: WhyFindHit[]): Record<string, string> {
         const have = await cachedCard(h.session, h.turn);
         if (!alive) return;
         if (have) { setCards((p) => (p[k] ? p : { ...p, [k]: have })); continue; }
+        if (!enabled) continue;
         try {
           const r = await b.recall(h.session, h.turn);
+          if (!alive) return;
           const made = await makeCard(h.session, h.turn, recalledMarkdown(r));
           if (made && alive) setCards((p) => ({ ...p, [k]: made }));
         } catch { /* the snippet stands */ }
@@ -41,7 +46,7 @@ function useHitCards(hits: WhyFindHit[]): Record<string, string> {
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys]);
+  }, [keys, enabled]);
   return cards;
 }
 

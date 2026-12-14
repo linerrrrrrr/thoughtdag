@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FileDown, ExternalLink, Loader2, RefreshCw, Sparkles, Tags } from 'lucide-react';
+import { contextSignal, usesMemory, usesRecall } from '../../lib/context-policy';
 import { useUiStore, toast } from '../../lib/ui-store';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { whyBridge, hasWhy } from '../../lib/why-bridge';
@@ -25,9 +26,9 @@ const sourceBadgeClass = 'inline-flex max-w-full items-center gap-0.5 font-mono 
 const autoMerged = new Set<string>();
 const EVIDENCE_KEY = { stated: 'mp.evidenceStated', inferred: 'mp.evidenceInferred', manual: 'mp.evidenceManual', folded: 'mp.evidenceFolded' } as const satisfies Record<LineNote['evidence'], string>;
 
-function Toggle({ on, onChange, testId, labelledBy }: { on: boolean; onChange: (v: boolean) => void; testId: string; labelledBy: string }) {
+function Toggle({ on, onChange, testId, labelledBy, disabled }: { disabled?: boolean; on: boolean; onChange: (v: boolean) => void; testId: string; labelledBy: string }) {
   return (
-    <button role="switch" aria-labelledby={labelledBy} aria-checked={on} onClick={() => onChange(!on)} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-mp-toggle={testId}>
+    <button type="button" role="switch" disabled={disabled} aria-labelledby={labelledBy} aria-describedby={labelledBy + '-hint'} aria-checked={on} onClick={() => onChange(!on)} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 disabled:opacity-50 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-mp-toggle={testId}>
       <span className={`absolute top-0.5 left-0.5 w-4 h-4 shape-circle bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
     </button>
   );
@@ -239,10 +240,12 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
   onConfigureJudge: () => void;
 }) {
   const t = useT();
-  const recallEnabled = useUiStore((s) => s.recallEnabled);
+  const explicitOnly = useUiStore(s => s.explicitContextOnly);
+  const setExplicitOnly = useUiStore(s => s.setExplicitContextOnly);
+  const recallEnabled = useUiStore(usesRecall);
   const settingId = useId();
   const setRecallEnabled = useUiStore((s) => s.setRecallEnabled);
-  const memoryEnabled = useUiStore((s) => s.memoryEnabled);
+  const memoryEnabled = useUiStore(usesMemory);
   const setMemoryEnabled = useUiStore((s) => s.setMemoryEnabled);
   const profile = useUiStore((s) => s.profile);
   const inbox = useUiStore((s) => s.memoryInbox);
@@ -262,17 +265,25 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
   useEffect(() => {
     const b = whyBridge(); if (!b) return;
     let alive = true;
+    const signal = contextSignal('memory');
     void (async () => {
       try {
         const [ds, ti] = await Promise.all([b.dossiers(), b.topics()]);
         if (!alive) return;
         setDossiers(ds); setTopicInfo(ti);
         // a dossier with enough filed facts merges by itself, once per session
-        for (const s of ds) if (s.built && s.pending >= AUTO_MERGE_PENDING && !autoMerged.has(s.topicId)) { autoMerged.add(s.topicId); void updateDossier(s.topicId).then(() => setTick((n) => n + 1)).catch(() => undefined); }
+        if (!memoryEnabled || signal.aborted) return;
+        for (const s of ds) {
+          if (!s.built || s.pending < AUTO_MERGE_PENDING || autoMerged.has(s.topicId)) continue;
+          autoMerged.add(s.topicId);
+          void updateDossier(s.topicId, signal).then(() => setTick(n => n + 1)).catch(() => {
+            if (signal.aborted) autoMerged.delete(s.topicId);
+          });
+        }
       } catch { if (alive) setDossiers([]); }
     })();
     return () => { alive = false; };
-  }, [tick]);
+  }, [tick, memoryEnabled]);
   useEffect(() => {
     if (!sourcesOpen || memFiles !== null) return;
     whyBridge()?.memories().then((f) => setMemFiles(f.length)).catch(() => setMemFiles(0));
@@ -294,19 +305,26 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
           <section className="mb-6" data-mp-section="settings">
             <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-1">{t('mp.settings')}</h4>
             <div className="border-t border-line">
+              <div role="group" aria-labelledby={settingId + '-explicit'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
+                <div className="flex-1 min-w-0">
+                  <div id={settingId + '-explicit'} className="text-control text-ink font-medium">{t('mp.explicitOnly')}</div>
+                  <div id={settingId + '-explicit-hint'} className="text-control text-ink-faint">{t('mp.explicitOnlyHint')}</div>
+                </div>
+                <Toggle labelledBy={settingId + '-explicit'} on={explicitOnly} onChange={setExplicitOnly} testId="explicit" />
+              </div>
               <div role="group" aria-labelledby={settingId + '-recall'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
                 <div className="flex-1 min-w-0">
                   <div id={settingId + '-recall'} className="text-control text-ink font-medium">{t('mp.recallOn')}</div>
-                  <div className="text-control text-ink-faint">{t('mp.recallOnHint')}</div>
+                  <div id={settingId + '-recall-hint'} className="text-control text-ink-faint">{t('mp.recallOnHint')}</div>
                 </div>
-                <Toggle labelledBy={settingId + '-recall'} on={recallEnabled} onChange={setRecallEnabled} testId="recall" />
+                <Toggle disabled={explicitOnly} labelledBy={settingId + '-recall'} on={recallEnabled} onChange={setRecallEnabled} testId="recall" />
               </div>
               <div role="group" aria-labelledby={settingId + '-memory'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
                 <div className="flex-1 min-w-0">
                   <div id={settingId + '-memory'} className="text-control text-ink font-medium">{t('mp.memoryOn')}</div>
-                  <div className="text-control text-ink-faint">{t('mp.memoryOnHint')}</div>
+                  <div id={settingId + '-memory-hint'} className="text-control text-ink-faint">{t('mp.memoryOnHint')}</div>
                 </div>
-                <Toggle labelledBy={settingId + '-memory'} on={memoryEnabled} onChange={setMemoryEnabled} testId="memory" />
+                <Toggle disabled={explicitOnly} labelledBy={settingId + '-memory'} on={memoryEnabled} onChange={setMemoryEnabled} testId="memory" />
               </div>
               <div className="flex items-center gap-4 py-2.5 border-b border-line">
                 <div className="flex-1 min-w-0">

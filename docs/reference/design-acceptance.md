@@ -248,10 +248,10 @@ npm run test:storybook-ownership
 | 节点详情 | 创建副本；复制上下文；导出，提示说明上下文链及 Markdown 格式；删除节点 | `focus-panel/HeaderActions.tsx` |
 | 回答与高亮卡片 | 复制回答；删除回答版本；删除高亮 | `focus-panel/ResponseSection.tsx`、`focus-panel/HighlightsSection.tsx` |
 | 连线属性及诊断卡片 | 删除当前／所选／诊断对应连线；保留节点；属性卡片的单、多删除共用确认规则 | `ConnectionProperties.tsx`、`DiagnosticsPanel.tsx` |
-| 画布「更多」、项目菜单、本机只读视图 | 「更多」可导出画布 (.html) 和备份／范式 (.json)。项目菜单可删除画布。本机旧链接的只读视图可导出数据 | `App.tsx`、`ProjectSwitcher.tsx` |
+| 画布「更多」、项目菜单、本机只读视图 | 「更多」可分享画布 (.html)、导出画布和备份／范式 (.json)。离线页面沿用全局详略、随缩放规则和单节点锁定。项目菜单可删除画布。本机旧链接的只读视图可导出数据 | `App.tsx`、`ProjectSwitcher.tsx` |
 | 高亮总览 | 导出，提示说明全部高亮及 Markdown 格式；删除单项高亮 | `ui/HighlightsOverviewModal.tsx` |
 | 记忆档案与待整理条目 | 导出，提示注明 .json；删除待整理条目 | `ui/MemoryPage.tsx` |
-| 分享卡片 | 导出完整画布 (.json)，可附只读标记 | `ui/ShareDialog.tsx` |
+| 导出画布卡片 | 导出完整画布 (.json)，可附只读标记 | `ui/ShareDialog.tsx` |
 | 凝练副本卡片 | 生成凝练副本，保留显式生成动作、参数及操作范围 | `ui/CondenseDialog.tsx` |
 | 模型接口、专题 | 删除接口／专题；保留各自确认或草稿提交流程 | `ui/WorkspaceSettings.tsx`、`ui/TopicsPanel.tsx` |
 | 文件引用、代码块 | 复制路径／文件名／链接／代码 | `ConversationLink.tsx`、`Markdown.tsx` |

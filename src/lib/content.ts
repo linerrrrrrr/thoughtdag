@@ -12,6 +12,7 @@ import { finishPdfImport, reportPdfImport } from './pdf-import-progress';
 import { fetchUrlSnapshot, llmCall } from './api';
 import { backgroundCall, apiVisionModels, BACKGROUND_TIMEOUT_MS } from './background-model';
 import { getModelsOnce } from './use-models';
+import { contextSignal } from './context-policy';
 import { toast, useUiStore } from './ui-store';
 import { t, fmt, useI18n } from '../i18n';
 import { documentCopyText, isEditableDocument } from './document-copy';
@@ -160,7 +161,8 @@ export function clipboardTextToMarkdown(text: string): string {
     as "review methodology guide", not "smith2024.pdf". Fire-and-forget;
     short materials skip the call (their name is label enough). */
 export function generateMaterialSummary(nodeId: string, name: string, text: string): void {
-  if (text.length < 400) return;
+  if (text.length < 400 || useUiStore.getState().explicitContextOnly) return;
+  const signal = contextSignal('automatic');
   const projectId = useProjects.getState().activeId;
   const node = useStore.getState().nodes.find((n) => n.id === nodeId);
   if (!node || !isContentKind(node.data.stepKind)) return;
@@ -170,8 +172,8 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
   const labelLang = useI18n.getState().lang === 'zh' ? 'Chinese' : 'English';
   backgroundCall([
     { role: 'user', content: `A source material on a thinking map:\n\n[${name}]\n${text.slice(0, 6000)}\n\nCompress it for a map plaque. Output exactly ONE line in the format: topic | takeaway\n\ntopic: the subject as a bare noun phrase. Hard limit: 6 characters for CJK languages, 14 characters otherwise.\n\ntakeaway: what this material contains or claims, one plain clause. Hard limit: 18 characters for CJK languages, 40 characters otherwise.\n\nBoth in ${labelLang} (the reader's interface language), regardless of the material's language. Never use dash characters (—, –, -); use commas or colons instead. Output only that one line.` },
-  ]).then(({ text: raw }) => {
-    if (useProjects.getState().switching || useProjects.getState().activeId !== projectId) return;
+  ], { signal }).then(({ text: raw }) => {
+    if (signal.aborted || useProjects.getState().switching || useProjects.getState().activeId !== projectId) return;
     const line = raw.trim().split('\n')[0].trim();
     const m = line.match(/^([^|｜]+?)\s*[|｜]\s*(.+)$/s);
     const topic = m ? m[1].trim() : undefined;
@@ -229,7 +231,7 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
         triggerParadigmCascade(useStore.getState, destinationId);
         // Images auto-extract on arrival: one VLM call, cached forever as
         // the image's companion text (same slot PDFs use)
-        if (att.type.startsWith('image/')) void extractImage(destinationId, att.id);
+        if (att.type.startsWith('image/')) void extractImage(destinationId, att.id, { automatic: true });
       },
       update: (attId, patch) => {
         if (!destinationId || useStore.persist.getOptions().name !== projectKey) return;
@@ -321,7 +323,9 @@ async function normalizeImageForVision(base64: string, mimeType: string): Promis
  * produced it (no vendor assumptions), and the winning model is recorded
  * on the attachment (extraction provenance).
  */
-export async function extractImage(nodeId: string, attId: string): Promise<void> {
+export async function extractImage(nodeId: string, attId: string, { automatic = false } = {}): Promise<void> {
+  if (automatic && useUiStore.getState().explicitContextOnly) return;
+  const signal = automatic ? contextSignal('automatic') : undefined;
   const projectId = useProjects.getState().activeId;
   const ownsCanvas = () => !useProjects.getState().switching && useProjects.getState().activeId === projectId;
   const st = useStore.getState();
@@ -330,7 +334,7 @@ export async function extractImage(nodeId: string, attId: string): Promise<void>
 
   const data = await getModelsOnce();
   const vision = apiVisionModels(data?.models ?? []);
-  if (!ownsCanvas() || vision.length === 0) return;
+  if (!ownsCanvas() || signal?.aborted || vision.length === 0) return;
   const candidates = rankVision(vision);
 
   st.setAttachmentData(nodeId, attId, { isExtracting: true });
@@ -339,13 +343,15 @@ export async function extractImage(nodeId: string, attId: string): Promise<void>
   for (const model of candidates) {
     if (!ownsCanvas()) return;
     try {
+      signal?.throwIfAborted();
       // a model that never answers passes to the next instead of leaving the image reading forever
       const text = await llmCall(
         [{ role: 'user', content: t('content.extractPrompt') }],
         [image],
         model.id,
-        { timeoutMs: BACKGROUND_TIMEOUT_MS },
+        { timeoutMs: BACKGROUND_TIMEOUT_MS, signal },
       );
+      signal?.throwIfAborted();
       if (!ownsCanvas()) return;
       const current = useStore.getState().nodes.find(n => n.id === nodeId)?.data.attachments?.find(a => a.id === attId);
       if (!current?.isExtracting) return;
@@ -361,6 +367,10 @@ export async function extractImage(nodeId: string, attId: string): Promise<void>
       return;
     } catch (err) {
       if (!ownsCanvas()) return;
+      if (signal?.aborted) {
+        st.setAttachmentData(nodeId, attId, { isExtracting: false });
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       failures.push(`${model.name}: ${msg}`);
       // Key problems are permanent for the session — skip this model next time

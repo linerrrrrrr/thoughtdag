@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { applyBatchEdgeSettings, canSetEdgeRelation, edgeEditRestriction, readEdgeSettings, type EdgeEditSettings, type EdgeEditError } from '../lib/edge-edit';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { confirmDialog, useUiStore } from '../lib/ui-store';
+import { confirmDeletion, useUiStore } from '../lib/ui-store';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { useT, fmt, type MessageKey } from '../i18n';
 import { isImeComposing } from '../utils';
@@ -135,7 +135,7 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
       <div className="edge-inspector-actions">
         <button type="button" className="edge-inspector-delete object-action-danger" data-connection-delete data-edge-delete={!multiple ? '' : undefined}
           onClick={() => {
-            void confirmDialog({ title: t('selection.deleteEdges'), message: fmt(t('selection.deleteEdgesConfirm'), { n: ids.length }), confirmLabel: t('common.delete'), danger: true })
+            void confirmDeletion({ title: t('selection.deleteEdges'), message: fmt(t('selection.deleteEdgesConfirm'), { n: ids.length }) })
               .then(ok => { if (ok) useStore.getState().deleteEdges(ids); });
           }}><Trash2 strokeWidth={1.75} size={14} aria-hidden="true" />{t('common.delete')}</button>
       </div>

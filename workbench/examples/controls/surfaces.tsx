@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AgentActivityView } from '../../../src/components/ui/AgentActivityView';
+import composition from '../../../website/assets/turn-cost-composition-zh.png?url&inline';
+import forwarding from '../../../website/assets/turn-cost-forwarding-zh.png?url&inline';
+import carry from '../../../website/assets/turn-cost-carry-zh.png?url&inline';
 import type { AgentActivityEntry } from '../../../src/types';
 import { ApprovalPrompt, type ApprovalDraft } from '../../../src/components/ui/ApprovalPrompt';
 import { Tooltip } from './pickers';
@@ -41,6 +44,11 @@ export function Row() {
     id: 'lookup', kind: 'tool', status: 'completed', startedAt: 1000, endedAt: 2300,
     title: '查找阅读笔记', text: '匹配到两条笔记。',
   }]} />;
+}
+export function ViewedImages() {
+  return <AgentActivityView running entries={[composition, forwarding, carry].map((dataUrl, i) => ({
+    id: String(i), kind: 'tool', sourceType: 'imageView', status: 'completed', startedAt: 1000 + i, images: [{ dataUrl }],
+  }))} />;
 }
 export function ReadingProperties() {
   return <PropertyPart family="shell" target="[data-property-measurement]" />;

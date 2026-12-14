@@ -56,7 +56,7 @@ Developers who need additional tools can configure local or remote MCP servers i
 
 Ambient memory admits selected long-lived facts in three categories: preferences, user-stated identity, and project information. Every write produces a visible notification with **Undo**. Project memories stop entering active context after 45 days without an update, but remain in the memory manager.
 
-Use the global memory switch, category controls, import/export, or deletion when persistent background context is not appropriate. Machine steps and generated guides are not admitted as ambient memory.
+Open **⋯ → Memory → Use only the question and connected content** to pause automatic context. Turning it off restores the previous preferences. See [Memory settings](/guides/memory#settings) for details.
 
 ![Memory settings and the sections for preferences, identity, and projects](../memory-manager-en.png)
 

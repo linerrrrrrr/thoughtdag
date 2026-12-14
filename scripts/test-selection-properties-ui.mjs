@@ -932,10 +932,10 @@ try {
     assert.deepEqual(await readEdges(), originalEdges);
     await undo(); assert.deepEqual(await readGeometry(), before);
     await page.locator('[data-frame-delete]').click();
-    await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Enter');
-    assert.deepEqual(await readGeometry(), before, 'confirmation defaults to cancel');
+    await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Escape');
+    assert.deepEqual(await readGeometry(), before, 'Escape cancels frame deletion');
     await page.locator('[data-frame-delete]').click();
-    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Enter');
     assert.deepEqual(await readGeometry(), before.filter(node => node.id !== 'f'));
     assert.deepEqual(await readEdges(), originalEdges);
     await undo(); assert.deepEqual(await readGeometry(), before);
@@ -945,9 +945,9 @@ try {
       await fixture(); await select([], ids);
       const geometry = await readGeometry(), before = await readEdges();
       const remove = page.locator('[data-connection-properties]').getByRole('button', { name: '删除', exact: true });
-      await remove.click(); await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Enter');
+      await remove.click(); await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Escape');
       assert.deepEqual(await readEdges(), before);
-      await remove.click(); await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
+      await remove.click(); await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Enter');
       assert.deepEqual(await readEdges(), before.filter(edge => !ids.includes(edge.id)));
       assert.deepEqual(await readGeometry(), geometry);
       await undo(); assert.deepEqual(await readEdges(), before);
@@ -984,11 +984,11 @@ try {
     const dialog = page.getByRole('alertdialog'); await dialog.waitFor();
     const message = await dialog.innerText();
     assert.match(message, /1 个节点/); assert.match(message, /1 条连线/); assert.match(message, /1 个分区/);
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
     assert.deepEqual(await readGeometry(), geometry); assert.deepEqual(await readEdges(), edges);
     await selected(['a', 'f'], ['bc']);
     await page.keyboard.press('Delete'); await dialog.waitFor();
-    await dialog.getByRole('button', { name: '删除', exact: true }).click();
+    await page.keyboard.press('Enter');
     assert.deepEqual(await readGeometry(), geometry.filter(node => node.id !== 'a' && node.id !== 'f'),
       'unselected frame content remains in place');
     assert.deepEqual(await readEdges(), [], 'the explicit connection and deleted node incident connection are removed');

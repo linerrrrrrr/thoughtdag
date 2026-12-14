@@ -52,6 +52,24 @@ async function checkStream(post, providers, model = alphaId, reasons = ['stop', 
   }
 }
 
+async function checkExplicitContext(post, providers, seen) {
+  const messages = [
+    { role: 'user', content: 'Upstream question' },
+    { role: 'assistant', content: 'Upstream answer' },
+    { role: 'user', content: 'stop' },
+  ];
+  const before = seen.length;
+  const response = await post('stream', {
+    providers, model: alphaId, messages, explicitContextOnly: true,
+    webSearch: true, scholarSearch: true, mcpTools: true,
+  });
+  assert.match(await response.text(), /\[DONE\]/);
+  assert.equal(seen.length, before + 1);
+  const { body } = seen.at(-1);
+  assert.deepEqual(body.messages, messages, 'No default or empty system prompt reaches the provider');
+  assert.ok(!body.tools && !body.tool_choice && !body.model.endsWith(':online'));
+}
+
 async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   const catalog = await post('runtime-providers', { providers });
   assert.equal(catalog.status, 200);
@@ -82,6 +100,7 @@ async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   assert.equal(missing.status, 503);
   assert.equal(seen.length, count);
   await checkStream(post, providers);
+  await checkExplicitContext(post, providers, seen);
 }
 
 const loopback = await (async () => {
@@ -90,7 +109,7 @@ const loopback = await (async () => {
     let input = '';
     for await (const chunk of req) input += chunk;
     const body = JSON.parse(input);
-    seen.push({ source: req.url.split('/')[1], model: body.model, authorization: req.headers.authorization });
+    seen.push({ body, source: req.url.split('/')[1], model: body.model, authorization: req.headers.authorization });
     if (body.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       return res.end(streamResponse(body));
@@ -135,6 +154,7 @@ const loopback = await (async () => {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       await checkStream(send, providersFor(base));
+      await checkExplicitContext(send, providersFor(base), seen);
       await checkStream(send, [], 'host/local', ['stop', 'max-tokens', 'aborted', 'cut']);
     } finally { host.close(); }
     return true;
@@ -151,7 +171,7 @@ try {
   globalThis.fetch = async (url, options) => {
     const req = new Request(url, options);
     const body = await req.json();
-    workerSeen.push({ source: new URL(req.url).pathname.split('/')[1], model: body.model, authorization: req.headers.get('authorization') });
+    workerSeen.push({ body, source: new URL(req.url).pathname.split('/')[1], model: body.model, authorization: req.headers.get('authorization') });
     if (body.stream) return new Response(streamResponse(body), { headers: { 'content-type': 'text/event-stream' } });
     return Response.json(completions(body));
   };

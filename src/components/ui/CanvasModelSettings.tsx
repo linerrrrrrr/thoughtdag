@@ -7,6 +7,7 @@ import { IN_HARNESS } from '../../lib/embedded';
 import { effectiveProvider, JUDGE_LABELS, judgeConfigured, judgeTripped } from '../../lib/judge';
 import { profileLines } from '../../lib/profile';
 import { pushProviders, storedProviders } from '../../lib/runtime-providers';
+import { usesMemory, usesRecall } from '../../lib/context-policy';
 import { toast, useUiStore } from '../../lib/ui-store';
 import { ensureAgentsFresh, setModelsCache, useModels } from '../../lib/use-models';
 import { isImeComposing } from '../../utils';
@@ -78,7 +79,9 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
   const visionPref = useUiStore(s => s.visionModelPref);
   const searchEngine = useUiStore(s => s.searchEnginePref);
   const anysearchKey = useUiStore(s => s.anysearchKey);
-  const memoryEnabled = useUiStore(s => s.memoryEnabled);
+  const explicitOnly = useUiStore(s => s.explicitContextOnly);
+  const memoryEnabled = useUiStore(usesMemory);
+  const recallEnabled = useUiStore(usesRecall);
   const memoryCount = useUiStore(s => profileLines(s.profile).length);
   const saveSearchKey = async () => {
     const key = anysearchDraft.trim();
@@ -144,7 +147,11 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
       </div>}
     </div>
     <div className="settings-field-section">
-      <CanvasSettingSwitch label={t('caps.memory')} checked={memoryEnabled}
+      <CanvasSettingSwitch label={t('mp.explicitOnly')} description={t('mp.explicitOnlyHint')} checked={explicitOnly}
+        data-explicit-context-only onChange={() => useUiStore.getState().setExplicitContextOnly(!explicitOnly)} />
+      <CanvasSettingSwitch label={t('mp.recallOn')} checked={recallEnabled} disabled={explicitOnly}
+        onChange={() => useUiStore.getState().setRecallEnabled(!recallEnabled)} />
+      <CanvasSettingSwitch label={t('mp.memoryOn')} checked={memoryEnabled} disabled={explicitOnly}
         onChange={() => useUiStore.getState().setMemoryEnabled(!memoryEnabled)} />
       <button type="button" className="flex min-h-8 w-fit items-center gap-1 rounded-control text-left text-control text-accent hover:underline focus-visible:outline-accent"
         onClick={() => {

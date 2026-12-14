@@ -1,7 +1,9 @@
 import { appSettings } from './disk-storage';
 import { isViewerMode } from './viewer-mode';
 import { create } from 'zustand';
+import { t } from '../i18n';
 import { browserRenderStore } from './browser-render-store';
+import { cancelContextJobs, usesRecall } from './context-policy';
 import type { AgentRuntime, NodeDetailLevel } from '../types';
 import { readAgentEffortDefaults, withAgentEffortDefault, type AgentEffortDefaults } from './agent-effort';
 import type { QuestionExecutionSelection } from './node-execution';
@@ -44,6 +46,7 @@ interface ConfirmRequest {
 const WEB_SEARCH_KEY = 'thoughtdag.webSearch';
 const SCHOLAR_SEARCH_KEY = 'thoughtdag.scholarSearch';
 const RECALL_KEY = 'thoughtdag.recall';
+const EXPLICIT_CONTEXT_KEY = 'thoughtdag.explicitContextOnly';
 const JUDGE_KEY = 'thoughtdag.judge';
 // Only non-secret preferences belong in browser or disk-backed settings.
 function judgePreferences({ enabled, provider, prevProvider, cloudflareAccount, customUrl, customModel }: JudgeSettings) {
@@ -71,7 +74,9 @@ interface UiState {
   tutorialOpen: boolean;
   /** Global switches: expose tool groups to the model (it still decides when to use them). */
   webSearchEnabled: boolean;
-  /** recall past conversations and memories into a new ask (the why layer); off by default, per-node snapshot like the search switches */
+  explicitContextOnly: boolean;
+  setExplicitContextOnly: (enabled: boolean) => void;
+  /** Global permission. Individual nodes can opt out. */
   recallEnabled: boolean;
   /** the model that selects zoom ladders: 'answering' = the model that wrote the answer (agents fall back to the default), or a model id */
   ladderModel: string;
@@ -150,7 +155,7 @@ interface UiState {
       is REQUIRED for the engine on the hosted app. Stateless like model keys. */
   anysearchKey: string;
   setAnysearchKey: (key: string) => void;
-  /** Ambient long-term memory: ON by default, one switch, visible writes. */
+  /** Read and update the profile unless explicit-only mode overrides this preference. */
   memoryEnabled: boolean;
   setMemoryEnabled: (on: boolean) => void;
   memories: import('./memory').MemoryEntry[];
@@ -250,6 +255,16 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   tutorialOpen: false,
   // the three per-ask permissions (web, scholar, recall) start off: an ask sends nothing anywhere but the model until the person opens a door
   webSearchEnabled: appSettings.getItem(WEB_SEARCH_KEY) === 'on',
+  explicitContextOnly: appSettings.getItem(EXPLICIT_CONTEXT_KEY) === 'on',
+  setExplicitContextOnly: (enabled) => {
+    appSettings.setItem(EXPLICIT_CONTEXT_KEY, enabled ? 'on' : 'off');
+    set({ explicitContextOnly: enabled, recallOverride: null });
+    if (enabled) {
+      cancelContextJobs('automatic');
+      cancelContextJobs('memory');
+      cancelContextJobs('recall');
+    }
+  },
   recallEnabled: appSettings.getItem(RECALL_KEY) === 'on',
   ladderModel: appSettings.getItem('thoughtdag.ladderModel') || 'answering',
   setLadderModel: (id) => { appSettings.setItem('thoughtdag.ladderModel', id); set({ ladderModel: id }); },
@@ -319,7 +334,8 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   }),
   setRecallEnabled: (enabled) => {
     appSettings.setItem(RECALL_KEY, enabled ? 'on' : 'off');
-    set({ recallEnabled: enabled });
+    set({ recallEnabled: enabled, recallOverride: null });
+    if (!enabled) cancelContextJobs('recall');
   },
   setWebSearchEnabled: (enabled) => {
     appSettings.setItem(WEB_SEARCH_KEY, enabled ? 'on' : 'off');
@@ -356,6 +372,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setMemoryEnabled: (on) => {
     appSettings.setItem('thoughtdag.memoryEnabled', on ? 'on' : 'off');
     set({ memoryEnabled: on });
+    if (!on) cancelContextJobs('memory');
   },
   memories: (() => {
     try {
@@ -504,6 +521,10 @@ export function confirmDialog(opts: Omit<ConfirmRequest, 'resolve'>): Promise<bo
   });
 }
 
+export function confirmDeletion(opts: Pick<ConfirmRequest, 'title' | 'message' | 'confirmLabel'>): Promise<boolean> {
+  return confirmDialog({ confirmLabel: t('common.delete'), ...opts, danger: true, initialFocus: 'confirm' });
+}
+
 // DEV hook for e2e: a bare-path dynamic import of this module forks a
 // second instance once HMR has stamped the page's copy with ?t= —
 // setPanelOpen on the orphan does nothing. Tests must use window.__ui.
@@ -517,5 +538,5 @@ export function recallSnapshot(): { recall: boolean; recallReach: 'light' | 'dee
   const s = useUiStore.getState();
   const o = s.recallOverride;
   if (o) useUiStore.setState({ recallOverride: null });
-  return { recall: o?.enabled ?? s.recallEnabled, recallReach: o?.reach ?? s.recallReach, recallScale: o?.scale ?? s.recallScale };
+  return { recall: usesRecall(s, o?.enabled), recallReach: o?.reach ?? s.recallReach, recallScale: o?.scale ?? s.recallScale };
 }

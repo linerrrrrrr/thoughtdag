@@ -1,6 +1,7 @@
 // Host integration shared by native agent execution and the embedded harness.
 import type { StoreApi } from 'zustand';
 import type { StoreState } from '../../store/types';
+import { canResumeTextTurn } from '../context-policy';
 import { useUiStore } from '../ui-store';
 import { carriesContext, isStructuralEdge, walkUpAncestors } from '../graph';
 
@@ -118,6 +119,8 @@ export async function harnessOutbound(nodeId: string | undefined, model: string 
       if (source?.runner === 'dsh' && source.sessionId && source.itemIds?.[0]) {
         // The saved session can omit a new chapter reference or retain a disconnected ancestor.
         const ancestors = walkUpAncestors(parentId, nodes, edges.filter(isStructuralEdge));
+        const settings = useUiStore.getState();
+        if (ancestors.ordered.some(n => !canResumeTextTurn(settings, n.data))) return base;
         const ancestorIds = new Set(ancestors.ordered.map((node) => node.id));
         if (edges.some((edge) => !isStructuralEdge(edge) && ancestorIds.has(edge.target))) return base;
         const hasLaterTurn = edges.some((edge) => edge.source === parentId && nodes.some((n) => n.id === edge.target && n.data.importSource?.sessionId === source.sessionId));

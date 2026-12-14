@@ -33,10 +33,10 @@ export async function proposeTopics(existing: string[]): Promise<{ name: string;
 }
 
 /** Which of the topics a text is about, by the judge: id → probability. Empty without a judge. */
-export async function topicsOf(text: string, topics: WhyTopic[]): Promise<Record<string, number>> {
+export async function topicsOf(text: string, topics: WhyTopic[], signal?: AbortSignal): Promise<Record<string, number>> {
   if (!topics.length || !judgeAvailable()) return {};
   const questions: Record<string, JudgeQuestion> = Object.fromEntries(topics.map((tp) => [tp.id, { type: 'noul', instructions: `Is the text in \`text\` about the topic "${tp.name}"${tp.description ? ` (${tp.description})` : ''}?` }]));
-  const r = await judge({ text: text.slice(0, 1500) }, questions);
+  const r = await judge({ text: text.slice(0, 1500) }, questions, { signal });
   return Object.fromEntries(topics.map((tp) => [tp.id, r.answers[tp.id]?.noul ?? 0]));
 }
 

@@ -50,8 +50,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
       {
         title: { zh: '🧰 工具记录每轮一个开关', en: '🧰 One switch per turn for the tool record' },
         body: {
-          zh: '导入的 Agent 会话里，每一轮的工具调用和结果在侧栏有一个开关。新导入的轮次默认关闭，后面的提问只知道这一轮动过哪些文件；打开后，会读到每一步的调用和结果。已经在画布上的轮次保持原样。思考只在卡片上显示约多少 token，不往下传。卡片的小条里，实心是往下传的部分，斜纹是留在本卡的部分。',
-          en: 'In an imported agent session, each turn\'s tool calls and results have a switch in the side panel. Newly imported turns start with it off, so questions below learn only which files the turn touched; switched on, they read every call and its result. Turns already on a canvas stay as they were. Thinking shows on the card as an approximate token count and is not passed on. On the card\'s bar, solid is what passes on and hatched is what stays on the card.',
+          zh: '导入的 Agent 会话里，每一轮的工具调用和结果在侧栏有一个开关。新导入的轮次默认关闭，后面的提问不会收到工具记录和其中的文件名。打开后，会读到每一步的调用和结果。已经在画布上的轮次保持原样。思考只在卡片上显示约多少 token，不往下传。卡片的小条里，实心是往下传的部分，斜纹是留在本卡的部分。',
+          en: 'In an imported agent session, each turn\'s tool calls and results have a switch in the side panel. Newly imported turns start with it off. Later questions skip the record, including file names. Switch it on to include each call and result. Turns already on a canvas stay as they were. Thinking shows on the card as an approximate token count and is not passed on. On the card\'s bar, solid is what passes on and hatched is what stays on the card.',
         },
         link: { label: { zh: '为什么这样设计：Agent 一轮的 token 去了哪里', en: 'Why: where an agent turn\'s tokens go' }, href: 'https://chenxiachan.github.io/thoughtdag/research/agent-turn-tokens/' },
       },

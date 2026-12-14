@@ -3,6 +3,7 @@ import { buildGraphFromTurns, type CodexTurn } from './codex-session';
 import { isInternalCodexSession } from './codex-session-kind';
 import { boundedActivity, publicCodexActivity } from './codex-activity';
 import { nativeTurnDurationMs } from '../answer-duration';
+import { mediaBudget } from '../../../runtime/agents/codex-tool-activity.mjs';
 
 // Tier 2 read path: `codex app-server` speaks for the thread store —
 // real names, fork lineage, structured turns. This adapter projects a
@@ -39,6 +40,7 @@ const clip = (s: string): string => (s.length > TOOL_RESULT_LIMIT ? `${s.slice(0
 export function threadToTurns(thread: AppServerThread): CodexTurn[] {
   if (isInternalCodexSession(thread)) return [];
   const turns: CodexTurn[] = [];
+  const budget = mediaBudget();
   let pendingCompaction = false;
   for (const t of thread.turns ?? []) {
     const turn: CodexTurn = { question: '', response: '', itemIds: t.id ? [t.id] : [], tools: [], activity: [] };
@@ -50,7 +52,7 @@ export function threadToTurns(thread: AppServerThread): CodexTurn[] {
     for (const it of t.items ?? []) {
       const ty = it.type ?? '';
       if (it.id) turn.itemIds.push(it.id);
-      const activity = publicCodexActivity(it, `${t.id ?? turns.length}:item:${turn.activity!.length}`);
+      const activity = publicCodexActivity(it, `${t.id ?? turns.length}:item:${turn.activity!.length}`, 0, budget);
       if (activity) turn.activity!.push(activity);
       if (ty === 'userMessage') {
         const text = (it.content ?? []).filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
@@ -72,7 +74,10 @@ export function threadToTurns(thread: AppServerThread): CodexTurn[] {
         const rest = { ...it };
         delete rest.type;
         delete rest.id;
-        const body = JSON.stringify(rest);
+        // Reuse the projected output so media bytes never become tool text.
+        const body = activity?.images?.length || activity?.audio?.length || ty === 'functionCallOutput'
+          ? JSON.stringify({ details: activity?.details, output: activity?.output })
+          : JSON.stringify(rest);
         if (body.length > 4) turn.tools.push({ name: ty, call: '', result: clip(body), truncated: body.length > TOOL_RESULT_LIMIT });
       }
     }

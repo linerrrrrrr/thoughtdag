@@ -10,11 +10,11 @@
 
 默认部署使用按镜像摘要固定的官方文档服务，直接使用其完整编辑引擎。宿主负责文件会话、界面位置与保存回写；公式转换、表格操作和公式框的进入/退出由官方引擎处理。验收对照不含 ThoughtDAG 组件或样式的独立 DocsAPI 页面：同一操作在独立页面也不支持时，记录为上游能力限制；接入引起的坐标、焦点或保存差异仍须修复。本接入不维护上游公式转换器分支。
 
-画布文件卡、阅读器和附件详情都使用同一编辑器。Windows x64 可在本地模式和[文档服务模式](../../deploy/onlyoffice/README.md)之间切换。纯静态网页需另接宿主才能编辑。服务未配置或连接失败时显示错误，重试和导出均保留原文件。
+画布文件卡、阅读器和附件详情都使用同一编辑器。Windows x64 可在本地模式和[文档服务模式](https://github.com/linerrrrrrr/thoughtdag/blob/main/deploy/onlyoffice/README.md)之间切换。纯静态网页需另接宿主才能编辑。服务未配置或连接失败时显示错误，重试和导出均保留原文件。
 
 ## exe 分发与运行时配置
 
-安装版将 ThoughtDAG 前端、本机宿主和 Electron 窗口一起打包；文档服务仍是独立组件。在当前 `userData` 目录（与 `shell-prefs.json` 同级）放置 `office-config.json` 后，完全退出并重启应用即可生效，不需要重新编译 exe。该文件只接受版本、文档服务地址、共享密钥和专用回调监听等固定字段，由主进程传给后端；渲染进程只查询服务是否配置，不接收共享密钥。格式、优先级和完整示例见[安装版配置](../../deploy/onlyoffice/README.md#installed-desktop-app)。
+安装版将 ThoughtDAG 前端、本机宿主和 Electron 窗口一起打包；文档服务仍是独立组件。在当前 `userData` 目录（与 `shell-prefs.json` 同级）放置 `office-config.json` 后，完全退出并重启应用即可生效，不需要重新编译 exe。该文件只接受版本、文档服务地址、共享密钥和专用回调监听等固定字段，由主进程传给后端；渲染进程只查询服务是否配置，不接收共享密钥。格式、优先级和完整示例见[安装版配置](https://github.com/linerrrrrrr/thoughtdag/blob/main/deploy/onlyoffice/README.md#installed-desktop-app)。
 
 界面内嵌不等于引擎离线化。官方 [DocsAPI](https://api.onlyoffice.com/docs/docs-api/usage-api/doceditor/) 加载文档服务提供的 iframe；[Nextcloud](https://github.com/ONLYOFFICE/onlyoffice-nextcloud) 和 [Seafile](https://manual.seafile.com/latest/extension/only_office/) 的标准接入同样保留独立文档服务。远端服务必须能够下载文件并回调专用入口，不能访问用户电脑自己的 `localhost`，也不能通过开放整个应用控制 API 来代替文件网关。
 
@@ -123,4 +123,4 @@ node scripts/test-office-runtime-config.mjs
 - [转换完成与文件地址](https://api.onlyoffice.com/docs/docs-api/additional-api/conversion-api/response/)
 - [JWT 请求传输](https://api.onlyoffice.com/docs/docs-api/additional-api/signature/request/token-in-body/)
 
-仓库接入代码遵循本仓库许可；独立部署的第三方服务有其自身许可和发行版本要求，详见[部署说明](../../deploy/onlyoffice/README.md#distribution)。
+仓库接入代码遵循本仓库许可；独立部署的第三方服务有其自身许可和发行版本要求，详见[部署说明](https://github.com/linerrrrrrr/thoughtdag/blob/main/deploy/onlyoffice/README.md#distribution)。

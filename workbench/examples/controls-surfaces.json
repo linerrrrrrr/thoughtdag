@@ -24,6 +24,7 @@
   {"key":"FramePropertyScene","file":"src/components/ui/PropertyPreview.tsx","symbol":"FramePropertyScene","group":"controls","selector":".property-preview-frame"},
   {"key":"InterfacePropertyScene","file":"src/components/ui/PropertyPreview.tsx","symbol":"InterfacePropertyScene","group":"controls","selector":".property-preview-interface-panel, .property-preview-interface-viewport"},
   {"key":"ActivityRow","file":"src/components/ui/AgentActivityView.tsx","symbol":"ActivityRow","group":"controls"},
+  {"key":"ImageGallery","file":"src/components/ui/ActivityMedia.tsx","symbol":"ImageGallery","group":"controls","selector":".activity-image-grid"},
   {"key":"StructuredDetails","file":"src/components/ui/AgentActivityView.tsx","symbol":"StructuredDetails","group":"controls"},
   {"key":"TerminalOutput","file":"src/components/ui/AgentActivityView.tsx","symbol":"TerminalOutput","group":"controls"},
   {"key":"FormQuestions","file":"src/components/ui/ApprovalPrompt.tsx","symbol":"FormQuestions","group":"controls"},

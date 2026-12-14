@@ -35,6 +35,31 @@ version navigation, and version deletion. Failed or interrupted work retains
 its available output. These records are display data and do not enter the
 context compiled for subsequent questions.
 
+## Images and audio in the timeline
+
+Adjacent completed image views share a single expandable row with a count and
+one thumbnail per recorded image. Commentary, another action, a failure or an
+interruption ends the group. Uploading an attachment or mentioning a filename
+does not count as a view. Images returned by other tools have a separate label.
+Generated images stay visible above the answer when the history is collapsed.
+
+Open a thumbnail to inspect the original size. Use the previous and next
+buttons or the arrow keys in fit mode to switch images. Escape returns focus
+to the thumbnail and leaves the reader open. Embedded audio has playback
+controls and starts only on request.
+
+The gallery prefers the media saved with the activity. A path-only image
+shows the current local file, resolved against its original working directory
+when available. The host reads it only when the gallery is visible. A missing
+file leaves a placeholder and an available path retains its file actions.
+Remote media URLs and provider file IDs are never fetched by this view.
+
+The live projector and history adapters share the media rules in
+`runtime/agents/codex-tool-activity.mjs`. Each encoded item is limited to
+8 MiB, with a combined 32 MiB per live run or imported session. Oversized
+items keep their position and any available path. Search records and compact
+read-only URLs omit inline activity media. The original session stays intact.
+
 ## Interactive previews and original chats
 
 When a Codex answer contains a Visualize file reference on its own line, the
@@ -67,8 +92,12 @@ deltas.
 | `agentMessage`, `phase: commentary` | Progress text, excluded from the answer |
 | `agentMessage`, `partial_answer` / `final_answer` / absent phase | Answer text, ordered with other live activities |
 | `reasoning` and `summaryTextDelta` / `summaryPartAdded` | Readable summary, with expandable full text |
-| `commandExecution` and `outputDelta` | Command, directory, incremental output, exit code, duration |
-| MCP / dynamic / collaboration / search items | Tool lifecycle, parameters, progress, results and details |
+| `commandExecution` and `outputDelta` | Command preview or recorded read, list or search action, directory, incremental output, exit code and duration |
+| `imageView` and recorded `view_image` calls | Grouped thumbnails with read-only preview |
+| `imageGeneration` | Generated image from saved media or a file path |
+| MCP / dynamic / function outputs | Tool lifecycle, parameters, text, returned images and playable audio |
+| `webSearch` | Search terms, opened page or in-page match, with recorded HTTP and HTTPS sources |
+| Collaboration and subagent items | Action, target status, message and model when present |
 | `fileChange`, `turn/diff/updated` | Changed paths and expandable patches |
 | `plan`, `turn/plan/updated` | Plan text and structured step statuses |
 | Turn / thread status, usage, warnings, retries and review notifications | Status entries and structured details |
@@ -88,8 +117,9 @@ and interrupts the affected run instead of silently claiming a complete log.
 
 ## Limits and compatibility
 
-- Validation used the installed `codex-cli 0.166.0` protocol, deterministic
-  event fixtures, and a bounded live command-reading turn.
+- Original stream validation used `codex-cli 0.166.0` and a bounded live
+  command-reading turn. Media tests use deterministic fixtures checked
+  against the `codex-cli 0.177.4` protocol.
 - Each display text/output/details field is bounded to 100,000 characters.
   Command output retains the latest portion and marks truncation. The native
   session record remains the underlying run record and may have its own
@@ -227,7 +257,7 @@ Browser regressions use an isolated browser context against a running Vite
 server, without calling an LLM:
 
 ```bash
-npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
+npm run dev -- --mode test --host 127.0.0.1 --port 5175 --strictPort
 npm run test:agent-activity-ui
 node scripts/test-codex-approval-ui.mjs
 ```
@@ -238,4 +268,4 @@ the full reader using isolated browser storage.
 
 Set `APP_URL` and `CHROME_PATH` if the local server or Chromium executable is
 elsewhere. Screenshots and the check report are written under
-`local-tests/agent-activity/`.
+`local-tests/agent-activity/` and `local-tests/activity-images/`.

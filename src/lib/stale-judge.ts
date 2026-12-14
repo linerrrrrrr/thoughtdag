@@ -8,6 +8,8 @@
 // node predates the record, the fingerprint's verdict stands.
 import { useStore } from '../store';
 import { upstreamParts } from '../store/context-builder';
+import { useUiStore } from './ui-store';
+import { contextSignal } from './context-policy';
 import { judgeAvailable, decideStaleness, STALE_BAR, type StaleCase } from './judge';
 import type { StaleVerdict } from '../store/types';
 
@@ -34,7 +36,8 @@ const tried = new Set<string>();
 
 /** Judge every stale node that has no verdict for its current staleness. Runs in the background; safe to call often. */
 export async function judgeStaleness(): Promise<void> {
-  if (running || !judgeAvailable()) return;
+  if (running || useUiStore.getState().explicitContextOnly || !judgeAvailable()) return;
+  const signal = contextSignal('automatic');
   const st = useStore.getState();
   const pending = st.staleIds.filter((id) => st.staleVerdicts[id]?.fp !== st.staleFps[id] && !tried.has(`${id}:${st.staleFps[id]}`));
   if (!pending.length) return;
@@ -58,7 +61,8 @@ export async function judgeStaleness(): Promise<void> {
       cases.push({ id, question: n.data.question, answer: n.data.response, changes });
     }
     if (cases.length) {
-      const ps = await decideStaleness(cases);
+      const ps = await decideStaleness(cases, signal);
+      if (signal.aborted) return;
       const verdicts: Record<string, StaleVerdict> = {};
       for (const c of cases) verdicts[c.id] = { fp: st.staleFps[c.id], p: ps[c.id], changed: c.changes.map((ch) => ch.node) };
       useStore.getState().setStaleVerdicts(verdicts);

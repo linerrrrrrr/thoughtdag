@@ -51,14 +51,14 @@ const emptySections = (): Sections => ({ what: [], decisions: [], now: [], open:
 
 /** The model writes or revises the four sections from excerpts (each with
  *  its key) and filed facts; sentences cite keys. One JSON object out. */
-async function synthesize(name: string, description: string, current: WhyDossier | null, excerpts: Excerpt[], pending: { text: string; at: string }[]): Promise<{ sections: Sections; change: string }> {
+async function synthesize(name: string, description: string, current: WhyDossier | null, excerpts: Excerpt[], pending: { text: string; at: string }[], signal?: AbortSignal): Promise<{ sections: Sections; change: string }> {
   const lang = useI18n.getState().lang === 'zh' ? 'Chinese' : 'the language the excerpts are mostly written in';
   const cur = current && !dossierEmpty(current) ? JSON.stringify(current.sections) : null;
   const ex = excerpts.map((e) => `[${e.key}] Q: ${e.q.slice(0, 220)}\nA: ${e.a.slice(0, 420)}`).join('\n\n');
   const facts = pending.length ? `\n\nFacts filed for this topic since (from later sessions, not from the excerpts; cite them as "filed:<n>"):\n${pending.map((p, i) => `filed:${i + 1} (${p.at.slice(0, 10)}): ${p.text}`).join('\n')}` : '';
   const prompt = `You maintain a dossier about the topic "${name}"${description ? ` (${description})` : ''} for one person, written from their past conversations with assistants. It has four sections: "what" (what the topic is: 2–4 sentences), "decisions" (choices that were made; newest last; when a later excerpt reverses an earlier decision, keep one line that says what replaced what), "now" (where things stand at the latest date; the newest excerpt wins), "open" (questions still unresolved).${cur ? `\n\nThe current dossier, as JSON (sentences carry the keys of the excerpts they rest on):\n${cur}\n\nBelow are ONLY the excerpts it has not read yet, newest first.` : '\n\nBelow are the excerpts, newest first.'}\n\n${ex || '(no new excerpts)'}${facts}\n\nRevise (or write) the dossier. Every sentence must be short, concrete (names, numbers, files, dates as they appear), in ${lang}, and cite the excerpt keys it rests on in "src" (keep existing sentences' keys when they still hold; drop a sentence only when the new excerpts contradict or supersede it). Do not invent anything not in the excerpts or facts. Output ONE JSON object and nothing else: {"what":[{"text":"…","src":["key"]}],"decisions":[…],"now":[…],"open":[…],"change":"one short sentence in ${lang} saying what this revision changed"}`;
   const bg = (await getModelsOnce())?.default ?? undefined;
-  const { text: raw } = await backgroundCall([{ role: 'user', content: prompt }], { prefer: [bg] });
+  const { text: raw } = await backgroundCall([{ role: 'user', content: prompt }], { prefer: [bg], signal });
   const m = /\{[\s\S]*\}/.exec(raw);
   if (!m) throw new Error(t('dossier.badOutput'));
   const j = JSON.parse(m[0]) as Partial<Record<DossierSection, { text?: unknown; src?: unknown }[]>> & { change?: unknown };
@@ -82,7 +82,7 @@ async function topicOf(topicId: string): Promise<{ name: string; description: st
 }
 
 /** Write the document from the topic's newest turns. */
-export async function buildDossier(topicId: string): Promise<WhyDossier> {
+export async function buildDossier(topicId: string, signal?: AbortSignal): Promise<WhyDossier> {
   const bridge = whyBridge();
   if (!bridge) throw new Error(t('recall.unavailable'));
   const tp = await topicOf(topicId);
@@ -90,7 +90,8 @@ export async function buildDossier(topicId: string): Promise<WhyDossier> {
   const current = await bridge.dossier(topicId);
   if (!fresh.excerpts.length && !(current?.pending.length)) throw new Error(t('dossier.nothingToRead'));
   const read = current?.pending ?? [];
-  const { sections, change } = await synthesize(tp.name, tp.description, null, fresh.excerpts, read);
+  const { sections, change } = await synthesize(tp.name, tp.description, null, fresh.excerpts, read, signal);
+  signal?.throwIfAborted();
   const now = new Date().toISOString();
   // the inbox is not cleared: the facts the model read leave by id, and one
   // filed while it was writing waits for the next update (#48)
@@ -101,16 +102,18 @@ export async function buildDossier(topicId: string): Promise<WhyDossier> {
 }
 
 /** Read what is new (turns and filed facts) into the existing document. */
-export async function updateDossier(topicId: string): Promise<WhyDossier> {
+export async function updateDossier(topicId: string, signal?: AbortSignal): Promise<WhyDossier> {
   const bridge = whyBridge();
   if (!bridge) throw new Error(t('recall.unavailable'));
   const current = await bridge.dossier(topicId);
-  if (!current?.builtAt) return buildDossier(topicId);
+  signal?.throwIfAborted();
+  if (!current?.builtAt) return buildDossier(topicId, signal);
   const tp = await topicOf(topicId);
   const fresh = await bridge.dossierNewTurns(topicId, { limit: UPDATE_TURNS });
   if (!fresh.excerpts.length && !current.pending.length) return current;
   const read = current.pending;
-  const { sections, change } = await synthesize(tp.name, tp.description, current, fresh.excerpts, read);
+  const { sections, change } = await synthesize(tp.name, tp.description, current, fresh.excerpts, read, signal);
+  signal?.throwIfAborted();
   const now = new Date().toISOString();
   return bridge.setDossier(topicId, {
     sections, sources: { ...current.sources, ...sourcesOf(fresh.hits) }, covered: [...current.covered, ...fresh.excerpts.map((e) => e.key)], consumePending: read.map((p) => p.id),

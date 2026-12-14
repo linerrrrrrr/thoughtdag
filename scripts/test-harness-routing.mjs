@@ -24,7 +24,7 @@ try {
       b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
         contents: path === 'store' ? 'export const getCanvasStore=id=>({getState:()=>globalThis.sessions?.get(id) ?? globalThis.graph});'
           : path === 'projects' ? 'export const useProjects={getState:()=>globalThis.projects};'
-            : 'export const useUiStore={getState:()=>({})};', loader: 'js',
+            : 'export const useUiStore={getState:()=>globalThis.ui ?? {}};', loader: 'js',
       }));
     } }],
   });
@@ -35,6 +35,17 @@ try {
   const next = { id: 'next', data: {} };
   globalThis.graph = { nodes: [original, next], edges: [{ source: 'first', target: 'next' }] };
   const { harnessOutbound, markHarnessTurn, stampHarnessTurn } = await import(pathToFileURL(outfile).href);
+  globalThis.ui = { explicitContextOnly: true };
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
+  globalThis.ui = { memoryEnabled: false };
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
+  globalThis.ui = { memoryEnabled: true, recallEnabled: false };
+  original.data.recallItems = [{ text: 'old recall' }];
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
+  delete original.data.recallItems;
+  original.data.excludedAttachmentIds = ['hidden tool'];
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
+  delete original.data.excludedAttachmentIds;
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work', session: 'session-1' });
   assert.equal(await harnessOutbound('next', 'api/model'), undefined);
   graph.edges[0].data = { isAssociation: true };

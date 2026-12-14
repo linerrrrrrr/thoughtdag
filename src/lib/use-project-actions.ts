@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { fmt, t } from '../i18n';
 import { deleteProject, setProjectArchived, useProjects, type ProjectMeta } from '../store/projects';
-import { confirmDialog, toast } from './ui-store';
+import { confirmDeletion, toast } from './ui-store';
 
 export type ProjectAction = 'archive' | 'delete';
 
@@ -14,11 +14,9 @@ export function useProjectActions(onSwitched: () => void) {
     if (pending.current || useProjects.getState().switching) return;
     pending.current = true;
     try {
-      if (action === 'delete' && !await confirmDialog({
+      if (action === 'delete' && !await confirmDeletion({
         title: t('confirm.deleteCanvasTitle'),
         message: `${fmt(t('confirm.deleteNative'), { name: project.name })}\n\nUUID ${project.id}`,
-        confirmLabel: t('common.delete'),
-        danger: true,
       })) return;
 
       setBusy(true);

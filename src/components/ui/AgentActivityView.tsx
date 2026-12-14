@@ -1,11 +1,14 @@
-import { memo, useEffect, useRef, useState } from 'react';
-import { Activity, Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, ListTodo, Loader2, MessageSquare, SquareTerminal, Wrench, X } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, Globe, Images, ListTodo, Loader2, MessageSquare, SquareTerminal, Users, Wrench, X } from 'lucide-react';
 import type { AgentActivityEntry, Highlight, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
 import { AnswerMarkdown, Markdown } from '../Markdown';
 import { ConversationLink } from '../ConversationLink';
 import { localPathHref } from '../../lib/local-target';
 import { activeAgentActivity } from '../../lib/agent-activity';
+import { activityRows, mediaRole } from '../../lib/activity-media';
+import { activitySummary } from '../../lib/activity-summary';
+import { ActivityMedia } from './ActivityMedia';
 import { canonicalQuestionPassages, instructionId } from '../../lib/question-passages';
 import { conversationHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { formatAnswerDuration, recordedTurnDurationMs, validDurationMs } from '../../lib/answer-duration';
@@ -42,7 +45,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
   const open = expanded ?? running;
-  const shown = entries.filter(entry => !(entry.kind === 'user' && entry.requestId) && (running || entry.kind !== 'message'));
+  const rows = useMemo(() => activityRows(entries, running), [entries, running]);
+  const shown = rows.map(row => row.entry);
   const instructions = shown.filter(entry => entry.kind === 'user');
   const questionHighlights = !running && answerData && instructions.length
     && canonicalQuestionPassages(answerData.question, instructions).length > 1 ? visibleHighlights(answerData) : undefined;
@@ -87,9 +91,12 @@ export function AgentActivityView({ entries, running = false, compact = false, b
         {open ? <ChevronDown size={13} aria-hidden className="shrink-0" /> : <ChevronRight size={13} aria-hidden className="shrink-0" />}
       </button>
       {!open && running && latestNote?.text && <p className="activity-preview">{preview(latestNote.text)}</p>}
-      {!open && instructions.length > 0 && <ol className="activity-list" role="log" aria-live="off" data-activity-user-summary>
-        {instructions.map(entry => <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
-          questionHighlights={questionHighlights} penActive={penActive} />)}
+      {!open && (instructions.length > 0 || rows.some(row => row.group?.role === 'generate')) &&
+        <ol className="activity-list" role="log" aria-live="off" data-activity-user-summary={instructions.length > 0 || undefined}>
+        {rows.map(({ entry, group }) => group?.role === 'generate'
+          ? <ActivityMedia key={entry.id} group={group} base={base} />
+          : entry.kind === 'user' && <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
+            questionHighlights={questionHighlights} penActive={penActive} />)}
       </ol>}
       {open && <div ref={scrollRef} className={`activity-scroll ${compact ? 'activity-scroll-compact' : ''}`}
         onScroll={() => {
@@ -100,7 +107,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
           setFollowing(atBottom);
         }}>
         <ol className="activity-list" role="log" aria-live="off">
-          {shown.map((entry) => <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
+          {rows.map(({ entry, group }) => group ? <ActivityMedia key={entry.id} group={group} base={base} /> :
+            <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
             answerData={entry.kind === 'message' ? answerData : undefined}
             questionHighlights={entry.kind === 'user' ? questionHighlights : undefined} penActive={entry.kind === 'user' && penActive} />)}
         </ol>
@@ -132,15 +140,23 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
   const t = useT();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const isRunning = entry.status === 'running';
+  const role = mediaRole(entry);
+  const summary = useMemo(() => activitySummary(entry), [entry]);
   const isInstruction = entry.kind === 'user' && entry.status === 'completed' && !!questionHighlights;
   const guidanceId = isInstruction ? instructionId(entry) : undefined;
   const isText = entry.kind === 'commentary' || entry.kind === 'message' || entry.kind === 'user';
   const open = expanded ?? (isRunning && entry.kind !== 'reasoning');
-  const Icon = entry.kind === 'command' ? SquareTerminal : entry.kind === 'reasoning' ? Brain : entry.kind === 'plan' ? ListTodo : entry.kind === 'file' ? FileDiff : entry.kind === 'commentary' || entry.kind === 'message' ? MessageSquare : entry.kind === 'tool' ? Wrench : Activity;
+  const Icon = role ? Images : entry.sourceType === 'webSearch' ? Globe : entry.kind === 'command' ? SquareTerminal
+    : summary ? Users : entry.kind === 'reasoning' ? Brain : entry.kind === 'plan' ? ListTodo : entry.kind === 'file' ? FileDiff
+    : entry.kind === 'commentary' || entry.kind === 'message' ? MessageSquare : entry.kind === 'tool' ? Wrench : Activity;
   const title = entry.title || (entry.sourceType === 'turn' ? t('activity.turn') : entry.sourceType === 'thread/tokenUsage/updated' ? t('activity.usage') : entry.sourceType === 'thread/status/changed' ? t('activity.session') : entry.sourceType === 'contextCompaction' ? t('activity.compaction') : entry.sourceType === 'autoApprovalReview' ? t('activity.review') : entry.kind === 'reasoning' ? t('activity.reasoning') : entry.kind === 'command' ? t('activity.command') : entry.kind === 'file' ? t('activity.file') : entry.kind === 'plan' ? t('activity.plan') : entry.kind === 'tool' ? t('activity.tool') : t('activity.event'));
   const status = isRunning ? t('activity.running') : entry.status === 'failed' ? t('activity.failed') : entry.status === 'interrupted' ? t('activity.interrupted') : t('activity.done');
   const hasDetails = entry.details != null && entry.details !== '';
   const hasBody = !!(entry.text || entry.output || entry.command || hasDetails);
+  const ran = entry.kind === 'command' && entry.status === 'completed' && !open && !summary && !!entry.command;
+  const label = role === 'view' ? t('activity.viewImage') : role === 'generate' ? t('activity.generateImage')
+    : summary ? t(summary.title) : ran ? t('activity.ranCommand') : title;
+  const note = summary?.subject || entry.text;
 
   return (
     <li className={`activity-row activity-${entry.kind}`} data-activity-id={entry.id} data-activity-kind={entry.kind} data-activity-status={entry.status}>
@@ -156,17 +172,25 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
           </Markdown>}
         </div> : <>
           <button type="button" className="activity-item-heading" aria-expanded={open} disabled={!hasBody} onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
-            <span className="activity-item-title">{title}</span>
+            <span className="activity-item-title">{label}</span>
+            {ran && entry.command ? <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code> :
             <span className={`activity-status ${entry.status === 'failed' ? 'text-red-600' : 'text-ink-faint'}`}>
               {isRunning ? <Loader2 size={12} className="activity-spinner" /> : entry.status === 'completed' ? <Check size={12} /> : entry.status === 'interrupted' ? <CirclePause size={12} /> : <X size={12} />}
               <span>{status}</span>
-            </span>
+            </span>}
             {hasBody && (open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />)}
           </button>
-          {!open && entry.text && <p className="activity-preview">{preview(entry.text)}</p>}
-          {!open && entry.command && <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code>}
+          {!open && note && <p className="activity-preview">{preview(note)}</p>}
+          {!open && !ran && !summary?.subject && entry.command && <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code>}
           {open && <div className="activity-body">
-            {entry.text && <div className="activity-text markdown-body"><Markdown base={base} diagrams={compact ? 'placeholder' : undefined}>{entry.text}</Markdown></div>}
+            {entry.text && !(entry.sourceType === 'webSearch' && summary?.facts?.length) && <div className="activity-text markdown-body"><Markdown base={base} diagrams={compact ? 'placeholder' : undefined}>{entry.text}</Markdown></div>}
+            {!!summary?.facts?.length && <ul className="activity-facts">
+              {summary.facts.map((fact, index) => <li key={index}>
+                {fact.label && <span className="text-ink-muted">{t(fact.label)} · </span>}
+                {fact.href ? <ConversationLink href={fact.href} base={entry.cwd ?? base} title={fact.href}>{fact.value}</ConversationLink> : fact.value}
+                {fact.message && <p>{fact.message}</p>}
+              </li>)}
+            </ul>}
             {entry.command && <pre className="activity-command-text"><code>{entry.command}</code></pre>}
             {entry.cwd && <div className="activity-meta"><span>{t('activity.cwd')}</span><code>{entry.cwd}</code></div>}
             {entry.output !== undefined && <TerminalOutput output={entry.output} running={isRunning} />}

@@ -8,6 +8,7 @@ import { isHighlightRulerHandle, linkedHighlight, rulerChapterExcerpt, type Over
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isHtmlFile } from '../lib/html-file';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
+import { isToolStep } from '../lib/turn-insight';
 import { countTokens } from '../utils';
 import { conversationHighlights, tagHighlights, visibleHighlights } from '../lib/highlight-match';
 import { highlightPromptFor, recordedHighlightPrompt } from '../lib/highlight-prompt';
@@ -276,8 +277,9 @@ export function buildContext(
       enter downstream context with an explicit stale mark, so the
       transcript never silently contradicts itself. */
   staleIds?: ReadonlySet<string> | string[],
+  explicitContextOnly = false,
 ): BuildContextResult {
-  return compileContext(nodeId, nodes, edges, 'record', excludedAttachmentIds, includedAttachmentIds, staleIds);
+  return compileContext(nodeId, nodes, edges, 'record', excludedAttachmentIds, includedAttachmentIds, staleIds, explicitContextOnly);
 }
 
 /** Compile every incoming edge of a newly created turn, including @-mention
@@ -289,11 +291,12 @@ export function buildIncomingContext(
   excludedAttachmentIds?: string[],
   includedAttachmentIds?: string[],
   staleIds?: ReadonlySet<string> | string[],
+  explicitContextOnly = false,
 ): BuildContextResult {
   const upstreamNodes = nodes.map((node) => node.id === nodeId ? {
     ...node, data: { ...node.data, question: '', response: '', attachments: [] },
   } : node);
-  return buildContext(nodeId, upstreamNodes, edges, excludedAttachmentIds, includedAttachmentIds, staleIds);
+  return buildContext(nodeId, upstreamNodes, edges, excludedAttachmentIds, includedAttachmentIds, staleIds, explicitContextOnly);
 }
 
 /** buildContext with the tool-step rendering chosen: 'record' is what a
@@ -306,6 +309,7 @@ function compileContext(
   excludedAttachmentIds?: string[],
   includedAttachmentIds?: string[],
   staleIds?: ReadonlySet<string> | string[],
+  explicitContextOnly = false,
 ): BuildContextResult {
   const messages: ContextMessage[] = [];
   const targetPrompts = new Map<string, HighlightPrompt>();
@@ -327,29 +331,17 @@ function compileContext(
   const includeOverrides = new Set<string>(includedAttachmentIds || []);
   for (const node of [...materials, ...mainline]) {
     for (const exId of (node.data.excludedAttachmentIds || [])) {
-      if (!includeOverrides.has(exId)) excludeSet.add(exId);
+      if (!includeOverrides.has(exId) || node.data.attachments?.some(att => att.id === exId && isToolStep(att))) excludeSet.add(exId);
     }
   }
   const seenAttachmentFingerprints = new Set<string>();
 
   const pushAttachments = (node: ThoughtNode, layer: 'material' | 'chain', files = node.data.attachments ?? []) => {
     const attSource = (att: { id: string }): MessageSource => ({ layer, nodeId: node.id, attachmentId: att.id, part: 'attachment' });
-    // an agent turn's tool outputs left out of context still leave their
-    // footprint: which files the turn touched, so the model can ask for
-    // the current contents instead of trusting a stale copy
-    const pointers = new Map<string, Set<string>>();
-    let pointerSource: { id: string } | null = null;
     const records: Attachment[] = [];
     for (const att of files) {
-      if (excludeSet.has(att.id)) {
-        if (att.op && att.paths?.length) {
-          pointerSource ??= att;
-          const set = pointers.get(att.op) ?? new Set<string>();
-          for (const p of att.paths) set.add(p.split('/').filter(Boolean).pop() ?? p);
-          pointers.set(att.op, set);
-        }
-        continue;
-      }
+      // An excluded record contributes nothing, including paths and file names.
+      if (excludeSet.has(att.id) || (explicitContextOnly && isToolStep(att))) continue;
       const fp = attachmentContextKey(att);
       if (att.opaqueFile) {
         if (att.extractedText) {
@@ -421,12 +413,6 @@ function compileContext(
     if (records.length > 0) {
       messages.push({ role: 'user', content: `${RECORD_HEADER}\n${records.map(recordItem).join('\n')}` });
       sources.push({ ...attSource(records[0]), attachmentIds: records.map((a) => a.id) });
-    }
-    if (pointers.size > 0 && pointerSource) {
-      const parts = [...pointers.entries()].map(([op, set]) => `${op}: ${[...set].join(', ')}`);
-      const where = node.data.agentSession?.cwd ?? node.data.importSource?.cwd;
-      messages.push({ role: 'user', content: `[Files this turn touched${where ? ` in ${where}` : ''} — contents not included] ${parts.join('; ')}` });
-      sources.push(attSource(pointerSource));
     }
   };
 
@@ -522,7 +508,7 @@ function compileContext(
     }
     if (node.data.response) {
       const rendered = renderTurnPart(node, 'response');
-      messages.push({ role: 'assistant', content: staleSet.has(node.id) ? `${STALE_MARK}\n${rendered}` : rendered });
+      messages.push({ role: 'assistant', content: !explicitContextOnly && staleSet.has(node.id) ? `${STALE_MARK}\n${rendered}` : rendered });
       sources.push({ layer: 'chain', nodeId: node.id, part: 'response' });
     }
   }

@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand';
 import { isRunnableKind } from '../../types';
+import { useUiStore } from '../../lib/ui-store';
 import { shownStaleIds } from '../../lib/stale-judge';
 import { buildContext } from '../context-builder';
 import { runNodeGeneration } from '../streaming';
@@ -56,7 +57,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
       edges,
       node.data.excludedAttachmentIds,
       node.data.includedAttachmentIds,
-      shownStaleIds(get()),
+      shownStaleIds(get()), useUiStore.getState().explicitContextOnly,
     );
     const messages = ctx.messages;
     messages.push({ role: 'user', content: node.data.question });

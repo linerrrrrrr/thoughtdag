@@ -281,6 +281,21 @@ try {
   await app.locator(sourceRow).first().waitFor();
   const sourceName = await app.locator(sourceRow).first().textContent();
   await downloadFromMenu(app, dockArchive);
+  // Approaching .36 from below keeps the compact view until .4. The offline
+  // file needs the same history, plus content that was never on screen.
+  const compactArchive = resolve(output, 'automatic-compact.html');
+  for (const zoom of [.22, .36]) {
+    await app.evaluate(zoom => window.__rf.setViewport({ x: 425, y: 280, zoom }, { duration: 0 }), zoom);
+    await app.locator('.react-flow__node[data-id="qa"] [data-node-detail-level="compact"]').waitFor();
+  }
+  await downloadFromMenu(app, compactArchive);
+  const summaryArchive = resolve(output, 'fixed-summary.html');
+  await app.evaluate(() => window.__ui.getState().setCanvasDetail('summary'));
+  await app.locator('.react-flow__node[data-id="qa"] [data-node-detail-level="summary"]').waitFor();
+  await app.evaluate(() => window.__rf.setViewport({ x: 3600, y: 280, zoom: 1 }, { duration: 0 }));
+  await app.locator('.react-flow__node[data-id="docs"]').waitFor({ state: 'detached' });
+  await downloadFromMenu(app, summaryArchive);
+  await app.evaluate(() => window.__ui.getState().setCanvasDetail('auto'));
   await app.evaluate(async () => {
     const { useConnectionLayoutPreferences } = await import('/src/lib/connection-layout-preferences.ts');
     const { createProject } = await import('/src/store/projects.ts');
@@ -425,6 +440,7 @@ try {
     dark ? 'rgb(217, 168, 62)' : 'rgb(132, 99, 0)', 'A source-colored PDF highlight uses the export theme’s gold ruler tick');
   const exportCamera = page.locator('.react-flow[data-export-camera]');
   const exportZoom = () => exportCamera.locator('.react-flow__viewport').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
+  const level = id => card(id).locator('[data-node-detail-level]').getAttribute('data-node-detail-level');
   const fittedZoom = await exportZoom();
   const fittedTick = await pdfTick.boundingBox();
   for (const targetZoom of [.16, .4, 1, 2, fittedZoom]) {
@@ -432,6 +448,11 @@ try {
       clientX: fittedTick.x + fittedTick.width / 2, clientY: fittedTick.y + fittedTick.height / 2,
       deltaY: -Math.log2(targetZoom / await exportZoom()) / .002 });
     assert.ok(Math.abs(await exportZoom() - targetZoom) < .001);
+    const expected = targetZoom === .16 ? 'compact' : targetZoom === .4 ? 'summary' : 'full';
+    assert.equal(await level('qa'), expected);
+    assert.equal(await level('docs'), expected);
+    assert.equal(await level('compact-display'), 'compact');
+    assert.equal(await page.locator(authoring).count(), 0);
     await checkFunctions(page, targetZoom);
     const ruler = await pdfTick.evaluate(el => {
       const tick = el.getBoundingClientRect(), host = el.closest('[data-overview-ruler]');
@@ -594,6 +615,35 @@ try {
   await page.goto(pathToFileURL(dockArchive).href);
   assert.equal(await page.locator(sourceRow).first().textContent(), sourceName);
   assert.equal(await page.locator(editable).count(), 0);
+  await page.goto(pathToFileURL(compactArchive).href);
+  assert.ok(Math.abs(await exportZoom() - .36) < .001);
+  assert.equal(await level('qa'), 'compact');
+  const compactDetails = discussion.locator('[data-node-details]').first();
+  await compactDetails.click();
+  await page.locator('[data-focus-panel]').waitFor();
+  for (const [target, expected] of [[.38, 'compact'], [.4, 'summary'], [1, 'full']]) {
+    await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaY: -Math.log2(target / await exportZoom()) / .002 });
+    assert.equal(await level('qa'), expected);
+    assert.equal(await level('docs'), expected);
+    assert.equal(await level('compact-display'), 'compact');
+  }
+  await page.keyboard.press('Escape');
+  assert.ok(await compactDetails.evaluate(el => el === document.activeElement));
+  assert.match(await discussion.locator('[data-conversation-answer]').textContent(), /End of the complete answer/);
+  assert.match(await files.locator('[data-document-card="document"]').textContent(), /The saved document revision/);
+  assert.equal(await page.locator(authoring).count(), 0);
+  await page.goto(pathToFileURL(summaryArchive).href);
+  assert.equal(await page.locator('[data-canvas-detail-trigger], [data-canvas-detail-panel]').count(), 0);
+  for (const target of [.18, 1.6]) {
+    await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaY: -Math.log2(target / await exportZoom()) / .002 });
+    assert.equal(await level('qa'), 'summary');
+    assert.equal(await level('docs'), 'summary');
+    assert.equal(await level('compact-display'), 'compact');
+  }
+  await read(discussion);
+  assert.match(await reader.textContent(), /End of the complete answer/);
+  await closeReader();
+  console.log('PASS shared HTML follows automatic zoom, fixed global detail and individual node locks');
   await page.goto(pathToFileURL(secondary).href);
   const offlineFlow = page.locator('.react-flow[data-export-camera]');
   const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');

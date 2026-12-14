@@ -6,6 +6,7 @@ import { isInternalCodexSession } from './codex-session-kind';
 import { nativeTurnDurationMs } from '../answer-duration';
 import { adoptCodexApprovals } from './codex-approval';
 import { boundedActivity, completeRolloutActivity, publicCodexActivity, rolloutToolActivity } from './codex-activity';
+import { mediaBudget, splitToolOutput } from '../../../runtime/agents/codex-tool-activity.mjs';
 import {
   turnsToBranch, seedPlaque, seatTurnWork, dropSelfCommandTurns, toolOpOf, clipText,
   TOOL_CALL_LIMIT, ARTIFACT_CALL_LIMIT, TOOL_RESULT_LIMIT, type RunnerTool, attachSubagentBranches, adoptSubagentSessions, type SubagentRun, type SubagentSession
@@ -71,6 +72,11 @@ interface RolloutLine {
     input?: string;
     call_id?: string;
     output?: unknown;
+    status?: string;
+    action?: { type?: string; query?: string; queries?: string[]; url?: string; pattern?: string };
+    result?: string;
+    revised_prompt?: string;
+    saved_path?: string;
     // token_count events
     info?: { total_token_usage?: { reasoning_output_tokens?: number }; last_token_usage?: { reasoning_output_tokens?: number } } | null;
   };
@@ -121,6 +127,12 @@ const outputText = (output: unknown): string => {
  *  small (tool results clipped on entry). The whole adapter runs on this;
  *  the string-based entry points below are thin wrappers. */
 export class CodexSessionCollector {
+  private readonly mediaBudget;
+
+  constructor(captureMedia = true) {
+    this.mediaBudget = mediaBudget(captureMedia ? undefined : 0);
+  }
+
   private turns: CodexTurn[] = [];
   private pendingCalls = new Map<string, { name: string; call: string; paths: string[]; op: RunnerTool['op']; turn: CodexTurn; activity: AgentActivityEntry }>();
   private current: CodexTurn | null = null;
@@ -246,6 +258,13 @@ export class CodexSessionCollector {
     } else if (p.type === 'reasoning') {
       const entry = publicCodexActivity({ type: 'reasoning', id: p.id, summary: p.summary }, `reasoning:${++this.activitySerial}`, line.timestamp ? Date.parse(line.timestamp) || 0 : 0);
       if (entry) (this.ensure().activity ??= []).push(entry);
+    } else if (p.type === 'image_generation_call' || p.type === 'web_search_call') {
+      const item = p.type === 'image_generation_call'
+        ? { type: 'imageGeneration', id: p.id, status: p.status, savedPath: p.saved_path, revisedPrompt: p.revised_prompt, result: p.result }
+        : { type: 'webSearch', id: p.id, status: p.status, action: p.action, query: p.action?.query ?? p.action?.queries?.join('\n') };
+      const at = line.timestamp ? Date.parse(line.timestamp) || 0 : 0;
+      const activity = publicCodexActivity(item, `${item.type}:${++this.activitySerial}`, at, this.mediaBudget);
+      if (activity) (this.ensure().activity ??= []).push(activity);
     } else if ((p.type === 'function_call' || p.type === 'custom_tool_call') && p.call_id && p.name) {
       const raw = String(p.arguments ?? p.input ?? '');
       const op = toolOpOf(p.name);
@@ -257,12 +276,14 @@ export class CodexSessionCollector {
       const activity = rolloutToolActivity(p.call_id, p.name, raw, line.timestamp ? Date.parse(line.timestamp) || 0 : 0, this.cwd);
       (turn.activity ??= []).push(activity);
       this.pendingCalls.set(p.call_id, { name: p.name, call: call.text, paths: op === 'edit' ? patchPaths(raw) : viewed, op, turn, activity });
-    } else if ((p.type === 'function_call_output' || p.type === 'custom_tool_call_output') && p.call_id) {
-      const reg = this.pendingCalls.get(p.call_id);
-      if (reg) {
+    } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+      const reg = p.call_id && this.pendingCalls.get(p.call_id);
+      const at = line.timestamp ? Date.parse(line.timestamp) || 0 : 0;
+      if (reg && p.call_id) {
         const t = reg.turn;
-        const output = outputText(p.output);
-        const completed = completeRolloutActivity(reg.activity, output, line.timestamp ? Date.parse(line.timestamp) || 0 : 0);
+        const media = splitToolOutput(p.output, this.mediaBudget);
+        const output = outputText(media.output);
+        const completed = completeRolloutActivity(reg.activity, output, at, media);
         t.activity = t.activity?.map((entry) => entry.id === p.call_id ? completed : entry);
         const res = clip(output, TOOL_RESULT_LIMIT);
         t.tools.push({
@@ -270,6 +291,12 @@ export class CodexSessionCollector {
           ...(reg.paths.length ? { paths: reg.paths } : {}), op: reg.op, nativeCallId: p.call_id,
         });
         this.pendingCalls.delete(p.call_id);
+      } else if (Array.isArray(p.output) && (!p.call_id || !this.current?.activity?.some(entry => entry.id === p.call_id))) {
+        // Some public outputs have no call id. Preserve the returned media in
+        // place without inventing a tool call or a context attachment.
+        const entry = publicCodexActivity({ type: 'functionCallOutput', id: p.call_id ?? p.id,
+          name: p.name, output: p.output }, `output:${++this.activitySerial}`, at, this.mediaBudget);
+        if (entry?.images?.length || entry?.audio?.length) (this.ensure().activity ??= []).push(entry);
       }
     }
   }

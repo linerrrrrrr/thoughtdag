@@ -45,6 +45,18 @@ const patch = async (value) => page.evaluate(value => window.__store.setState(st
   nodes: state.nodes.map(n => n.id === 'agent-ui' ? { ...n, data: { ...n.data, ...value } } : n),
 })), value);
 const screenshot = async (name) => page.screenshot({ path: `${outputDir}/${name}.png` });
+const resetViewport = async () => {
+  await page.evaluate(() => window.__rf.setViewport({ x: 140, y: 120, zoom: 1 }, { duration: 0 }));
+  // The camera moves before the final reading scale is published. Clicking
+  // during this interval would freeze the height of the previous zoom level.
+  await page.waitForFunction(() => !document.querySelector('[data-reading-zoom-pending]'));
+  await page.waitForFunction(() => {
+    const root = document.querySelector('[data-id="agent-ui"] .conversation-node');
+    const node = window.__store.getState().nodes.find(n => n.id === 'agent-ui');
+    return root?.offsetHeight && !root.closest('[data-reading-zoom-pending]') && root.offsetHeight === node?.measured?.height
+      && root.querySelector('[data-conversation-split-answer]')?.clientHeight > 0;
+  });
+};
 const openHistory = async (scope) => {
   const button = scope.locator('[data-activity-history]');
   if (await button.count() && await button.getAttribute('aria-expanded') !== 'true') await button.click();
@@ -73,7 +85,7 @@ try {
   }, entries);
   await node().waitFor();
   await page.waitForTimeout(400);
-  await page.evaluate(() => window.__rf.setViewport({ x: 140, y: 120, zoom: 1 }, { duration: 0 }));
+  await resetViewport();
   await row(node(), 'comment-1').waitFor({ state: 'visible' });
   assert.match(await row(node(), 'comment-1').textContent(), /我先检查构建日志/);
   await row(node(), 'reason-1').waitFor({ state: 'visible' });
@@ -159,7 +171,7 @@ try {
   await page.waitForTimeout(1500);
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-  await page.evaluate(() => window.__rf.setViewport({ x: 140, y: 120, zoom: 1 }, { duration: 0 }));
+  await resetViewport();
   await openHistory(node());
   assert.match(await outputText(node(), 'command-1'), /Build passed/);
   check('completed activity survives IndexedDB persistence and reload');
@@ -231,7 +243,7 @@ try {
   await page.waitForTimeout(1500);
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-  await page.evaluate(() => window.__rf.setViewport({ x: 140, y: 120, zoom: 1 }, { duration: 0 }));
+  await resetViewport();
   const restored = await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'agent-ui').data);
   assert.equal(restored.isLoading, false);
   assert.equal(restored.agentActivities[restored.responseIndex][0].status, 'interrupted');
@@ -252,7 +264,7 @@ try {
   await page.waitForTimeout(1500);
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-  await page.evaluate(() => window.__rf.setViewport({ x: 140, y: 120, zoom: 1 }, { duration: 0 }));
+  await resetViewport();
   const rerunRestored = await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'agent-ui').data);
   assert.equal(rerunRestored.responseIndex, 1);
   assert.equal(rerunRestored.responses.length, 2);

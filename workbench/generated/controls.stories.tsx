@@ -3,6 +3,7 @@ import { componentStory } from '../RegisteredStory';
 
 export default { id: 'parts-controls', title: '组件/设置与基础控件' };
 
+export const ActivityMedia = { ...componentStory('ActivityMedia'), name: "图像查看记录" };
 export const ActivityRow = { ...componentStory('ActivityRow'), name: "活动事件行" };
 export const AgentActivityView = { ...componentStory('AgentActivityView'), name: "Agent 活动记录" };
 export const AgentConnectionSection = { ...componentStory('AgentConnectionSection'), name: "Agent 连接设置" };
@@ -53,6 +54,7 @@ export const HighlighterButton = { ...componentStory('HighlighterButton'), name:
 export const HighlightPromptSettings = { ...componentStory('HighlightPromptSettings'), name: "高亮分支提示词" };
 export const HighlightsOverviewModal = { ...componentStory('HighlightsOverviewModal'), name: "高亮总览" };
 export const HitCards = { ...componentStory('HitCards'), name: "回忆命中卡片" };
+export const ImageGallery = { ...componentStory('ImageGallery'), name: "活动图像预览" };
 export const InterfacePropertyScene = { ...componentStory('InterfacePropertyScene'), name: "界面部位预览" };
 export const JudgeSettings = { ...componentStory('JudgeSettings'), name: "判断模型设置" };
 export const JudgeSources = { ...componentStory('JudgeSources'), name: "判断模型来源" };
@@ -92,7 +94,7 @@ export const ResponseVersions = { ...componentStory('ResponseVersions'), name: "
 export const RulePropertyFields = { ...componentStory('RulePropertyFields'), name: "同组属性选择" };
 export const SearchToggles = { ...componentStory('SearchToggles'), name: "搜索能力开关" };
 export const SettingsNavigation = { ...componentStory('SettingsNavigation'), name: "设置分类导航" };
-export const ShareDialog = { ...componentStory('ShareDialog'), name: "分享画布" };
+export const ShareDialog = { ...componentStory('ShareDialog'), name: "导出画布" };
 export const SourcePropertyDetail = { ...componentStory('SourcePropertyDetail'), name: "源函数详情" };
 export const StructuredDetails = { ...componentStory('StructuredDetails'), name: "结构化活动详情" };
 export const TerminalOutput = { ...componentStory('TerminalOutput'), name: "命令运行输出" };

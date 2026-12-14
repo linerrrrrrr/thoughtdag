@@ -340,10 +340,12 @@ try {
   await page.locator('[data-frame-delete]').click();
   const dialog = page.getByRole('alertdialog');
   await dialog.waitFor();
-  await page.keyboard.press('Enter');
-  assert.equal((await readNodes()).length, beforeDelete.length, 'Danger confirmation defaults to cancel');
+  assert.ok(await dialog.getByRole('button', { name: '删除', exact: true }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Escape');
+  assert.equal((await readNodes()).length, beforeDelete.length, 'Escape cancels frame deletion');
   await page.locator('[data-frame-delete]').click();
-  await dialog.getByRole('button').last().click();
+  await dialog.waitFor();
+  await page.keyboard.press('Enter');
   assert.deepEqual(geometry(await readNodes()), geometry(beforeDelete.slice(1)));
   assert.deepEqual(await readEdges(), originalEdges);
   await blur(); await page.keyboard.press('Control+z');
@@ -351,7 +353,7 @@ try {
   await select(['f1']); await blur(); await page.keyboard.press('Delete');
   await dialog.waitFor();
   assert.ok((await dialog.innerText()).includes('保留'), 'Keyboard deletion clearly retains frame contents');
-  await dialog.getByRole('button').last().click();
+  await page.keyboard.press('Enter');
   assert.deepEqual(geometry(await readNodes()), geometry(beforeDelete.slice(1)));
   assert.deepEqual(await readEdges(), originalEdges);
   check('deleting a frame keeps its contents and edges; confirmation and undo remain safe');

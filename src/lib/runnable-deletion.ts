@@ -4,7 +4,7 @@ import { useProjects } from '../store/projects';
 import { isRunnableKind } from '../types';
 import { getDescendantIds } from './graph';
 import { checkLocalRunner, getRecoveredRunnableRuns, isLocalRunnableApp, isRunnableObservationDismissed, recoverRunnableCanvas, runnableTaskKey, terminalRun, useRunnableTasks } from './runnable-node';
-import { confirmDialog, toast } from './ui-store';
+import { confirmDeletion, toast } from './ui-store';
 import { isViewerMode } from './viewer';
 
 function deletionIds(nodeIds: readonly string[], includeDescendants: boolean, { nodes, edges } = useStore.getState()) {
@@ -84,11 +84,9 @@ export async function confirmRunnableNodeDeletion(nodeId: string): Promise<boole
   const ids = deletionIds([nodeId], true);
   if (!ids.has(nodeId)) return false;
   const descendants = ids.size - 1;
-  const confirmed = await confirmDialog({
+  const confirmed = await confirmDeletion({
     title: t('confirm.deleteNodesTitle'),
     message: descendants ? fmt(t('runnable.deleteDescendants'), { n: descendants }) : t('runnable.deleteConfirm'),
-    confirmLabel: t('common.delete'),
-    danger: true,
   });
   if (!confirmed || useProjects.getState().activeId !== project.activeId || useProjects.getState().switching) return false;
   if (!await runnableDeletionReady([nodeId], true)) return false;

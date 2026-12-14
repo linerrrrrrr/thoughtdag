@@ -17,6 +17,7 @@ import { availableExecutionModels, getCachedModels, getModelsOnce, reconcileMode
 import { contextLengthFor } from '../lib/runtime-providers';
 import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
 import { displayModelName, modelEffort } from '../lib/model-sources';
+import { contextSignal, usesMemory, usesRecall } from '../lib/context-policy';
 import { memoryContextBlock, judgeMemory } from '../lib/memory';
 import { fetchRecallItems, recallContextBlock } from '../lib/recall';
 import { fillCards } from '../lib/recall-cards';
@@ -53,7 +54,8 @@ import type { AgentActivityEntry } from '../types';
 // ruled out or decided — the lines read as one progression, not islands.
 export const SUMMARY_MIN_CHARS = 400;
 export function generateSummary(nodeId: string, question: string, response: string, setSummary: (id: string, summary: string, forResponse: string, type?: string, topic?: string, confidence?: number, conclusive?: number) => void, mapLines?: string[], ladder?: { model?: string; set: (id: string, forResponse: string, ladder: Ladder | null) => void } & LadderOptions) {
-  if (response.length < SUMMARY_MIN_CHARS) return Promise.resolve();
+  if (response.length < SUMMARY_MIN_CHARS || useUiStore.getState().explicitContextOnly) return Promise.resolve();
+  const signal = contextSignal('automatic');
   // One rule for who summarises: the model that answered when it is an API
   // model, then the shared background order (lib/background-model.ts), which
   // is all an agent's answer gets and which takes over whenever a model fails.
@@ -63,10 +65,11 @@ export function generateSummary(nodeId: string, question: string, response: stri
   // no judge answers. The takeaway line is still the model's — a judge
   // does not write.
   const judged: Promise<{ kind: string; p: number; conclusive: number } | null> = judgeAvailable()
-    ? decideTakeaway(question, response).then((d) => ({ kind: d.kind, p: d.p, conclusive: d.conclusive })).catch(() => null)
+    ? decideTakeaway(question, response, signal).then((d) => ({ kind: d.kind, p: d.p, conclusive: d.conclusive })).catch(() => null)
     : Promise.resolve(null);
   // target the version this summary was computed FOR, not whichever version the user has navigated to since
   const settle = (text: string, topic: string | undefined, modelType: string) => judged.then((j) => {
+    if (signal.aborted) return;
     if (j) setSummary(nodeId, text, response, j.kind, topic, j.p, j.conclusive);
     else setSummary(nodeId, text, response, modelType, topic);
   });
@@ -79,7 +82,7 @@ export function generateSummary(nodeId: string, question: string, response: stri
     { role: 'user', content: question },
     { role: 'assistant', content: response },
     { role: 'user', content: `${mapBlock}Compress the above exchange for a map plaque. Output exactly ONE line in the format: TAG | topic | takeaway\n\nTAG classifies the epistemic move: INSIGHT (learned or confirmed something), RULEOUT (killed a hypothesis or option), DECISION (chose among options), PIVOT (reframed the question or direction), OPEN (raised a new unresolved question). Most exchanges are INSIGHT.\n\ntopic: the subject as a bare noun phrase. Hard limit: 6 characters for CJK languages, 14 characters otherwise.\n\ntakeaway: the conclusion, stated first and plainly, as one clause. Hard limit: 18 characters for CJK languages, 40 characters otherwise — it must fit whole on a small plaque, never truncated. A reader scanning many such lines should see how the thinking progressed.\n\nBoth in the same language as the question. Never use dash characters (—, –, -) inside topic or takeaway; use commas or colons instead. Output only that one line.` },
-  ], { prefer, fast: true }).then(({ text: raw }) => {
+  ], { prefer, fast: true, signal }).then(({ text: raw }) => {
     // "TAG | topic | takeaway" — older models or drift may still answer
     // "TAG: text"; unknown/missing tags degrade to the unmarked default
     const line = raw.trim().split('\n')[0].trim();
@@ -90,7 +93,7 @@ export function generateSummary(nodeId: string, question: string, response: stri
     const text = three ? three[3].trim() : (two ? two[2].trim() : line);
     return settle(text, topic, modelType);
   });
-  if (!ladder) return viaLine().catch(noteSummaryFailure);
+  if (!ladder) return viaLine().catch(err => { if (!signal.aborted) noteSummaryFailure(err); });
   // The zoom ladder (lib/ladder.ts): ONE call writes topic, takeaway and brief with
   // the thread in view and points at the evidence sentences. Its takeaway IS the
   // plaque's line, so no second line is written; when it lands, setLadder also
@@ -101,11 +104,12 @@ export function generateSummary(nodeId: string, question: string, response: stri
   // model at all (agent-only setups): no call, nothing to say.
   inFlight.add(nodeId);
   return (async () => {
-    const l = await buildLadder(question, response, prefer, { context: ladder.context, thread: ladder.thread, parentAnswer: ladder.parentAnswer });
+    const l = await buildLadder(question, response, prefer, { signal, context: ladder.context, thread: ladder.thread, parentAnswer: ladder.parentAnswer });
+    if (signal.aborted) return;
     ladder.set(nodeId, response, l);
     if (l) await settle(levelText(l, 1), levelText(l, 0), l.move ?? 'insight');
     else await viaLine();
-  })().catch(noteSummaryFailure).finally(() => inFlight.delete(nodeId));
+  })().catch(err => { if (!signal.aborted) noteSummaryFailure(err); }).finally(() => inFlight.delete(nodeId));
 }
 
 // A summary that no model wrote is said once per session, with what the
@@ -177,6 +181,11 @@ export async function runNodeGeneration(
   if (isViewerMode) return;
   const { question, images, onSuccess, versionMode = 'replace' } = opts;
   let { messages } = opts;
+  const settings = useUiStore.getState();
+  const explicitOnly = settings.explicitContextOnly;
+  const automaticSignal = contextSignal('automatic');
+  const memorySignal = usesMemory(settings) ? contextSignal('memory') : undefined;
+  const recallSignal = usesRecall(settings) ? contextSignal('recall') : undefined;
   const ownerId = canvasIdFor(get);
   if (ownerId && getCanvasStore(ownerId)?.getState !== get) return;
   const projectId = ownerId ?? useProjects.getState().activeId;
@@ -323,55 +332,48 @@ export async function runNodeGeneration(
   abortController.signal.throwIfAborted();
   // Text-only session continuations skip compiled history. A selected passage
   // must travel with its question, including when replaying an older branch.
-  const resumeNodeId = messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
+  const resumeNodeId = explicitOnly || messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
   const harnessRoute = await harnessOutbound(resumeNodeId, requestedModel, projectId ?? undefined);
   const agentRoute = harnessRoute ? undefined : await agentOutbound(requestedModel, resumeNodeId, projectId ?? undefined);
-  // Ambient memory rides the system layer of ordinary generations only —
-  // paradigm machine steps stay memory-free (experimental control), digests
-  // must stay faithful to the material (no personalization), and
-  // fingerprints never see this block (memory edits must not mark answers
-  // stale; the block is assembled at generation time, after buildContext).
-  const selfData = get().nodes.find((n) => n.id === nodeId)?.data;
-  const memBlock = !selfData?.stepKind && !selfData?.digestOf ? memoryContextBlock() : null;
-  if (memBlock) {
-    // Insert AFTER the last assistant turn: the material+chain prefix stays
-    // byte-stable across turns, so provider prompt caches keep hitting.
-    // Memory entries change often — at the front they would invalidate the
-    // cached prefix on every write.
-    let insertAt = messages.length - 1; // no upstream yet → before the question
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'assistant') { insertAt = i + 1; break; }
-    }
-    messages = [...messages.slice(0, insertAt), memBlock, ...messages.slice(insertAt)];
-  }
-
-  // Recall (the node's 回忆 switch): the why layer's exact-word hits for this
-  // question ride in as listed, priced, removable items — never a hidden
-  // injection. Items already on the node (a rerun, or some pruned by the
-  // person) are used as they stand; a fresh ask searches. Same seat as the
-  // memory block: after the last answer, before the question.
-  const recallOn = !selfData?.stepKind && !selfData?.digestOf && (selfData?.recall ?? useUiStore.getState().recallEnabled);
-  if (recallOn && isCurrent()) {
-    let items = selfData?.recallItems;
-    if (!items) {
-      const onProgress = (done: number, total: number) => { if (isCurrent()) set((state) => ({ nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, recallProgress: { done, total } } } : n)) })); };
-      const out = await fetchRecallItems(question, { excludeSession: projectId, model: requestedModel, onProgress, reach: selfData?.recallReach, scale: selfData?.recallScale });
+  // Check the local policy before reading saved node data, including on replay.
+  const currentData = () => get().nodes.find(n => n.id === nodeId)?.data;
+  const selfData = currentData();
+  const ordinary = !selfData?.stepKind && !selfData?.digestOf;
+  const canRecall = () => ordinary && !!recallSignal && !recallSignal.aborted
+    && usesRecall(useUiStore.getState(), currentData()?.recall);
+  let items = canRecall() ? selfData?.recallItems : undefined;
+  if (!items && recallSignal && canRecall() && isCurrent()) {
+    const onProgress = (done: number, total: number) => {
+      if (canRecall() && !abortController.signal.aborted && isCurrent()) set(state => ({ nodes: state.nodes.map(n => n.id === nodeId
+        ? { ...n, data: { ...n.data, recallProgress: { done, total } } } : n) }));
+    };
+    const out = await fetchRecallItems(question, { excludeSession: projectId, model: requestedModel,
+      signal: abortController.signal, onProgress, reach: selfData?.recallReach, scale: selfData?.recallScale });
+    if (!isCurrent()) return;
+    const keep = !abortController.signal.aborted && canRecall();
+    set(state => ({ nodes: state.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data,
+      ...(keep ? { recallItems: out.items, recallMeta: out.meta } : {}), recallProgress: null } } : n) }));
+    if (keep) {
       items = out.items;
-      if (!isCurrent()) return;
-      set((state) => ({ nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, recallItems: out.items, recallMeta: out.meta, recallProgress: null } } : n)) }));
-      fillCards(nodeId, out.items, set);
+      fillCards(nodeId, items, set);
     }
-    const block = recallContextBlock(items);
-    if (block) {
-      let at = messages.length - 1;
-      for (let i = messages.length - 1; i >= 0; i--) { if (messages[i].role === 'assistant') { at = i + 1; break; } }
-      messages = [...messages.slice(0, at), block, ...messages.slice(at)];
+  }
+  const recallBlock = items && canRecall() ? recallContextBlock(items) : null;
+  const memBlock = ordinary && memorySignal && !memorySignal.aborted ? memoryContextBlock() : null;
+  // Preserve the cacheable prefix and never insert an empty placeholder.
+  if (recallBlock || memBlock) {
+    let at = messages.length - 1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'assistant') { at = i + 1; break; }
     }
+    messages = [...messages.slice(0, at), ...(recallBlock ? [recallBlock] : []),
+      ...(memBlock ? [memBlock] : []), ...messages.slice(at)];
   }
 
   // Search permissions live on the node (snapshotted at ask time); legacy
   // nodes without flags follow the current shared defaults
   const toolPrefsNow = () => {
+    if (explicitOnly) return { web: false, scholar: false, mcp: false, explicitContextOnly: true };
     const selfData = get().nodes.find((n) => n.id === nodeId)?.data;
     return {
       web: selfData?.webSearch ?? useUiStore.getState().webSearchEnabled,
@@ -402,7 +404,7 @@ export async function runNodeGeneration(
     if (executionData?.executionKind === 'api' && !requestedModel && isAgentModel(selectedModel)) {
       throw new Error('No API chat model is available. Configure an API provider before sending this node.');
     }
-    const harnessCanvas = isHarnessAgentModel(requestedModel) ? projectId : null;
+    const harnessCanvas = !explicitOnly && isHarnessAgentModel(requestedModel) ? projectId : null;
     const harnessProject = () => harnessCanvas ? useProjects.getState().projects.find(p => p.id === harnessCanvas) : undefined;
     const { agentRulesNodeId, agentRulesAttachmentId } = harnessProject() ?? {};
     let savedRules: string | undefined;
@@ -528,6 +530,12 @@ export async function runNodeGeneration(
         publishQueueRun(observed);
       },
       onDispatch: (p) => {
+        // A policy change during preparation or retry must not leak an old request.
+        if (!explicitOnly) automaticSignal.throwIfAborted();
+        const resuming = harnessRoute?.session || harnessRoute?.forkSession || agentRoute?.continue;
+        if (memBlock || resuming) memorySignal?.throwIfAborted();
+        if (resuming) recallSignal?.throwIfAborted();
+        if (recallBlock && !canRecall()) throw new DOMException('Recall disabled', 'AbortError');
         checkHarness();
         void commitDispatch(p).catch(() => undefined);
       },
@@ -696,9 +704,9 @@ export async function runNodeGeneration(
     // The ladder sees the thread as its own plaques (lib/ladder-context.ts), not the compiled conversation: in the
     // 09-27 comparison the two read alike, and resending the conversation cost several times the plaque lines. Every
     // route (API model, agent, harness) and every later update (right-click, lasso) thus writes from the same view.
-    void generateSummary(nodeId, question, response, get().setSummary, collectMapLines(nodeId, get().nodes, get().edges), { model: harnessRoute || agentRoute ? undefined : requestedModel, set: get().setLadder, ...ladderContextFor(nodeId, get().nodes, get().edges) })
+    if (!explicitOnly && !automaticSignal.aborted) void generateSummary(nodeId, question, response, get().setSummary, collectMapLines(nodeId, get().nodes, get().edges), { model: harnessRoute || agentRoute ? undefined : requestedModel, set: get().setLadder, ...ladderContextFor(nodeId, get().nodes, get().edges) })
       .finally(holdCanvas(get));
-    if (!selfData?.stepKind && !selfData?.digestOf) {
+    if (ordinary && memorySignal && !memorySignal.aborted) {
       const owner = useProjects.getState().projects.find(p => p.id === projectId);
       judgeMemory(question, response, owner ? { id: owner.id, name: owner.name } : undefined);
     }

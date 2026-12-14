@@ -20,6 +20,7 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
   size?: number; nodeId?: string; executionNodeId?: string; draftExecution?: { kind: NodeExecutionKind; model?: string | null };
   children?: ReactNode;
 }) {
+  const explicitOnly = useUiStore(s => s.explicitContextOnly);
   const webDefault = useUiStore((s) => s.webSearchEnabled);
   const setWebDefault = useUiStore((s) => s.setWebSearchEnabled);
   const scholarDefault = useUiStore((s) => s.scholarSearchEnabled);
@@ -30,8 +31,8 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
   const isCodexNode = draftExecution ? draftExecution.kind === 'codex' : storedCodexNode;
   const patchNode = (p: { webSearch?: boolean; scholarSearch?: boolean }) =>
     useStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...p } } : n)) }));
-  const web = nodeId ? (nodeWeb ?? webDefault) : webDefault;
-  const scholar = nodeId ? (nodeScholar ?? scholarDefault) : scholarDefault;
+  const web = !explicitOnly && (nodeId ? nodeWeb ?? webDefault : webDefault);
+  const scholar = !explicitOnly && (nodeId ? nodeScholar ?? scholarDefault : scholarDefault);
   const setWeb = (v: boolean) => (nodeId ? patchNode({ webSearch: v }) : setWebDefault(v));
   const setScholar = (v: boolean) => (nodeId ? patchNode({ scholarSearch: v }) : setScholarDefault(v));
   // recall: the why layer's exact words from past conversations and memories,
@@ -47,7 +48,7 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
   // live toggle would route the request through the proxy, where thinking
   // streams die of the Workers CPU allowance.
   const selectedModel = useUiStore((s) => s.selectedModel);
-  const noSearchLane = directWithoutSearch((draftExecution ? draftExecution.model : selectedModel) ?? undefined);
+  const noSearchLane = explicitOnly || directWithoutSearch((draftExecution ? draftExecution.model : selectedModel) ?? undefined);
 
   const cls = (on: boolean) =>
     noSearchLane

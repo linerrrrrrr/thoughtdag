@@ -57,5 +57,5 @@ npm run lint
 
 - 新增或修改输入、菜单、弹窗、侧栏前，按 [交互标准](docs/reference/interaction-contract.md) 分类并验收。
 - 复用 `useDismissableLayer` / `useInlineEditDismiss`；编辑边界包含输入及动作按钮，不能给每个字段各写 blur 保存或另建全局 Escape 监听。
-- 中文组合输入期间 Enter/Esc 无效；多行正文 Enter 换行；危险确认只由有焦点的按钮响应 Enter，默认焦点在取消。
+- 中文组合输入期间 Enter/Esc 无效，多行正文 Enter 换行。确认框只由有焦点的按钮响应 Enter。删除确认默认聚焦「删除」或「合并并删除」，其他危险操作默认聚焦「取消」。
 - 草稿要能跨关闭/重开恢复（包括空草稿）；外点不能执行 API 副作用。画布与常驻工作面板可持续协同，不套用临时弹层规则。

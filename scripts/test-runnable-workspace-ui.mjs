@@ -515,12 +515,13 @@ try {
   await panel().locator('[data-runnable-delete]').click();
   const confirmation = page.getByRole('alertdialog');
   await confirmation.waitFor();
-  assert.equal(await confirmation.getByRole('button', { name: '取消', exact: true }).evaluate(element => element === document.activeElement), true);
-  await page.keyboard.press('Enter');
+  assert.equal(await confirmation.getByRole('button', { name: '删除', exact: true }).evaluate(element => element === document.activeElement), true);
+  await page.keyboard.press('Escape');
   await confirmation.waitFor({ state: 'detached' });
   assert.ok(await data());
   await panel().locator('[data-runnable-delete]').click();
-  await confirmation.getByRole('button', { name: '删除', exact: true }).click();
+  await confirmation.waitFor();
+  await page.keyboard.press('Enter');
   await page.waitForFunction(({ nodeId, childId }) => !window.__store.getState().nodes.some(node => node.id === nodeId || node.id === childId), { nodeId, childId });
   await page.mouse.click(1000, 880);
   await page.keyboard.press('ControlOrMeta+Z');

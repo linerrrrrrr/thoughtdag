@@ -6,7 +6,7 @@ import { FRAME_COLORS } from '../lib/constants';
 import { frameMembers, selectableFrameContents } from '../lib/frames';
 import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { confirmDialog } from '../lib/ui-store';
+import { confirmDeletion } from '../lib/ui-store';
 import { isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
 
@@ -129,7 +129,7 @@ export function FrameObjectActions({ frames, allowDelete = true }: { frames: Tho
       onClick={() => useStore.getState().duplicateFrames(ids, true)}><Files size={14} strokeWidth={1.75} />{t('frame.copyWithContents')}</button>
     {allowDelete && <button type="button" className={`${actionClass} object-action-danger`} data-frame-delete aria-label={t('frame.deleteOnly')}
       onClick={() => {
-        void confirmDialog({ title: t('frame.deleteOnly'), message: fmt(t('frame.deleteOnlyConfirm'), { n: ids.length }), confirmLabel: t('common.delete'), danger: true })
+        void confirmDeletion({ title: t('frame.deleteOnly'), message: fmt(t('frame.deleteOnlyConfirm'), { n: ids.length }) })
           .then(ok => { if (ok) useStore.getState().batchDelete(ids); });
       }}><Trash2 size={14} strokeWidth={1.75} />{t('frame.deleteOnlyAction')}</button>}
   </section>;

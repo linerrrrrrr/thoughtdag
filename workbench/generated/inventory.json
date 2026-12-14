@@ -1,5 +1,15 @@
 [
   {
+    "key": "ActivityMedia",
+    "file": "src/components/ui/ActivityMedia.tsx",
+    "symbol": "ActivityMedia",
+    "group": "controls",
+    "title": "图像查看记录",
+    "category": "Agent 与批准",
+    "description": "收起或展开连续查看的三张图像。",
+    "storyId": "parts-controls--activity-media"
+  },
+  {
     "key": "ActivityRow",
     "file": "src/components/ui/AgentActivityView.tsx",
     "symbol": "ActivityRow",
@@ -475,9 +485,9 @@
     "file": "src/components/MaterialReader.tsx",
     "symbol": "CanvasExportReader",
     "group": "content",
-    "title": "导出画布阅读器",
+    "title": "离线画布阅读器",
     "category": "阅读与展示",
-    "description": "阅读导出画布中的节点正文，操作阅读器的显示控件。",
+    "description": "阅读离线画布中的节点正文，操作阅读器的显示控件。",
     "storyId": "parts-content--canvas-export-reader"
   },
   {
@@ -1492,6 +1502,17 @@
     "storyId": "parts-content--image-figure"
   },
   {
+    "key": "ImageGallery",
+    "file": "src/components/ui/ActivityMedia.tsx",
+    "symbol": "ImageGallery",
+    "group": "controls",
+    "selector": ".activity-image-grid",
+    "title": "活动图像预览",
+    "category": "Agent 与批准",
+    "description": "点开缩略图，用左右方向键切换原图。",
+    "storyId": "parts-controls--image-gallery"
+  },
+  {
     "key": "Img",
     "file": "src/components/Markdown.tsx",
     "symbol": "Img",
@@ -2091,7 +2112,7 @@
     "group": "content",
     "title": "离线分区导航",
     "category": "离线 HTML",
-    "description": "从导航菜单选择「步行调查」，让导出画布定位到这个分区。",
+    "description": "从导航菜单选择「步行调查」，让离线画布定位到这个分区。",
     "storyId": "parts-content--offline-frames"
   },
   {
@@ -2850,7 +2871,7 @@
     "file": "src/components/ui/ShareDialog.tsx",
     "symbol": "ShareDialog",
     "group": "controls",
-    "title": "分享画布",
+    "title": "导出画布",
     "category": "对话框与通知",
     "description": "选择是否附加只读标记，导出完整画布文件。",
     "storyId": "parts-controls--share-dialog"

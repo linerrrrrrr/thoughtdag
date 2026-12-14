@@ -271,6 +271,12 @@ export interface AgentTraceEntry {
   endedAt?: string;
 }
 
+/** A missing or unsupported image retains its position in the activity. */
+export interface ActivityImage {
+  path?: string;
+  dataUrl?: string;
+}
+
 /** A public runtime item snapshot. Display only: never compiled into model context. */
 export interface AgentActivityEntry {
   requestId?: string;
@@ -285,6 +291,8 @@ export interface AgentActivityEntry {
   exitCode?: number | null;
   durationMs?: number | null;
   details?: unknown;
+  images?: ActivityImage[];
+  audio?: (string | null)[];
   startedAt: number;
   endedAt?: number;
   truncated?: boolean;
@@ -436,12 +444,12 @@ export interface ThoughtData extends Record<string, unknown> {
   codexVisuals?: (import('./lib/codex-visuals').CodexVisualSnapshot[] | null | undefined)[];
   webSearch?: boolean; // may this node's generation use web search? (snapshotted at ask time; undefined = legacy, follow global)
   scholarSearch?: boolean; // same for arXiv / Semantic Scholar tools
-  /** may this node's generation recall past conversations and memories (the why layer)? snapshotted at ask time like the search switches */
+  /** Per-ask recall opt-out. Local memory settings always take precedence. */
   recall?: boolean;
   /** the reach and the amount this ask's recall ran with (snapshotted like the switch; undefined = the defaults at the time) */
   recallReach?: 'light' | 'deep' | 'full';
   recallScale?: 'lean' | 'standard' | 'generous';
-  /** what recall brought in for this node: listed, priced, removable; reused as they stand on a rerun */
+  /** Saved recall results can be reused on a rerun only when recall is still allowed. */
   recallItems?: RecallItem[];
   recallMeta?: RecallMeta;
   /** while a wide recall is being judged: how many candidates the judge has seen */

@@ -45,6 +45,7 @@ export const FULL_CONTEXT_MAX_TOKENS = 24_000;
 export const REVISION_SHARE = 0.4;
 export const MOVES = ['insight', 'ruleout', 'decision', 'pivot', 'open'] as const;
 export interface LadderOptions {
+  signal?: AbortSignal;
   /** the compiled conversation the answer was generated from; the call runs as one more turn of it (experiments only) */
   context?: ContextMessage[];
   /** the thread compressed with its own ladders (lib/ladder-context.ts): the plaques already on the map */
@@ -87,14 +88,14 @@ export async function buildLadder(question: string, response: string, prefer: (s
     ? [...opts.context!, { role: 'assistant', content: response }, { role: 'user', content: prompt }]
     : [{ role: 'user', content: prompt }];
   type Out = { move?: unknown; topic?: unknown; takeaway?: unknown; reason?: unknown; evidence?: unknown };
-  const first = await backgroundCall(messages, { prefer, fast: true });
+  const first = await backgroundCall(messages, { prefer, fast: true, signal: opts.signal });
   // the model that answered writes the whole ladder: the correction below continues its own conversation
   const model = first.model;
   let out = parseJson<Out>(first.text);
   let takeaway = str(out?.takeaway).replace(END_PUNCT, '');
   if (!takeaway) {
     messages.push({ role: 'assistant', content: JSON.stringify(out ?? {}) }, { role: 'user', content: 'Rejected: "takeaway" is missing or empty. Return the JSON again with all five fields filled.' });
-    out = parseJson<Out>(await llmCall(messages, undefined, model, { fast: true, timeoutMs: BACKGROUND_TIMEOUT_MS }).catch(() => ''));
+    out = parseJson<Out>(await llmCall(messages, undefined, model, { fast: true, timeoutMs: BACKGROUND_TIMEOUT_MS, signal: opts.signal }).catch(() => ''));
     takeaway = str(out?.takeaway).replace(END_PUNCT, '');
   }
   if (!takeaway) return why('no takeaway: ' + JSON.stringify(out).slice(0, 120));

@@ -1,6 +1,6 @@
 # Windows x64 离线验证
 
-[检查脚本](../../scripts/verify-office-windows.ps1)核验带有[三格式本地内核](office-native-validation.md)的 Windows x64 构建。脚本只读取本机环境、安装程序和指定目录。它不会运行安装程序、应用、转换器或容器，也不会更改网卡、权限或系统配置。指定 `-ReportPath` 时只新建一个 JSON 文件，已有文件不会覆盖。
+[检查脚本](https://github.com/linerrrrrrr/thoughtdag/blob/main/scripts/verify-office-windows.ps1)核验带有[三格式本地内核](office-native-validation.md)的 Windows x64 构建。脚本只读取本机环境、安装程序和指定目录。它不会运行安装程序、应用、转换器或容器，也不会更改网卡、权限或系统配置。指定 `-ReportPath` 时只新建一个 JSON 文件，已有文件不会覆盖。
 
 ## 选择构建
 

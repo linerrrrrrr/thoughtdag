@@ -1,6 +1,6 @@
 import { routeMeasuredEdge } from './edge-path-geometry';
 import { edgeAdornments } from './edge-adornments';
-import { sideAnchorOffset } from './canvas-dimensions';
+import { rulerGeometry, sideAnchorOffset } from './canvas-dimensions';
 
 /** The standalone viewer retains the exported port choices and bend settings.
  * Overview heights can change as the camera moves or a font finishes loading. */
@@ -65,5 +65,14 @@ export function updateOfflineSidePorts(card, height) {
   const top = sideAnchorOffset(height) + 'px';
   for (const port of card.querySelectorAll('[data-connection-side="left"],[data-connection-side="right"],.node-input-stem')) {
     port.style.top = top;
+  }
+  const ruler = card.querySelector(':scope > [data-overview-ruler]');
+  if (ruler) {
+    // Full materials position the ruler against the outer node. Reduced
+    // cards and conversations establish their own containing block.
+    const style = getComputedStyle(ruler.offsetParent ?? card);
+    ruler.style.top = rulerGeometry.inset - parseFloat(style.borderTopWidth) + 'px';
+    ruler.style.bottom = rulerGeometry.inset - parseFloat(style.borderBottomWidth) + 'px';
+    ruler.style.left = 'calc(100% + ' + (rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2 + parseFloat(style.borderRightWidth)) + 'px)';
   }
 }

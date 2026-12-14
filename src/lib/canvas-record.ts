@@ -9,6 +9,7 @@ import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationGraph } from './normalize-graph';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { insertedOrigins } from './answer-assets';
+import { activityWithoutMediaData } from './activity-media';
 
 // The canvas writes its own source record — the way a runner writes its
 // session file — so the why layer can read it whether or not the user
@@ -38,6 +39,7 @@ function slimNode(n: ThoughtNode): ThoughtNode {
   return { ...n, data: { ...n.data, attachments,
     codexHistories: n.data.codexHistories?.map(slimHistory),
     codexVisuals: undefined,
+    ...activityWithoutMediaData(n.data),
     insertedAnswers: insertedOrigins(n.data),
     agentSession: n.data.agentSession ? { ...n.data.agentSession, nativeHistory: slimHistory(n.data.agentSession.nativeHistory) ?? undefined } : undefined,
   } };

@@ -213,6 +213,7 @@ try {
     await choose('新目录', 'delete');
     await dialog.waitFor();
     assert.match(await dialog.innerText(), /所有内容/);
+    assert.ok(await focusIs(dialog.getByRole('button', { name: '删除', exact: true })));
     await page.mouse.click(4, 4);
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(trashed.length, 0);
@@ -262,6 +263,8 @@ try {
 
     await choose('报告.docx', 'delete');
     await dialog.waitFor();
+    assert.ok(await focusIs(dialog.getByRole('button', { name: '删除', exact: true })));
+    await page.keyboard.press('Shift+Tab');
     assert.ok(await focusIs(dialog.getByRole('button', { name: '取消' })));
     await page.keyboard.press('Enter');
     await dialog.waitFor({ state: 'hidden' });
@@ -272,7 +275,8 @@ try {
     await escape(dialog);
     assert.equal(trashed.length, 0);
     await choose('报告.docx', 'delete');
-    await dialog.getByRole('button', { name: '删除' }).click();
+    await dialog.waitFor();
+    await page.keyboard.press('Enter');
     await item('报告.docx').waitFor({ state: 'hidden' });
     assert.equal(trashed.length, 1);
     assert.equal(await readFile(trashed[0].recycled, 'utf8'), 'document');

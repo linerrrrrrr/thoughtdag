@@ -25,6 +25,15 @@ import { isHighlightRulerHandle, linkedHighlight } from '../../lib/overview-rule
 import { pauseOwnerQueues } from '../prompt-queues';
 import { sameContent } from '../node-content';
 
+function askPermissions() {
+  const ui = useUiStore.getState();
+  return {
+    webSearch: !ui.explicitContextOnly && ui.webSearchEnabled,
+    scholarSearch: !ui.explicitContextOnly && ui.scholarSearchEnabled,
+    ...recallSnapshot(),
+  };
+}
+
 /** A picker mention or typed number adds the same visible reference wire. */
 function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode[], edges: ThoughtEdge[], picked: string[] = []): ThoughtEdge[] {
   const numbered = resolveNodeNumberReferences(question, nodes);
@@ -88,9 +97,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         includedAttachmentIds: [],
         // Search permissions are per-ask: snapshot the toggles shown next to
         // the input, so reruns of this node keep behaving the same way
-        webSearch: useUiStore.getState().webSearchEnabled,
-        scholarSearch: useUiStore.getState().scholarSearchEnabled,
-        ...recallSnapshot(),
+        ...askPermissions(),
       },
     };
 
@@ -121,7 +128,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // The new turn already contains its saved files and question. Compile it
     // through the same path as existing turns, including per-file provenance.
     const ctx = buildContext(id, get().nodes, get().edges,
-      newNode.data.excludedAttachmentIds, newNode.data.includedAttachmentIds, shownStaleIds(get()));
+      newNode.data.excludedAttachmentIds, newNode.data.includedAttachmentIds, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
     // The public store action also accepts an empty question. Keep its final
     // user turn even though the graph compiler skips empty node fields.
     if (!question) ctx.messages.push({ role: 'user', content: question });
@@ -169,7 +176,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // are snapshotted now, the recall menu's one-ask choice spent here. A
     // re-worded question keeps the snapshot its node was asked with.
     const firstAsk = !prevQuestion
-      ? { webSearch: useUiStore.getState().webSearchEnabled, scholarSearch: useUiStore.getState().scholarSearchEnabled, ...recallSnapshot() }
+      ? askPermissions()
       : {};
     set((state) => ({
       edges: withMentionEdges(nodeId, question, state.nodes, state.edges),
@@ -193,7 +200,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     if (editNode && execution?.model) rememberDraftExecutionModel(execution.model);
     const editCtx = buildContext(nodeId, get().nodes.map(n =>
       n.id === nodeId ? { ...n, data: { ...n.data, question: '', response: '' } } : n
-    ), get().edges, editNode?.data.excludedAttachmentIds, editNode?.data.includedAttachmentIds, shownStaleIds(get()));
+    ), get().edges, editNode?.data.excludedAttachmentIds, editNode?.data.includedAttachmentIds, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
     const contextMessages = editCtx.messages;
     contextMessages.push({ role: 'user', content: question || (editNode?.data.attachments?.length ? t('promptQueue.filesOnly') : question) });
 
@@ -260,7 +267,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
 
     const regenSelf = get().nodes.find((n) => n.id === id);
-    const regenCtx = buildIncomingContext(id, get().nodes, get().edges, regenSelf?.data.excludedAttachmentIds, regenSelf?.data.includedAttachmentIds, shownStaleIds(get()));
+    const regenCtx = buildIncomingContext(id, get().nodes, get().edges, regenSelf?.data.excludedAttachmentIds, regenSelf?.data.includedAttachmentIds, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
     const contextMessages = regenCtx.messages;
     contextMessages.push({ role: 'user', content: node.data.question });
 
@@ -325,9 +332,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         highlightMode: 'tag',
         attachments: [],
         excludedAttachmentIds: [], includedAttachmentIds: [],
-        webSearch: useUiStore.getState().webSearchEnabled,
-        scholarSearch: useUiStore.getState().scholarSearchEnabled,
-        ...recallSnapshot(),
+        ...askPermissions(),
       },
     };
 
@@ -353,7 +358,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       id,
       get().nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, question: '', response: '' } } : n)),
       get().edges,
-      undefined, undefined, shownStaleIds(get()),
+      undefined, undefined, shownStaleIds(get()), useUiStore.getState().explicitContextOnly,
     );
     const messages: ContextMessage[] = [
       { role: 'system', content: `You merge conversation nodes. CRITICAL: Your output language MUST match the primary language of the user content. If the content is in Chinese, respond in Chinese. If English, respond in English. Never use German or any other language unless the content is in that language. Do not translate — use the same language as the source.` },

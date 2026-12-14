@@ -8,7 +8,10 @@ import ContentNode from '../components/ContentNode';
 import ParadigmNode from '../components/ParadigmNode';
 import FrameNode from '../components/FrameNode';
 import ThoughtEdgeView from '../components/ThoughtEdgeView';
-import { currentNativeGraph } from './canvas-html-native-source';
+import { currentNativeGraph, currentNativeZoom } from './canvas-html-native-source';
+import { semanticZoomSnapshot, type SemanticZoomSnapshot } from './semantic-zoom-state';
+import { StaticSemanticZoom } from './use-map-mode';
+import { useUiStore } from './ui-store';
 import { clonePassiveElement } from './canvas-html-surface';
 import { canvasHtmlAssets } from './canvas-html-assets';
 import { isContentKind } from './content';
@@ -204,16 +207,40 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
   return { nodes, edges };
 }
 
-/** Only missing node bodies render. React's static renderer never starts an
- * editor, subscribes to a store, changes the camera, or runs component effects. */
+// Material and workflow summaries reveal a preview at the last ladder level.
+const readingViews = {
+  glyph: { tier: 'glyph', level: 0 },
+  map: { tier: 'map', level: 2 },
+  preview: { tier: 'map', level: 3 },
+  work: { tier: 'work', level: 3 },
+} as const;
+
+/** Render offscreen nodes and the other automatic views in one static pass.
+ * The live camera, node locks and editing sessions stay in the application. */
 function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind: Kind, zoom: number,
-  visibleNodes: Set<string>, visibleEdges: Set<string>, layout: ConnectionLayout | undefined) {
+  visibleNodes: Set<string>, visibleEdges: Set<string>, layout: ConnectionLayout | undefined,
+  snapshot: SemanticZoomSnapshot, automatic: boolean) {
   function NativeNode(props: NodeProps<ThoughtNode>) {
-    if (visibleNodes.has(props.id)) return null;
-    if (props.data.stepKind === 'frame') return <FrameNode {...props} />;
-    if (isRunnableKind(props.data.stepKind)) return <RunnableNode {...props} readOnly />;
-    if (isContentKind(props.data.stepKind)) return <ContentNode {...props} />;
-    return kind === 'paradigm' ? <ParadigmNode {...props} /> : <ThoughtNodeView {...props} />;
+    const mounted = visibleNodes.has(props.id);
+    const step = props.data.stepKind;
+    if (step === 'frame') return mounted ? null : <FrameNode {...props} />;
+    const adaptive = automatic && !props.data.detailLevel;
+    if (mounted && !adaptive) return null;
+    const card = isRunnableKind(step) ? <RunnableNode {...props} readOnly />
+      : isContentKind(step) ? <ContentNode {...props} />
+      : kind === 'paradigm' ? <ParadigmNode {...props} /> : <ThoughtNodeView {...props} />;
+    if (!adaptive) return card;
+    const hasPreview = kind === 'paradigm' || isContentKind(step) || isRunnableKind(step);
+    const active = hasPreview && snapshot.tier === 'map' && snapshot.level === 3 ? 'preview' : snapshot.tier;
+    return <>
+      {!mounted && card}
+      {Object.entries(readingViews).map(([view, state]) => {
+        if (view === active || (view === 'preview' && !hasPreview)) return null;
+        return <div key={view} data-export-view={view} data-initial-view={active}>
+          <StaticSemanticZoom.Provider value={state}>{card}</StaticSemanticZoom.Provider>
+        </div>;
+      })}
+    </>;
   }
   function NativeEdge(props: EdgeProps<ThoughtEdge>) {
     return visibleEdges.has(props.id) ? null : <ThoughtEdgeView {...props} />;
@@ -222,8 +249,10 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
   const html = renderToStaticMarkup(<ReactFlowProvider initialNodes={nodes} initialEdges={edges}
     initialWidth={1000} initialHeight={1000} initialMinZoom={zoom} initialMaxZoom={zoom} fitView>
     <CanvasEdgeRouting.Provider value={routing}><CanvasConnectionLayout.Provider value={layout}><StaticEdgeLabels.Provider value>
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={{ thought: NativeNode }} edgeTypes={{ smoothstep: NativeEdge }}
-        elevateNodesOnSelect={false} proOptions={{ hideAttribution: true }} />
+      <StaticSemanticZoom.Provider value={snapshot}>
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={{ thought: NativeNode }} edgeTypes={{ smoothstep: NativeEdge }}
+          elevateNodesOnSelect={false} proOptions={{ hideAttribution: true }} />
+      </StaticSemanticZoom.Provider>
     </StaticEdgeLabels.Provider></CanvasConnectionLayout.Provider></CanvasEdgeRouting.Provider>
   </ReactFlowProvider>);
   const template = document.createElement('template');
@@ -236,11 +265,14 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
 export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: ThoughtEdge[], kind: Kind = 'chat',
   assets: Assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark')) {
   const flow = currentNativeGraph();
+  const snapshot = currentNativeZoom() ?? semanticZoomSnapshot(1);
   const projected = flow && rawNodes.length === flow.nodes.length && rawNodes.every(node => flow.nodeLookup.has(node.id)) ? flow : undefined;
   const view = !flow || projected ? document.querySelector<HTMLElement>('#root .react-flow__viewport') : null;
   const prefs = useConnectionLayoutPreferences.getState().settings;
   const layout = prefs.enabled && kind === 'chat' ? prefs.layout : undefined;
   const { nodes, edges } = nativeProjection(projected?.nodes ?? rawNodes, projected?.edges ?? rawEdges, layout, projected);
+  const automatic = useUiStore.getState().canvasDetail === 'auto'
+    && nodes.some(node => !node.hidden && node.data.stepKind !== 'frame' && !node.data.detailLevel);
   const byId = new Map(nodes.filter(node => !node.hidden).map(node => [node.id, node]));
   const edgeIds = new Set(edges.map(edge => edge.id));
   const visibleNodes = new Set<string>(), visibleEdges = new Set<string>();
@@ -257,9 +289,17 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     return [copy(el)];
   });
   const labelJobs = [...(view?.querySelector(labelLayer)?.children ?? [])].map(copy);
-  if (visibleNodes.size < byId.size || visibleEdges.size < edgeIds.size) {
-    const missing = missingNativeElements(nodes, edges, kind, flow?.transform[2] ?? 1, visibleNodes, visibleEdges, layout);
+  if (automatic || visibleNodes.size < byId.size || visibleEdges.size < edgeIds.size) {
+    const missing = missingNativeElements(nodes, edges, kind, flow?.transform[2] ?? 1, visibleNodes, visibleEdges, layout, snapshot, automatic);
     for (const node of missing.querySelectorAll<HTMLElement>(nodeLayer + ' > .react-flow__node[data-id]')) {
+      for (const variant of node.querySelectorAll<HTMLElement>(':scope > [data-export-view]')) {
+        variant.remove();
+        variant.dataset.id = node.dataset.id;
+        // Reuse the original ports and measured ruler across all views. Edges
+        // keep their live endpoint elements even when the card body changes.
+        for (const port of variant.querySelectorAll(':scope > [data-node-detail-level] > :is(.react-flow__handle, [data-overview-ruler], .node-input-stem)')) port.remove();
+        nodeJobs.push(copy(variant));
+      }
       if (byId.has(node.dataset.id!) && !visibleNodes.has(node.dataset.id!)) nodeJobs.push(copy(node));
     }
     for (const svg of missing.querySelector(edgeLayer)?.children ?? []) {
@@ -278,12 +318,14 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   }
   const [objects, wires, labels] = await Promise.all([Promise.all(nodeJobs), Promise.all(edgeJobs), Promise.all(labelJobs)]);
   const copies = new Map<string, HTMLElement>();
+  const variants = document.createElement('div');
   for (const object of objects) {
     const id = object?.getAttribute('data-id');
     const node = id && byId.get(id);
     if (object && node) {
       markNativeNode(object as HTMLElement, node, visibleNodes.has(node.id));
-      copies.set(node.id, object as HTMLElement);
+      if (object.hasAttribute('data-export-view')) variants.append(object);
+      else copies.set(node.id, object as HTMLElement);
     }
   }
   const routing = createEdgeRoutingContext(nodes, edges, useEdgeRoutingPreferences.getState().settings);
@@ -310,12 +352,25 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     mount(root: HTMLElement, readings?: ReadonlyMap<string, string>) {
       const viewport = root.querySelector('.react-flow__viewport');
       const canvas = viewport?.closest<HTMLElement>('.react-flow');
-      if (canvas) canvas.dataset.exportRoutes = JSON.stringify({ settings: routing.settings, edges: wireGeometry });
+      if (canvas) {
+        canvas.dataset.exportRoutes = JSON.stringify({ settings: routing.settings, edges: wireGeometry });
+        canvas.dataset.exportSemanticZoom = JSON.stringify(snapshot);
+      }
       const ordered = nodes.flatMap(node => copies.has(node.id) ? [copies.get(node.id)!] : []);
       viewport?.querySelector(nodeLayer)?.replaceChildren(...ordered);
       viewport?.querySelector(edgeLayer)?.replaceChildren(...wires.filter((el): el is Element => !!el));
       viewport?.querySelector(labelLayer)?.replaceChildren(...labels.filter((el): el is Element => !!el));
       if (readings) fillNativeGraphReading(root, readings);
+      if (readings && variants.childElementCount) fillNativeGraphReading(variants, readings);
+      for (const variant of variants.querySelectorAll<HTMLElement>(':scope > [data-export-view]')) {
+        const node = copies.get(variant.dataset.exportNode!);
+        if (!node || !variant.firstElementChild) continue;
+        const template = root.ownerDocument.createElement('template');
+        node.dataset.initialView = variant.dataset.initialView;
+        template.dataset.exportView = variant.dataset.exportView;
+        template.content.append(variant.firstElementChild);
+        node.append(template);
+      }
     },
   };
 }

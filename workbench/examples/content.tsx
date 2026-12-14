@@ -202,7 +202,7 @@ const primary: Record<string, Example> = {
   HighlightedMarkdown: entry('带高亮的 Markdown', reading, '查看标记内容在排版后的原文中所处的位置。', () => <ReadingSurface><HighlightedMarkdown content={paragraph + '\n\n' + answer} highlights={[{ id: 'shade', text: '树荫覆盖的路段' }]} /></ReadingSurface>),
   AnswerMarkdown: entry('回答正文', reading, '查看真实回答数据在阅读界面中的 Markdown 排版。', function Answer() {return <ReadingSurface><AnswerMarkdown data={useNode().data} /></ReadingSurface>;} ),
   MaterialReader: entry('材料阅读器', reading, '在示例材料的原文与文本视图之间切换，体验阅读器工具。', Reader),
-  CanvasExportReader: entry('导出画布阅读器', reading, '阅读导出画布中的节点正文，操作阅读器的显示控件。', ExportReader),
+  CanvasExportReader: entry('离线画布阅读器', reading, '阅读离线画布中的节点正文，操作阅读器的显示控件。', ExportReader),
   ProjectSwitcher: entry('画布项目切换器', start, '打开项目菜单，浏览两份样例画布及其管理操作。', Project),
   QuestionAttachments: entry('节点提问附件', attachments, '打开节点中的样例附件，编辑或移除文件。', () => <><QuestionAttachments nodeId={nodeId} /><ExampleFileHost files={[]} save={() => {}} /></>),
   QuestionAttachmentDialog: entry('图片附件预览', attachments, '查看原图，编辑名称或图片说明。', FileDialog),
@@ -216,7 +216,7 @@ const primary: Record<string, Example> = {
   OfflineCanvas: example('导出的离线画布', '离线 HTML', '拖动画布、浏览节点并打开阅读器。样例使用真实导出器生成独立的 HTML。', () => <Offline initial="canvas" />),
   OfflineDetails: example('离线节点详情', '离线 HTML', '在导出文件中打开节点详情，阅读后关闭，再切换到其他节点。', () => <Offline initial="details" />),
   OfflineReader: example('离线材料阅读器', '离线 HTML', '阅读导出文件中的附件，关闭阅读器后可重新打开材料。', () => <Offline initial="reader" />),
-  OfflineFrames: example('离线分区导航', '离线 HTML', '从导航菜单选择「步行调查」，让导出画布定位到这个分区。', () => <Offline initial="frames" />),
+  OfflineFrames: example('离线分区导航', '离线 HTML', '从导航菜单选择「步行调查」，让离线画布定位到这个分区。', () => <Offline initial="frames" />),
 };
 const chart = '```mermaid\nflowchart LR\n  A[步行] --> B[记录] --> C[比较]\n```';
 const blocks = '```text\n河岸路线：180 m\n市集路线：120 m\n```';

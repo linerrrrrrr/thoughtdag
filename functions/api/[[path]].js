@@ -63,7 +63,7 @@ function baseDirective() {
   ].join(' ');
 }
 
-function toSdkPrompt(messages, images) {
+function toSdkPrompt(messages, images, explicitContextOnly = false) {
   const systemParts = [];
   const out = [];
   for (let i = 0; i < messages.length; i++) {
@@ -82,7 +82,7 @@ function toSdkPrompt(messages, images) {
       out.push({ role: m.role, content: m.content });
     }
   }
-  return { system: [baseDirective(), ...systemParts].join('\n\n'), messages: out };
+  return { system: (explicitContextOnly ? systemParts : [baseDirective(), ...systemParts]).join('\n\n') || undefined, messages: out };
 }
 
 // ── web search via a GLM key (mirror of server.mjs) ──────────────────
@@ -245,6 +245,7 @@ const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function handleStream(body) {
+  const explicitContextOnly = body.explicitContextOnly === true;
   const { messages, model: modelId, images, webSearch, scholarSearch, searchEngine, anysearchKey, providers } = body;
   const resolved = resolveModel(modelId, images && images.length > 0, providers);
   if (!resolved) {
@@ -296,17 +297,17 @@ async function handleStream(body) {
       let emittedChars = 0;
       let charsAtLastSearch = 0;
       if (reroutedFrom) write({ rerouted: { from: reroutedFrom, to: actualModelId } });
-      const useOnline = webSearch !== false && !!entry.online;
+      const useOnline = !explicitContextOnly && webSearch !== false && !!entry.online;
       // OpenRouter models search through the gateway's :online variant; for
       // every other model a connected GLM key powers the web_search tool.
       // Never both — that would run two searches for one question.
       const glm = useOnline ? null : findGlmSearch(providers);
-      const tools = makeTools(sources, (name, query) => {
+      const tools = explicitContextOnly ? undefined : makeTools(sources, (name, query) => {
         charsAtLastSearch = emittedChars;
         flushBuf();
         write({ tool: { name, query } });
       }, { scholar: scholarSearch !== false, web: webSearch !== false, glm, searchEngine, anysearchKey: useOnline ? null : anysearchKey });
-      const prompt = toSdkPrompt(messages, images);
+      const prompt = toSdkPrompt(messages, images, explicitContextOnly);
       if (tools) {
         const directive = [
           'Tools are AVAILABLE, not mandatory: first decide whether your own knowledge answers the question. Conceptual, definitional, reasoning and creative questions must be answered DIRECTLY, with no tool calls. Search only when the answer depends on current events, specific verifiable facts you are unsure of, or literature citations — or when the user explicitly asks you to look something up.',
@@ -437,7 +438,7 @@ async function handleStream(body) {
             const original = resolveModel(reroutedFrom, false, providers);
             if (original) {
               write({ imageFallback: { model: reroutedFrom } });
-              const plainPrompt = toSdkPrompt(messages);
+              const plainPrompt = toSdkPrompt(messages, undefined, explicitContextOnly);
               const rescue = streamText({
                 model: original.entry.model(),
                 abortSignal,
@@ -483,7 +484,7 @@ async function handleStream(body) {
   });
 }
 
-async function handleClaude(body) {
+async function handleClaude(body, signal) {
   const { messages, model: modelId, images, providers } = body;
   const resolved = resolveModel(modelId, images && images.length > 0, providers);
   if (!resolved) {
@@ -494,6 +495,7 @@ async function handleClaude(body) {
   try {
     const prompt = toSdkPrompt(messages, images);
     const result = await generateText({
+      abortSignal: signal,
       model: entry.model(),
       system: prompt.system,
       messages: prompt.messages,
@@ -558,13 +560,13 @@ function modelsPayloadFor(providers, anysearchKey) {
 // The judge forwarded for the hosted app: only the known decision
 // endpoints, never an arbitrary URL (this proxy is public).
 const JUDGE_HOSTS = new Set(['api.typesafe.ai', 'api.cloudflare.com', 'openrouter.ai']);
-async function handleJudge(body) {
+async function handleJudge(body, signal) {
   const { url, headers, body: payload } = body || {};
   try {
     const parsed = new URL(String(url));
     if (parsed.protocol !== 'https:' || !JUDGE_HOSTS.has(parsed.hostname)) throw new Error('This endpoint is not one the hosted proxy forwards to');
     const r = await fetch(parsed.href, {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', ...(headers && typeof headers === 'object' ? headers : {}) },
       body: JSON.stringify(payload ?? {}),
     });
@@ -669,7 +671,7 @@ export async function onRequest({ request, params }) {
 
   switch (path) {
     case '/stream': return handleStream(body);
-    case '/claude': return handleClaude(body);
+    case '/claude': return handleClaude(body, request.signal);
     case '/probe-models': return handleProbeModels(body);
     case '/runtime-providers': return json(modelsPayloadFor(body?.providers, body?.anysearchKey));
     case '/runtime-key': return json(modelsPayloadFor(body?.key ? [{
@@ -677,7 +679,7 @@ export async function onRequest({ request, params }) {
       models: (Array.isArray(body.models) && body.models.length > 0 ? body.models : ['openrouter/auto']).map((id) => (typeof id === 'string' ? { id } : id)),
     }] : []));
     case '/fetch-url': return handleFetchUrl(body);
-    case '/judge': return handleJudge(body);
+    case '/judge': return handleJudge(body, request.signal);
     case '/pdf-extract': return json({ error: 'PDF extraction runs on the local proxy only — the file still attaches; text extraction is skipped on the demo deployment.' }, 501);
     default: return json({ error: 'Not found' }, 404);
   }

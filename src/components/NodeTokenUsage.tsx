@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Wrench } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import { followAnchoredMenu } from '../lib/anchored-menu';
+import { useUiStore } from '../lib/ui-store';
 import { isToolStep, thinkingTokens, toolFingerprint } from '../lib/turn-insight';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import type { ThoughtData } from '../types';
@@ -21,6 +22,7 @@ function shareOf(value: number, total: number): string {
 export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
   const t = useT();
   const { question, response, attachments, excludedAttachmentIds, reasonings, reasoningTokens, responseIndex } = data;
+  const explicitOnly = useUiStore(s => s.explicitContextOnly);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -140,7 +142,7 @@ export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
         </tbody></table>
         {usage.toolSteps > 0 && <p className="node-token-notes">
           {toolCountLabel} · {toolFingerprint({ attachments }).map(mark => `${mark.name}×${mark.count}`).join(' · ')}<br />
-          {fmt(t('insight.usageForwarded'), { k: usage.forwardedSteps, n: usage.toolSteps })}
+          {fmt(t('insight.usageForwarded'), { k: explicitOnly ? 0 : usage.forwardedSteps, n: usage.toolSteps })}
         </p>}
       </div>, document.body)}
     </>

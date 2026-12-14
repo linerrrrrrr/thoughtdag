@@ -3,8 +3,8 @@
 // importer counts the turn's thinking (Claude Code, Pi and DSH from the
 // thinking text, Codex from the running reasoning total in its token_count
 // events) and keeps the count, not the text; a turn's tool steps arrive
-// switched off, so a question asked below it reads the answer and the one
-// line naming the files it touched, and switching the record on brings
+// switched off, so a question asked below it reads only the answer.
+// Switching the record on brings
 // every call and result back. The turn bar reads the same state: solid for
 // what goes downstream, hatched for what stays.
 //
@@ -85,11 +85,17 @@ const graph = (turn) => ({ nodes: [turn, child], edges: [{ id: 'e1', source: tur
 const textOf = (r) => r.messages.map((x) => x.content).join('\n');
 const off = textOf(buildContext('child', graph(ccTurn).nodes, graph(ccTurn).edges));
 check('switched off: the question below reads the answer', off.includes('CJK one token each'));
-check('switched off: it reads which files the turn touched', off.includes('[Files this turn touched in /w') && off.includes('utils.ts'), off.slice(0, 400));
+const clean = { ...ccTurn, data: { ...ccTurn.data, attachments: [], excludedAttachmentIds: [] } };
+const bare = buildContext('child', graph(clean).nodes, graph(clean).edges);
+check('switched off: no file names, paths or placeholders', off === textOf(bare) && !off.includes('[Files this turn touched'), off.slice(0, 400));
+check('a downstream include cannot restore a disabled tool record',
+  textOf(buildContext('child', graph(ccTurn).nodes, graph(ccTurn).edges, [], ids)) === textOf(bare));
 check('switched off: no call or result reaches it', !off.includes('[Execution record') && !off.includes('cjk + latin/4'));
 check('thinking never reaches it', !off.includes('look at the parser'));
 const onTurn = { ...ccTurn, data: { ...ccTurn.data, excludedAttachmentIds: [] } };
 const on = textOf(buildContext('child', graph(onTurn).nodes, graph(onTurn).edges));
+const explicit = buildContext('child', graph(onTurn).nodes, graph(onTurn).edges, [], ids, [onTurn.id], true);
+check('explicit-only matches a clean graph including token totals and sources', JSON.stringify(explicit) === JSON.stringify(bare));
 check('switched on: the execution record with every result reaches it', on.includes('[Execution record') && on.includes('cjk + latin/4'));
 check('switched on: thinking still never reaches it', !on.includes('look at the parser'));
 

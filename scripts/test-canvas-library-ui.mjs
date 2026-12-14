@@ -635,6 +635,8 @@ async function checkBackgroundCardActions(page) {
   const confirm = page.getByRole('alertdialog');
   await remove();
   assert.ok((await confirm.innerText()).includes('UUID ' + id));
+  await confirm.getByRole('button', { name: '删除', exact: true }).and(page.locator(':focus')).waitFor();
+  await page.keyboard.press('Tab');
   await confirm.getByRole('button', { name: '取消' }).and(page.locator(':focus')).waitFor();
   await page.keyboard.press('Enter');
   await confirm.waitFor({ state: 'hidden' });
@@ -644,7 +646,8 @@ async function checkBackgroundCardActions(page) {
   await confirm.waitFor({ state: 'hidden' });
   assert.ok(await target.isVisible());
   await remove();
-  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await confirm.waitFor();
+  await page.keyboard.press('Enter');
   await target.waitFor({ state: 'detached' });
   assert.ok(await card(page, 'legacy-other').isVisible());
   assert.deepEqual(await activeGraph(page), before);

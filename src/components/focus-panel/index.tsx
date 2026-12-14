@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
+import { usesRecall } from '../../lib/context-policy';
 import { useUiStore } from '../../lib/ui-store';
 import { activeSummary } from '../../utils';
 import { useT } from '../../i18n';
@@ -57,7 +58,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
   const [metadataOpen, setMetadataOpen] = useState(false);
 
   // the recall switch's current default, for a node asked before it existed
-  const recallEnabled = useUiStore((s) => s.recallEnabled);
+  const recallEnabled = useUiStore(usesRecall);
   // Close transient editors when switching nodes (adjust-during-render).
   const [prevNodeId, setPrevNodeId] = useState(nodeId);
   if (prevNodeId !== nodeId) {
@@ -168,7 +169,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
             setAttachmentRenderMode={setAttachmentRenderMode}
             getInheritedAttachments={getInheritedAttachments}
           />
-          <RecallSection nodeId={nodeId} items={data.recallItems} meta={data.recallMeta} recallOn={data.recall ?? recallEnabled} progress={data.recallProgress} />
+          <RecallSection nodeId={nodeId} items={data.recallItems} meta={data.recallMeta} recallOn={recallEnabled && data.recall !== false} progress={data.recallProgress} />
           <RelatedSection question={data.question} answer={data.response ?? ''} />
         </div>
       </div>

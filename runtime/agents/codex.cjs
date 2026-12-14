@@ -17,6 +17,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { isDeepStrictEqual } = require('node:util');
 const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
 const { validateHistory, readRollout, captureNativeTurn } = require('./codex-history.cjs');
+const { mediaBudget, projectCodexTool, splitToolOutput } = require('./codex-tool-activity.mjs');
 const { canvasTools, canvasToolInstructions } = require('./canvas-tools.cjs');
 
 const fsp = fs.promises;
@@ -78,9 +79,8 @@ const threadIdOf = (sessionPath) => {
 };
 
 const ACTIVITY_LIMIT = 100000;
-const activityText = (value) => typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value);
 const itemStatus = (item, completed) => {
-  if (['failed', 'declined', 'rejected', 'error'].includes(item.status) || item.error || item.success === false || (typeof item.exitCode === 'number' && item.exitCode !== 0)) return 'failed';
+  if (['failed', 'declined', 'rejected', 'error'].includes(item.status) || item.error || item.failure || item.success === false || (typeof item.exitCode === 'number' && item.exitCode !== 0)) return 'failed';
   if (['interrupted', 'cancelled', 'canceled', 'incomplete'].includes(item.status)) return 'interrupted';
   return completed ? 'completed' : 'running';
 };
@@ -93,6 +93,7 @@ function createCodexEventProjector(run) {
   const messages = new Map();
   const summaries = new Map();
   const pendingOutput = new Map();
+  const mediaBytes = mediaBudget();
   let outputTimer = null;
   let serial = 0;
   const put = (id, patch) => {
@@ -168,8 +169,11 @@ function createCodexEventProjector(run) {
     if (it.type === 'commandExecution') return put(it.id, { ...common, kind: 'command', command: it.command, cwd: it.cwd, ...(typeof it.aggregatedOutput === 'string' ? { output: it.aggregatedOutput } : {}), exitCode: it.exitCode ?? null, durationMs: it.durationMs ?? null, details: { commandActions: it.commandActions, processId: it.processId, status: it.status } });
     if (it.type === 'fileChange') return put(it.id, { ...common, kind: 'file', text: (it.changes ?? []).map((c) => c.path).join('\n'), details: { changes: it.changes, status: it.status } });
     if (it.type === 'plan') return put(it.id, { ...common, kind: 'plan', text: it.text ?? '' });
-    if (it.type === 'mcpToolCall' || it.type === 'dynamicToolCall') return put(it.id, { ...common, kind: 'tool', title: it.server ? `${it.server}/${it.tool}` : it.tool, ...(it.result != null || it.error != null || it.contentItems != null ? { output: activityText(it.result ?? it.error ?? it.contentItems) } : {}), durationMs: it.durationMs ?? null, details: { arguments: it.arguments, status: it.status, error: it.error, appContext: it.appContext, mcpAppUi: it.mcpAppUi } });
-    if (['webSearch', 'imageView', 'imageGeneration', 'collabAgentToolCall', 'collabToolCall', 'subAgentActivity', 'functionCallOutput', 'sleep'].includes(it.type)) return put(it.id, { ...common, kind: 'tool', title: it.tool ?? it.name ?? it.type, text: it.query ?? it.path ?? it.prompt ?? it.agentPath ?? it.savedPath, ...(it.output != null ? { output: activityText(it.output) } : {}), details: it });
+    // Item completion can be replayed in turn/completed. Charge once per id.
+    for (const image of items.get(it.id)?.images ?? []) mediaBytes.remaining += image.dataUrl?.length ?? 0;
+    for (const clip of items.get(it.id)?.audio ?? []) mediaBytes.remaining += clip?.length ?? 0;
+    const tool = projectCodexTool(it, mediaBytes);
+    if (tool) return put(it.id, { ...common, images: undefined, audio: undefined, ...tool });
     if (['contextCompaction', 'enteredReviewMode', 'exitedReviewMode', 'hookPrompt'].includes(it.type)) return put(it.id, { ...common, kind: 'status', text: it.review, details: it });
     return put(it.id, { ...common, kind: 'unknown', title: it.type, details: it });
   };
@@ -397,7 +401,7 @@ function createCodexRuntime({ log } = {}) {
     switch (it.type) {
       case 'commandExecution': return { name: 'bash', args: { command: it.command, cwd: it.cwd }, result: it.aggregatedOutput ?? null, isError: it.status === 'failed' || (typeof it.exitCode === 'number' && it.exitCode !== 0) };
       case 'fileChange': return { name: 'edit', args: { path: (it.changes ?? []).map((c) => c.path).join(', ') }, result: it.status ?? null, isError: it.status === 'failed' || it.status === 'declined' };
-      case 'mcpToolCall': return { name: `${it.server}/${it.tool}`, args: it.arguments ?? {}, result: it.result ?? it.error ?? null, isError: !!it.error };
+      case 'mcpToolCall': return { name: `${it.server}/${it.tool}`, args: it.arguments ?? {}, result: splitToolOutput(it.result, mediaBudget(0)).output ?? it.error ?? null, isError: !!it.error };
       case 'dynamicToolCall': return { name: it.tool, args: it.arguments ?? {}, result: null, isError: it.status === 'failed' };
       case 'webSearch': return { name: 'web_search', args: { query: it.query ?? '' }, result: null, isError: false };
       default: return null;
@@ -552,6 +556,7 @@ function createCodexRuntime({ log } = {}) {
     async run(req, onEvent) {
       const cwd = String(req.cwd || '');
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
+      const explicitOnly = req.codexWorkspace?.explicitContextOnly === true;
       const nativeInput = validateHistory(req.codexHistory);
       await fsp.mkdir(cwd, { recursive: true });
       await ensureServer();
@@ -559,7 +564,7 @@ function createCodexRuntime({ log } = {}) {
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, threadId: null, turnId: null, text: '', final: null, waiting: false, emit, end: null, done: null,
         guidanceTarget: req.queueRun, canvasFileScope: req.canvasFileScope,
-        canvasTools: req.canvasTools === true,
+        canvasTools: !explicitOnly && req.canvasTools === true,
         reservedThreads: new Set(), userTexts: [String(req.prompt ?? '')],
         // what this conversation already allowed for good (see README: `rule`)
         allowRules: new Set(Array.isArray(req.allowRules) ? req.allowRules.filter((s) => typeof s === 'string' && s.startsWith('codex:')) : []) };
@@ -588,11 +593,12 @@ function createCodexRuntime({ log } = {}) {
           let fresh = false;
           let injectedCount = 0;
           const instructions = typeof req.instructions === 'string' ? req.instructions : '';
-          const extra = req.additionalDirectories ?? [];
+          const extra = explicitOnly ? [] : req.additionalDirectories ?? [];
           const roots = [...(req.managedFileDirs ?? []), ...extra];
           const directoryInfo = extra.length ? 'Additional working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(extra) : '';
           const settings = { cwd, ...policy, ...(model ? { model } : {}),
-            ...(req.codexWorkspace || state.canvasTools || directoryInfo ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions, directoryInfo].filter(Boolean).join('\n\n') }
+            ...(explicitOnly ? (instructions ? { developerInstructions: instructions } : {})
+              : req.codexWorkspace || state.canvasTools || directoryInfo ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions, directoryInfo].filter(Boolean).join('\n\n') }
               : typeof req.instructions === 'string' ? { developerInstructions: instructions } : {}) };
           let sandboxPolicy;
           const openThread = async (method, params) => {
@@ -616,7 +622,7 @@ function createCodexRuntime({ log } = {}) {
             if (threadReservations.get(id) === runId) threadReservations.delete(id);
             state.reservedThreads.delete(id);
           };
-          const base = nativeInput?.base;
+          const base = explicitOnly ? undefined : nativeInput?.base;
           if (base && reserve(base.threadId)) {
             try {
               const stored = (await send('thread/read', { threadId: base.threadId })).thread;
@@ -640,7 +646,7 @@ function createCodexRuntime({ log } = {}) {
             thread = await openThread('thread/start', settings);
             fresh = true;
           } else if (!thread) {
-            const resumeId = typeof req.sessionId === 'string' && req.sessionId ? req.sessionId : req.sessionPath ? threadIdOf(req.sessionPath) : null;
+            const resumeId = explicitOnly ? null : typeof req.sessionId === 'string' && req.sessionId ? req.sessionId : req.sessionPath ? threadIdOf(req.sessionPath) : null;
             if (resumeId && !reserve(resumeId)) throw new Error('The native thread already has an active run');
             if (req.forkEntryId && resumeId) { thread = await openThread('thread/fork', { threadId: resumeId, lastTurnId: req.forkEntryId, excludeTurns: true, ...settings }); fresh = true; }
             else if (resumeId) { thread = await openThread('thread/resume', { threadId: resumeId, excludeTurns: true, ...settings }); continued = true; }

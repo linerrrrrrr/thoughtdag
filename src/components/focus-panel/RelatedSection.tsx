@@ -5,6 +5,7 @@ import { recallTerms } from '../../lib/recall';
 import { expandTerms, topicsOf, TOPIC_BAR } from '../../lib/topics';
 import { judgeAvailable } from '../../lib/judge';
 import { useUiStore } from '../../lib/ui-store';
+import { contextSignal, usesRecall } from '../../lib/context-policy';
 import { useProjects } from '../../store/projects';
 import { HitCards } from '../ui/RecallResults';
 import { useT, fmt } from '../../i18n';
@@ -39,7 +40,8 @@ export default function RelatedSection({ question, answer }: { question: string;
   const [error, setError] = useState<string | null>(null);
   const activeId = useProjects((s) => s.activeId);
   const judgeCfg = useUiStore((s) => s.judge);
-  const hasJudge = judgeAvailable(judgeCfg);
+  const recallEnabled = useUiStore(usesRecall);
+  const hasJudge = recallEnabled && judgeAvailable(judgeCfg);
 
   // the topic table, and the judge's pick of the node's topics, once the section opens
   useEffect(() => {
@@ -52,7 +54,7 @@ export default function RelatedSection({ question, answer }: { question: string;
       setTable(topics);
       if (topics.length && hasJudge && !judged) {
         setJudged(true);
-        try { const of = await topicsOf(`${question}\n\n${answer}`, topics); if (alive) setPicked(topics.filter((x) => (of[x.id] ?? 0) >= TOPIC_BAR).map((x) => x.id)); } catch { /* by hand then */ }
+        try { const of = await topicsOf(`${question}\n\n${answer}`, topics, contextSignal('recall')); if (alive) setPicked(topics.filter((x) => (of[x.id] ?? 0) >= TOPIC_BAR).map((x) => x.id)); } catch { /* by hand then */ }
       }
     }).catch(() => setTable([]));
     return () => { alive = false; };

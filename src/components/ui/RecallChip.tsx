@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { History } from 'lucide-react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { createPortal } from 'react-dom';
+import { usesRecall } from '../../lib/context-policy';
 import { useUiStore, confirmDialog, toast } from '../../lib/ui-store';
 import { useStore } from '../../store';
 import { RECALL_SCALES, reachEstimate, type RecallReach, type RecallScale } from '../../lib/recall';
@@ -18,7 +19,7 @@ import { followAnchoredMenu } from '../../lib/anchored-menu';
 // the menu edits the node, which its re-asks then run with; no default row.
 export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
   const t = useT();
-  const enabled = useUiStore((s) => s.recallEnabled);
+  const enabled = useUiStore(usesRecall);
   const reachDefault = useUiStore((s) => s.recallReach);
   const scaleDefault = useUiStore((s) => s.recallScale);
   const override = useUiStore((s) => s.recallOverride);
@@ -30,11 +31,12 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
   const judged = judgeConfigured(judgeCfg);
   const judgeHintId = useId();
   const node = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data : undefined));
-  const on = nodeId ? (node?.recall ?? enabled) : (override?.enabled ?? enabled);
+  const on = enabled && (nodeId ? node?.recall : override?.enabled) !== false;
   const reach = nodeId ? (node?.recallReach ?? reachDefault) : (override?.reach ?? reachDefault);
   const scale = nodeId ? (node?.recallScale ?? scaleDefault) : (override?.scale ?? scaleDefault);
   // a choice goes to the next ask's override, or, for a node, into the node itself
   const apply = (p: { enabled?: boolean; reach?: RecallReach; scale?: RecallScale }) => {
+    if (!usesRecall(useUiStore.getState())) return;
     if (!nodeId) { setOverride(p); return; }
     useStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...(p.enabled !== undefined ? { recall: p.enabled } : {}), ...(p.reach ? { recallReach: p.reach } : {}), ...(p.scale ? { recallScale: p.scale } : {}) } } : n)) }));
   };
@@ -99,7 +101,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
         <div ref={menu} className="fixed w-[296px] max-w-[calc(100*var(--ui-vw)-16px)] max-h-(--menu-available-height) overflow-y-auto overscroll-contain rounded-overlay border border-line bg-card shadow-lg p-3 z-[90] text-control space-y-2.5" data-type-surface="portal" data-recall-menu data-recall-menu-scope={nodeId ? 'node' : 'ask'} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}>
           <div className="flex items-center justify-between gap-3">
             <span className="text-ink font-medium">{t('recall.menuOn')}</span>
-            <button type="button" role="switch" aria-label={t('recall.menuOn')} aria-checked={on} onClick={() => apply({ enabled: !on })} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-recall-menu-switch>
+            <button type="button" role="switch" aria-label={t('recall.menuOn')} aria-checked={on} disabled={!enabled} onClick={() => apply({ enabled: !on })} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-recall-menu-switch>
               <span className={`absolute top-0.5 left-0.5 w-4 h-4 shape-circle bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
             </button>
           </div>
@@ -109,6 +111,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
               {(['light', 'deep', 'full'] as RecallReach[]).map((r) => seg(r, reach === r, !on || (!judged && r !== 'light'), reachLabel(r), () => void pickReach(r), on && !judged && r !== 'light' ? judgeHintId : undefined))}
             </div>
           </div>
+          {!enabled && <p className="text-control text-ink-muted">{t('recall.disabledHint')}</p>}
           {on && !judged && <p id={judgeHintId} className="text-control text-ink-muted">{t('recall.menuNeedsJudge')}</p>}
           <div className="flex items-center justify-between gap-2">
             <span className="text-ink-faint whitespace-nowrap">{t('recall.menuScale')}</span>
@@ -118,7 +121,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
           </div>
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-line/70">
             <span className="text-control text-ink-faint">{t(nodeId ? 'recall.menuNode' : 'recall.menuOnce')}</span>
-            {!nodeId && <button type="button" onClick={setDefault} disabled={!changed} className="text-control text-accent hover:underline disabled:opacity-40 disabled:no-underline" data-recall-menu-default>{t('recall.menuDefault')}</button>}
+            {!nodeId && <button type="button" onClick={setDefault} disabled={!enabled || !changed} className="text-control text-accent hover:underline disabled:opacity-40 disabled:no-underline" data-recall-menu-default>{t('recall.menuDefault')}</button>}
           </div>
         </div>,
         document.body,

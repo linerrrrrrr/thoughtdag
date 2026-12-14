@@ -20,10 +20,13 @@ function nextTier(zoom: number, current: ZoomTier): ZoomTier {
   return zoom >= 0.9 ? 'work' : zoom >= 0.4 ? 'map' : 'glyph';
 }
 
+export function semanticZoomSnapshot(zoom: number, previous?: SemanticZoomSnapshot): SemanticZoomSnapshot {
+  return { zoom, tier: nextTier(zoom, previous?.tier ?? 'work'), level: pickLevel(zoom, previous?.level ?? null) };
+}
+
 /** One hysteresis history per canvas, independent of which nodes are mounted. */
 export function createSemanticZoomState(source: ZoomSource) {
-  const zoom = canvasZoom(source.getState().transform[2]);
-  let snapshot: SemanticZoomSnapshot = { zoom, tier: nextTier(zoom, 'work'), level: pickLevel(zoom, null) };
+  let snapshot = semanticZoomSnapshot(canvasZoom(source.getState().transform[2]));
   let published = snapshot;
   const listeners = new Set<() => void>();
   let unsubscribe: (() => void) | undefined;
@@ -31,9 +34,7 @@ export function createSemanticZoomState(source: ZoomSource) {
   const refresh = () => {
     const zoom = canvasZoom(source.getState().transform[2]);
     if (zoom === snapshot.zoom) return;
-    const tier = nextTier(zoom, snapshot.tier);
-    const level = pickLevel(zoom, snapshot.level);
-    snapshot = { zoom, tier, level };
+    snapshot = semanticZoomSnapshot(zoom, snapshot);
   };
 
   return {

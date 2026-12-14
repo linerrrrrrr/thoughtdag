@@ -121,6 +121,9 @@ try {
   globalThis.graph = { nodes: [...imported.nodes, next], edges: [...imported.edges, link] };
   const route = () => agentOutbound(model, next.id);
   const fresh = { cwd };
+  assert.ok(b.data.excludedAttachmentIds.length > 0);
+  assert.deepEqual(await route(), fresh, 'A native fork would restore the disabled tool record');
+  b.data.excludedAttachmentIds = [];
   const branch = await route();
   assert.equal(branch.forkEntryId, cutoff, 'Use the last entry of the selected turn');
   assert.equal(resolve(branch.sessionPath), sourceFile);

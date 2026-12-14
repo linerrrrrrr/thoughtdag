@@ -86,6 +86,8 @@ await withInteractionApp(async (page, settle) => {
   await intent.press('Enter');
   await dialog.waitFor();
   assert.match(await dialog.innerText(), /2 个原节点/);
+  assert.equal(await dialog.getByRole('button', { name: '合并并删除', exact: true }).evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Shift+Tab');
   assert.equal(await dialog.getByRole('button', { name: '取消' }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'hidden' });

@@ -118,7 +118,7 @@ import { migrateActiveCanvasToVault, gcVaultAtBoot } from './lib/attachment-vaul
 import { watchNodeFiles } from './lib/node-files';
 import { consumeOpenRouterCallback, handMintedKeyToModal } from './lib/openrouter-oauth';
 import { bootDesktopUpdateUI } from './lib/desktop-update-ui';
-import { confirmDialog, toast, useUiStore } from './lib/ui-store';
+import { confirmDeletion, toast, useUiStore } from './lib/ui-store';
 import OfficeReviewDialog from './components/ui/OfficeReviewDialog';
 import OfficeCloseDialog from './components/ui/OfficeCloseDialog';
 import ConfirmDialog from './components/ui/ConfirmDialog';
@@ -875,8 +875,8 @@ function Canvas() {
   const deleteEdge = useCallback(
     (edgeId: string) => {
       setEdgeMenu(null);
-      void confirmDialog({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: 1 }),
-        confirmLabel: ti('common.delete'), danger: true }).then(ok => { if (ok) deleteEdges([edgeId]); });
+      void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: 1 }) })
+        .then(ok => { if (ok) deleteEdges([edgeId]); });
     },
     [deleteEdges]
   );
@@ -1195,9 +1195,8 @@ function Canvas() {
           void (async () => {
             const canvasId = useProjects.getState().activeId;
             if (!await runnableDeletionReady(selectedNodeIds)) return;
-            const ok = await confirmDialog({ title: ti('selection.deleteObjects'),
+            const ok = await confirmDeletion({ title: ti('selection.deleteObjects'),
               message: fmt(ti('selection.deleteObjectsConfirm'), { nodes: selected.length - frameCount, frames: frameCount, edges: selectedEdgeIds.length }),
-              confirmLabel: ti('common.delete'), danger: true,
             });
             if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds, selectedEdgeIds);
           })();
@@ -1207,20 +1206,18 @@ function Canvas() {
           void (async () => {
             const canvasId = useProjects.getState().activeId;
             if (!await runnableDeletionReady(selectedNodeIds)) return;
-            const ok = await confirmDialog({
-            title: ti(frameCount > 0 && nodeCount === 0 ? 'frame.deleteOnly' : 'confirm.deleteNodesTitle'),
-            message: frameCount === 0 ? fmt(ti('confirm.deleteNodes'), { n: selectedNodeIds.length })
-              : nodeCount === 0 ? fmt(ti('frame.deleteOnlyConfirm'), { n: frameCount })
-                : fmt(ti('frame.deleteMixedConfirm'), { frames: frameCount, nodes: nodeCount }),
-            confirmLabel: ti('common.delete'),
-            danger: true,
+            const ok = await confirmDeletion({
+              title: ti(frameCount > 0 && nodeCount === 0 ? 'frame.deleteOnly' : 'confirm.deleteNodesTitle'),
+              message: frameCount === 0 ? fmt(ti('confirm.deleteNodes'), { n: selectedNodeIds.length })
+                : nodeCount === 0 ? fmt(ti('frame.deleteOnlyConfirm'), { n: frameCount })
+                  : fmt(ti('frame.deleteMixedConfirm'), { frames: frameCount, nodes: nodeCount }),
             });
             if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds);
           })();
         } else {
           if (selectedEdgeIds.length > 0) {
             e.preventDefault();
-            void confirmDialog({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: selectedEdgeIds.length }), confirmLabel: ti('common.delete'), danger: true })
+            void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: selectedEdgeIds.length }) })
               .then(ok => { if (ok) deleteEdges(selectedEdgeIds); });
           }
         }
@@ -2113,7 +2110,7 @@ function Canvas() {
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
                   data-share-canvas
                 >
-                  <Share2 size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('toolbar.menuShare')}
+                  <FileDown size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('share.exportCanvas')}
                 </button>
               )}
               {hasNodes && (
@@ -2128,7 +2125,7 @@ function Canvas() {
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash disabled:opacity-50 transition-colors flex items-center gap-2.5"
                   data-menu-export-html
                 >
-                  <FileDown size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('toolbar.exportHtml')}
+                  <Share2 size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('toolbar.shareHtml')}
                 </button>
               )}
               {hasNodes && (

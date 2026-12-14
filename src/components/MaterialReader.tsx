@@ -24,6 +24,8 @@ import { generateDigest, recognitionPageCount, recognizePdfPages, spawnContentNo
 import { effectiveNodeGeometry, newNodeWidth } from '../lib/node-geometry';
 import { isStructuralEdge } from '../lib/graph';
 import { AnswerMarkdown, Markdown } from './Markdown';
+import { AgentActivityView, AnswerWorkSummary } from './ui/AgentActivityView';
+import { activeAgentActivity } from '../lib/agent-activity';
 import { generateId, isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
@@ -312,6 +314,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     return [{ text: data.question }];
   }, [documentAttachment, kind, attachments, data]);
   const textBody = useMemo(() => textSources.map(part => part.text).join('\n\n'), [textSources]);
+  const activity = kind === 'response' && !exportBody ? activeAgentActivity(data) : [];
   const stream = useFileEditPreview(projectId, node.id, attachments.length === 1 ? attachments[0].id : '');
   const previewParts = !documentAttachment ? previewTextParts(textBody, stream) : null;
   const { sections, bodyMarks } = useMemo(() => {
@@ -608,9 +611,9 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     });
     setClipMode(false);
     flyToCanvas(screen);
-    if (hasVisionModel) {
+    if (hasVisionModel && !useUiStore.getState().explicitContextOnly) {
       toast('success', t('reader.clippedImageReading'));
-      void extractImage(freshId, attachment.id);
+      void extractImage(freshId, attachment.id, { automatic: true });
     } else toast('success', t('reader.clippedImage'));
   };
   const handleClipped = saveClip();
@@ -1363,7 +1366,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               {editableAttachment && !nativeOffice && !readDocumentCopy && !isViewerMode && <p className="text-control text-ink-faint mb-4">
                 {t('document.legacySource')}
               </p>}
-              {canEditMarkdown && editingMarkdown ? (
+              {!!activity.length && !data.isLoading && <AnswerWorkSummary key={data.responseIndex} data={data} />}
+              {activity.length && data.isLoading ? (
+                <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
+              ) : canEditMarkdown && editingMarkdown ? (
                 <div data-reader-markdown-editor={node.id} className="flex min-w-0 flex-col gap-related">
                   <textarea rows={12} value={markdownDraft.value} aria-label={t('content.editMarkdown')}
                     aria-describedby="reader-markdown-edit-hint" placeholder={t('content.markdownPlaceholder')}
@@ -1384,7 +1390,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     </Suspense>
                   : <DocumentRichBody attachment={editableAttachment} />
               ) : previewParts ? <StreamingFileText parts={previewParts} /> : !textBody.trim() && !sections.some(section => section.heading) ? (
-                htmlAtt?.isExtracting ? (
+                activity.length ? null : htmlAtt?.isExtracting ? (
                   <div className="flex items-center justify-center gap-2 py-16 text-control text-ink-muted">
                     <Loader2 size={16} strokeWidth={1.75} className="animate-spin text-accent" /> {t('reader.loading')}
                   </div>

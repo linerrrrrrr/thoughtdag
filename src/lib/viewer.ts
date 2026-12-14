@@ -5,6 +5,7 @@ import { normalizeConversationGraph } from './normalize-graph';
 import { splitLegacyFileNodes } from './single-file-nodes';
 import { isViewerMode } from './viewer-mode';
 import { insertedOrigins } from './answer-assets';
+import { activityWithoutMediaData } from './activity-media';
 
 export { isViewerMode };
 
@@ -77,6 +78,7 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
         ...n.data,
         isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
         codexVisuals: undefined,
+        ...activityWithoutMediaData(n.data),
         insertedAnswers: insertedOrigins(n.data),
         attachments: (n.data.attachments ?? []).map(viewerAttachment),
         promptGuidance: n.data.promptGuidance?.map(record => ({

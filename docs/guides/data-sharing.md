@@ -37,7 +37,7 @@ The desktop app provides the complete experience; the browser entry appears only
 
 ## Manual import and export
 
-- Choose **More actions → Export canvas (.html)** in the upper-right corner. Open the file in a browser to explore the canvas and read nodes and documents offline.
+- Choose **More actions → Export canvas** to save a complete `.thoughtdag.json` file. If you select **Mark as read-only**, recipients confirm before importing an editable copy.
 - **Export backup** for a complete graph file and later restoration.
 - Export a context chain or selected nodes as Markdown.
 - Export highlights, memory, or event metadata when needed.
@@ -47,9 +47,9 @@ Imported edits and regenerated alternatives can become visible graph branches ra
 
 ## Share a canvas file
 
-Choose **More actions → Share canvas** to export the full canvas as a `.json` file. If you select **Mark as read-only**, the recipient is asked to confirm before importing an editable copy.
+Choose **More actions → Share canvas (.html)** in the upper-right corner and send the downloaded file. Recipients can open it offline in a browser. The file includes nodes outside the current view and opens at the same position and zoom, with the same colors and any open reader or node details panel.
 
-Choose **Export canvas (.html)** in the canvas menu to save the entire canvas in one offline file, including nodes outside the current view. The file opens at the same position and zoom, with the same node detail and colors. The toolbar, minimap and any open reader or node details panel keep their appearance.
+The offline canvas keeps the sender's detail settings. Individually locked nodes keep their chosen level. Other nodes follow the global setting, either staying at a fixed level or switching between compact, summary and full views as the reader zooms.
 
 Recipients can pan, zoom, navigate to frames and open node details or the reader. The file preserves saved document revisions, pages and annotations. Ruler ticks lead to the corresponding passage or PDF annotation.
 

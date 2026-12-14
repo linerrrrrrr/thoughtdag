@@ -1,4 +1,4 @@
-import { useRef, useId } from 'react';
+import { useRef, useId, useLayoutEffect } from 'react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useUiStore } from '../../lib/ui-store';
 import { useT } from '../../i18n';
@@ -9,12 +9,17 @@ export default function ConfirmDialog() {
   const t = useT();
 
   const ref = useRef<HTMLDivElement>(null);
+  const initialButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const messageId = useId();
   useDismissableLayer({ open: !!request, refs: [ref], onDismiss: () => resolveConfirm(false), modal: true });
+  // A new request can replace an open dialog without remounting its buttons.
+  useLayoutEffect(() => {
+    initialButton.current?.focus({ preventScroll: true });
+  }, [request]);
 
   if (!request) return null;
-  const focusCancel = request.danger || request.initialFocus === 'cancel';
+  const initialFocus = request.initialFocus ?? (request.danger ? 'cancel' : 'confirm');
 
   return (
     <div
@@ -32,14 +37,14 @@ export default function ConfirmDialog() {
         <div className="flex justify-end gap-2 mt-5">
           <button
             onClick={() => resolveConfirm(false)}
-            autoFocus={focusCancel}
+            ref={initialFocus === 'cancel' ? initialButton : null}
             className="text-control text-ink-muted hover:text-ink px-4 py-2 rounded-control hover:bg-wash transition-colors"
           >
             {request.cancelLabel ?? t('common.cancel')}
           </button>
           <button
             onClick={() => resolveConfirm(true)}
-            autoFocus={!focusCancel}
+            ref={initialFocus === 'confirm' ? initialButton : null}
             className={`text-control text-white px-4 py-2 rounded-control transition-colors ${
               request.danger ? 'bg-red-500 hover:bg-red-600' : 'bg-action hover:bg-action-strong'
             }`}

@@ -54,7 +54,7 @@ export interface TurnComposition {
   toolStepsForwarded: number;
 }
 
-export const isToolStep = (att: { name: string }) => TOOL_PREFIX.test(att.name);
+export const isToolStep = (att: { name: string; op?: string }) => !!att.op || att.name.startsWith('tool: ');
 
 /** The thinking the active version spent: counted from its text when the
  *  text is kept (a live answer), else the count an importer left. */

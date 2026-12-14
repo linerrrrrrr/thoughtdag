@@ -61,9 +61,12 @@ try {
     return new URL(await buildViewerLink(nodes, edges)).hash;
   });
   await page.locator('[data-toolbar-more]').click();
+  assert.equal(await page.locator('[data-menu-export-html]').innerText(), '分享画布 (.html)');
+  assert.equal(await page.locator('[data-share-canvas]').innerText(), '导出画布');
   await page.locator('[data-share-canvas]').click();
   const dialog = page.locator('[data-share-dialog]');
   await dialog.waitFor();
+  assert.equal(await dialog.getByRole('dialog', { name: '导出画布' }).count(), 1);
   assert.equal(await dialog.locator('[data-share-copy], [data-share-link], input[readonly]').count(), 0);
   assert.match(await dialog.locator('[data-share-fullfile]').innerText(), /\.json/i);
   assert.equal(await dialog.locator('input[type=checkbox]').isChecked(), true);
@@ -92,9 +95,11 @@ try {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-toolbar-more]').click();
+  assert.equal(await page.locator('[data-menu-export-html]').innerText(), 'Share canvas (.html)');
+  assert.equal(await page.locator('[data-share-canvas]').innerText(), 'Export canvas');
   await page.locator('[data-share-canvas]').click();
   await dialog.waitFor();
-  assert.equal(await dialog.getByRole('dialog', { name: 'Share canvas' }).count(), 1);
+  assert.equal(await dialog.getByRole('dialog', { name: 'Export canvas' }).count(), 1);
   assert.equal(await dialog.locator('input[readonly]').count(), 0);
   assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
   await captureShareDialog('share-dialog-narrow-dark.png');
