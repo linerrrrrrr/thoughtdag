@@ -40,8 +40,14 @@ attachment that reached the model channel, with its projection mode
 - **Materials carry a dedup `fingerprint`** (`name|size|head`), not a
   cryptographic digest — vaulted payloads may not be in memory at compile
   time. A later version upgrades this to sha256 artifact references.
-- Heading references use `selection.mode: "section"`. The `source_handle`
-  identifies the heading whose text and subsections enter the message.
+- Heading references and branch highlights use `selection.mode: "section"`.
+  The `source_handle` identifies the referenced heading or the selected
+  highlight occurrence. Each selected highlight connection contributes a
+  separate `highlight` message before the question it scopes. An unanswered
+  branch uses the connection's instruction, falling back to the device-wide
+  preference and then the built-in prompt. A completed answer uses the
+  instruction recorded for that connection and answer version. The semantic
+  snapshot includes each connection's effective non-default instruction.
   Other messages use `selection.mode: "full"`.
 - Continuity Manifest and Run Bundle are separate (future) documents; this
   format only describes the next turn's input.

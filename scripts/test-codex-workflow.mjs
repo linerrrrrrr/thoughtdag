@@ -9,7 +9,8 @@ import { build } from 'esbuild';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'td-codex-workflow-'));
-const storeStub = `export const useStore = {getState:()=>globalThis.graph,setState:p=>Object.assign(globalThis.graph,typeof p==='function'?p(globalThis.graph):p)};`;
+const storeStub = `export const useStore = {getState:()=>globalThis.graph,setState:p=>Object.assign(globalThis.graph,typeof p==='function'?p(globalThis.graph):p)};
+  export const getCanvasStore=id=>globalThis.sessions?.get(id) ?? useStore;`;
 const projectsStub = `export const useProjects={getState:()=>globalThis.projects,setState:p=>Object.assign(globalThis.projects,typeof p==='function'?p(globalThis.projects):p)};
   export const editProjectAgentSettings=async(id, edit)=>{const p=globalThis.projects.projects.find(p=>p.id===id);Object.assign(p,edit(p));};`;
 
@@ -69,7 +70,7 @@ try {
   globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
   globalThis.window = { dispatchEvent() {}, addEventListener() {}, location: { origin: 'http://localhost' } };
   const { deriveFollowupModel, agentOutbound, previewAgentFollowup, sessionAllowRules, agentCallStream,
-    canSteerAgentNode, steerAgentNode, requestAgentStop, adoptAgentTurn, installAgentsHttpBridge,
+    canSteerAgentNode, steerAgentNode, sendPromptGuidance, requestAgentStop, adoptAgentTurn, installAgentsHttpBridge,
     createQuestionDraft, createLlmSlice, agentDirectories, agentPermission, addAgentDirectory, removeAgentDirectory, setGuardMode } = await import(pathToFileURL(outfile));
   const sid = '11111111-1111-4111-8111-111111111111';
   const source = (id, cwd = 'D:\\source') => ({ id, data: { question: `q-${id}`, response: `a-${id}`, responses: [`a-${id}`], responseIndex: 0,
@@ -275,6 +276,35 @@ try {
   assert.equal(graph.nodes.find(n => n.id === 'child').data.question, 'follow\n\nfocus on tests');
   window.desktopSessions.codexThreadRead = async id => { assert.equal(id, sid); return { id: sid, turns: [] }; };
   assert.equal(await adoptAgentTurn('child', { runtime: 'codex', sessionId: sid, sessionFile: null, cwd: 'D:\\source' }, 'follow\n\nfocus on tests'), true, 'a native thread without a rollout uses thread/read');
+  // The same request on five ruler wires must identify five different subjects,
+  // even when the upstream answer explicitly recommends starting with the first.
+  const subjects = ['未来分量分类', '未来分量回归', '斜率方向分类', '斜率回归', '斜率与加速度联合回归'];
+  const highlights = subjects.map((text, index) => ({ id: 'topic-' + index, text }));
+  const table = subjects.map((text, index) => '| 0' + (index + 1) + ' | ' + text + ' |').join('\n');
+  const response = '| ID | Task |\n|---|---|\n' + table + '\n\nStart with 01 未来分量分类 and defer the rest.';
+  graph.nodes = [{ ...parent, data: { ...parent.data, response, responses: [response], highlights, highlightMode: 'tag' } }];
+  graph.edges = [];
+  const fingerprints = new Set();
+  for (const [index, mark] of highlights.entries()) {
+    const sourceHandle = 'ruler/text//' + mark.id + '/0';
+    const id = createQuestionDraft({ parentId: parent.id, sourceHandle, position: { x: 800, y: index * 600 } });
+    const prompt = '执行设计';
+    await graph.editQuestion(id, prompt);
+    const { request } = generated.at(-1);
+    assert.equal(request.messages.at(-2).canvasSource.highlightHandle, sourceHandle);
+    await agentCallStream(request.messages, () => {}, undefined, undefined, undefined, 'codex/native-model', undefined, id);
+    const payload = sent.at(-1);
+    assert.equal(payload.prompt, prompt);
+    const focus = payload.codexHistory.items.at(-1);
+    assert.equal(focus.role, 'user');
+    assert.match(focus.content[0].text, /^\[Branch focus\]/);
+    assert.equal(JSON.parse(focus.content[0].text.split('\n').at(-1)).selected, mark.text);
+    assert.ok(payload.codexHistory.items.some(item => item.role === 'assistant' && item.content[0].text.includes('Start with 01')));
+    fingerprints.add(payload.codexHistory.fingerprint);
+  }
+  assert.equal(fingerprints.size, 5);
+  console.log('PASS five highlight branches carry distinct targets through draft creation, submission and Codex history');
+
   graph.nodes = [{ ...source('fresh'), data: { ...source('fresh').data, importSource: undefined, source: undefined,
     agentSession: { runtime: 'codex', sessionId: sid, sessionFile: null, cwd: workspace } } }];
   graph.edges = [];
@@ -420,6 +450,42 @@ try {
   assert.equal(sent.at(-1).cwd, otherWorkspace);
   assert.deepEqual(sent.at(-1).additionalDirectories, []);
   assert.equal(sent.at(-1).permissionMode, 'native');
+
+  // A copied graph may reuse every node id. Dispatch, steering, queue
+  // guidance and stop still address the original native turn.
+  globalThis.sessions = new Map(['canvas', 'another'].map(id => {
+    const state = { nodes: [{ id: 'copy', data: { question: id, isLoading: true, attachments: [] } }], edges: [] };
+    return [id, { getState: () => state, setState: update => Object.assign(state, update(state)) }];
+  }));
+  const runIn = id => agentCallStream([{ role: 'user', content: 'wait' }], () => {}, undefined, undefined,
+    { queueRun: { projectId: id, nodeId: 'copy', runId: 'queue-' + id, versionKey: 'v' } }, 'codex/native-model', undefined, 'copy');
+  const first = runIn('canvas');
+  await waitUntil(() => canSteerAgentNode('copy', 'canvas'));
+  const firstId = 'run-' + sent.length;
+  assert.equal(sent.at(-1).cwd, workspace);
+  assert.equal(sent.at(-1).canvasFileScope.canvasId, 'canvas');
+  assert.equal(canSteerAgentNode('copy'), false);
+  const second = runIn('another');
+  await waitUntil(() => canSteerAgentNode('copy'));
+  const secondId = 'run-' + sent.length;
+  assert.equal(sent.at(-1).cwd, otherWorkspace);
+  window.desktopAgents.steer = async (id, text) => { steered.push([id, text]); return true; };
+  await steerAgentNode('copy', 'only on the first', 'canvas');
+  assert.deepEqual(steered.at(-1), [firstId, 'only on the first']);
+  assert.equal(sessions.get('canvas').getState().nodes[0].data.question, 'canvas\n\nonly on the first');
+  assert.equal(sessions.get('another').getState().nodes[0].data.question, 'another');
+  window.desktopAgents.guidanceSend = async request => request;
+  const target = { projectId: 'canvas', nodeId: 'copy', runId: 'queue-canvas', versionKey: 'v' };
+  assert.equal((await sendPromptGuidance({ requestId: 'guide', target }, 'next', [], () => true)).nativeRunId, firstId);
+  window.desktopAgents.abort = async id => { aborted.push(id); return true; };
+  assert.equal(requestAgentStop('copy'), true);
+  await assert.rejects(second, e => e.name === 'AbortError');
+  assert.equal(aborted.at(-1), secondId);
+  assert.equal(canSteerAgentNode('copy', 'canvas'), true);
+  deliver({ runId: firstId, event: { type: 'run_end', how: 'end', text: 'first finished' } });
+  assert.equal(await first, 'first finished');
+  delete globalThis.sessions;
+  console.log('PASS copied node identities isolate dispatch, guidance, steer, stop and completion across canvases');
 
   // HTTP controls preserve server error details, and file links use the same host.
   delete window.desktopAgents;

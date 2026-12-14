@@ -27,6 +27,7 @@ import { activeSummary } from '../utils';
 export { getContextPath } from '../lib/graph';
 export { overviewRulerMarks } from '../lib/overview-ruler';
 export { pruneHighlights } from '../lib/highlight-match';
+export { DEFAULT_HIGHLIGHT_PROMPT, saveHighlightPrompt } from '../lib/highlight-prompt';
 export { buildCanvasChat } from '../lib/canvas-chat';
 export { ladderContextFor } from '../lib/ladder-context';
 export { compileContextBundle } from '../lib/context-bundle';
@@ -74,7 +75,8 @@ try {
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { buildContext, buildIncomingContext, referenceBlockContent, upstreamFingerprint, upstreamParts, partitionContext, numberCanvasNodes, resolveNodeNumberReferences,
     getContextPath, collectMapLines, ladderContextFor, contextChainMarkdown, setExportGraph, compileContextBundle,
-    questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat, pruneHighlights } = await import(pathToFileURL(bundle).href);
+    questionAttachmentText, questionAttachmentPatch, overviewRulerMarks, buildCanvasChat, pruneHighlights,
+    DEFAULT_HIGHLIGHT_PROMPT, saveHighlightPrompt } = await import(pathToFileURL(bundle).href);
 
   test('runnable nodes carry attributed execution records on both edge types', () => {
     const run = node('script', { stepKind: 'python', question: 'print(2)', response: '1',
@@ -425,6 +427,166 @@ try {
     }
   });
 
+  await asyncTest('branch focus follows the wired occurrence and stays with that turn on a later follow-up', async () => {
+    const source = node('source', {
+      response: 'First: **result**.\n\n```txt\nresult\n```\n\nLast: result.',
+      highlights: [{ id: 'repeat', text: 'result' }], highlightMode: 'tag',
+    });
+    const nodes = [source, node('target'), node('later', { response: '' })];
+    const [first, last] = overviewRulerMarks(source.data);
+    const wire = mark => ({ ...edge('source', 'target'), sourceHandle: mark.id });
+    const focus = mark => buildIncomingContext('target', nodes, [wire(mark)]).messages.at(-1);
+    const selection = mark => JSON.parse(focus(mark).content.split('\n').at(-1));
+    assert.equal(selection(first).occurrence, 1);
+    assert.equal(selection(last).occurrence, 3, 'the visible index includes the code occurrence');
+    assert.match(selection(last).before, /Last: $/);
+    assert.notEqual(upstreamFingerprint('target', nodes, [wire(first)]), upstreamFingerprint('target', nodes, [wire(last)]));
+    const graph = [wire(last), edge('target', 'later')];
+    const { messages, sources } = buildContext('later', nodes, graph);
+    assert.equal(messages.length, sources.length);
+    const index = sources.findIndex(item => item.highlightHandle === last.id);
+    assert.deepEqual(messages[index], focus(last));
+    assert.equal(messages[index + 1].content, nodes[1].data.question);
+    assert.equal(sources.filter(item => item.part === 'highlight').length, 1);
+    const bundle = await compileContextBundle('later', nodes, graph, { now: '2026-01-01T00:00:00Z' });
+    assert.deepEqual(bundle.context.messages[index].selection, { mode: 'section', reason: 'branch-highlight', source_handle: last.id });
+    const original = await compileContextBundle('later', nodes, [wire(first), graph[1]], { now: bundle.created_at });
+    assert.notEqual(original.graph.snapshot_hash, bundle.graph.snapshot_hash);
+  });
+
+  await asyncTest('custom branch prompts affect new requests without changing the selection or rewriting history', async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const storage = new Map();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+    } });
+    try {
+      const source = node('source', { response: 'First: result. Second: result.', highlightMode: 'tag',
+        highlights: [{ id: 'repeat', text: 'result' }] });
+      const target = node('target', { response: '', responseIndex: 0 });
+      const nodes = [source, target];
+      const wires = [{ ...edge('source', 'target'), sourceHandle: 'ruler/text//repeat/1' }];
+      const options = { now: '2026-01-01T00:00:00Z' };
+      const bundle = () => compileContextBundle('target', nodes, wires, options);
+      const incoming = () => buildIncomingContext('target', nodes, wires);
+      const hash = () => upstreamFingerprint('target', nodes, wires);
+      const baseline = await bundle();
+      const original = incoming().messages.at(-1).content;
+      const locator = original.split('\n').at(-1);
+      assert.equal(JSON.parse(locator).occurrence, 2);
+      assert.equal(original, '[Branch focus] ' + DEFAULT_HIGHLIGHT_PROMPT + '\n' + locator);
+      const prompt = '只处理连线的目标。\n保留 {selected} 和 $& 字面内容。';
+      saveHighlightPrompt(prompt);
+      const custom = '[Branch focus] ' + prompt + '\n' + locator;
+      assert.equal(incoming().highlightPrompt, prompt);
+      assert.equal(incoming().messages.at(-1).content, custom);
+      const draftHash = hash();
+      const edited = await bundle();
+      assert.notEqual(baseline.graph.snapshot_hash, edited.graph.snapshot_hash);
+      assert.notEqual(baseline.id, edited.id);
+      assert.equal(edited.context.messages.at(-2).content[0].text, custom);
+      assert.doesNotMatch(textOf(buildIncomingContext('target', nodes, [edge('source', 'target')])), /Branch focus|只处理/);
+      const sibling = node('sibling', { response: '' });
+      const branches = [...nodes, sibling];
+      const local = '比较第二处。\n说明计算过程。';
+      const override = { ...edge('source', sibling.id, { highlightPrompt: local }), sourceHandle: wires[0].sourceHandle };
+      const sameTick = [...wires, override];
+      const inherited = buildIncomingContext('target', branches, sameTick);
+      const independent = buildIncomingContext(sibling.id, branches, sameTick);
+      assert.equal(inherited.messages.at(-1).content, custom, 'the original wire still inherits the saved preference');
+      assert.equal(independent.messages.at(-1).content, '[Branch focus] ' + local + '\n' + locator);
+      assert.equal(hash(), upstreamFingerprint('target', branches, sameTick), 'editing a sibling cannot invalidate this branch');
+      const reset = [...wires, { ...override, data: {} }];
+      assert.equal(buildIncomingContext(sibling.id, branches, reset).messages.at(-1).content, custom);
+      assert.notEqual(upstreamFingerprint(sibling.id, branches, reset), upstreamFingerprint(sibling.id, branches, sameTick));
+      const overridden = await compileContextBundle(sibling.id, branches, sameTick, options);
+      assert.notEqual(overridden.graph.snapshot_hash, (await compileContextBundle(sibling.id, branches, reset, options)).graph.snapshot_hash);
+      assert.equal(overridden.context.messages.at(-2).content[0].text, independent.messages.at(-1).content);
+      const extra = { ...override, id: 'first-occurrence', target: target.id, sourceHandle: 'ruler/text//repeat/0' };
+      const mixed = buildIncomingContext(target.id, branches, [...sameTick, extra]);
+      assert.deepEqual(mixed.highlightPrompt, { [wires[0].id]: prompt, [extra.id]: local },
+        'a mixed snapshot pins inherited and custom prompts on the target only');
+      target.data.liveHighlightPrompt = prompt;
+      saveHighlightPrompt('  \n ');
+      assert.equal(storage.size, 0);
+      assert.equal(hash(), draftHash, 'an active request keeps its instruction through a settings change');
+      Object.assign(target.data, { liveHighlightPrompt: undefined, response: 'done', highlightPrompts: [prompt] });
+      assert.equal(hash(), draftHash);
+      assert.equal(incoming().messages.at(-1).content, original, 'rerunning reads the current preference');
+      const followup = buildIncomingContext('next', [...nodes, node('next')], [...wires, edge('target', 'next')]);
+      assert.equal(followup.highlightPrompt, undefined);
+      assert.equal(followup.messages.find(m => m.canvasSource.part === 'highlight').content, custom);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else delete globalThis.localStorage;
+    }
+  });
+
+  test('two selections in one question keep their own prompts across edits, replay and rerun', () => {
+    const source = node('source', { response: 'First: result. Second: result.', highlightMode: 'tag',
+      highlights: [{ id: 'repeat', text: 'result' }] });
+    const target = node('target', { response: '', responseIndex: 0 });
+    const nodes = [source, target];
+    const wires = overviewRulerMarks(source.data).map((mark, i) => ({
+      ...edge(source.id, target.id, { isCrossLink: true, highlightPrompt: i ? 'Explain the second' : 'Verify the first' }),
+      id: 'wire-' + i, sourceHandle: mark.id,
+    }));
+    const instructions = context => context.messages.filter(m => m.canvasSource?.part === 'highlight').map(m => {
+      const lines = m.content.split('\n');
+      return [JSON.parse(lines.pop()).occurrence, lines.join('\n')];
+    }).sort(([a], [b]) => a - b);
+    const sent = buildIncomingContext(target.id, nodes, wires);
+    assert.deepEqual(instructions(sent), [[1, '[Branch focus] Verify the first'], [2, '[Branch focus] Explain the second']]);
+    const reordered = buildIncomingContext(target.id, nodes, wires.map((wire, i) =>
+      ({ ...wire, data: { ...wire.data, contextOrder: 1 - i } })));
+    assert.deepEqual(reordered.sources.filter(s => s.part === 'highlight').map(s => s.highlightHandle),
+      [wires[1].sourceHandle, wires[0].sourceHandle], 'display and request follow the same input order');
+    assert.equal(sent.sources.filter(s => s.part === 'reference').length, 1, 'the source is still deduplicated');
+    const inline = { before: 'Recheck the first\n', after: ' and explain.' };
+    const changed = [wires[1], { ...wires[0], data: { ...wires[0].data, highlightPrompt: inline } }];
+    const followup = () => buildIncomingContext('next', [...nodes, node('next')], [...changed, edge(target.id, 'next')]);
+    target.data.liveHighlightPrompt = sent.highlightPrompt;
+    assert.deepEqual(instructions(followup()), instructions(sent), 'edits during generation leave the current request intact');
+    Object.assign(target.data, { liveHighlightPrompt: undefined, response: 'done',
+      highlightPrompts: JSON.parse(JSON.stringify([sent.highlightPrompt])) });
+    assert.deepEqual(instructions(followup()), instructions(sent), 'history follows the wire, independent of array order');
+    const rerun = buildIncomingContext(target.id, nodes, changed);
+    assert.deepEqual(instructions(rerun), [[1, '[Branch focus] Recheck the first\nresult and explain.'], [2, '[Branch focus] Explain the second']]);
+    assert.deepEqual(rerun.highlightPrompt[wires[0].id], inline);
+    target.data.highlightPrompts.push(JSON.parse(JSON.stringify(rerun.highlightPrompt)));
+    changed[1].data.highlightPrompt = { before: '', after: '' };
+    assert.deepEqual(instructions(buildIncomingContext(target.id, nodes, changed)),
+      [[1, '[Branch focus] result'], [2, '[Branch focus] Explain the second']]);
+    target.data.responseIndex = 1;
+    assert.deepEqual(instructions(followup()), instructions(rerun));
+    target.data.responseIndex = 0;
+    assert.deepEqual(instructions(followup()), instructions(sent));
+  });
+
+  test('highlight links respect the selected speaker, exclusions, reading mode and missing marks', () => {
+    const source = node('source', { question: 'Private context: same word', response: 'Other details: same word',
+      highlightMode: 'filter', highlights: [{ id: 'q', text: 'same word', source: 'question' }, { id: 'a', text: 'same word' }] });
+    const target = node('target');
+    const wires = overviewRulerMarks(source.data).map(mark => ({ ...edge('source', 'target', { isCrossLink: true }), id: mark.id, sourceHandle: mark.id }));
+    const compile = (data = {}, edges = wires) =>
+      buildIncomingContext('target', [{ ...source, data: { ...source.data, ...data } }, target], edges);
+    const focuses = result => result.messages.filter(message => message.canvasSource?.part === 'highlight');
+    const result = compile();
+    assert.equal(result.sources.filter(item => item.part === 'reference').length, 1);
+    assert.deepEqual(focuses(result).map(m => JSON.parse(m.content.split('\n').at(-1)).source), ['question', 'answer']);
+    assert.doesNotMatch(textOf(result), /Private context|Other details/);
+    assert.equal(focuses(compile({ highlightMode: 'off' })).length, 0);
+    assert.equal(focuses(compile({ archived: true })).length, 0);
+    assert.equal(focuses(compile({ highlights: [] })).length, 0);
+    assert.equal(focuses(compile({}, wires.map(wire => ({ ...wire, data: { isAssociation: true } })))).length, 0);
+    const file = textAttachment('source-file');
+    const fileData = { attachments: [file], highlights: [{ id: 'file', text: file.content, attachmentId: file.id }] };
+    const fileWire = { ...edge('source', 'target'), sourceHandle: 'ruler/text/source-file/file/0' };
+    assert.equal(focuses(compile(fileData, [fileWire])).length, 1);
+    assert.equal(focuses(compile({ ...fileData, excludedAttachmentIds: [file.id] }, [fileWire])).length, 0);
+    assert.equal(focuses(compile(fileData, [{ ...fileWire, data: { isCrossLink: true } }])).length, 0);
+  });
+
   test('incoming context honors attachment exclusions and explicit inclusions without importing referenced files', () => {
     const graph = fixture();
     graph.nodes[2].data.excludedAttachmentIds = ['ancestor'];
@@ -452,7 +614,6 @@ try {
   const contextUrl = pathToFileURL(bundle).href;
   const llmSource = readFileSync(join(root, 'src/store/slices/llm.ts'), 'utf8')
     .replace("import { pauseOwnerQueues } from '../prompt-queues';", 'const pauseOwnerQueues = () => {};')
-    .replace("import { generateId } from '../../utils';", 'const generateId = () => "new-turn";')
     .replace("import { placeNewNodes } from '../../lib/layout';", 'const placeNewNodes = (nodes: unknown[]) => nodes;')
     .replace("import { COLORS } from '../../lib/constants';", 'const COLORS = { accent: "purple", warm: "orange" };')
     .replace("from '../context-builder';", `from '${contextUrl}';`)
@@ -474,6 +635,32 @@ try {
     state = { ...state, ...createAttachmentSlice(set, get), ...createLlmSlice(set, get) };
     return { get };
   };
+
+  await asyncTest('sibling regeneration retains selected occurrences and reference boundaries', async () => {
+    const source = node('source', { response: 'Pick either A or B.', highlightMode: 'tag', highlights: [{ id: 'chosen', text: 'B' }] });
+    const reference = node('ref', { response: 'early here and later here', highlightMode: 'tag', highlights: [{ id: 'repeat', text: 'here' }] });
+    const wires = [
+      { ...edge('source', 'target', { highlightPrompt: 'Select B' }), sourceHandle: 'ruler/text//chosen/0' },
+      ...overviewRulerMarks(reference.data).map((mark, i) => ({
+        ...edge('ref', 'target', { isCrossLink: true, highlightPrompt: 'Explain reference ' + i }), id: mark.id, sourceHandle: mark.id,
+      })),
+      { ...edge('ref', 'target', { isAssociation: true }), id: 'related', sourceHandle: 'ruler/text//repeat/1' },
+    ];
+    const store = makeStore({ nodes: [source, reference, node('target')], edges: wires });
+    await store.get().regenerate('target');
+    const sibling = store.get().edges.filter(item => item.target === store.get().selectedNodeId);
+    assert.equal(new Set(sibling.map(item => item.id)).size, 3);
+    const expected = wires.slice(0, 3).map(item => item.sourceHandle);
+    assert.deepEqual(sibling.map(item => item.sourceHandle), expected);
+    assert.deepEqual(sibling.map(item => !!item.data.isCrossLink), [false, true, true]);
+    const { messages, highlightPrompt } = globalThis.__capturedGeneration;
+    const focuses = messages.filter(m => m.canvasSource?.part === 'highlight');
+    assert.deepEqual(focuses.map(m => m.canvasSource.highlightHandle), expected);
+    const prompts = wires.slice(0, 3).map(item => item.data.highlightPrompt);
+    assert.deepEqual(sibling.map(item => item.data.highlightPrompt), prompts);
+    assert.deepEqual(focuses.map(m => m.content.split('\n')[0]), prompts.map(prompt => '[Branch focus] ' + prompt));
+    assert.deepEqual(sibling.map(item => highlightPrompt[item.id]), prompts);
+  });
 
   await asyncTest('a same-text revision commits the next execution without relabeling the previous answer', async () => {
     const thread = '11111111-2222-3333-4444-555555555555';
@@ -666,7 +853,7 @@ try {
     assert.ok(text.includes('ANSWER_ancestor_SENTINEL') && !text.includes('ATTACHMENT_ancestor_SENTINEL') && !text.includes('ATTACHMENT_source_SENTINEL'));
     assert.equal(captured.images.length, 1);
     assert.ok(!text.includes('RESET_ROLE_SENTINEL') && !text.includes('ANCESTOR_ROLE_SENTINEL'));
-    const created = store.get().nodes.find(n => n.id === 'new-turn');
+    const created = store.get().nodes.find(n => n.id === store.get().selectedNodeId);
     assert.equal(created.data.rolePrompt, undefined, 'retired addQuestion options are not persisted');
     assert.equal(created.data.roleMode, undefined);
     assert.equal(captured.messages.filter((message) => message.content.includes('ATTACHMENT_own_SENTINEL')).length, 1);

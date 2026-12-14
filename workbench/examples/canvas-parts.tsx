@@ -81,6 +81,21 @@ export function LabelExample() {
   }, []);
   return <Diagram />;
 }
+export function HighlightBranchExample() {
+  const ready = useStore(state => state.edges.some(edge => edge.sourceHandle === 'ruler/text//topic/0'));
+  useLayoutEffect(() => {
+    useStore.setState(state => ({
+      nodes: state.nodes.map(n => n.id === 'observation' ? {
+        ...n, width: 380, height: 310, selected: false,
+        data: { ...n.data, highlightMode: 'tag', highlights: [{ id: 'topic', text: '按主题检索' }] },
+      } : n.id === 'question' ? { ...n, position: { x: 488, y: 36 }, width: 478, height: 610, selected: false } : n),
+      edges: state.edges.map(edge => edge.source === 'observation'
+        ? { ...edge, sourceHandle: 'ruler/text//topic/0', data: { ...edge.data, highlightPrompt: '结合这次检索经历，解释如何找回笔记。' } } : edge),
+      selectedNodeIds: [], selectedNodeId: null,
+    }));
+  }, []);
+  return ready && <Diagram view="sizing" autoPorts />;
+}
 export function ExtractionExample() {
   useLayoutEffect(() => {
     const image = document.createElement('canvas');

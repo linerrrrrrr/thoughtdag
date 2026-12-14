@@ -7,8 +7,7 @@ import { checkLocalRunner, getRecoveredRunnableRuns, isLocalRunnableApp, isRunna
 import { confirmDialog, toast } from './ui-store';
 import { isViewerMode } from './viewer';
 
-function deletionIds(nodeIds: readonly string[], includeDescendants: boolean) {
-  const { nodes, edges } = useStore.getState();
+function deletionIds(nodeIds: readonly string[], includeDescendants: boolean, { nodes, edges } = useStore.getState()) {
   const existing = new Set(nodes.map(node => node.id));
   const ids = new Set(nodeIds.filter(id => existing.has(id)));
   if (includeDescendants) {
@@ -21,11 +20,11 @@ function deletionIds(nodeIds: readonly string[], includeDescendants: boolean) {
 
 /** True means blocked. Batch deletion checks only its explicit selection;
  * deleteNode callers include structural descendants to match the store. */
-export function runnableDeletionBlocked(nodeIds: readonly string[], includeDescendants = false): boolean {
-  const canvasId = useProjects.getState().activeId;
+export function runnableDeletionBlocked(nodeIds: readonly string[], includeDescendants = false,
+  canvasId = useProjects.getState().activeId, graph = useStore.getState()): boolean {
   if (!canvasId) return false;
   const active = useRunnableTasks.getState().active;
-  const ids = deletionIds(nodeIds, includeDescendants);
+  const ids = deletionIds(nodeIds, includeDescendants, graph);
   for (const id of ids) {
     if (active.has(runnableTaskKey(canvasId, id))) {
       toast('info', t('runnable.stopBeforeDelete'));
@@ -36,7 +35,7 @@ export function runnableDeletionBlocked(nodeIds: readonly string[], includeDesce
   // when the card's latest run is complete. Inspect the full host listing.
   for (const run of getRecoveredRunnableRuns(canvasId) ?? []) {
     if (!run.nodeId || !ids.has(run.nodeId) || terminalRun(run.status) || isRunnableObservationDismissed(canvasId, run)) continue;
-    const data = useStore.getState().nodes.find(node => node.id === run.nodeId)?.data;
+    const data = graph.nodes.find(node => node.id === run.nodeId)?.data;
     const recorded = [data?.runResult, ...(data?.runHistory ?? [])].find(item => item?.runId === run.runId);
     if (recorded && terminalRun(recorded.status)) continue;
     toast('info', t('runnable.stopBeforeDelete'));

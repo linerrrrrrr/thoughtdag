@@ -503,6 +503,46 @@ try {
       await steerAgentNode(asker.id, '也请查看 #7。');
     });
     assert.equal(success(await call('canvas_read_node', { nodeNumber: 7 })).source, 'unrelated');
+    const originalCanvas = await page.evaluate(async () => {
+      const { createProject } = await import('/src/store/projects.ts');
+      const { activeId } = window.__projects.getState();
+      const nodes = window.__store.getState().nodes.filter(n => n.data.nodeNumber === 7 || n.data.isLoading);
+      await createProject('Another canvas');
+      window.__store.setState({ nodes: nodes.map(n => ({ ...n, data: {
+        ...n.data, question: 'unrelated copy', isLoading: false, livePromptVersion: undefined,
+      } })) });
+      return { projectId: activeId, nodeId: nodes.find(n => n.data.isLoading).id };
+    });
+    const background = success(await call('canvas_read_node', { nodeNumber: 7 }));
+    assert.equal(background.source, 'unrelated');
+    success(await call('canvas_edit_node', { nodeNumber: 7, revision: background.revision, source: 'background edit' }));
+    const pairInBackground = success(await call('canvas_create_node', { kind: 'qa', question: 'Still here?', answer: 'Yes.' }));
+    assert.deepEqual(success(await call('canvas_read_node', { nodeNumber: fileReceipts[0].nodeNumber })), fileReceipts[0]);
+    const approvalId = 'background-approval';
+    await page.evaluate(id => window.fixtureEvent({ runId: 'fixture-turn', event: { type: 'question', id, kind: 'confirm', title: 'Fixture' } }), approvalId);
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(n =>
+      [n.data.question, !!n.data.pendingApprovals?.length])), [['unrelated copy', false], ['unrelated copy', false]]);
+    await page.locator('[data-project-switcher] [data-task-monitor-trigger]').click();
+    const runningTask = page.locator(`[data-running-task][data-project-id="${originalCanvas.projectId}"]`);
+    await runningTask.locator('[data-awaiting]').waitFor({ state: 'visible' });
+    assert.equal(await runningTask.getAttribute('data-node-id'), originalCanvas.nodeId);
+    await runningTask.click();
+    await page.waitForFunction(({ projectId, nodeId }) => {
+      if (window.__projects.getState().activeId !== projectId || window.__store.getState().selectedNodeId !== nodeId) return false;
+      const bounds = document.querySelector(`.react-flow__node[data-id="${nodeId}"]`)?.getBoundingClientRect();
+      return bounds && bounds.top > 0 && bounds.top < innerHeight && bounds.left > 0 && bounds.right < innerWidth;
+    }, originalCanvas);
+    assert.equal(receipts.has(approvalId), false, 'Navigating to a pending approval cannot submit it');
+    assert.deepEqual(await page.evaluate(async number => {
+      const { submitApproval } = await import('/src/lib/agents/approval-response.ts');
+      const nodes = window.__store.getState().nodes;
+      const owner = nodes.find(n => n.data.isLoading);
+      await submitApproval(owner.id, owner.data.pendingApprovals[0], { confirmed: false }, 'rejected');
+      return [nodes.find(n => n.data.nodeNumber === 7).data.question, nodes.find(n => n.data.nodeNumber === number).data.response];
+    }, pairInBackground.nodeNumber), ['background edit', 'Yes.']);
+    assert.deepEqual(receipts.get(approvalId), { confirmed: false });
+    await page.evaluate(id => window.fixtureEvent({ runId: 'fixture-turn', event: { type: 'question_answered', id, outcome: 'rejected' } }), approvalId);
+    console.log('PASS background tools, native file reads and task monitor navigation to a pending approval on the original canvas.');
     await page.evaluate(() => window.fixtureEvent({ runId: 'fixture-turn', event: { type: 'run_end', text: 'done', how: 'end' } }));
   }
   await page.waitForFunction(() => window.__store.getState().nodes.some(n => n.data.executionKind === 'codex' && !n.data.isLoading),

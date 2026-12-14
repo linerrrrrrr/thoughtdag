@@ -346,16 +346,30 @@ try {
   assert.equal(await card(nodeId).locator('.conversation-user-message').innerText(), '只明确发送一次');
   assert.equal(await panel.locator('[data-node-execution-picker]').count(), 0);
   await openPanel('draft-agent');
-  await canvasInput('draft-agent').fill('从画布发送一次');
+  const multiline = '第一行\n第二行\n\n第三行\n\n\n**第四行**  \n第五行';
+  await canvasInput('draft-agent').fill(multiline);
   await canvasInput('draft-agent').press('Enter');
   await settle();
   assert.deepEqual(await page.evaluate(() => window.__draftSurfaceSends), [
-    { id: nodeId, question: '只明确发送一次' }, { id: 'draft-agent', question: '从画布发送一次' },
+    { id: nodeId, question: '只明确发送一次' }, { id: 'draft-agent', question: multiline },
   ]);
   assert.equal(await canvasInput('draft-agent').count(), 0);
   assert.equal(await panelInput().count(), 0);
   assert.equal(await draft('draft-agent'), undefined);
   pass('Enter in either question input submits once and both surfaces show the saved question');
+
+  for (const surface of [card('draft-agent'), panel]) {
+    // innerText already contains paragraph separators even when the visual gap is too small.
+    const lines = await bubble(surface).evaluate(element => {
+      const [first, middle, last] = [...element.querySelectorAll('p')].map(p => p.getBoundingClientRect());
+      return [first.height, middle.top - first.bottom, last.top - middle.bottom, last.height]
+        .map(size => Math.round(size / middle.height * 100) / 100);
+    });
+    assert.deepEqual(lines, [2, 1, 2, 2], 'Soft breaks, one and two empty lines, and a Markdown hard break keep their heights');
+  }
+  await panel.locator('[data-edit-question]').click();
+  assert.equal(await panelInput().inputValue(), multiline);
+  pass('Sent questions preserve line breaks and blank lines at both reading scales and reopen unchanged');
 
   const numberedQuestion = [
     '1. Disclosure', 'Reference in English.',
@@ -364,7 +378,6 @@ try {
     '2. 所有权', '中文参考文献。', '',
     '7. Appendix', '', '   4. Example', '   4. 示例',
   ].join('\n');
-  await panel.locator('[data-edit-question]').click();
   await panelInput().fill(numberedQuestion);
   await panelInput().press('Enter');
   await panelInput().waitFor({ state: 'detached' });
@@ -384,6 +397,7 @@ try {
   assert.equal(await canvasInput('draft-agent').inputValue(), numberedQuestion);
   await card('draft-agent').locator('[data-edit-cancel]').click();
   pass('The canvas and details show authored list numbers and reopening the editor restores the exact source');
+
   await card(nodeId).locator('[data-edit-question]').click();
   await canvasInput().fill('在画布修订问题');
   await settle();

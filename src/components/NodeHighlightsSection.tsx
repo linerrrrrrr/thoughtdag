@@ -3,6 +3,8 @@ import { BookOpen, ChevronDown, ChevronRight, Scissors, Tag, Trash2 } from 'luci
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
+import { useUiStore } from '../lib/ui-store';
+import { SettingsIcon } from '../lib/ui-icons';
 import type { useTextHighlighter } from '../lib/use-text-highlighter';
 import type { Highlight } from '../types';
 import HighlighterButton from './ui/HighlighterButton';
@@ -28,6 +30,10 @@ export default function NodeHighlightsSection({ nodeId, highlights, highlightMod
         <span>{t('highlight.title')}</span>
         {highlights.length > 0 && <span className="tabular-nums">({highlights.length})</span>}
       </button>
+      {open && !isViewerMode && <button type="button" className="node-metadata-action" data-highlight-prompt-settings
+        aria-haspopup="dialog" onClick={() => useUiStore.getState().setApiKeyModalOpen(true, 'highlights')}>
+        <SettingsIcon size={14} strokeWidth={1.75} aria-hidden="true" />{t('highlight.branchPrompt')}
+      </button>}
       {!isViewerMode && <HighlighterButton active={highlighter.active} onClick={highlighter.toggle}
         buttonRef={highlighter.buttonRef} disabled={!canHighlight} className="w-8 h-8 shrink-0" />}
     </div>

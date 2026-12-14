@@ -2,7 +2,14 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { frameMembers, isFrameNode, nodeRect, nodesRect, type Rect } from './frames';
 
-export type SelectionTarget = 'nodes' | 'edges' | 'frames';
+export type SelectionKind = 'nodes' | 'edges' | 'frames';
+export type SelectionTarget = SelectionKind | 'spatial';
+export type SelectionCandidates = Record<SelectionKind, string[]>;
+
+/** Joint selection always excludes crossing links. */
+export function targetIds(candidates: SelectionCandidates, target: SelectionTarget) {
+  return target === 'spatial' ? [...candidates.nodes, ...candidates.frames] : candidates[target];
+}
 
 export type CanvasFragment = { nodes: ThoughtNode[]; edges: ThoughtEdge[] };
 
@@ -51,8 +58,8 @@ export type CanvasSelection = {
 /** A confirmed marquee retains its target even when that type has no hits. */
 export function resolveCanvasSelection(nodes: ThoughtNode[], edges: ThoughtEdge[], selectedIds: string[], activeTarget: SelectionTarget | null): CanvasSelection {
   const spatial = selectedSpatialObjects(nodes, new Set(selectedIds));
-  const selectedNodes = !activeTarget || activeTarget === 'nodes' ? spatial.nodes : [];
-  const frames = !activeTarget || activeTarget === 'frames' ? spatial.frames : [];
+  const selectedNodes = activeTarget === 'edges' || activeTarget === 'frames' ? [] : spatial.nodes;
+  const frames = activeTarget === 'edges' || activeTarget === 'nodes' ? [] : spatial.frames;
   const selectedEdges = !activeTarget || activeTarget === 'edges'
     ? edges.filter(edge => edge.selected && !edge.hidden && edge.selectable !== false) : [];
   return { nodes: selectedNodes, frames, edges: selectedEdges,
@@ -76,7 +83,7 @@ type Point = { x: number; y: number };
 export type EdgeSelectionPath = { id: string; points: Point[] };
 
 /** The confirmed area keeps all three candidate sets, including empty types. */
-type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
+export type RegionMembers = { nodeIds: string[]; edgeIds: string[]; frameIds: string[] };
 export type SelectionRegion = RegionMembers & { rect: Rect; base?: RegionMembers };
 
 /** A node marquee moves its captured nodes and frames. The gesture expands
@@ -153,7 +160,7 @@ export function measureSelectionRegion(nodes: ThoughtNode[], rect: Rect, paths: 
 }
 
 /** Resolve the captured candidates against the live graph before counting or selecting them. */
-export function regionCandidates(region: SelectionRegion, nodes: ThoughtNode[], edges: ThoughtEdge[]): Record<SelectionTarget, string[]> {
+export function regionCandidates(region: RegionMembers, nodes: ThoughtNode[], edges: ThoughtEdge[]): SelectionCandidates {
   const spatial = selectedSpatialObjects(nodes, new Set(region.nodeIds), new Set(region.frameIds));
   const edgeIds = new Set(region.edgeIds);
   return {

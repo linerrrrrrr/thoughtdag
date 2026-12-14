@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -13,11 +14,10 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/selection-region';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 // Other workspace work must not hot-replace the store during pointer gestures.
 await context.routeWebSocket(/.*/, socket => socket.close());
-await context.route('**/__thoughtdag_storage**', route => route.fulfill({ status: 404 }));
-const page = await context.newPage();
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(10000);
 const errors = [], writes = [], checks = [], failures = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -590,17 +590,20 @@ try {
       assert.equal(await page.locator('[data-selection-gesture="move"]').count(), 1);
       const saved = await page.evaluate(async () => {
         const storage = window.__store.persist.getOptions().storage;
+        // Hydration flushes pending writes. Observe durable state without triggering a save.
+        const { get } = await import('/src/lib/disk-storage.ts');
         const key = 'selection-save-test';
         storage.setItem(key, { state: 1, version: 1 });
         window.dispatchEvent(new PageTransitionEvent('pagehide'));
         storage.setItem(key, { state: 2, version: 1 });
         await new Promise(resolve => setTimeout(resolve, 1200));
-        return (await storage.getItem(key)).state;
+        return (await get(key)).state;
       });
       assert.equal(saved, 1, 'an explicit save completed and the background write is pending');
       await page.keyboard.press('Escape');
       await page.waitForFunction(async () => {
-        return (await window.__store.persist.getOptions().storage.getItem('selection-save-test'))?.state === 2;
+        const { get } = await import('/src/lib/disk-storage.ts');
+        return (await get('selection-save-test'))?.state === 2;
       });
     } finally { await page.mouse.up(); }
   });

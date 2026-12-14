@@ -8,7 +8,11 @@ Use this page to locate the main areas of the app. The labels and gestures below
 
 ## 1. Toolbar
 
-Use the upper-left toolbar to switch canvases or choose the default answer model. The model menu also has a shortcut to its settings. The upper-right toolbar provides the following controls.
+Use the upper-left toolbar to switch canvases or choose the default answer model. The model menu also has a shortcut to its settings.
+
+Click the activity icon beside the model picker to open **Tasks and usage**. The number counts running node tasks across all canvases in this window. Tasks and prompt queues you started keep running when you switch canvases. Click a task to return to its canvas and select its node. Open a task marked **Needs input** to respond there. The panel also shows remaining usage, reset times and credits when the connected Codex account provides them.
+
+The upper-right toolbar provides the following controls.
 
 - **Settings** opens a large dialog centered over the canvas. Choose a category under **Canvas** or [**Models and tools**](/guides/models-tools#connect-and-select-a-model). On narrow screens, use the category selector at the top.
 - [**Frame navigator**](/guides/canvas-projects#use-frames), shown only when frames exist;

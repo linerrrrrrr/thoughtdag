@@ -71,6 +71,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
       question: node.data.question,
       messages,
       images: ctx.images,
+      highlightPrompt: ctx.highlightPrompt,
       versionMode: 'append',
       sources: ctx.sources,
     });

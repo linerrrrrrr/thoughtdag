@@ -1,6 +1,5 @@
 import type { Attachment, PdfAnnotation } from '../types';
-import { useStore } from '../store';
-import { useProjects } from '../store/projects';
+import type { StoreState } from '../store/types';
 import { decodeBytes, saveDocumentRevision, savePdfFileRevision } from './attachment-vault';
 import { attachmentOfficeFormat, hasNativeOfficeSource } from './office-formats';
 import { DocumentSourceError } from './document-errors';
@@ -74,7 +73,7 @@ async function pdfRevisionPatch(attachment: Attachment, content: string): Promis
   } finally { await doc.destroy(); }
 }
 
-export async function applyNodeFile(projectId: string, nodeId: string, attachment: Attachment,
+export async function applyNodeFile(getState: () => StoreState, nodeId: string, attachment: Attachment,
   content: string, encoding: 'utf8' | 'base64', isCurrent: () => boolean, diskRevision: string): Promise<void> {
   if (encoding !== 'base64') throw new Error('A binary node file must supply its complete bytes.');
   let patch: Partial<Attachment>;
@@ -83,10 +82,9 @@ export async function applyNodeFile(projectId: string, nodeId: string, attachmen
   } else if (attachment.type === 'application/pdf') {
     patch = await pdfRevisionPatch(attachment, content);
   } else throw new Error('Unsupported document format.');
-  const project = useProjects.getState();
-  const state = useStore.getState();
+  const state = getState();
   const live = state.nodes.find(node => node.id === nodeId)?.data.attachments?.find(att => att.id === attachment.id);
-  if (!live || project.switching || (project.activeId ?? 'default') !== projectId || !isCurrent()
+  if (!live || !isCurrent()
     || live.editedDocxRevision !== attachment.editedDocxRevision || live.pdfFileRevision !== attachment.pdfFileRevision
     || live.pdfAnnotations !== attachment.pdfAnnotations) throw new DocumentSourceError('document.editChanged');
   state.pushHistory();

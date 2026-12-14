@@ -73,43 +73,43 @@ export const HARNESS_AGENT_MODEL = 'harness/agent';
 /** The bare entry or one of its per-model forms ('harness/agent/<provider>/<model>'). */
 export const isHarnessAgentModel = (id: string | undefined | null): boolean => !!id && (id === HARNESS_AGENT_MODEL || id.startsWith(HARNESS_AGENT_MODEL + '/'));
 
-/** The working directory a fresh agent turn should run in: the project the
- *  active canvas came from, else the session the harness chat currently shows. */
-async function activeCanvasCwd(): Promise<string | null> {
-  try {
-    const { useStore } = await import('../../store');
-    const counts = new Map<string, number>();
-    for (const n of useStore.getState().nodes) {
-      const c = n.data.importSource?.cwd;
-      if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
-    }
-    let best: string | null = null; let bestN = 0;
-    for (const [c, n] of counts) if (n > bestN) { best = c; bestN = n; }
-    return best;
-  } catch { return null; }
+function canvasCwd(nodes: StoreState['nodes']): string | null {
+  const counts = new Map<string, number>();
+  for (const n of nodes) {
+    const c = n.data.importSource?.cwd;
+    if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  let best: string | null = null; let bestN = 0;
+  for (const [c, n] of counts) if (n > bestN) { best = c; bestN = n; }
+  return best;
 }
 
 /** `permission`: the canvas's mode for this turn (absent = ask, the session as set). */
 type HarnessRoute = { cwd?: string; session?: string; forkSession?: string; forkAnchor?: string; extraContext?: string; permission?: 'auto' | 'allow' };
 
 /** Route an unchanged tail to its own session; fork older turns by their anchor. */
-export async function harnessOutbound(nodeId: string, model: string | undefined): Promise<HarnessRoute | undefined> {
+export async function harnessOutbound(nodeId: string | undefined, model: string | undefined, projectId?: string): Promise<HarnessRoute | undefined> {
   if (!window.desktopSessions || !isHarnessAgentModel(model)) return undefined;
-  const { useProjects } = await import('../../store/projects');
+  const [{ useProjects }, { getCanvasStore }] = await Promise.all([import('../../store/projects'), import('../../store')]);
   const { projects, activeId } = useProjects.getState();
+  const canvasId = projectId ?? activeId;
+  if (!canvasId) return;
+  const store = getCanvasStore(canvasId);
+  if (!store) return;
+  const project = projects.find(p => p.id === canvasId);
   // the folder the person chose for this canvas first, then the project the
   // canvas came from, then the session the chat shows, then the canvas's own
   // folder: the one the toolbar's folder chip names (a session created
   // without a folder ran in the harness's profile directory, #85)
-  const chosen = projects.find((p) => p.id === activeId)?.agentCwd;
-  const own = async () => (window.desktopAgents ? await window.desktopAgents.workspace(activeId ?? 'default').catch(() => undefined) : undefined);
-  const cwd = chosen ?? (await activeCanvasCwd()) ?? currentSession?.cwd ?? (await own()) ?? undefined;
+  const chosen = project?.agentCwd;
+  const own = async () => (window.desktopAgents ? await window.desktopAgents.workspace(canvasId).catch(() => undefined) : undefined);
+  const cwd = chosen ?? canvasCwd(store.getState().nodes) ?? (activeId === canvasId ? currentSession?.cwd : undefined) ?? (await own()) ?? undefined;
   // the canvas's permission mode rides along; the plugin applies it to this turn only
-  const mode = projects.find((p) => p.id === activeId)?.agentGuard?.mode;
+  const mode = project?.agentGuard?.mode;
   const base = { ...(cwd ? { cwd } : {}), ...(mode === 'auto' || mode === 'allow' ? { permission: mode } : {}) };
+  if (!nodeId) return base;
   try {
-    const { useStore } = await import('../../store');
-    const { nodes, edges } = useStore.getState();
+    const { nodes, edges } = store.getState();
     const incoming = edges.filter((e) => e.target === nodeId && carriesContext(e));
     if (incoming.length === 1 && isStructuralEdge(incoming[0])) {
       const parentId = incoming[0].source;

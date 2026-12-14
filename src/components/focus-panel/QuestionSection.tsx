@@ -14,6 +14,8 @@ import { useDraftModelUnavailable } from '../../lib/use-models';
 import QuestionComposerBar from '../QuestionComposerBar';
 import { focusComposerBackground } from '../../lib/editor-focus';
 import { renderQuestionBubble } from '../QuestionBubble';
+import { NodeHighlightMessages } from '../NodeHighlightMessages';
+import { finishBranchDrafts } from '../../lib/question-highlight-drafts';
 import { QuestionBubbleButton } from '../QuestionBubbleButton';
 import { GuidanceBubbles } from '../prompt-queue/GuidanceBubbles';
 import { shownGuidance } from '../../lib/prompt-queue/canvas-data';
@@ -61,6 +63,7 @@ export default function QuestionSection({
   const placeholder = awaiting ? data.instruction || t('node.askPlaceholder') : undefined;
   const sectionRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const branchEditorRef = useRef<HTMLDivElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const cancelEdit = () => {
     useUiStore.getState().setDraft(draftKey, '');
@@ -70,11 +73,13 @@ export default function QuestionSection({
   const dismiss = useInlineEditDismiss({
     active: isEditing,
     ref: editorRef,
+    actionsRef: branchEditorRef,
     onOutside: () => setEditing(nodeId, false),
     onCancel: () => {
       if (!awaiting) { cancelEdit(); return; }
       setEditing(nodeId, false);
-      if (document.activeElement instanceof HTMLElement && editorRef.current?.contains(document.activeElement)) document.activeElement.blur();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && (editorRef.current?.contains(focused) || branchEditorRef.current?.contains(focused))) focused.blur();
     },
     restoreFocus: awaiting ? false : undefined,
     restoreFocusRef: editButtonRef,
@@ -96,8 +101,10 @@ export default function QuestionSection({
 
   const handleEditSubmit = () => {
     if (!editValue.trim() || modelUnavailable || nodeFilesPending(nodeId) || condenseGuard()) return;
+    const branches = finishBranchDrafts(nodeId, 'submit');
+    if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(draftKey, '');
-    if (!canResend && !executionDraft.pending && editValue.trim() === question) { setEditing(nodeId, false); return; }
+    if (!canResend && !branches.changed && !executionDraft.pending && editValue.trim() === question) { setEditing(nodeId, false); return; }
     if (isHuman) submitHumanTurn(nodeId, editValue.trim());
     else {
       editQuestion(nodeId, editValue.trim(), executionDraft.pending);
@@ -128,6 +135,7 @@ export default function QuestionSection({
     <section ref={sectionRef} className={`focus-question-section ${showEditor ? 'is-editing' : ''}`} aria-label={t('panel.question')} data-conversation-question>
       <MarkdownViewportAnchor root={sectionRef} reading="[data-conversation-user-message]" editor=".focus-message-editor textarea"
         editing={!!showEditor} focusOnEdit={!!isEditing} source={showEditor || draftBubble ? editValue : displayQuestion} />
+      <NodeHighlightMessages nodeId={nodeId} editorRef={branchEditorRef} />
       {showEditor ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className={isHuman ? 'focus-message-editor' : 'focus-message-editor question-composer'}
           data-cursor={isHuman ? 'neutral' : 'text'} onMouseDown={isHuman ? undefined : focusComposerBackground}
@@ -179,7 +187,6 @@ export default function QuestionSection({
           {renderQuestionBubble({
             text: displayQuestion || (isViewerMode && placeholder) || '', draft: draftBubble ? { text: editValue, label: t('question.unsentDraft') } : undefined,
             base: data.agentSession?.cwd ?? data.importSource?.cwd, highlights, penActive, onDoubleClick: handleDoubleClickQuestion,
-            className: 'focus-user-message question-md markdown-body text-body text-ink',
           })}
         </div>
       )}

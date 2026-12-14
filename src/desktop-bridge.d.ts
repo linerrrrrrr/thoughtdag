@@ -152,6 +152,7 @@ interface DesktopAgentsBridge {
   capabilities?: { nativePicker: boolean; additionalDirectories?: boolean };
   /** where the runtime's binary is, or null when not installed */
   available(): Promise<Record<string, string | null>>;
+  codexUsage?(): Promise<import('./lib/agents/codex-usage').CodexUsage | null>;
   models(runtime?: 'pi' | 'codex' | 'claude-code'): Promise<{ installed: boolean; models: DesktopAgentModel[]; default: string | null; thinkingLevel?: string | null; /** where the host looked, when the CLI was not found (PATH, the login shell's PATH, the usual homes) */ searched?: string[]; error?: string }>;
   /** resolves with the run id at once; events follow through onEvent */
   run(request: DesktopAgentRunRequest): Promise<string>;

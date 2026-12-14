@@ -32,7 +32,7 @@ export async function makeCard(session: string, turn: number, text: string): Pro
 
 /** After a recall: make the missing cards in the background (a few at a
  *  time) and put them on the node's items, so the next ask can read cards. */
-export function fillCards(nodeId: string, items: RecallItem[]): void {
+export function fillCards(nodeId: string, items: RecallItem[], set = useStore.setState): void {
   const missing = items.filter((i) => !i.card);
   if (!missing.length) return;
   void (async () => {
@@ -42,7 +42,7 @@ export function fillCards(nodeId: string, items: RecallItem[]): void {
       makeCard(item.session, item.turn, item.text)
         .then((card) => {
           if (!card) return;
-          useStore.setState((s) => ({
+          set((s) => ({
             nodes: s.nodes.map((n) => (n.id === nodeId && n.data.recallItems?.some((x) => x.id === item.id)
               ? { ...n, data: { ...n.data, recallItems: n.data.recallItems!.map((x) => (x.id === item.id ? { ...x, card, cardTokens: countTokens(card) } : x)) } }
               : n)),

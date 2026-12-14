@@ -7,7 +7,9 @@ import { COLORS } from '../../lib/constants';
 import { newNodeWidth } from '../../lib/node-geometry';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext } from '../context-builder';
-import { activeAbortControllers, runNodeGeneration, triggerParadigmCascade } from '../streaming';
+import { runNodeGeneration, triggerParadigmCascade } from '../streaming';
+import { abortNodeRun } from '../running-tasks';
+import { canvasIdFor } from '../canvas-sessions';
 import { useUiStore, toast, recallSnapshot } from '../../lib/ui-store';
 // the stale set a request carries is the one the preview shows: the fingerprint's minus the judge's dismissals (#51)
 import { shownStaleIds } from '../../lib/stale-judge';
@@ -19,6 +21,7 @@ import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-ex
 import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
 import { resolveNodeNumberReferences } from '../../lib/node-numbers';
 import { pruneHighlights, resolvedHighlights, visibleHighlights } from '../../lib/highlight-match';
+import { isHighlightRulerHandle, linkedHighlight } from '../../lib/overview-ruler';
 import { pauseOwnerQueues } from '../prompt-queues';
 import { sameContent } from '../node-content';
 
@@ -122,7 +125,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // The public store action also accepts an empty question. Keep its final
     // user turn even though the graph compiler skips empty node fields.
     if (!question) ctx.messages.push({ role: 'user', content: question });
-    await runNodeGeneration(set, get, id, { question, messages: ctx.messages, images: ctx.images, sources: ctx.sources });
+    await runNodeGeneration(set, get, id, { question, messages: ctx.messages, images: ctx.images, sources: ctx.sources, highlightPrompt: ctx.highlightPrompt });
   },
 
   submitHumanTurn: (nodeId: string, question: string) => {
@@ -197,7 +200,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // Append, never replace: the old (question, answer) pairs stay switchable
     // — an edited question must not orphan or erase the versions written
     // against the old wording.
-    await runNodeGeneration(set, get, nodeId, { question, messages: contextMessages, images: editCtx.images, versionMode: 'append', sources: editCtx.sources, queued });
+    await runNodeGeneration(set, get, nodeId, { question, messages: contextMessages, images: editCtx.images, versionMode: 'append',
+      sources: editCtx.sources, highlightPrompt: editCtx.highlightPrompt, queued });
   },
 
   regenerate: async (nodeId: string) => {
@@ -205,9 +209,15 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     if (!node) return;
     get().pushHistory();
 
-    // Find a structural parent (any incoming edge) for creating sibling
-    const parentEdge = get().edges.find((e) => e.target === nodeId && isStructuralEdge(e));
-    const parentId = parentEdge?.source;
+    // Keep the usual parent and every explicit selection, including a
+    // second tick on the same source or a single-turn reference.
+    const { nodes, edges } = get();
+    const parent = edges.find(edge => edge.target === nodeId && isStructuralEdge(edge));
+    const selections = edges.filter(edge => {
+      if (edge.target !== nodeId || !isHighlightRulerHandle(edge.sourceHandle)) return false;
+      const source = nodes.find(candidate => candidate.id === edge.source);
+      return source && linkedHighlight(source.data, edge);
+    });
 
     // Create a new sibling node with the same question
     const id = generateId();
@@ -228,17 +238,23 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         isEditingResponse: false,
         isLoading: true,
         tokenCount: 0,
-        highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
+        highlights: [], highlightMode: 'tag', attachments: [],
+        excludedAttachmentIds: selections.length ? [...(node.data.excludedAttachmentIds ?? [])] : [],
+        includedAttachmentIds: selections.length ? [...(node.data.includedAttachmentIds ?? [])] : [],
         model: node.data.model, // sibling keeps the original's model override
         executionKind: node.data.executionKind,
         agentOptions: node.data.agentOptions,
       },
     };
 
-    const parentEdges = parentId
-      ? [...get().edges, { id: `edge-${parentId}-${id}`, source: parentId, target: id, type: 'smoothstep' }]
-      : get().edges;
-    const newEdges = withMentionEdges(id, node.data.question, [...get().nodes, newNode], parentEdges);
+    const parentEdges = [...edges];
+    if (parent && !selections.includes(parent)) {
+      parentEdges.push({ id: `edge-${parent.source}-${id}`, source: parent.source, target: id, type: 'smoothstep' });
+    }
+    for (const edge of selections) {
+      parentEdges.push({ ...edge, id: `edge-${generateId()}`, target: id, selected: false });
+    }
+    const newEdges = withMentionEdges(id, node.data.question, [...nodes, newNode], parentEdges);
 
     const newNodes = placeNewNodes([...get().nodes, newNode], newEdges, [id]);
     set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
@@ -248,7 +264,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const contextMessages = regenCtx.messages;
     contextMessages.push({ role: 'user', content: node.data.question });
 
-    await runNodeGeneration(set, get, id, { question: node.data.question, messages: contextMessages, images: regenCtx.images, sources: regenCtx.sources });
+    await runNodeGeneration(set, get, id, { question: node.data.question, messages: contextMessages, images: regenCtx.images,
+      sources: regenCtx.sources, highlightPrompt: regenCtx.highlightPrompt });
   },
 
   batchMergeSummarize: async (nodeIds: string[], deleteAfter?: boolean, intent?: string) => {
@@ -276,7 +293,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // the deletion guard itself observes the store and execution service.
     const deletionBlocked = deleteAfter ? (await import('../../lib/runnable-deletion')).runnableDeletionBlocked : undefined;
     if (deleteAfter && !originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
-    if (deletionBlocked?.(ids)) return;
+    if (deletionBlocked?.(ids, false, canvasIdFor(get), get())) return;
     // One-Rule honest converge: the synthesis node hangs from the selection's
     // SINKS with real edges — ancestors flow in along the chains (transitive
     // reduction), nothing embedded as invisible text.
@@ -364,7 +381,7 @@ ${intent.trim()}` : ''}` },
       // the fan-in parents ARE the members, plus whatever the compiler drew
       sources: [...selected.map((n) => ({ layer: 'chain' as const, nodeId: n.id, part: 'response' as const })), ...ctx.sources],
       onSuccess: deleteAfter ? () => {
-        if (!get().nodes.some(node => node.id === id) || condenseGuard() || deletionBlocked?.(ids)) return;
+        if (!get().nodes.some(node => node.id === id) || condenseGuard() || deletionBlocked?.(ids, false, canvasIdFor(get), get())) return;
         if (!originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
         const remove = new Set(ids);
         const state = get();
@@ -469,12 +486,8 @@ ${intent.trim()}` : ''}` },
   },
 
   stopGeneration: (nodeId: string) => {
-    pauseOwnerQueues(nodeId);
-    if (requestAgentStop(nodeId)) return;
-    const controller = activeAbortControllers.get(nodeId);
-    if (controller) {
-      controller.abort();
-      activeAbortControllers.delete(nodeId);
-    }
+    const projectId = canvasIdFor(get);
+    pauseOwnerQueues(nodeId, projectId);
+    if (!requestAgentStop(nodeId, projectId)) abortNodeRun(get, nodeId);
   },
 });

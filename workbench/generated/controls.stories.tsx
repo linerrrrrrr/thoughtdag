@@ -50,6 +50,7 @@ export const FunctionEditorController = { ...componentStory('FunctionEditorContr
 export const GlobalTooltip = { ...componentStory('GlobalTooltip'), name: "工具提示" };
 export const HarnessViewSwitch = { ...componentStory('HarnessViewSwitch'), name: "宿主视图切换" };
 export const HighlighterButton = { ...componentStory('HighlighterButton'), name: "荧光笔按钮" };
+export const HighlightPromptSettings = { ...componentStory('HighlightPromptSettings'), name: "高亮分支提示词" };
 export const HighlightsOverviewModal = { ...componentStory('HighlightsOverviewModal'), name: "高亮总览" };
 export const HitCards = { ...componentStory('HitCards'), name: "回忆命中卡片" };
 export const InterfacePropertyScene = { ...componentStory('InterfacePropertyScene'), name: "界面部位预览" };

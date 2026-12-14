@@ -8,7 +8,6 @@
 .selection-region, .selection-resizer { position: absolute; z-index: var(--selection-above-graph); pointer-events: none; }
 .selection-resizer { z-index: calc(var(--selection-above-graph) + 1); }
 .react-flow[data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
-.react-flow__node[data-selection-preview]:not(:has(> [data-frame-node])) { outline: var(--canvas-selection-preview-stroke, 2px) solid var(--color-accent); }
 .react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
 [data-selection-region-surface] { box-shadow: inset 0 0 0 var(--selection-pixel) var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
 .selection-region[data-selection-region-mode="editing"] { z-index: var(--selection-below-graph); }

@@ -35,6 +35,7 @@ import { basenameOf, localTargetOf, rehypeLocalFiles } from './local-target';
 import { htmlPagePictures, officePagePictures } from './canvas-html-document-pages';
 import { remarkFileCitations } from './remark-file-citations';
 import { remarkSourceListNumbers } from './remark-source-list-numbers';
+import { rehypeQuestionLines } from './rehype-question-lines';
 import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
 import { findRichHighlightRange } from './document-highlights';
 import { overviewRulerMarks } from './overview-ruler';
@@ -90,13 +91,14 @@ const readingSchema = {
 const readingRemarkPlugins = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
 const questionRemarkPlugins = [...readingRemarkPlugins, remarkSourceListNumbers];
 
-function readingMarkdown(source: string, highlights: Highlight[] = [], base?: string, remarkPlugins: PluggableList = readingRemarkPlugins, assets?: AnswerAssets | null) {
-  const plugins: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, readingSchema],
-    rehypeHighlight, rehypeKatex];
+function readingMarkdown(source: string, highlights: Highlight[] = [], base?: string, format: 'question' | 'default' = 'default', assets?: AnswerAssets | null) {
+  const plugins: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, readingSchema]];
+  if (format === 'question') plugins.push(rehypeQuestionLines);
+  plugins.push(rehypeHighlight, rehypeKatex);
   if (highlights.length) plugins.push([rehypeUserHighlights, highlights]);
   const text = foldToolCalls(normalizeMath(source), names =>
     `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map(name => '`' + name + '`').join(', ') || '?' })}\n\n`);
-  return <ReactMarkdown remarkPlugins={remarkPlugins}
+  return <ReactMarkdown remarkPlugins={format === 'question' ? questionRemarkPlugins : readingRemarkPlugins}
     rehypePlugins={plugins} urlTransform={url => url} components={{
       a: ({ href, children }) => {
         const url = readingUrl(href, base);
@@ -117,8 +119,8 @@ function readingMarkdown(source: string, highlights: Highlight[] = [], base?: st
     }}>{text}</ReactMarkdown>;
 }
 
-function markdown(source: string, highlights: Highlight[] = [], base?: string, remarkPlugins?: PluggableList, assets?: AnswerAssets | null): string {
-  return source.trim() ? renderToStaticMarkup(readingMarkdown(source, highlights, base, remarkPlugins, assets)) : '';
+function markdown(source: string, highlights: Highlight[] = [], base?: string, format?: 'question' | 'default', assets?: AnswerAssets | null): string {
+  return source.trim() ? renderToStaticMarkup(readingMarkdown(source, highlights, base, format, assets)) : '';
 }
 
 // The application document sanitizer preserves the saved formatting. Limit its
@@ -262,8 +264,8 @@ function conversation(data: ThoughtData): string {
   const responses = conversationHighlights(highlights, 'response');
   const pair = (question: string, answer: string, current: boolean, reasoning?: string | null, guidance = shownGuidance(data), index = data.responseIndex) =>
     !question && !answer && !reasoning && !guidance.length ? '' :
-    '<div class="reading-turn">' + (question ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ' data-reading-question' : ''}>${markdown(question, current ? questions : [], base, questionRemarkPlugins)}</div></div>` : '') +
-    guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ` data-reading-question data-prompt-guidance-turn="${escapeHtml(record.id)}"` : ''}>${markdown(record.text, current ? conversationHighlights(highlights, 'question', record.id) : [], base, questionRemarkPlugins)}</div></div>` : '').join('') +
+    '<div class="reading-turn">' + (question ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ' data-reading-question' : ''}>${markdown(question, current ? questions : [], base, 'question')}</div></div>` : '') +
+    guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ` data-reading-question data-prompt-guidance-turn="${escapeHtml(record.id)}"` : ''}>${markdown(record.text, current ? conversationHighlights(highlights, 'question', record.id) : [], base, 'question')}</div></div>` : '').join('') +
     (reasoning ? disclosure(t('node.reasoning'), markdown(reasoning)) : '') +
     (answer.trim() ? `<div class="conversation-answer markdown-body"${current ? ' data-reading-answer' : ''}>${markdown(answer, current ? responses : [], base, undefined, data.insertedAnswers?.[index]?.assets)}</div>` : '') + '</div>';
   const activity = activeAgentActivity(data).filter(entry => entry.kind !== 'user' || !entry.requestId);

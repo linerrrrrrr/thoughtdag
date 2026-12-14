@@ -14,15 +14,18 @@ import AttachmentHost from '../../src/components/AttachmentHost';
 import { openAttachment, useAttachmentNavigation } from '../../src/lib/open-attachment';
 import QuestionAttachments, { QuestionAttachmentTray, QuestionFilePicker, SentQuestionAttachments } from '../../src/components/QuestionAttachments';
 import SearchBar from '../../src/components/SearchBar';
+import TaskMonitor, { SubscriptionUsage } from '../../src/components/TaskMonitor';
 import Tutorial from '../../src/components/Tutorial';
 import { readFileToAttachment } from '../../src/lib/attachments';
 import { encodeBytes } from '../../src/lib/attachment-vault';
 import { useUiStore } from '../../src/lib/ui-store';
 import { useStore } from '../../src/store';
+import { beginTask } from '../../src/store/running-tasks';
 import type { Attachment } from '../../src/types';
 import { focusExamples } from './content/focus';
 import { documentExamples } from './content/documents';
 import Offline from './content/offline';
+import { createPreviewAgentBridge } from './controls/fixtures';
 import { Again, answer, entry, html, makeExampleGraph, nodeId, OpenChild, paragraph, plain, question, ReadingSurface, useNode, webPage } from './content/fixtures';
 
 const start = '首页与画布入口';
@@ -155,6 +158,29 @@ function Diagnostics() {
   const [found, setFound] = useState('');
   return <><DiagnosticsPanel onLocate={id => setFound(useStore.getState().nodes.find(n => n.id === id)?.data.question ?? '')} />{found && <output>{found}</output>}</>;
 }
+function Monitor({ usageOnly = false }: { usageOnly?: boolean }) {
+  const [found, setFound] = useState('');
+  useLayoutEffect(() => {
+    const previous = window.desktopAgents;
+    const now = Math.floor(Date.now() / 1000);
+    window.desktopAgents = { ...createPreviewAgentBridge(), codexUsage: async () => ({
+      planType: 'plus', credits: { balance: '12.5', unlimited: false },
+      windows: [
+        { remainingPercent: 64, windowMinutes: 300, resetsAt: now + 7200 },
+        { remainingPercent: 85, windowMinutes: 10080, resetsAt: now + 259200 },
+      ],
+    }) };
+    const walk = beginTask(useStore.getState, 'walk-survey', nodeId, question);
+    const reading = beginTask(useStore.getState, 'reading', nodeId, '整理本周的阅读笔记');
+    reading.update({ awaitingApproval: true });
+    return () => { walk.finish(); reading.finish(); window.desktopAgents = previous; };
+  }, []);
+  if (usageOnly) return <div className="max-w-[376px] w-full bg-card"><SubscriptionUsage /></div>;
+  return <OpenChild selector="[data-task-monitor-trigger]">
+    <div className="canvas-toolbar"><TaskMonitor onLocate={task => setFound(task.question)} /></div>
+    {found && <output>{found}</output>}
+  </OpenChild>;
+}
 function MarkdownPreview() {
   return <ReadingSurface><Markdown>{'## 步行记录\n\n' + answer + '\n\n```text\n路线 A：河岸\n路线 B：市集\n```'}</Markdown></ReadingSurface>;
 }
@@ -184,6 +210,8 @@ const primary: Record<string, Example> = {
   QuestionFilePicker: entry('提问文件选择器', attachments, '点回形针选择本机文件，所选附件显示在样例草稿中。', FilePicker),
   SentQuestionAttachments: entry('已发送的附件', attachments, '打开提问时附带的文件进行阅读。', SentFiles),
   SearchBar: entry('画布搜索', start, '输入「步行」「河岸」或「市集」，用方向键移动并回车定位结果。', Search),
+  TaskMonitor: entry('跨画布任务', start, '查看两张示例画布的任务，选择一项显示对应的问题。', Monitor),
+  SubscriptionUsage: entry('订阅额度', start, '查看示例账号的可用额度、重置时间和积分余额。', () => <Monitor usageOnly />, 'TaskMonitor'),
   Tutorial: entry('使用指南', start, '点击或使用左右方向键翻阅操作示例。', Walkthrough),
   OfflineCanvas: example('导出的离线画布', '离线 HTML', '拖动画布、浏览节点并打开阅读器。样例使用真实导出器生成独立的 HTML。', () => <Offline initial="canvas" />),
   OfflineDetails: example('离线节点详情', '离线 HTML', '在导出文件中打开节点详情，阅读后关闭，再切换到其他节点。', () => <Offline initial="details" />),

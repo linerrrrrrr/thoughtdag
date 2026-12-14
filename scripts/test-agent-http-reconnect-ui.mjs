@@ -14,6 +14,8 @@ async function checkConnection(startOffline, apiFails = false) {
   const writes = [], errors = [];
   let hostOnline = !startOffline;
   let discoveryCount = 0, codexCatalogCount = 0;
+  let usageReads = 0;
+  const usage = { planType: 'plus', windows: [{ remainingPercent: 68, windowMinutes: 10080, resetsAt: 1800000000 }], credits: null };
   let releaseProbe;
   const probeGate = new Promise(resolve => { releaseProbe = resolve; });
   let releaseApi;
@@ -46,6 +48,10 @@ async function checkConnection(startOffline, apiFails = false) {
       if (!hostOnline) return route.abort('connectionrefused');
       await probeGate;
       return route.fulfill({ headers, json: { pi: null, codex: 'fixture-cli', 'claude-code': null } });
+    }
+    if (url.pathname === '/api/agents/codex-usage') {
+      usageReads++;
+      return route.fulfill({ headers, status: apiFails ? 404 : 200, json: apiFails ? {} : usage });
     }
     if (url.pathname === '/api/models') {
       apiRequests++;
@@ -130,6 +136,13 @@ async function checkConnection(startOffline, apiFails = false) {
       }, 'Settling the API request preserves the verified Agent catalog');
     }
     assert.ok(codexCatalogCount > 0, 'The HTTP Codex catalog established readiness');
+    assert.equal(usageReads, 0, 'Opening settings alone never reads account usage');
+    const result = await page.evaluate(async () => {
+      const { readCodexUsage } = await window.__importLive('/src/lib/agents/codex-usage.ts');
+      return readCodexUsage();
+    });
+    assert.deepEqual(result, apiFails ? null : usage, 'Subscription reads tolerate older hosts');
+    assert.equal(usageReads, 1);
     assert.deepEqual(errors, []);
     assert.deepEqual(writes, []);
     if (startOffline) console.log('PASS Connect recovers after the host was offline at startup');

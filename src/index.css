@@ -21,12 +21,15 @@
   pointer-events: none !important;
 }
 
-/* During a live range gesture the provisional hits own the frame outline. */
-.react-flow__node[data-selection-preview] > [data-frame-node],
+/* Paint the actual rounded shell, in screen pixels, for every detail level.
+   During a range gesture only the provisional hits own a selection outline. */
+.react-flow .react-flow__node[data-selection-preview] > [data-type-surface='canvas-geometry'],
+.react-flow:not([data-previewing-selection]) .react-flow__node > :is(.node-selected, .glyph-selected):not(.node-drop-target, .beacon-node),
 .react-flow:not([data-previewing-selection]) .react-flow__node:is(.selected, .frame-in-marquee) > [data-frame-node] {
+  --selection-pixel: var(--frame-selection-pixel, calc(1px / var(--tdag-zoom, 1)));
   border-color: transparent;
-  outline: calc(2 * var(--frame-selection-pixel)) solid var(--color-accent);
-  outline-offset: calc(-1 * var(--frame-selection-pixel));
+  outline: calc(2 * var(--selection-pixel)) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--selection-pixel));
 }
 
 /* Runtime activity stays readable on the canvas and in both reading views. */
@@ -413,7 +416,9 @@ code, pre {
 }
 .canvas-header :is(.canvas-toolbar-button, [data-model-picker-trigger], [data-agent-cwd], [data-agent-permission-chip])[aria-expanded="true"] > .lucide { color: inherit; }
 .canvas-header [data-model-picker-trigger]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.selection-target-toolbar { position: absolute; z-index: 6; flex-wrap: nowrap; width: max-content; border-radius: var(--radius-toolbar); pointer-events: auto; }
+.selection-target-toolbar { position: relative; z-index: 6; width: max-content; border-radius: var(--radius-toolbar); pointer-events: auto; }
+.selection-target-toolbar[data-selection-target-docked] { position: absolute; max-width: calc(100% - 2 * var(--spacing-canvas-inset)); }
+[data-canvas-workspace]:has(.react-flow[data-drawing-marquee]) [data-picked-selection] { visibility: hidden; }
 .selection-target-toolbar .canvas-toolbar-button { width: auto; padding-inline: var(--spacing-related); gap: var(--spacing-related); white-space: nowrap; }
 .canvas-toolbar-overflow, .canvas-toolbar-minimal-menu { display: none; }
 .canvas-header:not([data-toolbar-density="full"]) .canvas-project-button { max-width: 140px; }
@@ -712,11 +717,6 @@ textarea:where(:not([data-editor])):focus-visible {
 [data-material-tight] .material-file-header button { padding-block: 0; }
 [data-material-tight] [data-extraction-editor] textarea { padding-block: 2px; }
 .node-start-label { font-size: var(--text-meta); line-height: var(--text-meta--line-height); font-weight: 500; color: var(--color-accent-strong); }
-.node-selected, .thought-node.node-selected, .content-card.node-selected {
-  border-color: var(--color-accent);
-  outline: 1px solid var(--color-accent);
-  outline-offset: 0;
-}
 .thought-node.node-drop-target, .content-card.node-drop-target {
   outline: 2px dashed var(--color-accent);
   outline-offset: 4px;
@@ -932,6 +932,7 @@ body.tdag-connecting, body.tdag-connecting * {
 .react-flow__node.focus-dim { opacity: 0.30; }
 .react-flow__node.focus-dim, .react-flow__node.focus-ctx,
 .react-flow__node.focus-target, .react-flow__node.focus-down { transition: opacity 0.25s ease; }
+.react-flow__node.focus-dim[data-selection-preview] { opacity: 1; transition: none; }
 .react-flow__node.focus-down .thought-node,
 .react-flow__node.focus-down .content-card { border-style: dashed; }
 /* the searchlight owns the stage while active */

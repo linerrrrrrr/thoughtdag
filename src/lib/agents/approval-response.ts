@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ApprovalDraft } from '../../components/ui/ApprovalPrompt';
 import { t } from '../../i18n';
-import { useStore } from '../../store';
+import { getCanvasStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import type { ApprovalOutcome, ApprovalRequest } from '../../types';
 import { answerApproval, type QuestionAnswer } from '../api';
@@ -38,13 +38,15 @@ export function useApprovalDraft(request: ApprovalRequest): ApprovalDraft {
 }
 
 /** Replace or remove exactly one request, including on a late transport reply. */
-function replacePending(nodeId: string, current: ApprovalRequest, replacement?: ApprovalRequest): boolean {
-  const { nodes } = useStore.getState();
+function replacePending(projectId: string, nodeId: string, current: ApprovalRequest, replacement?: ApprovalRequest): boolean {
+  const store = getCanvasStore(projectId);
+  if (!store) return false;
+  const { nodes } = store.getState();
   const node = nodes.find(n => n.id === nodeId);
   const pending = node?.data.pendingApprovals;
-  if (!node?.data.isLoading || !pending?.includes(current) || useProjects.getState().switching) return false;
+  if (!node?.data.isLoading || !pending?.includes(current)) return false;
   const next = replacement ? pending.map(p => p === current ? replacement : p) : pending.filter(p => p !== current);
-  useStore.setState({
+  store.setState({
     nodes: nodes.map(n => n === node
       ? { ...n, data: { ...n.data, pendingApprovals: next.length ? next : undefined } }
       : n),
@@ -53,8 +55,8 @@ function replacePending(nodeId: string, current: ApprovalRequest, replacement?: 
 }
 
 export async function submitApproval(nodeId: string, request: ApprovalRequest, answer: QuestionAnswer,
-  mark: ApprovalOutcome, allowDir?: string): Promise<void> {
-  if (request.answered) return;
+  mark: ApprovalOutcome, allowDir?: string, projectId = useProjects.getState().activeId): Promise<void> {
+  if (!projectId || request.answered) return;
   if (allowDir !== undefined && (!allowDir || !request.channel?.runId || allowDir !== request.suggest
       || (request.kind ?? 'confirm') !== 'confirm' || mark !== 'allowed-once'
       || !('confirmed' in answer) || !answer.confirmed || answer.scope)) return;
@@ -63,18 +65,18 @@ export async function submitApproval(nodeId: string, request: ApprovalRequest, a
   // another surface can no longer find the original object.
   const sending = { ...request, answered: mark };
   drafts.set(sending, getApprovalDraft(request));
-  if (!replacePending(nodeId, request, sending)) return;
+  if (!replacePending(projectId, nodeId, request, sending)) return;
   if (allowDir) {
     try {
-      await allowLocation(allowDir);
+      await allowLocation(allowDir, false, projectId);
     } catch {
-      if (replacePending(nodeId, sending, request)) toast('error', t('library.actionFailed'));
+      if (replacePending(projectId, nodeId, sending, request)) toast('error', t('library.actionFailed'));
       return;
     }
-    const node = useStore.getState().nodes.find(n => n.id === nodeId);
-    if (!node?.data.isLoading || !node.data.pendingApprovals?.includes(sending) || useProjects.getState().switching) return;
+    const node = getCanvasStore(projectId)?.getState().nodes.find(n => n.id === nodeId);
+    if (!node?.data.isLoading || !node.data.pendingApprovals?.includes(sending)) return;
   }
   // The runtime normally sends a decision event. A false reply means the
   // question was withdrawn before it could accept this answer.
-  if (!await answerApproval(request, answer)) replacePending(nodeId, sending);
+  if (!await answerApproval(request, answer)) replacePending(projectId, nodeId, sending);
 }

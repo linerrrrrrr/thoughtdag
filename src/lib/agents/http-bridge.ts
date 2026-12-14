@@ -99,6 +99,12 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
   window.desktopAgents = {
     capabilities,
     available: async () => available,
+    codexUsage: async () => {
+      const r = await fetch(api + '/agents/codex-usage', {
+        credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      });
+      return r.ok ? r.json() : null;
+    },
     models: async (runtime) => {
       const r = await fetch(api + '/agents/models' + (runtime ? `?runtime=${encodeURIComponent(runtime)}` : ''), { credentials: 'same-origin' });
       return r.json();

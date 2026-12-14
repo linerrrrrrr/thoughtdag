@@ -1,10 +1,24 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { upstreamParts } from '../store/context-builder';
-import { carriesContext, chapterReferenceHandle } from './graph';
-import { overviewRulerMarks } from './overview-ruler';
+import { carriesContext } from './graph';
+import { isHighlightRulerHandle, overviewRulerMarks } from './overview-ruler';
 
 export function referencedHeading(node: ThoughtNode, handle: string | undefined) {
   return handle ? overviewRulerMarks(node.data).find(mark => mark.id === handle && mark.chapter) : undefined;
+}
+
+// Ordinary questions do not need to index the source nodes on every text change.
+const branchTargets = new WeakMap<ThoughtEdge[], Set<string>>();
+export function hasHighlightInput(edges: ThoughtEdge[], nodeId: string) {
+  let targets = branchTargets.get(edges);
+  if (!targets) {
+    targets = new Set<string>();
+    for (const edge of edges) {
+      if (isHighlightRulerHandle(edge.sourceHandle) && carriesContext(edge)) targets.add(edge.target);
+    }
+    branchTargets.set(edges, targets);
+  }
+  return targets.has(nodeId);
 }
 
 interface InputGraph {
@@ -25,7 +39,7 @@ export function inputGraph({ nodes, edges }: { nodes: ThoughtNode[]; edges: Thou
   const sameEdges = previous && edges.length === previous.edges.length && edges.every((e, i) => {
     const old = previous.edges[i];
     return e.id === old.id && e.source === old.source && e.target === old.target && e.data === old.data
-      && chapterReferenceHandle(e) === chapterReferenceHandle(old);
+      && e.sourceHandle === old.sourceHandle;
   });
   if (previous && sameNodes && sameEdges) {
     latest = { nodes, edges, graph: previous };

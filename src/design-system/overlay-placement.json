@@ -6,6 +6,7 @@
       "anchor": "在画布左上项目工具栏下方，与工具栏左边缘对齐。",
       "panels": {
         "project-menu": "[data-project-menu]",
+        "task-monitor": "[data-task-monitor-panel]",
         "canvas-files": "[data-canvas-files-panel]",
         "canvas-model": ".canvas-model-menu[data-model-picker-panel]"
       }
@@ -31,7 +32,7 @@
       "title": "画布工具栏与选区",
       "frame": "两侧卡片都排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。画布内容平移或缩放时，卡片留在对应工具栏旁。",
       "fallback": "随工具栏和窗口重新测量，限制可用宽高。选区卡片给框选类型条留位，其他工具使用自己的停靠位。",
-      "coexistence": "项目、回答模型、布局、详细程度、画布聊天、搜索、分区导航、诊断、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
+      "coexistence": "项目、回答模型、布局、详细程度、画布聊天、搜索、分区导航、诊断、跨画布任务、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
       "evidence": [
         "src/lib/use-canvas-panel-position.ts#useCanvasPanelPosition",
         "src/lib/use-canvas-tool-card.ts#useCanvasToolCard"
@@ -61,6 +62,13 @@
           "evidence": [
             "src/components/ui/ModelPicker.tsx#useCanvasToolCard"
           ]
+        },
+        {
+          "id": "task-monitor",
+          "name": "跨画布任务与订阅额度",
+          "entry": "左上角项目工具栏的任务按钮",
+          "natural": "左侧工具卡位。选择任务后关闭卡片，定位到该任务所在画布的节点。",
+          "evidence": ["src/components/TaskMonitor.tsx#data-task-monitor-panel"]
         },
         {
           "id": "more",
@@ -132,7 +140,7 @@
           "id": "selection-properties",
           "name": "选区属性",
           "entry": "选择节点、连线或分区，或重新打开选区属性",
-          "natural": "右侧工具卡位。框选时排在类型条下方，与画布上选中对象的位置无关。",
+          "natural": "右侧工具卡位。框选或混合点选时排在类型条下方，与画布上选中对象的位置无关。",
           "evidence": [
             "src/components/SelectionInspector.tsx#data-selection-properties",
             "src/App.tsx#useCanvasSelectionCard"
@@ -140,8 +148,8 @@
         },
         {
           "id": "selection-target",
-          "name": "框选类型条",
-          "entry": "完成非空框选后出现「节点／连线／分区」",
+          "name": "选区类型条",
+          "entry": "非空框选列出三类数量，可同时选择节点和分区。混合点选显示「全部」和已选的类型。",
           "natural": "画布标题栏下，右边对齐右上工具栏。",
           "fallback": "随标题栏、工具栏、画布、控件或窗口尺寸变化重新测量，左侧保留画布内距。",
           "coexistence": "编辑框选时显示类型条。切换工具或关闭选区属性时，两者一起收起。单击保留选框的任意位置，恢复之前的对象类型，当前类型有命中时打开属性。单击框外画布空白会清除选框和选择。",

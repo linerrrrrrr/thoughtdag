@@ -122,7 +122,7 @@
           "additionalProperties": false,
           "properties": {
             "layer": { "enum": ["system", "material", "reference", "chain"] },
-            "part": { "enum": ["role", "attachment", "question", "response", "reference"] },
+            "part": { "enum": ["role", "attachment", "question", "response", "reference", "highlight"] },
             "node_id": { "type": "string" },
             "attachment_id": { "type": "string" }
           }
@@ -133,7 +133,7 @@
           "additionalProperties": false,
           "properties": {
             "mode": { "enum": ["full", "section"] },
-            "source_handle": { "type": "string", "pattern": "^ruler/chapter/" },
+            "source_handle": { "type": "string", "pattern": "^ruler/(chapter|text|mark)/" },
             "reason": { "type": "string" }
           },
           "if": { "properties": { "mode": { "const": "section" } } },

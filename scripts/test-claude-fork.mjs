@@ -28,7 +28,7 @@ const require = createRequire(import.meta.url);
 async function bundleCanvas() {
   const outfile = join(scratch, 'canvas.mjs');
   const stubs = {
-    '../../store': 'export const useStore={getState:()=>globalThis.graph,setState:fn=>Object.assign(globalThis.graph,fn(globalThis.graph))};',
+    '../../store': 'const store={getState:()=>globalThis.graph,setState:fn=>Object.assign(globalThis.graph,fn(globalThis.graph))}; export const getCanvasStore=()=>store;',
     '../../store/projects': 'export const useProjects={getState:()=>globalThis.projects};',
     '../canvas-workspace': 'export const ensureCanvasWorkspace=async()=>globalThis.workspace;',
     '../ui-store': 'export const useUiStore={getState:()=>({})},toast=()=>{};',

@@ -104,6 +104,7 @@ export const controlsExamples: Record<string, Example> = {
   GlobalTooltip: entry(overlays, '工具提示', '悬停或用 Tab 聚焦图标和文字按钮，点击展开文件名，比较裁切前后的提示。', pick.Tooltip),
   HarnessViewSwitch: entry(reading, '宿主视图切换', '从思维图切到宿主对话，再从示例宿主返回。', pick.Harness),
   HighlighterButton: entry(reading, '荧光笔按钮', '点按切换荧光笔的开启状态。', feedback.Pen),
+  HighlightPromptSettings: entry(setup, '高亮分支提示词', '编辑从高亮处拉线提问时附加的提示词，或恢复默认值。', dialogs.HighlightPromptPage),
   HighlightsOverviewModal: entry(library, '高亮总览', '阅读画布中的高亮，并定位到来源节点。', dialogs.HighlightsList),
   JudgeSettings: entry(setup, '判断模型设置', '查看判断模型配置，切换服务来源并编辑字段。', pick.JudgeSettings),
   LadderJobCard: entry(overlays, '摘要任务进度卡', '查看后台任务的进度，并尝试停止示例任务。', feedback.Job),

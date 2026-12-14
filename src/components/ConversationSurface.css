@@ -128,6 +128,125 @@
 }
 .conversation-user-message.markdown-body > :first-child { margin-top: 0; }
 .conversation-user-message.markdown-body > :last-child { margin-bottom: 0; }
+.branch-messages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-related);
+  margin-bottom: var(--spacing-related);
+}
+.branch-messages [data-highlight-branch-for] {
+  --conversation-user-bg: var(--ruler-highlight-color);
+  --conversation-user-ink: var(--color-card);
+  text-align: start;
+}
+.branch-messages button[data-highlight-branch-for]:focus-visible {
+  outline: 2px solid var(--ruler-highlight-color);
+  outline-offset: 2px;
+}
+.branch-passage {
+  padding: var(--spacing-related) var(--spacing-section-gap);
+  border-inline-start: 3px solid var(--ruler-highlight-color);
+  border-radius: var(--radius-tag);
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--ruler-highlight-color) 12%, var(--color-card));
+  max-height: 5lh;
+  overflow-y: auto;
+}
+/* The native field owns selection and composition. Mirror only the background of the locked range. */
+.branch-prompt-input {
+  position: relative;
+  min-width: 0;
+}
+.branch-prompt-input [data-editor] {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.branch-prompt-input [aria-hidden] {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+  scrollbar-color: transparent transparent;
+}
+.branch-prompt-input mark {
+  color: transparent;
+  background: color-mix(in srgb, var(--ruler-highlight-color) 22%, transparent);
+  box-shadow: inset 0 -2px var(--ruler-highlight-color);
+}
+.branch-prompt-input textarea {
+  position: relative;
+  background: transparent;
+}
+[data-branch-prompt-editor] .editor-actions { min-height: var(--spacing-control-size); }
+/* Only bound messages when they share a limited area with a composer.
+   Completed turns scroll together in the ordinary question pane. */
+:is(.conversation-question-body, [data-question-editing], .focus-question-section.is-editing) .branch-messages {
+  min-height: 0;
+  max-height: 9lh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.conversation-node[data-thought-resized] .conversation-question-body:has(> .branch-messages) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.conversation-question-body > .branch-messages {
+  min-height: 2lh;
+}
+[data-question-editing] .branch-messages {
+  min-height: 4lh;
+}
+.conversation-node [data-question-editing] .branch-messages + .question-composer .question-composer-viewport {
+  min-height: calc(2 * var(--text-body) * var(--text-body--line-height));
+}
+@container (max-height: 330px) {
+  .conversation-node[data-awaiting-ask] > .conversation-node-content:has([data-branch-prompt-editor]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .conversation-node[data-awaiting-ask] .conversation-question-body:has([data-branch-prompt-editor]) {
+    min-height: min-content;
+  }
+  .conversation-question-body > .branch-messages:has([data-branch-prompt-editor]) {
+    flex: none;
+    height: 4lh;
+  }
+  .conversation-node[data-awaiting-ask] .conversation-question-body:has(> .branch-messages) {
+    padding-block: var(--spacing-control-gap);
+  }
+  .conversation-question-body > .branch-messages + .node-question-composer {
+    padding-block: var(--spacing-control-gap);
+    gap: var(--spacing-control-gap);
+  }
+  .conversation-question-body [data-branch-prompt-editor] {
+    gap: var(--spacing-control-gap);
+  }
+  .conversation-question-body [data-branch-prompt-editor] .branch-passage {
+    max-height: 1lh;
+    padding-block: 0;
+  }
+  .conversation-question-body .branch-prompt-input [data-editor] {
+    padding-block: var(--spacing-control-gap);
+  }
+  .conversation-question-body [data-branch-prompt-editor] textarea {
+    height: calc(1lh + 2 * var(--spacing-control-gap) + 2px);
+  }
+}
+.conversation-node[data-thought-resized] .conversation-question-body > .branch-messages + .node-question-composer {
+  min-height: min-content;
+}
+.conversation-question-body > .branch-messages + .node-question-composer > .question-composer-content {
+  min-height: calc(var(--text-body) * var(--text-body--line-height));
+}
 .question-presentation-action {
   display: grid;
   place-items: center;

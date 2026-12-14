@@ -1,5 +1,6 @@
 [
   {"key":"AppearanceChoices","file":"src/components/CanvasPreferences.tsx","symbol":"AppearanceChoices","group":"canvas"},
+  {"key":"BranchMessage","file":"src/components/NodeHighlightMessages.tsx","symbol":"BranchMessage","group":"canvas","selector":"[data-highlight-branch-for], [data-branch-prompt-editor]"},
   {"key":"CanvasFilesPanel","file":"src/components/CanvasFilesPanel.tsx","symbol":"CanvasFilesPanel","group":"canvas","selector":"[data-canvas-files-panel], [data-file-host-unavailable]"},
   {"key":"CanvasFileMenu","file":"src/components/CanvasFileMenu.tsx","symbol":"CanvasFileMenu","group":"canvas","selector":"[data-canvas-file-menu], [data-canvas-file-apps]"},
   {"key":"CanvasFileProperties","file":"src/components/CanvasFileMenu.tsx","symbol":"CanvasFileProperties","group":"canvas","selector":"[data-canvas-file-properties]"},
@@ -16,6 +17,7 @@
   {"key":"PaletteDragPreview","file":"src/App.tsx","symbol":"paletteDrag","marker":"ghost.dataset.paletteDragPreview","group":"canvas"},
   {"key":"RoutingValue","file":"src/components/EdgeRoutingControls.tsx","symbol":"RoutingValue","group":"canvas"},
   {"key":"SelectionActionPopover","file":"src/components/SelectionArrangeMenu.tsx","symbol":"SelectionActionPopover","group":"canvas"},
+  {"key":"SelectionKinds","file":"src/components/SelectionTargetControl.tsx","symbol":"SelectionKinds","group":"canvas"},
   {"key":"SourceGroup","file":"src/components/NodeInputRegion.tsx","symbol":"SourceGroup","group":"canvas"},
   {"key":"ThoughtNodeHeader","file":"src/components/ThoughtNode.tsx","symbol":"ThoughtNode","marker":"thought-node-header","selector":".thought-node-header","group":"canvas"}
 ]

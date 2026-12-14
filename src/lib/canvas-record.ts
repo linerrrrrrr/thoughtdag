@@ -1,7 +1,8 @@
 import { useStore, stripTransient } from '../store';
+import { onBackgroundCanvasIdle } from '../store/canvas-sessions';
 import { editedNodesChanged } from '../store/node-measurements';
 import { useProjects, beforeSwitchHooks } from '../store/projects';
-import { EXPORT_FORMAT_VERSION, activeProjectName } from './canvas-export-metadata';
+import { EXPORT_FORMAT_VERSION } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
 import type { ThoughtNode } from '../types';
 import { savedDocxRulerEdges } from './docx-ruler-data';
@@ -42,15 +43,14 @@ function slimNode(n: ThoughtNode): ThoughtNode {
   } };
 }
 
-export function canvasRecordPayload(): { projectId: string; json: string } | null {
-  const { nodes, edges, events } = useStore.getState();
-  const { projects, activeId } = useProjects.getState();
-  if (!activeId || nodes.length === 0) return null;
-  const meta = projects.find((p) => p.id === activeId);
+export function canvasRecordPayload(projectId = useProjects.getState().activeId, graph = useStore.getState()): { projectId: string; json: string } | null {
+  const { nodes, edges, events } = graph;
+  if (!projectId || nodes.length === 0) return null;
+  const meta = useProjects.getState().projects.find((p) => p.id === projectId);
   const json = JSON.stringify(normalizeConversationGraph({
     version: EXPORT_FORMAT_VERSION,
-    name: activeProjectName(),
-    projectId: activeId,
+    name: meta?.name ?? 'canvas',
+    projectId,
     exportedAt: new Date().toISOString(),
     record: 'thoughtdag-canvas-record',
     instantiatedFrom: meta?.instantiatedFrom,
@@ -58,7 +58,7 @@ export function canvasRecordPayload(): { projectId: string; json: string } | nul
     edges: savedDocxRulerEdges(nodes, edges),
     events,
   }));
-  return { projectId: activeId, json };
+  return { projectId, json };
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -91,6 +91,11 @@ let started = false;
 export function startCanvasRecord(): void {
   if (started || isViewerMode || typeof window === 'undefined' || !window.desktopCanvas) return;
   started = true;
+  onBackgroundCanvasIdle((id, graph) => {
+    const record = canvasRecordPayload(id, graph);
+    if (record) void window.desktopCanvas?.write(id, record.json)
+      .catch(err => console.warn('[thoughtdag] background canvas record write failed:', err));
+  });
   useStore.subscribe((state, prev) => {
     if (editedNodesChanged(state, prev) || state.edges !== prev.edges || state.events !== prev.events) schedule();
   });

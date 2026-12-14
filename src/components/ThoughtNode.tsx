@@ -43,6 +43,9 @@ import NodeContextSources from './NodeContextSources';
 import NodeInputRegion from './NodeInputRegion';
 import QuestionAttachments, { SentQuestionAttachments } from './QuestionAttachments';
 import { renderQuestionBubble } from './QuestionBubble';
+import { NodeHighlightMessages } from './NodeHighlightMessages';
+import { hasHighlightInput } from '../lib/node-input-sources';
+import { finishBranchDrafts } from '../lib/question-highlight-drafts';
 import { QuestionBubbleButton } from './QuestionBubbleButton';
 import { CanvasConnectionLayout } from '../lib/edge-routing-context';
 import './ConversationSurface.css';
@@ -121,6 +124,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
   const [draftCardHeight, setDraftCardHeight] = useState(0);
   const questionEditorRef = useRef<HTMLDivElement>(null);
+  const branchEditorRef = useRef<HTMLDivElement>(null);
   const questionEditButtonRef = useRef<HTMLButtonElement>(null);
   const responseEditorRef = useRef<HTMLDivElement>(null);
   const responseEditButtonRef = useRef<HTMLButtonElement>(null);
@@ -259,7 +263,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     const focusAtActivation = document.activeElement;
     // Activating the composer through one of its controls must leave focus
     // on that control rather than closing its menu on the next frame.
-    if (focusAtActivation && questionEditorRef.current?.contains(focusAtActivation)) return;
+    if (focusAtActivation && (questionEditorRef.current?.contains(focusAtActivation)
+      || branchEditorRef.current?.contains(focusAtActivation))) return;
     let frame: number;
     const focusWhenVisible = () => {
       const input = questionTaRef.current;
@@ -310,12 +315,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const questionDismiss = useInlineEditDismiss({
     active: !!questionEditActive,
     ref: questionEditorRef,
+    actionsRef: branchEditorRef,
     onOutside: () => setEditing(id, false),
     onCancel: () => {
       if (!awaiting) { cancelQuestionEdit(); return; }
       // A persistent generation input loses focus, never its unsent draft.
       setEditing(id, false);
-      if (document.activeElement instanceof HTMLElement && questionEditorRef.current?.contains(document.activeElement)) document.activeElement.blur();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && (questionEditorRef.current?.contains(focused) || branchEditorRef.current?.contains(focused))) focused.blur();
     },
     restoreFocus: awaiting ? false : undefined,
     restoreFocusRef: questionEditButtonRef,
@@ -335,8 +342,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   });
   const handleEditSubmit = () => {
     if (!editValue.trim() || modelUnavailable || nodeFilesPending(id) || condenseGuard()) return;
+    const branches = finishBranchDrafts(id, 'submit');
+    if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(questionEditKey, '');
-    if (!canResend && !executionDraft.pending && editValue.trim() === data.question) { setEditing(id, false); return; }
+    if (!canResend && !branches.changed && !executionDraft.pending && editValue.trim() === data.question) { setEditing(id, false); return; }
     if (isHuman) {
       // Human turn: record the question only — no generation on this node;
       // downstream prompt steps answer (and the cascade advances).
@@ -366,6 +375,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   };
 
   const isStart = useStore(s => isConversationStart(id, s.edges));
+  const hasBranches = useStore(s => hasHighlightInput(s.edges, id));
   const hasMultipleVersions = data.responses.length > 1;
 
   const { highlights, questionHighlights, responseHighlights: highlightedTexts } = useConversationHighlights(data);
@@ -705,8 +715,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
             editing={!!editingResponseHere} streaming={data.isLoading} source={editingResponseHere ? editResponseValue : data.response} />
           <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere && !isHuman}
+            hasBranches={hasBranches}
             answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
               readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
+          {hasBranches && <NodeHighlightMessages nodeId={id} canvas editorRef={branchEditorRef} />}
           {/* Question */}
           {editingQuestionHere ? (
             <div ref={questionEditorRef} onBlur={questionDismiss.onBlur}
@@ -746,7 +758,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 text: displayedQuestion, draft: draftBubble ? { text: editValue, label: t('question.unsentDraft') } : undefined,
                 canvas: true, highlights: questionHighlights, penActive: highlighter.active,
                 base: data.agentSession?.cwd ?? data.importSource?.cwd, onDoubleClick: handleDoubleClickQuestion,
-                className: `conversation-user-message question-md markdown-body ${splitEnabled || (fitContentHeight && fixedHeight == null) ? '' : 'max-h-[180px] overflow-y-auto'} nowheel nopan`,
+                className: splitEnabled || (fitContentHeight && fixedHeight == null) ? undefined : 'max-h-[180px] overflow-y-auto',
               })}
             </div>
           )}

@@ -45,7 +45,7 @@ try {
         if (args.importer.endsWith('streaming.ts')) contents = stubs[args.path];
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../ui-store') contents = uiStub;
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../../i18n') contents = 'export const t=x=>x;';
-        if (args.importer.endsWith('agent-runtime.ts') && args.path === '../../store') contents = 'export const useStore={getState:()=>({nodes:[]}),setState:()=>{}};';
+        if (args.importer.endsWith('agent-runtime.ts') && args.path === '../../store') contents = 'const store={getState:()=>({nodes:[]}),setState:()=>{}};export const getCanvasStore=()=>store;';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../../store/projects') contents = stubs['./projects'];
         if (args.importer.endsWith('agent-runtime.ts') && args.path === '../canvas-workspace') contents = 'export const ensureCanvasWorkspace=async()=>"/fixture/canvas/external";';
         if (args.importer.endsWith('agent-runtime.ts') && args.path === './node-file-context') contents = 'export const agentFileContext=async()=>({note:"", targets:[]}), finishAgentFileEdits=async()=>{}, showAgentFilePreview=()=>false;';
@@ -236,7 +236,7 @@ try {
     const mark = id => ({ id, text: 'Check ' + id, source: 'question', guidanceId: id });
     Object.assign(data, { question: canonicalQuestion, questions: [canonicalQuestion], agentActivities: [instructions],
       responses: ['Earlier answer'], response: 'Earlier answer', responseIndex: 0, summaryTopics: ['old'],
-      promptVersions: ['previous-version'], promptGuidance: [guide('before', 'previous-version')],
+      promptVersions: ['previous-version'], promptGuidance: [guide('before', 'previous-version')], highlightPrompts: ['first instruction'],
       highlights: [mark('before'), { id: 'legacy', text: 'compatibility', source: 'question' }] });
     const runs = [];
     initial.nodes.push({ id: 'child', data: { stepKind: 'prompt', question: 'Next', response: '' } });
@@ -246,7 +246,7 @@ try {
     const final = await generate(async (_messages, _chunk, _signal, _images, cb) => {
       if (mode !== 'interrupted') cb.onRunCompleted();
       return 'New answer';
-    }, initial, { versionMode: mode === 'append' ? mode : 'replace', onSuccess: () => successes++ }, state => {
+    }, initial, { versionMode: mode === 'append' ? mode : 'replace', highlightPrompt: 'next instruction', onSuccess: () => successes++ }, state => {
       const current = state.nodes[0].data;
       assert.ok(current.livePromptVersion);
       const updated = { ...current, promptGuidance: [...current.promptGuidance, guide('live', current.livePromptVersion)],
@@ -255,6 +255,8 @@ try {
     });
     const keepOld = mode !== 'replace';
     assert.deepEqual(final().promptVersions.slice(0, -1), keepOld ? ['previous-version'] : []);
+    assert.deepEqual(final().highlightPrompts, keepOld ? ['first instruction', 'next instruction'] : ['next instruction']);
+    assert.equal(final().liveHighlightPrompt, undefined);
     assert.deepEqual(final().summaryTopics, keepOld ? ['old', undefined] : [undefined]);
     assert.deepEqual(final().highlights.map(item => item.guidanceId), keepOld ? ['before', 'activity:u2', 'live'] : ['live']);
     assert.deepEqual(visibleHighlights(final()).map(item => item.id), ['live']);
@@ -271,9 +273,11 @@ try {
   const history = stateFor();
   Object.assign(history.nodes[0].data, { response: 'earlier', responses: ['earlier'], responseIndex: 0, agentActivities: [[item('earlier', { status: 'completed' })]] });
   history.nodes[0].data.responseDurationsMs = [1368000];
-  const liveRerun = { ...history.nodes[0].data, restreaming: true, agentActivity: [item('rerun-note', { kind: 'commentary', text: 'Checking' })] };
+  const liveRerun = { ...history.nodes[0].data, restreaming: true, liveHighlightPrompt: 'resume selection',
+    agentActivity: [item('rerun-note', { kind: 'commentary', text: 'Checking' })] };
   const recovered = recoverInterruptedAgentRun(liveRerun, 'stopped', 300);
   assert.deepEqual(recovered.responses, ['earlier', 'stopped']);
+  assert.deepEqual(recovered.highlightPrompts, [null, 'resume selection']);
   assert.equal(recovered.responseIndex, 1);
   assert.deepEqual(recovered.responseDurationsMs, [1368000, undefined], 'a missing turn clock never borrows the previous version');
   assert.equal(activeAgentActivity(recovered)[0].id, 'rerun-note');

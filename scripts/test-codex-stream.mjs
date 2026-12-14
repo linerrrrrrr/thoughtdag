@@ -157,6 +157,7 @@ let requestedSummary;
 let requestedThread, requestedSandbox;
 let holdForGuidance = false;
 let guidanceInput;
+let usageReads = 0, usageResult;
 let directoryScans = 0;
 const existingRoot = path.join(fixtureDir, 'external-project');
 const internalRoot = path.join(fixtureDir, 'internal-document');
@@ -173,6 +174,11 @@ const spawn = () => {
     const answer = (result) => queueMicrotask(() => client.stdout.emit('data', Buffer.from(JSON.stringify({ id: request.id, result }) + '\n')));
     if (request.method === 'initialize') answer({});
     if (request.method === 'model/list') answer({ data: [{ id: 'fixture-model', model: 'fixture-model' }] });
+    if (request.method === 'account/rateLimits/read') {
+      usageReads++;
+      if (usageResult) answer(usageResult);
+      else queueMicrotask(() => client.stdout.emit('data', Buffer.from(JSON.stringify({ id: request.id, error: { message: 'private login error' } }) + '\n')));
+    }
     if (request.method === 'thread/start') {
       if (!holdForGuidance) requestedThread = request.params;
       answer({ thread: { id: 'transport-thread', path: null }, sandbox: reportedSandbox });
@@ -252,6 +258,48 @@ try {
     if (event.type === 'session' && event.turnId) ready();
   });
   await readyToGuide;
+  const appServer = client;
+  const previousEvents = received.length;
+  usageResult = {
+    accountId: 'private account',
+    rateLimits: { limitId: 'other', primary: { usedPercent: 0 } },
+    rateLimitsByLimitId: { codex: {
+      limitId: 'codex', planType: 'plus',
+      primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1800000000 },
+      secondary: { usedPercent: 101, windowDurationMins: 10080, resetsAt: null },
+      credits: { hasCredits: true, balance: '7.50', unlimited: false },
+    } },
+  };
+  const reads = await Promise.all([runtime.usage(), runtime.usage()]);
+  check('concurrent subscription reads use the active runtime and return only the Codex balance', () => {
+    assert.equal(usageReads, 1);
+    assert.equal(client, appServer);
+    assert.deepEqual(structuredClone(reads[0]), {
+      planType: 'plus',
+      windows: [
+        { remainingPercent: 75, windowMinutes: 300, resetsAt: 1800000000 },
+        { remainingPercent: 0, windowMinutes: 10080, resetsAt: null },
+      ],
+      credits: { balance: '7.50', unlimited: false },
+    });
+    assert.deepEqual(reads[0], reads[1]);
+  });
+  usageResult = { rateLimits: { primary: { usedPercent: 0 }, credits: { unlimited: true } } };
+  const legacy = await runtime.usage();
+  check('a single legacy window and unlimited credits require no assumed reset or duration', () => {
+    assert.deepEqual(structuredClone(legacy), {
+      planType: null, windows: [{ remainingPercent: 100, windowMinutes: null, resetsAt: null }],
+      credits: { balance: null, unlimited: true },
+    });
+  });
+  usageResult = { rateLimits: { primary: { usedPercent: null }, credits: { balance: null, unlimited: false } } };
+  assert.equal(await runtime.usage(), null);
+  usageResult = null;
+  const unavailable = await runtime.usage();
+  check('failed reads leave the running turn alone and never reuse a prior account balance', () => {
+    assert.equal(unavailable, null);
+    assert.equal(received.length, previousEvents);
+  });
   assert.equal(runtime.guidanceScope(runId, { ...target, versionKey: 'other-answer' }), null);
   assert.deepEqual(runtime.guidanceScope(runId, target), scope);
   const start = runtime.prepareGuidance(runId, target, 'queue-request', '', [{ name: 'paper.pdf', path: internalRoot }]);

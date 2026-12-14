@@ -12,6 +12,7 @@ interface Props {
   question: ReactNode;
   questionActions?: ReactNode;
   questionEditing?: boolean;
+  hasBranches?: boolean;
   answer: ReactNode;
   answerEditor?: {
     readingHeight?: number;
@@ -37,7 +38,7 @@ export default function ConversationSplit({ enabled, ...props }: Props) {
     : <>{props.question}{props.questionActions}{props.answer}</>;
 }
 
-function ResizableConversation({ nodeId, surface, question, questionActions, questionEditing, answer, answerEditor }: Omit<Props, 'enabled'>) {
+function ResizableConversation({ nodeId, surface, question, questionActions, questionEditing, hasBranches, answer, answerEditor }: Omit<Props, 'enabled'>) {
   const t = useT();
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -46,14 +47,13 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   const answerRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
-  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, total: 0 });
+  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, total: 0, branches: 0, branchEditing: false });
   // A docked action row needs room for the bubble, the divider and a line of answer.
   // In a shorter viewport the actions scroll with the question.
   const dockQuestionActions = contentHeight.total >= 112;
   const [preview, setPreview] = useState<{ nodeId: string; ratio: number; height: number } | null>(null);
   const savedRatio = useStore(s => s.nodes.find(n => n.id === nodeId)?.data.questionHeightRatio);
   const setRatio = useStore(s => s.setQuestionHeightRatio);
-  const ratio = preview?.nodeId === nodeId ? preview.ratio : questionHeightRatio(savedRatio);
   const fullHeight = contentHeight.question + contentHeight.answer + contentHeight.tools + 13;
   // CSS caps the split at the space below the prelude. Static exports have no observer.
   const panelHeight = surface === 'panel' ? preview?.height ?? (contentHeight.total ? fullHeight : '100%') : undefined;
@@ -62,6 +62,14 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   const readingHeight = answerEditor?.readingHeight;
   const answerLimit = readingHeight === undefined ? contentHeight.answer + 1 : Math.max(contentHeight.answer, readingHeight);
   const available = Math.max(0, Math.min(contentHeight.total - contentHeight.tools - 12, contentHeight.question + 1 + answerLimit));
+  // While editing a branch, fit the editor and question up to the natural
+  // content height. Reading shares the space below the branches. Manual splits win.
+  let initialRatio = DEFAULT_QUESTION_HEIGHT_RATIO;
+  if (available && contentHeight.branches && !questionEditing) {
+    initialRatio = contentHeight.branchEditing ? MAX_QUESTION_HEIGHT_RATIO : Math.min(1 - DEFAULT_QUESTION_HEIGHT_RATIO,
+      DEFAULT_QUESTION_HEIGHT_RATIO + (1 - DEFAULT_QUESTION_HEIGHT_RATIO) * contentHeight.branches / available);
+  }
+  const ratio = preview?.nodeId === nodeId ? preview.ratio : questionHeightRatio(savedRatio ?? initialRatio);
   const minimum = available ? Math.max(0, 1 - answerLimit / available) : 0;
   const maximum = available ? Math.min(1, (contentHeight.question + 1) / available) : 1;
   const effectiveRatio = Math.min(maximum, Math.max(minimum, ratio));
@@ -89,8 +97,12 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
       const answer = answerRef.current?.offsetHeight ?? 0;
       const tools = toolsRef.current?.offsetHeight ?? 0;
       const total = rootRef.current?.offsetHeight ?? 0;
-      setContentHeight(current => current.question === question && current.answer === answer && current.tools === tools && current.total === total
-        ? current : { question, answer, tools, total });
+      const group = hasBranches || surface === 'panel' ? questionRef.current?.querySelector<HTMLElement>('.branch-messages') : null;
+      const branches = group?.offsetHeight ?? 0;
+      const branchEditing = !!group?.querySelector('[data-branch-prompt-editor]');
+      setContentHeight(current => current.question === question && current.answer === answer && current.tools === tools
+        && current.total === total && current.branches === branches && current.branchEditing === branchEditing
+        ? current : { question, answer, tools, total, branches, branchEditing });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(questionRef.current);
@@ -103,7 +115,7 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
     // intrinsic content for that layout instead of forcing layout per card.
     if (surface === 'panel') measure();
     return () => observer.disconnect();
-  }, [surface, questionEditing]);
+  }, [surface, questionEditing, hasBranches]);
 
   const cancelDrag = () => {
     const drag = dragRef.current;

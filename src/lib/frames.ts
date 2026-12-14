@@ -70,7 +70,7 @@ export function frameMembers(frame: ThoughtNode, nodes: ThoughtNode[]): ThoughtN
 /** An explicit content scope is geometric, independent of movement settings.
  * Root frames are excluded; callers can explicitly add them for a frame-and-
  * contents operation. Nested frames are included only when requested. */
-export function frameContentIds(nodes: ThoughtNode[], frameIds: string[], includeFrames = false): string[] {
+function frameContentSet(nodes: ThoughtNode[], frameIds: string[], includeFrames: boolean) {
   const roots = new Set(frameIds);
   const members = new Set<string>();
   for (const frame of nodes) {
@@ -79,7 +79,23 @@ export function frameContentIds(nodes: ThoughtNode[], frameIds: string[], includ
       if (!roots.has(member.id) && (includeFrames || !isFrameNode(member))) members.add(member.id);
     }
   }
+  return members;
+}
+
+export function frameContentIds(nodes: ThoughtNode[], frameIds: string[], includeFrames = false): string[] {
+  const members = frameContentSet(nodes, frameIds, includeFrames);
   return nodes.filter(node => members.has(node.id)).map(node => node.id);
+}
+
+/** Counts and selection commands share the same visible, selectable members in graph order. */
+export function selectableFrameContents(nodes: ThoughtNode[], frameIds: string[]) {
+  const selectable = nodes.filter(node => !node.hidden && node.selectable !== false);
+  const members = frameContentSet(selectable, frameIds, true);
+  const nodeIds: string[] = [], nestedIds: string[] = [];
+  for (const node of selectable) {
+    if (members.has(node.id)) (isFrameNode(node) ? nestedIds : nodeIds).push(node.id);
+  }
+  return { nodeIds, frameIds: nestedIds };
 }
 
 /** Fit to one membership snapshot. Resizing a region never transforms its

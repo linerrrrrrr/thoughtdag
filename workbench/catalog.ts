@@ -161,7 +161,7 @@ export const cards: Record<CardId, ComponentCard> = {
 const overlayForCard: Record<string,string> = {
   ProjectSwitcher:'project-menu', CanvasModelMenu:'canvas-model', CanvasFilesPanel:'canvas-files', MoreActions:'more', CanvasLayoutPanel:'layout',
   CanvasDetailControl:'canvas-detail', CanvasChat:'canvas-chat', SearchBar:'canvas-search', FrameNavigationMenu:'frame-nav',
-  DiagnosticsPanel:'diagnostics', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
+  DiagnosticsPanel:'diagnostics', TaskMonitor:'task-monitor', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
   AgentSourcePanel:'draft-source', ApiSourcePanel:'draft-source', ApiModelPanel:'draft-model',
   RecallChip:'recall-menu', NodeContextSources:'node-sources', ArrangeItems:'selection-align', LayerItems:'selection-layers',
   ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',

@@ -1,4 +1,4 @@
-import type { Attachment, Highlight, ThoughtData } from '../types';
+import type { Attachment, Highlight, ThoughtData, ThoughtEdge } from '../types';
 import { isRunnableKind } from '../types';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { attachmentHighlights, highlightOccurrences, renderedHighlightText, visibleHighlights } from './highlight-match';
@@ -6,7 +6,7 @@ import { questionPassages } from './question-passages';
 import { isNotebook } from './notebook';
 import { isHtmlFile } from './html-file';
 import { isPdfPointNote } from './pdf-mark';
-import { isChapterRulerHandle } from './graph';
+import { carriesContext, chapterReferenceHandle, isChapterRulerHandle } from './graph';
 import { isMarkdownAttachment, markdownChapterMarks, markdownLabel, type RulerChapter } from './ruler-chapters';
 import { rulerGeometry } from './canvas-dimensions';
 
@@ -27,6 +27,8 @@ export interface OverviewRulerMark {
   documentMarkId?: string;
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
+  /** Short locators for repeated passages, taken from the same rendered text as the tick. */
+  nearby?: { before: string; after: string };
   htmlAnchor?: Highlight['htmlAnchor'];
   codeBlock?: boolean;
   chapter?: RulerChapter;
@@ -65,8 +67,12 @@ const cache = new WeakMap<ThoughtData, OverviewRulerMark[]>();
 const encode = encodeURIComponent;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
+export function isHighlightRulerHandle(id: string | null | undefined): id is string {
+  return typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id);
+}
+
 export function isOverviewRulerHandle(id: string | null | undefined): boolean {
-  return isChapterRulerHandle(id) || (typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id));
+  return isChapterRulerHandle(id) || isHighlightRulerHandle(id);
 }
 
 /** Older conversations also exposed an answer tick on any attachment that
@@ -116,9 +122,12 @@ function textSection(source: string, highlights: Highlight[], attachmentId?: str
     const needle = mark.text.replace(/\s+/g, ' ').trim();
     let handleIndex = 0;
     for (const { index, occurrence } of highlightOccurrences(rendered, needle, mark.codeBlock)) {
+      const end = index + needle.length;
+      const repeated = occurrence > 0 || rendered.text.indexOf(needle, end) !== -1;
       result.push({
         id: `${PREFIX}text/${encode(attachmentId ?? '')}/${encode(mark.id)}/${handleIndex++}`,
         fraction: (index + needle.length / 2) / rendered.text.length, text: mark.text, source: mark.source, guidanceId: mark.guidanceId, attachmentId, occurrence,
+        ...(repeated && { nearby: { before: rendered.text.slice(Math.max(0, index - 24), index), after: rendered.text.slice(end, end + 24) } }),
       });
     }
   }
@@ -267,6 +276,15 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   marks.sort((a, b) => a.fraction - b.fraction);
   cache.set(data, marks);
   return marks;
+}
+
+/** Resolve the actual passage on the active version. A deleted mark leaves an ordinary wire. */
+export function linkedHighlight(data: ThoughtData, edge: ThoughtEdge): OverviewRulerMark | undefined {
+  if (data.archived || (data.highlightMode !== 'tag' && data.highlightMode !== 'filter')
+    || !isHighlightRulerHandle(edge.sourceHandle) || !carriesContext(edge) || chapterReferenceHandle(edge)) return;
+  const handle = resolveRulerHandle(data, edge.sourceHandle);
+  if (!handle) return;
+  return overviewRulerMarks(data).find(mark => mark.id === handle && mark.text.trim());
 }
 
 /** Read the live source so edits inside a linked chapter reach downstream context. */

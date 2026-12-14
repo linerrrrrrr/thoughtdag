@@ -12,7 +12,7 @@ import { selectionMarkdown, downloadMarkdown } from '../lib/export';
 import { isImeComposing } from '../utils';
 import { useT, t as ti, fmt } from '../i18n';
 import SelectionArrangeMenu, { type ViewportRectGetter } from './SelectionArrangeMenu';
-import FrameSettings, { FrameObjectActions } from './FrameSettings';
+import FrameSettings, { FrameObjectActions, FrameSelectionActions } from './FrameSettings';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
@@ -227,7 +227,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   }
 
   if (!contentNodes.length && !frames.length) return null;
-  const mixedTypes = frames.length > 0 && contentNodes.length > 0;
+  const multiple = frames.length + contentNodes.length > 1;
   const singleNode = contentNodes.length === 1 ? contentNodes[0] : undefined;
   const name = singleNode ? getNodeDisplayName(singleNode.data, t('ctx.unnamedNode')) : '';
   const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
@@ -270,7 +270,15 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     batchDelete(contentIds);
   };
 
+  const arrange = <section className={`px-4 py-3 border-line ${multiple ? 'border-b' : 'border-t space-y-2.5'}`} aria-label={t('arrange.spatialTools')}>
+    {!multiple && <h3 className="text-title font-semibold">{t('format.arrange')}</h3>}
+    <div className="[&>div]:w-full [&>div]:ml-0 [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:border [&>div>button]:border-line [&>div>button]:bg-card [&>div>button:hover]:bg-wash">
+      <SelectionArrangeMenu ids={[...contentIds, ...frames.map(frame => frame.id)]} getViewportRect={getViewportRect} />
+    </div>
+  </section>;
   return <div data-node-format-panel data-node-format-scroll>
+    {multiple && arrange}
+    {frames.length > 0 && <FrameSelectionActions frames={frames} nodeIds={contentIds} />}
     {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={fmt(t('frame.nodeScope'), { n: contentNodes.length })}>
       <div className="px-4 pt-3">
         <h3 className="text-title font-semibold text-ink">{fmt(t('frame.nodeScope'), { n: contentNodes.length })}</h3>
@@ -323,12 +331,6 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       </FrameSettings>
       <FrameObjectActions frames={frames} />
     </section>}
-    <section className="px-4 py-3 border-t border-line space-y-2.5" aria-label={t('arrange.spatialTools')}>
-      <h3 className="text-title font-semibold">{t(mixedTypes ? 'frame.arrangeSelection' : 'format.arrange')}</h3>
-      {mixedTypes && <p className="text-control text-ink-muted">{fmt(t('frame.mixedSelection'), { frames: frames.length, nodes: contentNodes.length })}</p>}
-      <div className="[&>div]:w-full [&>div]:ml-0 [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:border [&>div>button]:border-line [&>div>button]:bg-card [&>div>button:hover]:bg-wash">
-        <SelectionArrangeMenu ids={[...contentIds, ...frames.map(frame => frame.id)]} getViewportRect={getViewportRect} />
-      </div>
-    </section>
+    {!multiple && arrange}
   </div>;
 }

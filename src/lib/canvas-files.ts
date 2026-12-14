@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { useStore } from '../store';
+import { getCanvasStore, useStore } from '../store';
+import type { CanvasStore } from '../store/canvas-sessions';
 import { useProjects } from '../store/projects';
 import type { Attachment, ThoughtNode } from '../types';
 import { t } from '../i18n';
@@ -54,8 +55,11 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
   findRoom?: boolean;
   assertCurrent?: () => void;
   signal?: AbortSignal;
+  session?: CanvasStore;
 } = {}): Promise<ThoughtNode | undefined> {
-  const ownsCanvas = () => !useProjects.getState().switching && useProjects.getState().activeId === canvasId;
+  const store = options.session ?? useStore;
+  const ownsCanvas = () => options.session ? getCanvasStore(canvasId) === options.session
+    : !useProjects.getState().switching && useProjects.getState().activeId === canvasId;
   function assertActive() {
     options.signal?.throwIfAborted();
     options.assertCurrent?.();
@@ -85,12 +89,12 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
       if (office && binding.officeFileId) {
         Object.assign(node.data.attachments[0], { officeFileId: binding.officeFileId, officeNodeId: binding.officeNodeId });
       }
-      const graph = useStore.getState();
+      const graph = store.getState();
       graph.pushHistory();
       const nodes = [...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }];
       graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], position) : nodes);
       graph.pushHistory();
-      attached = useStore.getState().nodes.find(item => item.id === node.id);
+      attached = store.getState().nodes.find(item => item.id === node.id);
       fileTreeChanged();
       return attached;
     });
@@ -104,7 +108,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
         // A cancelled turn cannot publish a new node, but extraction for an
         // already published file must still settle its visible loading state.
         if (!ownsCanvas() || (!attached && options.signal?.aborted)) return;
-        if (attached) useStore.getState().setAttachmentData(node.id, id, patch);
+        if (attached) store.getState().setAttachmentData(node.id, id, patch);
         else if (node.data.attachments?.[0]) Object.assign(node.data.attachments[0], patch);
       } });
     } else {
@@ -116,10 +120,10 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
     // its receipt instead of inviting a second creation after a preview error.
     if (!published || !await published) throw error;
     if (ownsCanvas() && node.data.attachments?.[0]) {
-      useStore.getState().setAttachmentData(node.id, node.data.attachments[0].id, { isExtracting: false });
+      store.getState().setAttachmentData(node.id, node.data.attachments[0].id, { isExtracting: false });
     }
   }
   if (!published && assertActive()) throw new Error(t('attach.readFailed'));
   const result = await published;
-  return result && (ownsCanvas() ? useStore.getState().nodes.find(item => item.id === result.id) ?? result : result);
+  return result && (ownsCanvas() ? store.getState().nodes.find(item => item.id === result.id) ?? result : result);
 }

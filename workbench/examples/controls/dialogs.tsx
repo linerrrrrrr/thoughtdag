@@ -42,6 +42,7 @@ export const Workspace = dialog(WorkspaceSettings, '打开工作区设置', () =
 export const GeneralPage = dialog(WorkspaceSettings, '打开界面设置页', () => ui().setApiKeyModalOpen(true, 'general'));
 export const NodesPage = dialog(WorkspaceSettings, '打开节点设置页', () => ui().setApiKeyModalOpen(true, 'nodes'));
 export const EdgesPage = dialog(WorkspaceSettings, '打开连线设置页', () => ui().setApiKeyModalOpen(true, 'edges'));
+export const HighlightPromptPage = dialog(WorkspaceSettings, '打开高亮分支设置页', () => ui().setApiKeyModalOpen(true, 'highlights'));
 export const ProvidersPage = dialog(WorkspaceSettings, '打开回答模型设置页', () => ui().setApiKeyModalOpen(true, 'providers'));
 export const AgentsPage = dialog(WorkspaceSettings, '打开Agent 设置页', () => ui().setApiKeyModalOpen(true, 'agents'));
 export const JudgePage = dialog(WorkspaceSettings, '打开判断模型设置页', () => ui().setApiKeyModalOpen(true, 'judge'));

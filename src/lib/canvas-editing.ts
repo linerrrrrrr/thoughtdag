@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useStore } from '../store';
 import type { ThoughtNode } from '../types';
-import { regionCandidates, type SelectionRegion, type SelectionTarget } from './canvas-selection';
+import { regionCandidates, targetIds, type SelectionRegion, type SelectionTarget } from './canvas-selection';
 import { useCanvasToolCards } from './canvas-tool-card-store';
 import { selectionHits } from './selection-preview';
 
@@ -39,10 +39,14 @@ function withSelection<T extends { id: string; selected?: boolean }>(items: T[],
 }
 
 export function applyRegionSelection(target: SelectionTarget, ids: string[]) {
-  const selected = new Set(ids);
+  applyObjectSelection(target === 'edges' ? [] : ids, target === 'edges' ? ids : []);
+}
+
+/** Update node and edge flags together so switching kinds cannot leave stale selections. */
+export function applyObjectSelection(spatialIds: string[], edgeIds: string[]) {
   const state = useStore.getState();
-  const nodes = withSelection(state.nodes, target === 'edges' ? null : selected);
-  const edges = withSelection(state.edges, target === 'edges' ? selected : null);
+  const nodes = withSelection(state.nodes, spatialIds.length ? new Set(spatialIds) : null);
+  const edges = withSelection(state.edges, edgeIds.length ? new Set(edgeIds) : null);
   const nodeIds = nodes.filter(node => node.selected).map(node => node.id);
   const selectedNodeId = nodeIds.length === 1 ? nodeIds[0] : null;
   const sameIds = nodeIds.length === state.selectedNodeIds.length && nodeIds.every((id, i) => id === state.selectedNodeIds[i]);
@@ -109,7 +113,7 @@ export const useCanvasEditing = create<{
       get().setSelectionRegion(null);
       return;
     }
-    const ids = candidates[selectionTarget];
+    const ids = targetIds(candidates, selectionTarget);
     if (!ids.length) useCanvasToolCards.getState().active?.suspend();
     applyRegionSelection(selectionTarget, ids);
     set(state => ({ selectionRegionMode: 'editing', propertiesRequest: state.propertiesRequest + 1 }));

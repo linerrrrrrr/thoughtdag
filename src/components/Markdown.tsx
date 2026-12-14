@@ -26,6 +26,7 @@ import { localFileHref, rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-t
 import { ConversationLink } from './ConversationLink';
 import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
+import { rehypeQuestionLines } from '../lib/rehype-question-lines';
 import { remarkRulerHeadings, rulerHeadingAttributes } from '../lib/ruler-heading-navigation';
 import { activeCodexVisuals, isCodexVisualAnswer, parseCodexVisuals } from '../lib/codex-visuals';
 import type { AnswerAssets, Highlight, Reference, ThoughtData } from '../types';
@@ -249,8 +250,8 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveListNumbers, visuals, references, digestPages }: {
-  children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveListNumbers?: boolean; visuals?: Visuals; references?: Reference[];
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, visuals, references, digestPages }: {
+  children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveQuestionLayout?: boolean; visuals?: Visuals; references?: Reference[];
   digestPages?: boolean;
 }) {
   const t = useT();
@@ -263,19 +264,21 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
     if (visualsChanged.length) record(visualsChanged);
     return { ...prepared, passes };
   }, [children, t, visuals]);
+  const multilineQuestion = preserveQuestionLayout && /[\r\n]/.test(prepared.text);
   const plugins = useMemo<PluggableList>(() => {
     const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
+    if (multilineQuestion) list.push(rehypeQuestionLines);
     if (references?.length) list.push([rehypeWebCitations, references]);
     if (digestPages) list.push(rehypeDigestPages);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.length) list.push([rehypeUserHighlights, highlights]);
     return list;
-  }, [highlights, references, digestPages, prepared.passes]);
+  }, [highlights, references, digestPages, prepared.passes, multilineQuestion]);
   return (
     <BaseContext.Provider value={base}>
       <DiagramContext.Provider value={diagrams}>
         <VisualBlocks.Provider value={prepared.blocks}>
-          <ReactMarkdown remarkPlugins={preserveListNumbers ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins} components={prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={safeMarkdownUrl}>
+          <ReactMarkdown remarkPlugins={preserveQuestionLayout ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins} components={prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={safeMarkdownUrl}>
             {prepared.text}
           </ReactMarkdown>
         </VisualBlocks.Provider>

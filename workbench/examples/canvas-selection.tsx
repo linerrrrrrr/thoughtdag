@@ -1,12 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
 import { useNodesInitialized, useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { FrameNavigationMenu } from '../../src/components/FrameNode';
-import FrameSettings, { FrameObjectActions } from '../../src/components/FrameSettings';
+import FrameSettings, { FrameObjectActions, FrameSelectionActions } from '../../src/components/FrameSettings';
 import SelectionArrangeMenu, { ArrangeItems } from '../../src/components/SelectionArrangeMenu';
 import SelectionInspector from '../../src/components/SelectionInspector';
 import SelectionRegion from '../../src/components/SelectionRegion';
 import SelectionResizeControls from '../../src/components/SelectionResizeControls';
-import SelectionTargetControl from '../../src/components/SelectionTargetControl';
+import SelectionTargetControl, { PickedSelectionControl } from '../../src/components/SelectionTargetControl';
 import SelectionToolbar from '../../src/components/SelectionToolbar';
 import NodeContextMenu from '../../src/components/NodeContextMenu';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
@@ -25,6 +25,24 @@ export function FrameNavigationExample() {
 export function FrameSettingsExample() {
   const frame = useFixtureNode('frame');
   return frame && <FrameSettings frames={[frame]}><FrameObjectActions frames={[frame]} /></FrameSettings>;
+}
+function selectFrameAndNote() {
+  useStore.getState().setSelectedNodeIds(['frame', 'note']);
+}
+export function FrameSelectionExample() {
+  const { nodes, frames } = useFixtureSelection();
+  useLayoutEffect(selectFrameAndNote, []);
+  return <>
+    <button type="button" className="wb-canvas-trigger" onClick={selectFrameAndNote}>重选分区和访谈笔记</button>
+    {frames.length > 0 && <FrameSelectionActions frames={frames} nodeIds={nodes.map(node => node.id)} />}
+    <output>{[...frames, ...nodes].map(node => node.data.displayName).join('、')}</output>
+  </>;
+}
+export function PickedSelectionExample() {
+  const selection = useFixtureSelection();
+  useLayoutEffect(selectFrameAndNote, []);
+  return <><PickedSelectionControl selection={selection} />
+    <output>{[...selection.frames, ...selection.nodes].map(node => node.data.displayName).join('、')}</output></>;
 }
 export function FrameActionsExample() {
   const frame = useFixtureNode('frame');
@@ -86,7 +104,7 @@ export function SpringPadExample() {
 export function SelectionTargetExample() {
   const nodes = useStore(state => state.nodes);
   const edges = useStore(state => state.edges);
-  return <><SelectionTargetControl candidates={regionCandidates(region, nodes, edges)} /><Diagram /></>;
+  return <><SelectionTargetControl candidates={regionCandidates({ ...region, frameIds: ['frame'] }, nodes, edges)} /><Diagram view="selection" /></>;
 }
 export function SelectionResizeExample({ withRegion = false }: { withRegion?: boolean }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);

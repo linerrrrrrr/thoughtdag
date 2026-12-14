@@ -23,6 +23,7 @@ import { NodePreferences, InterfacePreferences } from '../CanvasPreferences';
 import EdgeRoutingControls from '../EdgeRoutingControls';
 import { DefaultModelSettings, JudgeToggle, ToolsSettings } from './CanvasModelSettings';
 import OfficeSettings from './OfficeSettings';
+import HighlightPromptSettings from './HighlightPromptSettings';
 import SettingsNavigation from './SettingsNavigation';
 import '../../design-system/settings-spacing.css';
 import './WorkspaceSettings.css';
@@ -323,6 +324,7 @@ export default function WorkspaceSettings() {
               {section === 'office' && <OfficeSettings />}
               {section === 'nodes' && <NodePreferences />}
               {section === 'edges' && <EdgeRoutingControls />}
+              {section === 'highlights' && <HighlightPromptSettings />}
               {section === 'agents' && <>
                 <AgentConnectionSection />
                 {!window.desktop && window.isSecureContext && (window.top === window || window.frameElement)

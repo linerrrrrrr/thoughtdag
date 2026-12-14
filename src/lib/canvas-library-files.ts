@@ -2,7 +2,7 @@ import { useStore } from '../store';
 import { projectStorageKey, refreshProjectIndex, useProjects, type ProjectMeta } from '../store/projects';
 import type { PersistedState } from '../store/types';
 import { t, fmt } from '../i18n';
-import { get } from './disk-storage';
+import { readCanvasSnapshot } from './persistence';
 import { normalizeConversationGraph } from './normalize-graph';
 import { buildCanvasBackup, downloadFile, importNativeCanvas, type CanvasImportResult } from './export';
 import { confirmSensitiveHits, scanNodes, type SensitiveHit } from './sensitive-scan';
@@ -22,7 +22,7 @@ export async function importLibraryCanvas(file: File, folderId: string | null): 
 
 /** Read-only access must not advance the revision used by the live editor. */
 export async function readStoredCanvas(projectId: string): Promise<PersistedState> {
-  const stored = await get(projectStorageKey(projectId));
+  const stored = await readCanvasSnapshot(projectStorageKey(projectId));
   // A new, untouched canvas has a catalog entry before its first graph write.
   if (stored === undefined) return { nodes: [], edges: [], events: [] };
   const decoded = typeof stored === 'string' ? JSON.parse(stored) : stored;

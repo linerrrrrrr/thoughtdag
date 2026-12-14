@@ -22,7 +22,7 @@ try {
         if (args.path === '../ui-store') return { path: 'ui', namespace: 'fixture' };
       });
       b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
-        contents: path === 'store' ? 'export const useStore={getState:()=>globalThis.graph};'
+        contents: path === 'store' ? 'export const getCanvasStore=id=>({getState:()=>globalThis.sessions?.get(id) ?? globalThis.graph});'
           : path === 'projects' ? 'export const useProjects={getState:()=>globalThis.projects};'
             : 'export const useUiStore={getState:()=>({})};', loader: 'js',
       }));
@@ -58,6 +58,13 @@ try {
   original.data.response = 'a';
   projects.projects[0].agentCwd = 'D:/other';
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/other' });
+  globalThis.sessions = new Map([['canvas', graph], ['second', { nodes: [], edges: [] }]]);
+  projects.projects.push({ id: 'second', agentCwd: 'D:/second' });
+  projects.activeId = 'second';
+  delete projects.projects[0].agentCwd;
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/second' });
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent', 'canvas'),
+    { cwd: 'D:/work', forkSession: 'session-1', forkAnchor: 'turn-1' });
 
   const set = (fn) => Object.assign(graph, fn(graph));
   const route = { cwd: 'D:/work', session: 'session-1' };

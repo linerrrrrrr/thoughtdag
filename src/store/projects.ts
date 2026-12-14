@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { get as idbGet, set as idbSet, del as idbDel, updateStoredValue } from '../lib/disk-storage';
-import { useStore } from './index';
+import { activateCanvas, loadCanvas, useStore } from './index';
 import { editedNodesChanged } from './node-measurements';
 import type { StoreState } from './types';
-import { activeAbortControllers } from './streaming';
+import { abortCanvasRuns } from './running-tasks';
+import { discardCanvas, getCanvasStore, onBackgroundCanvasIdle } from './canvas-sessions';
 import { flushPendingWrites } from '../lib/persistence';
 import { resetMemoryWriteCaps } from '../lib/memory';
 import { buildRuleOutRuleIn } from '../lib/paradigms/rule-out-rule-in';
@@ -14,7 +15,7 @@ import { normalizeConversationGraph } from '../lib/normalize-graph';
 import { ensureCanvasWorkspace } from '../lib/canvas-workspace';
 import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
 import { ensureAgentHost } from '../lib/agents/host';
-import { drainPromptImports, reviewPromptReceipts, suspendPromptQueues, watchPromptRuns } from './prompt-queues';
+import { drainPromptImports, reviewPromptReceipts, watchPromptRuns } from './prompt-queues';
 import {
   applyLibraryOrganizationUndo, applyProjectFolderMove, applyProjectFolderOrder, applyProjectPlacement, LibraryOrganizationError,
   orderLibraryProjects, type FolderOrderPlacement, type LibraryOrganizationUndo, type LibraryOrganizationUndoStatus, type ProjectOrderPlacement,
@@ -179,6 +180,7 @@ export function bootProjects(): Promise<void> {
   bootPromise ??= (async () => {
     // The graph store also imports project helpers. Subscribe once both modules are initialized.
     useStore.subscribe(touchProjectOnGraphChange);
+    onBackgroundCanvasIdle(touchProject);
     watchPromptRuns();
     let meta = await idbGet<ProjectIndex>(META_KEY);
     if (!meta || meta.projects.length === 0) {
@@ -196,6 +198,7 @@ export function bootProjects(): Promise<void> {
     }
     useProjects.setState({ projects: meta.projects, folders: meta.folders ?? [], projectOrder: meta.projectOrder, activeId: meta.activeId });
     useStore.persist.setOptions({ name: projectStorageKey(meta.activeId) });
+    activateCanvas(meta.activeId);
     await useStore.persist.rehydrate(); // fires onFinishHydration → App gate opens
     if (!useStore.persist.hasHydrated()) throw new Error('Canvas could not be restored.');
     reviewPromptReceipts(meta.activeId);
@@ -212,19 +215,9 @@ export function bootProjects(): Promise<void> {
 }
 
 // ─── Switching ──────────────────────────────────────────────────
-// Danger window: between setOptions and rehydrate completion, any setState
-// would write the OLD graph under the NEW key. Defenses: abort all streams
-// first (drain), and the `switching` flag disables the switcher UI.
+// Hydrate a separate graph before publishing it. Existing runs keep their
+// original state and storage key throughout this transition.
 let suppressTouch = false;
-
-async function drainGenerations(): Promise<void> {
-  for (const controller of activeAbortControllers.values()) controller.abort();
-  const deadline = Date.now() + 1000;
-  while (activeAbortControllers.size > 0 && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 30));
-  }
-  await new Promise((r) => setTimeout(r, 0)); // let the final abort writes reach the debounce queue
-}
 
 /** Run before the active canvas is swapped out — the canvas record
  *  flushes here so a switch never loses a minute of changes. */
@@ -236,28 +229,32 @@ export async function switchProject(id: string): Promise<void> {
   if (switching || id === activeId || !projects.some((p) => p.id === id)) return;
   useProjects.setState({ switching: true });
   try {
-    if (activeId) suspendPromptQueues(activeId);
     if (activeId) await drainPromptImports(activeId);
-    await drainGenerations();
     await flushPendingWrites();
     const saved = await editIndex(index => index.projects.some(p => p.id === id) ? {
       ...index, activeId: id, projects: index.projects.map(p => p.id === id && p.archived ? { ...p, archived: false } : p),
     } : index);
     if (!saved.projects.some(p => p.id === id)) return;
-    resetMemoryWriteCaps(); // a canvas visit is one memory session (#47)
-    suppressTouch = true;
-    useStore.persist.setOptions({ name: projectStorageKey(id) });
-    await useStore.persist.rehydrate();
-    if (!useStore.persist.hasHydrated()) {
-      useStore.persist.setOptions({ name: activeId ? projectStorageKey(activeId) : LEGACY_KEY });
+    const live = getCanvasStore(id);
+    const next = live ?? await loadCanvas(projectStorageKey(id));
+    if (!next) {
       if (activeId) await editIndex(index => ({ ...index, activeId }));
       toast('error', t('promptQueue.restoreFailed'));
       return;
     }
-    useStore.setState({ selectedNodeId: null, selectedNodeIds: [] });
+    resetMemoryWriteCaps(); // a canvas visit is one memory session (#47)
+    suppressTouch = true;
+    if (live) next.setState(state => ({
+      selectedNodeId: null, selectedNodeIds: [],
+      nodes: state.nodes.map(n => n.selected || n.data.isEditing || n.data.isEditingResponse
+        ? { ...n, selected: false, data: { ...n.data, isEditing: false, isEditingResponse: false,
+          questionEditor: undefined, responseEditor: undefined } } : n),
+      edges: state.edges.map(e => e.selected ? { ...e, selected: false } : e),
+    }));
     // opening IS unarchiving: archived means "hidden from the lists", and
     // a canvas the user just switched to is back in the working set —
     // whether opened from the canvas menu or a source link.
+    activateCanvas(id, next);
     useProjects.setState({ activeId: id });
     reviewPromptReceipts(id);
     void restoreProjectVisuals(id).catch(error => console.warn('[thoughtdag] preview recovery failed:', error));
@@ -379,6 +376,10 @@ export async function renameProject(id: string, name: string): Promise<void> {
 export async function deleteProject(id: string): Promise<void> {
   await leaveProjectIfActive(id);
   const { removeCanvasDocuments } = await import('../lib/managed-document-file');
+  if (useProjects.getState().activeId === id) throw new Error(t('library.actionFailed'));
+  discardCanvas(id);
+  abortCanvasRuns(id);
+  await flushPendingWrites();
   await removeCanvasDocuments(id);
   await idbDel(projectStorageKey(id));
   await editIndex(index => {
@@ -436,14 +437,19 @@ if (import.meta.env.DEV) {
 }
 
 // ─── updatedAt bookkeeping ──────────────────────────────────────
-let touchTimer: ReturnType<typeof setTimeout> | null = null;
+const touchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 function touchProjectOnGraphChange(state: StoreState, prev: StoreState) {
   if (suppressTouch) return;
   if (!editedNodesChanged(state, prev) && state.edges === prev.edges && state.queueEntries === prev.queueEntries) return;
   const { activeId } = useProjects.getState();
-  if (!activeId) return;
-  if (touchTimer) clearTimeout(touchTimer);
-  touchTimer = setTimeout(() => {
-    void patchProject(activeId, { updatedAt: Date.now() }).catch(error => console.warn('[thoughtdag] canvas timestamp:', error));
-  }, 1000);
+  if (activeId) touchProject(activeId);
+}
+
+function touchProject(id: string) {
+  clearTimeout(touchTimers.get(id));
+  touchTimers.set(id, setTimeout(() => {
+    touchTimers.delete(id);
+    if (!useProjects.getState().projects.some(p => p.id === id)) return;
+    void patchProject(id, { updatedAt: Date.now() }).catch(error => console.warn('[thoughtdag] canvas timestamp:', error));
+  }, 1000));
 }

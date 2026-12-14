@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { useStore } from '../../store';
+import { getCanvasStore, useStore } from '../../store';
 import { editProjectAgentSettings, useProjects, type ProjectMeta } from '../../store/projects';
 import { hasCanvasFileHost } from '../canvas-file-layout';
 import { placeTreeFile } from '../canvas-files';
@@ -21,7 +21,11 @@ function activeProject(id: string) {
 /** Resolve the saved version at dispatch, including changes from a disk editor.
  * No directory traversal, graph edge, question rewrite or file edit grant. */
 export async function canvasAgentRules(canvasId: string): Promise<string> {
-  const current = () => rulesNode(activeProject(canvasId), useStore.getState().nodes);
+  const current = () => {
+    const store = getCanvasStore(canvasId);
+    if (!store) throw new DOMException('Canvas unavailable', 'AbortError');
+    return rulesNode(useProjects.getState().projects.find(project => project.id === canvasId), store.getState().nodes);
+  };
   const node = current();
   if (!node) return '';
   let text = node.data.question;

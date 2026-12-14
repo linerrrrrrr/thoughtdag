@@ -27,7 +27,7 @@ const edge = (source, target, data = {}) => ({
 });
 try {
   await build({
-    stdin: { contents: `export * from './lib/edge-edit'; export { buildContext, upstreamFingerprint } from './store/context-builder';`, resolveDir: join(process.cwd(), 'src'), loader: 'ts' },
+    stdin: { contents: `export * from './lib/edge-edit'; export { editPromptText } from './lib/highlight-prompt-text'; export { buildContext, upstreamFingerprint } from './store/context-builder';`, resolveDir: join(process.cwd(), 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent', define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' },
     // The context compiler uses only this pure attachment helper; the
     // attachment upload pipeline itself requires a browser session.
@@ -38,7 +38,7 @@ try {
       }));
     } }],
   });
-  const { applyEdgeSettings, readEdgeSettings, edgeEditRestriction, buildContext, upstreamFingerprint } = await import(pathToFileURL(bundle).href);
+  const { applyEdgeSettings, applyBatchEdgeSettings, readEdgeSettings, edgeEditRestriction, editPromptText, buildContext, upstreamFingerprint } = await import(pathToFileURL(bundle).href);
   const nodes = [node('a'), node('b', { attachments: [{ id: 'att', name: 'evidence.txt', type: 'text/plain', size: 20, content: 'ATTACHMENT EVIDENCE' }] }), node('c')];
   const parent = edge('a', 'b');
   const reference = edge('b', 'c', { isCrossLink: true, createdAt: '2026-11-04', contextOrder: 2 });
@@ -57,6 +57,60 @@ try {
     assert.deepEqual(reference, before, 'the original edge remains immutable');
     assert.deepEqual(result.edge.style, reference.style);
     assert.equal(result.edge.sourceHandle, reference.sourceHandle);
+  });
+  test('a multiline branch instruction edits one wire independently of its appearance and siblings', () => {
+    const ns = [node('a', { highlightMode: 'tag', highlights: [{ id: 'quote', text: 'Answer' }] }),
+      node('b', { response: '' }), node('c', { response: '' })];
+    const wires = ['b', 'c'].map(target => ({
+      ...edge('a', target, { label: 'Keep label', route: 'curve', contextOrder: 2 }), sourceHandle: 'ruler/text//quote/0',
+    }));
+    const original = structuredClone(wires);
+    const prompt = 'First line\n  Indented instruction ' + 'x'.repeat(130);
+    const edited = applyBatchEdgeSettings(ns, wires, [wires[0].id], { highlightPrompt: prompt });
+    assert.ok(edited.ok);
+    assert.deepEqual(wires, original);
+    assert.deepEqual(edited.edges[1], wires[1]);
+    const selected = edited.edges[0];
+    assert.deepEqual(selected.data, { ...wires[0].data, highlightPrompt: prompt });
+    assert.equal(selected.sourceHandle, wires[0].sourceHandle);
+    assert.notEqual(upstreamFingerprint('b', ns, wires), upstreamFingerprint('b', ns, edited.edges));
+    assert.equal(upstreamFingerprint('c', ns, wires), upstreamFingerprint('c', ns, edited.edges));
+    const visual = change(selected, { label: 'New label', route: 'orthogonal' }, ns, edited.edges);
+    assert.ok(visual.ok);
+    assert.equal(visual.semanticChanged, false);
+    assert.equal(visual.edge.data.highlightPrompt, prompt);
+    const reset = change(visual.edge, { highlightPrompt: '  \n  ' }, ns, replace(visual.edge, edited.edges));
+    assert.ok(reset.ok);
+    assert.equal(reset.semanticChanged, true);
+    assert.deepEqual(reset.edge.data, { label: 'New label', route: 'orthogonal', contextOrder: 2 });
+    assert.equal(upstreamFingerprint('b', ns, replace(reset.edge, edited.edges)), upstreamFingerprint('b', ns, wires));
+  });
+  test('range deletion never changes the linked occurrence, including repeated and multiline passages', () => {
+    for (const word of ['斜率', 'A\nB']) {
+      const parts = { before: word + ' ', after: '\n' + word };
+      const value = parts.before + word + parts.after;
+      const right = parts.before.length + word.length;
+      for (let start = 0; start <= value.length; start++) {
+        for (let end = start; end <= value.length; end++) {
+          const edited = editPromptText(parts, word, value.slice(0, start) + value.slice(end), start, start);
+          assert.deepEqual(edited.text, {
+            before: parts.before.slice(0, start) + parts.before.slice(end),
+            after: parts.after.slice(0, Math.max(0, start - right)) + parts.after.slice(Math.max(0, end - right)),
+          });
+        }
+      }
+      const replacement = '关于\n' + word + ' 的设计';
+      assert.deepEqual(editPromptText(parts, word, replacement, replacement.length, 0).text, { before: '关于\n', after: ' 的设计' });
+    }
+  });
+  test('ordinary, inactive and association wires cannot leak a branch instruction', () => {
+    const ns = [node('a', { highlightMode: 'tag', highlights: [{ id: 'quote', text: 'Answer' }] }), node('b', { response: '' })];
+    for (const wire of [parent, { ...parent, sourceHandle: 'ruler/text//deleted/0' },
+      { ...parent, sourceHandle: 'ruler/text//quote/0', data: { isAssociation: true } }]) {
+      const withPrompt = { ...wire, data: { ...wire.data, highlightPrompt: 'UNUSED_INSTRUCTION' } };
+      assert.deepEqual(buildContext('b', ns, [withPrompt]), buildContext('b', ns, [wire]));
+      assert.equal(upstreamFingerprint('b', ns, [withPrompt]), upstreamFingerprint('b', ns, [wire]));
+    }
   });
   test('single-node reference sends only the source Q&A, without an upstream trail or attachments', () => {
     const ctx = buildContext('c', nodes, edges).messages.map((message) => message.content).join('\n');
@@ -175,6 +229,7 @@ try {
     assert.deepEqual(change(reference, { label: 'Edit' }, nodes.slice(0, 2)), { ok: false, error: 'missing-node' });
     assert.deepEqual(change(reference, { route: 'zigzag' }), { ok: false, error: 'invalid-settings' });
     assert.deepEqual(change(reference, { label: 'x'.repeat(121) }), { ok: false, error: 'invalid-settings' });
+    assert.deepEqual(change(reference, { highlightPrompt: [] }), { ok: false, error: 'invalid-settings' });
   });
 } finally {
   unlinkSync(bundle);

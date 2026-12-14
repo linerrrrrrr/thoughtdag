@@ -146,31 +146,117 @@ try {
   const secondProject = await page.evaluate(async () => (await window.__importLive('/src/store/projects.ts')).createProject('Fixture other canvas'));
   await page.waitForFunction(project => window.__projects.getState().activeId === project && !window.__projects.getState().switching, secondProject);
   assert.equal(await state('fit'), undefined, 'The live answer did not enter the new canvas');
-  await page.evaluate(async project => (await window.__importLive('/src/store/projects.ts')).switchProject(project), originalProject);
+  const switchTo = project => page.evaluate(async project => (await window.__importLive('/src/store/projects.ts')).switchProject(project), project);
+  const openTasks = async () => {
+    await page.locator('[data-task-monitor-trigger]').click();
+    await page.locator('[data-task-monitor-panel]').waitFor();
+  };
+  const jump = async project => {
+    await page.locator(`[data-running-task][data-project-id="${project}"][data-node-id="fit"]`).click();
+    await page.waitForFunction(project => window.__projects.getState().activeId === project
+      && window.__store.getState().selectedNodeId === 'fit', project);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.react-flow__node[data-id="fit"]');
+      if (!el) return false;
+      const rect = el.getBoundingClientRect();
+      return Math.abs(rect.x + rect.width / 2 - window.innerWidth / 2) < 10 && rect.y > 0 && rect.y < window.innerHeight;
+    });
+  };
+  const background = '\n\nBackground update on A';
+  if (baseline) await switchTo(originalProject);
+  else {
+    await openTasks();
+    assert.equal(await page.locator('[data-running-task]').count(), 1, 'The empty canvas can reach the previous task');
+    await page.keyboard.press('Escape');
+    await page.evaluate(model => {
+      window.__store.setState({ nodes: [{ id: 'fit', type: 'thought', position: { x: -6000, y: -2000 }, width: 450,
+        data: { question: 'Another canvas with the same node id', response: 'Old B', responses: ['Old B'], responseIndex: 0,
+          isLoading: false, model, executionKind: 'api', highlights: [], attachments: [], tokenCount: 0,
+          includedAttachmentIds: [], excludedAttachmentIds: [] } }] });
+    }, model);
+    const second = await start('fit');
+    write(second, { text: 'Partial B' });
+    write(fit, { text: background });
+    await page.waitForFunction(() => window.__store.getState().nodes[0].data.response === 'Partial B');
+    await openTasks();
+    assert.equal(await page.locator('[data-running-task]').count(), 2);
+    await jump(originalProject);
+    assert.equal((await state('fit')).isLoading, true);
+    assert.equal((await state('fit')).livePromptVersion, liveVersion);
+    assert.equal((await state('fit')).response, initial + append + background);
+    assert.deepEqual((await state('fit')).responses, ['Saved answer fit']);
+    await openTasks();
+    await jump(secondProject);
+    await page.evaluate(() => window.__store.getState().stopGeneration('fit'));
+    await page.waitForFunction(() => !window.__store.getState().nodes[0].data.isLoading);
+    assert.equal((await state('fit')).interruptedResponses.at(-1), true);
+    assert.equal((await state('fit')).response, 'Partial B');
+    await openTasks();
+    assert.equal(await page.locator('[data-running-task]').count(), 1);
+    write(fit, { text: ' finished' });
+    fit.end('data: [DONE]\n\n');
+    await page.locator('[data-running-task]').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    assert.equal((await state('fit')).response, 'Partial B');
+    const preview = await page.evaluate(async id => {
+      const { readStoredCanvas } = await window.__importLive('/src/lib/canvas-library-files.ts');
+      return (await readStoredCanvas(id)).nodes.find(n => n.id === 'fit').data.response;
+    }, originalProject);
+    assert.equal(preview, initial + append + background + ' finished');
+    await page.evaluate(async () => (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated());
+    assert.equal((await state('fit')).response, 'Partial B');
+    await switchTo(originalProject);
+    check('Task navigation centers the selected card, and same-id runs stop, finish and persist independently');
+  }
   await page.waitForFunction(project => window.__projects.getState().activeId === project && !window.__projects.getState().switching, originalProject);
   const restored = await state('fit');
   assert.equal(restored.isLoading, false);
   assert.ok(restored.responses.includes('Saved answer fit'));
-  const switchRecovery = { partialVisible: restored.response === initial + append,
-    partialSaved: restored.responses.at(-1) === initial + append,
+  const expected = baseline ? initial + append : initial + append + background + ' finished';
+  const switchRecovery = { latestVisible: restored.response === expected,
+    latestSaved: restored.responses.at(-1) === expected,
     previousVersionVisible: restored.response === 'Saved answer fit',
     interrupted: restored.interruptedResponses?.at(-1) ?? false };
-  assert.ok(switchRecovery.partialVisible || switchRecovery.previousVersionVisible);
+  assert.ok(switchRecovery.latestVisible || switchRecovery.previousVersionVisible);
   if (!baseline) {
     assert.ok(liveVersion);
-    assert.deepEqual(restored.responses, ['Saved answer fit', initial + append]);
+    assert.deepEqual(restored.responses, ['Saved answer fit', expected]);
     assert.equal(restored.response, restored.responses[restored.responseIndex]);
-    assert.ok(switchRecovery.partialVisible && switchRecovery.partialSaved && switchRecovery.interrupted);
+    assert.ok(switchRecovery.latestVisible && switchRecovery.latestSaved && !switchRecovery.interrupted);
     assert.equal(restored.promptVersions[restored.responseIndex], liveVersion);
     assert.equal(restored.livePromptVersion, undefined);
     await page.evaluate(() => window.__store.getState().navigateVersion('fit', 'prev'));
     assert.equal((await state('fit')).response, 'Saved answer fit');
     await page.evaluate(() => window.__store.getState().navigateVersion('fit', 'next'));
-    assert.equal((await state('fit')).response, initial + append);
+    assert.equal((await state('fit')).response, expected);
+
+    await switchTo(secondProject);
+    const deleted = await start('fit');
+    write(deleted, { text: 'Discard this run' });
+    await page.waitForFunction(() => window.__store.getState().nodes[0].data.response === 'Discard this run');
+    await page.evaluate(() => window.__rf.setViewport({ x: 90, y: 100, zoom: 1 }, { duration: 0 }));
+    await openTasks();
+    await jump(secondProject);
+    await switchTo(originalProject);
+    await page.evaluate(async id => (await window.__importLive('/src/store/projects.ts')).deleteProject(id), secondProject);
+    await openTasks();
+    assert.equal(await page.locator('[data-running-task]').count(), 0);
+    deleted.end('data: [DONE]\n\n');
+    await frame();
+    const deletedGraph = await page.evaluate(async id => {
+      const { projectStorageKey } = await window.__importLive('/src/store/projects.ts');
+      await (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites();
+      return (await window.__importLive('/src/lib/disk-storage.ts')).get(projectStorageKey(id));
+    }, secondProject);
+    assert.equal(deletedGraph, undefined);
+    assert.equal((await state('fit')).response, expected);
+    check('Same-canvas navigation finds an offscreen node and deleting its canvas cancels only that canvas without restoring it');
   }
   console.log('INFO project switch recovery', JSON.stringify(switchRecovery));
   assert.deepEqual(errors, []);
-  check('Switching canvases stops the stream, keeps projects isolated, and preserves the previous committed answer');
+  check('Switching canvases keeps projects isolated and preserves the previous committed answer');
   await writeFile(output, JSON.stringify({ status: 'pass', checks, errors, switchRecovery,
     fit: { before: shortFit.height, after: tallFit.height } }, null, 2));
 } catch (error) {

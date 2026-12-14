@@ -11,7 +11,9 @@ const temporary = mkdtempSync(join(tmpdir(), 'tdag-frame-settings-'));
 const bundle = join(temporary, 'frame-settings.mjs');
 const stubs = {
   'condense-guard': 'export const condenseGuard = () => false;',
-  'ui-store': 'export const toast = () => "";',
+  'ui-store': 'export const toast = () => ""; export const useUiStore = { getState: () => ({}) };',
+  'use-models': 'export const getCachedModels = () => null;',
+  'agent-runtime': 'export const runtimeOf = () => null;',
   i18n: 'export const t = key => key; export const fmt = text => text;',
   'context-builder': 'export const referenceBlockContent = () => ""; export const upstreamFingerprint = () => ""; export const buildContext = () => ({messages: []});',
   streaming: 'export const activeAbortControllers = new Map();',
@@ -34,13 +36,14 @@ try {
       export const makeStore = () => create((...args) => ({ ...createNodeSlice(...args), ...createHistorySlice(...args), events: [], logEvent: () => {} }));
     `, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
+    loader: { '.css': 'empty' },
     define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' },
     plugins: [{ name: 'unrelated-runtime-stubs', setup(builder) {
-      builder.onResolve({ filter: /(condense-guard|ui-store|i18n|context-builder|streaming|stale-judge|projects)$/ }, args => ({ path: args.path.split('/').pop(), namespace: 'stub' }));
+      builder.onResolve({ filter: /(condense-guard|ui-store|use-models|agent-runtime|i18n|context-builder|streaming|stale-judge|projects)$/ }, args => ({ path: args.path.split('/').pop(), namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { makeStore, frameMembers, frameContentIds, fittedFrameRect, resolveCarriedNodeIds } = await import(pathToFileURL(bundle).href);
+  const { makeStore, frameMembers, frameContentIds, selectableFrameContents, fittedFrameRect, resolveCarriedNodeIds } = await import(pathToFileURL(bundle).href);
   const card = (id, x, y, width = 120, height = 80, data = {}) => ({
     id, type: 'thought', position: { x, y }, width, height,
     data: { question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
@@ -114,6 +117,46 @@ try {
     assert.deepEqual(store.getState().selectedNodeIds, ['f', 'inner', 'a', 'b']);
     assert.equal(store.getState().edges, edges);
     assert.equal(store.getState().historyIndex, 0);
+  });
+  test('expanding mixed picks retains outside nodes and adds shared and nested members once in graph order', () => {
+    const nodes = [
+      card('left', -300, 100), frame('first', 0, 0, 500, 400, { frameCarry: false }),
+      card('shared', 240, 100), frame('inner', 220, 80, 240, 250), card('right', 850, 100),
+      frame('second', 200, 0, 500, 400), card('inside', 580, 320), card('partial', 640, 100),
+    ];
+    const edges = [{ id: 'link', source: 'left', target: 'inside', selected: true }];
+    const store = start(nodes, edges);
+    const frames = ['second', 'first', 'first'];
+    const picks = ['right', 'left', 'shared', ...frames];
+    store.getState().setSelectedNodeIds(picks);
+    assert.deepEqual(selectableFrameContents(nodes, frames), { nodeIds: ['shared', 'inside'], frameIds: ['inner'] });
+    assert.deepEqual(selectableFrameContents(nodes, [...frames, 'inner']).frameIds, []);
+    store.getState().selectFrameContents(frames, true, store.getState().selectedNodeIds);
+    assert.deepEqual(store.getState().selectedNodeIds, ['left', 'first', 'shared', 'inner', 'right', 'second', 'inside']);
+    store.getState().selectFrameContents(frames, false, [...picks, 'missing']);
+    assert.deepEqual(store.getState().selectedNodeIds, ['left', 'shared', 'right', 'inside']);
+    assert.deepEqual(nodeIds(store.getState().nodes.filter(node => node.selected)), store.getState().selectedNodeIds);
+    assert.equal(store.getState().selectedNodeId, null);
+    assert.equal(store.getState().edges, edges);
+    assert.equal(store.getState().historyIndex, 0);
+    store.getState().selectFrameContents(frames);
+    assert.deepEqual(store.getState().selectedNodeIds, ['shared', 'inside']);
+  });
+  test('frame counts and selection skip hidden and disabled objects without changing geometric membership', () => {
+    const nodes = [
+      frame('f'), card('visible', 30, 120), { ...card('hidden', 60, 200), hidden: true },
+      { ...card('disabled', 60, 320), selectable: false }, { ...frame('nested', 20, 80, 300, 400), selectable: false },
+      { ...frame('other', 1000), hidden: true }, card('unrelated', 1100, 120), { ...card('outside', 2000, 80), selectable: false },
+    ];
+    const frames = ['f', 'other'];
+    assert.deepEqual(selectableFrameContents(nodes, frames), { nodeIds: ['visible'], frameIds: [] });
+    const store = start(nodes);
+    store.getState().selectFrameContents(frames, true, ['hidden', 'outside', 'disabled']);
+    assert.deepEqual(store.getState().selectedNodeIds, ['f', 'visible']);
+    store.getState().selectFrameContents(frames);
+    assert.equal(store.getState().selectedNodeId, 'visible');
+    assert.deepEqual(frameContentIds(nodes, ['f'], true), ['visible', 'hidden', 'disabled', 'nested']);
+    assert.deepEqual(resolveCarriedNodeIds(nodes, ['f']), ['f', 'visible', 'hidden', 'disabled', 'nested']);
   });
   test('frame properties affect only frames, keep mixed names, and commit one undo step', () => {
     const nodes = [frame('f1'), frame('f2', 800), card('a', 80, 140)];

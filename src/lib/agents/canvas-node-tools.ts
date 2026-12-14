@@ -1,11 +1,12 @@
-import { useStore } from '../../store';
+import { getCanvasStore } from '../../store';
+import type { CanvasStore } from '../../store/canvas-sessions';
 import { useProjects } from '../../store/projects';
 import { isRunnableKind, type RunnableKind, type ThoughtNode } from '../../types';
 import type { ContextMessage } from '../api';
 import { condenseGuard } from '../condense-guard';
 import { saveContentNodeSource, spawnContentNode } from '../content';
 import { resolveNodeNumberReferences } from '../node-numbers';
-import { useRunnableTasks } from '../runnable-node';
+import { runnableTaskKey, useRunnableTasks } from '../runnable-node';
 import { runnableRecord } from '../runnable-record';
 import { useUiStore } from '../ui-store';
 import { nodeDraftKey } from '../node-draft-key';
@@ -78,9 +79,12 @@ interface ReadVersion {
 /** Bind a tool session to the requesting canvas turn. Only the compiled
  * context, the person's explicit references and this turn's newly created
  * nodes may enter it. Numbers resolve to stable IDs when access is granted. */
-export function createCanvasNodeTools(canvasId: string, nodeId: string, question: string, messages: readonly ContextMessage[], signal?: AbortSignal) {
+export function createCanvasNodeTools(canvasId: string, nodeId: string, question: string, messages: readonly ContextMessage[],
+  signal?: AbortSignal, session?: CanvasStore) {
+  const original = session ?? getCanvasStore(canvasId);
+  if (!original) throw new Error('This canvas turn is no longer available.');
   const allowed = new Set<string>();
-  const byId = new Map(useStore.getState().nodes.map(node => [node.id, node]));
+  const byId = new Map(original.getState().nodes.map(node => [node.id, node]));
   for (const message of messages) {
     const origin = message.canvasSource;
     const id = origin?.nodeId ?? origin?.refSourceId;
@@ -107,12 +111,14 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
   function currentCanvas() {
     signal?.throwIfAborted();
     const project = useProjects.getState();
-    const state = useStore.getState();
-    const owner = state.nodes.find(node => node.id === nodeId);
-    if (isViewerMode || project.switching || project.activeId !== canvasId || !owner) {
+    const store = getCanvasStore(canvasId);
+    if (isViewerMode || !store || store !== original || (!session && (project.switching || project.activeId !== canvasId))) {
       throw new Error('This canvas turn is no longer available.');
     }
-    return { state, owner };
+    const state = store.getState();
+    const owner = state.nodes.find(node => node.id === nodeId);
+    if (!owner) throw new Error('This canvas turn is no longer available.');
+    return { state, owner, store };
   }
 
   function grantReferences(text: string) {
@@ -141,7 +147,7 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
 
   function execute(name: string, input: unknown, assertTurnCurrent?: () => void) {
     assertTurnCurrent?.();
-    const { state, owner } = currentCanvas();
+    const { state, owner, store } = currentCanvas();
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected a JSON object.');
     const args = input as Record<string, unknown>;
     if (name === 'canvas_list_nodes') {
@@ -177,7 +183,7 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
         if (!validCanvasPath(args.filePath)) throw new Error('Supply filePath relative to the visible canvas folder, using forward slashes.');
         assertCurrent();
         return placeTreeFile(canvasId, args.filePath, owner.position, {
-          displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true, assertCurrent, signal,
+          displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true, assertCurrent, signal, session,
         }).then(node => {
           if (!node) throw new Error('The file was not placed on the canvas.');
           allowed.add(node.id);
@@ -189,9 +195,9 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
       if (condenseGuard()) throw new Error('Canvas edits are currently locked.');
       const id = spawnContentNode(kind, owner.position, {
         question: source, displayName: displayName?.replace(/\s+/g, ' ').trim(), findRoom: true,
-      });
+      }, store.getState);
       allowed.add(id);
-      return read(useStore.getState().nodes.find(node => node.id === id)!, kind);
+      return read(store.getState().nodes.find(node => node.id === id)!, kind);
     }
     if (name !== 'canvas_read_node' && name !== 'canvas_edit_node') throw new Error('Unknown canvas tool.');
     if (!Number.isSafeInteger(args.nodeNumber) || Number(args.nodeNumber) < 1) throw new Error('Supply a positive integer nodeNumber.');
@@ -221,8 +227,10 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
         const result = fileNodeResult({ ...live, data: { ...live.data, attachments: live.data.attachments.map(item =>
           item.id === attachments[0].id ? { ...item, treePath: file.relativePath ?? item.treePath, nodeFileRevision: file.revision } : item) } });
         qa.remember(live, result.revision);
-        return isHtmlFile(attachments[0])
-          ? { ...result, htmlPreview: htmlPreview(live.id, result.attachmentId, result.revision) } : result;
+        if (!isHtmlFile(attachments[0])) return result;
+        const project = useProjects.getState();
+        return { ...result, htmlPreview: !project.switching && project.activeId === canvasId
+          ? htmlPreview(live.id, result.attachmentId, result.revision) : { status: 'unavailable' } };
       });
     }
     if (!editableKind(kind)) throw new Error('This node does not have an editable source.');
@@ -241,13 +249,13 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     if (source !== undefined && source !== node.data.question) {
       const key = kind === 'markdown' ? nodeDraftKey('markdown', canvasId, node.id) : `runnable:${canvasId}:${node.id}`;
       if (drafts[key] !== undefined || node.data.isEditing) throw new Error('This node has an open source edit. Its draft must be resolved first.');
-      if (useRunnableTasks.getState().active.has(node.id)) throw new Error('This node is running. Retry after the run finishes.');
+      if (useRunnableTasks.getState().active.has(runnableTaskKey(canvasId, node.id))) throw new Error('This node is running. Retry after the run finishes.');
     }
     if (displayName !== undefined && drafts[nodeDraftKey('node-metadata-title', canvasId, node.id)] !== undefined) {
       throw new Error('This node has an open title edit. Its draft must be resolved first.');
     }
-    if (!saveContentNodeSource(node.id, kind, source ?? node.data.question, displayName)) throw new Error('Canvas edits are currently locked.');
-    const saved = useStore.getState().nodes.find(item => item.id === node.id)!;
+    if (!saveContentNodeSource(node.id, kind, source ?? node.data.question, displayName, state)) throw new Error('Canvas edits are currently locked.');
+    const saved = store.getState().nodes.find(item => item.id === node.id)!;
     if (isRunnableKind(kind) && saved.data.question !== node.data.question) {
       recordAgentSourceEdit(canvasId, node.id, node.data.question, saved.data.question);
     }

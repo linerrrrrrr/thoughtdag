@@ -77,20 +77,22 @@ import DiagnosticsPanel from './components/DiagnosticsPanel';
 import MaterialReader from './components/MaterialReader';
 import { NativeGraphSource } from './lib/canvas-html-native-source';
 import ProjectSwitcher from './components/ProjectSwitcher';
+import TaskMonitor from './components/TaskMonitor';
+import type { RunningTask } from './store/running-tasks';
 import { stripTransient, useStore } from './store';
 import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
-import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionTarget } from './lib/canvas-selection';
+import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionKind } from './lib/canvas-selection';
 import { useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
 import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
 import type { ArrangeRect } from './lib/arrange-selection';
 import { nodeLayerIndices } from './lib/node-layer';
-import { useProjects, adoptImportedProject, markInstantiatedFrom } from './store/projects';
+import { useProjects, switchProject, adoptImportedProject, markInstantiatedFrom } from './store/projects';
 import { projectStorageKey } from './store/projects';
 import { set as idbSet } from './lib/disk-storage';
 import { instantiateParadigm } from './lib/paradigm';
@@ -175,11 +177,12 @@ export default function App() {
   const reviewExit = useSyncExternalStore(subscribeExitReview, exitReviewRequested);
   const [hydrated, setHydrated] = useState(isViewerMode || useStore.persist.hasHydrated());
   useEffect(() => {
+    if (hydrated) return;
     const unsubscribe = useStore.persist.onFinishHydration(() => setHydrated(true));
     // Hydration can finish between the initial render and this subscription.
     if (useStore.persist.hasHydrated()) setHydrated(true);
     return unsubscribe;
-  }, []);
+  }, [hydrated]);
   useEffect(() => {
     if (hydrated && !isViewerMode) return watchNodeFiles();
   }, [hydrated]);
@@ -467,6 +470,7 @@ function Canvas() {
   // After a project switch (from the switcher or the landing shortcuts):
   // reset the recenter baseline and refit the viewport.
   const projectFitTimer = useRef<number | undefined>(undefined);
+  const newNodeTimer = useRef<number | undefined>(undefined);
   const afterProjectSwitch = useCallback(() => {
     anchorResolver.current.clear();
     useCanvasEditing.getState().reset();
@@ -715,11 +719,14 @@ function Canvas() {
     if (nodes.length > prevNodeCount.current && rfInstance.current) {
       const newest = nodes[nodes.length - 1];
       if (newest && !newest.data.promptReservation && newest.data.initialDraftText === undefined) {
-        setTimeout(() => centerNode(newest, { zoom: 1, duration: 400, offX: 220 }), 100);
+        window.clearTimeout(newNodeTimer.current);
+        newNodeTimer.current = window.setTimeout(() => {
+          if (useProjects.getState().activeId === activeProjectId) centerNode(newest, { zoom: 1, duration: 400, offX: 220 });
+        }, 100);
       }
     }
     prevNodeCount.current = nodes.length;
-  }, [nodes, centerNode]);
+  }, [nodes, centerNode, activeProjectId]);
 
   // Apply React Flow changes against the LIVE store state, never the render
   // closure: a click that both mutates a node (e.g. submitting a human turn)
@@ -988,6 +995,37 @@ function Canvas() {
       canvasSelection.frames.map(frame => frame.id).sort(), selectedEdges.map(edge => edge.id).sort()]) : '';
   const { open: showProperties, close: closeProperties } = useCanvasSelectionCard(selectionKey,
     !isViewerMode && selectionRegionMode !== 'selected', propertiesRequest);
+  async function locateTask({ projectId, nodeId }: RunningTask) {
+    try {
+      if (projectId !== useProjects.getState().activeId) await switchProject(projectId);
+      const state = useStore.getState();
+      const node = state.nodes.find(n => n.id === nodeId);
+      if (useProjects.getState().activeId !== projectId || !node) {
+        toast('error', t('memory.sourceUnavailable'));
+        return;
+      }
+      window.clearTimeout(projectFitTimer.current);
+      window.clearTimeout(newNodeTimer.current);
+      prevNodeCount.current = state.nodes.length;
+      useCanvasEditing.getState().detachSelectionRegion();
+      if (state.edges.some(edge => edge.selected)) state.setEdges(state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge));
+      state.setSelectedNodeId(nodeId);
+      // Let the new graph and workspace width reach React Flow. A tall answer
+      // should land with its header and progress in view.
+      requestAnimationFrame(() => {
+        const flow = rfInstance.current;
+        if (!flow || useProjects.getState().activeId !== projectId || useStore.getState().selectedNodeId !== nodeId) return;
+        closeProperties();
+        const bounds = flow.getNodesBounds([nodeId]);
+        const width = bounds.width || node.width || 520;
+        const height = Math.min(bounds.height || 280, 420);
+        const zoom = Math.min(screenZoom(1), (canvasRef.current?.clientWidth || window.innerWidth) * 0.85 / width);
+        void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom, duration: 300 });
+      });
+    } catch {
+      toast('error', t('library.actionFailed'));
+    }
+  }
   const showLayoutPanel = useCanvasToolCard('layout', layoutOpen && !isViewerMode,
     () => {
       if (layoutPanelRef.current) layoutPanelRef.current.close();
@@ -1034,9 +1072,13 @@ function Canvas() {
         e.preventDefault();
         const st = useStore.getState();
         const editing = useCanvasEditing.getState();
-        const selectedKinds = new Set<SelectionTarget>();
-        if (editing.selectionRegionMode !== 'inactive') selectedKinds.add(editing.selectionTarget);
-        else {
+        const selectedKinds = new Set<SelectionKind>();
+        if (editing.selectionRegionMode !== 'inactive') {
+          if (editing.selectionTarget === 'spatial') {
+            selectedKinds.add('nodes');
+            selectedKinds.add('frames');
+          } else selectedKinds.add(editing.selectionTarget);
+        } else {
           for (const node of st.nodes) if (st.selectedNodeIds.includes(node.id)) selectedKinds.add(isFrameNode(node) ? 'frames' : 'nodes');
           if (st.edges.some(edge => edge.selected)) selectedKinds.add('edges');
         }
@@ -1268,13 +1310,14 @@ function Canvas() {
   const inspectedTarget = useContextInspection(state => state.targetId);
   const inspectedEdgeId = useContextInspection(state => state.activeEdgeId);
   const inspectedSource = edges.find(edge => edge.id === inspectedEdgeId && edge.target === inspectedTarget && carriesContext(edge))?.source;
-  // Context Focus uses the same intake rules for one or several targets.
+  // Mixed spatial picks are for arranging the canvas. Dimming unrelated
+  // conversations here would obscure the very frame contents being picked.
   const focusSets = useMemo(() => {
-    if (inspectedTarget || layoutOpen || edges.some(edge => edge.selected)) return null;
+    if (inspectedTarget || layoutOpen || canvasSelection.frames.length || edges.some(edge => edge.selected)) return null;
     const ids = selectedNodeIds.length ? selectedNodeIds : selectedNodeId ? [selectedNodeId] : [];
     const focus = contextFocusForSelection(ids, nodes, edges);
     return focus.targets.size ? focus : null;
-  }, [selectedNodeId, selectedNodeIds, nodes, edges, layoutOpen, inspectedTarget]);
+  }, [selectedNodeId, selectedNodeIds, nodes, edges, layoutOpen, inspectedTarget, canvasSelection.frames.length]);
 
   const [groupOffset, setGroupOffset] = useState<GroupOffset | null>(null);
   // Preview overlays only geometry and visual defaults: streamed content stays live.
@@ -1798,6 +1841,7 @@ function Canvas() {
         </CanvasToolbarOverflowAction>
       )}>
         {!isParadigm && <ModelPicker />}
+        <TaskMonitor onLocate={locateTask} />
         <div className="canvas-toolbar-group canvas-toolbar-context">
         {isParadigm && (
           <>

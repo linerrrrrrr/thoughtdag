@@ -38,7 +38,7 @@ const one = async name => {
   const panel = await card(name).boundingBox();
   const header = await card('canvas-header').boundingBox();
   const anchor = await card(rightCards.has(name) ? 'top-toolbar' : 'project-switcher').boundingBox();
-  const preferredWidth = name === 'project-menu' ? 400 : 320;
+  const preferredWidth = name === 'project-menu' ? 400 : name === 'task-monitor-panel' ? 376 : 320;
   assert.equal(Math.round(panel.width), preferredWidth * uiScale, name);
   assert.ok(Math.abs(panel.y - (header.y + header.height + 16 * uiScale)) <= 1, `${name} below toolbar`);
   assert.ok(rightCards.has(name)
@@ -107,6 +107,7 @@ try {
   assert.equal(await card('project-switcher').locator('[data-model-picker-trigger]').count(), 1);
   assert.equal(await card('project-switcher').locator('[data-connection-entry]').count(), 0);
   assert.equal(await card('top-toolbar').locator('[data-model-picker-trigger]').count(), 0);
+  assert.equal(await card('project-switcher').locator('[data-task-monitor-trigger]').count(), 1);
   for (const entry of ['search-entry', 'chat-entry', 'frame-nav-trigger', 'canvas-detail-trigger', 'toolbar-more']) {
     assert.equal(await card('project-switcher').locator(`[data-${entry}]`).count(), 0, entry);
     assert.equal(await card('top-toolbar').locator(`[data-${entry}]`).count(), 1, entry);
@@ -331,6 +332,38 @@ try {
     }
   }
   check('desktop retains the independent reader; narrow windows collapse it and keep tool cards accessible');
+  await page.evaluate(() => {
+    window.__usageReads = 0;
+    window.desktopAgents = { ...window.desktopAgents, codexUsage: async () => {
+      if (++window.__usageReads > 1) return null;
+      return { planType: 'plus', credits: { balance: '12.5', unlimited: false }, windows: [
+        { remainingPercent: 0, windowMinutes: 300, resetsAt: 1800267300 },
+        { remainingPercent: 63, windowMinutes: 10080, resetsAt: null },
+      ] };
+    } };
+  });
+  await card('layout-entry').click(); await one('canvas-layout-panel');
+  await card('task-monitor-trigger').click(); await one('task-monitor-panel');
+  assert.equal(await card('running-task').count(), 0);
+  await card('task-usage-window').first().waitFor();
+  assert.match(await card('task-usage-window').first().innerText(), /0%/);
+  assert.match(await card('task-usage-window').last().innerText(), /63%/);
+  assert.match(await card('task-usage').innerText(), /12\.5/);
+  await card('task-usage-refresh').click();
+  await card('task-usage').getByRole('status').waitFor();
+  assert.equal(await card('task-usage-window').count(), 0);
+  await page.setViewportSize({ width: 240, height: 540 });
+  await page.waitForTimeout(300);
+  assert.equal(await card('task-monitor-trigger').isVisible(), true);
+  const monitor = await card('task-monitor-panel').boundingBox();
+  assert.ok(monitor.x >= 0 && monitor.x + monitor.width <= 240);
+  await page.keyboard.press('Escape'); await none();
+  assert.equal(await card('task-monitor-trigger').evaluate(el => el === document.activeElement), true);
+  await card('task-monitor-trigger').click();
+  await card('task-monitor-panel').waitFor();
+  await card('toolbar-more').click();
+  await page.keyboard.press('Escape'); await none();
+  check('the task monitor handles zero and unavailable usage and stays on the left in narrow windows');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   assert.equal(await page.evaluate(() => window.__maxVisibleCards), 1);

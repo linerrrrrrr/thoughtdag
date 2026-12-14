@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
@@ -15,8 +16,8 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/overview-presentation';
 await mkdir(output, { recursive: true });
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5201';
-const { context, close } = await documentBrowser(appUrl, { executablePath, viewport: { width: 1600, height: 1100 }, locale: 'zh-CN', reducedMotion: 'reduce' });
-const page = await context.newPage();
+const { context, close } = await documentBrowser(appUrl, { executablePath, viewport: { width: 1600, height: 1100 }, locale: 'zh-CN', reducedMotion: 'reduce', serviceWorkers: 'block' });
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(15000);
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));

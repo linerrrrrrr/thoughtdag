@@ -426,7 +426,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       onFinish={cancel => { if (gesture.current?.direction === 'pad') finish(cancel); }}
       onNudge={(dx, dy) => nudge('bottom-right', dx, dy)} />}
   </div>
-    {!region && <SelectionRegionResizeHandle region={{ rect: bounds }} fittedTarget={moveRoots.every(isFrameNode) ? 'frames' : 'nodes'}
+    {!region && <SelectionRegionResizeHandle region={{ rect: bounds }}
+      fittedTarget={moveRoots.every(isFrameNode) ? 'frames' : moveRoots.some(isFrameNode) ? 'spatial' : 'nodes'}
       style={canvasBoundsStyle(bounds)} onPreviewRect={setRangePreview} />}
   </>, viewportPortal);
 }

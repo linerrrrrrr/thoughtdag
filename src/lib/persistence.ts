@@ -1,5 +1,5 @@
 import {
-  getCanvasForEditing, saveEditedCanvas, del as idbDel, flushDiskWrites,
+  getCanvasForEditing, saveEditedCanvas, get as idbGet, del as idbDel, flushDiskWrites,
   getDiskWriteStatus, getDiskWriteVersion, retryFailedSettingsWrites, subscribeDiskWrites, type LocalSaveStatus,
 } from './disk-storage';
 import { blockWindowUnload } from './window-exit';
@@ -11,10 +11,12 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware';
 // Page hide and visibility changes attempt a final asynchronous flush.
 const WRITE_DELAY_MS = 1000;
 
-let pending: { name: string; value: unknown } | null = null;
-let timer: ReturnType<typeof setTimeout> | null = null;
-let activeWrite: Promise<void> | null = null;
-let canvasWriteFailed = false;
+// Independent debounce windows keep one busy stream from displacing or
+// indefinitely postponing another canvas's final answer.
+const pending = new Map<string, unknown>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const activeWrites = new Map<string, Promise<void>>();
+const failed = new Set<string>();
 const autosaveHolds = new Set<symbol>();
 const canvasWriteListeners = new Set<() => void>();
 let canvasWriteVersion = 0;
@@ -28,9 +30,9 @@ export const getLocalSaveVersion = () => canvasWriteVersion + getDiskWriteVersio
 
 export function getLocalSaveStatus(): LocalSaveStatus {
   const disk = getDiskWriteStatus();
-  if (activeWrite || disk === 'saving' || (pending && !canvasWriteFailed)) return 'saving';
+  if (activeWrites.size || disk === 'saving' || pending.size > failed.size) return 'saving';
   if (disk === 'conflict' || disk === 'failed') return disk;
-  return canvasWriteFailed ? 'failed' : 'saved';
+  return failed.size ? 'failed' : 'saved';
 }
 
 export function subscribeLocalSaveStatus(listener: () => void): () => void {
@@ -39,15 +41,24 @@ export function subscribeLocalSaveStatus(listener: () => void): () => void {
   return () => { canvasWriteListeners.delete(listener); stopDisk(); };
 }
 
-function scheduleAutosave() {
-  if (timer) clearTimeout(timer);
-  timer = pending && !autosaveHolds.size ? setTimeout(flush, WRITE_DELAY_MS) : null;
+function cancelTimer(name: string) {
+  clearTimeout(timers.get(name));
+  timers.delete(name);
+}
+
+function scheduleAutosave(name: string) {
+  cancelTimer(name);
+  if (!autosaveHolds.size && !failed.has(name)) {
+    timers.set(name, setTimeout(() => {
+      void flushCanvas(name).catch(reportSaveError);
+    }, WRITE_DELAY_MS));
+  }
 }
 
 /** Newly visible nodes can report their measured size while the camera moves.
  * Keep an already scheduled graph write off that frame, including its encoding. */
 export function postponeCanvasAutosave() {
-  if (timer) scheduleAutosave();
+  pending.forEach((_, name) => scheduleAutosave(name));
 }
 
 /** Delay timer-driven serialization during a pointer gesture. Project switches,
@@ -55,50 +66,63 @@ export function postponeCanvasAutosave() {
 export function deferCanvasAutosave() {
   const hold = Symbol();
   autosaveHolds.add(hold);
-  scheduleAutosave();
-  return () => { if (autosaveHolds.delete(hold)) scheduleAutosave(); };
+  timers.forEach((_, name) => cancelTimer(name));
+  return () => { if (autosaveHolds.delete(hold)) postponeCanvasAutosave(); };
 }
 
-export function flushPendingWrites(): Promise<void> {
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
-  if (pending) {
-    const snapshot = pending;
-    pending = null;
-    const write = saveEditedCanvas(snapshot.name, snapshot.value);
-    activeWrite = write;
-    canvasWriteFailed = false;
+function flushCanvas(name: string): Promise<void> {
+  cancelTimer(name);
+  if (pending.has(name)) {
+    const snapshot = pending.get(name);
+    pending.delete(name);
+    const write = saveEditedCanvas(name, snapshot);
+    activeWrites.set(name, write);
+    failed.delete(name);
     void write.then(() => {
-      if (activeWrite === write) activeWrite = null;
+      if (activeWrites.get(name) === write) activeWrites.delete(name);
       notifyCanvasWrites();
     }, () => {
       // A later flush retries a failed save. Never replace a newer edit.
-      if (activeWrite === write) {
-        activeWrite = null;
-        if (!pending) {
-          pending = snapshot;
-          canvasWriteFailed = true;
+      if (activeWrites.get(name) === write) {
+        activeWrites.delete(name);
+        if (!pending.has(name)) {
+          pending.set(name, snapshot);
+          failed.add(name);
         }
       }
       notifyCanvasWrites();
     });
     notifyCanvasWrites();
   }
-  return activeWrite ?? Promise.resolve();
+  return activeWrites.get(name) ?? Promise.resolve();
+}
+
+export async function flushPendingWrites(): Promise<void> {
+  await Promise.all([...new Set([...pending.keys(), ...activeWrites.keys()])].map(flushCanvas));
+}
+
+/** Library previews and copies can precede a background answer's autosave.
+ * Read the same persist envelope without changing the editor's revision. */
+export async function readCanvasSnapshot(name: string) {
+  if (!pending.has(name) && activeWrites.has(name)) await activeWrites.get(name);
+  return pending.has(name) ? pending.get(name) : idbGet(name);
 }
 
 export async function flushLocalSaves(): Promise<void> {
   do {
     await Promise.all([flushPendingWrites(), retryFailedSettingsWrites()]);
     await flushDiskWrites();
-  } while (pending || activeWrite);
+  } while (pending.size || activeWrites.size);
+}
+
+function reportSaveError(error: unknown) {
+  console.error('[thoughtdag] canvas save failed:', error);
 }
 
 function flush() {
-  if (!pending || canvasWriteFailed) return;
-  void flushPendingWrites().catch((error) => console.error('[thoughtdag] canvas save failed:', error));
+  pending.forEach((_, name) => {
+    if (!failed.has(name)) void flushCanvas(name).catch(reportSaveError);
+  });
 }
 
 if (typeof window !== 'undefined') {
@@ -117,6 +141,8 @@ if (typeof window !== 'undefined') {
 export function createIdbObjectStorage<S>(): PersistStorage<S> {
   return {
     getItem: async (name) => {
+      // A background run can finish during the catalog update for a switch.
+      if (pending.has(name) || activeWrites.has(name)) await flushCanvas(name);
       const v = await getCanvasForEditing(name);
       if (v == null) return null;
       // Back-compat: earlier builds stored the JSON string createJSONStorage wrote
@@ -126,18 +152,15 @@ export function createIdbObjectStorage<S>(): PersistStorage<S> {
       return v as StorageValue<S>;
     },
     setItem: (name, value) => {
-      pending = { name, value };
-      canvasWriteFailed = false;
-      scheduleAutosave();
+      pending.set(name, value);
+      failed.delete(name);
+      scheduleAutosave(name);
       notifyCanvasWrites();
     },
     removeItem: async (name) => {
-      pending = null;
-      canvasWriteFailed = false;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
+      pending.delete(name);
+      failed.delete(name);
+      cancelTimer(name);
       await idbDel(name);
       notifyCanvasWrites();
     },

@@ -1,7 +1,7 @@
 import type { Attachment, ThoughtData } from '../types';
 
 /** Set while the app works, never by the person: a snapshot never brings them back. */
-export const TRANSIENT: (keyof ThoughtData)[] = ['isLoading', 'isEditing', 'isEditingResponse', 'questionEditor', 'responseEditor', 'restreaming', 'pendingApprovals', 'agentTrace', 'agentActivity', 'liveCodexThreadId', 'reasoning', 'recallProgress', 'livePromptVersion', 'promptGuidance', 'promptLatestRun', 'queuedGeneration'];
+export const TRANSIENT: (keyof ThoughtData)[] = ['isLoading', 'isEditing', 'isEditingResponse', 'questionEditor', 'responseEditor', 'restreaming', 'pendingApprovals', 'agentTrace', 'agentActivity', 'liveCodexThreadId', 'reasoning', 'recallProgress', 'livePromptVersion', 'liveHighlightPrompt', 'promptGuidance', 'promptLatestRun', 'queuedGeneration'];
 /** Question display and next-ask settings stay as the person last set them. */
 export const SETTINGS: (keyof ThoughtData)[] = ['model', 'webSearch', 'scholarSearch', 'recall', 'recallReach', 'recallScale', 'questionBubbleVersion'];
 /** Written from a node's content (plaques, ladders, counts): they follow that content. */

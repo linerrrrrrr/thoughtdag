@@ -27,7 +27,7 @@ await build({ stdin: { contents: `export {agentCallStream} from './lib/agents/ag
     b.onResolve({ filter: /.*/ }, args => {
       if (!args.importer.endsWith('agent-runtime.ts')) return;
       const stubs = {
-        '../../store': 'export const useStore={getState:()=>globalThis.graph,setState:p=>Object.assign(globalThis.graph,typeof p==="function"?p(globalThis.graph):p)};',
+        '../../store': 'const store={getState:()=>globalThis.graph,setState:p=>Object.assign(globalThis.graph,typeof p==="function"?p(globalThis.graph):p)}; export const getCanvasStore=()=>store;',
         '../../store/projects': 'export const useProjects={getState:()=>globalThis.projects}; export const subscribedSessionIds=()=>[]; export const patchLedgerEntry=async()=>{};',
         '../canvas-workspace': 'export const ensureCanvasWorkspace=async()=>window.desktopAgents.canvasWorkspace();',
         '../ui-store': 'export const useUiStore={getState:()=>globalThis.ui};export const toast=()=>{};',

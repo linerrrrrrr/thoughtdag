@@ -23,7 +23,7 @@ import type { ModelInfo } from '../use-models';
 import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, ThoughtNode } from '../../types';
 import { toast, useUiStore } from '../ui-store';
 import { preferredAgentEffort } from '../agent-effort';
-import { useStore } from '../../store';
+import { getCanvasStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
 import { isInterruptedResponse } from '../node-execution';
 import { sha256Hex } from '../context-bundle';
@@ -33,7 +33,7 @@ import { resolveNodeNumberReferences } from '../node-numbers';
 import { agentDirectories, agentPermission } from './canvas-settings';
 import { rulesBody, withCanvasRules } from './canvas-rule-source';
 import { normalizedHostPath, sameHostPath } from './cwd-path';
-import type { ProjectMeta } from '../../store/projects';
+import { useProjects, type ProjectMeta } from '../../store/projects';
 import { browserNamespace, managedDocumentFile } from '../managed-document-file';
 import { diskStorageNamespace } from '../disk-storage';
 import { t } from '../../i18n';
@@ -241,11 +241,13 @@ function claudeOriginReader() {
  * transcript also identifies the last entry of each imported turn: branch
  * there when following up on history. Other wiring uses compiled context.
  */
-export async function agentOutbound(model: string | undefined, nodeId?: string): Promise<AgentRoute | undefined> {
-  const { nodes, edges } = useStore.getState();
+export async function agentOutbound(model: string | undefined, nodeId?: string, projectId = useProjects.getState().activeId): Promise<AgentRoute | undefined> {
+  const store = projectId && getCanvasStore(projectId);
+  if (!store) return;
+  const { nodes, edges } = store.getState();
   const incoming = nodeId ? edges.filter((e) => e.target === nodeId && carriesContext(e)) : [];
   return routeForParent(model, incoming.length === 1 && isStructuralEdge(incoming[0]) ? incoming[0].source : undefined,
-    nodeId ? nodes.find((n) => n.id === nodeId) : undefined);
+    nodeId ? nodes.find((n) => n.id === nodeId) : undefined, projectId);
 }
 
 /** Inspect the same session and directory that dispatch would use. */
@@ -257,16 +259,16 @@ export async function previewAgentFollowup(nodeId: string, model: string | undef
     ? { cwd: route.cwd } : route;
 }
 
-async function routeForParent(model: string | undefined, parentId?: string, child?: ThoughtNode): Promise<AgentRoute | undefined> {
+async function routeForParent(model: string | undefined, parentId?: string, child?: ThoughtNode, projectId = useProjects.getState().activeId): Promise<AgentRoute | undefined> {
   const runtime = runtimeOf(model);
-  if (!window.desktopAgents || !runtime) return undefined;
-  const { useProjects } = await import('../../store/projects');
-  const { projects, activeId } = useProjects.getState();
-  const meta = projects.find((p) => p.id === activeId);
-  const { nodes, edges } = useStore.getState();
+  if (!window.desktopAgents || !runtime || !projectId) return undefined;
+  const store = getCanvasStore(projectId);
+  if (!store) return;
+  const meta = useProjects.getState().projects.find((p) => p.id === projectId);
+  const { nodes, edges } = store.getState();
   const tail = nodes.find((n) => n.id === parentId);
   const sessionCwd = tail?.data.agentSession?.cwd ?? tail?.data.importSource?.cwd;
-  const cwd = activeId && await ensureCanvasWorkspace(activeId, 'agent').catch(() => null);
+  const cwd = await ensureCanvasWorkspace(projectId, 'agent').catch(() => null);
   if (!cwd) return undefined;
   const fresh = { cwd };
   const workspaceRevision = meta?.agentWorkspaceRevisions?.[runtime];
@@ -369,14 +371,15 @@ export function compileForAgent(messages: ContextMessage[]): { question: string;
 type AgentEvent = { runId: string; event: Record<string, unknown> & { type: string } };
 const handlers = new Map<string, (event: AgentEvent['event']) => void>();
 type CanvasTools = ReturnType<typeof createCanvasNodeTools>;
-const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string | null; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
+// Imports can preserve node ids. Controls and tool grants belong to one canvas only.
+const nodeRunKey = (nodeId: string, projectId = useProjects.getState().activeId) => JSON.stringify([projectId, nodeId]);
+const nodeRuns = new Map<string, { runId: string; runtime: AgentRuntime; canvasId: string; cwd: string; stop: () => void; files: AgentFileContext; canvasTools?: CanvasTools; queueRun?: RunIdentity }>();
 
 // A live turn may have a question but no answer yet. Only disclose a public
 // update for turns actually included in this request, never their tool logs,
 // private reasoning, earlier answer versions or upstream files.
-function runningTurnNote(canvasId: string, nodeId: string | undefined, question: string, messages: readonly ContextMessage[]) {
+function runningTurnNote(canvasId: string, nodeId: string | undefined, question: string, messages: readonly ContextMessage[], nodes: ThoughtNode[]) {
   if (!nodeRuns.size || !nodeId) return '';
-  const { nodes } = useStore.getState();
   const sources = new Set(resolveNodeNumberReferences(question, nodes).nodes.map(n => n.id));
   for (const { canvasSource: source } of messages) {
     if (!source || source.chapterHandle) continue;
@@ -387,7 +390,7 @@ function runningTurnNote(canvasId: string, nodeId: string | undefined, question:
   if (!sources.size) return '';
   const lines: string[] = [];
   for (const { id, data } of nodes) {
-    if (id === nodeId || !sources.has(id) || !data.isLoading || data.archived || nodeRuns.get(id)?.canvasId !== canvasId) continue;
+    if (id === nodeId || !sources.has(id) || !data.isLoading || data.archived || !nodeRuns.has(nodeRunKey(id, canvasId))) continue;
     const activity = data.highlightMode === 'filter' ? [] : data.agentActivity ?? [];
     let latest = '';
     for (let i = activity.length - 1; i >= 0; i--) {
@@ -411,7 +414,8 @@ function runningTurnNote(canvasId: string, nodeId: string | undefined, question:
 export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
   files: { ref: AttachmentRef; attachment: Attachment }[], admissible: () => boolean): Promise<GuidanceReceipt> {
   const rejected = (reason: string): GuidanceReceipt => ({ ...lookup, version: 1, outcome: 'not-accepted', reason });
-  const active = nodeRuns.get(lookup.target.nodeId);
+  const key = nodeRunKey(lookup.target.nodeId, lookup.target.projectId);
+  const active = nodeRuns.get(key);
   const bridge = window.desktopAgents;
   if (!bridge?.guidanceSend || active?.runtime !== 'codex' || !sameQueueRun(active.queueRun, lookup.target)) return rejected('run-unavailable');
   const refs: GuidanceRequest['files'] = [];
@@ -430,43 +434,43 @@ export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
       refs.push({ resourceRevision, name: ref.name, revision });
     }
   } catch { return rejected('attachment-unavailable'); }
-  if (!admissible() || nodeRuns.get(lookup.target.nodeId) !== active) return rejected('run-unavailable');
+  if (!admissible() || nodeRuns.get(key) !== active) return rejected('run-unavailable');
   return bridge.guidanceSend({ ...lookup, nativeRunId: active.runId, prompt, files: refs });
 }
 
 /** Retryable native stop, independent of an already-aborted browser signal. */
-export function requestAgentStop(nodeId: string): boolean {
-  const active = nodeRuns.get(nodeId);
+export function requestAgentStop(nodeId: string, projectId?: string): boolean {
+  const active = nodeRuns.get(nodeRunKey(nodeId, projectId));
   if (!active) return false;
   active.stop();
   return true;
 }
 
-export function canSteerAgentNode(nodeId: string): boolean {
-  return nodeRuns.get(nodeId)?.runtime === 'codex' && typeof window.desktopAgents?.steer === 'function';
+export function canSteerAgentNode(nodeId: string, projectId?: string): boolean {
+  return nodeRuns.get(nodeRunKey(nodeId, projectId))?.runtime === 'codex' && typeof window.desktopAgents?.steer === 'function';
 }
 
 /** An explicit user action, acknowledged by the runtime before the composer
  * may clear its draft. Never turn a failed steer into a new agent run. */
-export async function steerAgentNode(nodeId: string, text: string): Promise<void> {
-  const active = nodeRuns.get(nodeId);
+export async function steerAgentNode(nodeId: string, text: string, projectId?: string): Promise<void> {
+  const key = nodeRunKey(nodeId, projectId);
+  const active = nodeRuns.get(key);
   const prompt = text.trim();
   if (!prompt) throw new Error('Additional instructions cannot be empty.');
   if (!active || active.runtime !== 'codex' || !window.desktopAgents?.steer) throw new Error('This agent run is not ready to receive additional instructions.');
-  const files = await agentFileContext(nodeId, prompt, new Set(), false, active.cwd);
+  const files = await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId);
   const input = files.note ? files.note + '\n\n' + prompt : prompt;
-  if (nodeRuns.get(nodeId) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
-  const { useProjects } = await import('../../store/projects');
-  const project = useProjects.getState();
-  if (project.switching || project.activeId !== active.canvasId || !useStore.getState().nodes.some(n => n.id === nodeId)) return;
-  if (nodeRuns.get(nodeId) === active) active.canvasTools?.grantReferences(prompt);
+  if (nodeRuns.get(key) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
+  const store = getCanvasStore(active.canvasId);
+  if (!store || !store.getState().nodes.some(n => n.id === nodeId)) return;
+  if (nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt);
   for (const f of files.targets) {
     const index = active.files.targets.findIndex(x => x.nodeId === f.nodeId && x.attachmentId === f.attachmentId);
     if (index < 0) active.files.targets.push(f);
     else active.files.targets[index] = f;
   }
-  if (nodeRuns.get(nodeId) === active) groupNodeFileEdits(files.targets, active.files);
-  useStore.setState((state) => ({ nodes: state.nodes.map((node) => {
+  if (nodeRuns.get(key) === active) groupNodeFileEdits(files.targets, active.files);
+  store.setState((state) => ({ nodes: state.nodes.map((node) => {
     if (node.id !== nodeId) return node;
     const question = `${node.data.question}\n\n${prompt}`;
     // Completion may arrive before the control response. Keep the accepted
@@ -587,12 +591,12 @@ export async function agentCallStream(
   if (!target) throw new Error('not an agent model: ' + modelId);
   const effortDefaults = useUiStore.getState().agentEffortDefaults;
   const codexOptions = target.runtime === 'codex' ? options : undefined;
-  const { useProjects } = await import('../../store/projects');
-  const canvasId = useProjects.getState().activeId;
-  if (nodeId && callbacks?.queueRun?.nodeId === nodeId && callbacks.queueRun.projectId !== canvasId) {
-    throw new DOMException('Canvas switched', 'AbortError');
-  }
-  const queueRun = callbacks?.queueRun?.nodeId === nodeId && callbacks?.queueRun?.projectId === canvasId ? callbacks.queueRun : undefined;
+  // Bind before the first await. Only a graph-owned turn has a stable session
+  // across switches. Standalone probes still require the foreground canvas.
+  const queueRun = nodeId && callbacks?.queueRun?.nodeId === nodeId ? callbacks.queueRun : undefined;
+  const canvasId = queueRun?.projectId ?? useProjects.getState().activeId;
+  const store = canvasId && getCanvasStore(canvasId);
+  const key = nodeId && nodeRunKey(nodeId, canvasId);
   const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
     ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
   let resolvedDefault: DesktopAgentModel | undefined;
@@ -615,11 +619,15 @@ export async function agentCallStream(
   // cannot redirect any local runtime or add a directory to its access list.
   const cwd = canvasId && await ensureCanvasWorkspace(canvasId, 'agent');
   if (!canvasId || !cwd) throw new Error('No working directory is available for this canvas.');
+  if (!store) throw new DOMException('Canvas unavailable', 'AbortError');
   signal?.throwIfAborted();
   const currentCanvas = () => {
     const state = useProjects.getState();
-    if (state.switching || state.activeId !== canvasId) throw new DOMException('Canvas switched', 'AbortError');
-    return state.projects.find(p => p.id === canvasId);
+    const project = state.projects.find(p => p.id === canvasId);
+    if (getCanvasStore(canvasId) !== store || (queueRun
+      ? !project || !store.getState().nodes.some(n => n.id === nodeId)
+      : state.switching || state.activeId !== canvasId)) throw new DOMException('Canvas unavailable', 'AbortError');
+    return project;
   };
   const project = currentCanvas();
   const workspaceRevision = project?.agentWorkspaceRevisions?.[target.runtime];
@@ -634,7 +642,7 @@ export async function agentCallStream(
     signal?.throwIfAborted();
     const latest = currentCanvas();
     if ((nodeId && (latest?.agentRulesNodeId !== agentRulesNodeId || latest?.agentRulesAttachmentId !== agentRulesAttachmentId
-      || (agentRulesNodeId && rulesBody(latest, useStore.getState().nodes) !== savedRules)))
+      || (agentRulesNodeId && rulesBody(latest, store.getState().nodes) !== savedRules)))
       || latest?.agentWorkspaceRevisions?.[target.runtime] !== workspaceRevision || agentPermission(latest, target.runtime) !== permissionMode) {
       throw new DOMException('Agent settings changed', 'AbortError');
     }
@@ -643,23 +651,23 @@ export async function agentCallStream(
   if (nodeId && agentRulesNodeId) {
     const { canvasAgentRules } = await import('./canvas-rules');
     rules = await canvasAgentRules(canvasId);
-    savedRules = rulesBody(project, useStore.getState().nodes);
+    savedRules = rulesBody(project, store.getState().nodes);
     checkSettings();
   }
   const turnMessages = withCanvasRules(messages, rules, project);
-  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, useStore.getState().nodes, nodeId, images) : undefined;
+  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, store.getState().nodes, nodeId, images) : undefined;
   const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages);
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
     ...(images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : [])]);
-  const canvasQuestion = useStore.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
-  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd);
+  const canvasQuestion = store.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
+  const files = await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId);
   const canvasTools = native && canvasId && nodeId
-    ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal)
+    ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal, queueRun ? store : undefined)
     : undefined;
-  const materials = [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages)].filter(Boolean).join('\n\n');
+  const materials = [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages, store.getState().nodes)].filter(Boolean).join('\n\n');
   signal?.throwIfAborted();
   if (native) {
     if (materials) {
@@ -668,7 +676,7 @@ export async function agentCallStream(
       native.history.mappings.push({ nodeId: null, revision: await nodeHistoryRevision(materials, ''), itemStart, itemEnd: itemStart + 1, representation: 'messages' });
       native.history.fingerprint = await historyFingerprint(native.history.items, native.instructions);
     }
-    await selectCodexBase(native.history, native.instructions, useStore.getState().nodes, cwd, workspaceRevision);
+    await selectCodexBase(native.history, native.instructions, store.getState().nodes, cwd, workspaceRevision);
   }
   // Continued text sessions inherit their own history, but must receive
   // the current canvas rules even when no ancestor messages are replayed.
@@ -676,7 +684,7 @@ export async function agentCallStream(
   const prompt = ahead ? `${ahead}\n\n---\n\n${question}` : question;
   const canvasRulesPromptHash = rules && !native ? await rulesPromptHash(prompt, canvasQuestion) : undefined;
   const permissionRoute = native ? (native.history.base ? { cwd, workspaceRevision, continue: true, sessionId: native.history.base.threadId } : { cwd }) : route;
-  const allowRules = sessionAllowRules(target.runtime, permissionRoute, useStore.getState().nodes);
+  const allowRules = sessionAllowRules(target.runtime, permissionRoute, store.getState().nodes);
   checkSettings();
   callbacks?.onDispatch?.({ messages: turnMessages, images: images ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
   subscribe();
@@ -717,7 +725,7 @@ export async function agentCallStream(
         if (ended) return;
         ended = true;
         handlers.delete(runId);
-        if (nodeId && nodeRuns.get(nodeId)?.runId === runId) nodeRuns.delete(nodeId);
+        if (key && nodeRuns.get(key)?.runId === runId) nodeRuns.delete(key);
         signal?.removeEventListener('abort', stop);
         resolve(result);
       };
@@ -733,10 +741,10 @@ export async function agentCallStream(
         }).finally(() => { stopPending = false; });
       };
       signal?.addEventListener('abort', stop, { once: true });
-      if (nodeId) nodeRuns.set(nodeId, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools, queueRun });
+      if (key && !signal?.aborted) nodeRuns.set(key, { runId, runtime: target.runtime, canvasId, cwd, stop, files, canvasTools, queueRun });
       callbacks?.onRunStarted?.();
       const respondToTool = canvasToolResponder(canvasTools, () =>
-        !ended && !signal?.aborted && !!nodeId && nodeRuns.get(nodeId)?.runId === runId);
+        !ended && !signal?.aborted && !!key && nodeRuns.get(key)?.runId === runId);
       const answeredRequests = new Set<string>();
       handlers.set(runId, (event) => {
         switch (event.type) {
@@ -875,7 +883,7 @@ export async function agentCallStream(
       mappings: [...captured.mappings, { nodeId, revision: await nodeHistoryRevision(currentQuestion, finalText ?? full), itemStart: native.history.items.length, itemEnd: all.length, representation: 'native', turnId: captured.turnId }],
       outputFingerprint: captured.capture === 'complete' ? await historyFingerprint(all, native.instructions) : undefined,
       itemCount: all.length,
-      toolAttachmentsFingerprint: await toolAttachmentsFingerprint(useStore.getState().nodes.find((n) => n.id === nodeId)),
+      toolAttachmentsFingerprint: await toolAttachmentsFingerprint(store.getState().nodes.find((n) => n.id === nodeId)),
     } });
   }
   if (r.how === 'end') callbacks?.onRunCompleted?.();
@@ -884,7 +892,7 @@ export async function agentCallStream(
 
 /** Attach the completed agent turn's recorded activity and provenance to its node. */
 export async function adoptAgentTurn(nodeId: string, session: NonNullable<ThoughtData['agentSession']>, question: string,
-  isCurrent: () => boolean = () => true): Promise<boolean> {
+  isCurrent: () => boolean = () => true, projectId = useProjects.getState().activeId): Promise<boolean> {
   const why = (reason: string): false => { console.warn('[agent] turn not adopted:', reason, session.runtime, session.sessionFile); return false; };
   const bridge = window.desktopSessions;
   if (!bridge) return why('no sessions bridge');
@@ -902,7 +910,6 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
       const thread = await bridge.codexThreadRead(session.sessionId) as AppServerThread | null;
       conv = appServerThreadConversation(thread);
     }
-    const { useStore } = await import('../../store');
     if (!conv?.sessionId) return why('no conversation recognized');
     const rulesHash = session.runtime !== 'codex' && session.canvasRulesPromptHash;
     if ((session.runtime === 'claude-code' || rulesHash) && conv.sessionId !== session.sessionId) return why('transcript session differs from the run');
@@ -930,8 +937,9 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
     // a shell redirect, a script's output — one footprint attachment
     const fsAtt = fsFootprint(session, toolAtts);
     const agentAtts = fsAtt ? [...toolAtts, fsAtt] : toolAtts;
-    if (!isCurrent()) return false;
-    useStore.setState((st) => ({
+    const store = projectId && getCanvasStore(projectId);
+    if (!isCurrent() || !store) return false;
+    store.setState((st) => ({
       nodes: st.nodes.map((n) => n.id === nodeId
         ? { ...n, data: {
             ...n.data,
@@ -965,7 +973,7 @@ async function writePiGuard(cwd: string, project?: ProjectMeta): Promise<void> {
 
 /** A runtime override applies on the next turn, independently of the other runtimes. */
 export async function setGuardMode(mode: AgentPermissionMode, runtime: AgentRuntime = 'codex', canvasId?: string): Promise<void> {
-  const { useProjects, editProjectAgentSettings } = await import('../../store/projects');
+  const { editProjectAgentSettings } = await import('../../store/projects');
   const { activeId, switching } = useProjects.getState();
   if (!activeId || switching || (canvasId && canvasId !== activeId) || (runtime === 'pi' && mode === 'auto')) return;
   await editProjectAgentSettings(activeId, project => agentPermission(project, runtime) === mode ? {} : ({
@@ -974,19 +982,18 @@ export async function setGuardMode(mode: AgentPermissionMode, runtime: AgentRunt
   }));
 }
 
-/** Let a directory through from now on for the active canvas (and the
+/** Let a directory through from now on for the requesting canvas (and the
  *  run in progress); `remove` takes it back. */
-export async function allowLocation(dir: string, remove = false): Promise<void> {
-  const { useProjects, editProjectAgentSettings } = await import('../../store/projects');
-  const { activeId, switching } = useProjects.getState();
-  if (!activeId || switching) return;
-  await editProjectAgentSettings(activeId, ({ agentGuard }) => {
+export async function allowLocation(dir: string, remove = false, projectId = useProjects.getState().activeId): Promise<void> {
+  const { editProjectAgentSettings } = await import('../../store/projects');
+  if (!projectId || !getCanvasStore(projectId)) return;
+  await editProjectAgentSettings(projectId, ({ agentGuard }) => {
     const paths = agentGuard?.allow ?? [];
     const allow = remove ? paths.filter(a => !sameHostPath(a, dir)) : [...new Set([...paths, dir])];
     return { agentGuard: { mode: agentGuard?.mode ?? 'native', allow } };
   });
-  const project = useProjects.getState().projects.find(p => p.id === activeId);
-  const dirs = new Set([...nodeRuns.values()].filter(run => run.runtime === 'pi' && run.canvasId === activeId).map(run => run.cwd));
+  const project = useProjects.getState().projects.find(p => p.id === projectId);
+  const dirs = new Set([...nodeRuns.values()].filter(run => run.runtime === 'pi' && run.canvasId === projectId).map(run => run.cwd));
   await Promise.all([...dirs].map(dir => writePiGuard(dir, project)));
 }
 

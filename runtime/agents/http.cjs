@@ -59,6 +59,7 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
         try { return json(res, 200, await runtime(url.searchParams.get('runtime') ?? 'pi').models()), true; }
         catch (e) { return json(res, 200, { installed: false, models: [], default: null, error: e instanceof Error ? e.message : String(e) }), true; }
       }
+      if (p === '/agents/codex-usage' && method === 'GET') return json(res, 200, await runtime('codex').usage()), true;
       if (p === '/agents/events' && method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
         res.write(': connected\n\n');

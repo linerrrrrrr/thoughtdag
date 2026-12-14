@@ -1,4 +1,5 @@
-import { create, type StateCreator } from 'zustand';
+import { createStore, type StateCreator } from 'zustand';
+import { showCanvas, type CanvasStore } from './canvas-sessions';
 import { browserRenderStore } from '../lib/browser-render-store';
 import { persist } from 'zustand/middleware';
 import { createIdbObjectStorage } from '../lib/persistence';
@@ -23,6 +24,8 @@ import { createNodeMeasurements, editedNodesChanged } from './node-measurements'
 import { loadPromptQueues, savePromptQueues } from '../lib/prompt-queue/canvas-data';
 import { translateQueueWithOwner } from '../lib/prompt-queue/geometry';
 
+export { getCanvasStore } from './canvas-sessions';
+
 // Reset transient UI flags — applied both when persisting and when rehydrating,
 // so a refresh mid-stream/mid-edit never restores a node stuck in loading state.
 export function stripTransient(nodes: ThoughtNode[]): ThoughtNode[] {
@@ -43,6 +46,7 @@ export function stripTransient(nodes: ThoughtNode[]): ThoughtNode[] {
         toolProgress: undefined,
         liveCodexThreadId: undefined,
         ...(data.livePromptVersion !== undefined && { livePromptVersion: undefined }),
+        ...(data.liveHighlightPrompt !== undefined && { liveHighlightPrompt: undefined }),
         pendingApprovals: undefined,
         agentTrace: undefined,
         agentActivity: settleAgentActivity(data.agentActivity, 'interrupted'),
@@ -158,7 +162,42 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
   },
 })(setLive, get, api);
 
-export const useStore = browserRenderStore(create<StoreState>()(createCanvas));
+// Each canvas owns its slice closures, undo history and storage key. Only the
+// visible store feeds React and the editor's imperative subscriptions.
+let current = createStore<StoreState>()(createCanvas);
+const subscribers = new Set<Parameters<CanvasStore['subscribe']>[0]>();
+function publish(next: StoreState, previous: StoreState) {
+  subscribers.forEach(listener => listener(next, previous));
+}
+let detach = current.subscribe(publish);
+const foreground: Omit<CanvasStore, 'persist'> = {
+  getState: () => current.getState(),
+  getInitialState: () => current.getInitialState(),
+  setState: (update, replace) => replace ? current.setState(update as StoreState, true) : current.setState(update),
+  subscribe(listener) {
+    subscribers.add(listener);
+    return () => subscribers.delete(listener);
+  },
+};
+export const useStore = Object.assign(browserRenderStore(foreground), { persist: current.persist });
+
+export async function loadCanvas(name: string) {
+  const next = createStore<StoreState>()(createCanvas);
+  next.persist.setOptions({ name });
+  await next.persist.rehydrate();
+  return next.persist.hasHydrated() ? next : null;
+}
+
+export function activateCanvas(id: string, next: CanvasStore = current) {
+  showCanvas(id, next);
+  if (current === next) return;
+  const previous = current.getState();
+  detach();
+  current = next;
+  useStore.persist = current.persist;
+  detach = current.subscribe(publish);
+  publish(current.getState(), previous);
+}
 
 // Staleness watcher: whenever the graph itself changes (any source — edits,
 // generation, undo, project switch, rehydration), recompute which answers

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -12,9 +13,9 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/selection-properties';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 await context.routeWebSocket(/.*/, socket => socket.close());
-const page = await context.newPage();
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(12000);
 const errors = [], writes = [], checks = [], failures = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -63,11 +64,11 @@ async function select(nodes, edges = []) {
   await selected(nodes, edges);
   await panel().waitFor();
 }
-async function fixture() {
+async function fixture({ secondOutside = false } = {}) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await page.mouse.click(1150, 900);
-  await page.evaluate(() => {
+  await page.evaluate(secondOutside => {
     const data = id => ({ question: `研究对象 ${id}`, displayName: `研究对象 ${id}`,
       response: 'Stable content for selection property tests.', responses: ['Stable content for selection property tests.'], responseIndex: 0,
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, highlights: [], attachments: [],
@@ -75,7 +76,8 @@ async function fixture() {
     const nodes = [
       { id: 'f', type: 'thought', position: { x: 200, y: 180 }, width: 1400, height: 1000, zIndex: -1,
         dragHandle: '.drag-handle', data: { ...data('f'), stepKind: 'frame', frameCarry: false, frameColor: 'violet' } },
-      ...[{ id: 'a', x: 300, y: 300 }, { id: 'b', x: 300, y: 800 }, { id: 'c', x: 2000, y: 300 }]
+      ...[{ id: 'a', x: 300, y: 300 }, { id: 'b', x: 300, y: 800 }, { id: 'c', x: 2000, y: 300 },
+        ...(secondOutside ? [{ id: 'd', x: 2000, y: 820 }] : [])]
         .map(({ id, x, y }) => ({ id, type: 'thought', dragHandle: '.drag-handle', position: { x, y }, width: 400, height: 240, data: data(id) })),
     ];
     const edges = [
@@ -85,7 +87,7 @@ async function fixture() {
     window.__canvasEditing.getState().reset();
     window.__store.setState({ nodes, edges, selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
     window.__ui.setState({ panelOpen: false, panelNodeId: null, tutorialOpen: false, releaseNotesOpen: false, drafts: {} });
-  });
+  }, secondOutside);
   await page.waitForTimeout(600);
   await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 30, zoom: 0.55 }, { duration: 0 }));
   await page.waitForFunction(() => window.__store.getState().nodes.every(node => node.measured?.width && node.measured?.height));
@@ -101,7 +103,7 @@ async function draw(rect) {
   const toolbarBefore = await page.locator('[data-top-toolbar]').boundingBox();
   await page.mouse.move(rect.x, rect.y); await page.mouse.down();
   await page.mouse.move(rect.x + rect.width, rect.y + rect.height, { steps: 12 });
-  assert.equal(await page.locator('[data-selection-target-control]').count(), 0);
+  assert.equal(await page.locator('[data-selection-target-control]:visible').count(), 0);
   await page.mouse.up();
   await page.locator('[data-selection-region]').waitFor();
   await page.locator('[data-selection-target-control]').waitFor();
@@ -527,6 +529,91 @@ try {
     assertResized(resized, await readGeometry(), ['f'], 'top', 0, -10);
     await choose('edges'); assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
   });
+  await probe('mixed picks keep outside nodes, skipped contents and typed filters independent', async () => {
+    await fixture({ secondOutside: true });
+    await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 80, zoom: 0.45 }, { duration: 0 }));
+    await node('d').waitFor();
+    const clickObject = async (id, modifier) => {
+      const box = await node(id).boundingBox();
+      if (modifier) await page.keyboard.down(modifier);
+      await page.mouse.click(box.x + box.width / 2, box.y + (id === 'f' ? 9 : box.height / 2));
+      if (modifier) await page.keyboard.up(modifier);
+    };
+    await clickObject('c');
+    await clickObject('d', 'Shift');
+    await selected(['c', 'd'], []);
+    await clickObject('f', 'Control');
+    await selected(['c', 'd', 'f'], []);
+    const bar = page.locator('[data-picked-selection]');
+    await bar.waitFor();
+    assert.equal(await bar.locator('[data-selection-target="all"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await bar.locator('[data-selection-target="edges"]').count(), 0);
+    assert.equal(await readScope(), null);
+    assert.equal(await page.locator('.react-flow__node.focus-dim').count(), 0);
+    assert.match(await page.locator('[data-frame-content-count]').innerText(), /0\s*\/\s*2/);
+    const before = await readGeometry();
+    for (const selector of ['[data-selection-align]', '[data-selection-layers]', '[data-frame-select-all]']) {
+      assert.ok(await page.locator(selector).evaluate(element => {
+        const r = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), selector + ' is visible without scrolling');
+    }
+    await page.screenshot({ path: output + '/mixed-picked.png' });
+    await choose('nodes'); await selected(['c', 'd'], []);
+    await choose('frames'); await selected(['f'], []);
+    await bar.locator('[data-selection-target="all"]').press('Space');
+    await selected(['c', 'd', 'f'], []);
+    await clickObject('a', 'Shift'); await selected(['a', 'c', 'd', 'f'], []);
+    await clickObject('a', 'Shift'); await selected(['c', 'd', 'f'], []);
+    await page.locator('[data-frame-select-all]').click();
+    await selected(['a', 'b', 'c', 'd', 'f'], []);
+    assert.ok(await page.locator('[data-frame-select-all]').isDisabled());
+    assert.match(await page.locator('[data-frame-content-count]').innerText(), /2\s*\/\s*2/);
+    await page.screenshot({ path: output + '/mixed-expanded.png' });
+    await choose('nodes'); await selected(['a', 'b', 'c', 'd'], []);
+    await choose('all'); await selected(['a', 'b', 'c', 'd', 'f'], []);
+    await page.locator('[data-frame-select-contents]').click();
+    await selected(['a', 'b', 'c', 'd'], []);
+    assert.equal(await bar.count(), 0);
+    assert.deepEqual(await readGeometry(), before);
+    assert.equal(await page.evaluate(() => window.__store.getState().historyIndex), 0);
+  });
+  await probe('mixed picks keep their frame through an additive marquee and joint select all excludes links', async () => {
+    await fixture({ secondOutside: true });
+    await select(['f', 'a']);
+    const box = await node('c').boundingBox();
+    await page.keyboard.down('Shift');
+    try {
+      await draw({ x: box.x - 15, y: box.y - 15, width: box.width + 30, height: box.height + 30 });
+    } finally { await page.keyboard.up('Shift'); }
+    await selected(['a', 'c', 'f'], []);
+    await page.locator('[data-selection-target="spatial"][aria-pressed="true"]').waitFor();
+    await page.keyboard.press('Control+a');
+    await selected(['a', 'b', 'c', 'd', 'f'], []);
+    assert.equal(await readScope(), null);
+    await page.locator('[data-picked-selection]').waitFor();
+  });
+  await probe('mixed marquee selects nodes and frames together without crossing links or losing the range', async () => {
+    await fixture(); await frameMarquee();
+    const captured = await readScope();
+    await choose('spatial'); await selected(['a', 'b', 'f'], []);
+    await section('frames').waitFor(); await section('nodes').waitFor();
+    assert.equal(await page.locator('[data-selection-target-control]').count(), 1);
+    assert.equal(await page.locator('[data-selection-resize]:visible').count(), 24);
+    await choose('edges'); await selected([], ['ab', 'bc']);
+    await choose('spatial'); await selected(['a', 'b', 'f'], []);
+    assert.deepEqual(await readScope(), captured);
+    await close(); await selected(['a', 'b', 'f'], []);
+    const box = await page.locator('[data-selection-region]').boundingBox();
+    await page.mouse.click(box.x + 16, box.y + 7);
+    await page.locator('[data-selection-target="spatial"][aria-pressed="true"]').waitFor();
+    await selected(['a', 'b', 'f'], []);
+    await choose('frames'); await selected(['f'], []);
+    await page.locator('[data-frame-select-all]').click();
+    await selected(['a', 'b', 'f'], []);
+    assert.equal(await readScope(), null, 'explicit content selection releases the former range');
+    await page.locator('[data-picked-selection]').waitFor();
+  });
   await probe('marquee classifies frames separately and retains the same three candidate sets', async () => {
     await fixture(); await frameMarquee();
     await selected(['a', 'b'], []);
@@ -887,6 +974,12 @@ try {
     await page.mouse.click(p.x, p.y); await page.keyboard.up('Control');
     await selected(['a', 'f'], ['bc']);
     for (const type of ['nodes', 'frames', 'edges']) await section(type).waitFor();
+    await choose('edges'); await selected([], ['bc']);
+    await choose('frames'); await selected(['f'], []);
+    await choose('all'); await selected(['a', 'f'], ['bc']);
+    await page.keyboard.press('Delete');
+    assert.equal(await page.getByRole('alertdialog').count(), 0, 'the filter button still owns focus');
+    await node('a').focus();
     await page.keyboard.press('Delete');
     const dialog = page.getByRole('alertdialog'); await dialog.waitFor();
     const message = await dialog.innerText();
@@ -931,7 +1024,7 @@ try {
     assert.deepEqual(after, before, 'frame shortcuts never mutate node conversation state');
     await selected(['f'], []); assert.deepEqual(writes, []);
   });
-  await probe('three type choices and the shared card stay reachable at narrow widths in both languages and themes', async () => {
+  await probe('type choices and the shared card stay reachable at narrow widths in both languages and themes', async () => {
     await fixture(); await frameMarquee(); await choose('edges');
     const inset = await page.evaluate(() => 16 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1));
     for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) {
@@ -948,7 +1041,7 @@ try {
         assert.ok(control.x >= inset - 1 && control.x + control.width <= width - inset + 1);
         assert.ok(card.x >= inset - 1 && card.x + card.width <= width - inset + 1);
         assert.ok(Math.abs(card.y - control.y - control.height - inset) < 1.5);
-        for (const type of ['nodes', 'edges', 'frames']) {
+        for (const type of ['nodes', 'edges', 'frames', 'spatial']) {
           assert.equal(await page.locator(`[data-selection-target="${type}"]`).evaluate(el => {
             const rect = el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));

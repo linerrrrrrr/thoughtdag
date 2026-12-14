@@ -1,5 +1,5 @@
 import type { AgentActivityEntry } from '../../types';
-import { useStore } from '../../store';
+import { getCanvasStore, useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import { resolveNodeNumberReferences } from '../node-numbers';
 import { hasNativeOfficeSource } from '../office-formats';
@@ -17,13 +17,15 @@ export interface AgentFileContext { note: string; targets: Target[]; office?: bo
 
 /** References are resolved from the person's current question, never from
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
-export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string): Promise<AgentFileContext> {
+export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string,
+  canvasId = useProjects.getState().activeId): Promise<AgentFileContext> {
   const targets: Target[] = [];
   const htmlFiles: string[] = [];
   let office = false;
   if (!nodeId) return { targets, note: '' };
-  const { nodes } = useStore.getState();
-  const canvasId = useProjects.getState().activeId ?? 'default';
+  const store = canvasId && getCanvasStore(canvasId);
+  if (!canvasId || !store) throw new DOMException('Canvas unavailable', 'AbortError');
+  const { nodes } = store.getState();
   const refs = resolveNodeNumberReferences(question, nodes);
   const explicit = new Set(refs.nodes.map(n => n.id));
   const canvasFolder = cwd?.replaceAll('\\', '/').match(/^(.+)\/\.thoughtdag\/work\/?$/)?.[1];
@@ -46,7 +48,7 @@ export async function agentFileContext(nodeId: string | undefined, question: str
       const html = isHtmlFile(att);
       if (html) {
         htmlFiles.push(label);
-        const live = useStore.getState().nodes.find(node => node.id === n.id)?.data.attachments?.find(item => item.id === att.id);
+        const live = store.getState().nodes.find(node => node.id === n.id)?.data.attachments?.find(item => item.id === att.id);
         if (live?.content?.includes('\uFFFD')) {
           notes.push(`HTML ${label} contains U+FFFD in its decoded source. Check the original bytes and any matching source document before reconstructing damaged text.`);
         }
@@ -97,9 +99,7 @@ export async function finishAgentFileEdits(files: AgentFileContext) {
       const name = f.path.split(/[\\/]/).at(-1)!;
       await managedDocumentFile({ canvasId, nodeId, attachmentId, name }, { op: 'clearPreview', expectedRevision: f.revision });
     }
-    const project = useProjects.getState();
-    if (project.switching || (project.activeId ?? 'default') !== f.canvasId) return;
-    const live = useStore.getState().nodes.find(n => n.id === f.nodeId)?.data.attachments?.find(a => a.id === f.attachmentId);
+    const live = getCanvasStore(f.canvasId)?.getState().nodes.find(n => n.id === f.nodeId)?.data.attachments?.find(a => a.id === f.attachmentId);
     if (live) await openNodeFile(f.canvasId, f.nodeId, live);
   }));
   releaseNodeFileEdits(files.targets, files);

@@ -1,5 +1,6 @@
 import { fmt, t } from '../../i18n';
-import { useStore } from '../../store';
+import { getCanvasStore } from '../../store';
+import { useProjects } from '../../store/projects';
 import type { Attachment, ThoughtNode } from '../../types';
 import { decodeBytes, loadDocumentContent } from '../attachment-vault';
 import { condenseGuard } from '../condense-guard';
@@ -125,7 +126,10 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
       if (group.indices.some(i => rows[i].target === item.target)) throw conflict();
       group.indices.push(rows.length);
       groups.set(n, group);
-      rows.push({ nodeNumber: n, name: file.treePath ?? file.name, target: item.target, draft: !!basis.session,
+      const projects = useProjects.getState();
+      const canvas = projects.activeId !== canvasId && projects.projects.find(project => project.id === canvasId);
+      const filename = file.treePath ?? file.name;
+      rows.push({ nodeNumber: n, name: canvas ? canvas.name + ' / ' + filename : filename, target: item.target, draft: !!basis.session,
         location: describe(item, basis), before: item.before, after: item.after, type: item.type ?? field?.type, result: field?.result });
     }
     const approved = await reviewOfficeEdits(rows, signal);
@@ -149,7 +153,8 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
           guard();
           const patch = await officeRevisionPatch(file, new Blob([decodeBytes(content)], { type: officeMime(basis.format) }));
           await saveNodeFile(canvasId, basis.nodeId, file, content, guard, revision => {
-            const state = useStore.getState();
+            const state = getCanvasStore(canvasId)?.getState();
+            if (!state) throw conflict();
             state.pushHistory();
             state.setAttachmentData(basis.nodeId, file.id, { ...patch, nodeFileRevision: revision });
             state.pushHistory();

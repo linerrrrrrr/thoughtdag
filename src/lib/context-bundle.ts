@@ -7,6 +7,8 @@ import { countTokens } from '../utils';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { carriesContext, chapterReferenceHandle } from './graph';
+import { linkedHighlight } from './overview-ruler';
+import { DEFAULT_HIGHLIGHT_PROMPT, highlightPromptFor } from './highlight-prompt';
 
 // Context Bundle v0 — the compiler's portable output: what the target model
 // should see next, and where every piece came from. This file is the
@@ -161,14 +163,23 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
         ? n.data.excludedAttachmentIds : undefined,
       attachments: (n.data.attachments ?? []).map(attachmentSnapshot),
     }));
+  const byId = new Map(nodes.map(node => [node.id, node.data]));
   const edgePart = edges.filter(carriesContext)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((e) => ({
-      source: e.source,
-      target: e.target,
-      isCrossLink: e.data?.isCrossLink || undefined,
-      chapterHandle: chapterReferenceHandle(e),
-    }));
+    .map((e) => {
+      const source = byId.get(e.source);
+      const highlightHandle = source && linkedHighlight(source, e)?.id;
+      const target = highlightHandle && byId.get(e.target);
+      const prompt = target ? highlightPromptFor(target, e) : undefined;
+      return {
+        source: e.source,
+        target: e.target,
+        isCrossLink: e.data?.isCrossLink || undefined,
+        chapterHandle: chapterReferenceHandle(e),
+        highlightHandle,
+        highlightPrompt: prompt !== DEFAULT_HIGHLIGHT_PROMPT ? prompt : undefined,
+      };
+    });
   return { nodes: nodePart, edges: edgePart };
 }
 
@@ -214,7 +225,9 @@ export async function compileContextBundle(
       },
       selection: src.chapterHandle
         ? { mode: 'section', reason: 'heading-reference', source_handle: src.chapterHandle }
-        : { mode: 'full', reason: `structural-${src.layer}` },
+        : src.highlightHandle
+          ? { mode: 'section', reason: 'branch-highlight', source_handle: src.highlightHandle }
+          : { mode: 'full', reason: `structural-${src.layer}` },
     };
   });
 

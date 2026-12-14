@@ -14,11 +14,11 @@ import { toast, useUiStore } from '../../lib/ui-store';
 import { t, fmt, type MessageKey } from '../../i18n';
 import type { StoreState, NodeSlice } from '../types';
 import { condenseGuard } from '../../lib/condense-guard';
-import { activeAbortControllers } from '../streaming';
+import { abortNodeRun } from '../running-tasks';
 import { codexVersionThreadIds } from '../../lib/codex-thread-link';
 import { arrangeNodes } from '../../lib/arrange-selection';
 import { reorderNodeLayers } from '../../lib/node-layer';
-import { fitFrameNodes, frameContentIds, isFrameNode, nodesRect } from '../../lib/frames';
+import { fitFrameNodes, frameContentIds, isFrameNode, nodesRect, selectableFrameContents } from '../../lib/frames';
 import { applySelectionGeometry } from '../../lib/node-geometry';
 import { recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings } from '../../lib/edge-edit';
@@ -38,10 +38,16 @@ const copiedHighlightIds = (data: ThoughtNode['data']) =>
   new Map((data.highlights ?? []).map(highlight => [highlight.id, generateId()]));
 
 function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<string, string>,
-  highlightIds: ReadonlyMap<string, string>, selectionAttachments = attachmentIds): ThoughtNode['data'] {
+  highlightIds: ReadonlyMap<string, string>, edgeIds: ReadonlyMap<string, string>, selectionAttachments = attachmentIds): ThoughtNode['data'] {
   const remapAttachment = (id: string) => attachmentIds.get(id) ?? selectionAttachments.get(id) ?? id;
   const copy: ThoughtNode['data'] = {
     ...data,
+    liveHighlightPrompt: undefined,
+    highlightPrompts: data.highlightPrompts?.map(prompt => !prompt || typeof prompt === 'string' ? prompt :
+      Object.fromEntries(Object.entries(prompt).flatMap(([key, text]) => {
+        const id = edgeIds.get(key);
+        return id ? [[id, text]] : [];
+      }))),
     attachments: (data.attachments ?? []).map(attachment => ({
       ...attachment,
       id: attachmentIds.get(attachment.id)!,
@@ -92,13 +98,8 @@ function asStructuralEdge(edge: ThoughtEdge): ThoughtEdge {
 // A node that goes while it is still generating takes its stream with it:
 // the Stop button went with the card, so the only way to end the call is
 // here (#49). The stream's own writes to a removed node are no-ops.
-const abortGenerations = (ids: Iterable<string>): void => {
-  for (const id of ids) {
-    const controller = activeAbortControllers.get(id);
-    if (!controller) continue;
-    controller.abort();
-    activeAbortControllers.delete(id);
-  }
+const abortGenerations = (get: () => StoreState, ids: Iterable<string>): void => {
+  for (const id of ids) abortNodeRun(get, id, true);
 };
 
 export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set, get, api) => ({
@@ -158,7 +159,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const { edges } = get();
     const descendants = getDescendantIds(nodeId, edges);
     const removeIds = new Set([nodeId, ...descendants]);
-    abortGenerations(removeIds);
+    abortGenerations(get, removeIds);
     set((state) => ({
       nodes: state.nodes.filter((n) => !removeIds.has(n.id)),
       edges: state.edges.filter((e) => !removeIds.has(e.source) && !removeIds.has(e.target)),
@@ -263,6 +264,10 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     if (!node || condenseGuard()) return;
     get().pushHistory();
     const id = generateId();
+    const parentEdge = get().edges.find((e) => e.target === nodeId && carriesContext(e));
+    const newEdge = parentEdge ? { ...parentEdge, id: `edge-${parentEdge.source}-${id}`, target: id } : null;
+    const edgeIds = new Map<string, string>();
+    if (parentEdge && newEdge) edgeIds.set(parentEdge.id, newEdge.id);
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
@@ -270,17 +275,10 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
-        ...copiedNodeData(node.data, copiedAttachmentIds(node.data), copiedHighlightIds(node.data)),
+        ...copiedNodeData(node.data, copiedAttachmentIds(node.data), copiedHighlightIds(node.data), edgeIds),
         isCollapsed: true,
       },
     };
-    // Find parent edge and create same type of edge
-    const parentEdge = get().edges.find((e) => e.target === nodeId && carriesContext(e));
-    const newEdge = parentEdge ? {
-      ...parentEdge,
-      id: `edge-${parentEdge.source}-${id}`,
-      target: id,
-    } : null;
     const newEdges = newEdge ? [...get().edges, newEdge] : get().edges;
     const newNodes = placeNewNodes([...get().nodes, newNode], newEdges, [id]);
     set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
@@ -567,6 +565,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
             promptVersions,
+            highlightPrompts: n.data.highlightPrompts?.filter((_, i) => i !== versionIndex),
             gatewaySearches: n.data.gatewaySearches?.filter((_, i) => i !== versionIndex),
             generatedEfforts: n.data.generatedEfforts?.filter((_, i) => i !== versionIndex),
             responseDurationsMs: n.data.responseDurationsMs?.filter((_, i) => i !== versionIndex),
@@ -725,12 +724,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
   },
 
-  selectFrameContents: (frameIds, includeFrames = false) => {
-    const nodes = get().nodes;
-    const roots = new Set(frameIds);
-    const selected = new Set(frameContentIds(nodes, frameIds, includeFrames));
-    if (includeFrames) for (const node of nodes) if (isFrameNode(node) && roots.has(node.id)) selected.add(node.id);
-    get().setSelectedNodeIds(nodes.filter(node => selected.has(node.id)).map(node => node.id));
+  selectFrameContents: (frameIds, includeFrames = false, keepNodeIds = []) => {
+    const { nodes, setSelectedNodeIds } = get();
+    const contents = selectableFrameContents(nodes, frameIds);
+    const selectedNodes = new Set([...keepNodeIds, ...contents.nodeIds]);
+    const selectedFrames = new Set(includeFrames ? [...frameIds, ...contents.frameIds] : []);
+    setSelectedNodeIds(nodes.filter(node => !node.hidden && node.selectable !== false
+      && (isFrameNode(node) ? selectedFrames : selectedNodes).has(node.id)).map(node => node.id));
   },
 
   fitFramesToContents: (frameIds) => {
@@ -776,7 +776,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
     const removeSet = new Set(nodeIds);
     const removeEdges = new Set(edgeIds);
-    abortGenerations(removeSet);
+    abortGenerations(get, removeSet);
     set((state) => {
       const remainingSelection = state.selectedNodeIds.filter(id => !removeSet.has(id));
       return {
@@ -841,6 +841,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const attachmentIds = new Map(originals.map(node => [node.id, copiedAttachmentIds(node.data)]));
     const selectionAttachments = new Map([...attachmentIds.values()].flatMap(ids => [...ids]));
     const highlightIds = new Map(originals.map(node => [node.id, copiedHighlightIds(node.data)]));
+    const edgeIds = new Map(edges.map(edge => [edge.id, `edge-${generateId()}`]));
 
     const copies: ThoughtNode[] = originals.map((n) => ({
       ...n,
@@ -849,7 +850,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       selected: true,
       dragging: false,
       resizing: false,
-      data: copiedNodeData(n.data, attachmentIds.get(n.id)!, highlightIds.get(n.id)!, selectionAttachments),
+      data: copiedNodeData(n.data, attachmentIds.get(n.id)!, highlightIds.get(n.id)!, edgeIds, selectionAttachments),
     }));
 
     // Edges INSIDE the selection are copied; edges crossing the boundary are
@@ -859,7 +860,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       const remapHandle = (handle: string) => remapOverviewRulerHandle(handle, attachmentIds.get(e.source)!, highlightIds.get(e.source)!);
       return {
         ...e,
-        id: `edge-${generateId()}`,
+        id: edgeIds.get(e.id)!,
         source: idMap.get(e.source)!,
         target: idMap.get(e.target)!,
         selected: false,

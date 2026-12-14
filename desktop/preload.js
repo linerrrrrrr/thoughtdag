@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('desktopAgents', {
   capabilities: { nativePicker: true },
   available: () => ipcRenderer.invoke('agents:available'),
   models: (runtime) => ipcRenderer.invoke('agents:models', runtime),
+  codexUsage: () => ipcRenderer.invoke('agents:codex-usage'),
   run: (request) => ipcRenderer.invoke('agents:run', request),
   abort: (runId) => ipcRenderer.invoke('agents:abort', runId),
   steer: (runId, prompt) => ipcRenderer.invoke('agents:steer', runId, prompt),

@@ -35,6 +35,6 @@ export function GuidanceBubbles({ nodeId, records, base, canvas = true, highligh
     data-prompt-guidance-turn={record.id} data-type-surface="conversation">
     {!!record.attachments.length && <SentQuestionAttachments nodeId={nodeId} files={record.attachments} snapshotKey={'guide:' + record.id} />}
     {record.text && renderQuestionBubble({ text: record.text, base, canvas, highlights: conversationHighlights(highlights, 'question', record.id), penActive,
-      className: `${canvas ? 'conversation-user-message' : 'focus-user-message'} question-md markdown-body nowheel nopan`, onDoubleClick: noEdit })}
+      className: canvas ? undefined : 'nowheel nopan', onDoubleClick: noEdit })}
   </div>)}</div>;
 }

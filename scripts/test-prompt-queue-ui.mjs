@@ -282,6 +282,7 @@ try {
 
   await queue.getByRole('button', { name: '添加提示词' }).click();
   await run.click();
+  const otherProject = await page.evaluate(async () => (await import('/src/store/projects.ts')).createProject('Background queue test'));
   await finish(0, '原轮正常结束。');
   await waitFor(() => apiCalls.length === 2, 'The first queued prompt did not start');
   const sent = apiCalls[1].body.messages.map(item => item.content).join('\n');
@@ -289,6 +290,9 @@ try {
   assert.match(sent, /another revision/);
   await finish(1, '第一条正常结束。');
   await waitFor(() => apiCalls.length === 3, 'The second queued prompt did not start');
+  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), otherProject);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 0);
+  await page.evaluate(async id => (await import('/src/store/projects.ts')).switchProject(id), project);
   await finish(2, '连接结束前收到的回答片段。', false);
   await page.waitForFunction(() => {
     const state = window.__store.getState();
@@ -516,7 +520,7 @@ async function checkLateGuidance(browser, url, cwd) {
       const node = window.__store.getState().nodes.find(item => item.id === nodeId);
       return node?.data.promptGuidance?.some(record => record.id === requestId);
     }, { nodeId: initial.nodeId, requestId: receipt.requestId });
-    assert.ok(queryCount > 0, 'Reopening the canvas should query the original request');
+    assert.equal(queryCount, 0, 'A live canvas accepts its own receipt without replaying the request');
     assert.equal(await field.inputValue(), '等待期间写入的新草稿');
     assert.equal(await queue.getByRole('button', { name: deletePromptLabel }).isEnabled(), true);
     assert.equal(await page.locator('[data-prompt-guidance-turn]').count(), 1);

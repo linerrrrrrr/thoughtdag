@@ -1,0 +1,43 @@
+.canvas-toolbar-button[data-task-monitor-trigger]:has(span) {
+  width: auto;
+  padding-inline: var(--spacing-related);
+}
+
+/* Preserve all seven 32px controls on a 320px logical canvas. */
+@container canvas-workspace (width < 368px) {
+  .canvas-header[data-toolbar-density="minimal"]:has([data-task-monitor-trigger]) :is(.canvas-toolbar-main, .canvas-toolbar-group) {
+    gap: calc(var(--spacing-control-gap) / 2);
+  }
+  .canvas-toolbar-button[data-task-monitor-trigger]:has(span) {
+    min-width: var(--spacing-control-size);
+    padding-inline: 0;
+    gap: calc(var(--spacing-control-gap) / 2);
+  }
+}
+
+[data-task-monitor-trigger] span { color: var(--color-accent-strong); }
+[data-task-monitor-trigger] [data-awaiting], .task-monitor-row [data-awaiting] {
+  color: color-mix(in srgb, var(--color-warm) 58%, var(--color-ink));
+}
+
+.canvas-tool-panel[data-task-monitor-panel] { width: 376px; }
+.task-monitor-list {
+  max-height: calc(42 * var(--ui-dvh));
+  overflow: auto;
+  overscroll-behavior: contain auto;
+  padding: var(--spacing-control-gap) var(--spacing-related) var(--spacing-related);
+}
+.task-monitor-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  width: 100%;
+  padding: var(--spacing-related);
+  border-radius: var(--radius-control);
+  text-align: left;
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.task-monitor-row:hover:not(:disabled) { background: var(--color-wash); }
+.task-monitor-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.task-monitor-row:disabled { opacity: 0.5; }

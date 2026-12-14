@@ -96,23 +96,23 @@ export function useFixtureNode(id = 'question') {
   return useStore(s => s.nodes.find(n => n.id === id));
 }
 
-type GraphView = 'diagram' | 'thought' | 'content' | 'frame' | 'paradigm' | 'runnable' | 'sizing';
+type GraphView = 'diagram' | 'selection' | 'thought' | 'content' | 'frame' | 'paradigm' | 'runnable' | 'sizing';
 const View = createContext<GraphView>('diagram');
 function DiagramNode(props: NodeProps<ThoughtNode>) {
   const view = useContext(View);
   if (view === 'sizing') return props.data.stepKind === 'markdown' ? <ContentNode {...props} /> : <ThoughtNodeView {...props} />;
   if (view === 'thought') return <ThoughtNodeView {...props} />;
-  if (view === 'frame') return <FrameNode {...props} />;
+  if (view === 'frame' || props.data.stepKind === 'frame') return <FrameNode {...props} />;
   if (view === 'paradigm') return <ParadigmNode {...props} />;
   if (view === 'content') return <ContentNode {...props} />;
   if (view === 'runnable') return <RunnableNode {...props} />;
-  return <div className="wb-fixture-node drag-handle" data-type-surface="canvas-geometry">
+  return <div className={`wb-fixture-node drag-handle${props.selected ? ' node-selected' : ''}`} data-type-surface="canvas-geometry">
     <NodeConnectionHandles id={props.id} /><strong>{props.data.question}</strong><p>{props.data.response}</p>
   </div>;
 }
 const nodeTypes = { thought: DiagramNode };
 const edgeTypes = { smoothstep: ThoughtEdgeView };
-const byView = { diagram: selectionIds, thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'], runnable: ['cell'], sizing: selectionIds };
+const byView = { diagram: selectionIds, selection: [...selectionIds, 'frame'], thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'], runnable: ['cell'], sizing: selectionIds };
 
 export function Diagram({ view = 'diagram', children, leftDragPans = false, autoPorts = false }: {
   view?: GraphView; children?: ReactNode; leftDragPans?: boolean; autoPorts?: boolean;
@@ -131,7 +131,7 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
     });
   }, [ids, view]);
   useLayoutEffect(() => {
-    if (view === 'diagram' || view === 'sizing') return;
+    if (view === 'diagram' || view === 'selection' || view === 'sizing') return;
     useStore.setState(state => ({ selectedNodeId: ids[0], selectedNodeIds: ids, nodes: state.nodes.map(n => ({
       ...n, selected: n.id === ids[0], ...(view === 'thought' && n.id === ids[0] ? { width: 380, height: 255 } : {}),
     })) }));

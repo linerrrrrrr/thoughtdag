@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 // Concurrent workspace edits must not hot-replace the store during a gesture.
 await context.routeWebSocket(/.*/, socket => socket.close());
-const page = await context.newPage();
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(10000);
 const output = 'local-tests/selection-editing';
 await mkdir(output, { recursive: true });

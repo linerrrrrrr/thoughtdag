@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useT } from '../i18n';
 import { applyRegionSelection, commitSelectionRegion, useCanvasEditing } from '../lib/canvas-editing';
-import { measureSelectionRegion, regionCandidates, snapshotEdgeSelectionPaths, type EdgeSelectionPath, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
+import { measureSelectionRegion, regionCandidates, snapshotEdgeSelectionPaths, targetIds, type EdgeSelectionPath, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
 import { resizeControlStyle, resizeEdgeAxes, resizeEdges, type ResizeEdge } from '../lib/resize-controls';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { selectionPreview } from '../lib/selection-preview';
@@ -55,7 +55,7 @@ export default function SelectionRegionResizeHandle({ region, fittedTarget, styl
     }
     const graph = useStore.getState();
     const editing = useCanvasEditing.getState();
-    const ids = regionCandidates(next, graph.nodes, graph.edges)[editing.selectionTarget];
+    const ids = targetIds(regionCandidates(next, graph.nodes, graph.edges), editing.selectionTarget);
     editing.setSelectionRegion(next);
     applyRegionSelection(editing.selectionTarget, ids);
   };

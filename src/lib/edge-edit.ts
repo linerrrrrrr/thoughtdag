@@ -1,4 +1,5 @@
-import type { ThoughtEdge, ThoughtNode } from '../types';
+import type { HighlightPrompt, ThoughtEdge, ThoughtNode } from '../types';
+import { isHighlightPromptText } from './highlight-prompt-text';
 import { rulerSourceHandle } from './edge-anchors';
 import { chapterReferenceHandle, edgeRelation, isStructuralEdge, type EdgeRelation } from './graph';
 
@@ -6,7 +7,10 @@ export interface EdgeEditSettings {
   relation: EdgeRelation;
   route: 'inherit' | 'auto' | 'curve' | 'orthogonal';
   label: string;
+  highlightPrompt?: HighlightPrompt;
 }
+
+export type EdgeSettingsPatch = Partial<EdgeEditSettings> | ((edge: ThoughtEdge) => Partial<EdgeEditSettings>);
 
 export type EdgeEditError = 'missing-node' | 'self-loop' | 'cycle' | 'restricted' | 'invalid-settings';
 export type EdgeEditRestriction = 'material' | 'frame';
@@ -18,19 +22,21 @@ export function readEdgeSettings(edge: ThoughtEdge): EdgeEditSettings {
     relation: edgeRelation(edge),
     route: edge.data?.route ?? 'inherit',
     label: edge.data?.label ?? '',
+    ...(edge.data?.highlightPrompt && { highlightPrompt: edge.data.highlightPrompt }),
   };
 }
 
 /** Validate against the evolving graph, then commit all selected edges together.
  * A cycle formed only by multiple conversions must still reject the entire edit. */
-export function applyBatchEdgeSettings(nodes: ThoughtNode[], edges: ThoughtEdge[], ids: string[], patch: Partial<EdgeEditSettings>):
+export function applyBatchEdgeSettings(nodes: ThoughtNode[], edges: ThoughtEdge[], ids: string[], patch: EdgeSettingsPatch):
   { ok: true; edges: ThoughtEdge[] } | { ok: false; error: EdgeEditError } {
   const selected = new Set(ids);
   if (!selected.size || ids.some(id => !edges.some(edge => edge.id === id))) return { ok: false, error: 'missing-node' };
   let next = edges;
   for (const edge of edges) {
     if (!selected.has(edge.id)) continue;
-    const result = applyEdgeSettings(edge, nodes, next, { ...readEdgeSettings(edge), ...patch });
+    const changes = typeof patch === 'function' ? patch(edge) : patch;
+    const result = applyEdgeSettings(edge, nodes, next, { ...readEdgeSettings(edge), ...changes });
     if (!result.ok) return result;
     if (JSON.stringify(result.edge) !== JSON.stringify(edge)) next = next.map(item => item.id === edge.id ? result.edge : item);
   }
@@ -61,7 +67,9 @@ export function applyEdgeSettings(
   }
   if (!['continue', 'reference', 'association'].includes(settings.relation)
     || !['inherit', 'auto', 'curve', 'orthogonal'].includes(settings.route)
-    || typeof settings.label !== 'string' || settings.label.length > 120) {
+    || typeof settings.label !== 'string' || settings.label.length > 120
+    || (settings.highlightPrompt !== undefined && typeof settings.highlightPrompt !== 'string'
+      && !isHighlightPromptText(settings.highlightPrompt))) {
     return { ok: false, error: 'invalid-settings' };
   }
   const current = readEdgeSettings(edge);
@@ -96,6 +104,11 @@ export function applyEdgeSettings(
   const label = settings.label.replace(/\s+/g, ' ').trim();
   if (label) data.label = label;
   else delete data.label;
+  if (settings.highlightPrompt !== undefined) {
+    const prompt = typeof settings.highlightPrompt === 'string' ? settings.highlightPrompt.trim() : settings.highlightPrompt;
+    if (prompt) data.highlightPrompt = prompt;
+    else delete data.highlightPrompt;
+  }
 
   // Geometry and labels do not change the connection's context behavior.
   let result: ThoughtEdge = { ...edge, data };
@@ -117,5 +130,5 @@ export function applyEdgeSettings(
       result = { ...result, animated: false, style: { ...edge.style, strokeDasharray: '2 5' } };
     }
   }
-  return { ok: true, edge: result, semanticChanged: relationChanged };
+  return { ok: true, edge: result, semanticChanged: relationChanged || data.highlightPrompt !== edge.data?.highlightPrompt };
 }

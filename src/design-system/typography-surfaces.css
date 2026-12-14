@@ -35,9 +35,9 @@
   --canvas-overview-layout-scale: initial;
   --canvas-overview-tight: initial;
 }
-/* Inside a node only the ruler's screen-sized pointer targets use raw camera
-   zoom. Its sibling reading surfaces use their own typography scale. */
-.react-flow__node:not(:has([data-overview-ruler])),
+/* Only selection outlines and the ruler's screen-sized targets need camera
+   zoom. Reading surfaces keep their own typography scale. */
+.react-flow__node:not(.selected, [data-selection-preview], :has([data-overview-ruler])),
 .react-flow__node [data-type-surface='conversation'],
 .react-flow__node [data-type-surface='canvas-object'] {
   --tdag-zoom: initial;

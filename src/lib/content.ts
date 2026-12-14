@@ -69,17 +69,18 @@ export function spawnContentNode(
   kind: 'markdown' | 'file' | 'link' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment; anchor?: ThoughtData['anchor'] },
+  getState = useStore.getState,
 ): string {
-  const st = useStore.getState();
+  const st = getState();
   const node = buildContentNode(kind, position, init, st.nodes);
   if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
   if (init?.anchor) node.data.anchor = init.anchor;
   st.pushHistory();
-  const nodes = [...useStore.getState().nodes, node];
+  const nodes = [...getState().nodes, node];
   st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
   if (kind === 'file' && init?.attachment) st.logEvent('material-add', node.id, { type: init.attachment.type });
   st.pushHistory();
-  if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(useStore.getState, node.id);
+  if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(getState, node.id);
   return node.id;
 }
 
@@ -111,10 +112,11 @@ export async function createBlankOffice(position: { x: number; y: number }, form
 
 /** Save the editable fields together. A runnable's recorded output stays
  * associated with the exact source that produced it until the next run. */
-export function saveContentNodeSource(id: string, kind: 'markdown' | RunnableKind, source: string, displayName?: string): boolean {
-  const store = useStore.getState();
+export function saveContentNodeSource(id: string, kind: 'markdown' | RunnableKind, source: string, displayName?: string,
+  canvas?: ReturnType<typeof useStore.getState>): boolean {
+  const store = canvas ?? useStore.getState();
   const node = store.nodes.find(item => item.id === id);
-  if (isViewerMode || useProjects.getState().switching || node?.data.stepKind !== kind || condenseGuard()) return false;
+  if (isViewerMode || (!canvas && useProjects.getState().switching) || node?.data.stepKind !== kind || condenseGuard()) return false;
   const name = displayName === undefined ? node.data.displayName : displayName.replace(/\s+/g, ' ').trim() || undefined;
   if (node.data.question === source && node.data.displayName === name) return true;
   store.pushHistory();

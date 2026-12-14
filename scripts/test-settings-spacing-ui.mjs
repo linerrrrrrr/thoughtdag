@@ -212,6 +212,14 @@ try {
     await leadLength.fill(previousLeadLength);
     const scroll = panel.locator('.settings-page-scroll');
     assert.ok(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Settings content fits the viewport width');
+    await openSettingsSection(page, 'highlights');
+    const prompt = '[data-highlight-prompt]';
+    await gap('Branch prompt heading', 'heading', prompt + ' h4', prompt + ' > p');
+    await gap('Branch prompt input', 'row', prompt + ' > p', prompt + ' textarea');
+    await gap('Branch prompt hint', 'hint', prompt + ' textarea', prompt + ' .settings-field-hint');
+    await gap('Branch prompt actions', 'row', prompt + ' .settings-field-hint', prompt + ' .editor-actions');
+    assert.ok(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Prompt and actions fit the settings column');
+    await panel.screenshot({ path: shots + '/highlight-prompt-' + width + '-' + lang + '-' + theme + '.png' });
     console.log('PASS settings spacing', width, height, lang, theme, expected);
   }
   assert.deepEqual(errors, [], 'Settings must render without page errors');

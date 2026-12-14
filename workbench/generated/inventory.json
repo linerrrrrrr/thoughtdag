@@ -387,6 +387,17 @@
     "storyId": "parts-controls--backup-dialog"
   },
   {
+    "key": "BranchMessage",
+    "file": "src/components/NodeHighlightMessages.tsx",
+    "symbol": "BranchMessage",
+    "group": "canvas",
+    "selector": "[data-highlight-branch-for], [data-branch-prompt-editor]",
+    "title": "单条高亮消息",
+    "category": "画布节点",
+    "description": "在固定的高亮原文前后输入，按 Shift+Enter 换行，按回车确定。",
+    "storyId": "parts-canvas--branch-message"
+  },
+  {
     "key": "BrowserImportChoice",
     "file": "src/main.tsx",
     "symbol": "start",
@@ -1300,13 +1311,23 @@
     "storyId": "parts-controls--frame-property-scene"
   },
   {
+    "key": "FrameSelectionActions",
+    "file": "src/components/FrameSettings.tsx",
+    "symbol": "FrameSelectionActions",
+    "group": "canvas",
+    "title": "分区内容选择",
+    "category": "画布选区与分区",
+    "description": "保留先前选中的节点，尝试加选分区内容或只保留节点。",
+    "storyId": "parts-canvas--frame-selection-actions"
+  },
+  {
     "key": "FrameSettings",
     "file": "src/components/FrameSettings.tsx",
     "symbol": "FrameSettings",
     "group": "canvas",
     "title": "分区设置",
     "category": "画布选区与分区",
-    "description": "调整分区名称、颜色和移动策略，查看区域中的成员数量。",
+    "description": "调整分区名称、颜色和移动方式。",
     "storyId": "parts-canvas--frame-settings"
   },
   {
@@ -1409,6 +1430,16 @@
     "category": "阅读与对话",
     "description": "点按切换荧光笔的开启状态。",
     "storyId": "parts-controls--highlighter-button"
+  },
+  {
+    "key": "HighlightPromptSettings",
+    "file": "src/components/ui/HighlightPromptSettings.tsx",
+    "symbol": "HighlightPromptSettings",
+    "group": "controls",
+    "title": "高亮分支提示词",
+    "category": "设置",
+    "description": "编辑从高亮处拉线提问时附加的提示词，或恢复默认值。",
+    "storyId": "parts-controls--highlight-prompt-settings"
   },
   {
     "key": "HighlightsOverviewModal",
@@ -1824,6 +1855,16 @@
     "storyId": "parts-controls--node-execution-picker"
   },
   {
+    "key": "NodeHighlightMessages",
+    "file": "src/components/NodeHighlightMessages.tsx",
+    "symbol": "NodeHighlightMessages",
+    "group": "canvas",
+    "title": "高亮分支消息",
+    "category": "画布节点",
+    "description": "单击提问上方的荧光色消息，单独编辑该分支的提示词。",
+    "storyId": "parts-canvas--node-highlight-messages"
+  },
+  {
     "key": "NodeHighlightsSection",
     "file": "src/components/NodeHighlightsSection.tsx",
     "symbol": "NodeHighlightsSection",
@@ -2174,6 +2215,16 @@
     "description": "选取页面文字，或使用高亮工具标记原文。",
     "category": "文档与附件",
     "storyId": "parts-content--pdf-page-surface"
+  },
+  {
+    "key": "PickedSelectionControl",
+    "file": "src/components/SelectionTargetControl.tsx",
+    "symbol": "PickedSelectionControl",
+    "group": "canvas",
+    "title": "混合点选筛选",
+    "category": "画布选区与分区",
+    "description": "切换节点与分区，点击「全部」恢复点选的对象。",
+    "storyId": "parts-canvas--picked-selection-control"
   },
   {
     "key": "Pre",
@@ -2705,6 +2756,16 @@
     "storyId": "parts-canvas--selection-inspector"
   },
   {
+    "key": "SelectionKinds",
+    "file": "src/components/SelectionTargetControl.tsx",
+    "symbol": "SelectionKinds",
+    "group": "canvas",
+    "title": "选区类型计数",
+    "category": "画布选区与分区",
+    "description": "按类型查看框选范围中的对象数量。",
+    "storyId": "parts-canvas--selection-kinds"
+  },
+  {
     "key": "SelectionRegion",
     "file": "src/components/SelectionRegion.tsx",
     "symbol": "SelectionRegion",
@@ -2751,7 +2812,7 @@
     "group": "canvas",
     "title": "框选对象切换",
     "category": "画布选区与分区",
-    "description": "切换框内的节点或连线，观察下方示例图的选中状态。",
+    "description": "切换框内的节点、连线和分区，也可以同时选中节点和分区。",
     "storyId": "parts-canvas--selection-target-control"
   },
   {
@@ -2865,6 +2926,16 @@
     "storyId": "parts-controls--structured-details"
   },
   {
+    "key": "SubscriptionUsage",
+    "file": "src/components/TaskMonitor.tsx",
+    "symbol": "SubscriptionUsage",
+    "group": "content",
+    "title": "订阅额度",
+    "category": "首页与画布入口",
+    "description": "查看示例账号的可用额度、重置时间和积分余额。",
+    "storyId": "parts-content--subscription-usage"
+  },
+  {
     "key": "Table",
     "file": "src/components/Markdown.tsx",
     "symbol": "Table",
@@ -2873,6 +2944,16 @@
     "category": "阅读与展示",
     "description": "对照每条路线的长度和遮荫记录。",
     "storyId": "parts-content--table"
+  },
+  {
+    "key": "TaskMonitor",
+    "file": "src/components/TaskMonitor.tsx",
+    "symbol": "TaskMonitor",
+    "group": "content",
+    "title": "跨画布任务",
+    "category": "首页与画布入口",
+    "description": "查看两张示例画布的任务，选择一项显示对应的问题。",
+    "storyId": "parts-content--task-monitor"
   },
   {
     "key": "TerminalOutput",

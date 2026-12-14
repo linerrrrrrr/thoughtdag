@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -12,10 +13,10 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/selection-surface';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 // Concurrent edits must not swap the store between pointerdown and pointerup.
 await context.routeWebSocket(/.*/, socket => socket.close());
-const page = await context.newPage();
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(12000);
 const errors = [], writes = [], checks = [], failures = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -207,24 +208,32 @@ function assertMoved(before, after, ids, dx, dy) {
 }
 
 const frameSurface = id => node(id).locator('[data-frame-node]');
-async function assertFrameOutlines(ids) {
-  for (const id of ['frame', 'empty-a', 'empty-b']) {
+async function assertObjectOutlines(ids, inactiveCards = []) {
+  const strokes = new Set();
+  for (const id of new Set(['frame', 'empty-a', 'empty-b', ...ids, ...inactiveCards])) {
     const active = ids.includes(id);
-    const style = await frameSurface(id).evaluate(frame => {
-      const style = getComputedStyle(frame);
-      const transform = getComputedStyle(frame.closest('.react-flow__viewport')).transform;
+    const style = await node(id).evaluate(wrapper => {
+      const shell = wrapper.querySelector(':scope > [data-type-surface="canvas-geometry"]');
+      const style = getComputedStyle(shell);
+      const outer = getComputedStyle(wrapper);
+      const transform = getComputedStyle(wrapper.closest('.react-flow__viewport')).transform;
       const zoom = new DOMMatrixReadOnly(transform).a;
       const accent = new Option().style;
       accent.color = style.getPropertyValue('--color-accent');
       return { outline: style.outlineStyle, width: parseFloat(style.outlineWidth) * zoom, border: style.borderStyle,
+        offset: style.outlineOffset, frame: shell.hasAttribute('data-frame-node'), opacity: outer.opacity, outer: outer.outlineStyle,
         color: style.outlineColor, accent: accent.color };
     });
+    assert.equal(style.outer, 'none', `${id} has no competing square outline on its wrapper`);
     assert.equal(style.outline, active ? 'solid' : 'none', `${id} ${active ? 'shows' : 'clears'} its selection outline`);
     if (active) {
       near(style.width, 2, `${id} selection outline in screen pixels`);
       assert.equal(style.color, style.accent);
-    } else assert.equal(style.border, 'dashed');
+      assert.equal(style.opacity, '1', `${id} is not dimmed by a previous selection`);
+      strokes.add(`${style.width}/${style.offset}`);
+    } else if (style.frame) assert.equal(style.border, 'dashed');
   }
+  assert.ok(strokes.size <= 1, `All selection outlines have matching widths and offsets: ${[...strokes]}`);
 }
 
 async function checkFramePicks() {
@@ -266,6 +275,7 @@ async function checkFramePicks() {
       }
       await page.mouse.click(top.x, top.y);
       await selected([...pair, 'frame']);
+      await assertObjectOutlines([...pair, 'frame'], ['inside', 'inside-two']);
       await page.screenshot({ path: `${output}/frame-mixed-${zoom}.png` });
       const header = await node('frame').locator('[data-frame-header]').boundingBox();
       await page.mouse.click(header.x + header.width / 2, header.y + header.height / 2);
@@ -303,6 +313,10 @@ async function checkFramePicks() {
   await page.mouse.move(x, box.y + 12);
   await page.keyboard.down('Shift');
   try {
+    // React Flow paints the moved border on its next frame. Inspect the
+    // cursor only when the active grip is actually under the pointer.
+    await page.waitForFunction(({ x, y }) => document.elementFromPoint(x, y)?.matches('[data-node-resize="top"][data-resize-active]'),
+      { x, y: box.y + 12 });
     assert.equal(await cursorAt({ x, y: box.y + 12 }), 'ns-resize');
     await page.mouse.up();
   } finally { await page.keyboard.up('Shift'); }
@@ -314,33 +328,42 @@ async function checkFramePicks() {
 async function checkFrameMarquees() {
   await fixture({ zoom: 0.5, frames: true });
   const contents = ['inside', 'inside-two', 'partial-in'];
+  await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map(item =>
+    item.id === 'inside-two' || item.id === 'partial-in'
+      ? { ...item, data: { ...item.data, stepKind: 'file', detailLevel: item.id === 'inside-two' ? 'compact' : 'summary',
+        attachments: [{ id: item.id, name: `${item.id}.pdf`, type: 'application/pdf', size: 0, content: '' }] } }
+      : item) })));
+  await node('inside-two').locator('[data-node-overview-surface="compact"]').waitFor();
+  await node('partial-in').locator('[data-node-overview-surface="summary"]').waitFor();
   await page.mouse.click(940, 740); await selected([]);
-  await assertFrameOutlines([]);
+  await assertObjectOutlines([]);
   const fillColor = () => frameSurface('frame').evaluate(frame => getComputedStyle(frame).backgroundColor);
   const originalFill = await fillColor();
   await node('frame').locator('[data-frame-header]').click({ position: { x: 30, y: 10 } });
   await selected(['frame']);
-  await assertFrameOutlines(['frame']);
-  await page.mouse.click(940, 740); await selected([]);
+  await assertObjectOutlines(['frame'], contents);
+  await node('partial-out').locator('.drag-handle').first().click();
+  await selected(['partial-out']);
   await marqueeNodes(['frame'], 80, contents, async () => {
     await node('inside').and(page.locator('[data-selection-preview]')).waitFor();
-    await selected([]);
-    await assertFrameOutlines(['frame']);
+    await selected(['partial-out']);
+    await assertObjectOutlines(['frame', ...contents], ['partial-out']);
   });
-  await assertFrameOutlines(['frame']);
+  await assertObjectOutlines(['frame', ...contents], ['partial-out']);
   assert.equal(await fillColor(), originalFill, 'The configured fill also identifies a selected frame');
   await page.screenshot({ path: `${output}/frame-selection-light.png` });
   const rightGrip = await page.locator('[data-selection-region-edge="right"]').boundingBox();
   const grip = { x: rightGrip.x + rightGrip.width / 2, y: rightGrip.y + rightGrip.height / 2 };
   await page.mouse.move(grip.x, grip.y); await page.mouse.down();
   try {
-    await page.mouse.move(grip.x - 96, grip.y, { steps: 12 });
+    await page.mouse.move(grip.x - 140, grip.y, { steps: 12 });
     await node('inside').and(page.locator('[data-selection-preview]')).waitFor();
-    await assertFrameOutlines([]);
+    await node('partial-in').and(page.locator('[data-selection-preview]')).waitFor({ state: 'detached' });
+    await assertObjectOutlines(['inside', 'inside-two'], ['partial-in']);
     await page.keyboard.press('Escape');
   } finally { await page.mouse.up(); }
-  await assertFrameOutlines(['frame']);
-  check('frame outlines mark single picks and full marquee hits, follow range previews and return on Escape');
+  await assertObjectOutlines(['frame', ...contents]);
+  check('frame, full card and file overview outlines match during selection, range changes and Escape');
 
   const mixedBox = await marquee.boundingBox(), mixedStart = await geometry();
   const frameHits = await page.evaluate(() => window.__canvasEditing.getState().selectionRegion.frameIds);
@@ -352,12 +375,12 @@ async function checkFrameMarquees() {
   await page.mouse.move(mixedFill.x + 30, mixedFill.y + 25, { steps: 12 });
   const preview = await node('frame').boundingBox();
   near(preview.x, frameBox.x + 30, 'frame preview x'); near(preview.y, frameBox.y + 25, 'frame preview y');
-  await assertFrameOutlines(['frame']);
+  await assertObjectOutlines(['frame', ...contents]);
   assert.deepEqual(await geometry(), mixedStart, 'preview leaves stored positions at their origins');
   await page.mouse.up();
   assertMoved(mixedStart, await geometry(), ['frame', ...contents], 60, 50);
   await assertMarqueeMoved(mixedBox, 30, 25);
-  await assertFrameOutlines(['frame']);
+  await assertObjectOutlines(['frame', ...contents]);
   await selected(contents);
   await undo(); assert.deepEqual(await geometry(), mixedStart);
   await assertMarqueeMoved(mixedBox, 0, 0);
@@ -386,7 +409,7 @@ async function checkFrameMarquees() {
   await fixture({ zoom: 0.5, frames: true });
   const emptyFrames = ['empty-a', 'empty-b'];
   await marqueeNodes(emptyFrames, 12, []);
-  await assertFrameOutlines(emptyFrames);
+  await assertObjectOutlines(emptyFrames);
   const emptyBox = await marquee.boundingBox(), emptyStart = await geometry();
   const emptyGap = { x: emptyBox.x + emptyBox.width / 2, y: emptyBox.y + emptyBox.height / 2 };
   await colorRegionAt(emptyGap);
@@ -411,14 +434,14 @@ async function checkFrameMarquees() {
   await assertMarqueeMoved(separateBox, 20, -10);
   await page.locator('[data-selection-target="edges"]').click();
   await selected([]);
-  await assertFrameOutlines([]);
+  await assertObjectOutlines([], ['partial-out']);
   await page.locator('[data-selection-target="frames"]').click();
   await selected(emptyFrames);
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
   await page.locator('html[data-theme="dark"]').waitFor();
   await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 110, zoom: .6 }, { duration: 0 }));
   await waitForPaintedZoom(.6);
-  await assertFrameOutlines(emptyFrames);
+  await assertObjectOutlines(emptyFrames);
   await page.screenshot({ path: `${output}/frame-selection-dark.png` });
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light'));
   const filteredStart = await geometry();

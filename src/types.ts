@@ -367,11 +367,19 @@ export interface AnswerAssets {
   linkBase?: string;
 }
 
+/** A branch owns the text around its linked passage. Strings are standalone instructions from settings or older graphs. */
+export type HighlightPromptText = { before: string; after: string };
+export type HighlightPrompt = string | HighlightPromptText;
+export type HighlightPromptSnapshot = string | Record<string, HighlightPrompt>;
+
 export interface ThoughtData extends Record<string, unknown> {
   livePromptVersion?: string;
   initialDraftText?: string;
   promptReservation?: string;
   promptVersions?: (string | null)[];
+  /** Branch instructions follow the corresponding response version. */
+  highlightPrompts?: (HighlightPromptSnapshot | null)[];
+  liveHighlightPrompt?: HighlightPromptSnapshot;
   promptGuidance?: import('./lib/prompt-queue/canvas-data').PromptGuidance[];
   queuedGeneration?: import('./lib/prompt-queue/canvas-data').QueuedGeneration;
   promptLatestRun?: import('./lib/prompt-queue/types').RunObservation;
@@ -639,6 +647,8 @@ export interface ThoughtEdge extends Edge {
     /** Visual overrides. Absence follows the source node's canvas preference. */
     route?: 'auto' | 'curve' | 'orthogonal';
     label?: string;
+    /** Override just this highlight connection. An absent value follows the local preference. */
+    highlightPrompt?: HighlightPrompt;
     isCrossLink?: boolean;
     /** The heading range selected for context, independent of the rendered port. */
     chapterHandle?: string;

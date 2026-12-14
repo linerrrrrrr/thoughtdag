@@ -1404,7 +1404,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       data-prompt-guidance-turn={s.guidanceId}>
                       {kind === 'response'
                         ? <AnswerMarkdown data={data} text={s.md} highlights={s.highlights} />
-                        : <Markdown highlights={s.highlights} preserveListNumbers={conversationTurn === 'question'}>{s.md}</Markdown>}
+                        : <Markdown highlights={s.highlights} preserveQuestionLayout={conversationTurn === 'question'}>{s.md}</Markdown>}
                     </div>
                   </div>
                 ))
@@ -1459,7 +1459,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       data-turn-question={turn.id} data-prompt-guidance-turn={part.guidanceId}
                       data-highlight-turn={canHighlightConversation(turn.data) ? 'question' : undefined}
                       data-highlighter-active={(railHighlighter.active && canHighlightConversation(turn.data)) || undefined}>
-                      <Markdown base={turn.data.agentSession?.cwd ?? turn.data.importSource?.cwd} preserveListNumbers
+                      <Markdown base={turn.data.agentSession?.cwd ?? turn.data.importSource?.cwd} preserveQuestionLayout
                         highlights={conversationHighlights(turn.marks, 'question', part.guidanceId)}>{part.text}</Markdown>
                     </div>)}
                     {turn.data.isLoading && !turn.data.response ? (

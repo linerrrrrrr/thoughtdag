@@ -62,7 +62,7 @@ export interface NodeSlice {
   setEdgeStructural: (edgeId: string, structural: boolean) => void;
   updateEdgeSettings: (edgeId: string, settings: import('../lib/edge-edit').EdgeEditSettings) => { ok: boolean; error?: string };
   /** Live text edits can manage their own baseline and closing history snapshots. */
-  updateSelectedEdges: (edgeIds: string[], patch: Partial<import('../lib/edge-edit').EdgeEditSettings>, options?: { recordHistory?: boolean }) => { ok: boolean; error?: string };
+  updateSelectedEdges: (edgeIds: string[], patch: import('../lib/edge-edit').EdgeSettingsPatch, options?: { recordHistory?: boolean }) => { ok: boolean; error?: string };
   applyCanvasLayout: (options: import('../lib/canvas-layout').CanvasLayoutOptions, selectedIds?: string[], isCurrent?: () => boolean,
     onCommit?: (nodes: ThoughtNode[]) => void) => Promise<{ ok: boolean; error?: string }>;
   navigateVersion: (nodeId: string, direction: 'prev' | 'next') => void;
@@ -83,8 +83,8 @@ export interface NodeSlice {
   createFrameFromSelection: (nodeIds: string[]) => string | undefined;
   /** Frame metadata edits never change node membership or context. */
   setFrameProperties: (frameIds: string[], patch: import('../lib/frames').FramePropertiesPatch) => void;
-  /** Select contents, or explicitly include the requested and nested frames. */
-  selectFrameContents: (frameIds: string[], includeFrames?: boolean) => void;
+  /** Expand a frame selection, optionally retaining existing content nodes and including frames. */
+  selectFrameContents: (frameIds: string[], includeFrames?: boolean, keepNodeIds?: string[]) => void;
   /** Fit each frame to its current contents, without moving those contents. */
   fitFramesToContents: (frameIds: string[]) => void;
   /** Explicitly copy either frame objects or frames with their contents. */

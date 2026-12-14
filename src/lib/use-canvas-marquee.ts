@@ -14,10 +14,10 @@ function beginMarquee(flow: Flow, pane: HTMLElement, root: HTMLElement, start: P
   const editing = useCanvasEditing.getState();
   const graph = useStore.getState();
   const previous = additive && editing.selectionRegionMode !== 'inactive' ? editing.selectionRegion : null;
-  const target = previous ? editing.selectionTarget : 'nodes';
   const base = previous ? { nodeIds: previous.nodeIds, edgeIds: previous.edgeIds, frameIds: previous.frameIds }
     : additive ? { ...partitionSpatialSelection(graph.nodes, graph.selectedNodeIds),
     edgeIds: graph.edges.filter(edge => edge.selected).map(edge => edge.id) } : undefined;
+  const target = previous ? editing.selectionTarget : base?.frameIds.length ? 'spatial' : 'nodes';
   const preview = selectionPreview(root, target, flow.getZoom());
   const bounds = root.getBoundingClientRect();
   const paths = snapshotEdgeSelectionPaths(root, graph.edges);

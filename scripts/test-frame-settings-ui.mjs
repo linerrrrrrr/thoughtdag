@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5187';
@@ -14,8 +15,8 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const outputDir = 'local-tests/frame-settings';
 await mkdir(outputDir, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
-const page = await context.newPage();
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+const page = await newIsolatedCanvasPage(context);
 await page.routeWebSocket('**', socket => socket.close());
 page.setDefaultTimeout(15000);
 const errors = [], writes = [], checks = [];

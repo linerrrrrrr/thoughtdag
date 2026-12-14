@@ -1,4 +1,5 @@
 import { useStore } from './index';
+import { getCanvasStore, holdCanvas } from './canvas-sessions';
 import { useProjects, projectStorageKey } from './projects';
 import type { StoreState } from './types';
 import { buildQuestionDraft } from '../lib/question-draft';
@@ -6,7 +7,7 @@ import { flushPendingWrites } from '../lib/persistence';
 import { processFile } from '../lib/attachments';
 import { sendPromptGuidance } from '../lib/agents/agent-runtime';
 import { createQueueCoordinator, type QueueScope, type QueueTransaction } from '../lib/prompt-queue/coordinator';
-import { addItem, bindRun, createQueue, editItem, lockedPromptIds, observeRun, pauseQueue, placeItem, reorderItems, suspendQueue } from '../lib/prompt-queue/model';
+import { addItem, bindRun, createQueue, editItem, lockedPromptIds, observeRun, pauseQueue, placeItem, reorderItems } from '../lib/prompt-queue/model';
 import { latestQueueRun, subscribeQueueRuns } from '../lib/prompt-queue/run-events';
 import { rememberQueueOpening } from '../lib/prompt-queue/motion';
 import { makeQueueAttachment, queueAttachment, queueOwnerBounds, sameQueueRun, type PromptGuidance, type PromptQueueEntry } from '../lib/prompt-queue/canvas-data';
@@ -39,11 +40,11 @@ export function supportsPromptQueue(node: ThoughtNode | undefined): node is Thou
 }
 
 function read(scope: QueueScope) {
-  const entry = loaded(scope.projectId) ? useStore.getState().queueEntries[scope.queueId] : undefined;
+  const entry = getCanvasStore(scope.projectId)?.getState().queueEntries[scope.queueId];
   return entry?.state.document.projectId === scope.projectId ? entry.state : null;
 }
 
-const owner = (nodeId: string) => useStore.getState().nodes.find(node => node.id === nodeId);
+const owner = (projectId: string, nodeId: string) => getCanvasStore(projectId)?.getState().nodes.find(node => node.id === nodeId);
 const updatedEntry = (entry: PromptQueueEntry, state: QueueState) => ({ ...entry, state });
 
 function makeChild(store: StoreState, item: PromptItem, parentId: string, nodeId: string, position: QueuePoint) {
@@ -54,15 +55,16 @@ function makeChild(store: StoreState, item: PromptItem, parentId: string, nodeId
   return { node, edge: draft.edge };
 }
 
-/** Runtime admissions update the owning canvas and its history in one write.
- * Inactive canvases retain their journal for query on reactivation. */
+/** Admissions update the owning canvas and its history in one write, even
+ * when another project has since become the foreground editor. */
 function transact<R>(scope: QueueScope, update: (state: QueueState) => QueueTransaction<AttachmentRef, R>): R | undefined {
+  const canvas = getCanvasStore(scope.projectId);
   const before = read(scope);
-  if (!before) return;
+  if (!canvas || !before) return;
   const transaction = update(before);
   const next = transaction.state;
   if (next === before) return transaction.result;
-  const store = useStore.getState();
+  const store = canvas.getState();
   const entry = store.queueEntries[scope.queueId];
   let dock = entry.dock;
   let { nodes, edges, history } = store;
@@ -97,7 +99,7 @@ function transact<R>(scope: QueueScope, update: (state: QueueState) => QueueTran
     ? { ...node, data: { ...node.data, promptGuidance: [...(node.data.promptGuidance ?? []), guidance] } } : node;
   if (guidance) nodes = nodes.map(withGuidance);
   if (admitted?.childNodeId) {
-    const row = document.querySelector<HTMLElement>(`[data-prompt-row="${CSS.escape(admitted.payload.id)}"]`);
+    const row = loaded(scope.projectId) && document.querySelector<HTMLElement>(`[data-prompt-row="${CSS.escape(admitted.payload.id)}"]`);
     if (row) rememberQueueOpening(admitted.childNodeId, row);
     nodes = nodes.map(node => node.id === admitted.childNodeId && node.data.promptReservation === admitted.attemptId
       ? { ...node, hidden: false, data: { ...node.data, promptReservation: undefined } } : node);
@@ -139,7 +141,7 @@ function transact<R>(scope: QueueScope, update: (state: QueueState) => QueueTran
           ? [...snapshot.edges, edge] : snapshot.edges };
     });
   }
-  useStore.setState({ nodes, edges, history, queueEntries: { ...store.queueEntries, [scope.queueId]: { dock, state: next } } });
+  canvas.setState({ nodes, edges, history, queueEntries: { ...store.queueEntries, [scope.queueId]: { dock, state: next } } });
   return transaction.result;
 }
 
@@ -155,17 +157,17 @@ function guideAck(command: DispatchCommand, receipt: GuidanceReceipt): Ack {
 }
 
 function currentReceipt(command: DispatchCommand): RunObservation | undefined {
-  const saved = owner(command.childNodeId ?? '')?.data.queuedGeneration;
+  const saved = owner(command.projectId, command.childNodeId ?? '')?.data.queuedGeneration;
   return saved?.requestId === command.attemptId && saved.run.projectId === command.projectId ? saved.run : undefined;
 }
 
 function beforeSend(scope: QueueScope, command: DispatchCommand) {
   const state = read(scope), attempt = state?.document.attempts[command.attemptId];
   const run = state?.runtime.run;
-  const target = owner(command.target.nodeId)?.data;
+  const target = owner(scope.projectId, command.target.nodeId)?.data;
   const guiding = command.payload.mode === 'guide';
   const version = guiding ? target?.livePromptVersion : target?.promptVersions?.[target.responseIndex];
-  return active(scope) && state?.runtime.enabled === true && state.runtime.epoch === command.epoch
+  return !isViewerMode && state?.runtime.enabled === true && state.runtime.epoch === command.epoch
     && attempt?.phase === 'dispatching' && sameQueueRun(run, command.target)
     && run?.status === (guiding ? 'running' : 'completed') && version === command.target.versionKey;
 }
@@ -183,14 +185,15 @@ function limitReceipt<T>(pending: Promise<T>, late?: (result: T) => void) {
 }
 
 async function sendQueuedChild(scope: QueueScope, command: DispatchCommand): Promise<Ack> {
-  const reserved = owner(command.childNodeId ?? '');
-  if (!reserved || reserved.data.promptReservation !== command.attemptId || !beforeSend(scope, command) || reserved.data.isLoading || reserved.data.question
+  const canvas = getCanvasStore(scope.projectId);
+  const reserved = owner(scope.projectId, command.childNodeId ?? '');
+  if (!canvas || !reserved || reserved.data.promptReservation !== command.attemptId || !beforeSend(scope, command) || reserved.data.isLoading || reserved.data.question
     || reserved.data.initialDraftText !== command.payload.text || condenseGuard()) return commandAck(command, 'not-accepted');
   const prior = currentReceipt(command);
   if (prior) return commandAck(command, 'accepted', prior);
   return new Promise(resolve => {
     let started = false;
-    const request = useStore.getState().editQuestion(reserved.id, command.payload.text, undefined, {
+    const request = canvas.getState().editQuestion(reserved.id, command.payload.text, undefined, {
       requestId: command.attemptId, projectId: scope.projectId,
       onStarted: run => {
         started = true;
@@ -209,17 +212,17 @@ function controller(scope: QueueScope) {
   const existing = coordinators.get(key);
   if (existing) return existing;
   const coordinator = createQueueCoordinator(scope, {
-    read, transact, isActive: active, latestRun: latestQueueRun,
+    read, transact, isActive: scope => !isViewerMode && !!getCanvasStore(scope.projectId), latestRun: latestQueueRun,
     newAttemptId: newId, newNodeId: newId,
-    captureAttachment: ref => { queueAttachment(ref, useStore.getState().queueResources); return ref; },
-    flush: async () => { if (loaded(scope.projectId)) await flushPendingWrites(); },
+    captureAttachment: ref => { queueAttachment(ref, getCanvasStore(scope.projectId)!.getState().queueResources); return ref; },
+    flush: flushPendingWrites,
     reportError: report,
     dispatch: async command => {
       const admissible = () => beforeSend(scope, command);
       if (!admissible()) return commandAck(command, 'not-accepted');
       const work = command.payload.mode === 'queue' ? sendQueuedChild(scope, command) : sendPromptGuidance(
         { requestId: command.attemptId, target: command.target }, command.payload.text,
-        command.payload.attachments.map(ref => ({ ref, attachment: queueAttachment(ref, useStore.getState().queueResources) })),
+        command.payload.attachments.map(ref => ({ ref, attachment: queueAttachment(ref, getCanvasStore(scope.projectId)!.getState().queueResources) })),
         admissible,
       ).then(receipt => guideAck(command, receipt));
       return limitReceipt(work, ack => { void coordinator.receive(ack).catch(report); });
@@ -245,7 +248,7 @@ export function queueScope(entry: PromptQueueEntry): QueueScope {
 
 export function ensurePromptQueue(projectId: string, nodeId: string, anchor: QueueAnchor, bounds: QueueRect, position?: QueuePoint): string | null {
   const store = useStore.getState();
-  if (!active({ projectId, queueId: '' }) || condenseGuard() || !supportsPromptQueue(owner(nodeId))) return null;
+  if (!active({ projectId, queueId: '' }) || condenseGuard() || !supportsPromptQueue(owner(projectId, nodeId))) return null;
   const existing = Object.values(store.queueEntries).find(entry => entry.state.document.ownerNodeId === nodeId);
   const queueId = existing?.state.document.id ?? newId();
   let state = existing?.state ?? createQueue({ id: queueId, projectId, ownerNodeId: nodeId, epoch: newId(), items: [blankItem()] });
@@ -261,7 +264,7 @@ export function ensurePromptQueue(projectId: string, nodeId: string, anchor: Que
 }
 
 function ownerRun(projectId: string, nodeId: string) {
-  const node = owner(nodeId);
+  const node = owner(projectId, nodeId);
   const live = ownerRuns.get(JSON.stringify([projectId, nodeId]));
   if (live?.status === 'running' && node?.data.livePromptVersion === live.versionKey) return live;
   const run = node?.data.promptLatestRun;
@@ -396,27 +399,18 @@ export function setQueueEnabled(scope: QueueScope, enabled: boolean) {
   }
   transact(scope, state => ({ result: undefined, state: sameQueueRun(state.document.cursor, run)
     ? observeRun(state, run) : bindRun(state, run, newId()) }));
+  const release = holdCanvas(getCanvasStore(scope.projectId)!.getState);
   void engine.start().then(() => {
     const reason = read(scope)?.runtime.reason;
     if (reason === 'steer-unsupported' || reason === 'steer-attachments-unsupported' || reason === 'guide-requires-running-target') toast('info', t('promptQueue.guidanceUnavailable'));
     else if (reason === 'run-unavailable' || reason === 'parent-did-not-complete') toast('info', t('promptQueue.runUnavailable'));
-  }).catch(report);
+  }).catch(report).finally(release);
 }
 
-export function pauseOwnerQueues(nodeId: string) {
-  const projectId = useProjects.getState().activeId;
+export function pauseOwnerQueues(nodeId: string, projectId = useProjects.getState().activeId) {
   if (!projectId) return;
-  if (!loaded(projectId)) return;
-  for (const entry of Object.values(useStore.getState().queueEntries)) {
+  for (const entry of Object.values(getCanvasStore(projectId)?.getState().queueEntries ?? {})) {
     if (entry.state.document.ownerNodeId === nodeId) void controller(queueScope(entry)).pause().catch(report);
-  }
-}
-
-export function suspendPromptQueues(projectId: string) {
-  if (!loaded(projectId)) return;
-  for (const entry of Object.values(useStore.getState().queueEntries)) {
-    const scope = queueScope(entry);
-    transact(scope, state => ({ state: suspendQueue(state, newId()), result: undefined }));
   }
 }
 
@@ -446,14 +440,18 @@ export function watchPromptRuns() {
       if (run.status === 'running') ownerRuns.set(key, run);
       else ownerRuns.delete(key);
     }
-    if (!loaded(run.projectId)) return;
-    for (const entry of Object.values(useStore.getState().queueEntries)) {
+    const canvas = getCanvasStore(run.projectId);
+    if (!canvas) return;
+    for (const entry of Object.values(canvas.getState().queueEntries)) {
       const { state } = entry, scope = queueScope(entry);
       if (scope.projectId !== run.projectId) continue;
       if (bindsOwner && state.document.ownerNodeId === run.nodeId) {
         transact(scope, live => ({ state: bindRun(live, run, newId()), result: undefined }));
       } else if (state.document.ownerNodeId === run.nodeId || Object.values(state.document.attempts).some(attempt => attempt.childNodeId === run.nodeId)) {
-        void controller(scope).observe(run).catch(report);
+        // The coordinator may still be saving its claim when the parent
+        // generation releases the graph. Hold it until child admission.
+        const release = holdCanvas(canvas.getState);
+        void controller(scope).observe(run).catch(report).finally(release);
       }
     }
   });

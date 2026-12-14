@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { initNodePickerFixture } from './fixtures/node-picker.mjs';
+import { clickSettingsBackdrop, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
@@ -113,6 +114,47 @@ try {
   assert.deepEqual(await highlightSection(card).locator('.node-highlight-modes button').allTextContents(),
     ['仅供阅读', '标注重点', '仅传高亮']);
   assert.equal(await highlightSection(card).locator('p').count(), 0, 'The empty teaching prompt is removed');
+  const promptEntry = highlightSection(card).locator('[data-highlight-prompt-settings]');
+  const preferences = page.locator('[data-highlight-prompt]');
+  const field = preferences.getByRole('textbox', { name: '分支提示词' });
+  const save = preferences.locator('[data-editor-action="save"]');
+  const storedPrompt = () => page.evaluate(() => localStorage.getItem('thoughtdag.highlightBranchPrompt'));
+  await promptEntry.click();
+  const defaultPrompt = await field.inputValue();
+  assert.match(defaultPrompt, /^Apply the following user request to the selected passage/);
+  assert.equal(await save.isDisabled(), true);
+  await field.fill('第一行');
+  await field.press('End');
+  await field.press('Enter');
+  await field.pressSequentially('second line');
+  const custom = '第一行\nsecond line';
+  assert.equal(await field.inputValue(), custom);
+  await clickSettingsBackdrop(page);
+  assert.equal(await storedPrompt(), null);
+  await openSettingsSection(page, 'highlights');
+  assert.equal(await field.inputValue(), custom);
+  await save.click();
+  assert.equal(await storedPrompt(), custom);
+  await field.fill('');
+  await openSettingsSection(page, 'nodes');
+  await openSettingsSection(page, 'highlights');
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await storedPrompt(), custom);
+  await field.focus();
+  await field.press('Escape');
+  assert.equal(await field.inputValue(), custom);
+  await preferences.locator('[data-highlight-prompt-reset]').click();
+  assert.equal(await field.inputValue(), defaultPrompt);
+  assert.equal(await storedPrompt(), custom);
+  await preferences.getByRole('button', { name: '取消' }).click();
+  assert.equal(await field.inputValue(), custom);
+  await field.fill('  \n ');
+  await save.click();
+  assert.equal(await field.inputValue(), defaultPrompt);
+  assert.equal(await storedPrompt(), null);
+  await page.keyboard.press('Escape');
+  await preferences.waitFor({ state: 'detached' });
+  check('highlight prompts preserve multiline and empty drafts, require Save, and restore the built-in default');
   await disclosure(card).click();
   assert.equal(await highlightSection(card).locator('[data-highlight-list]').isVisible(), false);
   assert.deepEqual(await page.evaluate(() => ({
@@ -342,6 +384,9 @@ try {
   assert.equal(await highlightSection(panel).locator('[data-highlight-list]').isVisible(), true);
   assert.deepEqual(await highlightSection(panel).locator('.node-highlight-modes button').allTextContents(),
     ['Reading only', 'Tag important', 'Highlights only']);
+  await highlightSection(panel).getByRole('button', { name: 'Branch prompt' }).click();
+  assert.equal(await preferences.getByRole('textbox', { name: 'Branch prompt' }).inputValue(), defaultPrompt);
+  await clickSettingsBackdrop(page);
   assert.equal(await highlightSection(panel).getByRole('button', { name: 'Reading only', exact: true }).getAttribute('aria-pressed'), 'true');
   await highlightSection(panel).getByRole('button', { name: 'Tag important', exact: true }).click();
   await highlightSection(panel).getByRole('button', { name: 'Reading only', exact: true }).click();
@@ -522,6 +567,240 @@ try {
     const { nodes } = window.__store.getState();
     return (await window.__importLive('/src/lib/viewer.ts')).buildViewerLink(nodes.filter(n => n.id === 'highlight-material'), []);
   });
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.evaluate(async () => {
+    window.__ui.getState().setReaderNodeId(null);
+    (await window.__importLive('/src/lib/highlight-prompt.ts')).saveHighlightPrompt('全局指令');
+    const node = (id, x, y, response = '') => ({
+      id, position: { x, y }, type: 'thought', width: 480, height: 300,
+      data: { question: '执行设计', response, responses: response ? [response] : [], responseIndex: response ? 0 : -1,
+        isEditing: false, isLoading: false, detailLevel: 'full', isCollapsed: false, tokenCount: 0, attachments: [],
+        highlights: response ? [{ id: 'topic', text: '斜率' }] : [], highlightMode: 'tag' },
+    });
+    const nodes = [node('from', 60, 260, '斜率分类。\n\n斜率回归。'), node('one', 590, 40, '已完成。'), node('two', 590, 440, '已完成。')];
+    nodes[1].height = 380;
+    nodes[2].height = 390;
+    const wire = (id, target, index) => ({ id, source: 'from', target, type: 'smoothstep',
+      sourceHandle: 'ruler/text//topic/' + index, targetHandle: 'top', data: {} });
+    const edges = [wire('first', 'one', 0), wire('second', 'two', 0), wire('third', 'two', 1)];
+    window.__store.setState({ nodes, edges, selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges }], historyIndex: 0 });
+  });
+  await page.waitForTimeout(550);
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  const bubble = id => page.locator('.react-flow__node [data-highlight-branch-for="' + id + '"]');
+  const bubbleEditor = id => page.locator('[data-branch-prompt-editor="' + id + '"]');
+  const localPrompt = id => bubbleEditor(id).locator('textarea');
+  const saveBranch = id => bubbleEditor(id).locator('[data-editor-action="save"]').click();
+  const prompts = () => page.evaluate(() => window.__store.getState().edges.map(edge => edge.data?.highlightPrompt ?? null));
+  await bubble('third').waitFor();
+  assert.match(await bubble('third').innerText(), /第 2 处/);
+  assert.equal(await page.locator('.react-flow__edge [data-highlight-branch-for]').count(), 0);
+  const firstCard = page.locator('.react-flow__node[data-id="one"]');
+  const secondCard = page.locator('.react-flow__node[data-id="two"]');
+  const firstQuestion = firstCard.locator('[data-canvas-question-editor]');
+  const presentation = el => {
+    const style = getComputedStyle(el);
+    return [style.borderRadius, style.padding, style.fontSize, style.lineHeight, Math.round(el.getBoundingClientRect().right)];
+  };
+  assert.deepEqual(await bubble('first').evaluate(presentation), await firstCard.locator('[data-conversation-user-message]').evaluate(presentation));
+  assert.equal(await bubble('first').evaluate(el => getComputedStyle(el).backgroundColor),
+    await page.locator('[data-overview-ruler-mark="ruler/text//topic/0"]').evaluate(tick => getComputedStyle(tick).backgroundColor));
+  assert.equal(await firstCard.locator('[data-edit-question]').count(), 1);
+  assert.equal(await page.locator('[data-edit-branch-prompt], .branch-messages button:has(.lucide-pencil)').count(), 0);
+  await firstCard.locator('[data-edit-question]').click();
+  assert.equal(await firstQuestion.inputValue(), '执行设计');
+  assert.equal(await bubbleEditor('first').count(), 0);
+  await firstQuestion.fill('同时保留问题草稿');
+  await bubble('first').click();
+  const promptField = localPrompt('first');
+  assert.equal(await promptField.inputValue(), '斜率\n全局指令');
+  assert.equal(await promptField.evaluate(el => el === document.activeElement), true);
+  assert.match(await bubbleEditor('first').locator('label').innerText(), /斜率.*第 1 处/);
+  assert.equal(await bubbleEditor('first').locator('button').count(), 2);
+  const selectPrompt = (start, end = start) => promptField.evaluate((el, [a, b]) => el.setSelectionRange(a, b), [start, end]);
+  await selectPrompt(0);
+  await promptField.press('Delete');
+  await selectPrompt(2);
+  await promptField.press('Backspace');
+  assert.equal(await promptField.inputValue(), '斜率\n全局指令');
+  await promptField.press('Control+a');
+  await promptField.press('Backspace');
+  assert.equal(await promptField.inputValue(), '斜率');
+  await promptField.press('Control+a');
+  await page.keyboard.insertText('斜率与斜率的对比');
+  assert.equal(await promptField.inputValue(), '斜率与斜率的对比');
+  await selectPrompt(0, 3);
+  await promptField.press('Delete');
+  assert.equal(await promptField.inputValue(), '斜率斜率的对比');
+  await selectPrompt(2, 4);
+  await promptField.press('Backspace');
+  assert.equal(await promptField.inputValue(), '斜率的对比', 'the duplicate remains editable');
+  await promptField.fill('针对斜率做设计');
+  await selectPrompt(1, 5);
+  await promptField.press('Control+x');
+  assert.equal(await promptField.inputValue(), '针斜率设计');
+  await promptField.press('Control+a');
+  await promptField.press('Control+v');
+  assert.equal(await promptField.inputValue(), '对斜率做');
+  await promptField.press('Control+a');
+  await promptField.press('Delete');
+  await promptField.press('Control+Home');
+  await page.keyboard.insertText('只执行');
+  await promptField.press('Shift+Enter');
+  await promptField.press('Control+End');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'fen', selectionStart: 3, selectionEnd: 3 });
+  await ime.send('Input.imeSetComposition', { text: 'fen lei', selectionStart: 7, selectionEnd: 7 });
+  await promptField.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await promptField.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await ime.send('Input.insertText', { text: '分类' });
+  await ime.detach();
+  assert.equal(await promptField.inputValue(), '只执行\n斜率分类');
+  assert.equal(await firstQuestion.inputValue(), '同时保留问题草稿');
+  await page.mouse.click(435, 130);
+  await bubbleEditor('first').waitFor({ state: 'detached' });
+  assert.deepEqual(await prompts(), [null, null, null]);
+  assert.match(await bubble('first').innerText(), /修改尚未保存/);
+  await bubble('first').click();
+  assert.equal(await promptField.inputValue(), '只执行\n斜率分类');
+  await saveBranch('first');
+  await bubble('first').waitFor();
+  const firstEdit = { before: '只执行\n', after: '分类' };
+  assert.deepEqual(await prompts(), [firstEdit, null, null]);
+  if (!await firstQuestion.count()) await firstCard.locator('[data-edit-question]').click();
+  assert.equal(await firstQuestion.inputValue(), '同时保留问题草稿');
+  await firstCard.locator('[data-edit-cancel]').click();
+  await bubble('second').click();
+  assert.equal(await secondCard.locator('[data-branch-prompt-editor]').count(), 1);
+  assert.equal(await secondCard.locator('[data-canvas-question-editor]').count(), 0);
+  assert.equal(await localPrompt('second').inputValue(), '斜率\n全局指令');
+  await localPrompt('second').fill('临时修改');
+  assert.match(await localPrompt('second').inputValue(), /斜率/);
+  await bubble('third').click();
+  assert.equal(await localPrompt('third').inputValue(), '斜率\n全局指令');
+  await bubble('second').click();
+  assert.match(await localPrompt('second').inputValue(), /临时修改/);
+  await localPrompt('second').press('Escape');
+  await bubbleEditor('second').waitFor({ state: 'detached' });
+  assert.doesNotMatch(await bubble('second').innerText(), /临时修改/);
+  await bubble('third').click();
+  assert.equal(await localPrompt('third').inputValue(), '斜率\n全局指令');
+  await localPrompt('third').fill('执行斜率回归');
+  await localPrompt('third').press('Enter');
+  await bubble('third').waitFor();
+  const thirdEdit = { before: '执行', after: '回归' };
+  assert.deepEqual(await prompts(), [firstEdit, null, thirdEdit]);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.deepEqual(await prompts(), [firstEdit, null, null]);
+  await page.evaluate(() => window.__store.getState().redo());
+  await page.evaluate(async () => { await (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites(); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
+  assert.deepEqual(await prompts(), [firstEdit, null, thirdEdit]);
+  await page.waitForTimeout(550);
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  await bubble('third').click();
+  await bubbleEditor('third').locator('[data-branch-prompt-inherit]').click();
+  assert.equal(await localPrompt('third').inputValue(), '斜率\n全局指令');
+  await page.mouse.click(435, 130);
+  assert.deepEqual(await prompts(), [firstEdit, null, thirdEdit]);
+  await bubble('third').click();
+  assert.equal(await localPrompt('third').inputValue(), '斜率\n全局指令');
+  await saveBranch('third');
+  assert.deepEqual(await prompts(), [firstEdit, null, null]);
+  await firstCard.locator('[data-node-details]').click();
+  const branchSection = page.locator('.focus-question-section');
+  const panelBranch = branchSection.locator('[data-highlight-branch-for="first"]');
+  assert.match(await panelBranch.innerText(), /只执行\n斜率分类/);
+  assert.deepEqual(await panelBranch.evaluate(presentation), await branchSection.locator('[data-conversation-user-message]').evaluate(presentation));
+  assert.equal(await branchSection.locator('button:has(.lucide-pencil)').count(), 1);
+  await panelBranch.click();
+  const panelInput = branchSection.locator('.focus-message-editor textarea');
+  assert.equal(await panelInput.count(), 0);
+  await promptField.fill('从对话栏修改斜率');
+  await saveBranch('first');
+  assert.match(await bubble('first').innerText(), /从对话栏修改斜率/);
+  await branchSection.locator('[data-edit-question]').click();
+  assert.equal(await bubbleEditor('first').count(), 0);
+  await panelInput.fill('对话栏问题草稿');
+  await panelBranch.click();
+  await promptField.press('Escape');
+  assert.equal(await panelInput.inputValue(), '对话栏问题草稿');
+  await panelInput.press('Escape');
+  assert.equal(await branchSection.locator('[data-conversation-user-message]').innerText(), '执行设计');
+  check('single-click branch edits protect the exact passage, keep drafts and reset independently on the canvas and panel');
+  await page.evaluate(async () => (await window.__importLive('/src/lib/highlight-prompt.ts')).saveHighlightPrompt('更新全局指令'));
+  assert.match(await bubble('second').innerText(), /更新全局指令/);
+  assert.match(await panelBranch.innerText(), /从对话栏修改/);
+  await page.evaluate(() => {
+    window.__branchSends = [];
+    window.__store.setState({ editQuestion: (id, question) => {
+      const state = window.__store.getState();
+      window.__branchSends.push([id, question, ...state.edges.filter(edge => edge.target === id).map(edge => edge.data?.highlightPrompt)]);
+      state.setEditing(id, false);
+    } });
+  });
+  await panelBranch.click();
+  await promptField.fill('只修改提示词斜率');
+  await saveBranch('first');
+  assert.deepEqual(await page.evaluate(() => window.__branchSends), []);
+  await branchSection.locator('[data-edit-question]').click();
+  await branchSection.locator('[data-edit-submit]').click();
+  const revised = { before: '只修改提示词', after: '' };
+  assert.deepEqual(await page.evaluate(() => window.__branchSends), [['one', '执行设计', revised]]);
+  await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
+  await bubble('second').click();
+  await localPrompt('second').fill('处理斜率分类');
+  await page.mouse.click(435, 130);
+  await bubble('third').click();
+  await localPrompt('third').fill('处理斜率回归');
+  await page.mouse.click(435, 130);
+  await secondCard.locator('[data-edit-question]').click();
+  await secondCard.locator('[data-canvas-question-editor]').fill('对照两项');
+  await secondCard.locator('[data-edit-submit]').click();
+  assert.deepEqual(await page.evaluate(() => window.__branchSends.slice(1)), [
+    ['two', '对照两项', { before: '处理', after: '分类' }, { before: '处理', after: '回归' }],
+  ]);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.deepEqual(await prompts(), [revised, null, null], 'one undo restores both prompt fields');
+  check('sending commits each current branch prompt before dispatch, including revisions with an unchanged question');
+  await page.evaluate(async () => {
+    window.__ui.getState().setPanelOpen(false);
+    (await window.__importLive('/src/lib/highlight-prompt.ts')).saveHighlightPrompt('分支提示词'.repeat(90));
+    const answer = '长期观察。\n\n'.repeat(50);
+    window.__store.setState(state => ({ nodes: state.nodes.map(n => n.id === 'two'
+      ? { ...n, position: { x: 70, y: 420 }, height: 300, data: { ...n.data, question: '', response: '', responses: [], responseIndex: -1, isEditing: true } }
+      : n.id === 'one' ? { ...n, height: 565, data: { ...n.data, response: answer, responses: [answer] } } : n) }));
+  });
+  await page.waitForTimeout(350);
+  const smallCard = page.locator('.react-flow__node[data-id="two"]');
+  const visibleBranches = await smallCard.locator('.branch-messages').boundingBox();
+  await page.mouse.click(visibleBranches.x + visibleBranches.width / 2, visibleBranches.y + 12);
+  await localPrompt('second').waitFor();
+  await page.waitForTimeout(180);
+  assert.ok(await bubbleEditor('second').evaluate(editor => {
+    const bounds = editor.closest('.branch-messages').getBoundingClientRect();
+    const top = editor.querySelector('label').getBoundingClientRect().top;
+    const bottom = editor.querySelector('[data-editor-action="save"]').getBoundingClientRect().bottom;
+    return top >= bounds.top - 1 && bottom <= bounds.bottom + 1;
+  }), 'a short card shows the passage, prompt field and confirm button together');
+  assert.ok(await smallCard.locator('[data-canvas-question-editor]').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const content = el.closest('.question-composer-content').getBoundingClientRect();
+    const bar = el.closest('.question-composer').querySelector('.question-composer-bar').getBoundingClientRect();
+    return content.height >= parseFloat(getComputedStyle(el).lineHeight) && rect.top < bar.top &&
+      bar.bottom <= el.closest('.react-flow__node').getBoundingClientRect().bottom;
+  }), 'a short card leaves at least one line of input and keeps the send bar visible');
+  await localPrompt('second').press('Escape');
+  assert.ok(await firstCard.locator('[data-conversation-user-message]').evaluate(el =>
+    el.getBoundingClientRect().bottom <= el.closest('[data-conversation-split-question]').getBoundingClientRect().bottom + 1),
+  'a long answer leaves room for the branch message and the user question');
+  await page.evaluate(() => window.__store.getState().setHighlightMode('from', 'off'));
+  await page.locator('[data-highlight-branch-for]').first().waitFor({ state: 'detached' });
+  check('short cards preserve the input and inactive highlights leave no message');
+
   await page.goto(viewerLink, { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__ui && window.__store?.getState().nodes.some(n => n.id === 'highlight-material'));

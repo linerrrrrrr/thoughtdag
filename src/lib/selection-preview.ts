@@ -1,8 +1,8 @@
-import { selectionMoveRoots, type SelectionRegion, type SelectionTarget } from './canvas-selection';
+import { selectionMoveRoots, targetIds, type SelectionRegion, type SelectionTarget } from './canvas-selection';
 import { canvasZoom } from './ui-scale';
 
 export function selectionHits(region: SelectionRegion, target: SelectionTarget) {
-  return target === 'edges' ? region.edgeIds : target === 'frames' ? region.frameIds : region.nodeIds;
+  return targetIds({ nodes: region.nodeIds, frames: region.frameIds, edges: region.edgeIds }, target);
 }
 
 /** Paint only membership changes. The graph, inspector and history do not subscribe. */
@@ -11,7 +11,7 @@ export function selectionPreview(root: Element, target: SelectionTarget, zoom: n
   const marked = new Map<string, HTMLElement | SVGElement>();
   const unmark = (element: HTMLElement | SVGElement) => {
     element.removeAttribute('data-selection-preview');
-    element.style.removeProperty('--canvas-selection-preview-stroke');
+    if (target === 'edges') element.style.removeProperty('--canvas-selection-preview-stroke');
   };
   let frame = 0;
   const clear = () => {
@@ -34,7 +34,7 @@ export function selectionPreview(root: Element, target: SelectionTarget, zoom: n
         if (marked.has(id)) continue;
         const element = root.querySelector<HTMLElement | SVGElement>(selector + '[data-id="' + CSS.escape(id) + '"]');
         if (element) {
-          element.style.setProperty('--canvas-selection-preview-stroke', 2 / canvasZoom(zoom) + 'px');
+          if (target === 'edges') element.style.setProperty('--canvas-selection-preview-stroke', 2 / canvasZoom(zoom) + 'px');
           element.setAttribute('data-selection-preview', '');
           marked.set(id, element);
         }

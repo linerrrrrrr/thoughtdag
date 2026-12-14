@@ -14,6 +14,18 @@ Select text in a node or its [panel](/guides/conversations#floating-panel-areas)
 
 **Reading only** keeps the marks and passes the full original text downstream. **Tag important** labels marked passages in the full text and quotes code selections separately to preserve the original code. **Highlights only** treats each message separately. It passes the marked passages if there are any, or the full message otherwise. You can choose a mode before marking text, and switching modes preserves existing highlights. When selected nodes contain highlights, choose **Weave highlights** to create cited prose from those excerpts.
 
+In **Tag important** or **Highlights only** mode, drag a connection from a highlight on the edge of a node. Each highlight connection adds a message above your question in both the new node and the conversation panel. Its bubble sits on the right like your own messages and matches the highlight color. When you send your question, the model receives the branch prompt and selected passage first. If the passage repeats, the selection includes its occurrence number.
+
+**Click a highlighted message** to edit the prompt for that connection. The selected passage appears above the editor and stays highlighted inside it. Type before or after the passage and press Shift+Enter for a new line. Even selecting and deleting everything leaves the passage in place. The pencil below the question edits only the question.
+
+Press Enter or click **Confirm** to save and close without sending the question. Choose **Restore default** and confirm to follow the global prompt for this branch. Other branches keep their own prompts.
+
+Click outside to close the editor and keep a draft. Click the message again to resume or press Esc while editing to discard that prompt's draft. Sending a question also saves the pending branch prompts for that question.
+
+**To change the global prompt**, expand **Highlights** and choose **Branch prompt**, or open **Settings → Highlight branches**. This setting applies to branches without their own prompt across all canvases on this device. To restore the built-in prompt, clear the field or choose **Restore default**, then click **Save**.
+
+Saved prompts take effect the next time you send a question or regenerate an answer. Earlier turns keep their original instructions when you continue the conversation.
+
 <img src="../highlight-panel-en.png" alt="Highlighted text and the Highlights area in a real ThoughtDAG node panel" width="100%" loading="lazy"/>
 
 ## Condense a path

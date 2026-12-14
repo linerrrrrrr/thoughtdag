@@ -667,6 +667,7 @@ function setupAgents() {
   ipcMain.handle('agents:models', async (_e, runtime) => {
     try { return await agentsRuntime(runtime).models(); } catch (e) { return { installed: false, models: [], default: null, error: e instanceof Error ? e.message : String(e) }; }
   });
+  ipcMain.handle('agents:codex-usage', () => agentsRuntime('codex').usage());
   ipcMain.handle('agents:run', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
     const name = RUNTIME_FACTORIES[r.runtime] ? r.runtime : 'pi';

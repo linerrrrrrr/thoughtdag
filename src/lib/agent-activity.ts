@@ -4,6 +4,7 @@ import { codexVersionThreadIds } from './codex-thread-link';
 import { isInterruptedResponse } from './node-execution';
 import { webReferenceVersions } from './web-references';
 import { recordedTurnDurationMs } from './answer-duration';
+import { appendHighlightPrompt } from './highlight-prompt';
 
 export { activeAgentActivity, originalQuestionBeforeInstructions } from './question-passages';
 
@@ -47,6 +48,8 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
       ? [...Array.from({ length: count }, (_, i) => threadIds?.[i] ?? null), data.liveCodexThreadId ?? null] : undefined,
     liveCodexThreadId: undefined,
     livePromptVersion: undefined,
+    highlightPrompts: appendHighlightPrompt(data, data.responses.map((_, i) => i)),
+    liveHighlightPrompt: undefined,
     promptVersions: data.livePromptVersion ? [...Array.from({ length: count }, (_, i) => data.promptVersions?.[i] ?? null), data.livePromptVersion] : data.promptVersions,
     responseIndex: count,
     questions: [...Array.from({ length: count }, (_, index) => data.questions?.[index] ?? data.question), data.question],

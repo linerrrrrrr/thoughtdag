@@ -18,7 +18,7 @@ function test(name, run) {
 try {
   await build({ entryPoints: [join(root, 'src/lib/canvas-selection.ts')], bundle: true, platform: 'node', format: 'esm', outfile: output,
     logLevel: 'silent', loader: { '.css': 'empty' }, define: { 'import.meta.env': '{}' } });
-  const { enclosedSelection: enclosed, fittedSelectionBounds, partitionSpatialSelection, resolveCanvasSelection, resolveSelectionGeometry, regionCandidates, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
+  const { enclosedSelection: enclosed, fittedSelectionBounds, partitionSpatialSelection, resolveCanvasSelection, resolveSelectionGeometry, regionCandidates, targetIds, layoutSelectionIds, selectionDisplacement } = await import(pathToFileURL(output).href);
   const node = (id, x, y, extra = {}) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {}, ...extra });
   const rect = (x, y, width, height) => ({ x, y, width, height });
   test('a marquee follows a shared translation and releases on unrelated geometry edits', () => {
@@ -117,11 +117,15 @@ try {
     const edges = [edge, { id: 'other' }, { ...edge, id: 'hidden-link', hidden: true }, { ...edge, id: 'locked-link', selectable: false }];
     const selection = resolveCanvasSelection(nodes, edges, [...nodes.map(item => item.id), 'deleted'], null);
     assert.deepEqual(selection, { nodes: [card], frames: [group], edges: [edge], hasSelectionContext: true });
+    const candidates = regionCandidates({ nodeIds: ['a', 'hidden', 'locked'], frameIds: ['frame'], edgeIds: ['link'] }, nodes, edges);
+    const joint = targetIds(candidates, 'spatial');
+    assert.deepEqual(joint, ['a', 'frame']);
+    assert.deepEqual(resolveCanvasSelection(nodes, edges, joint, 'spatial'), { ...selection, edges: [] });
   });
   test('an empty marquee target keeps its scope until the region is cleared', () => {
     const nodes = [node('a', 0, 0)];
     const empty = { nodes: [], frames: [], edges: [], hasSelectionContext: true };
-    for (const target of ['nodes', 'edges', 'frames']) {
+    for (const target of ['nodes', 'edges', 'frames', 'spatial']) {
       assert.deepEqual(resolveCanvasSelection(nodes, [], [], target), empty);
     }
     assert.deepEqual(resolveCanvasSelection(nodes, [], ['a'], 'edges'), empty);
@@ -137,6 +141,7 @@ try {
     const region = nodeMarquee(nodes, rect(0, 0, 740, 520));
     const move = [card, outer, inner];
     assert.deepEqual(resolveSelectionGeometry(nodes, ['card'], region, 'nodes'), { move, resize: [card] });
+    assert.deepEqual(resolveSelectionGeometry(nodes, ['card', ...region.frameIds], region, 'spatial'), { move, resize: move });
     assert.deepEqual(resolveSelectionGeometry(nodes, region.frameIds, region, 'frames'), { move: [outer, inner], resize: [outer, inner] });
     assert.deepEqual(resolveSelectionGeometry(nodes, [], region, 'edges'), { move: [], resize: [] });
     assert.deepEqual(resolveSelectionGeometry(nodes, ['card'], null, 'nodes'), { move: [card], resize: [card] });

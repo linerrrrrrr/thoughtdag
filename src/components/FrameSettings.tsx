@@ -3,7 +3,8 @@ import { Files, Frame, Maximize, MousePointer2, Trash2 } from 'lucide-react';
 import type { ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { FRAME_COLORS } from '../lib/constants';
-import { frameContentIds, frameMembers } from '../lib/frames';
+import { frameMembers, selectableFrameContents } from '../lib/frames';
+import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { confirmDialog } from '../lib/ui-store';
 import { isImeComposing } from '../utils';
@@ -39,21 +40,47 @@ function FrameName({ frame }: { frame: ThoughtNode }) {
   </div>;
 }
 
+/** Expand the picked set explicitly, independent of linked movement and frame geometry. */
+export function FrameSelectionActions({ frames, nodeIds }: { frames: ThoughtNode[]; nodeIds: string[] }) {
+  const t = useT();
+  const nodes = useStore(state => state.nodes);
+  const ids = frames.map(frame => frame.id);
+  const contents = selectableFrameContents(nodes, ids);
+  const selected = new Set(nodeIds);
+  const total = contents.nodeIds.length;
+  const picked = contents.nodeIds.filter(id => selected.has(id)).length;
+  const mixed = selected.size > 0;
+  const choose = (includeFrames: boolean) => {
+    leaveRegionForObjectPick(true);
+    useCanvasEditing.getState().requestProperties();
+    useStore.getState().selectFrameContents(ids, includeFrames, nodeIds);
+  };
+  return <section className="px-4 py-3 border-b border-line space-y-2" aria-label={t('frame.settingsRange')} data-frame-selection>
+    <div className="flex items-baseline justify-between flex-wrap gap-1">
+      <h3 className="text-title font-semibold">{t('frame.settingsRange')}</h3>
+      <span className="text-control text-ink-muted tabular-nums" data-frame-content-count>
+        {mixed ? fmt(t('frame.contentSelected'), { n: picked, nodes: total }) : fmt(t('frame.contentCount'), { nodes: total })}
+      </span>
+    </div>
+    {contents.frameIds.length > 0 && <p className="text-control text-ink-muted">{fmt(t('frame.nestedCount'), { n: contents.frameIds.length })}</p>}
+    <div className="-mx-2 space-y-0.5">
+      <button type="button" className={actionClass} data-frame-select-all disabled={picked === total && !contents.frameIds.length}
+        onClick={() => choose(true)}><Frame size={14} className="shrink-0" />{t(mixed ? 'frame.addContents' : 'frame.selectWithContents')}</button>
+      <button type="button" className={actionClass} data-frame-select-contents disabled={!total}
+        onClick={() => choose(false)}><MousePointer2 size={14} className="shrink-0" />{t(mixed ? 'frame.replaceWithNodes' : 'frame.selectContents')}</button>
+    </div>
+  </section>;
+}
+
 /** Frame-only fields share the inspector but never implicitly select contents. */
 export default function FrameSettings({ frames, children }: { frames: ThoughtNode[]; children: ReactNode }) {
   const t = useT();
-  const nodes = useStore(state => state.nodes);
   const carryInput = useRef<HTMLInputElement>(null);
   const ids = frames.map(frame => frame.id);
-  const contentIds = new Set(frameContentIds(nodes, ids));
-  const content = nodes.filter(node => contentIds.has(node.id));
-  const allMemberIds = new Set(frameContentIds(nodes, ids, true));
-  const nestedFrames = nodes.filter(node => allMemberIds.has(node.id) && node.data.stepKind === 'frame').length;
   const carried = frames.filter(frame => frame.data.frameCarry !== false);
   const mixedCarry = carried.length > 0 && carried.length < frames.length;
   const allCarry = carried.length === frames.length;
   const colors = new Set(frames.map(frame => frame.data.frameColor ?? 'gray'));
-  const canFit = frames.some(frame => frameMembers(frame, nodes).length > 0);
   useEffect(() => { if (carryInput.current) carryInput.current.indeterminate = mixedCarry; }, [mixedCarry]);
   return <>
     <section className="px-4 py-3 space-y-3" aria-label={t('frame.settingsBasic')} data-frame-settings>
@@ -85,28 +112,17 @@ export default function FrameSettings({ frames, children }: { frames: ThoughtNod
         <span>{t('frame.moveContents')}{mixedCarry && <span className="ml-1 text-ink-faint">{t('frame.partlyLinked')}</span>}</span>
       </label>
     </section>
-    <section className="px-4 py-3 border-t border-line space-y-2" aria-label={t('frame.settingsRange')}>
-      <h3 className="text-title font-semibold text-ink">{t('frame.settingsRange')}</h3>
-      <p className="text-control text-ink-muted" data-frame-content-count>
-        {fmt(t('frame.contentCount'), { nodes: content.length })}
-        {nestedFrames > 0 && <span className="block">{fmt(t('frame.nestedCount'), { n: nestedFrames })}</span>}
-      </p>
-      <div className="-mx-2 space-y-0.5">
-        <button type="button" className={actionClass} data-frame-select-contents disabled={!content.length}
-          onClick={() => useStore.getState().selectFrameContents(ids, false)}><MousePointer2 size={14} className="shrink-0" />{t('frame.selectContents')}</button>
-        <button type="button" className={actionClass} data-frame-select-all
-          onClick={() => useStore.getState().selectFrameContents(ids, true)}><Frame size={14} className="shrink-0" />{t('frame.selectWithContents')}</button>
-        <button type="button" className={actionClass} data-frame-fit disabled={!canFit}
-          onClick={() => useStore.getState().fitFramesToContents(ids)}><Maximize size={14} className="shrink-0" />{t('frame.fitContents')}</button>
-      </div>
-    </section>
   </>;
 }
 
 export function FrameObjectActions({ frames, allowDelete = true }: { frames: ThoughtNode[]; allowDelete?: boolean }) {
   const t = useT();
   const ids = frames.map(frame => frame.id);
+  const nodes = useStore(state => state.nodes);
+  const canFit = frames.some(frame => frameMembers(frame, nodes).length > 0);
   return <section className="px-2 py-2 border-t border-line space-y-0.5" aria-label={t('frame.settingsActions')}>
+    <button type="button" className={actionClass} data-frame-fit disabled={!canFit}
+      onClick={() => useStore.getState().fitFramesToContents(ids)}><Maximize size={14} className="shrink-0" />{t('frame.fitContents')}</button>
     <button type="button" className={actionClass} data-frame-copy="only"
       onClick={() => useStore.getState().duplicateFrames(ids, false)}><Files size={14} strokeWidth={1.75} />{t('frame.copyOnly')}</button>
     <button type="button" className={actionClass} data-frame-copy="contents"

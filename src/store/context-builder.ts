@@ -1,15 +1,16 @@
-import type { Attachment, ThoughtNode } from '../types';
+import type { Attachment, HighlightPrompt, HighlightPromptSnapshot, ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
 import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
 import { chapterReferenceHandle, partitionContext, type ContextReference } from '../lib/graph';
-import { rulerChapterExcerpt } from '../lib/overview-ruler';
+import { isHighlightRulerHandle, linkedHighlight, rulerChapterExcerpt, type OverviewRulerMark } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isHtmlFile } from '../lib/html-file';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
 import { countTokens } from '../utils';
 import { conversationHighlights, tagHighlights, visibleHighlights } from '../lib/highlight-match';
+import { highlightPromptFor, recordedHighlightPrompt } from '../lib/highlight-prompt';
 import { activeAgentActivity, canonicalQuestionPassages } from '../lib/question-passages';
 import type { ContextMessage, ImageAttachment } from '../lib/api';
 import { shownGuidance, type PromptGuidance } from '../lib/prompt-queue/canvas-data';
@@ -38,10 +39,13 @@ export interface MessageSource {
   refSourceId?: string;
   /** Identity of the selected heading in the referenced node, including its source. */
   chapterHandle?: string;
-  part?: 'attachment' | 'question' | 'response' | 'reference';
+  highlightHandle?: string;
+  part?: 'attachment' | 'question' | 'response' | 'reference' | 'highlight';
 }
 
 interface BuildContextResult {
+  /** Only the target turn's instruction, never one inherited from history. */
+  highlightPrompt?: HighlightPromptSnapshot;
   messages: ContextMessage[];
   images: ImageAttachment[];
   /** Token weight per layer — lets the preview show composition honestly. */
@@ -54,8 +58,23 @@ interface BuildContextResult {
 
 /** One-line handle for a node inside block headers and trails. */
 function nodeTitle(node: ThoughtNode): string {
-  const q = node.data.question.replace(/\s+/g, ' ').trim();
+  const question = node.data.highlightMode === 'filter' ? renderTurnPart(node, 'question') : node.data.question;
+  const q = question.replace(/\s+/g, ' ').trim();
   return q.length > 60 ? `${q.slice(0, 60)}…` : q;
+}
+
+/** Preserve the exact source locator even when a custom instruction includes the passage inline. */
+function branchFocus(node: ThoughtNode, mark: OverviewRulerMark, prompt: HighlightPrompt): string {
+  const file = node.data.attachments?.find(attachment => attachment.id === mark.attachmentId);
+  const material = node.data.stepKind === 'markdown' || node.data.stepKind === 'link';
+  const part = mark.guidanceId ? 'follow-up instruction' : mark.source ?? 'answer';
+  const selection = {
+    selected: mark.text, source: file?.name ?? (material ? 'material' : part), page: mark.page,
+    occurrence: mark.nearby && mark.occurrence !== undefined ? mark.occurrence + 1 : undefined,
+    ...(node.data.highlightMode === 'tag' && mark.nearby),
+  };
+  const instruction = typeof prompt === 'string' ? prompt : prompt.before + mark.text + prompt.after;
+  return `[Branch focus] ${instruction}\n${JSON.stringify(selection)}`;
 }
 
 /** Apply the node's highlight mode to the marked speaker's own text. */
@@ -199,7 +218,9 @@ function fingerprintContext(nodeId: string, nodes: ThoughtNode[], edges: Thought
       summaries: undefined,
       summaryTypes: undefined,
       generatedBy: undefined,
-      ...(n.id === nodeId ? { question: '', response: '', attachments: [] } : {}),
+      // Blanking a completed answer must not turn its saved instruction into a new request.
+      ...(n.id === nodeId ? { question: '', response: '', attachments: [],
+        liveHighlightPrompt: recordedHighlightPrompt(n.data) } : {}),
     },
   }));
   // tool steps hash in the shape they had before the execution record:
@@ -287,6 +308,8 @@ function compileContext(
   staleIds?: ReadonlySet<string> | string[],
 ): BuildContextResult {
   const messages: ContextMessage[] = [];
+  const targetPrompts = new Map<string, HighlightPrompt>();
+  let hasOverride = false;
   const images: ImageAttachment[] = [];
   const sources: MessageSource[] = [];
   const imageSources: { nodeId: string; attachmentId: string }[] = [];
@@ -439,6 +462,21 @@ function compileContext(
 
   closeLayer('reference');
 
+  // Several ticks may feed one question even when their source turn is
+  // deduplicated. Keep each selection beside its own question during replay.
+  const highlightEdges = new Map<string, ThoughtEdge[]>();
+  for (const edge of edges) {
+    if (!isHighlightRulerHandle(edge.sourceHandle)) continue;
+    const incoming = highlightEdges.get(edge.target) ?? [];
+    incoming.push(edge);
+    highlightEdges.set(edge.target, incoming);
+  }
+  const focusSources = new Map<string, ThoughtNode>();
+  if (highlightEdges.size) {
+    for (const source of [...materials, ...mainline]) focusSources.set(source.id, source);
+    for (const ref of references) if (!chapterReferenceHandle(ref.edge)) focusSources.set(ref.source.id, ref.source);
+  }
+
   // ── L2: the conversation — structural chain, current node last.
   // Collapse is PURELY visual: the solid chain always flows full text
   // (One Rule without asterisks). Budget control lives in the explicit
@@ -452,6 +490,24 @@ function compileContext(
       messages.push({ role: 'user', content: runnableRecord(node.data) });
       sources.push({ layer: 'chain', nodeId: node.id, part: node.data.runResult ? 'response' : 'question' });
       continue;
+    }
+    const incoming = highlightEdges.get(node.id) ?? [];
+    if (incoming.length > 1) incoming.sort((a, b) =>
+      (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
+    for (const edge of incoming) {
+      const source = focusSources.get(edge.source);
+      if (!source) continue;
+      const mark = linkedHighlight(source.data, edge);
+      if (!mark) continue;
+      if (mark.attachmentId && (excludeSet.has(mark.attachmentId)
+        || !sources.some(item => item.nodeId === source.id && item.attachmentId === mark.attachmentId))) continue;
+      const prompt = highlightPromptFor(node.data, edge);
+      if (node.id === nodeId) {
+        targetPrompts.set(edge.id, prompt);
+        if (edge.data?.highlightPrompt) hasOverride = true;
+      }
+      messages.push({ role: 'user', content: branchFocus(source, mark, prompt) });
+      sources.push({ layer: 'chain', nodeId: source.id, part: 'highlight', highlightHandle: mark.id });
     }
     if (node.data.question) {
       messages.push({ role: 'user', content: renderTurnPart(node, 'question') });
@@ -473,5 +529,8 @@ function compileContext(
 
   closeLayer('chain');
 
-  return { messages: messages.map((message, i) => ({ ...message, canvasSource: sources[i] })), images: images.map((image, i) => ({ ...image, canvasSource: imageSources[i] })), layerTokens, sources, imageSources };
+  // Freeze every input, including inherited ones, when one turn mixes several prompts.
+  const first = targetPrompts.values().next().value;
+  const highlightPrompt = hasOverride || typeof first === 'object' ? Object.fromEntries(targetPrompts) : first;
+  return { messages: messages.map((message, i) => ({ ...message, canvasSource: sources[i] })), images: images.map((image, i) => ({ ...image, canvasSource: imageSources[i] })), layerTokens, sources, imageSources, highlightPrompt };
 }

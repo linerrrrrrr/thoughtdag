@@ -1,5 +1,5 @@
 import type { Attachment } from '../types';
-import { useStore } from '../store';
+import { getCanvasStore, useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { sameGraph } from '../store/slices/history';
 import { t } from '../i18n';
@@ -40,10 +40,15 @@ function keyFor(canvasId: string, nodeId: string, att: Attachment): ManagedFileK
   return { canvasId, nodeId, attachmentId: att.id, name: legacy ? att.name + '.txt' : att.name, treePath: att.treePath };
 }
 
+// Native saves can arrive after the requesting canvas has left the screen.
+// Resolve the owner for every commit, including a completion after an await.
+function fileStore(key: ManagedFileKey) {
+  if (key.canvasId === 'default' && !useProjects.getState().activeId) return useStore;
+  return getCanvasStore(key.canvasId);
+}
+
 function current(key: ManagedFileKey): Attachment | undefined {
-  const project = useProjects.getState();
-  if (project.switching || (project.activeId ?? 'default') !== key.canvasId) return;
-  return useStore.getState().nodes.find(n => n.id === key.nodeId)?.data.attachments?.find(a => a.id === key.attachmentId);
+  return fileStore(key)?.getState().nodes.find(n => n.id === key.nodeId)?.data.attachments?.find(a => a.id === key.attachmentId);
 }
 
 const binary = (a: Attachment) => a.opaqueFile || hasNativeOfficeSource(a) || a.type === 'application/pdf' || a.type.startsWith('image/');
@@ -66,20 +71,22 @@ function sameBytes(a: Attachment, b: Attachment) {
 }
 
 async function accept(key: ManagedFileKey, att: Attachment, value: string, revision: string) {
+  const store = fileStore(key);
+  if (!store) throw new Error(t('document.editChanged'));
   const stillCurrent = () => {
     const live = current(key);
-    return !!live && live.nodeFileRevision === att.nodeFileRevision && sameBytes(att, live);
+    return fileStore(key) === store && !!live && live.nodeFileRevision === att.nodeFileRevision && sameBytes(att, live);
   };
   if (!stillCurrent()) throw new Error(t('document.editChanged'));
   const group = editGroups.get(identity(key));
   if (hasNativeOfficeSource(att) || att.type === 'application/pdf') {
     const { applyNodeFile } = await import('./node-file-edits');
-    await applyNodeFile(key.canvasId, key.nodeId, att, value, 'base64', stillCurrent, revision);
+    await applyNodeFile(store.getState, key.nodeId, att, value, 'base64', stillCurrent, revision);
   } else {
     const { readMaterialChange } = await import('./node-file-material');
     const patch = await readMaterialChange(att, value);
     if (!stillCurrent()) throw new Error(t('document.editChanged'));
-    const state = useStore.getState();
+    const state = store.getState();
     state.pushHistory();
     state.setAttachmentData(key.nodeId, att.id, { ...patch, nodeFileRevision: revision });
     state.pushHistory();
@@ -87,9 +94,9 @@ async function accept(key: ManagedFileKey, att: Attachment, value: string, revis
   // Consecutive saves from one editing task are one undo step. An
   // intervening user action always keeps its own position in history.
   if (group && group === editGroups.get(identity(key))) {
-    const { history, historyIndex } = useStore.getState();
+    const { history, historyIndex } = store.getState();
     if (group.last && historyIndex > 1 && historyIndex === history.length - 1 && sameGraph(group.last, history[historyIndex - 1])) {
-      useStore.setState({ history: [...history.slice(0, -2), history[historyIndex]], historyIndex: historyIndex - 1 });
+      store.setState({ history: [...history.slice(0, -2), history[historyIndex]], historyIndex: historyIndex - 1 });
     }
     group.last = history[historyIndex];
   }
@@ -147,7 +154,7 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
   const live = current(key);
   if (!live || !sameBytes(live, att) || att.nodeFileRevision !== live.nodeFileRevision) throw new Error(t('document.editChanged'));
   if (file.base64 !== undefined) await accept(key, live, file.base64, file.revision);
-  else if (live.nodeFileRevision !== file.revision) useStore.getState().setAttachmentData(key.nodeId, att.id, { nodeFileRevision: file.revision });
+  else if (live.nodeFileRevision !== file.revision) fileStore(key)?.getState().setAttachmentData(key.nodeId, att.id, { nodeFileRevision: file.revision });
   let updated = current(key);
   const native = updated && file.officeFileId && hasNativeOfficeSource(updated);
   if (updated && file.relativePath && (updated.treePath !== file.relativePath ||
@@ -159,7 +166,7 @@ async function reconcile(key: ManagedFileKey, readChanges: boolean): Promise<Man
     const extension = (value: string) => value.match(/\.[^.]+$/)?.[0].toLowerCase();
     const rename = previous === updated.name && (native ? officeFormat(name) === attachmentOfficeFormat(updated)
       : extension(name) === extension(previous));
-    useStore.getState().setAttachmentData(key.nodeId, att.id, {
+    fileStore(key)?.getState().setAttachmentData(key.nodeId, att.id, {
       treePath: file.relativePath, ...(native && { officeNodeId: file.officeNodeId, officeFileId: file.officeFileId }),
       ...(rename && { name }),
     });

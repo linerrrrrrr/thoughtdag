@@ -33,6 +33,28 @@ const CANVAS_VISUAL_INSTRUCTIONS = [
 /** The codex binary and the directories walked to find it (see where.cjs). */
 const findCodex = createCodexLaunchResolver({ extraHomes: EXTRA_HOMES });
 
+// Only the account-wide Codex bucket belongs in the shared task panel. Older
+// servers expose just rateLimits. Never forward raw account or error payloads.
+function subscriptionUsage(result) {
+  const limits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits;
+  if (!limits || (limits.limitId && limits.limitId !== 'codex')) return null;
+  const windows = [limits.primary, limits.secondary].flatMap(window => {
+    if (!Number.isFinite(window?.usedPercent) || window.usedPercent < 0) return [];
+    const { windowDurationMins, resetsAt } = window;
+    return [{
+      remainingPercent: Math.max(0, 100 - window.usedPercent),
+      windowMinutes: Number.isSafeInteger(windowDurationMins) && windowDurationMins > 0 ? windowDurationMins : null,
+      resetsAt: Number.isSafeInteger(resetsAt) && resetsAt > 0 && resetsAt <= 8.64e12 ? resetsAt : null,
+    }];
+  });
+  const unlimited = limits.credits?.unlimited === true;
+  const amount = limits.credits?.balance;
+  const balance = typeof amount === 'string' && /^-?\d+(?:\.\d+)?$/.test(amount) ? amount : null;
+  const credits = unlimited || balance !== null ? { balance, unlimited } : null;
+  const planType = typeof limits.planType === 'string' ? limits.planType : null;
+  return windows.length || credits ? { planType, windows, credits } : null;
+}
+
 /** The canvas approval mode expressed as a Codex policy:
  *  ask → the workspace sandbox, escalations asked of the person; auto → the
  *  same, with escalations decided by Codex's own reviewer (anything it turns
@@ -223,6 +245,7 @@ function createCodexRuntime({ log } = {}) {
   let proc = null;            // the app-server child
   let ready = null;           // initialize handshake
   let launching = null;       // concurrent first runs share one launch/handshake
+  let usageRead = null;
   let buf = '';
   let nextId = 1;
   const pending = new Map();  // our request id → resolve
@@ -502,6 +525,16 @@ function createCodexRuntime({ log } = {}) {
 
   return {
     available: async () => (await findCodex()).path,
+
+    usage() {
+      // Share concurrent reads without caching a previous login's balance.
+      usageRead ??= ensureServer()
+        .then(() => send('account/rateLimits/read', undefined, 10000))
+        .then(subscriptionUsage)
+        .catch(() => null)
+        .finally(() => { usageRead = null; });
+      return usageRead;
+    },
 
     async models() {
       const found = await findCodex();

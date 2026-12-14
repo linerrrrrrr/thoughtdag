@@ -9,7 +9,8 @@ import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
-import { hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots } from '../lib/canvas-selection';
+import { hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
+import { selectionHits } from '../lib/selection-preview';
 import type { Rect } from '../lib/frames';
 import './SelectionResizeControls.css';
 
@@ -65,8 +66,8 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
     }
     if (mode === 'inactive') return;
     const actual = target === 'edges' ? edges.filter(edge => edge.selected && !edge.hidden).map(edge => edge.id) : selectedNodeIds;
-    const captured = target === 'nodes' ? region.nodeIds : target === 'frames' ? region.frameIds : region.edgeIds;
-    const expected = new Set(candidates[target]);
+    const captured = selectionHits(region, target);
+    const expected = new Set(targetIds(candidates, target));
     const oppositeSelected = target === 'edges' ? selectedNodeIds.length > 0 : edges.some(edge => edge.selected);
     if (oppositeSelected || captured.length > 0 && expected.size === 0 || actual.length !== expected.size || actual.some(id => !expected.has(id))) {
       state.detachSelectionRegion();
