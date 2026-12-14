@@ -11,6 +11,7 @@ import { officeRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
 import { toast } from './ui-store';
 import { blockWindowUnload } from './window-exit';
+import { browserZoom } from './ui-scale';
 import { createOfficeHighlightIndex } from './office-document-highlights';
 import { createEmbeddedEditor } from './office-embedded';
 import {
@@ -25,6 +26,7 @@ export interface OfficeDocumentSession {
   attachment: Attachment;
   readOnly: boolean;
   root: HTMLDivElement;
+  readonly placement: 'host' | 'overlay';
   hosts: Set<HTMLElement>;
   owner: HTMLElement | null;
   remote?: OfficeRemoteSession;
@@ -123,11 +125,13 @@ export function getOfficeSession(projectId: string, nodeId: string, attachment: 
   root.dataset.officeFrame = attachment.id;
   root.dataset.typeSurface = 'native-document';
   root.hidden = true;
-  // The iframe is appended here once. Reparenting an iframe recreates its
-  // browsing context, so reader/canvas switches only change its placement.
+  const placement = typeof (document.body as AtomicOfficeHost).moveBefore === 'function' ? 'host' : 'overlay';
+  root.dataset.officePlacement = placement;
+  // Body is permanent parking, outside React's managed children. Once an
+  // editor exists, only state-preserving moves may transfer it to a host.
   document.body.append(root);
   const session: OfficeDocumentSession = {
-    key, projectId, nodeId, attachment, readOnly, root, hosts: new Set(), owner: null,
+    key, projectId, nodeId, attachment, readOnly, root, placement, hosts: new Set(), owner: null,
     status: 'idle', dirty: false, pendingInput: false, saving: false, conflict: false,
     recoveredDraft: false, retainedDrafts: [], epoch: 0, generation: 0,
   };
@@ -172,8 +176,50 @@ function scheduleRelease(session: OfficeDocumentSession) {
   }, 60_000);
 }
 
-/** Keep the native viewport at the document host, including nested clipping. */
-function placeOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
+type AtomicOfficeHost = HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+
+/** Never remove/append a live iframe: that would discard its browsing context. */
+function moveOfficeFrame(session: OfficeDocumentSession, destination: HTMLElement) {
+  if (session.root.parentElement === destination) return;
+  const move = (destination as AtomicOfficeHost).moveBefore;
+  if (!move || !session.root.isConnected || !destination.isConnected
+    || session.root.getRootNode() !== destination.getRootNode()) {
+    throw new Error('Office frames require connected hosts in the same document');
+  }
+  move.call(destination, session.root, null);
+}
+
+function parkOfficeFrame(session: OfficeDocumentSession) {
+  session.root.hidden = true;
+  if (session.placement === 'host') moveOfficeFrame(session, document.body);
+}
+
+/** The host supplies camera, clipping and stacking in the same rendered frame. */
+function placeHostedOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
+  const size = (width: number, height: number) => {
+    session.root.style.width = `${width}px`;
+    session.root.style.height = `${height}px`;
+  };
+  const visibility = () => {
+    session.root.hidden = session.owner !== host || !host.isConnected || session.status === 'idle' || session.status === 'error';
+    // Loading needs a nonzero viewport. Ready documents inherit hidden/visible
+    // from their ancestors instead of overriding a hidden canvas node.
+    session.root.style.visibility = session.status === 'ready' ? '' : 'hidden';
+  };
+  const resize = new ResizeObserver(entries => {
+    if (session.owner !== host) return;
+    const { width, height } = entries[0].contentRect;
+    size(width, height);
+  });
+  resize.observe(host);
+  size(host.clientWidth, host.clientHeight);
+  visibility();
+  const unsubscribe = subscribeOfficeDocuments(visibility);
+  return () => { resize.disconnect(); unsubscribe(); };
+}
+
+/** Compatibility for engines without state-preserving DOM moves. */
+function placeOverlayOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
   let frame = 0;
   let pendingFrames = 0;
   const ancestors: HTMLElement[] = [];
@@ -199,15 +245,17 @@ function placeOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
     }
     if (right <= left || bottom <= top || width <= 0 || height <= 0) { session.root.hidden = true; return; }
     const scaleX = box.width / width, scaleY = box.height / height;
+    const appZoom = browserZoom.getState();
     const reader = host.closest('[data-material-reader]');
     const readerZ = reader ? Number.parseInt(getComputedStyle(reader).zIndex, 10) : 0;
     Object.assign(session.root.style, {
-      // CSS zoom on this fixed root cancels the application's body density.
-      // Its coordinates are screen pixels; transform carries only the host's
-      // canvas scale, so the iframe keeps the browser's device pixel ratio.
-      left: `${box.left}px`, top: `${box.top}px`,
+      // The root cancels interface density but retains web app zoom for the
+      // editor's DPR. Screen rectangles already include that zoom; remove it
+      // from placement exactly once. Native desktop page zoom needs no extra
+      // compensation here because browserZoom remains 1 in the desktop shell.
+      left: `${box.left / appZoom}px`, top: `${box.top / appZoom}px`,
       width: `${width}px`, height: `${height}px`,
-      transform: `scale(${scaleX}, ${scaleY})`,
+      transform: `scale(${scaleX / appZoom}, ${scaleY / appZoom})`,
       clipPath: `inset(${Math.max(0, (top - box.top) / scaleY)}px ${Math.max(0, (box.right - right) / scaleX)}px ${Math.max(0, (box.bottom - bottom) / scaleY)}px ${Math.max(0, (left - box.left) / scaleX)}px)`,
       zIndex: `${Number.isFinite(readerZ) && readerZ > 0 ? readerZ + 1 : 4}`,
     });
@@ -239,13 +287,19 @@ function placeOfficeFrame(session: OfficeDocumentSession, host: HTMLElement) {
 }
 
 export function claimOfficeHost(session: OfficeDocumentSession, host: HTMLElement) {
-  if (!session.hosts.has(host)) return;
+  if (!session.hosts.has(host) || !host.isConnected) return;
   clearTimeout(session.releaseTimer);
   if (session.owner === host) return;
+  if (session.placement === 'host') {
+    const slot = host.querySelector<HTMLElement>(':scope > [data-office-slot]');
+    if (!slot) return;
+    moveOfficeFrame(session, slot);
+  }
   session.stopPlacement?.();
   session.returnToEditor = true;
   session.owner = host;
-  session.stopPlacement = placeOfficeFrame(session, host);
+  session.stopPlacement = session.placement === 'host'
+    ? placeHostedOfficeFrame(session, host) : placeOverlayOfficeFrame(session, host);
   emit();
 }
 
@@ -256,13 +310,18 @@ export function attachOfficeHost(session: OfficeDocumentSession, host: HTMLEleme
   return () => {
     session.hosts.delete(host);
     if (session.owner === host) {
-      session.stopPlacement?.();
-      session.stopPlacement = undefined;
-      session.owner = null;
-      session.root.hidden = true;
-      // Restore the same browsing context after the expanded view unmounts.
+      // Hand off directly when possible, preserving focus as well as the
+      // browsing context. A previous owner's cleanup cannot park a new owner.
       const next = [...session.hosts].find(element => element.isConnected);
       if (next && session.returnToEditor) claimOfficeHost(session, next);
+      if (session.owner === host) {
+        session.stopPlacement?.();
+        session.stopPlacement = undefined;
+        // Layout cleanup runs before React removes this host. Parking keeps
+        // the iframe connected when no other view can take ownership yet.
+        parkOfficeFrame(session);
+        session.owner = null;
+      }
     }
     scheduleRelease(session);
     emit();
@@ -274,8 +333,8 @@ export function hideOfficeSession(session: OfficeDocumentSession, owner?: HTMLEl
   session.returnToEditor = false;
   session.stopPlacement?.();
   session.stopPlacement = undefined;
+  parkOfficeFrame(session);
   session.owner = null;
-  session.root.hidden = true;
   scheduleRelease(session);
   emit();
 }

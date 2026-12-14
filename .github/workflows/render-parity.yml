@@ -43,6 +43,16 @@ jobs:
         run: npm run test:storybook-live-sync
       - run: npm run test:source-build
       - run: npm run build
+      - name: Verify painted canvas frames during continuous pointer gestures
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a npm run test:canvas-motion -- --headed
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            npm run test:canvas-motion -- --headed --dpr 2 --app-zoom 125
+          else
+            npm run test:canvas-motion -- --headed
+          fi
       - name: Prepare the desktop source assets before window checks
         run: node scripts/source-build.mjs --desktop
       - name: Verify Windows taskbar identity and relaunch target
@@ -70,3 +80,11 @@ jobs:
         if: failure()
         shell: bash
         run: tail -n 80 "$RUNNER_TEMP"/{web,preview,storybook}.log || true
+      - name: Keep continuous canvas frame diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-motion-${{ matrix.os }}
+          path: local-tests/canvas-motion-rendering/
+          if-no-files-found: ignore
+          retention-days: 7

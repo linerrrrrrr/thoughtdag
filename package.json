@@ -49,6 +49,7 @@
     "test:render-parity": "node scripts/test-render-parity.mjs",
     "test:node-display": "node --test scripts/function-commit.test.ts scripts/function-editor-model.test.ts scripts/function-expression.test.ts scripts/function-integration.test.ts",
     "perf:canvas": "node scripts/benchmark-canvas-pan-edit.mjs",
+    "test:canvas-motion": "node scripts/test-canvas-motion-rendering.mjs",
     "test:source-build": "node scripts/test-source-build.mjs",
     "test:office-documents": "node scripts/test-onlyoffice-service.mjs && node scripts/test-office-native-service.mjs && node scripts/test-office-runtime-config.mjs && node scripts/test-office-highlight-index.mjs && node scripts/test-office-document-preview.mjs",
     "test:office-native-desktop": "node scripts/test-office-native-desktop.mjs",

@@ -4,15 +4,23 @@
    recover the interface density exactly once inside that coordinate system. */
 [data-type-surface='canvas-viewport'] {
   zoom: calc(1 / var(--ui-zoom));
+  --office-host-zoom: 1;
   --ui-vw: 1vw;
   --ui-vh: 1vh;
   --ui-dvh: 1dvh;
 }
-/* A persistent native document iframe starts in unscaled screen coordinates.
+/* The compatibility overlay starts in unscaled screen coordinates.
    Transform-only density compensation changes its device pixel ratio and can
    make the embedded editor rescale its own UI and pointer coordinates. */
-[data-office-frame][data-type-surface='native-document'] {
+[data-office-frame][data-office-placement='overlay'][data-type-surface='native-document'] {
   zoom: calc(1 / var(--ui-scale));
+}
+/* Cancel only the host's CSS density, then restore its visual size with a
+   local transform. Camera transforms and clipping come from the real host.
+   Keep the web app zoom in the iframe's DPR, as in the screen overlay. */
+[data-office-frame][data-office-placement='host'][data-type-surface='native-document'] {
+  zoom: calc(var(--app-zoom, 1) / var(--office-host-zoom, 1));
+  transform: scale(calc(var(--office-host-zoom, 1) / var(--app-zoom, 1)));
 }
 [data-type-surface='canvas-viewport'] [data-type-surface='canvas-screen-tools'],
 [data-type-surface='canvas-controls'] > .react-flow__controls {
@@ -57,6 +65,7 @@
 [data-node-detail-level='full'] > [data-type-surface='conversation'],
 [data-node-detail-level='full'] > .node-reading-frame > [data-type-surface='canvas-object'] {
   zoom: var(--canvas-conversation-scale, 1);
+  --office-host-zoom: var(--canvas-conversation-scale, 1);
 }
 /* File metadata follows the reading curve. Original pages use their own
    document coordinates inside the file card, independent of its type size. */

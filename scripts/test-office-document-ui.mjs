@@ -6,13 +6,17 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { assertOfficeCanvasMotion, measureOfficeCanvasMotion } from './fixtures/office-motion.mjs';
+import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const output = path.resolve(process.env.OFFICE_UI_OUTPUT ?? 'local-tests/office-document-ui/result.json');
+const forceLegacyPlacement = process.env.OFFICE_UI_LEGACY_PLACEMENT === '1';
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), '/usr/bin/chromium',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
@@ -58,6 +62,8 @@ const waitForTransport = async predicate => {
   assert.ok(predicate(), 'The expected transport request must arrive');
 };
 let saveResponse;
+let holdNextEditorOpen = false;
+let releaseEditorOpen;
 let failSave = false;
 let nextSnapshot = saved;
 let browser;
@@ -78,7 +84,7 @@ function mockApi() {
     frame.src = 'https://document-service.test/mock-editor?mode=' + config.editorConfig.mode;
     frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
     placeholder.replaceWith(frame);
-    const instance = { config, frame, destroyed: false, closeRequests: 0,
+    const instance = { config, frame, destroyed: false, closeRequests: 0, documents: [],
       destroyEditor() {
         if (instance.destroyed) return;
         instance.destroyed = true;
@@ -93,6 +99,7 @@ function mockApi() {
     const receive = event => {
       if (event.source !== frame.contentWindow || event.origin !== 'https://document-service.test') return;
       if (event.data.type === 'ready') {
+        instance.documents.push(event.data.documentId);
         config.events?.onAppReady?.();
         config.events?.onDocumentReady?.();
       } else if (event.data.type === 'dirty') {
@@ -113,16 +120,19 @@ html,body{height:100%;margin:0;font:16px Arial}main{height:100%;box-sizing:borde
 textarea{box-sizing:border-box;width:100%;height:60%;font:20px Arial;resize:none}
 </style></head><body><main><p>Native document transport fixture</p><button type="button" data-native-save>Native Save</button><textarea aria-label="Document input">ORIGINAL</textarea></main><script>
 const input = document.querySelector('textarea');
+window.__officeDocumentIdentity = crypto.randomUUID();
 input.readOnly = new URLSearchParams(location.search).get('mode') === 'view';
 input.addEventListener('input', () => parent.postMessage({type:'dirty'}, '*'));
 document.querySelector('[data-native-save]').addEventListener('click', () => parent.postMessage({type:'native-save'}, '*'));
 window.addEventListener('message', event => {if(event.data.type === 'readonly') input.readOnly = true;});
-parent.postMessage({type:'ready'}, '*');
+parent.postMessage({type:'ready',documentId:window.__officeDocumentIdentity}, '*');
 </script></body></html>`;
 
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
 const server = await createTestServer({ logLevel: 'error',
-  server: { hmr: false, watch: null, open: false } });
+  server: { hmr: false, watch: null, open: false,
+    // The same driver can test an isolated baseline with symlinked dependencies.
+    fs: { allow: [process.cwd(), fileURLToPath(new URL('..', import.meta.url))] } } });
 await mkdir(path.dirname(output), { recursive: true });
 
 try {
@@ -131,11 +141,12 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   const context = await browser.newContext({ viewport: { width: 1560, height: 1060 }, locale: 'en',
     reducedMotion: 'reduce', serviceWorkers: 'block' });
-  await context.addInitScript(() => {
+  await context.addInitScript(legacyPlacement => {
+    if (legacyPlacement) Object.defineProperty(Element.prototype, 'moveBefore', { configurable: true, value: undefined });
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
     localStorage.setItem('thoughtdag.lang', 'en');
-  });
+  }, forceLegacyPlacement);
   await context.exposeBinding('__officeMockSave', () => {
     const session = [...sessions.values()].find(session => session.mode === 'edit');
     session.content = nativeSaved.toString('base64');
@@ -172,6 +183,10 @@ try {
           sessions.set(key, session);
         }
         session.mode = body.mode;
+        if (holdNextEditorOpen && body.mode === 'edit') {
+          holdNextEditorOpen = false;
+          await new Promise(resolve => { releaseEditorOpen = resolve; });
+        }
         return json({ ...session, apiUrl: mockOrigin + apiPath, config: {
           documentType: 'word', type: 'desktop', height: '100%', width: '100%',
           document: { fileType: 'docx', key: session.id, title: body.name, url: mockOrigin + '/source',
@@ -252,6 +267,10 @@ try {
     page.on('response', response => { if (response.status() >= 400) console.error(response.status(), response.url()); });
   }
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  report.placement = { forcedLegacy: forceLegacyPlacement,
+    statePreservingMove: await page.evaluate(() => typeof Element.prototype.moveBefore === 'function') };
+  if (forceLegacyPlacement) assert.equal(report.placement.statePreservingMove, false,
+    'The compatibility profile must exercise a browser without state-preserving DOM moves');
   await seedOfficeDocument(page, original);
   const document = page.locator('[data-office-document="office-file"]').first();
   await document.waitFor();
@@ -267,7 +286,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
   const native = page.frameLocator('iframe[data-mock-office-native]');
   const input = native.getByRole('textbox', { name: 'Document input' });
-  const clickNative = async (target, clickCount = 1) => {
+  const clickNative = async (target, clickCount = 1, frameLocator = page.locator('iframe[data-mock-office-native]')) => {
     const measure = async () => ({
       local: await target.evaluate(element => {
         const box = element.getBoundingClientRect();
@@ -275,7 +294,7 @@ try {
         return { x, y, width: innerWidth, height: innerHeight,
           hit: element.contains(document.elementFromPoint(x, y)) };
       }),
-      outer: await page.locator('iframe[data-mock-office-native]').boundingBox(),
+      outer: await frameLocator.boundingBox(),
     });
     // A save error or status notice changes the owner host's top edge, and
     // the body overlay follows on animation frames. Wait for the real frame
@@ -298,6 +317,18 @@ try {
     await page.mouse.click(x, y, { clickCount });
   };
   await input.waitFor();
+  const instanceHandle = await page.locator('iframe[data-mock-office-native]').elementHandle();
+  const nativeContext = await instanceHandle.contentFrame();
+  const documentIdentity = await nativeContext.evaluate(() => window.__officeDocumentIdentity);
+  assert.ok(documentIdentity, 'The iframe fixture exposes a browsing-context identity');
+  const assertNativeContext = async label => {
+    assert.ok(await instanceHandle.evaluate(element => element.isConnected
+      && element === document.querySelector('iframe[data-mock-office-native]')), `${label}: the iframe element stays connected`);
+    assert.equal(await nativeContext.evaluate(() => window.__officeDocumentIdentity), documentIdentity,
+      `${label}: reusing the DOM element must also preserve its browsing context`);
+    assert.deepEqual(await page.evaluate(() => window.__officeMock.instances[0].documents), [documentIdentity],
+      `${label}: the editor must not navigate or reload during placement changes`);
+  };
   assert.equal(await page.locator('[data-superdoc-editor="office-file"]').count(), 0);
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
   const sessionRequest = requests.find(request => request.method === 'POST' && request.path === '/api/office/sessions' && request.body.mode === 'edit');
@@ -339,6 +370,7 @@ try {
   assert.deepEqual(await readCommittedOfficeDocument(page), original);
   await ruler.click();
   await page.waitForFunction(() => document.querySelector('[data-office-frame="office-file"]')?.hidden);
+  await assertNativeContext('Parked while reading the highlighted draft');
   await document.locator(`[data-office-preview-revision="${revision(saved)}"] .tdag-textlayer`).waitFor();
   await page.waitForFunction(() => [...(CSS.highlights?.get('ruler-destination') ?? [])]
     .map(range => range.toString()).join('').replace(/\s+/g, '').includes('Secondparagraph.'));
@@ -350,6 +382,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
   assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT');
+  await assertNativeContext('Returned from the draft projection');
   check('A native draft highlight appears on the node ruler, opens the matching PDF passage, and returns to the same unsaved editor');
 
   for (const storage of ['inline', 'vault']) {
@@ -375,7 +408,10 @@ try {
   }
   check('Inline and vault storage migration of identical DOCX bytes preserves the native draft without a false conflict or reload');
 
-  const instanceHandle = await page.locator('iframe[data-mock-office-native]').elementHandle();
+  await input.focus();
+  await input.press('End');
+  await page.keyboard.type(' UNDO-PROBE');
+  await page.evaluate(() => window.__officeMock.emit('onDocumentStateChange', false));
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('office-node', { attachmentId: 'office-file' }));
   await page.waitForFunction(() => document.querySelectorAll('[data-office-document="office-file"]').length >= 2);
   await page.waitForFunction(() => {
@@ -387,7 +423,16 @@ try {
   });
   assert.ok(await instanceHandle.evaluate(element => element.isConnected));
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
-  assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT');
+  await assertNativeContext('Canvas to reader handoff');
+  assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT UNDO-PROBE');
+  await input.focus();
+  await page.keyboard.press('Control+z');
+  assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT', 'The native undo stack survives a host move');
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT UNDO-PROBE', 'The native redo stack survives a host move');
+  await page.keyboard.press('Control+z');
+  await page.evaluate(() => window.__officeMock.emit('onDocumentStateChange', false));
+  check('Moving the live editor to the reader preserves its browsing context and native undo/redo history');
   const reader = page.locator('[data-reader-body] [data-office-document="office-file"]');
   await page.evaluate(() => window.__store.getState().setAttachmentData('office-node', 'office-file', {
     editedHtml: '<p>Prior <strong>body</strong> version.</p>', editedText: 'Plain body fallback.',
@@ -427,9 +472,11 @@ try {
   await reader.locator('[data-office-read]').click();
   await reader.locator(`[data-office-preview-revision="${revision(saved)}"] .tdag-textlayer`).waitFor();
   assert.equal(await page.locator('[data-office-frame="office-file"]').isVisible(), false);
+  await assertNativeContext('Parked from the reader');
   assert.equal(saves.length, 0);
   await reader.locator('[data-office-open]').click();
   await input.waitFor();
+  await assertNativeContext('Restored to the reader');
   assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT');
   check('Read and ask opens the draft projection, then returns to the same unsaved native input');
   await input.fill('EDITED IN READER');
@@ -442,7 +489,22 @@ try {
   assert.ok(await instanceHandle.evaluate(element => element.isConnected));
   assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
   assert.equal(await input.inputValue(), 'EDITED IN READER');
+  await assertNativeContext('Reader unmount returns the editor to the canvas');
+  assert.ok(await instanceHandle.evaluate(element => document.activeElement === element)
+    && await input.evaluate(element => document.activeElement === element),
+  'Closing the reader preserves native input focus without another pointer action');
   check('Canvas and reader reuse the same iframe browsing context, selection surface, and uncommitted session');
+
+  report.nativeMotion = await measureOfficeCanvasMotion(page, 'office-file');
+  assertOfficeCanvasMotion(report.nativeMotion, report.placement.statePreservingMove);
+  await assertNativeContext('Continuous wheel, pan and animated camera motion');
+  assert.equal(await input.inputValue(), 'EDITED IN READER');
+  assert.equal(await document.getAttribute('data-office-dirty'), 'true');
+  assert.equal(saves.length, 0);
+  assert.equal(acknowledgements.length, 0);
+  check(report.placement.statePreservingMove
+    ? 'The live document follows every wheel, drag and animated camera state without losing its unsaved input'
+    : 'The legacy placement path retains its live document through continuous camera motion; transient alignment is reported separately');
 
   report.nativeScaling = [];
   for (const zoom of [.65, 1, 1.4]) {
@@ -466,6 +528,47 @@ try {
       frame: await page.locator('iframe[data-mock-office-native]').boundingBox(),
       clipPath: await page.locator('[data-office-frame="office-file"]').evaluate(element => getComputedStyle(element).clipPath) });
   }
+  await page.evaluate(() => window.__rf.setViewport({ x: 20, y: 20, zoom: .7 }, { duration: 0 }));
+  report.nativeAppScaling = [];
+  const assertAppZoom = async (percent, surface) => {
+    await page.waitForFunction(() => {
+      const h = document.querySelector('[data-office-document="office-file"][data-office-ready="true"] [data-office-host]')?.getBoundingClientRect();
+      const f = document.querySelector('[data-office-frame="office-file"]')?.getBoundingClientRect();
+      return h && f && Math.max(Math.abs(h.left - f.left), Math.abs(h.top - f.top),
+        Math.abs(h.width - f.width), Math.abs(h.height - f.height)) < 2;
+    });
+    const parentDpr = await page.evaluate(() => devicePixelRatio);
+    const childDpr = await input.evaluate(() => devicePixelRatio);
+    assert.ok(Math.abs(childDpr - parentDpr * percent / 100) < .001,
+      'Web app zoom preserves the document pixel ratio independently of canvas zoom');
+    await clickNative(input);
+    assert.ok(await input.evaluate(element => document.activeElement === element),
+      'The native input keeps its real pointer target at enlarged app zoom');
+    await assertNativeContext(`${surface} at app zoom ${percent}%`);
+    report.nativeAppScaling.push({ percent, surface, parentDpr, childDpr,
+      frame: await page.locator('iframe[data-mock-office-native]').boundingBox() });
+  };
+  for (const percent of [125, 150]) {
+    await openSettingsSection(page, 'general');
+    const zoomRow = page.locator('[data-appearance-zoom]');
+    const increase = zoomRow.getByRole('button', { name: 'Zoom in the entire app' });
+    for (let step = 0; step < 3 && await zoomRow.locator('output').innerText() !== `${percent}%`; step++) await increase.click();
+    assert.equal(await zoomRow.locator('output').innerText(), `${percent}%`);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-settings-panel]').waitFor({ state: 'hidden' });
+    await assertAppZoom(percent, 'canvas');
+    await page.evaluate(() => window.__ui.getState().setReaderNodeId('office-node', { attachmentId: 'office-file' }));
+    await reader.locator('[data-office-read]').waitFor();
+    await assertAppZoom(percent, 'reader');
+    await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+    await page.waitForFunction(() => document.querySelectorAll('[data-office-document="office-file"]').length === 1);
+    await assertNativeContext(`Returned to canvas at app zoom ${percent}%`);
+  }
+  await openSettingsSection(page, 'general');
+  await page.locator('[data-appearance-zoom]').getByRole('button', { name: 'Reset to 100%' }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-settings-panel]').waitFor({ state: 'hidden' });
+  check('App zoom at 125% and 150% preserves editor geometry, document pixel ratio, pointer input and browsing context');
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await page.waitForFunction(() => {
     const host = document.querySelector('[data-office-host]')?.getBoundingClientRect();
@@ -682,6 +785,68 @@ try {
   await reader.locator(`[data-anchor-bubble="${submitted.id}"]`).waitFor();
   check('The question source jump returns from the native view to the selected DOCX page');
 
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+  await seedOfficeDocument(page, original, { attachmentId: 'loading-office-file' });
+  await alignOfficeCanvas(page);
+  const loadingDocument = page.locator('[data-office-document="loading-office-file"]');
+  await loadingDocument.locator(`[data-office-preview-revision="${revision(original)}"] .tdag-textlayer`).waitFor();
+  const writesBeforeLoading = { saves: saves.length, acknowledgements: acknowledgements.length };
+  const instancesBeforeLoading = await page.evaluate(() => window.__officeMock.instances.length);
+  holdNextEditorOpen = true;
+  await loadingDocument.locator('[data-office-open]').click();
+  await waitForTransport(() => releaseEditorOpen);
+  await page.evaluate(async () => {
+    const state = window.__store.getState();
+    const attachment = state.nodes.find(node => node.id === 'office-node').data.attachments[0];
+    const { getOfficeSession } = await import('/src/lib/office-document-session.ts');
+    const session = getOfficeSession(window.__projects.getState().activeId, 'office-node', attachment);
+    window.__loadingOfficeProbe = { session, nodes: state.nodes };
+    window.__store.setState({ nodes: [] });
+  });
+  await loadingDocument.waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(() => {
+    const { session } = window.__loadingOfficeProbe;
+    return session.status === 'loading' && !session.owner && session.hosts.size === 0
+      && session.root.isConnected && session.root.hidden;
+  }), 'An editor opening without any remaining host stays connected in hidden parking');
+  releaseEditorOpen();
+  releaseEditorOpen = undefined;
+  await page.waitForFunction(() => window.__loadingOfficeProbe.session.status === 'ready');
+  assert.equal(await page.evaluate(() => window.__officeMock.instances.length), instancesBeforeLoading + 1,
+    'A response arriving without a host constructs exactly one editor');
+  const loadingFrameLocator = page.locator('[data-office-frame="loading-office-file"] iframe[data-mock-office-native]');
+  const loadingHandle = await loadingFrameLocator.elementHandle();
+  const loadingContext = await loadingHandle.contentFrame();
+  const loadingIdentity = await loadingContext.evaluate(() => window.__officeDocumentIdentity);
+  assert.ok(loadingIdentity && await page.evaluate(() => {
+    const { session } = window.__loadingOfficeProbe;
+    return !session.owner && session.root.hidden && session.root.isConnected;
+  }), 'The held response creates one ready browsing context while its canvas host is absent');
+  await page.evaluate(() => window.__store.setState({ nodes: window.__loadingOfficeProbe.nodes }));
+  await page.waitForFunction(() => document.querySelector('[data-office-document="loading-office-file"][data-office-ready="true"]'));
+  assert.equal(await page.evaluate(() => window.__officeMock.instances.length), instancesBeforeLoading + 1,
+    'Restoring the host must not construct a second editor');
+  assert.equal(requests.filter(request => request.method === 'POST' && request.path === '/api/office/sessions'
+    && request.body.mode === 'edit' && request.body.scope.attachmentId === 'loading-office-file').length, 1,
+  'A host disappearing and returning must not send a second edit-open request');
+  assert.ok(await loadingHandle.evaluate(element => element.isConnected
+    && element === document.querySelector('[data-office-frame="loading-office-file"] iframe')));
+  assert.equal(await loadingContext.evaluate(() => window.__officeDocumentIdentity), loadingIdentity,
+    'Restoring the canvas host reuses the document that finished loading in parking');
+  assert.deepEqual(await loadingHandle.evaluate(element => window.__officeMock.instances.find(instance => instance.frame === element).documents),
+    [loadingIdentity], 'The editor does not reload when its late response is attached to a restored host');
+  const loadingInput = page.frameLocator('[data-office-frame="loading-office-file"] iframe')
+    .getByRole('textbox', { name: 'Document input' });
+  await clickNative(loadingInput, 1, loadingFrameLocator);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' RESUMED AFTER LOADING');
+  assert.equal(await loadingInput.inputValue(), 'ORIGINAL RESUMED AFTER LOADING');
+  await page.waitForFunction(() => document.querySelector('[data-office-document="loading-office-file"][data-office-dirty="true"]'));
+  assert.deepEqual({ saves: saves.length, acknowledgements: acknowledgements.length }, writesBeforeLoading,
+    'Parking, late loading, restoring the host and resuming input never publish the document');
+  assert.deepEqual(await readCommittedOfficeDocument(page, { attachmentId: 'loading-office-file' }), original);
+  check('A slow editor open survives the last host unmounting, finishes in parking, and resumes input in the same browsing context without saving');
+
   assert.ok(requests.filter(request => request.method !== 'OPTIONS').every(request =>
     request.headers['x-thoughtdag-office'] === '1'), 'Control requests carry the local office request marker');
   assert.deepEqual(report.errors, []);
@@ -690,10 +855,23 @@ try {
 } catch (error) {
   report.status = 'failed';
   report.failure = error.stack;
+  report.nativeStateOnFailure = await page?.evaluate(() => {
+    const describe = element => {
+      const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return { host: element.matches('[data-office-host]'), parent: element.parentElement?.className,
+        ready: element.closest('[data-office-document]')?.getAttribute('data-office-ready'),
+        hidden: element.hidden, rect: [box.x, box.y, box.width, box.height],
+        zoom: style.zoom, transform: style.transform, visibility: style.visibility };
+    };
+    return { appZoom: getComputedStyle(document.documentElement).getPropertyValue('--app-zoom'),
+      camera: window.__rf?.getViewport(),
+      surfaces: [...document.querySelectorAll('[data-office-host], [data-office-frame]')].map(describe) };
+  }).catch(() => null);
   await page?.screenshot({ path: path.join(path.dirname(output), 'failure.png') }).catch(() => {});
   throw error;
 } finally {
   saveResponse?.();
+  releaseEditorOpen?.();
   await writeFile(output, JSON.stringify(report, null, 2));
   await browser?.close();
   await server.close();

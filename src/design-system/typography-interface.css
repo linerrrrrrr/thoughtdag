@@ -3,7 +3,11 @@
 
 /* The body supplies screen density to application chrome and body portals.
    Host portals and embedded documents retain their destination scale. */
-body[data-type-surface="screen"] { zoom: var(--ui-zoom); font-size: var(--text-body); }
+body[data-type-surface="screen"] {
+  zoom: var(--ui-zoom);
+  font-size: var(--text-body);
+  --office-host-zoom: var(--ui-zoom);
+}
 :where([data-type-surface="portal"], [data-type-surface="reading"], [data-type-surface="native-document"]) {
   zoom: 1;
 }

@@ -1,0 +1,651 @@
+{
+  "baseCommit": "a3a291f108bcef49b74af0fb8d5801c73757d3c6",
+  "candidate": "office host motion working tree based on this commit",
+  "browser": "Chromium 158.0.8127.0",
+  "officeViewport": {
+    "width": 1560,
+    "height": 1060
+  },
+  "scope": "Product host geometry, browsing-context lifecycle and transport double; not real ONLYOFFICE layout, IME or serialization. Paint checks use headless SwiftShader, not the user hardware.",
+  "office": {
+    "baseline": {
+      "expectedFailure": true,
+      "status": "failed",
+      "passedChecks": [
+        "An unopened document paints an authenticated PDF reading projection without starting the native editor",
+        "The configured provider opens the original DOCX in one native iframe with document-scoped identity",
+        "Native iframe typing owns focus; transmission completion and outside focus do not commit the attachment",
+        "A native draft highlight appears on the node ruler, opens the matching PDF passage, and returns to the same unsaved editor",
+        "Inline and vault storage migration of identical DOCX bytes preserves the native draft without a false conflict or reload",
+        "Moving the live editor to the reader preserves its browsing context and native undo/redo history",
+        "The earlier rich body downloads as an independent DOCX without committing the active draft",
+        "Read and ask opens the draft projection, then returns to the same unsaved native input",
+        "Canvas and reader reuse the same iframe browsing context, selection surface, and uncommitted session"
+      ],
+      "errors": [],
+      "placement": {
+        "forcedLegacy": false,
+        "statePreservingMove": true
+      },
+      "motion": {
+        "phases": {
+          "wheel": {
+            "samples": 25,
+            "cameras": 5,
+            "maxDelta": 60.840087890625
+          },
+          "pan": {
+            "samples": 37,
+            "cameras": 13,
+            "maxDelta": 8
+          },
+          "animation": {
+            "samples": 78,
+            "cameras": 38,
+            "maxDelta": 62.9822998046875
+          }
+        },
+        "samples": 141,
+        "maxDelta": 62.9822998046875,
+        "invisible": 0,
+        "replacedFrames": 0
+      }
+    },
+    "host": {
+      "expectedFailure": false,
+      "status": "pass",
+      "passedChecks": [
+        "An unopened document paints an authenticated PDF reading projection without starting the native editor",
+        "The configured provider opens the original DOCX in one native iframe with document-scoped identity",
+        "Native iframe typing owns focus; transmission completion and outside focus do not commit the attachment",
+        "A native draft highlight appears on the node ruler, opens the matching PDF passage, and returns to the same unsaved editor",
+        "Inline and vault storage migration of identical DOCX bytes preserves the native draft without a false conflict or reload",
+        "Moving the live editor to the reader preserves its browsing context and native undo/redo history",
+        "The earlier rich body downloads as an independent DOCX without committing the active draft",
+        "Read and ask opens the draft projection, then returns to the same unsaved native input",
+        "Canvas and reader reuse the same iframe browsing context, selection surface, and uncommitted session",
+        "The live document follows every wheel, drag and animated camera state without losing its unsaved input",
+        "App zoom at 125% and 150% preserves editor geometry, document pixel ratio, pointer input and browsing context",
+        "The iframe follows canvas zoom at 0.65, 1 and 1.4 while preserving its pixel ratio, real pointer hit region and browsing context",
+        "An outside click retains the visible editor, the same iframe and its draft without publishing",
+        "Escape cancels only the close dialog and preserves the visible editor without issuing a save",
+        "Explicit Save waits for its persisted snapshot while continued native typing keeps focus and remains an unsaved draft",
+        "A failed snapshot request preserves the last committed bytes and the live unsaved editing session",
+        "The native Save callback commits its exact snapshot while later assembled changes remain an unsaved draft",
+        "Cancelling freeze keeps the unsaved draft and does not publish or freeze the file",
+        "A late native Save callback from the former edit session cannot modify a frozen attachment",
+        "Save and freeze waits for the snapshot, then opens a separately scoped native viewer with editing and save actions disabled",
+        "A saved DOCX heading opens the matching chapter in the projected reading pages",
+        "Saving the native DOCX keeps the separate body copy available after reopening",
+        "A DOCX selection preserves the question draft across Escape, quotes the page in AI context, and anchors to the original attachment and revision",
+        "The question source jump returns from the native view to the selected DOCX page",
+        "A slow editor open survives the last host unmounting, finishes in parking, and resumes input in the same browsing context without saving"
+      ],
+      "errors": [],
+      "placement": {
+        "forcedLegacy": false,
+        "statePreservingMove": true
+      },
+      "motion": {
+        "phases": {
+          "wheel": {
+            "samples": 32,
+            "cameras": 5,
+            "maxDelta": 0
+          },
+          "pan": {
+            "samples": 37,
+            "cameras": 13,
+            "maxDelta": 0
+          },
+          "animation": {
+            "samples": 68,
+            "cameras": 32,
+            "maxDelta": 0
+          }
+        },
+        "samples": 138,
+        "maxDelta": 0,
+        "invisible": 0,
+        "replacedFrames": 0
+      },
+      "appScaling": [
+        {
+          "percent": 125,
+          "surface": "canvas",
+          "parentDpr": 1,
+          "childDpr": 1.25,
+          "frame": {
+            "x": 96.75,
+            "y": 290.125,
+            "width": 880.25,
+            "height": 542.5
+          }
+        },
+        {
+          "percent": 125,
+          "surface": "reader",
+          "parentDpr": 1,
+          "childDpr": 1.25,
+          "frame": {
+            "x": 15,
+            "y": 230.6875,
+            "width": 493.98046875,
+            "height": 814.30078125
+          }
+        },
+        {
+          "percent": 150,
+          "surface": "canvas",
+          "parentDpr": 1,
+          "childDpr": 1.5,
+          "frame": {
+            "x": 116.0999984741211,
+            "y": 348.1499938964844,
+            "width": 1056.299903869629,
+            "height": 650.9999694824219
+          }
+        },
+        {
+          "percent": 150,
+          "surface": "reader",
+          "parentDpr": 1,
+          "childDpr": 1.5,
+          "frame": {
+            "x": 18,
+            "y": 276.625,
+            "width": 592.9921875,
+            "height": 765.36328125
+          }
+        }
+      ]
+    },
+    "overlay": {
+      "expectedFailure": false,
+      "status": "pass",
+      "passedChecks": [
+        "An unopened document paints an authenticated PDF reading projection without starting the native editor",
+        "The configured provider opens the original DOCX in one native iframe with document-scoped identity",
+        "Native iframe typing owns focus; transmission completion and outside focus do not commit the attachment",
+        "A native draft highlight appears on the node ruler, opens the matching PDF passage, and returns to the same unsaved editor",
+        "Inline and vault storage migration of identical DOCX bytes preserves the native draft without a false conflict or reload",
+        "Moving the live editor to the reader preserves its browsing context and native undo/redo history",
+        "The earlier rich body downloads as an independent DOCX without committing the active draft",
+        "Read and ask opens the draft projection, then returns to the same unsaved native input",
+        "Canvas and reader reuse the same iframe browsing context, selection surface, and uncommitted session",
+        "The legacy placement path retains its live document through continuous camera motion; transient alignment is reported separately",
+        "App zoom at 125% and 150% preserves editor geometry, document pixel ratio, pointer input and browsing context",
+        "The iframe follows canvas zoom at 0.65, 1 and 1.4 while preserving its pixel ratio, real pointer hit region and browsing context",
+        "An outside click retains the visible editor, the same iframe and its draft without publishing",
+        "Escape cancels only the close dialog and preserves the visible editor without issuing a save",
+        "Explicit Save waits for its persisted snapshot while continued native typing keeps focus and remains an unsaved draft",
+        "A failed snapshot request preserves the last committed bytes and the live unsaved editing session",
+        "The native Save callback commits its exact snapshot while later assembled changes remain an unsaved draft",
+        "Cancelling freeze keeps the unsaved draft and does not publish or freeze the file",
+        "A late native Save callback from the former edit session cannot modify a frozen attachment",
+        "Save and freeze waits for the snapshot, then opens a separately scoped native viewer with editing and save actions disabled",
+        "A saved DOCX heading opens the matching chapter in the projected reading pages",
+        "Saving the native DOCX keeps the separate body copy available after reopening",
+        "A DOCX selection preserves the question draft across Escape, quotes the page in AI context, and anchors to the original attachment and revision",
+        "The question source jump returns from the native view to the selected DOCX page",
+        "A slow editor open survives the last host unmounting, finishes in parking, and resumes input in the same browsing context without saving"
+      ],
+      "errors": [],
+      "placement": {
+        "forcedLegacy": true,
+        "statePreservingMove": false
+      },
+      "motion": {
+        "phases": {
+          "wheel": {
+            "samples": 30,
+            "cameras": 5,
+            "maxDelta": 60.840087890625
+          },
+          "pan": {
+            "samples": 37,
+            "cameras": 13,
+            "maxDelta": 60.840087890625
+          },
+          "animation": {
+            "samples": 78,
+            "cameras": 38,
+            "maxDelta": 66.11651611328125
+          }
+        },
+        "samples": 146,
+        "maxDelta": 66.11651611328125,
+        "invisible": 0,
+        "replacedFrames": 0
+      },
+      "appScaling": [
+        {
+          "percent": 125,
+          "surface": "canvas",
+          "parentDpr": 1,
+          "childDpr": 1.25,
+          "frame": {
+            "x": 96.75,
+            "y": 290.125,
+            "width": 880.25,
+            "height": 542.5
+          }
+        },
+        {
+          "percent": 125,
+          "surface": "reader",
+          "parentDpr": 1,
+          "childDpr": 1.25,
+          "frame": {
+            "x": 15,
+            "y": 230.6875,
+            "width": 494,
+            "height": 814.3125
+          }
+        },
+        {
+          "percent": 150,
+          "surface": "canvas",
+          "parentDpr": 1,
+          "childDpr": 1.5,
+          "frame": {
+            "x": 116.09375,
+            "y": 348.140625,
+            "width": 1056.2999267578125,
+            "height": 651
+          }
+        },
+        {
+          "percent": 150,
+          "surface": "reader",
+          "parentDpr": 1,
+          "childDpr": 1.5,
+          "frame": {
+            "x": 18,
+            "y": 276.625,
+            "width": 593,
+            "height": 765.375
+          }
+        }
+      ]
+    }
+  },
+  "preview": {
+    "checks": [
+      "Styled native page pixels, table rules and highlight backgrounds survive in a visible PDF page",
+      "A double-click in the reader retains the selectable projection and the current question anchor",
+      "Overview navigation loads the distant text layer and releases the first page surface",
+      "Scrolling to page 24 retains only pages intersecting the real viewport",
+      "A revision replacement invalidates the reading copy without any save or acknowledgement",
+      "A pending ruler landing waits for the matching draft revision and follows its moved passage to page 5",
+      "Canonical byte replacement preserves the pending landing until its exact new PDF moves the passage to page 21",
+      "Double-click keeps the document editing entry available above the read-only PDF child"
+    ]
+  },
+  "paint": [
+    {
+      "environment": {
+        "browser": "158.0.8127.0",
+        "platform": "linux",
+        "headed": false,
+        "viewport": {
+          "width": 1680,
+          "height": 1000
+        },
+        "deviceScaleFactor": 1,
+        "appZoom": 100,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)"
+      },
+      "scenarios": [
+        {
+          "scenario": "work-middle",
+          "frames": 26,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "work-left",
+          "frames": 29,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "map-middle",
+          "frames": 29,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "map-left",
+          "frames": 30,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "glyph-middle",
+          "frames": 43,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "glyph-left",
+          "frames": 35,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        }
+      ],
+      "negativeControls": [
+        {
+          "selector": ".react-flow__viewport",
+          "expected": "content lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0,
+              "surface": 0,
+              "symbols": 0,
+              "wire": 0
+            },
+            "toolbar": {
+              "text": 0.015736230798051705,
+              "surface": 0.9213188460097415,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.009494100094941001,
+              "symbols": 0.026040960260409602
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": ".react-flow__edge",
+          "expected": "content lost painted wire",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.015643956043956044,
+              "surface": 0.5330373626373627,
+              "symbols": 0.0002989010989010989,
+              "wire": 0
+            },
+            "toolbar": {
+              "text": 0.015736230798051705,
+              "surface": 0.9213188460097415,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.009629730096297301,
+              "symbols": 0.026040960260409602
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": "[data-canvas-header]",
+          "expected": "toolbar lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.015643956043956044,
+              "surface": 0.5330549450549451,
+              "symbols": 0.0010197802197802197,
+              "wire": 0.0006147542902028675
+            },
+            "toolbar": {
+              "text": 0,
+              "surface": 0,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.009629730096297301,
+              "symbols": 0.026040960260409602
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": ".react-flow__minimap",
+          "expected": "minimap lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.015643956043956044,
+              "surface": 0.5330549450549451,
+              "symbols": 0.0010197802197802197,
+              "wire": 0.0006147542902028675
+            },
+            "toolbar": {
+              "text": 0.015736230798051705,
+              "surface": 0.9213188460097415,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0.0107147701071477,
+              "surface": 0.4233690492336905,
+              "symbols": 0
+            }
+          },
+          "rejected": true
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    {
+      "environment": {
+        "browser": "158.0.8127.0",
+        "platform": "linux",
+        "headed": false,
+        "viewport": {
+          "width": 1680,
+          "height": 1000
+        },
+        "deviceScaleFactor": 2,
+        "appZoom": 125,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)"
+      },
+      "scenarios": [
+        {
+          "scenario": "work-middle",
+          "frames": 29,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "work-left",
+          "frames": 29,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "map-middle",
+          "frames": 25,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "map-left",
+          "frames": 24,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "glyph-middle",
+          "frames": 31,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        },
+        {
+          "scenario": "glyph-left",
+          "frames": 30,
+          "trustedMoves": 24,
+          "sampleRaster": {
+            "width": 1680,
+            "height": 1000
+          }
+        }
+      ],
+      "negativeControls": [
+        {
+          "selector": ".react-flow__viewport",
+          "expected": "content lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0,
+              "surface": 0,
+              "symbols": 0,
+              "wire": 0
+            },
+            "toolbar": {
+              "text": 0.018920166128287955,
+              "surface": 0.9273188740193816,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.005292371240480186,
+              "symbols": 0.038165311303300205
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": ".react-flow__edge",
+          "expected": "content lost painted wire",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.01323076923076923,
+              "surface": 0.5413978021978022,
+              "symbols": 0.000545054945054945,
+              "wire": 0
+            },
+            "toolbar": {
+              "text": 0.018920166128287955,
+              "surface": 0.9273188740193816,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.00546448087431694,
+              "symbols": 0.038165311303300205
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": "[data-canvas-header]",
+          "expected": "toolbar lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.01323076923076923,
+              "surface": 0.5414065934065934,
+              "symbols": 0.001512087912087912,
+              "wire": 0.0008939074710847133
+            },
+            "toolbar": {
+              "text": 0,
+              "surface": 0,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0,
+              "surface": 0.00546448087431694,
+              "symbols": 0.038165311303300205
+            }
+          },
+          "rejected": true
+        },
+        {
+          "selector": ".react-flow__minimap",
+          "expected": "minimap lost painted",
+          "paint": {
+            "raster": {
+              "width": 1680,
+              "height": 1000
+            },
+            "content": {
+              "text": 0.01323076923076923,
+              "surface": 0.5414065934065934,
+              "symbols": 0.001512087912087912,
+              "wire": 0.0008939074710847133
+            },
+            "toolbar": {
+              "text": 0.018920166128287955,
+              "surface": 0.9273188740193816,
+              "symbols": 0
+            },
+            "minimap": {
+              "text": 0.032055419302095434,
+              "surface": 0.16535433070866143,
+              "symbols": 0.001290822253775655
+            }
+          },
+          "rejected": true
+        }
+      ],
+      "errors": [],
+      "writes": []
+    }
+  ]
+}

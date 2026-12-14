@@ -58,6 +58,11 @@ jobs:
       - run: node node_modules/typescript/bin/tsc -b
       - name: Exercise the product with a DocsAPI transport double
         run: CHROME_PATH="$(command -v google-chrome)" npm run test:office-documents-ui
+      - name: Preserve document sessions without state-preserving DOM moves
+        env:
+          OFFICE_UI_LEGACY_PLACEMENT: '1'
+          OFFICE_UI_OUTPUT: local-tests/office-document-ui/legacy/result.json
+        run: CHROME_PATH="$(command -v google-chrome)" node scripts/test-office-document-ui.mjs
       - name: Keep transport and lifecycle diagnostics
         if: always()
         uses: actions/upload-artifact@v4

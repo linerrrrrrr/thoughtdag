@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, FileDown, Loader2, MessageCircleQuestion, Save, X } from 'lucide-react';
 import type { Attachment } from '../types';
@@ -53,7 +53,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const [startReading] = useState(!!reading?.page || !!rulerMark);
   const [landing, setLanding] = useState<OverviewRulerMark>();
   useEffect(() => updateOfficeAttachment(session, attachment), [session, attachment]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!host) return;
     const activate = !compact && !readOnly && !startReading;
     const detach = attachOfficeHost(session, host, activate);
@@ -208,6 +208,8 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     <div className="office-document-body">
       <div ref={setHost} className="office-document-host" data-office-host data-office-ruler-host={attachment.id} data-type-surface="native-document" tabIndex={-1}
         aria-label={attachment.name}>
+        {/* Session-owned DOM stays separate from React's preview children. */}
+        <div className="office-document-slot" data-office-slot />
         {!ownsView && <>
           {(!session.dirty || session.readingSnapshot || session.conflict) && <OfficeDocumentPreview projectId={projectId} nodeId={nodeId}
             attachment={session.conflict ? attachment : session.attachment} reading={reading}
