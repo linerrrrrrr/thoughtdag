@@ -1,0 +1,145 @@
+{
+  "scenario": "canvas-pan-edit/v1",
+  "environment": {
+    "browserVersion": "158.0.8127.88",
+    "platform": "linux 7.0.0-1018-aws",
+    "arch": "x64",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "logicalCpus": 4,
+    "viewport": {
+      "width": 1680,
+      "height": 1000
+    },
+    "appMode": "vite-dev/headless",
+    "nodeVersion": "v22.23.5",
+    "playwrightVersion": "1.61.1",
+    "scenarioHash": "49168bbf16634f2cbf26b82d4d73f5040a1d3933eaed33c2f911976029e8245a"
+  },
+  "runs": [
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 274.9000000000233
+    },
+    {
+      "panFrameP95Ms": 33.399999999999636,
+      "resumeInputMs": 275.79999999998836
+    },
+    {
+      "panFrameP95Ms": 33.399999999999636,
+      "resumeInputMs": 275.6000000000349
+    },
+    {
+      "panFrameP95Ms": 33.30000000000291,
+      "resumeInputMs": 242.70000000001164
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 261.70000000001164
+    },
+    {
+      "panFrameP95Ms": 33.39999999999782,
+      "resumeInputMs": 273.29999999998836
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 256.30000000004657
+    },
+    {
+      "panFrameP95Ms": 33.30000000000291,
+      "resumeInputMs": 285.20000000001164
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 281
+    },
+    {
+      "panFrameP95Ms": 33.39999999999782,
+      "resumeInputMs": 332
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 279.29999999998836
+    },
+    {
+      "panFrameP95Ms": 33.39999999999782,
+      "resumeInputMs": 338.70000000001164
+    },
+    {
+      "panFrameP95Ms": 33.39999999999418,
+      "resumeInputMs": 291.9000000000233
+    },
+    {
+      "panFrameP95Ms": 33.30000000000291,
+      "resumeInputMs": 228.60000000003492
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 225.20000000001164
+    },
+    {
+      "panFrameP95Ms": 33.30000000000291,
+      "resumeInputMs": 225.70000000001164
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 246.29999999998836
+    },
+    {
+      "panFrameP95Ms": 33.39999999999418,
+      "resumeInputMs": 277
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 277.0999999999767
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 278.6000000000349
+    },
+    {
+      "panFrameP95Ms": 33.400000000001455,
+      "resumeInputMs": 306.29999999998836
+    }
+  ],
+  "summary": {
+    "panFrameP95Ms": {
+      "p25Ms": 33.39999999999418,
+      "medianMs": 33.399999999999636,
+      "p75Ms": 33.400000000001455
+    },
+    "resumeInputMs": {
+      "p25Ms": 256.30000000004657,
+      "medianMs": 275.79999999998836,
+      "p75Ms": 281
+    }
+  },
+  "recordedAt": "2026-12-14T11:04:10.396Z",
+  "source": {
+    "commit": "d85de6ab5c532d224e91ecd9a4fc1af2dc7e8326",
+    "dirty": false
+  },
+  "comparison": {
+    "baselineSha256": "5fa32448cc7eaeb597b6ebf65dae2c81b585f2b12a96d3eabb4440cdf4cb4b24",
+    "status": "pass",
+    "metrics": {
+      "panFrameP95Ms": {
+        "status": "pass",
+        "baselineMedianMs": 33.400000000001455,
+        "currentMedianMs": 33.399999999999636,
+        "deltaMs": -1.8189894035458565e-12,
+        "budgetMs": 3.3400000000001455,
+        "lowerDeltaMs": -7.275957614183426e-12,
+        "upperDeltaMs": 3.637978807091713e-12
+      },
+      "resumeInputMs": {
+        "status": "pass",
+        "baselineMedianMs": 293.9000000000233,
+        "currentMedianMs": 275.79999999998836,
+        "deltaMs": -18.100000000034925,
+        "budgetMs": 29.39000000000233,
+        "lowerDeltaMs": -73.99999999994179,
+        "upperDeltaMs": 3.7000000000116415
+      }
+    }
+  }
+}

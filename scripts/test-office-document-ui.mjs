@@ -286,7 +286,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
   const native = page.frameLocator('iframe[data-mock-office-native]');
   const input = native.getByRole('textbox', { name: 'Document input' });
-  const clickNative = async (target, clickCount = 1, frameLocator = page.locator('iframe[data-mock-office-native]')) => {
+  const clickNative = async (target, clickCount = 1, frameLocator = page.locator('iframe[data-mock-office-native]'), requestedCamera = null) => {
     const measure = async () => ({
       local: await target.evaluate(element => {
         const box = element.getBoundingClientRect();
@@ -300,9 +300,11 @@ try {
     // the body overlay follows on animation frames. Wait for the real frame
     // and target geometry to settle before translating a native mouse click.
     let previous = await measure(), current, stable = false;
+    const measurements = [previous];
     for (let attempt = 0; attempt < 20; attempt++) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       current = await measure();
+      measurements.push(current);
       if (JSON.stringify(previous) === JSON.stringify(current)) { stable = true; break; }
       previous = current;
     }
@@ -311,9 +313,27 @@ try {
     assert.ok(local.hit && outer, 'The native control owns its visible hit region');
     const x = outer.x + local.x * outer.width / local.width;
     const y = outer.y + local.y * outer.height / local.height;
-    assert.ok(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('iframe[data-mock-office-native]'), { x, y }),
-      'The native iframe owns the outer pointer hit region');
-    (report.pointerTargets ??= []).push({ local, outer, x, y, clickCount });
+    const hitSnapshot = await frameLocator.evaluate((frame, { x, y }) => {
+      const describe = element => {
+        if (!element) return null;
+        const style = getComputedStyle(element), rect = element.getBoundingClientRect();
+        return { tag: element.tagName, id: element.id, className: element.getAttribute('class'),
+          rect: [rect.x, rect.y, rect.width, rect.height], clipPath: style.clipPath,
+          inert: element.inert, inertAncestor: !!element.closest('[inert]'),
+          pointerEvents: style.pointerEvents, visibility: style.visibility,
+          zoom: style.zoom, transform: style.transform, zIndex: style.zIndex };
+      };
+      const viewport = document.querySelector('.react-flow__viewport');
+      const matrix = viewport ? new DOMMatrixReadOnly(getComputedStyle(viewport).transform) : null;
+      return { hit: document.elementFromPoint(x, y)?.matches('iframe[data-mock-office-native]'),
+        flowState: window.__rf.getViewport(),
+        domMatrix: matrix && { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f },
+        frame: describe(frame), root: describe(frame?.closest('[data-office-frame]')),
+        stack: document.elementsFromPoint(x, y).map(describe) };
+    }, { x, y });
+    (report.pointerTargets ??= []).push({ local, outer, x, y, clickCount,
+      requestedCamera, measurements, hitSnapshot });
+    assert.ok(hitSnapshot.hit, 'The native iframe owns the outer pointer hit region');
     await page.mouse.click(x, y, { clickCount });
   };
   await input.waitFor();
@@ -508,19 +528,30 @@ try {
 
   report.nativeScaling = [];
   for (const zoom of [.65, 1, 1.4]) {
-    await page.evaluate(zoom => window.__rf.setViewport({ x: 55, y: 65, zoom }, { duration: 0 }), zoom);
-    await page.waitForFunction(() => {
+    const requestedCamera = { x: 55, y: 65, zoom };
+    await page.evaluate(viewport => window.__rf.setViewport(viewport, { duration: 0 }), requestedCamera);
+    // The old host and overlay can agree before React commits the requested
+    // camera. Verify that camera in both Flow state and the committed transform
+    // before treating their geometry as ready for an input action.
+    await page.waitForFunction(({ x, y, zoom }) => {
+      const viewport = document.querySelector('.react-flow__viewport');
       const host = document.querySelector('[data-office-host]');
       const frame = document.querySelector('[data-office-frame="office-file"]');
-      if (!host || !frame) return false;
+      if (!viewport || !host || !frame) return false;
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
+      const camera = window.__rf.getViewport();
+      if (Math.max(Math.abs(matrix.a - zoom), Math.abs(matrix.d - zoom),
+        Math.abs(matrix.b), Math.abs(matrix.c), Math.abs(matrix.e - x), Math.abs(matrix.f - y),
+        Math.abs(camera.x - x), Math.abs(camera.y - y), Math.abs(camera.zoom - zoom)) > .001) return false;
       const h = host.getBoundingClientRect(), f = frame.getBoundingClientRect();
-      return Math.abs(h.left - f.left) < 2 && Math.abs(h.top - f.top) < 2 && Math.abs(h.width - f.width) < 2;
-    });
+      return Math.max(Math.abs(h.left - f.left), Math.abs(h.top - f.top),
+        Math.abs(h.right - f.right), Math.abs(h.bottom - f.bottom)) < 2;
+    }, requestedCamera);
     const parentDpr = await page.evaluate(() => devicePixelRatio);
     const childDpr = await input.evaluate(() => devicePixelRatio);
     assert.ok(Math.abs(parentDpr - childDpr) < .001,
       'Interface zoom must not change the native iframe pixel ratio or trigger the document engine’s own scaling compensation');
-    await clickNative(input);
+    await clickNative(input, 1, undefined, requestedCamera);
     assert.ok(await input.evaluate(element => document.activeElement === element), 'A real pointer still reaches the native input after canvas zoom');
     assert.ok(await instanceHandle.evaluate(element => element.isConnected));
     assert.equal(await page.evaluate(() => window.__officeMock.instances.length), 1);
