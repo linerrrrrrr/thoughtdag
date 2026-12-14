@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import { pngPixels } from './png-pixels.mjs';
 
 const near = (left, right, tolerance) => left.every((value, index) => Math.abs(value - right[index]) <= tolerance);
+const paintedInk = (pixel, colors) => near(pixel, colors.ink, 58) || near(pixel, colors.muted, 32) || near(pixel, colors.faint, 24);
+
+/** Identify the fixed toolbar by its stable glyph positions. Its card and ink
+ * colors also occur in nodes behind it, so regional color totals alone cannot
+ * distinguish a missing toolbar from an exposed node body. */
+export function canvasToolbarInkMask(references, { viewport, regions, colors }) {
+  assert.ok(references.length >= 2, 'Toolbar identity needs both settled references');
+  const images = references.map(bytes => pngPixels(bytes));
+  images.forEach((image, index) => assert.deepEqual({ width: image.width, height: image.height }, viewport,
+    `Toolbar reference ${index}: capture raster mismatch`));
+  const bounds = regions.toolbar, points = [];
+  const left = Math.max(0, Math.ceil(bounds.x)), top = Math.max(0, Math.ceil(bounds.y));
+  const right = Math.min(viewport.width, Math.floor(bounds.x + bounds.width));
+  const bottom = Math.min(viewport.height, Math.floor(bounds.y + bounds.height));
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      if (images.every(image => paintedInk(image.color(x, y), colors))) points.push([x, y]);
+    }
+  }
+  assert.ok(points.length >= 24, 'The toolbar fixture needs enough stable glyph pixels to establish its identity');
+  return points;
+}
 
 function blendedInkCoverage(foreground, background) {
   const direction = foreground.map((value, index) => value - background[index]);
@@ -22,7 +44,7 @@ function blendedInkCoverage(foreground, background) {
  * visibility and hit testing. The fixture uses dark, opaque product surfaces;
  * text, cards and wires have separate colors so a surviving bitmap or shell
  * cannot stand in for readable text. */
-export function canvasPaintSample(bytes, { viewport, regions, colors }) {
+export function canvasPaintSample(bytes, { viewport, regions, colors, toolbarInkMask }) {
   const image = pngPixels(bytes);
   const scaleX = image.width / viewport.width, scaleY = image.height / viewport.height;
   const wireCoverage = blendedInkCoverage(colors.accent, colors.background);
@@ -41,7 +63,7 @@ export function canvasPaintSample(bytes, { viewport, regions, colors }) {
       for (let x = left; x < right; x += stepX) {
         const pixel = image.color(x, y);
         area++;
-        if (near(pixel, colors.ink, 58) || near(pixel, colors.muted, 32) || near(pixel, colors.faint, 24)) text++;
+        if (paintedInk(pixel, colors)) text++;
         if (near(pixel, colors.card, 3)) surface++;
         if (colors.minimap.some(color => near(pixel, color, 6))) symbols++;
       }
@@ -68,6 +90,7 @@ export function canvasPaintSample(bytes, { viewport, regions, colors }) {
       sample[name].wire = wire / Math.max(1, (right - left) * (bottom - top));
     }
   }
+  if (toolbarInkMask) sample.toolbar.identity = toolbarInkMask.filter(([x, y]) => paintedInk(image.color(x, y), colors)).length / toolbarInkMask.length;
   return sample;
 }
 
@@ -80,7 +103,8 @@ export function canvasPaintFloor(references) {
   const floors = {
     content: { text: minimum('content', 'text') * .3, surface: minimum('content', 'surface') * .3,
       wire: minimum('content', 'wire') * .3 },
-    toolbar: { text: minimum('toolbar', 'text') * .6, surface: minimum('toolbar', 'surface') * .6 },
+    toolbar: { text: minimum('toolbar', 'text') * .6, surface: minimum('toolbar', 'surface') * .6,
+      identity: minimum('toolbar', 'identity') * .8 },
     // The mask covers the minimap background. Require its miniature nodes;
     // a full-size card behind a missing minimap has the same background color.
     minimap: { symbols: minimum('minimap', 'symbols') * .6 },

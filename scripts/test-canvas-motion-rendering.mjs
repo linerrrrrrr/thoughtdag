@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
-import { assertCanvasPaint, canvasPaintFloor, canvasPaintSample, recordCanvasFrames } from './fixtures/canvas-motion-paint.mjs';
+import { assertCanvasPaint, canvasPaintFloor, canvasPaintSample, canvasToolbarInkMask, recordCanvasFrames } from './fixtures/canvas-motion-paint.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -207,6 +207,7 @@ try {
       currentFrames = frames;
       await writeFile(`${output}/${currentScenario}-before.png`, beforeBytes);
       await writeFile(`${output}/${currentScenario}-after.png`, afterBytes);
+      geometry.toolbarInkMask = canvasToolbarInkMask([beforeBytes, afterBytes], geometry);
       const references = [beforeBytes, afterBytes].map(bytes => canvasPaintSample(bytes, geometry));
       currentEvidence = { geometry, references, gesture, frames: frames.length };
       assert.ok(gesture.trustedMoves >= 20, currentScenario + ': expected trusted pointer movement while held');
@@ -230,17 +231,33 @@ try {
 
       if (tier === 'work' && button === 'middle') {
         const beforeCount = await page.locator('.react-flow__node').count();
-        for (const [selector, expected] of [['.react-flow__viewport', 'content lost painted'],
-          ['.react-flow__edge', 'content lost painted wire'], ['[data-canvas-header]', 'toolbar lost painted'],
-          ['.react-flow__minimap', 'minimap lost painted']]) {
+        for (const [name, selector, expected] of [['graph', '.react-flow__viewport', 'content lost painted'],
+          ['wires', '.react-flow__edge', 'content lost painted wire'], ['toolbar', '[data-canvas-header]', 'toolbar lost painted'],
+          ['minimap', '.react-flow__minimap', 'minimap lost painted']]) {
           const hide = await page.addStyleTag({ content: `${selector} { opacity: 0 !important; }` });
           try {
+            const screenshot = `${currentScenario}-negative-${name}.png`;
+            const evidence = { name, selector, expected, screenshot, rejected: false };
+            negativeControls.push(evidence);
+            const hidden = await page.locator(selector).evaluateAll(elements => ({ count: elements.length,
+              opacities: [...new Set(elements.map(element => getComputedStyle(element).opacity))] }));
+            evidence.hidden = hidden;
+            assert.ok(hidden.count > 0, `The negative control must match ${selector}`);
+            assert.deepEqual(hidden.opacities, ['0'], `The negative control must hide every ${selector}`);
             assert.equal(await page.locator('.react-flow__node').count(), beforeCount, 'The negative control must leave nodes mounted');
-            const blank = canvasPaintSample(await page.screenshot({ scale: 'css' }), geometry);
+            // Let this deliberate style change reach presentation. This wait is
+            // outside the real gesture capture and is only for negative controls.
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const bytes = await page.screenshot({ scale: 'css' });
+            await writeFile(`${output}/${screenshot}`, bytes);
+            const blank = canvasPaintSample(bytes, geometry);
+            // Record evidence before asserting so a failed negative control
+            // retains its actual pixels and scores in the failure artifact.
+            evidence.paint = blank;
             assert.deepEqual(blank.raster, references[0].raster, 'Negative control: capture raster mismatch');
             assert.throws(() => assertCanvasPaint(blank, floors, 'negative control'), new RegExp(expected),
               `The pixel oracle must reject missing ${selector} paint even when its DOM still exists`);
-            negativeControls.push({ selector, expected, paint: blank, rejected: true });
+            evidence.rejected = true;
           } finally { await hide.evaluate(element => element.remove()); }
         }
         console.log('PASS independent missing-paint controls: graph, wires, toolbar, minimap');

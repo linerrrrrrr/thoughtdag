@@ -127,7 +127,17 @@ try {
     agentGroups.slice(1).forEach((group, i) => assert.ok(Math.abs((group.y - agentGroups[i].bottom) / scale - expected.section / 2) < 0.25));
     await openSettingsSection(page, 'tools');
     const memory = '[data-picker-caps] + .settings-field-section';
-    await gap('Tools and memory settings', 'section', '[data-picker-caps]', memory + ' .canvas-routing-toggle', memory);
+    const memoryGroups = ['Explicit context', 'Recall', 'Long-term memory'];
+    await panel.locator(memory).waitFor();
+    assert.equal(await panel.locator(memory + ' > .canvas-routing-toggle').count(), memoryGroups.length);
+    for (let index = 0; index < memoryGroups.length; index++) {
+      const current = memory + ` > .canvas-routing-toggle:nth-child(${index + 1})`;
+      const previous = index ? memory + ` > .canvas-routing-toggle:nth-child(${index})` : '[data-picker-caps]';
+      await gap(index ? memoryGroups[index - 1] + ' and ' + memoryGroups[index] : 'Tools and memory settings',
+        index ? 'row' : 'section', previous, current, index ? undefined : memory);
+    }
+    await gap('Memory settings and manager', 'row', memory + ' > .canvas-routing-toggle:nth-child(3)',
+      memory + ' > [data-picker-memory]');
     await openSettingsSection(page, 'judge');
     const toggle = panel.locator('[data-picker-judge-toggle]');
     if (await toggle.getAttribute('aria-checked') === 'false') await toggle.click();

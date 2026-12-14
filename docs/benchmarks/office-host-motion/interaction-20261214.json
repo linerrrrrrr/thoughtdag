@@ -299,30 +299,36 @@
       "scenarios": [
         {
           "scenario": "work-middle",
-          "frames": 26,
+          "frames": 30,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "work-left",
-          "frames": 29,
+          "frames": 30,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "map-middle",
-          "frames": 29,
+          "frames": 28,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "map-left",
@@ -331,31 +337,46 @@
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "glyph-middle",
-          "frames": 43,
+          "frames": 41,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "glyph-left",
-          "frames": 35,
+          "frames": 37,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 163,
+          "minimumToolbarIdentity": 1
         }
       ],
       "negativeControls": [
         {
+          "name": "graph",
           "selector": ".react-flow__viewport",
           "expected": "content lost painted",
+          "screenshot": "work-middle-negative-graph.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -370,19 +391,28 @@
             "toolbar": {
               "text": 0.015736230798051705,
               "surface": 0.9213188460097415,
-              "symbols": 0
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0,
-              "surface": 0.009494100094941001,
-              "symbols": 0.026040960260409602
+              "surface": 0.00942628509426285,
+              "symbols": 0.041299335412993354
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "wires",
           "selector": ".react-flow__edge",
           "expected": "content lost painted wire",
+          "screenshot": "work-middle-negative-wires.png",
+          "rejected": true,
+          "hidden": {
+            "count": 12,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -396,20 +426,29 @@
             },
             "toolbar": {
               "text": 0.015736230798051705,
-              "surface": 0.9213188460097415,
-              "symbols": 0
+              "surface": 0.9220681903334582,
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0,
-              "surface": 0.009629730096297301,
-              "symbols": 0.026040960260409602
+              "surface": 0.00956191509561915,
+              "symbols": 0.041299335412993354
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "toolbar",
           "selector": "[data-canvas-header]",
           "expected": "toolbar lost painted",
+          "screenshot": "work-middle-negative-toolbar.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -422,21 +461,30 @@
               "wire": 0.0006147542902028675
             },
             "toolbar": {
-              "text": 0,
-              "surface": 0,
-              "symbols": 0
+              "text": 0.0022480329711502436,
+              "surface": 0.20044960659423006,
+              "symbols": 0,
+              "identity": 0
             },
             "minimap": {
               "text": 0,
-              "surface": 0.009629730096297301,
-              "symbols": 0.026040960260409602
+              "surface": 0.00956191509561915,
+              "symbols": 0.041299335412993354
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "minimap",
           "selector": ".react-flow__minimap",
           "expected": "minimap lost painted",
+          "screenshot": "work-middle-negative-minimap.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -450,16 +498,16 @@
             },
             "toolbar": {
               "text": 0.015736230798051705,
-              "surface": 0.9213188460097415,
-              "symbols": 0
+              "surface": 0.9220681903334582,
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0.0107147701071477,
               "surface": 0.4233690492336905,
               "symbols": 0
             }
-          },
-          "rejected": true
+          }
         }
       ],
       "errors": [],
@@ -486,25 +534,31 @@
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "work-left",
-          "frames": 29,
+          "frames": 30,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "map-middle",
-          "frames": 25,
+          "frames": 24,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "map-left",
@@ -513,7 +567,9 @@
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "glyph-middle",
@@ -522,22 +578,35 @@
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         },
         {
           "scenario": "glyph-left",
-          "frames": 30,
+          "frames": 31,
           "trustedMoves": 24,
           "sampleRaster": {
             "width": 1680,
             "height": 1000
-          }
+          },
+          "toolbarMaskPixels": 394,
+          "minimumToolbarIdentity": 1
         }
       ],
       "negativeControls": [
         {
+          "name": "graph",
           "selector": ".react-flow__viewport",
           "expected": "content lost painted",
+          "screenshot": "work-middle-negative-graph.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -552,19 +621,28 @@
             "toolbar": {
               "text": 0.018920166128287955,
               "surface": 0.9273188740193816,
-              "symbols": 0
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0,
               "surface": 0.005292371240480186,
-              "symbols": 0.038165311303300205
+              "symbols": 0.028871391076115485
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "wires",
           "selector": ".react-flow__edge",
           "expected": "content lost painted wire",
+          "screenshot": "work-middle-negative-wires.png",
+          "rejected": true,
+          "hidden": {
+            "count": 8,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -579,19 +657,28 @@
             "toolbar": {
               "text": 0.018920166128287955,
               "surface": 0.9273188740193816,
-              "symbols": 0
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0,
               "surface": 0.00546448087431694,
-              "symbols": 0.038165311303300205
+              "symbols": 0.028871391076115485
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "toolbar",
           "selector": "[data-canvas-header]",
           "expected": "toolbar lost painted",
+          "screenshot": "work-middle-negative-toolbar.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -606,19 +693,28 @@
             "toolbar": {
               "text": 0,
               "surface": 0,
-              "symbols": 0
+              "symbols": 0,
+              "identity": 0
             },
             "minimap": {
               "text": 0,
               "surface": 0.00546448087431694,
-              "symbols": 0.038165311303300205
+              "symbols": 0.028871391076115485
             }
-          },
-          "rejected": true
+          }
         },
         {
+          "name": "minimap",
           "selector": ".react-flow__minimap",
           "expected": "minimap lost painted",
+          "screenshot": "work-middle-negative-minimap.png",
+          "rejected": true,
+          "hidden": {
+            "count": 1,
+            "opacities": [
+              "0"
+            ]
+          },
           "paint": {
             "raster": {
               "width": 1680,
@@ -633,15 +729,15 @@
             "toolbar": {
               "text": 0.018920166128287955,
               "surface": 0.9273188740193816,
-              "symbols": 0
+              "symbols": 0,
+              "identity": 1
             },
             "minimap": {
               "text": 0.032055419302095434,
               "surface": 0.16535433070866143,
               "symbols": 0.001290822253775655
             }
-          },
-          "rejected": true
+          }
         }
       ],
       "errors": [],

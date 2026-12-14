@@ -25,7 +25,8 @@ try {
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(appUrl);
-  await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated());
+  await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated()
+    && window.__projects?.getState().activeId && !window.__projects.getState().switching);
   const book = await PDFDocument.create();
   for (let number = 1; number <= 24; number++) book.addPage([500, 690]).drawText('Original page ' + number, { x: 40, y: 620 });
   const bytes = Buffer.from(await book.save());
@@ -45,6 +46,38 @@ try {
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false); ui.setReaderMode('full');
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
   }, { content: bytes.toString('base64'), size: bytes.length });
+  // Seeding several nodes also schedules the product's delayed move to the
+  // newest one. Let that camera finish before positioning the first PDF for
+  // pointer input, otherwise its controls can end up beneath the palette.
+  await page.waitForFunction(() => {
+    const { x, y } = window.__rf.getViewport();
+    return Math.abs(x) > .1 || Math.abs(y) > .1;
+  });
+  await page.evaluate(async () => {
+    const flow = document.querySelector('.react-flow');
+    const viewport = flow.querySelector('.react-flow__viewport');
+    let previous, repeats = 0;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const current = getComputedStyle(viewport).transform;
+      if (!flow.hasAttribute('data-reading-zoom-pending') && current === previous && ++repeats === 3) {
+        await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+        return;
+      }
+      if (current !== previous || flow.hasAttribute('data-reading-zoom-pending')) repeats = 0;
+      previous = current;
+    }
+    throw new Error('The initial document camera did not settle');
+  });
+  await page.waitForFunction(() => {
+    const viewport = document.querySelector('.react-flow__viewport');
+    const camera = new DOMMatrix(getComputedStyle(viewport).transform);
+    const button = document.querySelector('[data-document-card="pdf-0"] [data-document-freeze]');
+    if (!button) return false;
+    const box = button.getBoundingClientRect();
+    return Math.abs(camera.a - 1) < .001 && Math.abs(camera.e) < .1 && Math.abs(camera.f) < .1
+      && button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  });
   const card = page.locator('[data-document-card="pdf-0"]');
   const pin = card.locator('[data-pdf-comment-pin="note"]');
   const toggle = card.locator('[data-document-freeze]');
