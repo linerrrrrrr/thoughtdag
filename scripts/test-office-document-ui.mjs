@@ -72,8 +72,13 @@ let page;
 function mockApi() {
   const instances = [];
   const events = [];
-  window.__officeMock = { instances, events, destroyed: 0,
-    emit(name, data, index = instances.length - 1) { instances[index].config.events?.[name]?.({ data }); },
+  const stateChanges = [];
+  window.__officeMock = { instances, events, stateChanges, destroyed: 0,
+    emit(name, data, index = instances.length - 1) {
+      if (name === 'onDocumentStateChange') stateChanges.push({ at: performance.timeOrigin + performance.now(),
+        source: 'manual', value: typeof data === 'boolean' ? data : null, instance: index });
+      instances[index].config.events?.[name]?.({ data });
+    },
   };
   window.DocsAPI = { DocEditor: function DocEditor(id, config) {
     const placeholder = document.getElementById(id);
@@ -103,6 +108,8 @@ function mockApi() {
         config.events?.onAppReady?.();
         config.events?.onDocumentReady?.();
       } else if (event.data.type === 'dirty') {
+        stateChanges.push({ at: performance.timeOrigin + performance.now(), source: 'iframe-message',
+          value: true, instance: instances.indexOf(instance) });
         events.push('dirty'); config.events?.onDocumentStateChange?.({ data: true });
       } else if (event.data.type === 'native-save') {
         events.push('native-save');
@@ -121,8 +128,12 @@ textarea{box-sizing:border-box;width:100%;height:60%;font:20px Arial;resize:none
 </style></head><body><main><p>Native document transport fixture</p><button type="button" data-native-save>Native Save</button><textarea aria-label="Document input">ORIGINAL</textarea></main><script>
 const input = document.querySelector('textarea');
 window.__officeDocumentIdentity = crypto.randomUUID();
+window.__officeMockInputMessages = [];
 input.readOnly = new URLSearchParams(location.search).get('mode') === 'view';
-input.addEventListener('input', () => parent.postMessage({type:'dirty'}, '*'));
+input.addEventListener('input', () => {
+  window.__officeMockInputMessages.push({ at: performance.timeOrigin + performance.now(), value: true });
+  parent.postMessage({type:'dirty'}, '*');
+});
 document.querySelector('[data-native-save]').addEventListener('click', () => parent.postMessage({type:'native-save'}, '*'));
 window.addEventListener('message', event => {if(event.data.type === 'readonly') input.readOnly = true;});
 parent.postMessage({type:'ready',documentId:window.__officeDocumentIdentity}, '*');
@@ -169,7 +180,9 @@ try {
         'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Expose-Headers': 'x-document-revision' };
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      requests.push({ method: request.method(), path: url.pathname, headers: request.headers(), body: request.postDataJSON() });
+      const requestBody = request.postDataJSON();
+      requests.push({ method: request.method(), path: url.pathname, headers: request.headers(), body: requestBody,
+        purpose: requestBody?.purpose ?? url.searchParams.get('purpose') });
       const json = (body, status = 200) => route.fulfill({ status, headers, json: body });
       if (url.pathname === '/api/office/health') return json({ configured: true, available: true });
       if (url.pathname === '/api/office/sessions' && request.method() === 'POST') {
@@ -886,6 +899,17 @@ try {
 } catch (error) {
   report.status = 'failed';
   report.failure = error.stack;
+  const apiCounts = new Map();
+  for (const request of requests) {
+    const entry = { method: request.method, path: request.path,
+      purpose: typeof request.purpose === 'string' ? request.purpose : null };
+    const key = JSON.stringify(entry);
+    const count = apiCounts.get(key) ?? { ...entry, count: 0 };
+    count.count++;
+    apiCounts.set(key, count);
+  }
+  report.officeTransportOnFailure = { apiCounts: [...apiCounts.values()], readingSaveCount: draftSaves.length,
+    explicitSaveCount: saves.length, acknowledgementCount: acknowledgements.length };
   report.nativeStateOnFailure = await page?.evaluate(() => {
     const describe = element => {
       const box = element.getBoundingClientRect(), style = getComputedStyle(element);
@@ -898,6 +922,56 @@ try {
       camera: window.__rf?.getViewport(),
       surfaces: [...document.querySelectorAll('[data-office-host], [data-office-frame]')].map(describe) };
   }).catch(() => null);
+  report.officeSessionsOnFailure = await page?.evaluate(async () => {
+    const [{ getOfficeSession }, { draftDocxHighlights }, { liveDocxRulerData }, { overviewRulerMarks }] = await Promise.all([
+      import('/src/lib/office-document-session.ts'), import('/src/lib/docx-highlight-drafts.ts'),
+      import('/src/lib/docx-ruler-data.ts'), import('/src/lib/overview-ruler.ts')]);
+    const nodes = window.__store?.getState().nodes ?? [];
+    const projectId = window.__projects?.getState().activeId ?? 'default';
+    const existing = new Set();
+    // Inspect only sessions whose mock editor already exists. A failure before
+    // opening an editor must not create one just to collect diagnostics.
+    for (const instance of window.__officeMock?.instances ?? []) {
+      const root = instance.frame.isConnected && instance.frame.closest('[data-office-frame]');
+      const node = root && nodes.find(item => item.data.attachments?.some(att => att.id === root.dataset.officeFrame));
+      const attachment = node?.data.attachments.find(att => att.id === root.dataset.officeFrame);
+      if (!attachment) continue;
+      const session = getOfficeSession(projectId, node.id, attachment, instance.config.editorConfig.mode === 'view');
+      if (session.root === root) existing.add(session);
+    }
+    if (window.__loadingOfficeProbe?.session) existing.add(window.__loadingOfficeProbe.session);
+    const sessions = [...existing].map(session => {
+      const node = nodes.find(item => item.id === session.nodeId);
+      const attachment = node?.data.attachments.find(att => att.id === session.attachment.id);
+      const selector = `.react-flow__node[data-id="${CSS.escape(session.nodeId)}"] [data-overview-ruler-mark][data-ruler-kind="highlight"]`;
+      const rulers = [...document.querySelectorAll(selector)];
+      const readingError = session.readingError;
+      return { attachmentId: session.attachment.id, nodeId: session.nodeId, readOnly: session.readOnly,
+        status: session.status, pendingInput: session.pendingInput, dirty: session.dirty, epoch: session.epoch,
+        readingEpoch: session.readingEpoch ?? null, readingTask: !!session.readingTask,
+        readingTimer: session.readingTimer ?? null, conflict: session.conflict,
+        readingError: readingError == null ? null : { name: readingError.name ?? typeof readingError,
+          code: typeof readingError.code === 'string' ? readingError.code : null,
+          status: typeof readingError.status === 'number' ? readingError.status : null },
+        remoteBaseRevision: session.remote?.baseRevision ?? null, remoteDraftRevision: session.remote?.draftRevision ?? null,
+        readingBaseRevision: session.readingSnapshot?.baseRevision ?? null,
+        readingDraftRevision: session.readingSnapshot?.draftRevision ?? null,
+        indexHighlightCount: session.highlightIndex?.marks().length ?? null,
+        draftHighlightCount: draftDocxHighlights(session.attachment)?.length ?? null,
+        currentDraftHighlightCount: attachment ? draftDocxHighlights(attachment)?.length ?? null : null,
+        currentAttachmentSame: attachment === session.attachment,
+        rulerModelCount: node ? overviewRulerMarks(liveDocxRulerData(node.data)).length : null,
+        rulerDomCount: rulers.length, rulerVisibleCount: rulers.filter(element => element.getClientRects().length
+          && getComputedStyle(element).visibility !== 'hidden').length };
+    });
+    return { stateChanges: window.__officeMock?.stateChanges ?? [], sessions };
+  }).catch(() => null);
+  report.mockInputMessagesOnFailure = [];
+  for (const frame of page?.frames() ?? []) {
+    if (!frame.url().startsWith(mockOrigin + '/mock-editor')) continue;
+    report.mockInputMessagesOnFailure.push(await frame.evaluate(() => ({ documentIdentity: window.__officeDocumentIdentity,
+      sends: window.__officeMockInputMessages ?? [] })).catch(() => null));
+  }
   await page?.screenshot({ path: path.join(path.dirname(output), 'failure.png') }).catch(() => {});
   throw error;
 } finally {
