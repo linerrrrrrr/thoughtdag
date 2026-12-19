@@ -77,8 +77,14 @@ function parallelForward(a, b, message) {
 }
 function geometry(route, cards, sourceSide, targetSide, perpendicularity = 1) {
   const curves = segments(route.path), points = samples(curves);
-  for (const [outward, segment] of [[normal[sourceSide], curves[0].points], [normal[targetSide], [...curves.at(-1).points].reverse()]]) {
-    const chord = subtract(segment.at(-1), segment[0]);
+  const ledCurve = curves[0].command === 'L' && curves[1]?.command === 'C';
+  // A straight lead follows the original port-to-waypoint direction. On a
+  // single cubic the opposite port is the waypoint, before shortening.
+  const firstGuide = ledCurve && curves.length > 3 ? curves[1].points.at(-1) : points.at(-1);
+  const lastGuide = ledCurve && curves.length > 3 ? curves.at(-2).points[0] : points[0];
+  for (const [outward, segment, guide] of [[normal[sourceSide], curves[0].points, firstGuide],
+    [normal[targetSide], [...curves.at(-1).points].reverse(), lastGuide]]) {
+    const chord = subtract(ledCurve ? guide : segment.at(-1), segment[0]);
     const angle = (v) => Math.atan2(cross(outward, v), dot(outward, v));
     const freeAngle = cross(outward, chord) === 0 ? 0 : Math.max(-Math.PI / 2, Math.min(Math.PI / 2, angle(chord)));
     assert.ok(Math.abs(angle(tangent(segment)) - (1 - perpendicularity) * freeAngle) < 1e-7,
@@ -177,7 +183,7 @@ try {
       }
     }
   });
-  test('straight leads are real normal segments with smooth joins in every direction', () => {
+  test('straight lead lengths and endpoint angles combine with smooth joins in every direction', () => {
     const cases = [
       { cards: [node('s', 0, 0), node('t', 800, 400)], sides: ['right', 'left'] },
       { cards: [node('s', 686, 398, 328, 272), node('t', 1032, 788, 330, 234), node('near', 680, 788, 330, 304)], sides: ['bottom', 'left'] },
@@ -189,18 +195,36 @@ try {
     ];
     for (const { cards, sides } of cases) for (const leadLength of [8, 28, 80, 120]) {
       const e = edge('s-t', 's', 't', ...sides);
-      for (const mode of ['curve', 'orthogonal']) {
-        const context = createEdgeRoutingContext(cards, [e], { leadLength, endpointPerpendicularity: 0 });
+      for (const mode of ['curve', 'orthogonal']) for (const endpointPerpendicularity of [0, 0.4, 1]) {
+        const context = createEdgeRoutingContext(cards, [e], { leadLength, endpointPerpendicularity });
         const result = route(cards, e, mode, context), parts = segments(result.path);
-        geometry(result, cards, ...sides);
+        geometry(result, cards, ...sides, mode === 'curve' ? endpointPerpendicularity : 1);
         assert.equal(parts[0].command, 'L'); assert.equal(parts.at(-1).command, 'L');
-        assert.ok(distance(...parts[0].points) > 0 && distance(...parts[0].points) <= leadLength);
-        assert.ok(distance(...parts.at(-1).points) > 0 && distance(...parts.at(-1).points) <= leadLength);
+        assert.ok(distance(...parts[0].points) > 0 && distance(...parts[0].points) <= leadLength + 1e-7);
+        assert.ok(distance(...parts.at(-1).points) > 0 && distance(...parts.at(-1).points) <= leadLength + 1e-7);
         if (cards.length === 2 && leadLength <= 28) {
-          assert.equal(distance(...parts[0].points), leadLength, 'available space preserves the requested lead');
-          assert.equal(distance(...parts.at(-1).points), leadLength);
+          assert.ok(Math.abs(distance(...parts[0].points) - leadLength) < 1e-7, 'available space preserves the requested lead');
+          assert.ok(Math.abs(distance(...parts.at(-1).points) - leadLength) < 1e-7);
         }
       }
+    }
+  });
+  test('angled leads shorten before passing one another across a narrow gap', () => {
+    const cards = [node('s', 0, 0), node('t', 232, 500)];
+    const e = edge('s-t', 's', 't');
+    for (const endpointPerpendicularity of [0, 0.5, 0.999, 1]) {
+      const context = createEdgeRoutingContext(cards, [e], { leadLength: 120, endpointPerpendicularity });
+      const points = geometry(route(cards, e, 'curve', context), cards, 'right', 'left', endpointPerpendicularity);
+      assert.ok(points.every((p, i) => !i || p.x >= points[i - 1].x - 1e-6));
+    }
+  });
+  test('a neighbor outside the normal ray still blocks a diagonal lead', () => {
+    const cards = [node('s', 0, 0), node('t', 800, 400), node('corner', 201, 56.21, 40, 40)];
+    const e = edge('s-t', 's', 't');
+    for (const endpointPerpendicularity of [0, 0.5, 0.99]) for (const curvature of [0, 0.25, 1]) {
+      const context = createEdgeRoutingContext(cards, [e], { leadLength: 80, endpointPerpendicularity, curvature });
+      const result = route(cards, e, 'curve', context);
+      geometry(result, cards, 'right', 'left', endpointPerpendicularity);
     }
   });
   test('straight leads compress safely in narrow gaps instead of reversing or crossing a card', () => {

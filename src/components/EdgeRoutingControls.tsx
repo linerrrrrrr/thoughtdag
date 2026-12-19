@@ -90,12 +90,11 @@ export default function EdgeRoutingControls() {
         <RoutingValue name="lead-length" label={t('edgeRouting.leadLength')} value={inputs.leadLength} applied={settings.leadLength}
           min={0} max={120} unit="px" invalidHint={t('edgeRouting.leadLengthInvalid')} onChange={value => changeValue('leadLength', value)} />
         {settings.defaultRoute === 'curve' && <>
-          <RoutingValue name="curvature" label={t('edgeRouting.curvature')} value={inputs.curvature} applied={settings.curvature * 100}
-            min={0} max={100} unit="%" invalidHint={t('edgeRouting.percentInvalid')} onChange={value => changeValue('curvature', value)} />
-          {settings.leadLength === 0 ? <RoutingValue name="endpoint-perpendicularity" label={t('edgeRouting.endpointPerpendicularity')}
+          <RoutingValue name="endpoint-perpendicularity" label={t('edgeRouting.endpointPerpendicularity')}
             value={inputs.endpointPerpendicularity} applied={settings.endpointPerpendicularity * 100}
             min={0} max={100} unit="%" invalidHint={t('edgeRouting.percentInvalid')} onChange={value => changeValue('endpointPerpendicularity', value)} />
-            : <p className="settings-field-hint" data-routing-lead-hint>{t('edgeRouting.leadLengthHint')}</p>}
+          <RoutingValue name="curvature" label={t('edgeRouting.curvature')} value={inputs.curvature} applied={settings.curvature * 100}
+            min={0} max={100} unit="%" invalidHint={t('edgeRouting.percentInvalid')} onChange={value => changeValue('curvature', value)} />
         </>}
         {settings.defaultRoute === 'orthogonal' && <RoutingValue name="corner-radius" label={t('edgeRouting.cornerRadius')}
           value={inputs.cornerRadius} applied={settings.cornerRadius} min={0} max={64} unit="px"

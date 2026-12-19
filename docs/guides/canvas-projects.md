@@ -64,7 +64,9 @@ Turn on **Fixed input area** under **Settings → Node display**. Choose **Sourc
 
 Open **Settings → Connection routing** in the upper-right toolbar. Choose **Curve** or **Elbow** as the **Default path** for this device. Each connection uses its own saved path first, then its source node’s layout setting, then this default.
 
-Choosing **Curve** opens its preview and controls for bend and endpoint perpendicularity. At 100% perpendicularity, curves meet the node edges at right angles. Turn on **Avoid nodes** to see how the selected path goes around a node and adjust its clearance. Turning a setting off hides its controls and preserves its value.
+Choose **Curve** to adjust **Straight lead length**, **Endpoint perpendicularity**, and **Curve bend** together. Lead length sets how far each end runs straight. At zero, the curve starts at the port. At 100% perpendicularity, connections meet the node edges at right angles. Lower values aim each end toward the opposite port or the next turn around an obstacle. In the preview, small solid dots mark where the straight segments meet the curve. Dashed lines and open circles show the curve’s control arms.
+
+Choose **Elbow** to adjust lead length and corner radius. Turn on **Avoid nodes** to see how the selected path goes around a node and adjust its clearance. Leads shorten in tight spaces. Turning avoidance off hides its controls and preserves its value.
 
 When a node marquee encloses a frame and all its contents, arranging the selection includes that frame. The frame moves and fits its contents, working from the innermost frame outward. When the marquee covers only part of a frame, selected cards stay within its existing bounds. Outside cards clear the frames, including empty ones. You can also select a frame directly to arrange its contents, or choose the whole canvas. Each applied layout is one undo step.
 

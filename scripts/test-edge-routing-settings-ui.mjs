@@ -192,8 +192,7 @@ try {
   assert.equal(await chosen('clearance'), '20');
   assert.equal(await chosen('curvature'), '25');
   assert.equal(await chosen('lead-length'), '28');
-  assert.equal(await item('routing-endpoint-perpendicularity').count(), 0, 'straight leads enforce their port normals');
-  assert.equal(await item('routing-lead-hint').isVisible(), true);
+  assert.equal(await chosen('endpoint-perpendicularity'), '100');
   const panel = item('settings-panel');
   const fixedInputs = item('connection-layout-enabled');
   assert.equal(await fixedInputs.count(), 0);
@@ -213,12 +212,23 @@ try {
     assert.equal(await panel.getByRole('img', { name: /\S/ }).and(preview(kind)).count(), 1, kind + ' preview has an accessible name');
     assert.equal(await preview(kind).locator('text:visible').count(), 0, kind + ' preview contains only the diagram');
   }
-  for (const name of ['曲线弯曲', '直线引出长度', '避让距离']) {
+  for (const name of ['曲线弯曲', '直线引出长度', '端点垂直度', '避让距离']) {
     assert.equal(await panel.getByRole('spinbutton', { name, exact: true }).isVisible(), true, name + ' keeps its field label');
   }
-  assert.equal(await panel.getByRole('slider').count(), 3, 'each routing value has one slider');
+  assert.equal(await panel.getByRole('slider').count(), 4, 'each routing value has one slider');
   const initialAvoidancePath = await previewPath('avoidance');
   const initialCurvePath = await previewPath('curve');
+  const field = 'endpoint-perpendicularity';
+  const sampleSelector = '[data-routing-curve-preview] [data-preview-route]';
+  await choose(field, '50');
+  await expectEndpointAngles(50, sampleSelector);
+  assert.equal(await chosen('lead-length'), '28');
+  assert.notEqual(await previewPath('avoidance'), initialAvoidancePath, 'a detour turns its leads towards its first and last waypoints');
+  assert.notEqual((await paths())[0], defaults[0].d);
+  assert.equal((await paths())[1], defaults[1].d, 'endpoint angles leave the explicit elbow unchanged');
+  await choose(field, '100');
+  assert.equal(await previewPath('curve'), initialCurvePath);
+  assert.equal(await previewPath('avoidance'), initialAvoidancePath);
   assert.equal(await item('routing-mode').getByRole('radio').count(), 2);
   assert.equal(await routeMode('curve').isChecked(), true);
   await routeMode('curve').focus();
@@ -421,6 +431,29 @@ try {
   await choose('lead-length', '48');
   assert.notEqual(await previewPath('curve'), leadPreview, 'straight lead length changes the rendered preview');
   assert.equal((await storedPreferences()).leadLength, 48);
+  const ledElbow = (await paths())[1];
+  for (const angle of [0, 50, 100]) {
+    await choose(field, String(angle));
+    await expectEndpointAngles(angle);
+    await expectEndpointAngles(angle, sampleSelector);
+    assert.equal(await chosen('lead-length'), '48');
+    assert.equal((await paths())[1], ledElbow);
+    for (const path of [await previewPath('curve'), (await paths())[0]]) {
+      assert.deepEqual(path.match(/[MLCQ]/g), ['M', 'L', 'C', 'L']);
+      const [x, y, sx, sy, ax, ay, bx, by, tx, ty, u, v] = path.match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
+      for (const [dx, dy, cx, cy] of [[sx - x, sy - y, ax - sx, ay - sy], [tx - u, ty - v, bx - tx, by - ty]]) {
+        assert.ok(Math.abs(Math.hypot(dx, dy) - 48) < 1e-6, 'rotating a lead preserves its length');
+        assert.ok(Math.abs(dx * cy - dy * cx) < 1e-6 && dx * cx + dy * cy > 0, 'the cubic joins each lead smoothly');
+      }
+    }
+  }
+  await choose(field, '50');
+  const markers = await preview('curve').locator('[data-preview-lead], [data-preview-control]').evaluateAll(elements =>
+    elements.flatMap(element => [Number(element.getAttribute('cx')), Number(element.getAttribute('cy'))]));
+  const coords = (await previewPath('curve')).match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi).map(Number);
+  assert.deepEqual(markers, [...coords.slice(2, 4), ...coords.slice(8, 10), ...coords.slice(4, 8)]);
+  await panel.screenshot({ path: output + '/combined-zh.png' });
+  check('length and angle apply together on canvas and preview, with independent lead and cubic markers');
   const leadInput = item('routing-lead-length').getByRole('spinbutton');
   await leadInput.fill('121');
   assert.equal(await leadInput.getAttribute('aria-invalid'), 'true');
@@ -430,13 +463,16 @@ try {
   await open();
   assert.equal(await chosen('lead-length'), '', 'incomplete lead length survives closing');
   assert.equal((await storedPreferences()).leadLength, 48, 'an empty draft retains the applied lead');
+  assert.equal(await chosen(field), '50');
+  await choose(field, '40');
+  await expectEndpointAngles(40);
+  assert.equal((await storedPreferences()).leadLength, 48, 'the angle remains editable with an empty lead draft');
   await choose('lead-length', '0');
-  assert.equal(await item('routing-lead-hint').count(), 0);
-  assert.equal(await chosen('endpoint-perpendicularity'), '100');
+  assert.equal(await chosen(field), '40');
+  assert.equal(await preview('curve').locator('[data-preview-lead]').count(), 0);
+  await choose(field, '100');
   const zeroLeadElbow = (await paths())[1];
-  const field = 'endpoint-perpendicularity';
   await expectEndpointAngles(100);
-  const sampleSelector = '[data-routing-curve-preview] [data-preview-route]';
   await expectEndpointAngles(100, sampleSelector);
   await choose(field, '0');
   await expectEndpointAngles(0);
@@ -467,6 +503,9 @@ try {
   assert.equal(await chosen('lead-length'), '0', 'zero lead persists as the natural curve style');
   assert.equal((await storedPreferences()).cornerRadius, 12);
   assert.equal(await chosen(field), '50.1');
+  await choose('lead-length', '28');
+  assert.equal(await chosen(field), '50.1');
+  await expectEndpointAngles(50.1, sampleSelector);
   await choose('avoid', 'on');
   check('both diagrams follow the applied sliders, including endpoint angles, obstacle clearance and disabled avoidance');
 

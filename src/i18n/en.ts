@@ -1581,7 +1581,6 @@ export const en = {
   'edgeRouting.endpointPerpendicularity': 'Endpoint perpendicularity',
   'edgeRouting.leadLength': 'Straight lead length',
   'edgeRouting.leadLengthInvalid': 'Enter a value from 0 to 120.',
-  'edgeRouting.leadLengthHint': 'The line extends straight out from each node before turning. Set the length to 0 to adjust endpoint angles. Tight spaces shorten the lead.',
   'edgeRouting.cornerRadius': 'Corner radius',
   'edgeRouting.cornerRadiusInvalid': 'Enter a value from 0 to 64.',
   'canvasLayout.busy': 'Arranging…',

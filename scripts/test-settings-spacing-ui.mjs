@@ -213,13 +213,8 @@ try {
     const groups = '[data-routing-settings] > section';
     await gap('Curve and obstacle avoidance sections', 'section', groups + ':first-of-type',
       groups + ':nth-of-type(2) .settings-route-controls', groups + ':nth-of-type(2)');
-    await gap('Lead length and curvature rows', 'row', '[data-routing-lead-length]', '[data-routing-curvature]');
-    // Free endpoint angles are available only when the straight lead is zero.
-    const leadLength = panel.locator('[data-routing-lead-length]').getByRole('spinbutton');
-    const previousLeadLength = await leadLength.inputValue();
-    await leadLength.fill('0');
-    await gap('Curve parameter rows', 'row', '[data-routing-curvature]', '[data-routing-endpoint-perpendicularity]');
-    await leadLength.fill(previousLeadLength);
+    await gap('Lead length and endpoint angle rows', 'row', '[data-routing-lead-length]', '[data-routing-endpoint-perpendicularity]');
+    await gap('Endpoint angle and curvature rows', 'row', '[data-routing-endpoint-perpendicularity]', '[data-routing-curvature]');
     const scroll = panel.locator('.settings-page-scroll');
     assert.ok(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Settings content fits the viewport width');
     await openSettingsSection(page, 'highlights');

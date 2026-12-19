@@ -72,7 +72,6 @@
 }
 [data-node-overview-kind='file'] > .node-overview--compact { overflow: clip; }
 .react-flow .react-flow__node > [data-node-overview-surface][data-node-paradigm] { border-style: dashed; }
-.react-flow .react-flow__node > [data-node-overview-surface][data-node-stale] { border-color: var(--color-warm); }
 .react-flow .react-flow__node > [data-node-overview-surface].beacon-node {
   border-color: var(--color-accent);
   outline: calc(1px * var(--overview-zoom)) solid var(--color-accent);

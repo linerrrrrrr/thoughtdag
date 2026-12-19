@@ -92,12 +92,12 @@ try {
       context: JSON.stringify(window.__portContext('target', state.nodes, state.edges).messages) };
   });
   const original = await graph();
-  const settings = async (mode, leadLength) => {
-    await page.evaluate(({ mode, leadLength }) => {
+  const settings = async (mode, leadLength, endpointPerpendicularity = 1) => {
+    await page.evaluate(({ mode, leadLength, endpointPerpendicularity }) => {
       const preferences = window.__portRouting.getState();
       preferences.setSettings({ ...preferences.settings, defaultRoute: mode, leadLength,
-        cornerRadius: 12, curvature: 0.25, endpointPerpendicularity: 1, avoidObstacles: true, obstacleClearance: 20 });
-    }, { mode, leadLength });
+        cornerRadius: 12, curvature: 0.25, endpointPerpendicularity, avoidObstacles: true, obstacleClearance: 20 });
+    }, { mode, leadLength, endpointPerpendicularity });
     await settle();
   };
   const geometry = (surface = page) => surface.evaluate(() => {
@@ -145,7 +145,7 @@ try {
     });
   });
   const normals = { top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
-  const assertRoute = (route, leadLength) => {
+  const assertRoute = (route, leadLength, perpendicularity = 1) => {
     assert.equal(route.absent, undefined);
     assert.ok(Number.isFinite(route.length) && route.length > 0);
     assert.deepEqual(route.hits, [], `${route.id} must clear each actual rendered card`);
@@ -154,7 +154,10 @@ try {
     for (const [port, next, handle] of [[route.start, route.afterStart, route.sourceHandle], [route.end, route.beforeEnd, route.targetHandle]]) {
       const normal = normals[handle.replace(/^(in|out)-/, '')], dx = next.x - port.x, dy = next.y - port.y;
       assert.ok(dx * normal.x + dy * normal.y > 0, `${handle} must point outward from the card`);
-      assert.ok(Math.abs(dx * normal.y - dy * normal.x) < 0.015, `${handle} must preserve its normal`);
+      const lateral = Math.abs(dx * normal.y - dy * normal.x);
+      if (perpendicularity === 1) assert.ok(lateral < 0.015, `${handle} must preserve its normal`);
+      else assert.ok(Math.atan2(lateral, dx * normal.x + dy * normal.y) <= (1 - perpendicularity) * Math.PI / 2 + 0.015,
+        `${handle} exceeds the permitted tangent angle`);
     }
     assert.ok(route.arrowError < 2, `${route.id}: arrow follows the rendered curve (${route.arrowError}°)`);
     if (leadLength > 0) {
@@ -179,8 +182,8 @@ try {
   }
   check('the skill-card arrangement chooses bottom-to-left and remains clear in both styles at 0, 28 and 80 px');
 
-  for (const [mode, leadLength] of [['curve', 28], ['orthogonal', 80]]) {
-    await settings(mode, leadLength);
+  for (const [mode, leadLength, perpendicularity] of [['curve', 28, 1], ['curve', 48, 0.5], ['orthogonal', 80, 0.5]]) {
+    await settings(mode, leadLength, perpendicularity);
     const before = await geometry();
     const html = await page.evaluate(async () => {
       const { nodes, edges } = window.__store.getState();
@@ -195,10 +198,14 @@ try {
     await offline.waitForTimeout(300);
     const savedSettings = await offline.locator('[data-export-routes]').evaluate(flow => JSON.parse(flow.dataset.exportRoutes).settings);
     assert.equal(savedSettings.leadLength, leadLength); assert.equal(savedSettings.cornerRadius, 12);
+    assert.equal(savedSettings.endpointPerpendicularity, perpendicularity);
     const after = await geometry(offline);
     for (const route of after) {
       const expected = before.find(item => item.id === route.id);
-      assertRoute(route, leadLength);
+      assertRoute(route, leadLength, mode === 'curve' ? perpendicularity : 1);
+      if (mode === 'curve' && perpendicularity < 1 && route.id === 'download') {
+        assert.ok(Math.abs(route.firstLine.x - route.start.x) > 1, 'the angled lead survives offline rendering');
+      }
       assert.equal(route.sourceHandle, expected.sourceHandle); assert.equal(route.targetHandle, expected.targetHandle);
       route.samples.forEach((point, index) => {
         near(point.x, expected.samples[index].x, 'offline path x', 1);

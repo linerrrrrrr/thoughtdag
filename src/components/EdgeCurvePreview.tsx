@@ -14,15 +14,18 @@ export default function EdgeCurvePreview({ settings, routeMode = 'curve' }: {
   const descriptionId = useId();
   const route = routeMeasuredEdge(start.x, start.y, Position.Right, end.x, end.y, Position.Left,
     'source', 'target', routeMode, cards, settings);
-  // Guides follow the rendered path: a straight lead has a real waypoint,
-  // while a zero-length lead exposes the cubic's endpoint controls.
+  // Show both the straight portions and the control arms of the actual cubic.
   const segments = (route.path.match(/[MLCQ][^MLCQ]*/g) ?? []).map(segment => ({
     command: segment[0], coordinates: (segment.slice(1).match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number),
   }));
-  const firstCoordinates = segments[1]?.coordinates ?? [start.x, start.y];
+  const cubics = segments.filter(segment => segment.command === 'C');
+  const firstCoordinates = cubics[0]?.coordinates ?? segments[1]?.coordinates ?? [start.x, start.y];
+  const lastCubic = cubics.at(-1);
   const tail = segments.at(-1);
-  const lastCoordinates = tail?.command === 'L' ? segments.at(-2)?.coordinates.slice(-2)
-    : tail?.command === 'C' ? tail.coordinates.slice(2, 4) : tail?.coordinates.slice(0, 2);
+  const lastCoordinates = lastCubic?.coordinates.slice(2, 4)
+    ?? (tail?.command === 'L' ? segments.at(-2)?.coordinates.slice(-2) : tail?.coordinates.slice(0, 2));
+  const leads = lastCubic && segments[1]?.command === 'L' && tail?.command === 'L'
+    ? [segments[1].coordinates, lastCubic.coordinates.slice(-2)] : [];
   const first = { x: firstCoordinates[0], y: firstCoordinates[1] };
   const last = { x: lastCoordinates?.[0] ?? end.x, y: lastCoordinates?.[1] ?? end.y };
   const angle = Math.atan2(first.y - start.y, first.x - start.x) * 180 / Math.PI;
@@ -41,6 +44,9 @@ export default function EdgeCurvePreview({ settings, routeMode = 'curve' }: {
         <line x1={end.x} y1={end.y} x2={last.x} y2={last.y} />
       </g>
       <path className="routing-preview-path" data-preview-route d={route.path} fill="none" />
+      <g className="routing-preview-port">
+        {leads.map(([x, y], index) => <circle key={index} data-preview-lead cx={x} cy={y} r="2" />)}
+      </g>
       <g className="routing-preview-control">
         <circle data-preview-control cx={first.x} cy={first.y} r="3" />
         <circle data-preview-control cx={last.x} cy={last.y} r="3" />

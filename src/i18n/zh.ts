@@ -1581,7 +1581,6 @@ export const zh: Record<keyof typeof en, string> = {
   'edgeRouting.endpointPerpendicularity': '端点垂直度',
   'edgeRouting.leadLength': '直线引出长度',
   'edgeRouting.leadLengthInvalid': '请输入 0–120 的数值。',
-  'edgeRouting.leadLengthHint': '连线先垂直于节点边缘直线伸出，再转弯。设为 0 可调整端点角度；空间不足时自动缩短。',
   'edgeRouting.cornerRadius': '转弯圆角',
   'edgeRouting.cornerRadiusInvalid': '请输入 0–64 的数值。',
   'canvasLayout.busy': '正在排版…',

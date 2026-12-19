@@ -75,17 +75,25 @@ belongs to the same creation undo step.
 
 ### 2. Find a safe corridor with endpoint leads
 
-For source point `S`, target point `T`, and their outward unit normals `ns` and
-`nt`, define lead endpoints:
+For source point `S` and target point `T`, the unit directions `ds` and `dt`
+point outward from their respective ports. Elbows and curves at 100% endpoint
+perpendicularity follow the port normals. For other curves, rotate each normal
+toward the first or last waypoint by the fraction `1 - endpointPerpendicularity`
+of the available angle, capped at the node boundary. A direct connection uses
+the opposite port as its waypoint. The lead endpoints are
 
 ```text
-A = S + sourceLead * ns
-B = T + targetLead * nt
+A = S + sourceLead * ds
+B = T + targetLead * dt
 ```
 
-The source lead travels from `S` to `A`; the target lead travels from `B` to `T`
-along `-nt`. Both straight segments are part of collision checking. The middle
+The source lead travels from `S` to `A`. The target lead travels from `B` to `T`
+along `-dt`. Both straight segments are part of collision checking. The middle
 route connects `A` to `B` and must join the leads in their tangent directions.
+Normal leads can be reserved before searching. Angled leads are fit to each
+candidate corridor, with projected space for the bend and clipping along each
+lead's actual direction. Port ranking retains baseline angles so that dragging
+the angle slider leaves the selected sides stable.
 
 Test the natural middle curve first. Search for a detour when that curve is
 blocked. Search results describe a safe corridor, not the final SVG shape. Keep
@@ -102,16 +110,12 @@ that such a route is collision-free.
 
 With positive `leadLength`, curved output contains real SVG line segments around
 its middle curve, conceptually `M S L A C ... B L T`. Multiple cubic segments may
-be needed for a detour. The middle curve leaves `A` along `ns` and arrives at `B`
-along `-nt`, so the joins do not introduce a sharp angle.
-
-With `leadLength: 0`, retain the natural-curve behavior. For cubic endpoints `P0`
-and `P3`, 100% endpoint perpendicularity gives controls
-`C1 = P0 + hs * ns` and `C2 = P3 + ht * nt`. At 0%, the tangent follows the next
-waypoint or opposite port while staying on the node's outward side. Intermediate
-values interpolate the angle. Positive lead length takes precedence over this
-relaxed tangent setting: its straight segment and smooth join stay normal to the
-port side. The UI must make the applicable controls clear.
+be needed for a detour. The first and last cubic controls are
+`C1 = A + hs * ds` and `C2 = B + ht * dt`. Reusing the lead directions keeps
+both joins smooth. With `leadLength: 0`, the cubic starts and ends at the ports
+and the same angle control applies. The curve panel shows lead length, endpoint
+perpendicularity and bend together. Its diagram marks both lead tips and the
+actual cubic controls.
 
 Control distances scale with the available span. A small fixed cap must not
 flatten the middle of a long offset connection. An obstructed curve remains a
@@ -138,10 +142,10 @@ approximation of the route.
 | Setting | Default | Allowed values | Contract |
 | --- | --- | --- | --- |
 | `defaultRoute` | `curve` | `curve`, `orthogonal` | Local default; a saved edge or source-node route choice still takes precedence. |
-| `leadLength` | `28` | `0..120` | Preferred straight departure and arrival length. Zero restores natural endpoint tangent adjustment; positive values prioritize normal straight leads. Tight space may shorten the realized length. |
+| `leadLength` | `28` | `0..120` | Preferred straight departure and arrival length along each endpoint tangent. Tight space may shorten the realized length. |
 | `cornerRadius` | `12` | `0..64` | Preferred elbow corner rounding. Zero keeps sharp corners; segment lengths, leads, and clearance limit the realized radius. |
 | `curvature` | `0.25` | `0..1` | Controls curved-route shape and control-arm lengths. |
-| `endpointPerpendicularity` | `1` | `0..1` | Natural endpoint tangent alignment when `leadLength` is zero. Positive leads require normal, tangent-continuous joins. |
+| `endpointPerpendicularity` | `1` | `0..1` | Angle of both curve endpoints, including any straight leads. Elbows stay orthogonal. |
 | `avoidObstacles` | `true` | Boolean | Whether other displayed cards participate in obstacle avoidance. Endpoint cards still constrain their own routes. |
 | `obstacleClearance` | `20` | `8..64` | Preferred spacing from other cards, with geometric compression for crowded arrangements. |
 
@@ -192,11 +196,11 @@ pin costs for preferred-side or previous-port stability.
   route cost, without passing through the intervening card.
 - Exercise all source and target side combinations, fixed input layouts, and
   ruler sources. A port's side never changes an edge's context meaning.
-- Facing aligned endpoints stay straight. Offset curved routes have real normal
-  leads at positive `leadLength` and a smooth middle span, without endpoint loops.
-- Setting `leadLength` to zero restores natural endpoint tangent adjustment.
-  Increasing it preserves actual straight path segments when space permits;
-  narrow gaps compress them instead of forcing a collision.
+- Facing aligned endpoints stay straight. Offset curves have real leads at
+  positive `leadLength` and smooth joins at both ends across the angle range.
+- Setting `leadLength` to zero removes the straight segments and preserves the
+  angle setting. Increasing it retains the requested direction and length where
+  space permits. Narrow gaps compress leads before they can cross.
 - Curvature, lead length, elbow radius, avoidance, and clearance changes have
   their documented effect. Radius limits preserve leads and do not cut cards.
 - Interpolated curved detours and rounded elbow detours avoid node interiors in

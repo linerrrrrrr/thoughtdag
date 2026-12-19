@@ -431,7 +431,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const glyphSeal = takeawayType && TYPE_BADGE[takeawayType]
     ? TYPE_BADGE[takeawayType]
     : (versionSummary ? TYPE_BADGE.insight : null);
-  // Stale compact cards keep the warning on their named outline.
   // "Continue last thread" hover: this node is the flight destination
   const isBeacon = useUiStore((s) => s.beaconNodeId === id);
   const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
@@ -565,11 +564,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
       {connectionLayout && <NodeInputRegion nodeId={id} compact={overview} />}
 
-      {/* Stale dot pins to the CARD's corner — at glyph tier the card is
-          gone (one centered seal), so the seal wears an amber ring instead
-          of a dot floating where the card used to be */}
-      {isStale && zoomedOut && !glyphTier && (
-        <span className="absolute top-2.5 right-2.5 w-3.5 h-3.5 rounded-full bg-amber-500 z-10" role="img" aria-label={staleTitle} data-stale-dot data-type-surface="node-badge" />
+      {/* Keep one cue when the overview has no replay button. */}
+      {isStale && overview && (glyphTier || data.isLoading) && (
+        <span className="pointer-events-none absolute top-0 right-3 -translate-y-1/2 size-2 rounded-full bg-amber-500 z-10" role="img" aria-label={t('node.staleBadge')} data-stale-dot data-type-surface="node-badge" />
       )}
       {glyphTier ? (
         <div
@@ -667,9 +664,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               onClick={(e) => { e.stopPropagation(); if (!isViewerMode) void rerunNode(id); }}
 
               data-stale-badge
-              className="nodrag nopan text-control bg-amber-500/10 text-amber-600 hover:bg-amber-500/25 px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium transition-colors"
+              aria-description={isViewerMode ? undefined : staleTitle}
+              className="nodrag nopan text-control text-ink-muted hover:bg-amber-500/10 focus-visible:bg-amber-500/10 px-1.5 py-0.5 rounded-tag flex items-center gap-1 transition-colors"
             >
-              <RefreshCw size={11} strokeWidth={1.75} /> {t('node.staleBadge')}
+              <RefreshCw className="text-amber-600" size={11} strokeWidth={1.75} /> {t('node.staleBadge')}
             </button>
           )}
           {data.archived && (
