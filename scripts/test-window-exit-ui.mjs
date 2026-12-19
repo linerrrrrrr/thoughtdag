@@ -149,7 +149,7 @@ try {
   await editor.and(page.locator('[data-office-ready="true"][data-office-dirty="true"]')).waitFor();
   assert.equal(await page.evaluate(() => window.__projects.getState().activeId), alpha.id);
   assert.ok(await frame.evaluate((el, expected) => el === expected, alpha.handle));
-  await editor.locator('[data-office-save]').click();
+  await page.locator('[data-reader-heading] [data-office-save]').click();
   await editor.and(page.locator('[data-office-dirty="false"][data-office-saving="false"]')).waitFor();
   const saved = await readCommittedOfficeDocument(page, { nodeId: 'review-node', attachmentId: 'review-attachment' });
   assert.match((await inspectOfficeDocument(saved)).text, /ALPHA-UNSAVED/);

@@ -196,6 +196,9 @@ try {
   assert.deepEqual(claims.editorConfig, session.config.editorConfig);
   assert.equal(session.config.document.permissions.edit, true);
   assert.equal(session.config.editorConfig.customization.forcesave, true);
+  assert.equal(session.config.editorConfig.customization.compactHeader, true);
+  assert.equal(session.config.editorConfig.customization.compactToolbar, true);
+  assert.equal(session.config.editorConfig.customization.toolbarHideFileName, true);
   assert.equal(session.config.editorConfig.lang, 'zh-CN');
   assert.ok(!JSON.stringify(session).includes(SECRET));
   const source = await fetch(session.config.document.url);

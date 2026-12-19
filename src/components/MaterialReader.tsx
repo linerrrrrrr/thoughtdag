@@ -14,7 +14,7 @@ import { canHighlightConversation, canHighlightText, useTextHighlighter } from '
 import { attachmentHighlights, conversationHighlights, highlightFoundIn, visibleHighlights } from '../lib/highlight-match';
 import { questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
-import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode } from '../types';
 import { useStore } from '../store';
@@ -41,7 +41,7 @@ import DocumentRichBody from './DocumentRichBody';
 import { StreamingFileText } from './FileTextPreview';
 import { previewTextParts, useFileEditPreview } from '../lib/document-edit-preview';
 import DocumentOriginalButton from './DocumentOriginalButton';
-import FileIdentity from './FileIdentity';
+import FileIdentity, { FileName } from './FileIdentity';
 import { fileSizeLabel } from '../lib/file-identity';
 import './MaterialReaderHeader.css';
 import DocumentFreezeButton from './DocumentFreezeButton';
@@ -222,6 +222,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const documentAttachment = activeAttachment && isEditableDocument(activeAttachment) ? activeAttachment : undefined;
   const editableAttachment = documentAttachment && isOfficeDocument(documentAttachment) ? documentAttachment : undefined;
   const [readDocumentCopy, setReadDocumentCopy] = useState(false);
+  const [officeActions, setOfficeActions] = useState<HTMLDivElement | null>(null);
+  const [officeStatus, setOfficeStatus] = useState<HTMLSpanElement | null>(null);
   const [documentVisit, setDocumentVisit] = useState(0);
   const nativeOffice = !readDocumentCopy && editableAttachment && hasNativeOfficeSource(editableAttachment) ? editableAttachment : undefined;
   // Three faces, one body (lib/reader-dock decides which): the full-screen
@@ -950,7 +952,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const headingDetail = headingFile ? fileSizeLabel(headingFile.size)
     : kind === 'question' || kind === 'response' ? t(kind === 'question' ? 'panel.question' : 'panel.response')
     : kind === 'markdown' ? t(editingMarkdown ? 'reader.editingMarkdown' : 'matov.kind.markdown') : kind === 'link' ? t('glyph.link') : '';
-  const hasViewControls = !!(documentAttachment || imageAtts.length || htmlAtt || nbAtt || linkHtml);
+  const officeBody = !!nativeOffice && !exportBody && view === 'text';
+  const hasViewControls = !!(pdfAtt || imageAtts.length || htmlAtt || nbAtt || linkHtml
+    || (documentAttachment && (readDocumentCopy || view !== 'text' || digestText || digesting)));
+  const headingName = headingFile ? <FileName name={shownTitle} /> : shownTitle;
   const copyBody = view === 'digest' ? digestText : view === 'text' && !nativeOffice ? textBody : '';
   const readingHighlighter = !isViewerMode && canMarkBody && (
     <HighlighterButton
@@ -1031,7 +1036,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     <button type="button" ref={composeTriggerRef} data-reader-compose-toggle data-export-omit="run"
       aria-expanded={composerOpen} aria-label={askAction}
       onClick={() => { setRelatedOpen(false); setComposerOpen(!composerOpen); }} className="reader-heading-action">
-      <ChatIcon size={15} strokeWidth={1.75} />{t(showingThread || conversationTurn ? 'reader.followUp' : 'reader.ask')}
+      <ChatIcon size={15} strokeWidth={1.75} /><span className="reader-ask-label">{t(showingThread || conversationTurn ? 'reader.followUp' : 'reader.ask')}</span>
     </button>
   );
   const discussionTools = !editingMarkdown && (canAsk || grownChildren.length > 0) && (
@@ -1040,19 +1045,22 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         <button type="button" data-reader-ask-source data-export-omit="run" className="reader-heading-action"
           aria-label={materialAction} data-tooltip={materialAction}
           onClick={() => { setThreadId(null); setComposerOpen(true); }}>
-          <ChatIcon size={15} strokeWidth={1.75} />{t('reader.ask')}
+          <ChatIcon size={15} strokeWidth={1.75} /><span className="reader-ask-label">{t('reader.ask')}</span>
         </button>
       ) : askButton}
       {grownChildren.length > 0 && (
         <details ref={relatedRef} open={relatedOpen} className="reader-related-questions">
           <summary ref={relatedTriggerRef} className="reader-heading-action reader-history-toggle"
             aria-label={fmt(t('reader.grown'), { n: grownChildren.length })}
+            data-tooltip={headingFile ? fmt(t('reader.grown'), { n: grownChildren.length }) : undefined}
             data-reader-related-toggle onClick={(event) => {
             event.preventDefault();
             setComposerOpen(false);
             setRelatedOpen(!relatedOpen);
           }}>
-            {t('reader.questionHistory')} <span className="tabular-nums">{grownChildren.length}</span><ChevronDown size={13} strokeWidth={1.75} />
+            <span className="reader-history-label">{t('reader.questionHistory')}</span>
+            {headingFile && <span className="reader-history-icon"><MessagesSquare size={15} strokeWidth={1.75} /></span>}
+            <span className="tabular-nums">{grownChildren.length}</span><ChevronDown size={13} strokeWidth={1.75} />
           </summary>
           <div className="reader-related-list" data-grown-chips>
             {grownChildren.map((child) => (
@@ -1101,7 +1109,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
 
   const inner = (
     <>
-        <header data-reader-heading className="reader-heading shrink-0 border-b border-line bg-card">
+        <header data-reader-heading data-reader-file={!!headingFile || undefined} data-reader-office={officeBody || undefined} className="reader-heading shrink-0 border-b border-line bg-card">
           <div className="reader-heading-inner">
             <div className="reader-heading-identity">
               <div className="reader-heading-art" data-kind={kind}>
@@ -1116,7 +1124,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       aria-label={`${t('reader.switchMaterial')} · ${shownTitle}`} data-tooltip={shownTitle} data-tooltip-overflow
                       className="reader-heading-picker flex items-center gap-1 text-title font-semibold text-ink min-w-0 max-w-full text-left rounded-control hover:text-accent transition-colors"
                     >
-                      <span className="reader-heading-name">{shownTitle}</span>
+                      <span className="reader-heading-name">{headingName}</span>
                       <ChevronDown size={13} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
                     </button>
                     {pickerOpen && (
@@ -1137,11 +1145,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     )}
                   </div>
                 ) : (
-                  <span className="reader-heading-name text-title font-semibold text-ink" data-tooltip={shownTitle} data-tooltip-overflow>{shownTitle}</span>
+                  <span className="reader-heading-name text-title font-semibold text-ink" data-cursor="neutral" tabIndex={headingFile ? 0 : undefined}
+                    data-tooltip={shownTitle} data-tooltip-overflow>{headingName}</span>
                 )}
                 <div className="reader-heading-detail text-meta text-ink-faint">
                   {numPages != null && <span>{numPages === 1 ? t('attach.onePage') : fmt(t('attach.pages'), { n: numPages })}</span>}
-                  {headingDetail && headingDetail !== shownTitle && <span>{headingDetail}</span>}
+                  {officeBody && <span ref={setOfficeStatus} className="reader-heading-status" />}
+                  {headingDetail && headingDetail !== shownTitle && <span className="reader-heading-meta">{headingDetail}</span>}
                   {canEditMarkdown && !editingMarkdown && markdownDraft.hasDraft && <span data-export-omit="edit">{t('reader.markdownDraftStatus')}</span>}
                 </div>
               </div>
@@ -1149,6 +1159,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 <DocumentFreezeButton nodeId={node.id} attachment={documentAttachment} />}
             </div>
             <div className="reader-heading-toolbar">
+              {officeBody && <div className="reader-office-tools" ref={setOfficeActions} />}
               {conversationTurn && !exportBody && (
                 <div role="group" aria-label={t('reader.conversation')} className="reader-heading-views text-control">
                   {(['question', 'response'] as const).map(turn => (
@@ -1230,10 +1241,11 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 {docAtt && !digestText && !digesting && !!textBody.trim() && !isViewerMode && (
                   <button
                     data-export-omit="run" onClick={() => void startDigest()}
-                    className="reader-heading-action" data-tooltip={t('reader.digestTitle')}
+                    className="reader-heading-action" aria-label={t('reader.digest')}
+                    data-tooltip={headingFile ? `${t('reader.digest')} · ${t('reader.digestTitle')}` : t('reader.digestTitle')}
                   >
                     <Sparkles size={13} strokeWidth={1.75} />
-                    {t('reader.digest')}
+                    <span className="reader-digest-label">{t('reader.digest')}</span>
                   </button>
                 )}
                 {pdfAtt && view === 'text' && !isViewerMode && (
@@ -1300,7 +1312,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           {...(canStartMarkdownEdit && markdownPreviewProps)}
           onBlur={editingMarkdown ? markdownEdit.onBlur : undefined}
           onMouseUp={handleMouseUp} onScroll={(e) => { if (!canEditMarkdown) scrollMemory.set(scrollKey, e.currentTarget.scrollTop); }}
-          className={`flex-1 min-w-0 min-h-0 overscroll-contain ${exportBody === undefined && nativeOffice && view === 'text' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}
+          className={`flex-1 min-w-0 min-h-0 overscroll-contain ${officeBody ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}
           data-reader-body data-reader-kind={kind}>
           {canEditMarkdown && <MarkdownViewportAnchor root={bodyRef} point={markdownPoint} memoryKey={readerJump?.rulerMark || readerJump?.page || landing ? undefined : markdownDraft.key} reading=".reader-prose"
             editor="[data-reader-markdown-editor] textarea" editing={editingMarkdown} source={editingMarkdown ? markdownDraft.value : data.question} />}
@@ -1362,7 +1374,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           )}
 
           {view === 'text' && (
-            <div className={nativeOffice ? 'flex-1 min-h-0 flex flex-col p-surface-inset' : 'reader-prose'} data-reader-highlight-surface data-highlighter-active={materialHighlighter.active || undefined}>
+            <div className={nativeOffice ? 'flex-1 min-h-0 flex flex-col' : 'reader-prose'} data-reader-highlight-surface data-highlighter-active={materialHighlighter.active || undefined}>
               {editableAttachment && !nativeOffice && !readDocumentCopy && !isViewerMode && <p className="text-control text-ink-faint mb-4">
                 {t('document.legacySource')}
               </p>}
@@ -1385,6 +1397,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 nativeOffice
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
                     <OfficeDocumentEditor key={documentVisit} nodeId={node.id} attachment={nativeOffice} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                      actionsHost={officeActions} statusHost={officeStatus}
                       reading={{ page: landing?.officeTarget ? undefined : landing?.page, officeTarget: landing?.officeTarget, anchorsByPage, activeThreadId: threadId, onAnchorClick: setThreadId }}
                       onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>

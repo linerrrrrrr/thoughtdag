@@ -10,17 +10,20 @@ import DocumentRichBody from './DocumentRichBody';
 const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
-function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost }: {
+function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost, nodeHeader }: {
   nodeId: string; attachment: Attachment; fill?: boolean; short?: boolean;
   onRemove: (nodeId: string, attachmentId: string) => void;
   onAnnotationEditingChange?: (attachmentId: string, active: boolean) => void;
   onNativeEditingChange?: (attachmentId: string, active: boolean) => void;
   actionsHost?: HTMLElement | null;
+  nodeHeader?: { statusHost: HTMLSpanElement | null; toolsHost: HTMLDivElement | null };
 }) {
   const t = useT();
   const cardRef = useRef<HTMLElement>(null);
-  const [statusHost, setStatusHost] = useState<HTMLSpanElement | null>(null);
-  const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
+  const [localStatus, setStatusHost] = useState<HTMLSpanElement | null>(null);
+  const [localTools, setToolsHost] = useState<HTMLDivElement | null>(null);
+  const statusHost = nodeHeader ? nodeHeader.statusHost : localStatus;
+  const toolsHost = nodeHeader ? nodeHeader.toolsHost : localTools;
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
@@ -33,13 +36,13 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
   }, []);
   const isDocx = isDocxDocument(attachment);
   const nativeOffice = hasNativeOfficeSource(attachment);
-  return <section ref={cardRef} data-document-card={attachment.id} data-document-fill={fill || undefined}
+  return <section ref={cardRef} data-document-card={nodeHeader ? undefined : attachment.id} data-document-fill={fill || undefined}
     className={`flex min-w-0 min-h-0 flex-col ${fill ? 'flex-auto' : ''}`}
     onDoubleClick={event => event.stopPropagation()}>
-    <FileAttachmentHeader attachment={attachment} onRemove={() => onRemove(nodeId, attachment.id)} statusRef={setStatusHost}>
+    {!nodeHeader && <FileAttachmentHeader attachment={attachment} onRemove={() => onRemove(nodeId, attachment.id)} statusRef={setStatusHost}>
       {!isViewerMode && <DocumentFreezeButton nodeId={nodeId} attachment={attachment} />}
       {short && !isViewerMode && attachment.type === 'application/pdf' && <div className="shrink-0 empty:hidden" ref={setToolsHost} />}
-    </FileAttachmentHeader>
+    </FileAttachmentHeader>}
     <Suspense fallback={<p className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>
       {attachment.type === 'application/pdf'
         ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} toolsHost={toolsHost} />

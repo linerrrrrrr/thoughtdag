@@ -1210,6 +1210,15 @@
     "storyId": "parts-content--file-identity"
   },
   {
+    "key": "FileName",
+    "file": "src/components/FileIdentity.tsx",
+    "symbol": "FileName",
+    "group": "content",
+    "title": "FileName",
+    "preview": "product-page",
+    "storyId": "parts-content--file-name"
+  },
+  {
     "key": "FilePreview",
     "file": "src/components/ConversationLink.tsx",
     "symbol": "FilePreview",

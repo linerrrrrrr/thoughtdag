@@ -3,6 +3,7 @@ import { serveOfficeFixture, editOfficeFixture } from './fixtures/office-ui-tran
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { createDocxFixture, inspectDocx } from './fixtures/docx-fixture.mjs';
 
@@ -28,7 +29,7 @@ await context.addInitScript(() => {
 });
 const source = await createDocxFixture('FILE LAYOUT');
 await serveOfficeFixture(page, { saved: (await createDocxFixture('FILE CHANGE')).buffer });
-const attachment = { id: 'doc', name: '文件材料布局验证.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+const attachment = { id: 'doc', name: '文件材料布局验证与原始文件名显示效果回归检查'.repeat(2) + '.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   size: source.buffer.length, content: source.buffer.toString('base64'), extractedText: 'FILE LAYOUT original', sourcePath: 'D:\\资料\\原始文档.docx' };
 const makeNode = (id, att, x, width = 660, height = 780) => ({ id, type: 'thought', dragHandle: '.drag-handle', position: { x, y: 90 }, width, height,
   data: { stepKind: 'file', question: '', response: '', responses: [], responseIndex: -1, tokenCount: 0, highlights: [],
@@ -53,12 +54,31 @@ try {
   assert.equal(await node().locator('[data-document-open="doc"]').count(), 1);
   const alignment = await node().locator('[data-file-header="doc"]').evaluate(row => {
     const center = element => { const r = element.getBoundingClientRect(); return r.top + r.height / 2; };
-    return { icon: center(row.querySelector('.file-identity')), text: center(row.querySelector('.min-w-0.flex-1')), remove: center(row.querySelector('button')) };
+    return { icon: center(row.querySelector('.file-identity')), text: center(row.querySelector('.min-w-0.flex-1')), remove: center(row.querySelector('[data-attachment-remove]')) };
   });
   assert.ok(Math.abs(alignment.icon - alignment.text) < 1 && Math.abs(alignment.remove - alignment.text) < 1, 'icon, text group and remove action share a vertical center');
   await mkdir('local-tests/file-node-layout', { recursive: true });
   await page.screenshot({ path: 'local-tests/file-node-layout/docx-dark-zh.png' });
   console.log('PASS detached source, aligned file identity and document header actions');
+
+  const name = node().locator('.material-header .material-file-name');
+  assert.equal(await name.textContent(), attachment.name);
+  assert.ok(await name.evaluate(el => el.firstElementChild.scrollWidth > el.firstElementChild.clientWidth
+    && el.scrollWidth <= el.clientWidth + 1), 'Only the filename stem is clipped');
+  await page.evaluate(async () => {
+    const { openAttachment, nodeAttachmentSource } = await import('/src/lib/open-attachment.ts');
+    const node = window.__store.getState().nodes.find(n => n.id === 'document');
+    openAttachment(nodeAttachmentSource(node.id), node.data.attachments[0]);
+  });
+  const details = page.locator('[data-attachment-details="doc"]');
+  await details.locator('header [data-office-open]').waitFor();
+  await assertControlLayout(details.locator('header'), 'Read-only attachment header', {
+    required: ['[data-attachment-back]', '[data-office-open]', '[data-office-export]'], singleRow: 'button',
+  });
+  assert.equal(await details.locator('[data-office-save], .office-document-chrome').count(), 0);
+  await details.locator('[data-attachment-back]').click();
+  await details.waitFor({ state: 'detached' });
+  console.log('PASS long file names retain the suffix and attachment previews share their controls with the header');
 
   const viewerPath = await page.evaluate(async () => {
     const { buildViewerLink, decodeViewerHash } = await import('/src/lib/viewer.ts');

@@ -35,7 +35,13 @@ const docx = await createDocxFixture('SCROLL');
 await serveOfficeFixture(page, { pages: ['First page', 'Last page'] });
 
 async function seed(stepKind, data, { paradigm = false, height = 260 } = {}) {
-  await page.evaluate(({ stepKind, data, paradigm, height }) => {
+  await page.evaluate(async ({ stepKind, data, paradigm, height }) => {
+    // Use the same storage form as a newly imported document. Migrating inline
+    // bytes mid-measurement can detach the page viewport under the scroll test.
+    if (stepKind === 'file') {
+      const { internAttachment } = await import('/src/lib/attachment-vault.ts');
+      data.attachments = await Promise.all(data.attachments.map(internAttachment));
+    }
     const projects = window.__projects.getState();
     window.__projects.setState({ projects: projects.projects.map(project => project.id === projects.activeId
       ? { ...project, kind: paradigm ? 'paradigm' : 'chat' } : project) });
@@ -136,6 +142,7 @@ try {
   // The first mounted node triggers the application's initial animated fit.
   await page.waitForFunction(() => window.__store.getState().nodes[0]?.measured?.height);
   await page.waitForTimeout(600);
+  await page.evaluate(() => document.fonts.ready);
   await checkScroll('Note and citation source', card.locator('.markdown-body p').first(), [...material(), card.locator('[data-recall-source]')]);
   await seed('markdown', { question: prose }, { height: 120 });
   await card.locator('[data-content-body]').dblclick();

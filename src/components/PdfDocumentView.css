@@ -58,7 +58,7 @@
 [data-reader-body] .pdf-document-toolbar {
   align-items: center;
   gap: var(--spacing-control-gap);
-  padding: var(--spacing-related) var(--spacing-surface-inset) var(--spacing-control-gap);
+  padding: var(--spacing-control-gap) var(--spacing-surface-inset) 0;
   border: 0;
 }
 
@@ -93,6 +93,13 @@
 }
 
 [data-reader-body] .pdf-document-page-label {
-  padding-block-end: var(--spacing-related);
+  padding-block-end: var(--spacing-control-gap);
   font-variant-numeric: tabular-nums;
 }
+
+/* The single-file header already separates the canvas tools from the page. */
+[data-page-surface] .pdf-document-toolbar {
+  border: 0;
+  padding: var(--spacing-control-gap) var(--spacing-surface-inset) 0;
+}
+[data-page-surface] .pdf-document-mode-hint { padding-inline: var(--spacing-surface-inset); }

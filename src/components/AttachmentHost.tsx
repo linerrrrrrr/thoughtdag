@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { useT } from '../i18n';
 import type { Attachment } from '../types';
@@ -18,6 +18,7 @@ import AttachmentEditFields, { type FileViewProps } from './AttachmentEditFields
 import ReadingPanelShell from './focus-panel/ReadingPanelShell';
 import QuestionAttachmentDialog from './QuestionAttachmentDialog';
 import DocumentRichBody from './DocumentRichBody';
+import { FileName } from './FileIdentity';
 import { NotebookView } from './NotebookView';
 import { HtmlMaterialView } from './HtmlMaterialView';
 import { Markdown } from './Markdown';
@@ -57,6 +58,10 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
   const { attachment, draftKey, onClose } = props;
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
+  const [officeActions, setOfficeActions] = useState<HTMLDivElement | null>(null);
+  const [officeStatus, setOfficeStatus] = useState<HTMLSpanElement | null>(null);
+  const office = draftKey === null && nodeId && hasNativeOfficeSource(attachment);
+  const paged = office || (draftKey === null && nodeId && attachment.type === 'application/pdf');
   const officeFrameRef = useMemo(() => ({ get current() { return officeDocumentBoundaryRef(panel).current; } }), []);
   useDismissableLayer({ open: true, refs: [panel, officeFrameRef], dismissOnOutside: false, onDismiss: () => {
     discardAttachmentDraft(draftKey);
@@ -64,14 +69,24 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
   } });
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   return <ReadingPanelShell ref={panel} tabIndex={-1} data-export-omit="attachment" data-attachment-details={attachment.id} aria-label={attachment.name}>
-    <header className="focus-panel-header flex items-center gap-related shrink-0">
+    <header className="focus-panel-header reader-heading flex items-center gap-related shrink-0">
       <button type="button" className="question-attachment-icon" data-attachment-back aria-label={t('attach.back')} onClick={onClose}><ArrowLeft size={16} /></button>
-      <h2 className="focus-panel-title min-w-0 flex-1" data-tooltip={attachment.name} data-tooltip-overflow>{attachment.name}</h2>
+      <div className="min-w-0 flex-1">
+        <h2 className="focus-panel-title" data-cursor="neutral" tabIndex={0} data-tooltip={attachment.name} data-tooltip-overflow>
+          <span className="flex whitespace-nowrap"><FileName name={attachment.name} /></span>
+        </h2>
+        {office && <span ref={setOfficeStatus} className="reader-heading-status block truncate" />}
+      </div>
+      {office && <div className="reader-office-tools" ref={setOfficeActions} />}
       <button type="button" className="question-attachment-icon" aria-label={t('common.close')} onClick={onClose}><X size={16} /></button>
     </header>
-    <div data-reader-body className="min-h-0 flex-1 overflow-auto overscroll-contain p-4">
+    <div data-reader-body className={`min-h-0 flex-1 overflow-auto overscroll-contain ${paged ? '' : 'p-4'}`}>
       {draftKey !== null ? <AttachmentEditFields {...props} draftKey={draftKey} /> :
-        <Suspense fallback={<p role="status">{t('reader.loading')}</p>}><AttachmentBody nodeId={nodeId} attachment={attachment} /></Suspense>}
+        <Suspense fallback={<p role="status">{t('reader.loading')}</p>}>
+          {office && nodeId
+            ? <OfficeDocumentEditor nodeId={nodeId} attachment={attachment} readOnly actionsHost={officeActions} statusHost={officeStatus} />
+            : <AttachmentBody nodeId={nodeId} attachment={attachment} />}
+        </Suspense>}
     </div>
   </ReadingPanelShell>;
 }
@@ -79,7 +94,6 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
 function AttachmentBody({ nodeId, attachment }: { nodeId?: string; attachment: Attachment }) {
   const t = useT();
   if (nodeId && attachment.type === 'application/pdf') return <PdfDocumentView nodeId={nodeId} attachment={attachment} readOnly />;
-  if (nodeId && hasNativeOfficeSource(attachment)) return <OfficeDocumentEditor nodeId={nodeId} attachment={attachment} readOnly />;
   if (isDocxDocument(attachment)) {
     if (attachment.editedHtml || attachment.documentHtml || attachment.editedText || attachment.extractedText || attachment.content)
       return <DocumentRichBody attachment={attachment} />;

@@ -127,3 +127,51 @@
   .reader-heading-window { border: 0; padding-inline-start: 0; }
   .reader-heading-name { -webkit-line-clamp: 1; }
 }
+
+/* File names share one line with a stable suffix, even in the material picker. */
+[data-reader-file] .reader-heading-name {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-reader-file] .reader-heading-detail { flex-wrap: nowrap; white-space: nowrap; }
+[data-reader-file] .reader-heading-meta,
+.reader-heading-status [data-office-status] { display: block; overflow: hidden; text-overflow: ellipsis; }
+.reader-heading-status { min-width: 0; }
+.reader-heading-status:empty { display: none; }
+.reader-heading-status:empty + .reader-heading-meta::before { content: none; }
+[data-reader-file] .reader-digest-label, .reader-history-icon { display: none; }
+[data-reader-file] .reader-heading-action { min-width: var(--spacing-control-size); justify-content: center; }
+
+/* The editor and the reader use the same header. Reserve room for the file
+   identity before wrapping secondary tools, without resizing the editor. */
+[data-reader-office] .reader-heading-inner { gap: var(--spacing-control-gap) var(--spacing-related); }
+[data-reader-office] .reader-heading-toolbar { column-gap: var(--spacing-related); }
+.reader-office-tools { max-width: 100%; }
+.reader-office-tools:empty { display: none; }
+.reader-office-tools .office-document-actions {
+  flex-wrap: wrap;
+  gap: var(--spacing-control-gap);
+}
+.reader-office-tools [data-office-overview] { min-width: 0; max-width: min(10rem, 34cqi); }
+[data-reader-office] + .reader-reading-space [data-reader-body] { scrollbar-gutter: auto; }
+
+@container reader-heading (width > 50rem) {
+  [data-reader-office] .reader-heading-inner { grid-template-columns: minmax(12rem, 1fr) minmax(0, auto) auto; }
+}
+@container reader-heading (max-width: 60rem) {
+  .reader-office-tools :is([data-office-read], [data-office-open]) > span,
+  [data-reader-file] .reader-history-label { display: none; }
+  .reader-history-icon { display: inline-flex; }
+}
+@container reader-heading (max-width: 40rem) {
+  .reader-office-tools [data-office-save] > span,
+  [data-reader-office] .reader-ask-label { display: none; }
+}
+@container reader-heading (max-width: 28rem) {
+  [data-reader-office] .reader-heading-meta { display: none; }
+  [data-reader-file] .reader-heading-inner { padding-inline: var(--spacing-related); column-gap: var(--spacing-control-gap); }
+  [data-reader-file] .reader-heading-identity { gap: var(--spacing-control-gap); }
+  [data-reader-file] .reader-heading-art { display: none; }
+}

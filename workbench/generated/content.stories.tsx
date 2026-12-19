@@ -34,6 +34,7 @@ export const DocumentRichBody = { ...componentStory('DocumentRichBody'), name: "
 export const FileAttachmentHeader = { ...componentStory('FileAttachmentHeader'), name: "附件标题栏" };
 export const FileContent = { ...componentStory('FileContent'), name: "文本附件" };
 export const FileIdentity = { ...componentStory('FileIdentity'), name: "文件类型标识" };
+export const FileName = { ...componentStory('FileName'), name: "FileName" };
 export const FilePreview = { ...componentStory('FilePreview'), name: "文件链接预览窗" };
 export const FileTextPreview = { ...componentStory('FileTextPreview'), name: "文件正文预览" };
 export const FocusMoreMenu = { ...componentStory('FocusMoreMenu'), name: "节点详情更多菜单" };

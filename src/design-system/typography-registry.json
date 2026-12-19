@@ -59,7 +59,7 @@
     "src/components/EdgeInspectorControls.tsx": ["EdgeRelationOptions", "EdgeRouteOptions"],
     "src/components/EdgeRoutingControls.tsx": ["EdgeRoutingControls", "RoutingValue"],
     "src/components/FileAttachmentHeader.tsx": ["FileAttachmentHeader"],
-    "src/components/FileIdentity.tsx": ["FileIdentity"],
+    "src/components/FileIdentity.tsx": ["FileIdentity", "FileName"],
     "src/components/FileTextPreview.tsx": ["FileTextPreview", "StreamingFileText"],
     "src/components/FrameNode.tsx": ["FrameNavigationMenu", "FrameNode"],
     "src/components/FrameSettings.tsx": ["FrameName", "FrameObjectActions", "FrameSelectionActions", "FrameSettings"],

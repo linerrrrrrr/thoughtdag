@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { chromium } from 'playwright-core';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
 import { assertOfficeCanvasMotion, measureOfficeCanvasMotion } from './fixtures/office-motion.mjs';
@@ -294,6 +295,13 @@ try {
   assert.equal(await document.locator('[data-docx-preview]').count(), 0,
     'The office provider must not display the old extracted-text preview');
   check('An unopened document paints an authenticated PDF reading projection without starting the native editor');
+  const nodeHeader = page.locator('.material-header[data-file-header="office-file"]');
+  assert.equal(await nodeHeader.locator('.material-file-name').textContent(), 'Equations.docx');
+  assert.equal(await page.locator('.material-content [data-file-header="office-file"]').count(), 0);
+  await assertControlLayout(nodeHeader, 'Canvas file and document commands', {
+    required: ['[data-document-open]', '[data-document-freeze]', '[data-office-export]', '[data-office-save]'],
+    singleRow: 'button',
+  });
   const open = document.locator('[data-office-open]');
   if (await open.count()) await open.click();
   await page.waitForFunction(() => document.querySelector('[data-office-document="office-file"][data-office-ready="true"]'));
@@ -467,6 +475,29 @@ try {
   await page.evaluate(() => window.__officeMock.emit('onDocumentStateChange', false));
   check('Moving the live editor to the reader preserves its browsing context and native undo/redo history');
   const reader = page.locator('[data-reader-body] [data-office-document="office-file"]');
+  const heading = page.locator('[data-reader-heading]');
+  await heading.locator('[data-office-status]').waitFor();
+  assert.equal(await reader.locator('.office-document-chrome, .office-document-actions, .office-document-notice').count(), 0);
+  assert.equal(await heading.locator('.reader-heading-views').count(), 0, 'No tab for a single body view');
+  const previousWidth = await page.evaluate(() => window.__ui.getState().readerWidth);
+  for (const width of [380, 950]) {
+    await page.evaluate(width => {
+      window.__ui.getState().setReaderWidth(width);
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, width);
+    await assertControlLayout(heading, 'Office reader at ' + width, {
+      selector: 'button, summary',
+      required: ['[data-office-read]', '[data-office-save]', '[data-office-export]', '[data-office-close]',
+        '[data-document-original]', '[data-material-reader-close]'],
+      singleRow: width > 800 ? 'button' : undefined,
+    });
+    const header = await heading.boundingBox();
+    const body = await reader.locator('[data-office-host]').boundingBox();
+    assert.ok(Math.abs(body.y - header.y - header.height) < 1 && Math.abs(body.width - header.width) < 1,
+      'The editor fills the space immediately below the shared header');
+  }
+  await page.evaluate(width => window.__ui.getState().setReaderWidth(width), previousWidth);
+  check('Canvas and reader consolidate document commands while keeping file and panel actions distinct');
   await page.evaluate(() => window.__store.getState().setAttachmentData('office-node', 'office-file', {
     editedHtml: '<p>Prior <strong>body</strong> version.</p>', editedText: 'Plain body fallback.',
   }));
@@ -483,7 +514,7 @@ try {
   assert.deepEqual(await readCommittedOfficeDocument(page), original);
   assert.equal(acknowledgements.length, 0);
   check('The earlier rich body downloads as an independent DOCX without committing the active draft');
-  const read = reader.locator('[data-office-read]');
+  const read = heading.locator('[data-office-read]');
   await read.focus();
   assert.ok(await read.evaluate(button => {
     const { x, y, width, height } = button.getBoundingClientRect();
@@ -496,18 +527,18 @@ try {
     document.documentElement.dataset.theme = 'dark';
     (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh');
   });
-  await reader.getByRole('button', { name: '阅读与提问' }).waitFor();
+  await heading.getByRole('button', { name: '阅读与提问' }).waitFor();
   await page.screenshot({ path: path.join(path.dirname(output), 'reader-controls-zh.png') });
   await page.evaluate(async () => {
     document.documentElement.dataset.theme = 'light';
     (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en');
   });
-  await reader.locator('[data-office-read]').click();
+  await read.click();
   await reader.locator(`[data-office-preview-revision="${revision(saved)}"] .tdag-textlayer`).waitFor();
   assert.equal(await page.locator('[data-office-frame="office-file"]').isVisible(), false);
   await assertNativeContext('Parked from the reader');
   assert.equal(saves.length, 0);
-  await reader.locator('[data-office-open]').click();
+  await heading.locator('[data-office-open]').click();
   await input.waitFor();
   await assertNativeContext('Restored to the reader');
   assert.equal(await input.inputValue(), 'UNCOMMITTED TRANSPORT INPUT');
@@ -602,7 +633,7 @@ try {
     await page.locator('[data-settings-panel]').waitFor({ state: 'hidden' });
     await assertAppZoom(percent, 'canvas');
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('office-node', { attachmentId: 'office-file' }));
-    await reader.locator('[data-office-read]').waitFor();
+    await read.waitFor();
     await assertAppZoom(percent, 'reader');
     await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
     await page.waitForFunction(() => document.querySelectorAll('[data-office-document="office-file"]').length === 1);
@@ -782,7 +813,8 @@ try {
     assert.ok(box);
     await page.mouse.move(box.x + 1, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 12 });
+    // End past the final period's midpoint even at fractional reader scales.
+    await page.mouse.move(Math.ceil(box.x + box.width), box.y + box.height / 2, { steps: 12 });
     const quote = await page.evaluate(() => window.getSelection().toString().trim());
     await page.mouse.up();
     assert.match(quote, /Second paragraph\./);
@@ -821,8 +853,8 @@ try {
   assert.equal(acknowledgements.length, commitsBeforeLateSave);
   check('A DOCX selection preserves the question draft across Escape, quotes the page in AI context, and anchors to the original attachment and revision');
   await page.screenshot({ path: path.join(path.dirname(output), 'selection.png') });
-  await reader.locator('[data-office-open]').click();
-  await reader.locator('[data-office-read]').waitFor();
+  await heading.locator('[data-office-open]').click();
+  await read.waitFor();
   await page.evaluate(threadId => window.__ui.getState().setReaderNodeId('office-node', {
     attachmentId: 'office-file', page: 1, threadId,
   }), submitted.id);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
@@ -27,6 +27,7 @@ import FileTextPreview from './FileTextPreview';
 import AgentRulesFile from './AgentRulesFile';
 import { isRulesNode } from '../lib/agents/canvas-rule-source';
 import { HtmlMaterialView } from './HtmlMaterialView';
+import DocumentFreezeButton from './DocumentFreezeButton';
 import DocumentOriginalButton from './DocumentOriginalButton';
 import { fileIdentity } from '../lib/file-identity';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
@@ -135,6 +136,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const [commentingDocumentId, setCommentingDocumentId] = useState<string | null>(null);
   const [activeNativeDocumentId, setActiveNativeDocumentId] = useState<string | null>(null);
   const [documentActionsHost, setDocumentActionsHost] = useState<HTMLDivElement | null>(null);
+  const [documentStatusHost, setDocumentStatusHost] = useState<HTMLSpanElement | null>(null);
+  const [pdfToolsHost, setPdfToolsHost] = useState<HTMLDivElement | null>(null);
   const onAnnotationEditingChange = useCallback((attachmentId: string, active: boolean) => {
     setCommentingDocumentId(current => active ? attachmentId : current === attachmentId ? null : current);
   }, []);
@@ -156,7 +159,14 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     t(markdownDraft.hasDraft ? 'reader.resumeMarkdown' : 'content.editMarkdown'), 'doubleClick', () => setEditing(true));
 
   const attachments = data.attachments || [];
-  const singleNativeDocument = kind === 'file' && attachments.length === 1 && hasNativeOfficeSource(attachments[0]);
+  // Images keep their extraction controls next to the preview. Other single
+  // files can use the drag handle as their only file heading.
+  const singleFile = kind === 'file' && !agentRules && attachments.length === 1 && !attachments[0].type.startsWith('image/')
+    ? attachments[0] : undefined;
+  const singleDocument = singleFile && isEditableDocument(singleFile) ? singleFile : undefined;
+  const singleNativeDocument = singleDocument && hasNativeOfficeSource(singleDocument);
+  const documentHeader = useMemo(() => singleDocument ? { statusHost: documentStatusHost, toolsHost: pdfToolsHost } : undefined,
+    [singleDocument, documentStatusHost, pdfToolsHost]);
   const fileTypes = [...new Set(attachments.map(att => fileIdentity(att.name).extension).filter(Boolean))];
   const materialLabel = t(agentRules ? 'agent.rules' : kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
   const linkLoading = kind === 'link' && !data.question && !data.linkSnapshotHtml && !data.linkTitle?.startsWith('⚠');
@@ -274,6 +284,69 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     );
   }
 
+  const clipSourceButton = clipSourceName && (
+    <button
+      onClick={openClipSource}
+      data-tooltip={t('content.clipSourceTitle')}
+      data-clip-source data-open-export-reader={clipSourceId ?? undefined} data-export-page={clipAnchor?.page}
+      className="nodrag nopan text-control font-mono text-warm bg-warm/10 hover:bg-warm/20 px-1.5 py-0.5 rounded-tag truncate max-w-[180px] transition-colors shrink"
+    >
+      {clipSourceName} &middot; p.{clipAnchor!.page}
+    </button>
+  );
+  const readerButton = <button
+    onClick={(e) => { e.stopPropagation(); useUiStore.getState().setReaderNodeId(id, kind === 'file' && attachments[0] ? { attachmentId: attachments[0].id } : undefined); }}
+    data-open-export-reader={id} aria-label={t('reader.open')}
+    data-document-open={kind === 'file' && attachments[0] && isEditableDocument(attachments[0]) ? attachments[0].id : undefined}
+    className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
+  >
+    <BookOpen size={13} strokeWidth={1.75} />
+  </button>;
+  const headerActions = <>
+    {singleFile && readerButton}
+    {(kind === 'file' || (kind === 'link' && data.linkSnapshotHtml)) &&
+      <div ref={setDocumentActionsHost} className="material-document-actions" />}
+    {kind === 'file' && attachments.length === 1 && !hasNativeOfficeSource(attachments[0])
+      && <DocumentOriginalButton attachment={attachments[0]} compact />}
+    {kind === 'file' && !isViewerMode && attachments.length === 1 && hasNodeFileHost() && window.desktopLocal?.reveal &&
+      <button type="button" data-export-omit="files" aria-label={t('local.reveal')}
+        onClick={event => {
+          event.stopPropagation();
+          void openNodeFile(useProjects.getState().activeId ?? 'default', id, attachments[0])
+            .then(file => file && revealLocalPath(file.path))
+            .catch(() => toast('error', t('document.openFailed')));
+        }}
+        className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:text-accent">
+        <FolderOpen size={14} strokeWidth={1.75} />
+      </button>}
+    {!singleFile && readerButton}
+    {kind === 'link' && data.linkUrl && (
+      <a
+        href={data.linkUrl}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        aria-label={t('content.linkOpen')}
+        className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
+      >
+        <ExternalLink size={13} strokeWidth={1.75} />
+      </a>
+    )}
+    {singleFile && clipSourceButton}
+    {singleDocument && <>
+      {shortCard && !isViewerMode && singleDocument.type === 'application/pdf' &&
+        <div className="shrink-0 empty:hidden" ref={setPdfToolsHost} />}
+      {!isViewerMode && <DocumentFreezeButton nodeId={id} attachment={singleDocument} />}
+    </>}
+    {!isViewerMode && <button type="button" data-node-header-delete
+      onClick={(e) => { e.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
+      aria-label={t('actions.deleteNode')}
+      className="rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only
+    >
+      <Trash2 size={13} strokeWidth={1.75} />
+    </button>}
+  </>;
+
   return (
     <div
       ref={nodeRef}
@@ -296,75 +369,34 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       }}
       onDragOver={(e) => { if (kind === 'file') { e.preventDefault(); e.stopPropagation(); } }}
     >
-      <div ref={markdownSurfaceRef} className="node-reading-frame" data-cursor="inherit"
+      <div ref={markdownSurfaceRef} className="node-reading-frame" data-cursor="inherit" data-document-card={singleDocument?.id}
         {...(canStartMarkdownEdit && markdownPreviewProps)}>
       {/* Header: drag handle, material identity and actions. */}
-      <div className="material-header flex items-center justify-between px-surface-inset py-section-gap border-b drag-handle shrink-0" data-type-surface="canvas-object">
-        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-          {headerIcon}
-          <span className="text-control font-medium material-label truncate" data-tooltip={materialLabel} data-tooltip-overflow>{materialLabel}</span>
-          {shortCard && nameLabel}
-          {kind === 'link'
-            ? <span className="material-domain text-control text-ink-muted truncate">{linkDomain}</span>
-            : kind === 'markdown' && <span className="material-token-count text-meta text-ink-faint font-mono truncate">{data.tokenCount} tokens</span>}
-          {clipSourceName && (
-            <button
-              onClick={openClipSource}
-              data-tooltip={t('content.clipSourceTitle')}
-              data-clip-source data-open-export-reader={clipSourceId ?? undefined} data-export-page={clipAnchor?.page}
-              className="nodrag nopan text-control font-mono text-warm bg-warm/10 hover:bg-warm/20 px-1.5 py-0.5 rounded-tag truncate max-w-[180px] transition-colors shrink"
-            >
-              {clipSourceName} &middot; p.{clipAnchor!.page}
-            </button>
-          )}
-        </div>
-        <div className="nodrag nopan flex items-center gap-1 shrink-0 max-w-full overflow-x-auto [&>*]:shrink-0">
-          {(kind === 'file' || (kind === 'link' && data.linkSnapshotHtml)) &&
-            <div ref={setDocumentActionsHost} className="material-document-actions" />}
-          {kind === 'file' && attachments.length === 1 && !hasNativeOfficeSource(attachments[0])
-            && <DocumentOriginalButton attachment={attachments[0]} compact />}
-          {kind === 'file' && !isViewerMode && attachments.length === 1 && hasNodeFileHost() && window.desktopLocal?.reveal &&
-            <button type="button" data-export-omit="files" aria-label={t('local.reveal')}
-              onClick={event => {
-                event.stopPropagation();
-                void openNodeFile(useProjects.getState().activeId ?? 'default', id, attachments[0])
-                  .then(file => file && revealLocalPath(file.path))
-                  .catch(() => toast('error', t('document.openFailed')));
-              }}
-              className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:text-accent">
-              <FolderOpen size={14} strokeWidth={1.75} />
-            </button>}
-          <button
-            onClick={(e) => { e.stopPropagation(); useUiStore.getState().setReaderNodeId(id, kind === 'file' && attachments[0] ? { attachmentId: attachments[0].id } : undefined); }}
-            data-open-export-reader={id} aria-label={t('reader.open')}
-            data-document-open={kind === 'file' && attachments[0] && isEditableDocument(attachments[0]) ? attachments[0].id : undefined}
-            className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
-          >
-            <BookOpen size={13} strokeWidth={1.75} />
-          </button>
-          {kind === 'link' && data.linkUrl && (
-            <a
-              href={data.linkUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              aria-label={t('content.linkOpen')}
-              className="text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors"
-            >
-              <ExternalLink size={13} strokeWidth={1.75} />
-            </a>
-          )}
-          {!isViewerMode && <button type="button" data-node-header-delete
-            onClick={(e) => { e.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
-            aria-label={t('actions.deleteNode')}
-            className="rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only
-          >
-            <Trash2 size={13} strokeWidth={1.75} />
-          </button>}
-        </div>
+      <div className={`material-header flex items-center justify-between px-surface-inset py-section-gap border-b drag-handle shrink-0${singleFile ? ' material-file-header' : ''}`}
+        data-file-header={singleFile?.id} data-type-surface="canvas-object">
+        {singleFile ? (
+          <FileAttachmentHeader attachment={singleFile} inNodeHeader nodeName={data.displayName !== singleFile.name && nameLabel}
+            statusRef={singleDocument ? setDocumentStatusHost : undefined} onRemove={() => removeAttachment(id, singleFile.id)}>
+            {headerActions}
+          </FileAttachmentHeader>
+        ) : <>
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+            {headerIcon}
+            <span className="text-control font-medium material-label truncate" data-tooltip={materialLabel} data-tooltip-overflow>{materialLabel}</span>
+            {shortCard && nameLabel}
+            {kind === 'link'
+              ? <span className="material-domain text-control text-ink-muted truncate">{linkDomain}</span>
+              : kind === 'markdown' && <span className="material-token-count text-meta text-ink-faint font-mono truncate">{data.tokenCount} tokens</span>}
+            {clipSourceButton}
+          </div>
+          <div className="nodrag nopan flex items-center gap-1 shrink-0 max-w-full overflow-x-auto [&>*]:shrink-0">
+            {headerActions}
+          </div>
+        </>}
       </div>
 
       <div className="material-content p-surface-inset nodrag nopan flex-1 min-h-0 flex flex-col" data-type-surface="canvas-object"
+        data-page-surface={singleNativeDocument || singleDocument?.type === 'application/pdf' || undefined}
         style={resized ? undefined : {
           maxHeight: bodyLimit,
           height: singleNativeDocument ? documentHeight : undefined,
@@ -373,7 +405,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         {kind === 'markdown' && <MarkdownViewportAnchor root={markdownSurfaceRef} point={markdownPoint} memoryKey={markdownDraft.key} covered={readingInPanel}
           reading=".material-preview .markdown-body" editor="[data-markdown-editor] textarea" editing={editing}
           source={editing ? markdownDraft.value : data.question} />}
-        {!shortCard && nameLabel}
+        {!singleFile && !shortCard && nameLabel}
         {/* a quote from the why layer says where it came from, above its text */}
         {kind === 'markdown' && data.recallSource && (
           <div className="text-meta text-ink-faint font-mono truncate shrink-0 mb-1.5" data-tooltip={data.recallSource.file} data-recall-source>
@@ -472,6 +504,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                   onNativeEditingChange={onNativeEditingChange}
                   actionsHost={documentActionsHost}
                   fill={attachments.length === 1}
+                  nodeHeader={documentHeader}
                   short={shortCard}
                   onAnnotationEditingChange={onAnnotationEditingChange}
                   onRemove={removeAttachment} />
@@ -514,7 +547,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 </div>
               ) : (
                 <div key={att.id} className="flex-auto min-h-0 flex flex-col">
-                  <FileAttachmentHeader attachment={att} onRemove={() => removeAttachment(id, att.id)} />
+                  {!singleFile && <FileAttachmentHeader attachment={att} onRemove={() => removeAttachment(id, att.id)} />}
                   <FileTextPreview nodeId={id} attachment={att} actionsHost={documentActionsHost} fill={resized || fitContentHeight} />
                 </div>
               )

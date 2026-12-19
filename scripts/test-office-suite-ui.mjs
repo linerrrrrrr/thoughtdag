@@ -31,6 +31,17 @@ process.env.THOUGHTDAG_DISK_STORAGE = '0';
 process.env.VITE_API_BASE = '';
 
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
+// New nodes schedule a camera move after 100 ms. Wait for a quiet interval
+// longer than that delay before taking control of the viewport for a click.
+async function waitForPlacement() {
+  await page.waitForFunction(async () => {
+    const viewport = document.querySelector('.react-flow__viewport');
+    if (!viewport) return false;
+    const transform = viewport.style.transform;
+    await new Promise(resolve => setTimeout(resolve, 180));
+    return viewport.isConnected && viewport.style.transform === transform;
+  }, null, { timeout: 5000 });
+}
 async function center(id) {
   await page.evaluate(async id => {
     const { position } = window.__store.getState().nodes.find(n => n.id === id);
@@ -63,7 +74,8 @@ async function typeInto(sample, format, text, quote) {
   const iframe = page.locator(`[data-office-frame="${sample.attachment}"] > iframe`);
   const native = await iframe.elementHandle();
   const box = await iframe.boundingBox();
-  await page.mouse.click(box.x + box.width * (format === 'pptx' ? .62 : .46), box.y + box.height * (format === 'pptx' ? .48 : .58));
+  // Hit the title text itself, including after the empty placeholder has been saved and reopened.
+  await page.mouse.click(box.x + box.width * (format === 'pptx' ? .62 : .46), box.y + box.height * (format === 'pptx' ? .41 : .58));
   await page.keyboard.press(format === 'xlsx' ? 'Control+Home' : 'Control+End');
   await page.keyboard.type(text, { delay: 12 });
   if (format === 'xlsx') {
@@ -78,7 +90,7 @@ async function typeInto(sample, format, text, quote) {
     const ask = page.locator('[data-reader-askbar]');
     await ask.waitFor({ timeout: 8000 });
     assert.ok((await ask.innerText()).toLowerCase().includes(text.toLowerCase()));
-    await page.keyboard.press('Escape');
+    await ask.locator('textarea').press('Escape');
     await ask.waitFor({ state: 'hidden' });
     const reader = page.locator('[data-reader-body] [data-office-ready="true"]');
     await reader.waitFor();
@@ -174,6 +186,7 @@ try {
       window.__store.setState(state => ({ nodes: state.nodes.map(n => n.id === id
         ? { ...n, width, height, style: { ...n.style, width, height } } : n) }));
     }, sample.id);
+    await waitForPlacement();
     await timed('open-' + format, () => open(sample.id));
     await timed('edit-and-quote-' + format, () => typeInto(sample, format, 'CanvasTest', true));
     await page.screenshot({ path: path.join(output, 'open-' + format + '.png') });
@@ -263,6 +276,7 @@ try {
     }, format).then(handle => handle.jsonValue());
     report.files[format].imported = id;
   }
+  await waitForPlacement();
   for (const format of formats) {
     const id = report.files[format].imported;
     await timed('import-open-' + format, () => open(id));
@@ -280,6 +294,7 @@ try {
       n.id !== sample.id && n.data.attachments?.[0]?.officeFileId === sample.attachment)?.id, sample).then(handle => handle.jsonValue());
     sample.alias = alias;
     if (await panel.isVisible()) await page.keyboard.press('Escape');
+    await waitForPlacement();
     await timed('alias-open-' + format, () => open(alias));
     await download(alias, originals[format], format);
     await close(alias);

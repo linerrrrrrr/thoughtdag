@@ -38,11 +38,38 @@
 .material-files { display: flex; flex-direction: column; gap: 10px; }
 .material-file-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
 .material-file-row + .material-file-row { border-top: 1px solid var(--color-line); }
-.material-file-header { align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--color-line); margin-bottom: var(--spacing-related); padding-top: 0; padding-bottom: var(--spacing-related); }
+.material-file-row.material-file-header { align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--color-line); margin-bottom: var(--spacing-related); padding-top: 0; padding-bottom: var(--spacing-related); }
 .material-file-path { margin-top: 2px; overflow-wrap: anywhere; user-select: text; }
 .material-file-header .material-file-meta { margin-top: 3px; }
 .material-content .material-file-header { overflow-x: auto; }
 .material-content .material-file-details { overflow: hidden; }
+/* One document shares the node drag handle with its title. Keep the actions
+   together on a second line once the title would lose its reading space. */
+.material-header.material-file-header { flex-wrap: wrap; padding-block: var(--spacing-control-gap); }
+.material-document-identity {
+  display: flex;
+  align-items: center;
+  flex: 1 1 min(100%, 15rem);
+  gap: var(--spacing-related);
+  min-width: 0;
+  overflow: hidden;
+}
+.material-document-identity .file-identity[data-file-kind] { flex-basis: auto; min-height: 0; border: 0; background: transparent; }
+.material-document-identity .file-identity span { display: none; }
+.material-document-identity .material-node-name { display: block; min-width: 0; flex-basis: 50%; white-space: nowrap; text-overflow: ellipsis; }
+.material-document-identity .material-file-name { display: flex; min-width: 0; white-space: nowrap; }
+.material-document-identity .material-node-name + .material-file-name {
+  flex-basis: 50%;
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: 400;
+}
+.material-document-status { flex: none; max-width: 55%; }
+.material-document-status [role='status'] { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.material-document-identity + .nodrag { margin-inline-start: auto; }
+/* Native editors and PDF pages already supply their own inset. */
+.material-file .material-content[data-page-surface] { padding: 0; }
 .material-document-actions { display: flex; align-items: center; gap: 4px; }
 .material-document-actions button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-control); color: var(--color-ink-faint); }
 .material-document-actions button:hover:not(:disabled) { color: var(--color-accent); }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, FileDown, Loader2, MessageCircleQuestion, Save, X } from 'lucide-react';
+import { BookOpen, Eye, FileDown, FilePenLine, FileX2, Loader2, MessageCircleQuestion, Save } from 'lucide-react';
 import type { Attachment } from '../types';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import { useProjects } from '../store/projects';
@@ -148,14 +148,29 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     try { await reopenOfficeSession(session); }
     catch { toast('error', t('officeDocument.unavailable')); }
   };
-  const status = <span data-office-status data-type-surface="portal" role="status" className="text-meta text-ink-muted">{t(
+  const statusText = t(
     session.reopening ? 'officeDocument.loading' : session.saving ? 'officeDocument.saving' : ownsView && session.status === 'loading' ? 'officeDocument.loading'
-      : session.pendingInput ? 'officeDocument.sending' : session.dirty || session.ackRevision ? 'officeDocument.draft' : 'officeDocument.saved',
-  )}</span>;
+      : session.pendingInput ? 'officeDocument.sending'
+      : session.dirty || session.ackRevision ? (compact ? 'docx.unsaved' : 'officeDocument.draft')
+      : compact ? 'nativeDocument.saved' : 'officeDocument.saved',
+  );
+  const status = <span data-office-status data-type-surface="portal" role="status" className="text-meta text-ink-muted"
+    data-tooltip={statusText} data-tooltip-overflow>{statusText}</span>;
+  const openLabel = t(session.owner ? 'officeDocument.claim' : readOnly ? 'officeDocument.openReadonly' : 'officeDocument.open');
+  const openInHeader = !compact && !!actionsHost && !!statusHost;
+  const openButton = !ownsView && <button type="button" data-office-open data-office-claim={session.owner ? '' : undefined}
+    className={openInHeader ? 'text-control' : 'office-document-open text-control'} aria-label={openLabel}
+    onClick={open}>
+    {openInHeader && (readOnly ? <BookOpen size={15} /> : <FilePenLine size={15} />)}
+    <span>{openLabel}</span>
+  </button>;
   const actions = <div className="office-document-actions" data-type-surface="portal" data-export-omit="files">
+    {openInHeader && openButton}
     {ownsView && <button type="button" data-office-read data-office-hide={compact ? '' : undefined} className="text-control"
       aria-label={t('officeDocument.read')} data-tooltip={t('officeDocument.read')} data-tooltip-icon-only disabled={session.saving || session.closing}
-      onClick={() => hideOfficeSession(session, host)}><BookOpen size={15} />{!compact && <span>{t('officeDocument.read')}</span>}</button>}
+      onClick={() => hideOfficeSession(session, host)}>
+      {compact ? <Eye size={15} /> : <><BookOpen size={15} /><span>{t('officeDocument.read')}</span></>}
+    </button>}
     {active && !readOnly && session.instance?.getSelection && <button type="button" data-office-ask onPointerDown={event => event.preventDefault()}
       aria-label={t('officeDocument.ask')} data-tooltip={t('officeDocument.ask')} data-tooltip-icon-only
       disabled={session.saving || session.closing} onClick={() => void askSelection()}><MessageCircleQuestion size={15} /></button>}
@@ -172,14 +187,17 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
       </select>}
     {!readOnly && <button type="button" data-office-save className="text-control" onPointerDown={event => event.preventDefault()} onClick={() => void save()}
       disabled={session.status !== 'ready' || session.saving || session.conflict || (!session.dirty && !session.ackRevision)}
-      aria-label={t('officeDocument.save')} data-tooltip={t('officeDocument.save')} data-tooltip-icon-only><Save size={15} />{!compact && <span>{t('officeDocument.save')}</span>}</button>}
+      aria-label={t('officeDocument.save')} data-tooltip={compact ? t('officeDocument.save')
+        : `${t('officeDocument.save')} · ${t('officeDocument.nativeSaveHint')}`}>
+      <Save size={15} />{!compact && <span>{t('officeDocument.save')}</span>}
+    </button>}
     <button type="button" data-office-export className="text-control" onClick={() => void exportFile()}
       disabled={session.saving || exporting || (session.dirty && session.status !== 'ready' && !session.recovery)}
       aria-label={t('officeDocument.export')} data-tooltip={t('officeDocument.export')} data-tooltip-icon-only><FileDown size={15} /></button>
     {(ownsView || (!session.owner && session.status !== 'idle')) &&
       <button type="button" data-office-close disabled={session.saving || session.closing || session.status === 'loading'}
         aria-label={t('officeDocument.close')} data-tooltip={t('officeDocument.close')} data-tooltip-icon-only
-        onClick={() => void requestOfficeClose(session)}><X size={15} />{!compact && <span>{t('officeDocument.close')}</span>}</button>}
+        onClick={() => void requestOfficeClose(session)}><FileX2 size={15} /></button>}
   </div>;
   return <div className={`office-document-workspace nodrag nopan nowheel${compact ? ' office-document-workspace--compact' : ''}`}
     data-office-document={attachment.id} data-office-ready={active} data-office-dirty={session.dirty}
@@ -187,7 +205,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     data-cursor={ownsView ? 'neutral' : 'action'}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onDoubleClick={event => { event.stopPropagation(); if (!ownsView) open(); }}>
-    {compact && actionsHost && statusHost ? <>{createPortal(actions, actionsHost)}{createPortal(status, statusHost)}</>
+    {actionsHost && statusHost ? <>{createPortal(actions, actionsHost)}{createPortal(status, statusHost)}</>
       : <div className="office-document-chrome">{status}{actions}</div>}
     {hasPrevious && <p className="office-document-notice text-control" data-export-omit="files">{t('docx.previousCopy')}{' '}
       <button type="button" data-office-export-previous disabled={exportingPrevious}
@@ -204,7 +222,6 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
       </button>)}
     </div>}
     {!!session.error && session.status === 'ready' && <p className="office-document-notice text-control" role="alert">{t('officeDocument.saveFailed')}</p>}
-    {!readOnly && ownsView && <p className="office-document-notice text-control">{t('officeDocument.nativeSaveHint')}</p>}
     <div className="office-document-body">
       <div ref={setHost} className="office-document-host" data-office-host data-office-ruler-host={attachment.id} data-type-surface="native-document" tabIndex={-1}
         aria-label={attachment.name}>
@@ -229,9 +246,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
             </div>}
         </>}
       </div>
-      {!ownsView && <button type="button" data-office-open data-office-claim={session.owner ? '' : undefined}
-        className="office-document-open text-control" onClick={open}>{t(session.owner ? 'officeDocument.claim'
-          : readOnly ? 'officeDocument.openReadonly' : 'officeDocument.open')}</button>}
+      {!openInHeader && openButton}
       {ownsView && session.status === 'loading' && <div className="office-document-state text-control" role="status">
         <Loader2 size={18} className="animate-spin" />{t('officeDocument.loading')}
       </div>}

@@ -276,7 +276,8 @@
       },
       editorConfig: {
         mode: data.mode, lang: data.lang, user: { id: 'local', name: 'ThoughtDAG' },
-        customization: { autosave: false, plugins: false, macros: false, help: false },
+        customization: { autosave: false, plugins: false, macros: false, help: false,
+          compactHeader: true, compactToolbar: true, toolbarHideFileName: true },
       },
       events: {
         onAppReady() {
