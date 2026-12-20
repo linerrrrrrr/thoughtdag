@@ -72,7 +72,8 @@ import { useQuestionExecutionDraft } from '../lib/use-question-execution-draft';
 import { nodeDraftKey } from '../lib/node-draft-key';
 import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
-import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, recordedNodeWidth, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { ownsResizeMeasurement } from '../lib/canvas-geometry-session';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { useStreamFollow } from '../lib/use-stream-follow';
 
@@ -202,6 +203,13 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       contentCeiling.current = { question: data.question, response: data.response, responseIndex: data.responseIndex, width: configuredWidth, height: 0 };
     }
     const normalize = () => useStore.getState().normalizeNodeContentHeight(id, () => {
+      if (ownsResizeMeasurement(root, id)) {
+        // The visible width may still belong to the preview. A background
+        // content update must cap saved geometry against its committed width.
+        const committed = useStore.getState().nodes.find(node => node.id === id);
+        const width = committed && recordedNodeWidth(committed);
+        return width === undefined ? undefined : measureConversationContentHeight(root, width);
+      }
       const measured = measureConversationContentHeight(root);
       if (measured === undefined) return;
       // A closed disclosure is a view state, not shorter saved prose. Keep

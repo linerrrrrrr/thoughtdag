@@ -4,6 +4,9 @@ import { fmt, useDateLocale, useT } from '../i18n';
 import { AGENT_RUNTIMES } from '../lib/agents/agent-runtime';
 import { readCodexUsage, type CodexUsage } from '../lib/agents/codex-usage';
 import { displayModelName } from '../lib/model-sources';
+import { useUiStore } from '../lib/ui-store';
+import { planAccountLabel } from '../../runtime/api-model-sources.mjs';
+import { PLAN_USAGE_URL } from '../lib/plan-chat';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -20,11 +23,13 @@ function windowLabel(minutes: number, locale: string) {
 /** Mounted only while the monitor is open. Keep the last reading visible during refresh. */
 export function SubscriptionUsage() {
   const t = useT();
+  const account = useUiStore(state => planAccountLabel(state.selectedModel));
   const locale = useDateLocale();
   const [request, setRequest] = useState({ retry: false });
   const [reading, setReading] = useState<{ request: typeof request; usage: CodexUsage | null }>();
   const pending = request !== reading?.request;
   useEffect(() => {
+    if (account) return;
     let disposed = false;
     // Cancel a discarded mount before it starts a local runtime probe.
     let timer = window.setTimeout(async () => {
@@ -34,7 +39,13 @@ export function SubscriptionUsage() {
       timer = window.setTimeout(() => setRequest({ retry: false }), 60_000);
     }, 0);
     return () => { disposed = true; window.clearTimeout(timer); };
-  }, [request]);
+  }, [request, account]);
+
+  if (account) return <section className="border-t border-line px-4 pt-2 pb-4" data-task-usage>
+    <a className="text-control text-accent hover:underline" href={PLAN_USAGE_URL} target="_blank" rel="noreferrer">
+      {account} · {t('plan.usage')}
+    </a>
+  </section>;
 
   const usage = reading?.usage;
   const credits = usage?.credits;

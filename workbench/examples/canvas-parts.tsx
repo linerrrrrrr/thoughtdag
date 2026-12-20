@@ -14,10 +14,10 @@ export function CanvasWorkspaceExample() {
 }
 
 // Open a nested control through its production entry after its owner has mounted.
-function OpenControl({ selector, children, portal = false }: { selector: string; children: ReactNode; portal?: boolean }) {
+function OpenControl({ selector, children }: { selector: string; children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const element = portal ? document.body : host.current;
+    const element = host.current;
     if (!element) return;
     const observer = new MutationObserver(open);
     function open() {
@@ -27,7 +27,7 @@ function OpenControl({ selector, children, portal = false }: { selector: string;
     observer.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
     open();
     return () => observer.disconnect();
-  }, [selector, portal]);
+  }, [selector]);
   return <div ref={host}>{children}</div>;
 }
 
@@ -42,7 +42,7 @@ export function FrameNameExample() { return <div className="wb-fixture-frame-nam
 export function AppearanceExample() { return <div className="wb-fixture-appearance"><InterfacePreferences /></div>; }
 export function RoutingValueExample() { return <div className="wb-fixture-routing"><EdgeRoutingControls /></div>; }
 export function LibraryNavigationExample() {
-  return <div className="wb-library-narrow"><OpenControl selector={'[data-library-nav-toggle][aria-expanded="false"]'} portal><LibraryExample /></OpenControl></div>;
+  return <div className="wb-library-narrow"><LibraryExample /></div>;
 }
 export function PaletteDragExample() {
   useEffect(() => {

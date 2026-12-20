@@ -317,7 +317,8 @@ try {
   await page.waitForFunction(() => !window.__ui.getState().readerNodeId);
   assert.equal(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
   const exit = page.locator('[data-window-exit]');
-  await exit.getByText(fixture.data.attachments[0].name, { exact: false }).first().waitFor();
+  await settle();
+  assert.equal(await exit.count(), 0, 'A pending PDF write waits without a prompt');
   await page.evaluate(() => window.finishReaderPdfSave(false));
   await page.waitForFunction(async () => {
     const { getExitPdfFailures } = await import('/src/lib/pdf-document-cache.ts');

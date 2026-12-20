@@ -441,6 +441,16 @@
     "storyId": "parts-workspace--canvas"
   },
   {
+    "key": "CanvasAlignmentGuides",
+    "file": "src/components/CanvasAlignmentGuides.tsx",
+    "symbol": "CanvasAlignmentGuides",
+    "group": "canvas",
+    "title": "智能辅助线",
+    "category": "画布选区与分区",
+    "description": "先拖动选区或调整对象边角，再按住 Ctrl 或 ⌘ 查看对齐与吸附。",
+    "storyId": "parts-canvas--canvas-alignment-guides"
+  },
+  {
     "key": "CanvasChat",
     "file": "src/components/CanvasChat.tsx",
     "symbol": "CanvasChat",
@@ -588,9 +598,9 @@
     "symbol": "CanvasLibrarySidebar",
     "marker": "ref={navRef}",
     "group": "canvas",
-    "title": "画布库窄屏导航抽屉",
+    "title": "画布库常驻目录",
     "category": "画布库",
-    "description": "在已打开的窄屏导航中选择文件夹，或收起后从标题栏再次打开。",
+    "description": "窄屏目录常驻在画布列表上方。选择文件夹，再通过路径返回画布库。",
     "storyId": "parts-canvas--canvas-library-navigation"
   },
   {
@@ -2255,6 +2265,24 @@
     "category": "画布选区与分区",
     "description": "切换节点与分区，点击「全部」恢复点选的对象。",
     "storyId": "parts-canvas--picked-selection-control"
+  },
+  {
+    "key": "PlanAccountName",
+    "file": "src/components/ui/PlanChatSettings.tsx",
+    "symbol": "PlanAccountName",
+    "group": "controls",
+    "title": "PlanAccountName",
+    "preview": "product-page",
+    "storyId": "parts-controls--plan-account-name"
+  },
+  {
+    "key": "PlanChatSettings",
+    "file": "src/components/ui/PlanChatSettings.tsx",
+    "symbol": "PlanChatSettings",
+    "group": "controls",
+    "title": "PlanChatSettings",
+    "preview": "product-page",
+    "storyId": "parts-controls--plan-chat-settings"
   },
   {
     "key": "Pre",

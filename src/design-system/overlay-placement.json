@@ -423,7 +423,7 @@
         {
           "id": "window-exit-review",
           "name": "关闭窗口前的保存提示",
-          "entry": "关窗或刷新时，有未保存的文档、正在进行的保存或本地写入失败",
+          "entry": "关窗或刷新时，有需要处理的文档、保存失败或版本冲突",
           "natural": "居中显示在当前工作区和已打开的对话框上方。",
           "fallback": "窄窗保留侧边距，过长的文件名换行，长列表纵向滚动。",
           "coexistence": "可返回所属画布的对应文档。桌面版放弃更改并关闭需要再次确认，默认焦点在取消。",
@@ -581,8 +581,8 @@
           "name": "画布库",
           "entry": "双击左上当前画布按钮，或在画布切换菜单中选择打开画布库",
           "natural": "覆盖窗口并靠左铺满高度，右侧留一条可返回画布的区域。",
-          "fallback": "库容器变窄时页面占满宽度，文件夹导航收成抽屉，卡片列数随内容区宽度减少。",
-          "coexistence": "占用画布工具卡位。文件夹导航和操作对话框属于库内子层。",
+          "fallback": "库容器变窄时减少卡片列数，宽度不超过 42rem 时目录移至内容区上方。",
+          "coexistence": "占用画布工具卡位。目录和画布列表各自滚动，操作对话框属于库内子层。",
           "evidence": [
             "src/components/ProjectSwitcher.tsx#const openLibrary",
             "src/components/CanvasLibrary.tsx#data-canvas-library",
@@ -591,14 +591,14 @@
         },
         {
           "id": "library-nav",
-          "name": "画布库窄屏导航抽屉",
-          "entry": "窄屏画布库标题栏的文件夹导航按钮",
-          "natural": "沿画布库左边缘展开，顶底贴齐库页面，右侧正文上有遮罩。",
-          "fallback": "库宽不超过 42rem 时启用，抽屉宽度取页面的 84% 与 270px 的较小值。宽布局使用常驻导航列。",
-          "coexistence": "打开文件夹操作前先收起抽屉。",
+          "name": "画布库常驻目录",
+          "entry": "打开画布库时显示",
+          "natural": "目录位于画布列表左侧，可调整宽度。目录始终可见，文件夹可单独展开或收起。",
+          "fallback": "库容器宽度不超过 42rem 时，目录常驻在列表上方。",
+          "coexistence": "选择文件夹时更新路径标题和列表，目录保持可见。",
           "evidence": [
-            "src/components/CanvasLibrary.tsx#data-library-nav-toggle",
-            "src/components/CanvasLibrary.css#.canvas-library-page.is-nav-open"
+            "src/components/CanvasLibrarySidebar.tsx#className=\"canvas-library-nav\"",
+            "src/components/CanvasLibrary.css#.canvas-library-page.is-stacked .canvas-library-nav"
           ]
         },
         {
@@ -962,7 +962,7 @@
           "name": "离开页面时的未保存提示",
           "entry": "存在未落盘的数据或未保存的办公文档时，尝试关闭或刷新页面",
           "natural": "由浏览器决定是否以及在哪里显示离开页面确认。",
-          "coexistence": "浏览器中选择留下后可查看应用内保存提示。桌面版直接显示保存提示。",
+          "coexistence": "浏览器中选择留下后保留原页。桌面端静默等待保存完成并继续退出。仅在出错或需要决定时显示应用内提示。",
           "evidence": [
             "src/lib/persistence.ts#beforeunload",
             "src/lib/pdf-document-cache.ts#beforeunload",

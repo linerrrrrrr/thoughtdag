@@ -181,7 +181,7 @@ export async function pushProviders(providers: RuntimeProvider[]): Promise<Model
     throw new Error(errorText(err, `HTTP ${res.status}`));
   }
   const d = await res.json();
-  return { models: d.models ?? [], default: d.default ?? null, capabilities: d.capabilities };
+  return { models: d.models ?? [], default: d.default ?? null, capabilities: d.capabilities, planChat: d.planChat };
 }
 
 // Vision families recognizable from the id alone. Only OpenRouter's /models

@@ -103,7 +103,7 @@ try {
   });
   await exit.getByRole('button', { name: 'Retry' }).click();
   await retried;
-  await stay.click();
+  await exit.waitFor({ state: 'detached' });
   assert.equal(readStored().overrides.body.source.replaceAll(' ', ''), '17+z');
   assert.equal(await input.inputValue(), '19 + z');
   await apply.click();

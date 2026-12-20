@@ -23,6 +23,8 @@ import { numberCanvasNodes } from '../lib/node-numbers';
 import { createNodeMeasurements, editedNodesChanged } from './node-measurements';
 import { loadPromptQueues, savePromptQueues } from '../lib/prompt-queue/canvas-data';
 import { translateQueueWithOwner } from '../lib/prompt-queue/geometry';
+import { canvasNodePositions } from '../lib/canvas-alignment-scene';
+import { finishCanvasGeometry } from '../lib/canvas-geometry-session';
 
 export { getCanvasStore } from './canvas-sessions';
 
@@ -68,8 +70,8 @@ function withNodeNumbers(createState: StateCreator<StoreState>): StateCreator<St
       const incoming = patch.nodes;
       if (incoming && incoming !== current.nodes) {
         if (!patch.queueEntries && Object.keys(current.queueEntries).length) {
-          const prior = new Map(current.nodes.map(node => [node.id, node.position]));
-          const next = new Map(incoming.map(node => [node.id, node.position]));
+          const prior = canvasNodePositions(current.nodes);
+          const next = canvasNodePositions(incoming);
           let moved = false;
           const queueEntries = Object.fromEntries(Object.entries(current.queueEntries).map(([id, entry]) => {
             if (entry.dock.anchor.side === 'bottom') return [id, entry];
@@ -189,6 +191,7 @@ export async function loadCanvas(name: string) {
 }
 
 export function activateCanvas(id: string, next: CanvasStore = current) {
+  if (current !== next) finishCanvasGeometry(true);
   showCanvas(id, next);
   if (current === next) return;
   const previous = current.getState();

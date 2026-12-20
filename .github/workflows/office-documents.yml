@@ -16,6 +16,8 @@ on:
       - 'runtime/status-pages/native-office-bridge.js'
       - 'runtime/status-pages/office.html'
       - 'runtime/desktop-office-config.cjs'
+      - 'runtime/office-paths.cjs'
+      - 'runtime/office-deployment.mjs'
       - 'runtime/storage-lock.cjs'
       - 'desktop/main.js'
       - 'desktop/package.json'
@@ -55,6 +57,7 @@ jobs:
           cache: npm
       - run: npx --yes npm@11.19.1 ci
       - run: npm run test:office-documents
+      - run: npm run test:office-deployment
       - run: node node_modules/typescript/bin/tsc -b
       - name: Exercise the product with a DocsAPI transport double
         run: CHROME_PATH="$(command -v google-chrome)" npm run test:office-documents-ui

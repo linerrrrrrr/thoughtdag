@@ -17,6 +17,9 @@ import { judgeConfigured } from '../../lib/judge';
 import { apiVisionModels } from '../../lib/background-model';
 import { modelExecutionKind } from '../../lib/node-execution';
 import AgentConnectionSection from './AgentConnectionSection';
+import PlanChatSettings from './PlanChatSettings';
+import { usePlanActions } from '../../lib/use-plan-actions';
+import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
 import { restoreCanvasToolbarFocus } from '../../lib/use-responsive-canvas-header';
 
 import { NodePreferences, InterfacePreferences } from '../CanvasPreferences';
@@ -69,6 +72,7 @@ export default function WorkspaceSettings() {
   const setOpen = useUiStore((s) => s.setApiKeyModalOpen);
   const open = useCanvasToolCard('settings', requestedOpen, () => setOpen(false), { placement: 'modal' });
   const data = useModels();
+  const planActions = usePlanActions();
   const [providers, setProviders] = useState<RuntimeProvider[]>(() => storedProviders());
   useEffect(() => { if (open) setProviders(storedProviders()); }, [open]);
   const section = useUiStore(s => s.apiKeyModalSection);
@@ -122,7 +126,8 @@ export default function WorkspaceSettings() {
   const [sortMode, setSortMode] = useState<'time' | 'name'>('time');
   const [initialPicked, setInitialPicked] = useState<Set<string>>(new Set());
 
-  const apiModels = useMemo(() => (data?.models ?? []).filter(model => model.provider !== '__agent__' && modelExecutionKind(model.id) === 'api'), [data]);
+  const apiModels = useMemo(() => (data?.models ?? []).filter(model => model.provider !== '__agent__'
+    && modelExecutionKind(model.id) === 'api' && !planAccountLabel(model.id)), [data]);
   const serverModels = useMemo(
     () => apiModels.filter(m => !providers.some(p => m.sourceId ? p.id === m.sourceId : p.models.some(x => x.id === m.id))),
     [apiModels, providers],
@@ -327,6 +332,7 @@ export default function WorkspaceSettings() {
               {section === 'highlights' && <HighlightPromptSettings />}
               {section === 'agents' && <>
                 <AgentConnectionSection />
+                {data?.planChat && <PlanChatSettings data={data} actions={planActions} />}
                 {!window.desktop && window.isSecureContext && (window.top === window || window.frameElement)
                   && typeof window.Notification?.requestPermission === 'function' &&
                   <div className="settings-section-divider"><BrowserNotificationSettings /></div>}
@@ -523,6 +529,7 @@ export default function WorkspaceSettings() {
                 </>)}
                 {!adding && error && <p className="text-control text-red-600">{error}</p>}
               </div>}
+              {apiPage && !adding && data?.planChat && <PlanChatSettings data={data} actions={planActions} />}
             </div>
             {apiPage && adding && <div className="settings-page-footer flex items-center justify-end gap-2 border-t border-line shrink-0">
               <button onClick={resetAdd} className="text-control text-ink-muted hover:text-ink px-3 py-1.5 rounded-control hover:bg-wash transition-colors">{t('common.cancel')}</button>

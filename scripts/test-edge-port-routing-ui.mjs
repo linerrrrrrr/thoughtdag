@@ -145,7 +145,7 @@ try {
     });
   });
   const normals = { top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
-  const assertRoute = (route, leadLength, perpendicularity = 1) => {
+  const assertRoute = (route, leadLength) => {
     assert.equal(route.absent, undefined);
     assert.ok(Number.isFinite(route.length) && route.length > 0);
     assert.deepEqual(route.hits, [], `${route.id} must clear each actual rendered card`);
@@ -154,15 +154,14 @@ try {
     for (const [port, next, handle] of [[route.start, route.afterStart, route.sourceHandle], [route.end, route.beforeEnd, route.targetHandle]]) {
       const normal = normals[handle.replace(/^(in|out)-/, '')], dx = next.x - port.x, dy = next.y - port.y;
       assert.ok(dx * normal.x + dy * normal.y > 0, `${handle} must point outward from the card`);
-      const lateral = Math.abs(dx * normal.y - dy * normal.x);
-      if (perpendicularity === 1) assert.ok(lateral < 0.015, `${handle} must preserve its normal`);
-      else assert.ok(Math.atan2(lateral, dx * normal.x + dy * normal.y) <= (1 - perpendicularity) * Math.PI / 2 + 0.015,
-        `${handle} exceeds the permitted tangent angle`);
+      assert.ok(Math.abs(dx * normal.y - dy * normal.x) < 0.015, `${handle} must preserve its normal`);
     }
     assert.ok(route.arrowError < 2, `${route.id}: arrow follows the rendered curve (${route.arrowError}°)`);
     if (leadLength > 0) {
       assert.ok(route.firstLine && route.lastLine, 'both endpoints have real straight segments');
-      for (const [a, b] of [[route.start, route.firstLine], [route.lastLine, route.end]]) {
+      for (const [a, b, handle] of [[route.start, route.firstLine, route.sourceHandle], [route.end, route.lastLine, route.targetHandle]]) {
+        const n = normals[handle.replace(/^(in|out)-/, '')];
+        assert.ok(Math.abs((b.x - a.x) * n.y - (b.y - a.y) * n.x) < 0.001, 'the entire lead stays on the normal');
         const lead = Math.hypot(b.x - a.x, b.y - a.y);
         assert.ok(lead > 0 && lead <= leadLength + 0.01, 'lead shortens only within the requested bound');
       }
@@ -202,10 +201,7 @@ try {
     const after = await geometry(offline);
     for (const route of after) {
       const expected = before.find(item => item.id === route.id);
-      assertRoute(route, leadLength, mode === 'curve' ? perpendicularity : 1);
-      if (mode === 'curve' && perpendicularity < 1 && route.id === 'download') {
-        assert.ok(Math.abs(route.firstLine.x - route.start.x) > 1, 'the angled lead survives offline rendering');
-      }
+      assertRoute(route, leadLength);
       assert.equal(route.sourceHandle, expected.sourceHandle); assert.equal(route.targetHandle, expected.targetHandle);
       route.samples.forEach((point, index) => {
         near(point.x, expected.samples[index].x, 'offline path x', 1);

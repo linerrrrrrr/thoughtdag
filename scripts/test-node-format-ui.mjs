@@ -317,7 +317,7 @@ try {
   check('IME confirmation, invalid values and empty dimensions never commit accidental geometry');
 
   await field('width').fill('700');
-  await page.locator('[data-selection-section="nodes"] h3').first().click();
+  await page.locator('[data-selection-section="nodes"]').getByRole('heading', { name: '排列', exact: true }).click();
   assert.equal((await readNodes())[0].width, 700, 'Leaving the geometry boundary saves the complete edit');
   assert.equal(await field('width').inputValue(), '700');
   await page.locator('[data-selection-properties-close]').click();

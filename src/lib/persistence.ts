@@ -3,6 +3,7 @@ import {
   getDiskWriteStatus, getDiskWriteVersion, retryFailedSettingsWrites, subscribeDiskWrites, type LocalSaveStatus,
 } from './disk-storage';
 import { blockWindowUnload } from './window-exit';
+import { finishCanvasGeometry } from './canvas-geometry-session';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
 
 // Debounced object storage: IndexedDB by default, or the configured local
@@ -119,10 +120,15 @@ function reportSaveError(error: unknown) {
   console.error('[thoughtdag] canvas save failed:', error);
 }
 
-function flush() {
+export function flushQueuedCanvasWrites() {
   pending.forEach((_, name) => {
     if (!failed.has(name)) void flushCanvas(name).catch(reportSaveError);
   });
+}
+
+function flush() {
+  finishCanvasGeometry(true);
+  flushQueuedCanvasWrites();
 }
 
 if (typeof window !== 'undefined') {

@@ -7,7 +7,7 @@ import {
 } from '../src/lib/canvas-library-geometry.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < .00001, `${a} != ${b}`);
-const cardWidth = 390, cardHeight = cardWidth * 16 / 25, gap = 16;
+const cardWidth = 320, cardHeight = cardWidth * 16 / 25, gap = 12;
 const slots = (ids: readonly string[], hidden: readonly string[], columns = 3, scale = 1): LibrarySlotRect[] => {
   const others = ids.filter(id => !hidden.includes(id));
   return ids.map((id, index) => ({ x: index % columns * (cardWidth + gap) * scale, y: Math.floor(index / columns) * (cardHeight + gap) * scale,
@@ -17,7 +17,7 @@ const groups = (): LibraryDragGroup[] => [{ id: 'a', folderId: 'folder-a', ids: 
 const metrics = (scale = .75, screenWidth = 1874): LibraryPanelMetrics => ({
   viewport: screenWidth / scale, peek: Math.max(16, Math.min(44, screenWidth * .03)), scale,
   cardWidth, insetStart: 40, insetEnd: 40, gap, scrollbar: 7,
-  divider: 6, edge: 8, border: 1, compact: false, collapsed: false,
+  divider: 6, edge: 8, border: 1, compact: false,
 });
 
 test('3→4 across rows uses the hidden slot row and stays stable on a stationary pointer', () => {
@@ -120,11 +120,11 @@ test('scrollport converts client offsets once and excludes scrollbars and the vi
   assert.equal(libraryEdgeVelocity(250, 0, 500), 0);
 });
 
-test('the collection reserves four cards, three gaps and its own chrome before adding navigation', () => {
+test('a wide collection fits the directory, four cards, three gaps and its own chrome', () => {
   const m = metrics(.75, 1680);
   const widths = constrainLibraryPanels(undefined, m);
-  near(widths.nav * m.scale, 288);
-  assert.equal(widths.narrow, false);
+  near(widths.nav, 352);
+  assert.equal(widths.stacked, false);
   assert.equal(widths.columns, 4);
   assert.equal(widths.panel, widths.nav + m.divider + 4 * m.cardWidth + 3 * m.gap + 80 + 7 + 8 + 1);
   assert.ok(widths.panel < m.viewport - m.peek);
@@ -143,15 +143,13 @@ test('directory drags move the outer boundary by exactly the same distance at ev
   }
 });
 
-test('collapsing and reopening removes only the directory and separator even with a saved width', () => {
+test('saved widths always leave the directory and separator next to the grid', () => {
   const m = metrics();
-  for (const preferred of [undefined, 310, 400, 9000]) {
-    const expanded = constrainLibraryPanels(preferred, m);
-    const collapsed = constrainLibraryPanels(preferred, { ...m, collapsed: true });
-    near(collapsed.panel, expanded.panel - expanded.nav - m.divider);
-    assert.equal(collapsed.columns, 4);
-    assert.equal(collapsed.narrow, false);
-    assert.deepEqual(constrainLibraryPanels(collapsed.nav, m), expanded);
+  for (const preferred of [undefined, 0, 310, 400, 9000]) {
+    const result = constrainLibraryPanels(preferred, m);
+    assert.ok(result.nav >= result.navMin);
+    near(result.panel - result.nav - m.divider, 4 * cardWidth + 3 * gap + 96);
+    assert.deepEqual(constrainLibraryPanels(result.nav, m), result);
   }
 });
 
@@ -168,16 +166,16 @@ test('only a valid directory preference survives the previous two-boundary layou
   }
 });
 
-test('the directory is clamped to its screen bounds or available room without narrowing the grid', () => {
+test('the directory is clamped to logical bounds or available room without narrowing the grid', () => {
   const wide = metrics();
   const initial = constrainLibraryPanels(undefined, wide);
   const min = resizeLibraryPanel(initial, -5000, wide), max = resizeLibraryPanel(initial, 5000, wide);
-  near(min.nav * wide.scale, 224);
-  near(max.nav * wide.scale, 360);
+  near(min.nav, 256);
+  near(max.nav, 480);
   near(max.panel - min.panel, max.nav - min.nav);
-  const smaller = metrics(.75, 1570);
+  const smaller = metrics(.75, 1340);
   const cramped = constrainLibraryPanels(max.nav, smaller);
-  assert.equal(cramped.narrow, false);
+  assert.equal(cramped.stacked, false);
   assert.equal(cramped.columns, 4);
   assert.equal(cramped.nav, cramped.navMax);
   assert.ok(cramped.nav < max.nav);
@@ -186,51 +184,57 @@ test('the directory is clamped to its screen bounds or available room without na
   assert.deepEqual(resizeLibraryPanel(cramped, 100, smaller), cramped);
 });
 
-test('the drawer starts when four cards and the minimum directory no longer fit', () => {
-  const m = metrics();
-  const right = constrainLibraryPanels(undefined, { ...m, collapsed: true }).panel;
-  const exact = { ...m, viewport: right + m.divider + 224 / m.scale + m.peek };
-  const docked = constrainLibraryPanels(undefined, exact);
-  assert.equal(docked.narrow, false);
-  near(docked.nav, docked.navMin);
-  const drawer = constrainLibraryPanels(undefined, { ...exact, viewport: exact.viewport - 1 });
-  assert.equal(drawer.narrow, true);
-  assert.equal(drawer.columns, 4);
-  assert.equal(drawer.panel, right);
-  assert.deepEqual(resizeLibraryPanel(drawer, 40, exact), drawer);
+test('keep the directory down to one column, including fractional gutters', () => {
+  const m = { ...metrics(), scrollbar: 7.5 };
+  for (const columns of [4, 3, 2]) {
+    const right = columns * m.cardWidth + (columns - 1) * m.gap + 80 + m.edge + m.border + m.scrollbar;
+    const exact = { ...m, viewport: right + m.divider + 256 + m.peek };
+    const docked = constrainLibraryPanels(480, exact);
+    assert.equal(docked.stacked, false);
+    assert.equal(docked.columns, columns);
+    near(docked.nav, docked.navMin);
+    near(docked.panel - docked.nav - m.divider, right);
+    const smaller = { ...exact, viewport: exact.viewport - .25 };
+    const next = constrainLibraryPanels(480, smaller);
+    assert.equal(next.stacked, false);
+    assert.equal(next.columns, columns - 1);
+    near(resizeLibraryPanel(next, -40, smaller).panel, next.panel - 40 / m.scale);
+  }
 });
 
 test('a constrained collection follows viewport changes and recovers the same saved desktop layout', () => {
-  const wide = metrics(), small = metrics(.75, 1050);
+  const wide = metrics(), small = metrics(.75, 700);
   const preferred = 400;
   const desktop = constrainLibraryPanels(preferred, wide);
   const medium = constrainLibraryPanels(preferred, { ...metrics(.75, 1400), insetStart: 35, insetEnd: 35 });
-  assert.equal(medium.narrow, true);
+  assert.equal(medium.stacked, false);
   assert.equal(medium.columns, 4);
-  const drawer = constrainLibraryPanels(preferred, small);
-  assert.equal(drawer.narrow, true);
-  assert.equal(drawer.columns, 3);
-  near(drawer.panel, small.viewport - small.peek);
-  assert.equal(constrainLibraryPanels(undefined, { ...small, collapsed: true }).panel, drawer.panel);
-  assert.equal(constrainLibraryPanels(preferred, metrics(.75, 870)).columns, 2);
+  const single = constrainLibraryPanels(preferred, small);
+  assert.equal(single.stacked, false);
+  assert.equal(single.columns, 1);
+  assert.ok(single.panel <= small.viewport - small.peek);
+  assert.equal(constrainLibraryPanels(preferred, metrics(.75, 1100)).columns, 3);
   assert.deepEqual(constrainLibraryPanels(preferred, wide), desktop);
 });
 
 test('compact pages use the full viewport and keep at least one card even on a tiny screen', () => {
-  for (const [width, columns] of [[220, 1], [375, 1], [500, 1], [520, 1], [626, 1], [627, 2], [670, 2]]) {
+  for (const width of [220, 375, 500, 504]) {
     const m = { ...metrics(.75, width), compact: true, edge: 0, border: 0, insetStart: 16, insetEnd: 16 };
-    const drawer = constrainLibraryPanels(undefined, m);
-    assert.equal(drawer.narrow, true);
-    assert.equal(drawer.panel, m.viewport);
-    assert.equal(drawer.columns, columns);
+    const layout = constrainLibraryPanels(undefined, m);
+    assert.equal(layout.stacked, true);
+    assert.equal(layout.panel, m.viewport);
+    assert.equal(layout.columns, 1);
+    assert.deepEqual(resizeLibraryPanel(layout, 40, m), layout);
   }
 });
 
-test('column count admits a track only once the card, gap and measured scrollbar all fit', () => {
-  const m = metrics();
-  for (const columns of [2, 3, 4]) {
-    const viewport = m.peek + 80 + m.edge + m.border + m.scrollbar + columns * m.cardWidth + (columns - 1) * m.gap;
-    assert.equal(constrainLibraryPanels(undefined, { ...m, viewport }).columns, columns);
-    assert.equal(constrainLibraryPanels(undefined, { ...m, viewport: viewport - .25 }).columns, columns - 1);
+test('directory and cards scale together across app zoom levels', () => {
+  for (const scale of [.75, 1, 1.35, 1.5]) {
+    const m = metrics(scale, 1900 * scale);
+    const result = constrainLibraryPanels(undefined, m);
+    assert.equal(result.stacked, false);
+    assert.equal(result.columns, 4);
+    assert.equal(result.nav, 352);
+    assert.ok(result.panel <= m.viewport - m.peek);
   }
 });

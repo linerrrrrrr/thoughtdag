@@ -21,6 +21,7 @@ import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
 import { useProjects } from '../store/projects';
+import { planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 
 // Content nodes: canvas material (Markdown / file / link). Shared creation and
 // ingestion used by the palette, canvas paste, and canvas drop.
@@ -264,10 +265,13 @@ function visionRank(m: { id: string; name: string }): number {
 // Vision candidate order: the user's explicit pick (capabilities panel)
 // first, then strongest-first, session-failed keys pushed to the back.
 function rankVision(vision: { id: string; name: string }[]): { id: string; name: string }[] {
-  const ranked = [...vision].sort((a, b) => visionRank(b) - visionRank(a));
+  const pref = useUiStore.getState().visionModelPref;
+  const chosen = pref && pref !== 'auto' ? pref : useUiStore.getState().selectedModel;
+  const plan = planModelId(chosen, 'api');
+  if (plan) return vision.filter(model => model.id === plan);
+  const ranked = vision.filter(model => !planAccountLabel(model.id)).sort((a, b) => visionRank(b) - visionRank(a));
   const usable = ranked.filter((m) => !extractionAuthFailed.has(m.id));
   const base = usable.length > 0 ? usable : ranked; // stale cache shouldn't dead-end us
-  const pref = useUiStore.getState().visionModelPref;
   if (pref && pref !== 'auto') {
     const picked = vision.find((m) => m.id === pref);
     if (picked) return [picked, ...base.filter((m) => m.id !== pref)];
@@ -336,6 +340,7 @@ export async function extractImage(nodeId: string, attId: string, { automatic = 
   const vision = apiVisionModels(data?.models ?? []);
   if (!ownsCanvas() || signal?.aborted || vision.length === 0) return;
   const candidates = rankVision(vision);
+  if (!candidates.length) return;
 
   st.setAttachmentData(nodeId, attId, { isExtracting: true });
   const image = await normalizeImageForVision(att.content, att.type);
@@ -435,6 +440,7 @@ export async function recognizePdfPages(
   const vision = apiVisionModels(data?.models ?? []);
   if (vision.length === 0) return; // no vision model: the capabilities panel explains
   const candidates = rankVision(vision);
+  if (!candidates.length) return;
 
   const parts: string[] = [];
   let winner: string | undefined; // sticky: once a model works, keep it for the rest

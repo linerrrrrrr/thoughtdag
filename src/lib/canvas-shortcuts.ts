@@ -4,6 +4,10 @@ import { isImeComposing } from '../utils';
 type HistoryKeys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
 const usesCommandKey = /^(Mac|iPhone|iPad|iPod)/i.test(globalThis.navigator?.platform ?? '');
+
+export function hasAlignmentModifier(event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey'>) {
+  return usesCommandKey ? event.metaKey : event.ctrlKey;
+}
 function primaryShortcut(key: string, shift = false) {
   const chord = `${shift ? 'Shift+' : ''}${key}`;
   return {

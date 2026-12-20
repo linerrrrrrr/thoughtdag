@@ -208,7 +208,9 @@ try {
   for (const cancellation of ['Escape', 'pointercancel']) {
     const before = await read('a');
     await startDrag(handle('a', 'both'), 45, 35);
-    assert.notDeepEqual(geometry(await read('a')), geometry(before));
+    const preview = await page.evaluate(() => window.__rf.getNode('resize-a'));
+    assert.notDeepEqual(geometry(preview), geometry(before), 'The resize preview is visible during the gesture');
+    assert.deepEqual(geometry(await read('a')), geometry(before), 'Preview geometry stays out of the saved graph');
     if (cancellation === 'Escape') await page.keyboard.press('Escape');
     else await handle('a', 'both').evaluate(element => element.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: element.__testPointerId, pointerType: 'mouse' })));
     await page.mouse.up();

@@ -1,4 +1,5 @@
 import { useEffect, useId } from 'react';
+import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
 import { ChevronRight } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { apiVisionModels } from '../../lib/background-model';
@@ -47,7 +48,9 @@ export function DefaultModelSettings() {
       {!active && <option value="" disabled>{t(models.length ? 'settingsAI.chooseModel' : 'model.none')}</option>}
       {active && !models.some(model => model.id === active) && <option value={active} disabled>{displayModelName(active)}</option>}
       {sources.map(source => <optgroup key={source.key} label={[source.label, source.detail].filter(Boolean).join(' · ')}>
-        {source.models.map(model => <option key={model.id} value={model.id}>{modelName(model, source)}</option>)}
+        {source.models.map(model => <option key={model.id} value={model.id}>
+          {planAccountLabel(model.id) ? displayModelName(model.id, model.name) : modelName(model, source)}
+        </option>)}
       </optgroup>)}
     </select>
   </label>;
@@ -139,7 +142,7 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
         <select className={fieldStyle} value={visionModels.some(model => model.id === visionPref) ? visionPref : 'auto'}
           onChange={event => useUiStore.getState().setVisionModelPref(event.target.value)}>
           <option value="auto">{t('caps.visionAuto')}</option>
-          {visionModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          {visionModels.map(model => <option key={model.id} value={model.id}>{displayModelName(model.id, model.name)}</option>)}
         </select>
       </label> : <div className="settings-field-row">
         <span className="settings-field-title">{t('model.settingsImageModel')}</span>

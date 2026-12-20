@@ -14,7 +14,7 @@
 
 ## exe 分发与运行时配置
 
-安装版将 ThoughtDAG 前端、本机宿主和 Electron 窗口一起打包；文档服务仍是独立组件。在当前 `userData` 目录（与 `shell-prefs.json` 同级）放置 `office-config.json` 后，完全退出并重启应用即可生效，不需要重新编译 exe。该文件只接受版本、文档服务地址、共享密钥和专用回调监听等固定字段，由主进程传给后端；渲染进程只查询服务是否配置，不接收共享密钥。格式、优先级和完整示例见[安装版配置](https://github.com/linerrrrrrr/thoughtdag/blob/main/deploy/onlyoffice/README.md#installed-desktop-app)。
+安装版将 ThoughtDAG 前端、本机宿主和 Electron 窗口一起打包。连接独立服务时，在当前 `userData` 下放置 `office-server/office-config.json`，完全退出并重启应用即可生效。旧版根目录文件仍可单独读取。主进程只把固定的连接和回调字段传给后端，渲染进程不会收到共享密钥。详见[目录与归属规则](office-server-deployment.md#storage)和[安装版配置](https://github.com/linerrrrrrr/thoughtdag/blob/main/deploy/onlyoffice/README.md#installed-desktop-app)。
 
 界面内嵌不等于引擎离线化。官方 [DocsAPI](https://api.onlyoffice.com/docs/docs-api/usage-api/doceditor/) 加载文档服务提供的 iframe；[Nextcloud](https://github.com/ONLYOFFICE/onlyoffice-nextcloud) 和 [Seafile](https://manual.seafile.com/latest/extension/only_office/) 的标准接入同样保留独立文档服务。远端服务必须能够下载文件并回调专用入口，不能访问用户电脑自己的 `localhost`，也不能通过开放整个应用控制 API 来代替文件网关。
 

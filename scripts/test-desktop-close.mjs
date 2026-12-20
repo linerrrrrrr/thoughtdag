@@ -124,22 +124,149 @@ try {
   console.log('PASS installation failure after successful close is reported and releases the process');
 
   process.env.THOUGHTDAG_DISK_STORAGE = '0';
-  server = await createTestServer({ logLevel: 'warn', server: { hmr: false, watch: null } });
+  server = await createTestServer({ cacheDir: 'node_modules/.vite-desktop-close', logLevel: 'warn', server: { hmr: false, watch: null } });
   await server.listen();
   const { buffer } = await createDocxFixture('CLOSE');
   const name = '季度计划.docx';
   const realExit = process.platform === 'darwin' ? quit : close;
-  async function openEditedDocument(profile) {
+  async function openCanvas(profile) {
     const page = await launch(profile);
+    page.on('pageerror', error => console.error(error.message));
     await page.context().addInitScript(() => {
       localStorage.setItem('thoughtdag.seeded', 'yes');
       localStorage.setItem('thoughtdag.tutorialDone', '1');
       localStorage.setItem('thoughtdag.lang', 'zh');
     });
     await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [] } }));
-    await serveOfficeFixture(page, { saved: (await createDocxFixture('VERIFY-SAVED')).buffer });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId);
+    await page.evaluate(async () => {
+      window.__ui.setState({ tutorialOpen: false, releaseNotesOpen: false, panelOpen: false });
+      window.exitState = await import('/src/lib/window-exit.ts');
+      window.storageState = await import('/src/lib/persistence.ts');
+      window.promptShown = false;
+      new MutationObserver(records => {
+        if (records.some(record => [...record.addedNodes].some(node => node.matches?.('[data-window-exit]')))) window.promptShown = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    return page;
+  }
+  // Delay acknowledgement of the real IndexedDB transaction. This keeps
+  // the write pending deterministically, even on fast disks.
+  async function holdNextWrite(page) {
+    await page.evaluate(async () => {
+      await window.storageState.flushLocalSaves();
+      delete window.releaseWrite;
+      const target = 'thoughtdag:project:' + window.__projects.getState().activeId;
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (key === target) {
+          IDBObjectStore.prototype.put = put;
+          this.transaction.addEventListener('complete', event => {
+            event.stopImmediatePropagation();
+            window.releaseWrite = () => this.transaction.oncomplete(event);
+          }, { once: true });
+        }
+        return put.apply(this, arguments);
+      };
+    });
+  }
+  async function expectSilentWait(page, intent) {
+    await page.waitForFunction(expected => window.releaseWrite && window.exitState.exitReviewRequested()?.intent === expected,
+      intent, { polling: 50, timeout: 8000 });
+    assert.equal(await page.evaluate(() => window.storageState.getLocalSaveStatus()), 'saving');
+    assert.equal(await page.evaluate(() => window.promptShown), false);
+  }
+  async function releaseAndExit(page) {
+    const exited = waitForExit(shell.process());
+    await page.evaluate(() => window.releaseWrite());
+    await exited;
+    shell = undefined;
+  }
+
+  const canvas = await openCanvas('canvas-profile');
+  await canvas.evaluate(async () => {
+    window.__store.getState().setNodes([{ id: 'note', type: 'thought', position: { x: 230, y: 160 }, width: 460, height: 380,
+      dragHandle: '.drag-handle', data: { stepKind: 'markdown', question: '初稿', response: '', responses: [],
+        responseIndex: 0, tokenCount: 0, highlights: [], highlightMode: 'off', detailLevel: 'full' } }]);
+    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
+  });
+  const note = canvas.locator('.react-flow__node[data-id="note"]');
+  await note.waitFor();
+  await holdNextWrite(canvas);
+  await note.click({ position: { x: 110, y: 15 } });
+  assert.equal(await canvas.evaluate(() => window.__store.getState().selectedNodeId), 'note');
+  await realExit();
+  await expectSilentWait(canvas, 'close');
+  // A later background edit is still protected while the first save settles.
+  await canvas.evaluate(() => {
+    const state = window.__store.getState();
+    state.setNodes(state.nodes.map(node => ({ ...node, data: { ...node.data, question: '保留最后一次修改' } })));
+  });
+  await releaseAndExit(canvas);
+  const reopened = await openCanvas('canvas-profile');
+  assert.equal(await reopened.evaluate(() => window.__store.getState().nodes[0].data.question), '保留最后一次修改');
+  console.log('PASS a selection immediately followed by native close waits silently for the save and reopens intact');
+
+  await holdNextWrite(reopened);
+  await reopened.evaluate(() => {
+    window.__store.getState().setSelectedNodeId('note');
+    setTimeout(() => location.reload(), 0);
+  });
+  await expectSilentWait(reopened, null);
+  await reopened.evaluate(() => window.releaseWrite());
+  await reopened.waitForFunction(() => window.exitState && !window.exitState.exitReviewRequested());
+  assert.equal(await reopened.evaluate(() => window.promptShown), false);
+  await rm(receipt);
+  await holdNextWrite(reopened);
+  await reopened.evaluate(() => {
+    window.__store.getState().setSelectedNodeId(null);
+    return window.desktop.installUpdate();
+  });
+  await expectSilentWait(reopened, 'restart');
+  assert.equal(existsSync(receipt), false);
+  await releaseAndExit(reopened);
+  assert.deepEqual(JSON.parse(await readFile(receipt, 'utf8')), { windows: 0 });
+  console.log('PASS a blocked reload never exits the app, and restart waits for saving before installing');
+
+  const hidden = await openCanvas('hidden-profile');
+  await hidden.evaluate(() => window.desktop.tray?.({ on: true }));
+  await close();
+  assert.equal(await visible(), false);
+  await holdNextWrite(hidden);
+  await hidden.evaluate(() => window.__store.getState().setSelectedNodeId(null));
+  await quit();
+  await expectSilentWait(hidden, 'close');
+  assert.equal(await visible(), false, 'A tray quit must not reveal the window during a normal save');
+  await releaseAndExit(hidden);
+  console.log('PASS a hidden window finishes saving and exits without resurfacing');
+
+  const retry = await openCanvas('retry-profile');
+  await retry.evaluate(async () => {
+    await window.storageState.flushLocalSaves();
+    const target = 'thoughtdag:project:' + window.__projects.getState().activeId;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === target) {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Injected canvas write failure', 'QuotaExceededError');
+      }
+      return put.apply(this, arguments);
+    };
+    window.__store.getState().setSelectedNodeId(null);
+  });
+  await realExit();
+  const retryDialog = retry.locator('[data-window-exit]');
+  await retryDialog.getByText(/本地数据保存失败/).waitFor();
+  const retriedExit = waitForExit(shell.process());
+  await retryDialog.getByRole('button', { name: '重试', exact: true }).click();
+  await retriedExit;
+  shell = undefined;
+  console.log('PASS failed write requires a decision and a successful retry continues the original close');
+
+  async function openEditedDocument(profile) {
+    const page = await openCanvas(profile);
+    await serveOfficeFixture(page, { saved: (await createDocxFixture('VERIFY-SAVED')).buffer });
     await page.evaluate(({ name, content, size }) => {
       const attachment = { id: 'close-attachment', name, content, size, extractedText: 'CLOSE original document',
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
@@ -173,15 +300,28 @@ try {
   await reader.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
   assert.match(await review.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].editedText), /VERIFY-SAVED/);
   await review.evaluate(async () => { await (await import('/src/lib/persistence.ts')).flushLocalSaves(); });
+  assert.equal(await review.evaluate(() => window.exitState.exitReviewRequested()), null, 'Returning to the document cancels the exit');
   const savedExit = waitForExit(shell.process());
   await realExit(); await savedExit;
   shell = undefined;
   console.log('PASS native close lists an offscreen DOCX, opens the retained text and succeeds after saving');
 
+  const saveFile = await openEditedDocument('save-and-close-profile');
+  await saveFile.locator('[data-window-exit]').getByRole('button', { name: '关闭文件', exact: true }).click();
+  const saveAndExit = waitForExit(shell.process());
+  await saveFile.locator('[data-office-confirm-save]').click();
+  await saveAndExit;
+  shell = undefined;
+  const afterSave = await openCanvas('save-and-close-profile');
+  assert.match(await afterSave.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].editedText), /VERIFY-SAVED/);
+  const afterSaveExit = waitForExit(shell.process());
+  await realExit(); await afterSaveExit;
+  shell = undefined;
+  console.log('PASS saving the final document commits the revised attachment before automatically closing');
+
   const draft = await openEditedDocument('discard-profile');
   const dialog = draft.locator('[data-window-exit]');
   const discard = dialog.getByRole('button', { name: '放弃更改并关闭', exact: true });
-  const confirm = dialog.getByText('放弃未保存的更改？', { exact: true });
   const closeFile = dialog.getByRole('button', { name: '关闭文件', exact: true });
   assert.equal(await discard.count(), 0, 'Canvas-wide discard must not skip a document review');
   await closeFile.click();
@@ -193,13 +333,16 @@ try {
   await dialog.getByText(name, { exact: true }).waitFor();
   assert.equal(await draft.evaluate(async () => (await import('/src/lib/office-document-session.ts')).pendingOfficeSessions()[0].dirty), true);
   await closeFile.click();
+  const fileClosed = waitForExit(shell.process());
   await choice.locator('[data-office-discard]').click();
-  await dialog.getByRole('button', { name: '关闭窗口', exact: true }).waitFor();
-  assert.equal(await draft.evaluate(async () => (await import('/src/lib/office-document-session.ts')).pendingOfficeSessions().length), 0);
-  console.log('PASS a document must be reviewed separately, with focus on Cancel and Escape preserving the live draft');
+  await fileClosed;
+  shell = undefined;
+  console.log('PASS document review protects the draft on Escape and automatically closes after the final decision');
 
   // Only failed canvas writes allow a separate global discard decision.
-  await draft.evaluate(() => {
+  const failed = await openEditedDocument('write-failure-profile');
+  const failedDialog = failed.locator('[data-window-exit]');
+  await failed.evaluate(() => {
     const target = 'thoughtdag:project:' + window.__projects.getState().activeId;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
@@ -208,31 +351,36 @@ try {
     };
     window.__store.getState().setAttachmentData('close-node', 'close-attachment', { name: '待保存.docx' });
   });
-  await discard.click(); await confirm.waitFor();
-  assert.equal(await draft.evaluate(() => document.activeElement.textContent), '取消');
-  await draft.keyboard.press('Escape');
-  await confirm.waitFor({ state: 'detached' });
-  await discard.click(); await confirm.waitFor();
+  await failedDialog.getByText(/本地数据保存失败/).waitFor();
+  await failedDialog.getByRole('button', { name: '关闭文件', exact: true }).click();
+  await failed.locator('[data-office-discard]').click();
+  const discardFailed = failedDialog.getByRole('button', { name: '放弃更改并关闭', exact: true });
+  const confirmFailed = failedDialog.getByText('放弃未保存的更改？', { exact: true });
+  await discardFailed.click(); await confirmFailed.waitFor();
+  assert.equal(await failed.evaluate(() => document.activeElement.textContent), '取消');
+  await failed.keyboard.press('Escape');
+  await confirmFailed.waitFor({ state: 'detached' });
+  await discardFailed.click(); await confirmFailed.waitFor();
   // A background edit can finish while the person is reviewing the warning.
-  await draft.evaluate(async () => {
+  await failed.evaluate(async () => {
     window.__store.getState().setAttachmentData('close-node', 'close-attachment', { name: '修订计划.docx' });
     await (await import('/src/lib/persistence.ts')).flushLocalSaves().catch(() => {});
   });
-  await discard.click();
-  await dialog.getByRole('alert').getByText('待保存的内容已变化，请重新查看。', { exact: true }).waitFor();
+  await discardFailed.click();
+  await failedDialog.getByRole('alert').getByText('待保存的内容已变化，请重新查看。', { exact: true }).waitFor();
   // Another guard vetoes the approved attempt. The next close must ask again.
-  await discard.click(); await confirm.waitFor();
-  await draft.evaluate(() => window.addEventListener('beforeunload', event => {
+  await discardFailed.click(); await confirmFailed.waitFor();
+  await failed.evaluate(() => window.addEventListener('beforeunload', event => {
     window.otherVeto = true;
     event.preventDefault();
   }, { once: true }));
-  await discard.click();
-  await draft.waitForFunction(() => window.otherVeto);
-  await dialog.getByRole('button', { name: '留在窗口' }).click();
-  await realExit(); await dialog.waitFor();
-  await discard.click(); await confirm.waitFor();
+  await discardFailed.click();
+  await failed.waitForFunction(() => window.otherVeto);
+  await failedDialog.getByRole('button', { name: '留在窗口' }).click();
+  await realExit(); await failedDialog.waitFor();
+  await discardFailed.click(); await confirmFailed.waitFor();
   const discardedExit = waitForExit(shell.process());
-  await discard.click(); await discardedExit;
+  await discardFailed.click(); await discardedExit;
   shell = undefined;
   console.log('PASS explicit discard, focused cancellation, new changes and single-use approval after a native veto');
 } finally {

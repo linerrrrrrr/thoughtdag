@@ -3,6 +3,45 @@ import type { PdfAnnotation } from '../types';
 export type PageSelection = Pick<PdfAnnotation, 'page' | 'rects'> & { text: string };
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 
+/** Recover an older single-line highlight only when the exact quote has
+ * one plausible location on the same baseline. Never guess missing text,
+ * move manual rectangles, or join columns. The caller owns explicit saving. */
+export function alignLegacyPdfMarks(layer: HTMLElement, marks: PdfAnnotation[]) {
+  const repairs = new Map<PdfAnnotation, PdfAnnotation>();
+  const candidates = marks.filter(mark => !mark.textAligned && mark.kind !== 'note' && mark.rects.length === 1
+    && mark.text && mark.text.length >= 2 && /\p{Script=Han}/u.test(mark.text));
+  if (!candidates.length) return repairs;
+  const bounds = layer.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return repairs;
+  const spans = layer.querySelectorAll('[data-pdf-advance]');
+  const range = document.createRange();
+  for (const mark of candidates) {
+    const quote = mark.text!;
+    const [x, y, w, h] = mark.rects[0];
+    const matches: PdfAnnotation['rects'] = [];
+    for (const span of spans) {
+      const node = span.firstChild;
+      if (!(node instanceof Text)) continue;
+      for (let i = node.data.indexOf(quote); i >= 0; i = node.data.indexOf(quote, i + 1)) {
+        range.setStart(node, i);
+        range.setEnd(node, i + quote.length);
+        const rect = range.getBoundingClientRect();
+        const left = (rect.left - bounds.left) / bounds.width, top = (rect.top - bounds.top) / bounds.height;
+        const width = rect.width / bounds.width, height = rect.height / bounds.height;
+        if (left < 0 || top < 0 || left + width > 1 || top + height > 1
+          || Math.abs(top + height / 2 - y - h / 2) > h * .4 || Math.abs(height - h) > h * .4
+          || Math.abs(width - w) > w * .2 || Math.abs(left - x) > Math.max(w / quote.length, x * .12)) continue;
+        matches.push([left, top, width, height]);
+      }
+    }
+    if (matches.length !== 1) continue;
+    const [left, , width] = matches[0];
+    const drift = Math.max(Math.abs(left - x), Math.abs(left + width - x - w));
+    if (drift > .15 * w / quote.length) repairs.set(mark, { ...mark, rects: matches, textAligned: true });
+  }
+  return repairs;
+}
+
 /** Join touching runs on one baseline, preserving real gaps (e.g. columns). */
 function appendRun(boxes: Bounds[], box: Bounds, newLine: boolean) {
   const last = boxes.at(-1);

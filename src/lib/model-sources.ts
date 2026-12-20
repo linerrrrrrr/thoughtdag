@@ -2,15 +2,16 @@ import { AGENT_PROVIDER, AGENT_RUNTIMES, LIVE_RUNTIMES, agentTarget, runtimeLabe
 import { preferredAgentEffort, type AgentEffortDefaults } from './agent-effort';
 import type { ModelData, ModelInfo } from './use-models';
 import type { AgentTurnOptions } from '../types';
-import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
+import { parseApiConnectionModelId, planAccountLabel, planModel } from '../../runtime/api-model-sources.mjs';
 
 /** Old canvases can carry an upstream model id from before connections had their own ids. */
 export function catalogModel(models: readonly ModelInfo[], id?: string | null) {
   if (!id) return undefined;
-  return models.find(model => model.id === id) ?? models.find(model => model.modelId === id);
+  return models.find(model => model.id === id) ?? models.find(model => model.modelId === id && !planAccountLabel(model.id));
 }
 
 export function defaultModelId(data: ModelData | null, selected: string | null) {
+  if (planAccountLabel(selected)) return selected;
   return catalogModel(data?.models ?? [], selected)?.id ?? data?.default ?? null;
 }
 
@@ -75,8 +76,10 @@ export function groupBySource(models: ModelInfo[]) {
   const groups = new Map<string, ModelSource>();
   for (const model of models) {
     const agent = model.provider === AGENT_PROVIDER;
-    const label = agent ? runtimeLabelOf(model.id) : model.connectionName ? model.provider : model.sourceLabel || model.provider;
-    const key = agent ? `agent/${label}` : `api/${model.sourceId || model.provider}`;
+    const account = agent && planAccountLabel(model.id);
+    const label = agent ? [runtimeLabelOf(model.id), account].filter(Boolean).join(' · ')
+      : model.connectionName ? model.provider : model.sourceLabel || model.provider;
+    const key = agent ? `agent/${account ? model.sourceId : label}` : `api/${model.sourceId || model.provider}`;
     const group = groups.get(key);
     if (group) group.models.push(model);
     else groups.set(key, { key, label, detail: model.connectionName, agent, models: [model] });
@@ -86,6 +89,8 @@ export function groupBySource(models: ModelInfo[]) {
 
 /** Format a UI label while keeping the runtime's routing ID intact. */
 export function displayModelName(id: string, name?: string): string {
+  const account = planAccountLabel(id);
+  if (account) return [id.startsWith('codex/') && 'Agent', account, name && name !== id ? name : planModel(id)?.modelId].filter(Boolean).join(' · ');
   const target = agentTarget(id);
   if (target?.runtime !== 'codex') return name ?? parseApiConnectionModelId(id)?.modelId ?? id;
   const label = name ?? target.id;
@@ -97,5 +102,5 @@ export function modelName(model: ModelInfo, source: Pick<ModelSource, 'label' | 
   const name = model.name.endsWith(suffix) ? model.name.slice(0, -suffix.length) : model.name;
   const prefix = `${source.label} · `;
   const label = source.agent && name.startsWith(prefix) ? name.slice(prefix.length) : name;
-  return displayModelName(model.id, label);
+  return planAccountLabel(model.id) ? label : displayModelName(model.id, label);
 }

@@ -5,7 +5,7 @@ import { initNodePickerFixture } from './node-picker.mjs';
 
 /** Isolated browser, synthetic data only. Allow only static files from the
  * local Vite server. Never call the user's models or disk backend. */
-export async function withInteractionApp(test, onApi) {
+export async function withInteractionApp(test, onApi, { init, ...pageOptions } = {}) {
   const origin = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5173').origin;
   assert.match(origin, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
   const executablePath = process.env.CHROME_PATH ?? [chromium.executablePath(),
@@ -14,7 +14,7 @@ export async function withInteractionApp(test, onApi) {
   const browser = await chromium.launch({ headless: true, executablePath });
   try {
     const page = await browser.newPage({ viewport: { width: 1650, height: 1020 }, locale: 'zh-CN',
-      reducedMotion: 'reduce', serviceWorkers: 'block' });
+      reducedMotion: 'reduce', serviceWorkers: 'block', ...pageOptions });
     page.setDefaultTimeout(10000);
     const errors = [], writes = [];
     await page.routeWebSocket('**', ws => ws.close());
@@ -30,6 +30,7 @@ export async function withInteractionApp(test, onApi) {
     });
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(initNodePickerFixture);
+    if (init) await page.addInitScript(init);
     const response = await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 60000 });
     assert.ok(response?.ok(), 'Expected the local Vite test entry');
     await page.waitForFunction(() => window.__ui && window.__rf && window.__store?.persist.hasHydrated()

@@ -1,10 +1,9 @@
 // Read deployment credentials in the main process. The renderer only discovers
 // whether the local host is configured; it never receives this file or secret.
 const fs = require('node:fs/promises');
-const path = require('node:path');
 const { isIP } = require('node:net');
 
-const FILE_NAME = 'office-config.json';
+const { connectionFile, officeServerPaths } = require('./office-paths.cjs');
 const MAX_BYTES = 64 * 1024;
 const FIELDS = new Set(['version', 'url', 'internalUrl', 'jwtSecret', 'callbackBaseUrl', 'callbackHost', 'callbackPort']);
 
@@ -25,7 +24,12 @@ function endpoint(value, file, field) {
 }
 
 async function loadDesktopOfficeEnvironment(userDataDirectory) {
-  const file = path.join(userDataDirectory, FILE_NAME);
+  let file;
+  try { file = await connectionFile(userDataDirectory); }
+  catch {
+    const { connection, legacyConnection } = officeServerPaths(userDataDirectory);
+    throw configurationError(connection, 'Check the service directory and permissions. Keep only one configuration, including the legacy path ' + legacyConnection + '.');
+  }
   let source;
   try {
     const stat = await fs.lstat(file);

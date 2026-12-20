@@ -29,6 +29,8 @@ interface DesktopBridge {
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
   pageZoom?: { factor: () => number; step: (direction: -1 | 0 | 1) => void };
   closeWindow?: () => Promise<void>;
+  waitForCloseIntent?: () => Promise<'close' | 'restart' | null>;
+  showWindow?: () => void;
   setWaiting?: (notice: WaitingNotice | null) => void;
   onWaitingAction?: (cb: (action: WaitingAction) => void) => () => void;
   getPathForFile?: (file: File) => string;

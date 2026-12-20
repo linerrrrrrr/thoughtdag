@@ -1,4 +1,6 @@
 import express from 'express';
+import { toSdkPrompt } from './runtime/api-prompt.mjs';
+import { mountPlanChat } from './runtime/plan-chat.mjs';
 import { apiCatalogModel, apiProviderCatalog, parseApiConnectionModelId } from './runtime/api-model-sources.mjs';
 import cors from 'cors';
 import { streamText, generateText, tool, stepCountIs, smoothStream } from 'ai';
@@ -45,6 +47,7 @@ for (const envFile of ['.env.local', '.env']) {
 const ZHIPU_KEY = process.env.ZHIPU_API_KEY;
 const QWEN_KEY = process.env.DASHSCOPE_API_KEY;
 const PORT = Number(process.env.PORT) || 3001;
+const HOST = process.env.HOST || '127.0.0.1';
 
 // Optional dependency: poppler's pdftoppm renders PDF pages as images for Vision.
 // Without it, PDF attachments fall back to extracted text only.
@@ -233,49 +236,6 @@ function resolveModel(modelId, hasImages, reqProviders) {
     if (found) return { entry: found[1], id: found[0], reroutedFrom: pickedId };
   }
   return { entry, id: pickedId };
-}
-
-// Convert our wire format ({role, content}[] + images[]) to AI SDK inputs.
-// Standard requests add a base directive: models default to their
-// training-cutoff sense of "now" (bad for temporal questions and search
-// decisions), drift into English on weak models, and would otherwise echo
-// the canvas' provenance markers back into answers.
-function baseDirective() {
-  return [
-    `Current date: ${new Date().toISOString().slice(0, 10)}.`,
-    'Respond in the language of the latest user message unless asked otherwise.',
-    'Bracketed markers such as [Markdown], [Reference: …], [Link snapshot: …], [Important]…[/Important] and [Stale: …] are provenance labels attached to your context by the canvas. Use them to judge where information came from and how much to trust it; never repeat the markers themselves in your answer.',
-  ].join(' ');
-}
-
-// System messages are lifted into the top-level `system` option (AI SDK v7
-// rejects system roles inside `messages`); images attach to the last user
-// message, like the previous pi-ai bridge.
-function toSdkPrompt(messages, images, explicitContextOnly = false) {
-  const systemParts = [];
-  const out = [];
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i];
-    if (m.role === 'system') {
-      systemParts.push(m.content);
-      continue;
-    }
-    const isLastUser = i === messages.length - 1 && m.role === 'user';
-    if (isLastUser && images && images.length > 0) {
-      out.push({
-        role: 'user',
-        content: [
-          { type: 'text', text: m.content },
-          // 'file' parts — the 'image' part type is deprecated in AI SDK v7
-          ...images.map((img) => ({ type: 'file', data: img.data, mediaType: img.mimeType || 'image/png' })),
-        ],
-      });
-    } else {
-      out.push({ role: m.role, content: m.content });
-    }
-  }
-  const system = (explicitContextOnly ? systemParts : [baseDirective(), ...systemParts]).join('\n\n') || undefined;
-  return { system, messages: out };
 }
 
 // ─── Web search tool (Zhipu Web Search API, ¥0.01/query) ───────
@@ -642,6 +602,13 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   });
 }
 app.use(express.json({ limit: '50mb' })); // Support image uploads
+const planChat = mountPlanChat(app, {
+  installation: process.env.THOUGHTDAG_PACKAGED_HOME || projectRoot, host: HOST, port: PORT,
+  onSignOut(id) {
+    agentsHttp?.signOut(id);
+    process.parentPort?.postMessage({ type: 'plan-sign-out', id });
+  },
+});
 
 // ── agent runtimes and the other agents' session files, when this server
 // runs on the person's machine (the desktop shell has its own road; the
@@ -653,7 +620,7 @@ app.all(/^\/api\/local\/.*/, async (req, res) => {
   if (!handled) res.status(404).json({ error: 'not found' });
 });
 app.all(/^\/api\/agents\/.*/, async (req, res) => {
-  if (!agentsHttp) agentsHttp = localRequire('./runtime/agents/http.cjs').createAgentsHttp({ log: (line) => console.log(line) });
+  if (!agentsHttp) agentsHttp = localRequire('./runtime/agents/http.cjs').createAgentsHttp({ log: (line) => console.log(line), planChat });
   const handled = await agentsHttp.handle(req, res, req.path.replace(/^\/api/, ''), req.body ?? null);
   if (!handled) res.status(404).json({ error: 'not found' });
 });
@@ -885,7 +852,9 @@ function modelsPayload() {
   };
 }
 
-app.get('/api/models', (req, res) => res.json(modelsPayload()));
+app.get('/api/models', async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await planChat.catalog(req, modelsPayload()));
+});
 
 // Browser-configured providers are supplied with each request. Their keys
 // live in application settings (browser storage or the configured local
@@ -986,7 +955,7 @@ async function modelsPayloadFor(providers) {
 }
 
 app.post('/api/runtime-providers', async (req, res) => {
-  res.json(await modelsPayloadFor(req.body?.providers));
+  res.set('Cache-Control', 'no-store').json(await planChat.catalog(req, await modelsPayloadFor(req.body?.providers)));
 });
 
 // Legacy single-OpenRouter-key endpoint: a thin shim so keys stored by
@@ -1392,7 +1361,6 @@ if (process.env.SERVE_DIST) {
 // Loopback ONLY by default: this process can spawn subprocesses, so it must
 // never be reachable from the network. Opt into LAN exposure explicitly with
 // HOST=0.0.0.0 (understanding the risk) — the default keeps it on 127.0.0.1.
-const HOST = process.env.HOST || '127.0.0.1';
 const httpServer = app.listen(PORT, HOST, () => {
   console.log(`ThoughtDAG proxy (Vercel AI SDK) running on http://localhost:${PORT}`);
   console.log(`Models: ${Object.keys(modelRegistry).join(', ')}`);
@@ -1401,5 +1369,7 @@ const httpServer = app.listen(PORT, HOST, () => {
   }
 });
 httpServer.once('close', nodeRunHost.close);
+httpServer.once('close', planChat.close);
+httpServer.once('close', () => agentsHttp?.shutdown());
 httpServer.once('close', officeHost.close);
 if (officeAssets) httpServer.once('close', officeAssets.close);

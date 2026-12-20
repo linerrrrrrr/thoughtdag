@@ -21,7 +21,7 @@ const longOutput = 'raw-output-'.repeat(16000);
 let checks = 0;
 const check = (name, fn) => { fn(); console.log(`ok ${++checks} - ${name}`); };
 
-function harness({ failInjection = false, noFile = false, hold = false } = {}) {
+function harness({ failInjection = false, noFile = false, hold = false, plan, wrongProvider = false } = {}) {
   const requests = [];
   const threads = new Map();
   const queuedTurns = [];
@@ -49,6 +49,7 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
   const spawn = () => {
     client = new EventEmitter();
     client.stdout = new EventEmitter(); client.stderr = new EventEmitter();
+    client.stderr.resume = () => {};
     client.kill = () => client.emit('exit', 0);
     client.stdin = { write(line) {
       const request = JSON.parse(line); requests.push(request);
@@ -65,8 +66,9 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
         const file = noFile ? null : path.join(fixture, `${id}-${Date.now()}-${Math.random()}.jsonl`);
         const thread = { id, path: file, status: { type: 'idle' } };
         if (file) writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id, dynamic_tools: request.params.dynamicTools } }) + '\n');
-        threads.set(id, thread); answer({ thread });
+        threads.set(id, thread); answer({ thread, modelProvider: wrongProvider ? 'native' : request.params.modelProvider });
       } else if (request.method === 'thread/read' || request.method === 'thread/resume') answer({
+        modelProvider: request.params.modelProvider,
         thread: threads.get(request.params.threadId), sandbox: { type: 'workspaceWrite', writableRoots: [fixture], networkAccess: false },
       });
       else if (request.method === 'thread/inject_items') {
@@ -93,7 +95,8 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
   };
   const loaded = { exports: {} };
   vm.runInNewContext(readFileSync(runtimePath, 'utf8'), {
-    module: loaded, exports: loaded.exports, Buffer, process, setTimeout, clearTimeout, setInterval, clearInterval,
+    // The user's CLI settings must not override this fixture's model defaults.
+    module: loaded, exports: loaded.exports, Buffer, process: { env: { CODEX_HOME: fixture } }, setTimeout, clearTimeout, setInterval, clearInterval,
     require(name) {
       if (name === 'node:child_process') return { spawn };
       if (name === './where.cjs') return { createLocator: () => async () => ({ path: path.join(fixture, 'codex.exe') }), childEnv: () => ({}) };
@@ -101,7 +104,7 @@ function harness({ failInjection = false, noFile = false, hold = false } = {}) {
       return runtimeRequire(name);
     },
   }, { filename: runtimePath });
-  const runtime = loaded.exports.createCodexRuntime();
+  const runtime = loaded.exports.createCodexRuntime({ plan });
   const run = async (req) => {
     const events = [];
     let resolve;
@@ -281,5 +284,37 @@ try {
   });
   parallel.finishPending(); await Promise.all([a.done, b.done]);
 } finally { parallel.runtime.shutdown(); }
+
+const plan = { id: 'plan_1_00000000-0000-0000-0000-000000000001', token: 'fixture-access-token' };
+const model = { id: 'test-model', provider: plan.id };
+for (const wrongProvider of [false, true]) {
+  const shared = harness({ plan, wrongProvider });
+  try {
+    const start = await shared.run({ model });
+    await start.done;
+    if (wrongProvider) {
+      check('a provider mismatch stops the turn before inference', () => {
+        assert.ok(start.events.some(event => event.type === 'run_error' && event.message === 'plan:unavailable'));
+        assert.ok(!shared.requests.some(request => request.method === 'turn/start'));
+      });
+      continue;
+    }
+    const session = start.events.findLast(event => event.nativeHistory);
+    const prefix = [...upstream, ...session.nativeHistory.items];
+    const base = { threadId: session.sessionId, turnId: session.turnId, sessionFile: session.sessionFile,
+      checkpoint: session.nativeHistory.checkpoint, itemCount: prefix.length };
+    const followup = await shared.run({ model, codexHistory: history(prefix, { base }) });
+    await followup.done;
+    check('a shared account stays pinned across native start, resume and session attribution', () => {
+      assert.equal(shared.requests.find(r => r.method === 'initialize').params.clientInfo.name, 'ThoughtDAG');
+      for (const method of ['thread/start', 'thread/resume']) {
+        assert.equal(shared.requests.find(r => r.method === method).params.modelProvider, 'openai_chatgpt_plan');
+      }
+      assert.equal(session.model.provider, plan.id);
+      assert.ok(followup.events.some(event => event.type === 'session' && event.continued && event.model.provider === plan.id));
+      assert.ok(!JSON.stringify([shared.requests, start.events, followup.events]).includes(plan.token));
+    });
+  } finally { shared.runtime.shutdown(); }
+}
 
 console.log(`${checks} native history checks passed`);

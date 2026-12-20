@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FileDown, FileUp, Folder, Grid2X2, Inbox, LayoutList, LibraryBig, PanelLeft, Plus, Search, Undo2, X } from 'lucide-react';
+import { ChevronRight, FileDown, FileUp, Folder, Grid2X2, Inbox, LayoutList, LibraryBig, Plus, Search, Undo2, X } from 'lucide-react';
 import { fmt, t as translate, useT } from '../i18n';
 import { duplicateLibraryCanvas, importLibraryCanvas } from '../lib/canvas-library-files';
 import { toast } from '../lib/ui-store';
@@ -37,8 +37,6 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const [expanded, setExpanded] = useState(() => new Set(['', ...(activeFolder ? [activeFolder] : [])]));
   const [view, setView] = useState<'folders' | 'flat'>('folders');
   const [query, setQuery] = useState('');
-  const [mobileNav, setMobileNav] = useState(false);
-  const [navCollapsed, setNavCollapsed] = useState(false);
   const [action, setAction] = useState<LibraryAction | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [entering, setEntering] = useState(false);
@@ -51,13 +49,13 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const [status, setStatus] = useState('');
   const dragDepth = useRef(0), importingRef = useRef(false), enteringRef = useRef(false), organizingRef = useRef(false), workingRef = useRef(false);
   const internalDrag = useRef<LibraryDrag | null>(null);
+  const clickedCreateSlot = useRef(false);
   const cancelDrag = useRef<() => void>(() => {});
   const cancelSidebarDrag = useRef<(() => void) | null>(null);
   const pickerDestination = useRef<string | null>(null);
-  const pageRef = useRef<HTMLDivElement>(null), mainRef = useRef<HTMLElement>(null), navRef = useRef<HTMLElement>(null);
-  const navButton = useRef<HTMLButtonElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null), mainRef = useRef<HTMLElement>(null);
   const previewOpener = useRef<HTMLElement | null>(null), actionOpener = useRef<HTMLElement | null>(null);
-  const navigationHandoff = useRef(false), input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   // A move can remove the original opener. Never restore focus to a hidden or
   // detached card; the collection remains a usable fallback.
   const focusTarget = (opener: RefObject<HTMLElement | null>) => ({
@@ -69,15 +67,10 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const closeLibrary = () => { if (!enteringRef.current) onClose(); };
   useDismissableLayer({ open: true, refs: [pageRef], modal: true, dismissOnOutside: false, dismissOnEscape: !entering,
     restoreFocusRef: triggerRef, onDismiss: closeLibrary });
-  useDismissableLayer({ open: mobileNav, refs: [navRef], modal: true, restoreFocusRef: navButton,
-    get restoreFocus() { return !navigationHandoff.current; },
-    dismissOnOutside: false, onDismiss: () => setMobileNav(false) });
-  const resize = useCanvasLibraryResize({ pageRef, mainRef, collapsed: navCollapsed,
+  const resize = useCanvasLibraryResize({ pageRef, mainRef,
     disabled: busy || !!action || !!previewId, onBeforeResize: () => cancelDrag.current() });
-  const narrowNav = resize.narrow;
 
   useEffect(() => { void refreshProjectIndex().catch(() => setStatus(translate('library.loadFailed'))); }, []);
-  useEffect(() => { if (!narrowNav) setMobileNav(false); }, [narrowNav]);
   useEffect(() => { if (scope && scope !== ARCHIVED_SCOPE && !folders.some(folder => folder.id === scope)) setScope(null); }, [folders, scope]);
   useEffect(() => { if (previewId && !projects.some(project => project.id === previewId)) setPreviewId(null); }, [projects, previewId]);
 
@@ -95,7 +88,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     return result;
   }, [visible, folders]);
   const selected = folders.find(folder => folder.id === scope);
-  const name = selected?.name ?? t(archived ? 'library.archived' : scope === '' ? 'library.unfiled' : 'library.all');
+  const name = selected?.name ?? t(archived ? 'library.archived' : scope === '' ? 'library.unfiled' : 'library.title');
   const scopedMembers = useMemo(() => archived ? archivedProjects : scope === null ? visible : grouped.get(scope) ?? [],
     [archived, archivedProjects, scope, visible, grouped]);
   const needle = query.trim().toLocaleLowerCase();
@@ -120,23 +113,19 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     cancelDrag.current(); setScope(id); setQuery('');
     mainRef.current?.scrollTo({ top: 0, behavior: 'instant' });
     if (id !== null && id !== ARCHIVED_SCOPE) setExpanded(before => new Set(before).add(id));
-    if (mobileNav) requestAnimationFrame(() => navButton.current?.focus({ preventScroll: true }));
-    setMobileNav(false);
   };
   const toggleExpanded = (id: string) => setExpanded(before => {
     const next = new Set(before); if (next.has(id)) next.delete(id); else next.add(id); return next;
   });
   const showPreview = (id: string, opener: HTMLElement | null) => {
     if (busy) return;
-    previewOpener.current = mobileNav ? navButton.current : opener;
-    navigationHandoff.current = mobileNav;
-    setMobileNav(false); setPreviewId(id);
+    previewOpener.current = opener;
+    setPreviewId(id);
   };
   const showAction = (next: LibraryAction, opener: HTMLElement | null) => {
     if (busy) return;
-    actionOpener.current = mobileNav ? navButton.current : opener;
-    navigationHandoff.current = mobileNav;
-    setMobileNav(false); setAction(next);
+    actionOpener.current = opener;
+    setAction(next);
   };
   const openCanvas = async (id: string) => {
     if (enteringRef.current || busy || useProjects.getState().switching) return;
@@ -200,8 +189,25 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     await setProjectArchived(id, false);
     setStatus(fmt(t('library.restoredCanvas'), { name: projectById.get(id)?.name ?? '' }));
   });
+  const quickCreateDisabled = dragDisabled || magnetic.active || fileDragging;
+  // The first click can replace the button with a live card before the
+  // second click of the same gesture reaches the grid.
+  const guardCreateClick = (event: MouseEvent) => {
+    if (event.detail <= 1) clickedCreateSlot.current = false;
+    else if (clickedCreateSlot.current) {
+      event.preventDefault(); event.stopPropagation();
+    }
+  };
+  const createUntitled = (folderId: string | null) => {
+    if (quickCreateDisabled) return;
+    void runWork(async () => {
+      const id = await createProject(t('library.untitledCanvas'), 'chat', { folderId, activate: false });
+      setQuery(''); setExpanded(before => new Set(before).add(folderId ?? ''));
+      requestAnimationFrame(() => pageRef.current?.querySelector<HTMLButtonElement>(`[data-canvas-library-card="${CSS.escape(id)}"] .canvas-library-card-open`)?.focus({ preventScroll: true }));
+    });
+  };
   const createAtBlank = (event: MouseEvent<HTMLElement>) => {
-    if (archived || busy || magnetic.active || resize.active || action || previewId || event.button !== 0) return;
+    if (quickCreateDisabled || event.button !== 0) return;
     const target = event.target;
     if (!(target instanceof HTMLElement) || target.closest('button, input, textarea, select, a, h1, h2, nav, [data-canvas-library-card], [data-editor]')) return;
     if (!target.matches('main, [data-collection-part="groups"], [data-collection-part="section"], .canvas-library-grid, .canvas-library-empty')) return;
@@ -211,13 +217,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     if (event.clientX >= bounds.left + scrollport.clientWidth * scale) return;
     event.preventDefault(); event.stopPropagation();
     const section = target.closest<HTMLElement>('[data-library-section-folder]');
-    const folderId = section ? section.dataset.librarySectionFolder || null : destination;
-    void runWork(async () => {
-      const id = await createProject(t('library.untitledCanvas'), 'chat', { folderId, activate: false });
-      setQuery(''); setExpanded(before => new Set(before).add(folderId ?? ''));
-      setStatus(fmt(t('library.createdCanvas'), { folder: folderName(folderId) }));
-      requestAnimationFrame(() => pageRef.current?.querySelector<HTMLButtonElement>(`[data-canvas-library-card="${CSS.escape(id)}"] .canvas-library-card-open`)?.focus({ preventScroll: true }));
-    });
+    createUntitled(section ? section.dataset.librarySectionFolder || null : destination);
   };
 
   // Folder ordering keeps the native list gesture. Canvas gestures use the
@@ -266,19 +266,17 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     onDragOver={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}
     onDrop={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}>
     <div ref={pageRef} style={resize.style} data-cursor="neutral"
-      className={`canvas-library-page${narrowNav ? ' is-nav-drawer' : navCollapsed ? ' is-nav-collapsed' : ''}${mobileNav ? ' is-nav-open' : ''}`}
+      className={resize.stacked ? 'canvas-library-page is-stacked' : 'canvas-library-page'}
       role="dialog" aria-modal="true" aria-label={t('library.title')} tabIndex={-1}>
-      {mobileNav && <button type="button" className="canvas-library-backdrop" data-tooltip="" aria-label={t('common.close')} onClick={() => setMobileNav(false)} />}
-      <CanvasLibrarySidebar navRef={navRef} projects={visible} folders={folders} grouped={grouped} activeId={activeId}
+      <CanvasLibrarySidebar projects={visible} folders={folders} grouped={grouped} activeId={activeId}
         scope={scope} expanded={expanded} busy={busy} drop={folderDrop} onScope={selectScope} onToggle={toggleExpanded}
-        dragDisabled={dragDisabled || (narrowNav ? !mobileNav : navCollapsed)} cancelDragRef={cancelSidebarDrag}
+        dragDisabled={dragDisabled} cancelDragRef={cancelSidebarDrag}
         onPlaceCanvas={placeCanvas} onCanvasDragError={fail}
         onBack={closeLibrary} backDisabled={entering} archivedCount={archivedProjects.length} archivedActive={archived} onArchived={() => selectScope(ARCHIVED_SCOPE)}
         onOpen={id => void openCanvas(id)} onMove={(id, opener) => showAction({ type: 'move', projectId: id }, opener)}
         onNewFolder={opener => showAction({ type: 'new-folder' }, opener)}
         onRenameFolder={(id, opener) => showAction({ type: 'rename-folder', folderId: id }, opener)}
-        onReorderFolder={reorderFolder} onCollapse={() => { cancelSidebarDrag.current?.(); setNavCollapsed(true); requestAnimationFrame(() => navButton.current?.focus()); }}
-        onCloseMobile={() => { cancelSidebarDrag.current?.(); setMobileNav(false); }} onDragStart={startInternalDrag} onDragEnd={endInternalDrag}
+        onReorderFolder={reorderFolder} onDragStart={startInternalDrag} onDragEnd={endInternalDrag}
         onDragOver={dragOverFolder} onDrop={dropOnFolder} onDragLeave={event => {
           if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFolderDrop(null);
         }} />
@@ -301,36 +299,28 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
           event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setFileDragging(false);
           if (!archived) void importFiles(Array.from(event.dataTransfer.files), destination);
         }}>
-        <div className="canvas-library-path"><nav className="canvas-library-breadcrumb" aria-label={t('library.navigation')}>
-          <button type="button" ref={navButton} className="canvas-library-button canvas-library-nav-toggle" data-library-nav-toggle
-            aria-expanded={narrowNav ? mobileNav : !navCollapsed} onClick={() => {
-              navigationHandoff.current = false;
-              if (narrowNav) setMobileNav(before => !before);
-              else { setNavCollapsed(false); requestAnimationFrame(() => navRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })); }
-            }}><PanelLeft size={16} />{t('library.navigation')}</button>
-          <button type="button" className="canvas-library-crumb" onClick={() => selectScope(null)}>
-            <LibraryBig size={16} aria-hidden />{t('library.title')}
-          </button>
-          {scope !== null && <><ChevronRight size={14} /><span className="truncate" data-tooltip={name} data-tooltip-overflow>{name}</span></>}
-        </nav>
-          {(status || undoReceipt) && <div role="status" aria-live="polite" className="canvas-library-status text-control">
-            <span data-tooltip={status} data-tooltip-overflow>{status}</span>
-            {undoReceipt && <button type="button" className="canvas-library-button" data-library-undo disabled={busy} onClick={() => void undoOrganization()}>
-              <Undo2 size={15} />{t('library.undoOrganization')}</button>}
-          </div>}
-        </div>
-        <div className="canvas-library-groups" data-collection-part="groups">
+        <div className="canvas-library-groups" data-collection-part="groups"
+          onClickCapture={guardCreateClick} onDoubleClickCapture={guardCreateClick}>
           <header className="canvas-library-header">
-            <div className="canvas-library-titlebar"><div className="canvas-library-title">
-              <h1 id={pageTitleId} data-collection-part="title">{name}</h1>
-              <span className="canvas-library-count" data-collection-part="metadata">{fmt(t('library.count'), { n: scopedMembers.length })}</span>
-            </div><div className="canvas-library-actions">
-              {!archived && <><button type="button" data-library-upload data-collection-part="utility" className="canvas-library-button canvas-library-import"
-                disabled={busy} aria-busy={importing} onClick={() => { pickerDestination.current = destination; input.current?.click(); }}>
-                <FileUp size={16} />{t(importing ? 'library.importing' : 'library.import')}</button>
-              <button type="button" data-library-new-canvas data-collection-part="primary-action" disabled={busy}
-                onClick={event => showAction({ type: 'new-canvas', folderId: destination }, event.currentTarget)}><Plus size={16} />{t('switcher.newCanvas')}</button></>}
-            </div></div>
+            <div className="canvas-library-path">
+              <nav className="canvas-library-breadcrumb" aria-label={t('library.title')}>
+                {scope === null ? <LibraryBig size={22} aria-hidden /> : <>
+                  <button type="button" className="canvas-library-crumb" onClick={() => selectScope(null)}
+                    aria-label={t('library.title')} data-tooltip-icon-only>
+                    <LibraryBig size={16} aria-hidden /><span>{t('library.title')}</span>
+                  </button>
+                  <ChevronRight size={16} aria-hidden />
+                </>}
+                <h1 id={pageTitleId} data-collection-part="title" aria-current="page">{name}</h1>
+              </nav>
+              {!archived && <div className="canvas-library-actions">
+                <button type="button" data-library-upload data-collection-part="utility" className="canvas-library-button canvas-library-import"
+                  disabled={busy} aria-busy={importing} onClick={() => { pickerDestination.current = destination; input.current?.click(); }}>
+                  <FileUp size={16} />{t(importing ? 'library.importing' : 'library.import')}</button>
+                <button type="button" data-library-new-canvas data-collection-part="primary-action" disabled={busy}
+                  onClick={event => showAction({ type: 'new-canvas', folderId: destination }, event.currentTarget)}><Plus size={16} />{t('switcher.newCanvas')}</button>
+              </div>}
+            </div>
             <div className="canvas-library-toolbar">
               {scope === null && <div className="canvas-library-view" role="group" aria-label={t('library.viewMode')}>
                 <button type="button" className="canvas-library-button" data-library-view="folders" aria-pressed={view === 'folders'}
@@ -349,6 +339,11 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
                 const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void importFiles(files, pickerDestination.current);
               }} />
             </div>
+            {(status || undoReceipt) && <div role="status" aria-live="polite" className="canvas-library-status text-control">
+              <span data-tooltip={status} data-tooltip-overflow>{status}</span>
+              {undoReceipt && <button type="button" className="canvas-library-button" data-library-undo disabled={busy} onClick={() => void undoOrganization()}>
+                <Undo2 size={15} />{t('library.undoOrganization')}</button>}
+            </div>}
             {fileDragging && <p className="canvas-library-file-drop text-control">{fmt(t('library.dropHint'), { name: destinationName })}</p>}
           </header>
           {sections.map((section, index) => {
@@ -356,6 +351,10 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
             // Only cap the rendered row. Dragging, search and navigation use the complete folder.
             const stacked = showGrouped && ids.length > Math.min(3, resize.columns);
             const row = stacked ? ids.slice(0, resize.columns - 1) : ids;
+            // Keep intermediate folder previews on one row. A full final grid
+            // naturally puts the create button at the start of the next row.
+            const showCreateSlot = !archived && !stacked && row.length > 0
+              && (row.length < resize.columns || index === sections.length - 1);
             // Prefer the next three canvases, filling the back of a short stack from the row.
             const stackIds = stacked ? ids.slice(0, row.length + 3).slice(-3).reverse() : [];
             return <section key={section.id} data-collection-part="section" aria-labelledby={`${resultsId}-${index}`}
@@ -396,6 +395,13 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
                   projects={stackIds.flatMap(id => projectById.get(id) ?? [])}
                   activeId={activeId} current={!!activeId && !row.includes(activeId) && ids.includes(activeId)}
                   drop={magnetic.hoverFolderId === section.id} onOpen={() => selectScope(section.id)} />}
+                {showCreateSlot && <button type="button" className="canvas-library-create-slot" data-library-create-slot
+                  disabled={quickCreateDisabled} onClick={event => {
+                    clickedCreateSlot.current = event.detail > 0;
+                    createUntitled(section.folderId ?? destination);
+                  }}>
+                  <Plus size={24} aria-hidden />{t('switcher.newCanvas')}
+                </button>}
                 {!ids.length && !showGrouped && <p>{t(needle ? 'library.noSearchResults' : 'library.emptyFolder')}</p>}
               </div>
             </section>;

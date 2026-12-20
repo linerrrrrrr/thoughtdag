@@ -16,4 +16,4 @@
 
 以下文档规定待实现行为与验收标准，不代表当前产品已提供相应能力。
 
-- [画布辅助线系统设计](../../reference/canvas-alignment-guides.md)：正式设计，待实现。
+- [画布辅助线系统设计](../../reference/canvas-alignment-guides.md)记录临时吸附的实现和验收，以及手动参考线设计。

@@ -1,7 +1,7 @@
 import type { Attachment, ThoughtData, ThoughtNode } from '../../types';
 import { pixelDimension, recordedNodeWidth } from '../node-content-height';
 import { restoreQueue, serializeQueue, pauseQueue, lockedPromptIds } from './model';
-import type { QueueDockDocument, QueueRect } from './geometry';
+import { translateQueueWithOwner, type QueueDockDocument, type QueuePoint, type QueueRect } from './geometry';
 import type { AttachmentRef, PromptItem, QueueDocument, QueueState, RunIdentity, RunObservation } from './types';
 
 export interface PromptQueueEntry {
@@ -148,7 +148,9 @@ export function sameQueueDrafts(left?: PromptQueueEntries, right?: PromptQueueEn
   return a.length === b.length && a.every(id => right?.[id] && sameDrafts(left![id], right[id]));
 }
 
-export function restoreQueueDrafts(target: PromptQueueEntries = {}, live: PromptQueueEntries = {}): PromptQueueEntries {
+export function restoreQueueDrafts(target: PromptQueueEntries = {}, live: PromptQueueEntries = {}, ownerMovement?: (id: string) => {
+  before: QueuePoint; after: QueuePoint;
+} | undefined): PromptQueueEntries {
   if (target === live) return live;
   const result = { ...target };
   for (const [id, current] of Object.entries(live)) {
@@ -161,7 +163,10 @@ export function restoreQueueDrafts(target: PromptQueueEntries = {}, live: Prompt
     const document = paused.document;
     if (!saved && !Object.keys(document.attempts).length) continue;
     if (lockedPromptIds(paused).size) {
-      result[id] = { ...current, state: paused };
+      const movement = current.dock.anchor.side !== 'bottom' ? ownerMovement?.(document.ownerNodeId) : undefined;
+      const dock = movement ? { ...current.dock,
+        rowOrigin: translateQueueWithOwner(current.dock.rowOrigin, movement.before, movement.after) } : current.dock;
+      result[id] = { dock, state: paused };
       continue;
     }
     const previous = saved?.state.document;

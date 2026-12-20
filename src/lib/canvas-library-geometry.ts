@@ -108,14 +108,13 @@ export interface LibraryPanelMetrics {
   edge: number;
   border: number;
   compact: boolean;
-  collapsed: boolean;
 }
 export interface LibraryPanelWidths {
   nav: number;
   panel: number;
   navMin: number;
   navMax: number;
-  narrow: boolean;
+  stacked: boolean;
   columns: number;
 }
 
@@ -127,26 +126,23 @@ export function libraryNavPreference(stored: unknown): number | undefined {
   return typeof navWidth === 'number' && Number.isFinite(navWidth) && navWidth > 0 ? navWidth : undefined;
 }
 
-/** Reserve the grid before allocating the directory. Round the collection
- * alone so even fractional pointer deltas move both edges by the same amount. */
+/** Reserve the directory before counting full tracks. Keep the track count
+ * independent of the saved width and live divider gesture. */
 export function constrainLibraryPanels(preferredNav: number | undefined, metrics: LibraryPanelMetrics): LibraryPanelWidths {
-  const { viewport, peek, cardWidth, gap, divider, compact, collapsed } = metrics;
-  const scale = metrics.scale > 0 ? metrics.scale : 1;
+  const { viewport, peek, cardWidth, gap, divider, compact } = metrics;
   const chrome = metrics.insetStart + metrics.insetEnd + metrics.scrollbar + metrics.edge + metrics.border;
   const available = Math.max(0, viewport - (compact ? 0 : peek));
-  const natural = Math.ceil(4 * cardWidth + 3 * gap + chrome);
-  const collection = compact ? available : Math.min(available, natural);
-  const roomForNav = available - collection - divider;
-  const navMin = 224 / scale;
-  const narrow = compact || roomForNav < navMin;
-  const navMax = narrow ? 360 / scale : Math.min(360 / scale, roomForNav);
-  const nav = libraryClamp(preferredNav ?? 288 / scale, navMin, navMax);
-  const panel = collection + (narrow || collapsed ? 0 : nav + divider);
-  const columns = libraryClamp(Math.floor((collection - chrome + gap) / (cardWidth + gap)), 1, 4);
-  return { nav, panel, navMin, navMax, narrow, columns };
+  const navMin = 256;
+  const room = compact ? available : available - navMin - divider;
+  const columns = libraryClamp(Math.floor((room - chrome + gap) / (cardWidth + gap)), 1, 4);
+  const collection = Math.min(room, columns * cardWidth + (columns - 1) * gap + chrome);
+  const navMax = compact ? 480 : Math.min(480, available - collection - divider);
+  const nav = libraryClamp(preferredNav ?? 352, navMin, navMax);
+  const panel = compact ? available : collection + nav + divider;
+  return { nav, panel, navMin, navMax, stacked: compact, columns };
 }
 
 export function resizeLibraryPanel(initial: LibraryPanelWidths, deltaClient: number, metrics: LibraryPanelMetrics) {
-  if (initial.narrow || metrics.collapsed) return initial;
+  if (initial.stacked) return initial;
   return constrainLibraryPanels(initial.nav + deltaClient / metrics.scale, metrics);
 }

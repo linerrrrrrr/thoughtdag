@@ -1,4 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import { translateMovingNodes } from './canvas-alignment-scene';
+import type { PromptQueueEntries } from './prompt-queue/canvas-data';
 
 export interface BoundaryTranslation { x: number; y: number; sourceMoves: boolean }
 type UpdateBoundary = (offset: BoundaryTranslation | null) => void;
@@ -12,13 +14,11 @@ export function bindMoveEdge(element: SVGGElement, update: UpdateBoundary) {
 
 export interface GroupOffset { moving: Set<string>; x: number; y: number }
 export function translatedNodes(nodes: ThoughtNode[], { moving, x, y }: GroupOffset) {
-  return nodes.map(node => moving.has(node.id)
-    ? { ...node, position: { x: node.position.x + x, y: node.position.y + y } }
-    : node);
+  return translateMovingNodes(nodes, moving, { x, y });
 }
 
-export function beginSelectionMove(root: Element, originals: ThoughtNode[], graph: { nodes: ThoughtNode[]; edges: ThoughtEdge[] },
-  projectPositions: (offset: GroupOffset | null) => void) {
+export function beginSelectionMove(root: Element, originals: ThoughtNode[], graph: { nodes: ThoughtNode[]; edges: ThoughtEdge[]; queueEntries?: PromptQueueEntries },
+  projectPositions?: (offset: GroupOffset | null) => void) {
   const moving = new Set(originals.map(node => node.id));
   const translated = new Set<HTMLElement | SVGElement>(root.querySelectorAll<HTMLElement>(
     '[data-selection-resizer], .selection-region, [data-selection-region-grips]'));
@@ -26,8 +26,9 @@ export function beginSelectionMove(root: Element, originals: ThoughtNode[], grap
     .filter(node => moving.has(node.dataset.id!));
   // A culled member may enter the viewport. Let React Flow keep virtualizing
   // from transient world positions in this case, including relative children.
-  const project = nodes.length < originals.filter(node => !node.hidden).length
-    || graph.nodes.some(node => node.parentId && (moving.has(node.parentId) || moving.has(node.id)));
+  const project = !!projectPositions && (nodes.length < originals.filter(node => !node.hidden).length
+    || graph.nodes.some(node => node.parentId && (moving.has(node.parentId) || moving.has(node.id)))
+    || Object.values(graph.queueEntries ?? {}).some(({ dock }) => !dock.collapsed && moving.has(dock.anchor.nodeId)));
   const boundaries: { update: UpdateBoundary; sourceMoves: boolean }[] = [];
   if (!project) {
     for (const node of nodes) translated.add(node);
@@ -55,12 +56,12 @@ export function beginSelectionMove(root: Element, originals: ThoughtNode[], grap
     paint(x: number, y: number) {
       const translate = `${x}px ${y}px`;
       for (const element of translated) element.style.translate = translate;
-      if (project) projectPositions({ moving, x, y });
+      if (project) projectPositions?.({ moving, x, y });
       for (const { update, sourceMoves } of boundaries) update({ x, y, sourceMoves });
     },
     clear() {
       for (const element of translated) element.style.removeProperty('translate');
-      if (project) projectPositions(null);
+      if (project) projectPositions?.(null);
       for (const { update } of boundaries) update(null);
     },
   };

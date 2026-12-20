@@ -7,6 +7,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } 
 import path from 'node:path';
 import { _electron } from 'playwright-core';
 import JSZip from 'jszip';
+import officePaths from '../../runtime/office-paths.cjs';
 
 const format = process.argv[2] || 'docx';
 assert.ok(['docx', 'xlsx', 'pptx'].includes(format));
@@ -21,7 +22,8 @@ assert.ok(archive.includes('THOUGHTDAG_ISOLATED_TEST') && archive.includes('nati
 const work = await mkdtemp(path.join(root, 'desktop-' + format + '-'));
 const home = path.join(work, 'data');
 const profile = path.join(work, 'profile');
-const state = path.join(home, 'office-deployment', 'state.json');
+const state = path.join(archive.includes('THOUGHTDAG_OFFICE_PROFILE')
+  ? officePaths.officeServerPaths(profile).managed : path.join(home, 'office-deployment'), 'state.json');
 const system = process.env.SystemRoot;
 const env = {
   SystemRoot: system, WINDIR: system, ComSpec: path.join(system, 'System32', 'cmd.exe'),
@@ -197,7 +199,7 @@ async function close() {
 
 console.log('OUTPUT', path.basename(work));
 try {
-  await copyFile(path.join(root, 'office-deployment', 'state.json'), state, constants.COPYFILE_EXCL);
+  await copyFile(path.join(await officePaths.managedDirectory(root), 'state.json'), state, constants.COPYFILE_EXCL);
   await step('launch', launch);
   await step('create-' + format, async () => {
     await page.locator('[data-toolbar-more]').click();

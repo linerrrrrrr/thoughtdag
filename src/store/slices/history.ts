@@ -7,6 +7,9 @@ import { condenseGuard } from '../../lib/condense-guard';
 import { toast } from '../../lib/ui-store';
 import { t } from '../../i18n';
 import { intendedContentHeight, pixelDimension } from '../../lib/node-content-height';
+import { finishCanvasGeometry } from '../../lib/canvas-geometry-session';
+import { canvasIdFor } from '../canvas-sessions';
+import { canvasNodePositions } from '../../lib/canvas-alignment-scene';
 
 // Undo snapshots are SHALLOW references, not deep copies. Every store
 // update is immutable (map + spread; React Flow's applyNodeChanges too),
@@ -124,7 +127,12 @@ function restore(target: Snapshot, live: Snapshot): Snapshot {
     if (cur && (cur === e || sameEdge(cur, e))) return cur;
     return { ...e, selected: cur?.selected ?? false };
   });
-  return { nodes, edges, queueEntries: restoreQueueDrafts(target.queueEntries, live.queueEntries) };
+  const from = Object.keys(live.queueEntries ?? {}).length ? canvasNodePositions(live.nodes) : undefined;
+  const to = from && canvasNodePositions(nodes);
+  return { nodes, edges, queueEntries: restoreQueueDrafts(target.queueEntries, live.queueEntries, id => {
+    const before = from?.get(id), after = to?.get(id);
+    return before && after && (before.x !== after.x || before.y !== after.y) ? { before, after } : undefined;
+  }) };
 }
 
 /** A step may not remove or rewrite a node whose answer is still streaming. */
@@ -234,6 +242,8 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
 
   undo: () => {
     if (condenseGuard()) return;
+    const canvasId = canvasIdFor(get);
+    if (canvasId) finishCanvasGeometry(false, canvasId);
     const { nodes, edges, history, historyIndex, queueEntries } = get();
     const live = { nodes, edges, queueEntries };
     const top = history[historyIndex];
@@ -260,6 +270,8 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
 
   redo: () => {
     if (condenseGuard()) return;
+    const canvasId = canvasIdFor(get);
+    if (canvasId) finishCanvasGeometry(false, canvasId);
     const { nodes, edges, history, historyIndex, queueEntries } = get();
     const live = { nodes, edges, queueEntries };
     const top = history[historyIndex];

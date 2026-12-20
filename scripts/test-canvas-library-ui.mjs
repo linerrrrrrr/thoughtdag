@@ -141,7 +141,7 @@ async function checkPageInsets(page, label, inlineInset, requireScroll = false) 
       const bottom = top + el.clientHeight * scale;
       const path = el.querySelector('.canvas-library-path');
       const results = el.querySelector('[data-collection-part="items"], .canvas-library-empty');
-      const anchors = [path, el.querySelector('.canvas-library-titlebar')];
+      const anchors = [path, el.querySelector('.canvas-library-toolbar')];
       const edges = anchors.map(anchor => {
         const rect = anchor.getBoundingClientRect();
         return { name: anchor.className || anchor.dataset.collectionPart, left: rect.left - left, right: right - rect.right };
@@ -214,6 +214,7 @@ async function checkCardSpacing(page, label) {
       id: item.dataset.canvasLibraryCard, top: rect(item).top, bottom: rect(item).bottom,
       group: item.closest('[data-collection-part="section"]').getAttribute('aria-labelledby'),
       gridGap: parseFloat(getComputedStyle(grid).rowGap) * scale, gridWidth: rect(grid).width / scale,
+      columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, scale,
       nameGap: rect(uuid).top - (firstTrackTop + firstTrack), gap,
       titleCenterOffset: rect(title).top + rect(title).height / 2 - (firstTrackTop + firstTrack / 2),
       nameHeight: rect(item.querySelector('[data-library-name]')).height, controlHeight,
@@ -239,8 +240,8 @@ async function checkCardSpacing(page, label) {
     assert.equal(sample.hasUuid, true, 'Every canvas card exposes its compact UUID');
     assert.equal(sample.directActions, 5, 'Rename, archive/restore, duplicate, move and delete remain directly reachable');
     assert.equal(sample.previewCount, 1, 'A separate overview entry is visible on every card');
-    assert.ok(Math.abs(sample.width - Math.min(390, sample.gridWidth)) <= 1,
-      'A 390px card contracts only when a single column needs to fit the viewport');
+    const rowWidth = sample.columns * sample.width + (sample.columns - 1) * sample.gridGap / sample.scale;
+    assert.ok(Math.abs(rowWidth - sample.gridWidth) <= 1, 'Card tracks fill the width shared with the header');
     assert.ok(Math.abs(sample.ratio - 25 / 16) < .015, 'Whole cards retain a 25:16 ratio');
     const expectedBodyHeight = 2 * sample.controlHeight + gap + 2 * inset;
     assert.ok(Math.abs(sample.bodyHeight - expectedBodyHeight) < .75,
@@ -279,6 +280,7 @@ async function checkCollectionHierarchy(page, label) {
   assert.deepEqual(typography.map(text => text.role), ['title', 'section-title', 'item-title', 'metadata']);
   assert.deepEqual(typography.map(text => text.weight), [600, 600, 600, 400]);
   const sizes = typography.map(text => text.size);
+  assert.deepEqual(sizes, [24, 20, 16, 12], 'Compact geometry keeps the collection type roles at full size');
   assert.ok(sizes.every((size, i) => i === 0 || sizes[i - 1] > size),
     `${label}: page, section, item and metadata must descend in size; got ${sizes}`);
 
@@ -434,8 +436,11 @@ async function checkFolderRows(page, researchId, longFolderName) {
 
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 1400, height: viewport.height });
-  await library(page).locator('[data-library-nav-toggle]').waitFor();
-  await checkPageInsets(page, 'Folder rows with directory drawer', 35);
+  await library(page).locator('aside').waitFor();
+  await checkPageInsets(page, 'Folder rows with docked directory', 35);
+  await page.setViewportSize({ width: 700, height: viewport.height });
+  await library(page).locator('aside').waitFor();
+  await checkPageInsets(page, 'Single column with side directory', 17.5);
   await page.setViewportSize({ width: 375, height: viewport.height });
   const research = library(page).locator(`main section[data-library-section-folder="${researchId}"]`);
   await research.locator('[data-library-folder-stack]').waitFor();
@@ -769,7 +774,15 @@ try {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await ready(page);
   await checkLibraryEntryPoints(page);
+  const path = library(page).locator('.canvas-library-breadcrumb');
+  await path.getByRole('heading', { name: '画布库', level: 1, exact: true }).waitFor();
+  assert.equal(await library(page).locator('main header').getByText(/全部画布|\d+ 张画布/).count(), 0);
   await checkFolderStack(page, '', '未归类', 4);
+  await path.getByRole('heading', { name: '未归类', level: 1, exact: true }).waitFor();
+  await path.getByRole('button', { name: '画布库', exact: true }).click();
+  await path.getByRole('heading', { name: '画布库', level: 1, exact: true }).waitFor();
+  await folder(page, '').click();
+  await waitForCards(page, 4);
   const populatedHeadingGap = await checkCollectionHierarchy(page, 'Chinese light desktop');
   await checkPageInsets(page, 'Chinese light desktop', 40);
   await page.screenshot({ path: join(output, 'light-zh-collection.png') });
@@ -901,11 +914,18 @@ try {
   console.log('PASS removing each of the four page insets fails the rendered check');
   await page.evaluate(async () => (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en'));
   await page.setViewportSize({ width: 375, height: 812 });
-  const nav = library(page).locator('[data-library-nav-toggle]').first();
-  await nav.click();
+  const nav = library(page).locator('aside');
+  await nav.waitFor();
   await folder(page, otherId).click();
   await waitForCards(page, 1);
   assert.match(await cards(page).innerText(), /版本计划/);
+  const home = path.getByRole('button', { name: 'Canvas library', exact: true });
+  await home.focus();
+  assert.ok(await home.locator('span').isHidden(), 'Narrow paths retain a named root icon');
+  await home.press('Enter');
+  await path.getByRole('heading', { name: 'Canvas library', level: 1 }).waitFor();
+  await folder(page, otherId).click();
+  await waitForCards(page, 1);
   await page.setViewportSize({ width: 320, height: 812 });
   await checkLongFolderHeader(page, longFolderName);
   await checkPageInsets(page, '320px, long folder name', 16);
@@ -919,7 +939,7 @@ try {
   assert.equal(await compactControls.count(), 7, 'The narrowest card keeps its overview, UUID and five direct actions');
   for (const control of await compactControls.all()) await control.click({ trial: true });
   await page.setViewportSize({ width: 375, height: 812 });
-  await nav.click();
+  assert.ok(await nav.isVisible(), 'Directory remains visible after opening a folder');
   await folder(page, researchId).click();
   await waitForCards(page, 5);
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');

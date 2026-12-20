@@ -10,6 +10,14 @@ To migrate an existing installation into its checkout, close the instances using
 
 The first upgrade merges the catalogs from earlier local addresses. Canvases with distinct IDs keep their own entries even when their names match. Verified empty default canvases can be skipped. Retired storage directories are preserved under `browser-storage/legacy-backup/`. The first connection also copies and verifies any eligible browser-only records and retains their originals. Reopening the app after clearing browser data reconnects to the same library. The page offers a retry if the local service is unavailable.
 
+## Document server configuration
+
+Windows x64 starts with local editing. When you select a document server, the server receives copies of documents opened for editing. Use a server you trust.
+
+Installed Windows apps normally read external connections from `%APPDATA%\ThoughtDAG\office-server\office-config.json`. For an installation managed through settings, the app maintains `managed/state.json` in that directory. Both files can contain credentials. Keep them private. The default source desktop location is `local-data/data/desktop-profile/office-server/`. See the [directory rules](office-server-deployment.md#storage) for overrides and legacy locations.
+
+A successful switch saves the mode in `office-mode.json` under the document data root. Drafts remain in `office-sessions/` there. Switching back to local editing retains the server configuration.
+
 ## Find a canvas on disk
 
 Open `Canvas Files/` in a source checkout to browse by canvas name. Canvases with identical names have separate folders. The **Canvas files** panel shows the current folder path. **Open canvas folder** opens it in the system file manager. Select an entry to copy a relative path such as `Research/interview.md`.
@@ -50,6 +58,8 @@ PDF files remain local during ordinary reading. Extracted text or selected mater
 ## Credentials
 
 Keys configured in the interface are kept in local application data and are not included in normal canvas backups. With disk storage enabled, settings files may contain plaintext keys; restrict operating-system access to the data directory. Review the policy of any model or tool endpoint you connect.
+
+Subscription chat and the local Codex agent share the authorization granted to ThoughtDAG. OAuth credentials are stored per installation under the current user’s `%LOCALAPPDATA%\.thoughtdag\plan-chat\` on Windows or `~/.thoughtdag/plan-chat/` elsewhere. These files contain plaintext tokens. Keep them private. When you use a subscription account for an agent task, the local service passes the access token through the environment of a dedicated child process for that account. The refresh token stays with the local authorization service. ThoughtDAG leaves the external CLI login and global configuration unchanged. Canvases record only the connection and model identifiers for attribution. Signing out removes local tokens and attempts to revoke the remote session. The email, verified account ID, client registration and local number remain for subsequent sign-in. Review limits in [usage settings](https://chatgpt.com/settings/usage).
 
 ## Local why index
 

@@ -72,6 +72,9 @@ async function convert(directory, work, { action, format, bytes, binary, media }
     '<m_nFormatFrom>', saving ? kind.canvas : kind.file, '</m_nFormatFrom>',
     '<m_nFormatTo>', saving ? kind.file : preview ? 513 : kind.canvas, '</m_nFormatTo>',
     '<m_bIsNoBase64>true</m_bIsNoBase64><m_bDontSaveAdditional>true</m_bDontSaveAdditional>',
+    // The PDF renderer resolves the numbered files in AllFonts.js relative to
+    // this directory. Without it a successful conversion can omit entire runs.
+    preview ? `<m_sFontDir>${escape(path.join(directory, 'editors/fonts'))}</m_sFontDir>` : '',
     '<m_sThemeDir>', escape(path.join(directory, 'editors/sdkjs/slide/themes')), '</m_sThemeDir>',
     '<options><allowNetworkRequest>false</allowNetworkRequest><allowPrivateIP>false</allowPrivateIP></options>',
     '</TaskQueueDataConvert>',

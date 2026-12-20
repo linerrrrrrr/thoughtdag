@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { image, offlineAvailable, prepareOfflineImage } from './office-image.mjs';
 import storageLock from './storage-lock.cjs';
+import officePaths from './office-paths.cjs';
 
 const runFile = promisify(execFile);
 const route = '/api/office/deployment';
@@ -161,12 +162,16 @@ async function requestAction(req) {
 // operations are reachable only from the dedicated local settings endpoint.
 export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
   allowedOrigins = [], run = runDocker, fetchImpl = fetch, readyTimeoutMs = 600000 } = {}) {
-  const root = path.join(dataRoot, 'office-deployment');
-  const file = path.join(root, 'state.json');
+  const profile = env.THOUGHTDAG_OFFICE_PROFILE ?? dataRoot;
+  async function location() {
+    try { return await officePaths.managedDirectory(dataRoot, profile); }
+    catch { throw fail('invalid_deployment'); }
+  }
   const external = ['ONLYOFFICE_URL', 'ONLYOFFICE_INTERNAL_URL', 'ONLYOFFICE_CALLBACK_BASE_URL', 'ONLYOFFICE_JWT_SECRET']
     .some(key => Boolean(env[key]));
   let action, lastError, job;
-  async function readState() {
+  async function readState(root) {
+    const file = path.join(root, 'state.json');
     try {
       const info = await lstat(file);
       if (!info.isFile() || info.size > 16384) throw fail('invalid_deployment');
@@ -179,17 +184,17 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
       throw fail('invalid_deployment');
     }
   }
-  async function publish(state) {
+  async function publish(root, state) {
     const temporary = path.join(root, random(16) + '.tmp');
     try {
       await writeFile(temporary, JSON.stringify(state), { flag: 'wx', mode: 0o600, flush: true });
-      await rename(temporary, file);
+      await rename(temporary, path.join(root, 'state.json'));
     } finally { await rm(temporary, { force: true }); }
   }
   async function environment({ active = false } = {}) {
     if (external) return {};
     let state;
-    try { state = await readState(); }
+    try { state = await readState(await location()); }
     catch { return { ONLYOFFICE_URL: 'invalid' }; }
     const entry = state.current;
     return entry ? {
@@ -226,7 +231,7 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
       const { docker, architecture } = await localEngine(run, env);
       result.engine = 'ready';
       result.offline = await offlineAvailable(bundleDir, architecture);
-      const { current, owner: key, pending } = await readState();
+      const { current, owner: key, pending } = await readState(await location());
       if (pending && !action) result.error = 'deployment_interrupted';
       if (current) {
         result.version = current.version;
@@ -258,7 +263,7 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
     throw fail('health_timeout');
   }
 
-  async function acquire(docker, architecture, offline) {
+  async function acquire(root, docker, architecture, offline) {
     const platform = image[architecture];
     if (offline) {
       if (!await offlineAvailable(bundleDir, architecture)) throw fail('offline_unavailable');
@@ -280,7 +285,7 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
     return installed.Id;
   }
 
-  async function launch(docker, state, entry) {
+  async function launch(root, docker, state, entry) {
     const labels = ['--label', owner + '=' + state.owner, '--label', label + '=' + entry.generation];
     const bindings = [];
     if (await inspect(docker, 'container', serviceName(entry))) throw fail('ownership_conflict');
@@ -302,15 +307,15 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
       ...environment.flatMap(item => ['--env', item]), entry.config], { secret: entry.secret, timeout: 120000 });
     if (!/^[a-f0-9]{64}$/.test(id)) throw fail('startup_failed');
     entry.id = id;
-    await publish(state);
+    await publish(root, state);
     if (!await owned(docker, state.owner, entry)) throw fail('ownership_conflict');
     await docker(['container', 'start', id], { timeout: 120000 });
     await waitReady(docker, state.owner, entry);
   }
 
-  async function install(docker, architecture, state, offline) {
+  async function install(root, docker, architecture, state, offline) {
     const current = state.current;
-    const config = await acquire(docker, architecture, offline);
+    const config = await acquire(root, docker, architecture, offline);
     for (let attempt = 0; attempt < 3; attempt++) {
       const port = await availablePort('127.0.0.1');
       let callback;
@@ -318,17 +323,17 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
       const entry = { generation: random(16), secret: random(32), port, callback,
         version: image.version, config };
       state.pending = entry;
-      await publish(state);
+      await publish(root, state);
       try {
-        await launch(docker, state, entry);
+        await launch(root, docker, state, entry);
         // Preserve the active generation and its volumes until the replacement
         // has passed both health checks and the settings write has succeeded.
         const next = { version: 1, owner: state.owner, current: entry, retired: current };
-        await publish(next);
+        await publish(root, next);
       } catch (error) {
         await dispose(docker, state.owner, entry);
         delete state.pending;
-        await publish(state);
+        await publish(root, state);
         if (error.code === 'port_in_use' && attempt < 2) continue;
         throw error;
       }
@@ -341,21 +346,23 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
   }
 
   async function execute(request) {
+    const root = await location();
     const { docker, architecture } = await localEngine(run, env);
     await mkdir(root, { recursive: true, mode: 0o700 });
     if (!(await lstat(root)).isDirectory()) throw fail('invalid_deployment');
     return storageLock.withStorageLock(root, async () => {
-      const state = await readState();
+      if (await location() !== root) throw fail('invalid_deployment');
+      const state = await readState(root);
       const { owner: key, current, pending, retired } = state;
       if (pending) {
         await dispose(docker, key, pending);
         delete state.pending;
-        await publish(state);
+        await publish(root, state);
       }
       if (request === 'remove') {
         await dispose(docker, key, current);
         await dispose(docker, key, retired);
-        await rm(file, { force: true });
+        await rm(path.join(root, 'state.json'), { force: true });
         return;
       }
       const container = current && await owned(docker, key, current);
@@ -366,9 +373,9 @@ export function createOfficeDeployment({ dataRoot, bundleDir, env = process.env,
         if (retired) {
           await dispose(docker, key, retired);
           delete state.retired;
-          await publish(state);
+          await publish(root, state);
         }
-        await install(docker, architecture, state, request === 'offline');
+        await install(root, docker, architecture, state, request === 'offline');
         return;
       }
       if (!container) throw fail('resource_missing');

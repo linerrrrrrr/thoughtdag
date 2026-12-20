@@ -109,7 +109,9 @@ try {
   await page.screenshot({ path: output + '/browser-zh-write-failed.png' });
   await page.evaluate(() => window.restoreCanvasWrites());
   await exit.getByRole('button', { name: '重试', exact: true }).click();
-  await exit.getByRole('heading', { name: '现在可以关闭窗口' }).waitFor();
+  await exit.waitFor({ state: 'detached' });
+  await page.waitForFunction(async () => (await import('/src/lib/persistence.ts')).getLocalSaveStatus() === 'saved');
+  assert.equal(await page.evaluate(() => window.__exitTestPage), true, 'Successful retry respects the browser choice to stay');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__ui && window.__store?.persist.hasHydrated());
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'retry-note')?.data.question), changedText);

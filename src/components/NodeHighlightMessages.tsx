@@ -11,7 +11,6 @@ import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { isImeComposing } from '../utils';
 import { renderQuestionBubble } from './QuestionBubble';
-import { MessageCopyButton } from './ui/ResponseActions';
 
 interface Props {
   nodeId: string;
@@ -144,8 +143,5 @@ function BranchMessage({ input, canvas, editing, setActiveKey }: {
       text: value, branch: { edgeId: edge.id, content, buttonRef: trigger, onEdit: locked ? undefined : () => setActiveKey(draftKey) },
       canvas, highlights: [], penActive: false,
     })}
-    {canvas && <div className="flex justify-end text-ink-muted" data-export-omit>
-      <MessageCopyButton kind="question" text={occurrence ? value + '\n' + occurrence : value} />
-    </div>}
   </div>;
 }

@@ -27,6 +27,12 @@ Current presets include OpenRouter, Zhipu GLM / Z.ai GLM, GLM Coding, Kimi Code,
 
 ## Subscriptions and coding plans
 
+In the local browser or desktop app, open **Settings → Answer model → Subscription accounts**. Select **Continue with ChatGPT** and authorize the account and workspace in your browser. Choose **Set default** to share the account across API chat and the local Codex agent. **Settings → Agent execution** manages the same accounts. The agent needs a local Codex installation and uses [the same authorization](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) without a separate CLI sign-in. The original local Codex connection remains available as an explicit choice.
+
+**Add account or workspace** keeps existing sign-ins and the current default. Give each numbered connection a local nickname. Switching accounts preserves the current mode and keeps the same model when available. The button shows the target model. To switch modes for one question, open **API chat** or **Agent execution** and pick the connection marked **Same account**. Pinned nodes and running tasks keep their original connection. When changing accounts, the agent starts a new thread with the selected canvas context. Native history and session approvals stay with their original account.
+
+Each account supplies its own model list. Chat sends the selected canvas context through the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) without accessing existing ChatGPT conversations. Answers, agent tasks, summaries and image recognition using this connection count against the plan. Use **Manage usage** to review limits. If access expires or usage runs out, sign in again or explicitly choose another account. Signing out stops chat and agent tasks on that account in the current service and keeps saved answers and the registration.
+
 When a plan issues a key for a compatible endpoint, select its preset and paste that key; you do not need to enter its dedicated endpoint manually. GLM Coding, Kimi Code, and MiniMax routes are already included in the app.
 
 A consumer subscription does not necessarily include third-party API access. Check which API credentials and endpoints the service provides.

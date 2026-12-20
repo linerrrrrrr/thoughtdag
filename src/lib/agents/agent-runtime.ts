@@ -48,6 +48,7 @@ import { flushPendingWrites } from '../persistence';
 import type { createCanvasNodeTools } from './canvas-node-tools';
 import { carriesContext, isStructuralEdge } from '../graph';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
+import { planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
 
 /** The runtimes the shell can run, keyed by the prefix of their picker ids. */
 export const AGENT_RUNTIMES: Record<AgentRuntime, { prefix: string; label: string; rootKey: string }> = {
@@ -154,6 +155,7 @@ export function deriveFollowupModel(data: Partial<ThoughtData> | undefined, glob
   if (!runtime) return undefined;
   const previous = data?.generatedBy?.[data.responseIndex ?? 0];
   if (runtimeOf(previous) === runtime) return previous ?? undefined;
+  if (runtime === 'codex' && planModel(globalModel)) return planModelId(globalModel, 'codex');
   if (runtimeOf(globalModel) === runtime) return globalModel ?? undefined;
   return `${AGENT_RUNTIMES[runtime].prefix}${runtime}/default`;
 }
@@ -609,7 +611,8 @@ export async function agentCallStream(
   const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
     ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
   let resolvedDefault: DesktopAgentModel | undefined;
-  if (target.id === 'default') {
+  const account = planModel(modelId)?.sourceId;
+  if (!account && target.id === 'default') {
     const catalog = await bridge.models(target.runtime);
     signal?.throwIfAborted();
     if (!catalog.installed) throw new Error(catalog.error || 'The local agent runtime is not available. Check its installation and connection.');
@@ -665,7 +668,11 @@ export async function agentCallStream(
     checkSettings();
   }
   const turnMessages = withCanvasRules(messages, rules, project);
-  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, explicitOnly ? [] : store.getState().nodes, nodeId, images) : undefined;
+  // The resolved canvas text can cross an explicit account switch. Native
+  // tool records, resumable sessions and grants must stay with their owner.
+  const sameAccountNodes = () => store.getState().nodes.filter(({ data }) =>
+    planModel(data.generatedBy?.[data.responseIndex])?.sourceId === account);
+  const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, explicitOnly ? [] : sameAccountNodes(), nodeId, images) : undefined;
   const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages, explicitOnly);
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
@@ -687,7 +694,7 @@ export async function agentCallStream(
       native.history.mappings.push({ nodeId: null, revision: await nodeHistoryRevision(materials, ''), itemStart, itemEnd: itemStart + 1, representation: 'messages' });
       native.history.fingerprint = await historyFingerprint(native.history.items, native.instructions);
     }
-    if (!explicitOnly) await selectCodexBase(native.history, native.instructions, store.getState().nodes, cwd, workspaceRevision);
+    if (!explicitOnly) await selectCodexBase(native.history, native.instructions, sameAccountNodes(), cwd, workspaceRevision);
   }
   // Continued text sessions inherit their own history, but must receive
   // the current canvas rules even when no ancestor messages are replayed.
@@ -695,7 +702,7 @@ export async function agentCallStream(
   const prompt = ahead ? `${ahead}\n\n---\n\n${question}` : question;
   const canvasRulesPromptHash = rules && !native ? await rulesPromptHash(prompt, canvasQuestion) : undefined;
   const permissionRoute = native ? (native.history.base ? { cwd, workspaceRevision, continue: true, sessionId: native.history.base.threadId } : { cwd }) : route;
-  const allowRules = sessionAllowRules(target.runtime, permissionRoute, store.getState().nodes);
+  const allowRules = sessionAllowRules(target.runtime, permissionRoute, native ? sameAccountNodes() : store.getState().nodes);
   checkSettings();
   callbacks?.onDispatch?.({ messages: turnMessages, images: images ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
   subscribe();

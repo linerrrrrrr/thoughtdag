@@ -19,6 +19,9 @@ const payload = path.join(desktop, 'payload');
 const SERVER_DEPS = [
   'express',
   'cors',
+  'jose',
+  'proper-lockfile',
+  'eventsource-parser',
   'ai',
   'zod',
   'zhipu-ai-provider',

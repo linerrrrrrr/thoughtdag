@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Folder, FolderInput, FolderOpen, FolderPlus, GripVertical, Inbox, LayoutGrid, PanelLeftClose, Pencil, Workflow, X } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Folder, FolderInput, FolderOpen, FolderPlus, GripVertical, Inbox, LayoutGrid, Pencil, Workflow } from 'lucide-react';
 import { useId, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { fmt, useT } from '../i18n';
 import { useCanvasLibraryDrag, type LibraryDragGroup, type LibraryPlacementIntent } from '../lib/use-canvas-library-drag';
@@ -9,7 +9,6 @@ export type LibraryDrag = { kind: 'canvas' | 'folder'; id: string };
 export type LibraryDrop = { folderId: string; placement: 'inside' | 'before' | 'after' };
 
 interface Props {
-  navRef: RefObject<HTMLElement | null>;
   projects: ProjectMeta[];
   folders: ProjectFolder[];
   grouped: Map<string, ProjectMeta[]>;
@@ -25,8 +24,6 @@ interface Props {
   onNewFolder: (opener: HTMLElement) => void;
   onRenameFolder: (folderId: string, opener: HTMLElement | null) => void;
   onReorderFolder: (folderId: string, targetId: string, placement: 'before' | 'after') => void;
-  onCollapse: () => void;
-  onCloseMobile: () => void;
   onBack: () => void;
   backDisabled?: boolean;
   archivedCount?: number;
@@ -44,7 +41,8 @@ interface Props {
 }
 
 export default function CanvasLibrarySidebar(props: Props) {
-  const { navRef, projects, folders, grouped, activeId, scope, expanded, busy } = props;
+  const navRef = useRef<HTMLElement>(null);
+  const { projects, folders, grouped, activeId, scope, expanded, busy } = props;
   const t = useT(), menuId = useId();
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -89,10 +87,6 @@ export default function CanvasLibrarySidebar(props: Props) {
         <button type="button" className="canvas-library-return" data-library-back disabled={props.backDisabled} onClick={props.onBack}>
           <ArrowLeft size={18} aria-hidden /><span>{t('library.back')}</span>
         </button>
-        <button type="button" className="canvas-library-icon-button canvas-library-desktop-only ml-auto"
-          aria-label={t('library.collapseNavigation')} onClick={props.onCollapse}><PanelLeftClose size={16} /></button>
-        <button type="button" className="canvas-library-icon-button canvas-library-mobile-only ml-auto"
-          aria-label={t('common.close')} onClick={props.onCloseMobile}><X size={16} /></button>
       </header>
       <button type="button" className={`canvas-library-nav-row${scope === null ? ' is-selected' : ''}`}
         aria-pressed={scope === null} data-library-folder="all" onClick={() => props.onScope(null)}>

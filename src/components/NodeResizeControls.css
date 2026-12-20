@@ -34,6 +34,11 @@
 }
 .shape-resize-handle[data-resize-edge='left'] { left: var(--edge-outset); }
 .shape-resize-handle[data-resize-edge='right'] { right: var(--edge-outset); }
+/* The PDF scrollbar runs up to the inside of the right border. Keep the
+   full resize band, with just one screen pixel inside the node. */
+.material-file:has([data-page-surface] .pdf-document-compact) > .node-resize-controls > [data-resize-edge='right'] {
+  right: calc(1px / var(--resize-scale, 1) - var(--edge-band));
+}
 .shape-resize-handle[data-resize-edge='top'] { top: var(--edge-outset); }
 .shape-resize-handle[data-resize-edge='bottom'] { bottom: var(--edge-outset); }
 .shape-resize-handle[data-resize-edge*='-'] {

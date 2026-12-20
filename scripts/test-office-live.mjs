@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createOfficeDeployment } from '../runtime/office-deployment.mjs';
+import officePaths from '../runtime/office-paths.cjs';
 import { createOfficeRuntime } from '../runtime/onlyoffice-service.mjs';
 import { startNativeOffice } from '../runtime/native-office.mjs';
 
@@ -62,7 +63,7 @@ try {
       assert.ok(report.server.available);
       // Exercise the opposite direction as well. No session or signed URL
       // is needed to establish that the callback ingress answers.
-      const state = JSON.parse(await readFile(path.join(root, 'office-deployment', 'state.json'), 'utf8'));
+      const state = JSON.parse(await readFile(path.join(await officePaths.managedDirectory(root), 'state.json'), 'utf8'));
       const { id, callback } = state.current;
       assert.match(id, /^[0-9a-f]{64}$/);
       const cli = path.resolve(process.env.ProgramFiles, 'Docker/Docker/resources/bin/docker.exe');

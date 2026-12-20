@@ -1,6 +1,10 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, type NodeProps } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, Background, applyNodeChanges, applyEdgeChanges, addEdge, useStore as useFlowStore, type NodeProps } from '@xyflow/react';
 import { useCanvasViewportStyles } from '../../src/lib/use-canvas-viewport-styles';
+import { useCanvasSelectionModifiers } from '../../src/lib/use-canvas-selection-modifiers';
+import { ownsResizeMeasurement, useCanvasGeometry } from '../../src/lib/canvas-geometry-session';
+import { renderResizeNodes } from '../../src/lib/node-geometry';
+import CanvasAlignmentGuides from '../../src/components/CanvasAlignmentGuides';
 import { useStore } from '../../src/store';
 import { useProjects, type ProjectMeta } from '../../src/store/projects';
 import { useUiStore } from '../../src/lib/ui-store';
@@ -119,8 +123,12 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
 }) {
   const graphNodes = useStore(s => s.nodes), graphEdges = useStore(s => s.edges);
   useCanvasViewportStyles();
+  useCanvasSelectionModifiers();
   const ids = byView[view];
   const diagram = useRef<HTMLDivElement>(null);
+  const root = useFlowStore(state => state.domNode);
+  const sizes = useCanvasGeometry(state => state.session?.root === root ? state.sizes : null);
+  const geometryActive = useCanvasGeometry(state => state.session?.root === root);
   useLayoutEffect(() => {
     const host = diagram.current;
     if (!host) return;
@@ -136,7 +144,7 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
       ...n, selected: n.id === ids[0], ...(view === 'thought' && n.id === ids[0] ? { width: 380, height: 255 } : {}),
     })) }));
   }, [ids, view]);
-  const nodes = graphNodes.filter(n => ids.includes(n.id));
+  const nodes = renderResizeNodes(graphNodes.filter(n => ids.includes(n.id)), sizes);
   const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target)).map(edge => {
     const ports = autoPorts && resolveEdgeAnchors(edge, nodes);
     return ports ? { ...edge, sourceHandle: ports.sourceHandle, targetHandle: ports.targetHandle } : edge;
@@ -146,13 +154,16 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}
       proOptions={{ hideAttribution: true }}
       onNodesChange={changes => useStore.setState(s => {
-        const next = applyNodeChanges(changes, s.nodes);
+        const accepted = changes.filter(change => change.type !== 'dimensions'
+          || !ownsResizeMeasurement(root, change.id));
+        if (!accepted.length) return s;
+        const next = applyNodeChanges(accepted, s.nodes);
         const select = changes.some(c => c.type === 'select');
         return { nodes: next, ...(select ? { selectedNodeIds: next.filter(n => n.selected).map(n => n.id), selectedNodeId: next.find(n => n.selected)?.id ?? null } : {}) };
       })}
       onEdgesChange={changes => useStore.setState(s => ({ edges: applyEdgeChanges(changes, s.edges) }))}
       onConnect={connection => useStore.setState(s => ({ edges: addEdge({ ...connection, type: 'smoothstep' }, s.edges) }))}>
-      <Background />{children}
+      <Background />{geometryActive && <CanvasAlignmentGuides />}{children}
     </ReactFlow>
   </View.Provider></div>;
 }

@@ -1,10 +1,11 @@
 import { API_BASE } from './constants';
+import { planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { planFailure } from './plan-chat';
 import { isAgentModel, agentCallStream } from './agents/agent-runtime';
 import { toast, useUiStore } from './ui-store';
-import { getModelsOnce } from './use-models';
+import { getModelsOnce, reportPlanIssue, setModelsCache } from './use-models';
 import { t, fmt } from '../i18n';
 import { storedProviders, storedProviderForModel, learnVision, pushProviders } from './runtime-providers';
-import { setModelsCache } from './use-models';
 import { directProvider, directLlmStream, directLlmCall } from './direct-llm';
 import { errorText } from './error-text';
 import { IN_HARNESS } from './embedded';
@@ -172,7 +173,8 @@ export async function llmCall(contextMessages: ContextMessage[], images?: ImageA
  *  (an id the proxy does not know falls back to its default, an image reroutes to a vision model). */
 export async function llmCallAnswered(contextMessages: ContextMessage[], images?: ImageAttachment[], modelOverride?: string, opts?: LlmCallOptions): Promise<{ text: string; model: string | undefined }> {
   opts?.signal?.throwIfAborted();
-  const modelId = modelOverride || useUiStore.getState().selectedModel || undefined;
+  const selected = modelOverride || useUiStore.getState().selectedModel || undefined;
+  const modelId = planModelId(selected, 'api') ?? selected;
   contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));
   opts?.signal?.throwIfAborted();
@@ -203,17 +205,19 @@ export async function llmCallAnswered(contextMessages: ContextMessage[], images?
         ...(opts?.fast ? { fast: true } : {}),
         // browser-configured providers ride along on EVERY request — the
         // proxy builds a per-request registry and forgets it (stateless)
-        providers: statelessProviders(),
+        providers: planAccountLabel(modelId) ? undefined : statelessProviders(),
       }),
       ...(signal ? { signal } : {}),
     });
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: 'Unknown error' }));
+      if (err.planError) throw planFailure(err.planError, modelId);
       throw new Error(errorText(err, `HTTP ${res.status}`));
     }
 
     const data = await res.json();
+    if (planAccountLabel(modelId)) reportPlanIssue(modelId);
     return { text: data.text, model: typeof data.model === 'string' ? data.model : modelId };
   } catch (err: unknown) {
     throw wrapError(timedOut(err));
@@ -276,6 +280,7 @@ export interface ToolPrefs {
  *  OpenRouter interface searches as `:online`, without tools); browser-direct
  *  lanes carry none; the proxy declares a tool group whenever it is on. */
 export function declaresTools(modelId: string | undefined, prefs: ToolPrefs): boolean {
+  if (planAccountLabel(modelId)) return false;
   if (IN_HARNESS) return !!prefs.web && !(modelId && storedProviderForModel(modelId));
   if (directProvider(modelId)) return false;
   return !!(prefs.web || prefs.scholar || prefs.mcp);
@@ -303,7 +308,18 @@ export async function llmCallStream(
   // agent runtimes keep their own context transport contract.
   if (modelId && isAgentModel(modelId)) {
     if (!window.desktopAgents) throw new Error('The local agent connection is unavailable. Start the local server or desktop app and retry.');
-    return agentCallStream(contextMessages, onChunk, signal, images, callbacks, modelId, harness?.cwd ? { ...harness, cwd: harness.cwd } : undefined, harness?.nodeId, harness?.agentOptions, toolPrefs);
+    const run = agentCallStream(contextMessages, onChunk, signal, images, callbacks, modelId, harness?.cwd ? { ...harness, cwd: harness.cwd } : undefined, harness?.nodeId, harness?.agentOptions, toolPrefs);
+    if (!planAccountLabel(modelId)) return run;
+    try {
+      const result = await run;
+      reportPlanIssue(modelId);
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const code = message.match(/\bplan:(\w+)/)?.[1];
+      if (code) throw planFailure(code, modelId);
+      throw error;
+    }
   }
   contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));
@@ -367,6 +383,7 @@ export async function llmCallStream(
   return sendOnce(images, onChunk);
 
   async function proxyStream(imgs: ImageAttachment[] | undefined, chunkCb: typeof onChunk): Promise<string> {
+    const plan = planAccountLabel(modelId);
   try {
     const res = await fetch(STREAM_URL, {
       method: 'POST',
@@ -381,9 +398,9 @@ export async function llmCallStream(
         ...(!toolPrefs?.explicitContextOnly && useUiStore.getState().searchEnginePref !== 'server'
           ? { searchEngine: useUiStore.getState().searchEnginePref }
           : {}),
-        ...(!toolPrefs?.explicitContextOnly && useUiStore.getState().anysearchKey ? { anysearchKey: useUiStore.getState().anysearchKey } : {}),
-        model: modelOverride || useUiStore.getState().selectedModel || undefined,
-        providers: statelessProviders(),
+        ...(!plan && !toolPrefs?.explicitContextOnly && useUiStore.getState().anysearchKey ? { anysearchKey: useUiStore.getState().anysearchKey } : {}),
+        model: modelId,
+        providers: plan ? undefined : statelessProviders(),
         ...(harness ? { harness } : {}),
       }),
       signal,
@@ -391,6 +408,7 @@ export async function llmCallStream(
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: 'Unknown error' }));
+      if (err.planError) throw planFailure(err.planError, modelId);
       throw new Error(errorText(err, `HTTP ${res.status}`));
     }
 
@@ -422,6 +440,7 @@ export async function llmCallStream(
         }
         try {
           const parsed = JSON.parse(data);
+          if (parsed.planError) throw planFailure(parsed.planError, modelId);
           if (parsed.error) throw new Error(errorText(parsed.error, 'Upstream stream error'));
           if (typeof parsed.finishReason === 'string') finishReason = parsed.finishReason;
           if (typeof parsed.model === 'string') cbs.onModelResolved?.(parsed.model);
@@ -476,6 +495,8 @@ export async function llmCallStream(
       }
     }
 
+    if (plan && finishReason !== 'stop') throw planFailure('incomplete', modelId);
+    if (plan) reportPlanIssue(modelId);
     // An empty stream returns empty — the caller turns it into a retryable
     // failure. (This used to return a literal 'No response' string, which
     // masqueraded as a real answer and bypassed the empty-output handling.)

@@ -6,6 +6,7 @@ import type { StoreState } from './types';
 import { abortCanvasRuns } from './running-tasks';
 import { discardCanvas, getCanvasStore, onBackgroundCanvasIdle } from './canvas-sessions';
 import { flushPendingWrites } from '../lib/persistence';
+import { finishCanvasGeometry } from '../lib/canvas-geometry-session';
 import { resetMemoryWriteCaps } from '../lib/memory';
 import { buildRuleOutRuleIn } from '../lib/paradigms/rule-out-rule-in';
 import { toast } from '../lib/ui-store';
@@ -224,9 +225,12 @@ let suppressTouch = false;
 export const beforeSwitchHooks: Array<() => Promise<void>> = [];
 
 export async function switchProject(id: string): Promise<void> {
+  const source = useProjects.getState();
+  if (!source.switching && source.activeId !== id && source.projects.some(project => project.id === id)) finishCanvasGeometry(true);
   for (const hook of beforeSwitchHooks) await hook().catch(() => undefined);
   const { activeId, switching, projects } = useProjects.getState();
   if (switching || id === activeId || !projects.some((p) => p.id === id)) return;
+  finishCanvasGeometry(true);
   useProjects.setState({ switching: true });
   try {
     if (activeId) await drainPromptImports(activeId);

@@ -4,7 +4,7 @@ import { API_BASE } from './constants';
 import { storedProviders, pushProviders, refreshStoredProviders } from './runtime-providers';
 import { agentCatalog, AGENT_PROVIDER, AGENT_RUNTIMES, agentTarget, isAgentModel, runtimeOf, type RuntimeStatus } from './agents/agent-runtime';
 import { catalogModel, displayModelName, groupBySource } from './model-sources';
-import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
+import { parseApiConnectionModelId, planAccountLabel, planModel, planModelId } from '../../runtime/api-model-sources.mjs';
 import { modelMatchesExecution, nodeExecutionKind, resolveNodeModel, type NodeExecutionKind } from './node-execution';
 import type { AgentRuntime, ThoughtData } from '../types';
 import { t, fmt } from '../i18n';
@@ -41,7 +41,12 @@ export interface Capabilities {
   vision: boolean;
 }
 
-export type ModelData = { models: ModelInfo[]; default: string | null; capabilities?: Capabilities; /** the agent runtimes are being asked right now */ agentsPending?: boolean; /** what each agent runtime answered the last time it was asked (absent until asked) */ runtimes?: Partial<Record<AgentRuntime, RuntimeStatus>> };
+export interface PlanChat {
+  accounts: { id: string; email?: string; alias?: string; connected: boolean; error?: string }[];
+  error?: string;
+}
+
+export type ModelData = { models: ModelInfo[]; default: string | null; capabilities?: Capabilities; planChat?: PlanChat; /** the agent runtimes are being asked right now */ agentsPending?: boolean; /** what each agent runtime answered the last time it was asked (absent until asked) */ runtimes?: Partial<Record<AgentRuntime, RuntimeStatus>> };
 
 // Model list is fetched once per session and shared by every picker
 let cache: ModelData | null = null;
@@ -50,15 +55,33 @@ let inflight: Promise<ModelData | null> | null = null;
 const listeners = new Set<() => void>();
 
 function publishModels(data: ModelData) {
-  cache = data;
+  cache = withPlanAgents(data);
   for (const notify of listeners) notify();
+}
+
+// Discovery and sign-in complete independently. Derive agent rows from the
+// account catalog every time, never from a previous login's cached picker.
+function withPlanAgents(data: ModelData): ModelData {
+  const models = data.models.filter(m => !(isRuntimeAgent(m) && planModel(m.id)));
+  if (!data.runtimes?.codex?.installed || !data.planChat?.accounts.length) {
+    return models.length === data.models.length ? data : { ...data, models };
+  }
+  const native = new Map(models.filter(m => m.id.startsWith('codex/codex/')).map(m => [m.id.slice('codex/codex/'.length), m]));
+  const shared = models.flatMap(model => {
+    const id = planModelId(model.id, 'codex');
+    if (!id || !model.modelId) return [];
+    const caps = native.get(model.modelId);
+    return [{ ...model, id, provider: AGENT_PROVIDER, efforts: caps?.efforts, defaultEffort: caps?.defaultEffort,
+      supportsFast: caps?.supportsFast, defaultFast: caps?.defaultFast, sourceDefault: caps?.sourceDefault }];
+  });
+  return { ...data, models: [...models, ...shared] };
 }
 
 async function fetchServerModels(): Promise<ModelData> {
   const response = await fetch(`${API_BASE}/api/models`);
   if (!response.ok) throw new Error(`Model list: ${response.status}`);
   const data = await response.json();
-  return { models: data.models ?? [], default: data.default ?? null, capabilities: data.capabilities };
+  return { models: data.models ?? [], default: data.default ?? null, capabilities: data.capabilities, planChat: data.planChat };
 }
 
 /** Imperative access to the same per-session model cache (e.g. picking an extraction model). */
@@ -101,11 +124,12 @@ const RETIRED_MODEL_IDS: Record<string, string> = {
 export function reconcileModelId(pinned: string, models: ModelInfo[]): string | null {
   const exact = catalogModel(models, pinned);
   if (exact) return exact.id;
-  if (parseApiConnectionModelId(pinned)) return null;
+  if (parseApiConnectionModelId(pinned) || planModel(pinned)) return null;
   const base = modelBasename(pinned);
   const successor = RETIRED_MODEL_IDS[base];
-  const match = models.find((m) => modelBasename(m.modelId ?? m.id) === base)
-    ?? (successor ? models.find((m) => modelBasename(m.modelId ?? m.id) === successor) : undefined);
+  const ordinary = models.filter(m => !planAccountLabel(m.id));
+  const match = ordinary.find((m) => modelBasename(m.modelId ?? m.id) === base)
+    ?? (successor ? ordinary.find((m) => modelBasename(m.modelId ?? m.id) === successor) : undefined);
   return match ? match.id : null;
 }
 
@@ -160,6 +184,7 @@ function withResolvedNames(models: ModelInfo[]): ModelInfo[] {
 /** Display the recorded model with its resolved alias and the effort used for that version. */
 export function describeModel(id: string | null | undefined, effort?: string | null, opts?: { /** omit the resolved alias on compact cards */ compact?: boolean }): string {
   if (!id) return '';
+  if (planAccountLabel(id)) return [displayModelName(id), effort].filter(Boolean).join(' · ');
   const target = agentTarget(id);
   if (!target) {
     const raw = parseApiConnectionModelId(id)?.modelId ?? id;
@@ -244,8 +269,41 @@ if (typeof window !== 'undefined') {
   });
 }
 
+const PLAN_ALIAS = 'thoughtdag.planAlias.';
+
+// Aliases are local display preferences. Account and model routing never
+// depend on them, even if two workspaces have the same email and alias.
+function withPlanAliases(data: ModelData): ModelData {
+  if (!data.planChat?.accounts.length) return data;
+  const accounts = data.planChat.accounts.map(account => ({
+    ...account, alias: appSettings.getItem(PLAN_ALIAS + account.id) || undefined,
+  }));
+  const names = new Map(accounts.map(a => [a.id, a.alias || a.email]));
+  return {
+    ...data, planChat: { ...data.planChat, accounts },
+    models: data.models.map(m => m.sourceId && names.has(m.sourceId) ? { ...m, connectionName: names.get(m.sourceId) } : m),
+  };
+}
+
+export function setPlanAlias(id: string, name: string) {
+  if (!cache?.planChat?.accounts.some(a => a.id === id)) return;
+  if (name.trim()) appSettings.setItem(PLAN_ALIAS + id, name.trim());
+  else appSettings.removeItem(PLAN_ALIAS + id);
+  publishModels(withPlanAliases(cache));
+}
+
+/** Keep the failed connection visible for recovery, without changing the user's selection. */
+export function reportPlanIssue(model: string | undefined, error?: string) {
+  const source = planModel(model)?.sourceId;
+  if (!source || !cache?.planChat || !cache.planChat.accounts.some(a => a.id === source && a.error !== error)) return;
+  if (error && !['reauthorize', 'permission', 'ineligible', 'limit', 'usage'].includes(error)) return;
+  const accounts = cache.planChat.accounts.map(a => a.id === source ? { ...a, error } : a);
+  publishModels({ ...cache, planChat: { ...cache.planChat, accounts } });
+}
+
 /** Replace the shared cache (after a runtime-key change) and notify every subscribed picker. */
 export function setModelsCache(d: ModelData): void {
+  d = withPlanAliases(d);
   serverModelsLoaded = true;
   if (d.agentsPending !== undefined || d.runtimes) return publishModels(d);
   // Either catalog can arrive first. An API refresh must preserve discovery
@@ -301,6 +359,6 @@ export function useDraftModelUnavailable(draft?: Partial<ThoughtData>): boolean 
   if (checkApi) return !data?.models.some(model => model.id === pinned);
   if (!runtime) return false;
   const available = availableExecutionModels(data, kind);
-  if (pinned && !pinned.endsWith('/default')) return !available.some(model => model.id === pinned);
+  if (pinned && (planModel(pinned) || !pinned.endsWith('/default'))) return !available.some(model => model.id === pinned);
   return !available.some(model => runtimeOf(model.id) === runtime);
 }

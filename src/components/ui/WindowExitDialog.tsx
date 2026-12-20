@@ -1,15 +1,15 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { FileDown } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { useStore } from '../../store';
 import { hasNativeOfficeSource } from '../../lib/office-formats';
 import { switchProject, useProjects } from '../../store/projects';
-import { exportOfficeSession, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
+import { exportOfficeSession, officeCloseReview, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
 import { clearExitPdfFailures, getExitPdfFailures, getPendingPdfSaves, pdfDocumentKey, subscribePdfSaves } from '../../lib/pdf-document-cache';
-import { flushLocalSaves, getLocalSaveStatus, getLocalSaveVersion, subscribeLocalSaveStatus } from '../../lib/persistence';
+import { flushLocalSaves, flushQueuedCanvasWrites, getLocalSaveStatus, getLocalSaveVersion, subscribeLocalSaveStatus } from '../../lib/persistence';
 import { dismissModalsForNavigation, useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { toast, useUiStore } from '../../lib/ui-store';
-import { closeReviewedWindow } from '../../lib/window-exit';
+import { closeReviewedWindow, dismissExitReview, resumeWindowExit, type ExitRequest } from '../../lib/window-exit';
 
 const button = 'min-h-control-size rounded-control border border-line px-3 py-1.5 text-control hover:bg-wash disabled:opacity-50';
 
@@ -20,7 +20,7 @@ function discardSnapshot() {
   return getLocalSaveVersion();
 }
 
-export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void }) {
+export default function WindowExitDialog({ request }: { request: ExitRequest }) {
   const t = useT();
   const title = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -36,15 +36,33 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
   const saving = storage === 'saving' || officeDocs.some(doc => doc.saving || doc.closing) || pdfs.length > 0;
   const pdfFailures = useSyncExternalStore(subscribePdfSaves, getExitPdfFailures);
   const ready = storage === 'saved' && !officeDocs.length && !pdfs.length && !pdfFailures.length;
-  const desktopClose = window.desktop?.closeWindow;
-  const finish = () => { clearExitPdfFailures(); onDismiss(); };
+  const needsReview = storage === 'failed' || storage === 'conflict' || pdfFailures.length > 0
+    || officeDocs.some(doc => !doc.saving && !doc.closing);
+  const visible = confirming !== null || needsReview || (!ready && !!error);
+  const needsAttention = visible || !!officeCloseReview();
+  const waitingForLocal = !needsAttention && storage === 'saving' && !officeDocs.length && !pdfs.length;
+  useEffect(() => {
+    if (needsAttention) window.desktop?.showWindow?.();
+    // Finishing an Office or PDF save may itself queue a new canvas write.
+    else if (waitingForLocal) flushQueuedCanvasWrites();
+  }, [needsAttention, waitingForLocal, request]);
+  useEffect(() => {
+    if (!ready || busy || needsAttention) return;
+    void resumeWindowExit(request).catch(() => {
+      window.desktop?.showWindow?.();
+      toast('error', t('exit.closeFailed'));
+    });
+  }, [request, ready, busy, needsAttention, t]);
+  const finish = () => { dismissExitReview(); clearExitPdfFailures(); };
   const dismiss = () => {
     if (busy) return;
     if (confirming !== null) setConfirming(null);
     else finish();
   };
-  useDismissableLayer({ open: true, refs: [dialog], modal: true, priority: 100,
+  useDismissableLayer({ open: visible, refs: [dialog], modal: true, priority: 100,
     dismissOnOutside: false, onDismiss: dismiss });
+
+  if (!visible) return null;
 
   const run = async (action: () => Promise<void>, failure: string) => {
     setError('');
@@ -85,7 +103,7 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
     <div ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={title} tabIndex={-1}
       className="max-h-full w-full max-w-md overflow-y-auto rounded-panel border border-line bg-card p-5 text-control text-ink shadow-lg">
-      <h2 id={title} className="text-heading font-semibold">{t(confirming !== null ? 'exit.discardTitle' : ready ? 'exit.ready' : 'exit.title')}</h2>
+      <h2 id={title} className="text-heading font-semibold">{t(confirming !== null ? 'exit.discardTitle' : 'exit.title')}</h2>
       {confirming !== null ? <>
         <p className="mt-2 text-body text-ink-muted">{t('exit.discardWarning')}</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
@@ -136,11 +154,9 @@ export default function WindowExitDialog({ onDismiss }: { onDismiss: () => void 
         </div>}
         {error && <p role="alert" className="mt-3 text-body">{error}</p>}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          {desktopClose && !ready && !saving && !officeDocs.length && <button type="button" className="object-action-danger rounded-control px-3 py-1.5" disabled={busy}
+          {window.desktop?.closeWindow && !ready && !saving && !officeDocs.length && <button type="button" className="object-action-danger rounded-control px-3 py-1.5" disabled={busy}
             onClick={() => setConfirming(discardSnapshot())}>{t('exit.discardClose')}</button>}
           <button key="stay" type="button" autoFocus disabled={busy} className={button} onClick={dismiss}>{t('exit.stay')}</button>
-          {desktopClose && ready && <button type="button" className={button} disabled={busy}
-            onClick={() => void run(desktopClose, t('exit.closeFailed'))}>{t('exit.closeWindow')}</button>}
         </div>
       </>}
     </div>

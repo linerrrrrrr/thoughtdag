@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, stat, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import configuration from '../runtime/desktop-office-config.cjs';
@@ -10,7 +10,9 @@ for (const file of ['package.json', 'package-lock.json', 'desktop/package.json',
 }
 const { loadDesktopOfficeEnvironment } = configuration;
 const directory = await mkdtemp(path.join(process.cwd(), '.office-runtime-test-'));
-const file = path.join(directory, 'office-config.json');
+const old = path.join(directory, 'office-config.json');
+const root = path.join(directory, 'office-server');
+const file = path.join(root, 'office-config.json');
 const secret = 'private-test-key-never-written-to-product-0123456789';
 const input = { version: 1, url: 'http://127.0.0.1:8080', jwtSecret: secret,
   callbackBaseUrl: 'http://host.docker.internal:3002', callbackHost: '0.0.0.0', callbackPort: 3002 };
@@ -28,7 +30,16 @@ const originalWindow = globalThis.window;
 
 try {
   assert.deepEqual(await loadDesktopOfficeEnvironment(directory), {}, 'Missing optional configuration preserves the existing environment');
+  await assert.rejects(stat(root), { code: 'ENOENT' }, 'Discovery must not provision a server');
+  await writeFile(old, JSON.stringify(input));
+  assert.equal((await loadDesktopOfficeEnvironment(directory)).ONLYOFFICE_JWT_SECRET, secret);
+  await assert.rejects(stat(root), { code: 'ENOENT' }, 'Legacy credentials are not copied');
+  await mkdir(root);
   await writeFile(file, '\uFEFF' + JSON.stringify(input));
+  await assert.rejects(loadDesktopOfficeEnvironment(directory), error =>
+    error.message.includes(file) && error.message.includes(old) && !error.message.includes(secret));
+  await rm(old);
+  assert.deepEqual(await loadDesktopOfficeEnvironment(path.join(directory, 'another-profile')), {});
   const env = await loadDesktopOfficeEnvironment(directory);
   assert.deepEqual(env, {
     ONLYOFFICE_URL: input.url, ONLYOFFICE_INTERNAL_URL: input.url, ONLYOFFICE_JWT_SECRET: secret,
@@ -61,6 +72,11 @@ try {
       return true;
     });
   }
+  const other = path.join(directory, 'other');
+  await mkdir(other);
+  await symlink(root, path.join(other, 'office-server'), 'junction');
+  await assert.rejects(loadDesktopOfficeEnvironment(other), /Document service configuration/);
+  console.log('PASS profile isolation, legacy config, conflict rejection and linked folder protection');
   console.log('PASS desktop configuration reload, fixed environment mapping, invalid file failures and secret-safe diagnostics');
 
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));

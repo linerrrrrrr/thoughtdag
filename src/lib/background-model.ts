@@ -1,4 +1,5 @@
 import { appSettings } from './disk-storage';
+import { parseApiConnectionModelId, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 // Background calls: what the canvas asks a model on the person's behalf
 // without them choosing one for it. Plaques and ladders, material labels,
 // memory and profile lines, recall cards and topics, the journey line, and
@@ -65,7 +66,17 @@ const cooling = (id: string) => Date.now() - (failedAt.get(id) ?? -Infinity) < C
 export async function backgroundModels(prefer: (string | null | undefined)[] = []): Promise<string[]> {
   const md = await getModelsOnce().catch(() => null);
   const known = md?.models.length ? new Set(md.models.map((m) => m.id)) : null;
-  const order = [...prefer, useUiStore.getState().selectedModel, lastApi, md?.default, ...(md?.models ?? []).map((m) => m.id)];
+  const selected = useUiStore.getState().selectedModel;
+  // A subscription must be chosen deliberately. Never retry a failed call
+  // under another account or switch a paid API request to a subscription.
+  const chosen = [...prefer, selected].map(id => planModelId(id, 'api') ?? id).find(isApiModel);
+  if (chosen && planAccountLabel(chosen)) {
+    const sourceId = parseApiConnectionModelId(chosen)?.sourceId;
+    const account = md?.planChat?.accounts.find(a => a.id === sourceId);
+    return known?.has(chosen) && !account?.error ? [chosen] : [];
+  }
+  const order = [...prefer, selected, lastApi, md?.default, ...(md?.models ?? []).map((m) => m.id)]
+    .filter(id => !planAccountLabel(id));
   const out: string[] = [];
   for (const id of order) if (isApiModel(id) && (!known || known.has(id)) && !out.includes(id)) out.push(id);
   return [...out.filter((id) => !cooling(id)), ...out.filter(cooling)];

@@ -607,6 +607,8 @@ try {
   assert.equal(await bubble('first').evaluate(el => getComputedStyle(el).backgroundColor),
     await page.locator('[data-overview-ruler-mark="ruler/text//topic/0"]').evaluate(tick => getComputedStyle(tick).backgroundColor));
   assert.equal(await firstCard.locator('[data-edit-question]').count(), 1);
+  assert.equal(await firstCard.getByRole('button', { name: '复制问题', exact: true }).count(), 1,
+    'Only the user question has a copy button');
   assert.equal(await page.locator('[data-edit-branch-prompt], .branch-messages button:has(.lucide-pencil)').count(), 0);
   await firstCard.locator('[data-edit-question]').click();
   assert.equal(await firstQuestion.inputValue(), '执行设计');

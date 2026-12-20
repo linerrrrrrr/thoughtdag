@@ -2,6 +2,8 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ModelIcon, SettingsIcon } from '../../lib/ui-icons';
+import { planAccountLabel, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
+import { PLAN_USAGE_URL } from '../../lib/plan-chat';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
@@ -240,6 +242,10 @@ export function DraftExecutionPicker({
   const canvasHost = view?.canvas?.host;
   const panelKind = `${view?.lane === 'api' ? 'api' : 'agent'}-${viewSource ? 'models' : 'sources'}` as const;
   const visibleSources = groups.filter(source => source.agent === (view?.lane === 'codex'));
+  const account = planModel(activeId)?.sourceId;
+  const paired = view && planModelId(activeId, view.lane);
+  const sameAccount = (source: ModelSource) => !!account && source.models[0]?.sourceId === account;
+  if (account) visibleSources.sort((a, b) => Number(sameAccount(b)) - Number(sameAccount(a)));
   const split = !!viewSource?.models.some(model => runtimeOf(model.id) && (model.efforts?.length || model.supportsFast));
   const pending = view?.lane === 'codex' ? data?.agentsPending : apiPending;
   const lane = kind === 'api' ? 'api' : 'codex';
@@ -247,7 +253,8 @@ export function DraftExecutionPicker({
   const fast = modelFast(activeModel, agentOptions);
   const rememberedNames = view ? { ...storedSourceModels(), ...revisionChoices } : {};
   const catalogModel = data?.models.find(model => model.id === activeId);
-  const activeLabel = activeModel && activeSource ? modelName(activeModel, activeSource)
+  const activeLabel = activeModel && planAccountLabel(activeId) ? displayModelName(activeModel.id, activeModel.name)
+    : activeModel && activeSource ? modelName(activeModel, activeSource)
     : activeId && !activeId.endsWith('/default') ? displayModelName(activeId, catalogModel?.name) : t('model.chooseModel');
   const effortLabel = kind !== 'api' && effort ? effortName(effort) : undefined;
   const description = [t('toolbar.model'), activeLabel, effortLabel, fast ? t('model.fast') : undefined].filter(Boolean).join(' · ');
@@ -275,6 +282,7 @@ export function DraftExecutionPicker({
 
   function preferredModel(source: ModelSource): ModelInfo {
     return source.models.find(model => model.id === activeId)
+      ?? source.models.find(model => model.id === paired)
       ?? source.models.find(model => model.id === rememberedNames[source.key])
       ?? source.models.find(model => model.sourceDefault)
       ?? source.models.find(model => model.id === data?.default)
@@ -422,6 +430,8 @@ export function DraftExecutionPicker({
             </button>
             <span className="draft-source-divider" aria-hidden>/</span>
             <span className="draft-source-title">{[viewSource.label, viewSource.detail].filter(Boolean).join(' · ')}</span>
+            {planAccountLabel(viewSource.models[0]?.id) &&
+              <a href={PLAN_USAGE_URL} target="_blank" rel="noreferrer" className="ms-auto text-accent hover:underline">{t('plan.usage')}</a>}
           </div>
           <div className={split ? 'agent-options-grid' : undefined} data-agent-model-options={split || undefined}>
             <section className={split ? 'agent-options-catalog' : undefined} data-draft-model-catalog
@@ -457,7 +467,7 @@ export function DraftExecutionPicker({
               const preview = preferredModel(source);
               const selected = source.key === activeSource?.key;
               const remembered = preview.id === rememberedNames[source.key] || preview.id === value;
-              const previewLabel = fmt(t(remembered ? 'model.sourceLastUsed' : 'model.sourceDefault'), {
+              const previewLabel = fmt(t(sameAccount(source) && !selected ? 'plan.same' : remembered ? 'model.sourceLastUsed' : 'model.sourceDefault'), {
                 model: modelName(preview, source),
               });
               return <button key={source.key} type="button" className="agent-options-model draft-source-option text-control"

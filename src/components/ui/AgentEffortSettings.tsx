@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Brain, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import type { agentEffortGroups } from '../../lib/model-sources';
+import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
 import { confirmDialog, useUiStore } from '../../lib/ui-store';
 import type { AgentRuntime } from '../../types';
 
@@ -87,8 +88,8 @@ function AgentEffortRow({ group }: { group: Group }) {
     </div>
     {expandable && expanded && <div id={listId} className="agent-sources">
       {sources.map(source => <div key={source.provider} className="agent-effort-row agent-source-row" data-effort-source={source.provider}>
-        <span className="agent-provider">{source.provider}</span>
-        <EffortControl runtime={runtime} provider={source.provider} label={label + ' · ' + source.provider}
+        <span className="agent-provider">{planAccountLabel(source.provider) ?? source.provider}</span>
+        <EffortControl runtime={runtime} provider={source.provider} label={label + ' · ' + (planAccountLabel(source.provider) ?? source.provider)}
           levels={source.levels} value={defaults?.sources[source.provider] ?? ''}
           inherited={value && source.levels.includes(value)
             ? fmt(t('settingsAI.inheritLevel'), { agent: label, level: value })

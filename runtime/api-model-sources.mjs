@@ -1,4 +1,28 @@
 const MODEL_SOURCE_PREFIX = 'api-connection:';
+const PLAN_SOURCE = /^plan_(\d+)_[0-9a-f-]{36}$/;
+
+// Both routes carry the same registration through drafts, queued runs and
+// saved answers. Neither a display name nor a process-wide login is a route.
+export function planModel(id) {
+  if (typeof id !== 'string') return null;
+  const agent = /^codex\/([^/]+)\/(.+)$/.exec(id);
+  const route = agent ? { sourceId: agent[1], modelId: agent[2] } : parseApiConnectionModelId(id);
+  return route && PLAN_SOURCE.test(route.sourceId) ? route : null;
+}
+
+export function planModelId(id, kind) {
+  const route = planModel(id);
+  if (!route) return undefined;
+  return kind === 'codex' ? `codex/${route.sourceId}/${route.modelId}` : apiConnectionModelId(route.sourceId, route.modelId);
+}
+
+// A plan registration has an opaque local id. The ordinal remains readable
+// even when the account has signed out or a canvas is opened on another host.
+export function planAccountLabel(id) {
+  const source = planModel(id)?.sourceId ?? id;
+  const match = PLAN_SOURCE.exec(source ?? '');
+  return match ? `ChatGPT #${match[1]}` : undefined;
+}
 
 export function isApiConnectionId(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);

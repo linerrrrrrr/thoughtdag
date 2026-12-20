@@ -8,6 +8,8 @@ export interface PdfAnnotation {
   page: number;
   rects: [number, number, number, number][];
   text?: string;
+  /** The selection used the fitted text layer. Never reposition it on a later device. */
+  textAligned?: true;
   comment?: string;
   color: string;
   createdAt: string;

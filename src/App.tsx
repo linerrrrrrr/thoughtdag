@@ -3,6 +3,7 @@ import { currentHighlights } from './lib/question-passages';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
+  useStoreApi as useFlowStoreApi,
   Background,
   MiniMap,
   SelectionMode,
@@ -10,7 +11,6 @@ import {
   type OnEdgesChange,
   type OnConnect,
   type OnNodeDrag,
-  type SelectionDragHandler,
   type ReactFlowInstance,
   applyNodeChanges,
   applyEdgeChanges,
@@ -22,6 +22,7 @@ import { nodeKindIcons } from './lib/content-icons';
 import { Link2Off, ListFilter } from 'lucide-react';
 import ThoughtNode from './components/ThoughtNode';
 import CanvasWheelZoom from './components/CanvasWheelZoom';
+import CanvasAlignmentGuides from './components/CanvasAlignmentGuides';
 import CanvasControls from './components/CanvasControls';
 import CanvasDetailControl from './components/CanvasDetailControl';
 import { CanvasPromptQueues, type QueueReveal } from './components/prompt-queue/CanvasPromptQueues';
@@ -83,10 +84,13 @@ import { stripTransient, useStore } from './store';
 import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
-import { canvasHistoryCommand, canvasShortcuts, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
+import { canvasHistoryCommand, canvasShortcuts, hasAlignmentModifier, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
 import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionKind } from './lib/canvas-selection';
-import { useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
+import { canvasGeometryPress, useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
+import { clientPoint, type CanvasFlowStore } from './lib/canvas-alignment-scene';
+import { rememberGeometryPick, useCanvasGeometry } from './lib/canvas-geometry-session';
+import { startCanvasMove } from './lib/canvas-move-gesture';
 import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
 import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
@@ -110,7 +114,7 @@ import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
 import { EDGE_ARROW_GEOMETRY } from './lib/constants';
-import { newNodeWidth, repeatsNodeMeasurements } from './lib/node-geometry';
+import { newNodeWidth, renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
 import { panelShift } from './lib/panel-shift';
 import { browserZoom, canvasZoom, screenZoom, screenToUi, uiToScreen } from './lib/ui-scale';
 import { handleDismissableLayerKeyDown, hasModalDismissableLayer, useDismissableLayer } from './lib/use-dismissable-layer';
@@ -123,7 +127,7 @@ import OfficeReviewDialog from './components/ui/OfficeReviewDialog';
 import OfficeCloseDialog from './components/ui/OfficeCloseDialog';
 import ConfirmDialog from './components/ui/ConfirmDialog';
 import WindowExitDialog from './components/ui/WindowExitDialog';
-import { dismissExitReview, exitReviewRequested, subscribeExitReview } from './lib/window-exit';
+import { exitReviewRequested, subscribeExitReview } from './lib/window-exit';
 import Toaster from './components/ui/Toaster';
 import GlobalTooltip from './components/ui/GlobalTooltip';
 import MemoryManagerModal from './components/ui/MemoryManagerModal';
@@ -256,19 +260,25 @@ export default function App() {
       <Tutorial />
       <WhatsNewDialog />
       <ReleaseNotesDialog />
-      {reviewExit && <WindowExitDialog onDismiss={dismissExitReview} />}
+      {reviewExit && <WindowExitDialog request={reviewExit} />}
     </>
   );
 }
 
 function Canvas() {
+  const geometryFlow = useRef<CanvasFlowStore | null>(null);
+  const bindGeometryFlow = useCallback((flow: CanvasFlowStore | null) => { geometryFlow.current = flow; }, []);
+  const [groupOffset, setGroupOffset] = useState<GroupOffset | null>(null);
+  const sizePreview = useCanvasGeometry(state => state.sizes);
+  const geometryActive = useCanvasGeometry(state => !!state.session);
   const [pdfScheduler] = useState(() => new CanvasPdfScheduler());
   const { nodes, edges, setNodes, setEdges, addQuestion, undo, redo, addCrossLink, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, history, historyIndex, queueEntries } = useStore();
+  const sizedNodes = useMemo(() => renderResizeNodes(nodes, sizePreview), [nodes, sizePreview]);
   const { propertiesRequest, layoutOpen, layoutPreview, selectionRegion, selectionTarget, selectionRegionMode } = useCanvasEditing();
   const activeTarget = selectionRegionMode === 'inactive' ? null : selectionTarget;
   const marqueeFrameIds = activeTarget === 'nodes' ? selectionRegion?.frameIds : undefined;
-  const canvasSelection = useMemo(() => resolveCanvasSelection(nodes, edges, selectedNodeIds, activeTarget),
-    [nodes, edges, selectedNodeIds, activeTarget]);
+  const canvasSelection = useMemo(() => resolveCanvasSelection(sizedNodes, edges, selectedNodeIds, activeTarget),
+    [sizedNodes, edges, selectedNodeIds, activeTarget]);
   const detailScope = nodeDetailScope(canvasSelection);
   const selectedEdges = canvasSelection.edges;
   const editingEdge = selectedEdges.length === 1 ? selectedEdges[0] : undefined;
@@ -728,6 +738,7 @@ function Canvas() {
     prevNodeCount.current = nodes.length;
   }, [nodes, centerNode, activeProjectId]);
 
+  const nativeMove = useRef<{ grid: boolean; autoPan: boolean; session?: ReturnType<typeof startCanvasMove> } | null>(null);
   // Apply React Flow changes against the LIVE store state, never the render
   // closure: a click that both mutates a node (e.g. submitting a human turn)
   // and emits a selection change in the same tick would otherwise clobber
@@ -739,7 +750,13 @@ function Canvas() {
       // graph. Keep the rendered flag through dismissal until React Flow has
       // received the original geometry again; its observer may still be queued.
       const previewing = layoutPreview || useCanvasEditing.getState().layoutPreview;
-      const accepted = changes.filter(change => !(previewing && (change.type === 'dimensions' || change.type === 'position')));
+      const session = useCanvasGeometry.getState().session;
+      const resizing = session?.kind === 'resize' ? session.members : undefined;
+      const accepted = changes.filter(change => {
+        if (change.type === 'position') return !previewing && !nativeMove.current;
+        if (change.type === 'dimensions') return !previewing && !resizing?.has(change.id);
+        return true;
+      });
       if (!accepted.length) return;
       let next = applyNodeChanges(accepted, current) as typeof current;
       if (repeatsNodeMeasurements(accepted, current, next)) next = current;
@@ -781,55 +798,58 @@ function Canvas() {
     [setEdges]
   );
 
-  // Freeze frame membership at drag start. React Flow moves the
-  // directly dragged nodes; only the extra carried members are moved here.
-  const carriedDrag = useRef<{ anchorId: string; start: { x: number; y: number }; members: { id: string; start: { x: number; y: number } }[] } | null>(null);
-  const startCarry = useCallback((anchor: ThoughtNodeType, dragged: ThoughtNodeType[]) => {
+  // Use React Flow's native press, drag threshold and edge panning. The
+  // canvas owns the resulting positions so grid and object snapping run once.
+  const onNodeDragStart: OnNodeDrag<ThoughtNodeType> = useCallback((event, anchor, dragged) => {
+    const flowStore = geometryFlow.current;
+    if (!flowStore) return;
+    const state = flowStore.getState();
+    const root = state.domNode;
+    const pointer = clientPoint(event);
+    if (!root || !pointer || !anchor || nativeMove.current) return;
+    const drag = { grid: state.snapToGrid, autoPan: state.autoPanOnNodeDrag, session: undefined as ReturnType<typeof startCanvasMove> };
+    nativeMove.current = drag;
+    if (canvasGeometryPress(root)?.additive || isViewerMode || useCanvasEditing.getState().layoutPreview) {
+      flowStore.setState({ autoPanOnNodeDrag: false });
+      return;
+    }
     const editing = useCanvasEditing.getState();
     const region = editing.selectionRegion;
     const st = useStore.getState();
     const regionRoots = region && editing.selectionRegionMode === 'editing'
       ? resolveSelectionGeometry(st.nodes, st.selectedNodeIds, region, editing.selectionTarget).move : [];
     const draggingRegion = regionRoots.some(node => node.id === anchor.id);
-    if (region && !draggingRegion) editing.setSelectionRegion(null);
-    st.pushHistory();
-    const direct = new Set(dragged.length ? dragged.map((n) => n.id) : [anchor.id]);
-    const roots = draggingRegion ? regionRoots.map(node => node.id) : [...direct];
-    const carried = new Set(resolveCarriedNodeIds(st.nodes, roots));
-    const members = st.nodes.filter((n) => carried.has(n.id) && !direct.has(n.id))
-      .map((n) => ({ id: n.id, start: n.position }));
-    carriedDrag.current = members.length ? { anchorId: anchor.id, start: anchor.position, members } : null;
+    const direct = draggingRegion ? regionRoots : dragged.length ? dragged : [anchor];
+    const roots = resolveCarriedNodeIds(st.nodes, direct.map(node => node.id));
+    drag.session = startCanvasMove({ flow: flowStore, roots, anchor: dragged[0] ?? anchor, pointer, threshold: 0,
+      held: hasAlignmentModifier(event), grid: drag.grid ? state.snapGrid : undefined, projectPositions: setGroupOffset,
+      region: draggingRegion ? region : null, regionMode: editing.selectionRegionMode, target: editing.selectionTarget,
+      finish: cancel => {
+        flowStore.setState({ autoPanOnNodeDrag: false });
+        if (!cancel && region && !draggingRegion && useCanvasEditing.getState().selectionRegion === region) editing.setSelectionRegion(null);
+      } });
+    if (drag.session) flowStore.setState({ snapToGrid: false });
   }, []);
-  const moveCarry = useCallback((node: ThoughtNodeType) => {
-    const drag = carriedDrag.current;
-    if (!drag || node.id !== drag.anchorId) return;
-    const dx = node.position.x - drag.start.x;
-    const dy = node.position.y - drag.start.y;
-    const moved = new Map(drag.members.map((m) => [m.id, { x: m.start.x + dx, y: m.start.y + dy }]));
-    useStore.setState((st) => ({
-      nodes: st.nodes.map((n) => {
-        const pos = moved.get(n.id);
-        return pos ? { ...n, position: pos } : n;
-      }),
-    }));
+  const onNodeDrag: OnNodeDrag<ThoughtNodeType> = useCallback(event => {
+    const point = clientPoint(event);
+    if (point) nativeMove.current?.session?.step(point);
   }, []);
-  const onNodeDragStart: OnNodeDrag<ThoughtNodeType> = useCallback((_e, node, dragged) => startCarry(node, dragged), [startCarry]);
-  const onNodeDrag: OnNodeDrag<ThoughtNodeType> = useCallback((_e, node) => moveCarry(node), [moveCarry]);
-  const onNodeDragStop: OnNodeDrag<ThoughtNodeType> = useCallback(() => {
-    carriedDrag.current = null;
-    useStore.getState().pushHistory();
+  const restoreNativeMove = useCallback(() => {
+    const drag = nativeMove.current;
+    if (!drag) return;
+    nativeMove.current = null;
+    geometryFlow.current?.setState({ snapToGrid: drag.grid, autoPanOnNodeDrag: drag.autoPan });
   }, []);
-  const onSelectionDragStart: SelectionDragHandler<ThoughtNodeType> = useCallback((_e, dragged) => {
-    if (dragged[0]) startCarry(dragged[0], dragged);
-  }, [startCarry]);
-  const onSelectionDrag: SelectionDragHandler<ThoughtNodeType> = useCallback((_e, dragged) => {
-    const anchor = dragged.find((n) => n.id === carriedDrag.current?.anchorId);
-    if (anchor) moveCarry(anchor);
-  }, [moveCarry]);
-  const onSelectionDragStop: SelectionDragHandler<ThoughtNodeType> = useCallback(() => {
-    carriedDrag.current = null;
-    useStore.getState().pushHistory();
-  }, []);
+  const onNodeDragStop: OnNodeDrag<ThoughtNodeType> = useCallback(event => {
+    const drag = nativeMove.current;
+    if (!drag) return;
+    const cancelled = event.type === 'touchcancel';
+    const point = clientPoint(event);
+    if (!cancelled && point) drag.session?.step(point);
+    drag.session?.finish(cancelled);
+    restoreNativeMove();
+  }, [restoreNativeMove]);
+  useLayoutEffect(() => () => nativeMove.current?.session?.finish(true), [activeProjectId]);
 
   // Edge right-click context menu
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
@@ -1316,11 +1336,10 @@ function Canvas() {
     return focus.targets.size ? focus : null;
   }, [selectedNodeId, selectedNodeIds, nodes, edges, layoutOpen, inspectedTarget, canvasSelection.frames.length]);
 
-  const [groupOffset, setGroupOffset] = useState<GroupOffset | null>(null);
   // Preview overlays only geometry and visual defaults: streamed content stays live.
   const renderNodes = useMemo(() => {
     if (groupOffset) return translatedNodes(nodes, groupOffset);
-    if (!layoutPreview) return nodes;
+    if (!layoutPreview) return sizedNodes;
     const planned = new Map(layoutPreview.map((node) => [node.id, node]));
     return nodes.map((node) => {
       const draft = planned.get(node.id);
@@ -1328,9 +1347,12 @@ function Canvas() {
         measured: draft.measured, style: { ...node.style, width: draft.style?.width, height: draft.style?.height }, data: { ...node.data,
         layoutDirection: draft.data.layoutDirection, edgeRouteDefault: draft.data.edgeRouteDefault } } : node;
     });
-  }, [nodes, layoutPreview, groupOffset]);
+  }, [nodes, layoutPreview, groupOffset, sizedNodes]);
 
   const canvasNodesDraggable = !isViewerMode && !layoutPreview && !condenseBuilding;
+  useLayoutEffect(() => {
+    if (!canvasNodesDraggable) useCanvasGeometry.getState().session?.finish(true);
+  }, [canvasNodesDraggable]);
   const displayNodes = useMemo((): typeof nodes => {
     const layers = nodeLayerIndices(renderNodes);
     let out = renderNodes.map(node => ({ ...node, zIndex: layers.get(node.id),
@@ -1546,6 +1568,10 @@ function Canvas() {
           window.getSelection()?.removeAllRanges();
         }}
         {...marqueeHandlers}
+        onPointerDownCapture={event => {
+          if (event.isPrimary && event.button === 0 && !useCanvasGeometry.getState().session) restoreNativeMove();
+          marqueeHandlers.onPointerDownCapture(event);
+        }}
         onInit={(instance) => {
           rfInstance.current = instance;
           recapCamera.current = instance;
@@ -1572,9 +1598,6 @@ function Canvas() {
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
-        onSelectionDragStart={onSelectionDragStart}
-        onSelectionDrag={onSelectionDrag}
-        onSelectionDragStop={onSelectionDragStop}
         onConnect={onConnect}
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
@@ -1587,7 +1610,8 @@ function Canvas() {
           } else openEdgeEditor(edge.id);
         }}
         onEdgeDoubleClick={(_event, edge) => openEdgeEditor(edge.id)}
-        onNodeClick={event => {
+        onNodeClick={(event, node) => {
+          rememberGeometryPick(canvasRef.current, node.id);
           useCanvasEditing.getState().requestProperties();
           const additive = hasSelectionModifier(event);
           leaveRegionForObjectPick(additive);
@@ -1659,9 +1683,10 @@ function Canvas() {
         ) : (
           <Background variant={BackgroundVariant.Dots} gap={canvasGrid.dots} size={1} color="var(--canvas-dot)" />
         )}
-        <ZoomTierTag scene={scene} retained={retainedScene} onRetentionChange={setRetainedScene} />
+        <ZoomTierTag scene={scene} retained={retainedScene} onRetentionChange={setRetainedScene} onGeometryFlow={bindGeometryFlow} />
         <NativeGraphSource />
         <CanvasWheelZoom />
+        {!isViewerMode && geometryActive && <CanvasAlignmentGuides />}
         {!isParadigm && !isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
           reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
@@ -2056,7 +2081,7 @@ function Canvas() {
                 <FolderSync size={14} className="text-ink-faint shrink-0" />{t('backup.dialogTitle')}
               </button>}
               <div ref={setOverflowMenu} className="canvas-toolbar-minimal-menu">
-                <button type="button" data-menu-undo disabled={!undoable.canUndo} aria-label={t('canvas.undo')} aria-keyshortcuts={canvasShortcuts.undo.aria}
+                <button type="button" data-menu-undo disabled={!undoable.canUndo && !geometryActive} aria-label={t('canvas.undo')} aria-keyshortcuts={canvasShortcuts.undo.aria}
                   onClick={() => { setMoreOpen(false); undo(); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash disabled:opacity-30 flex items-center gap-2.5">
                   <Undo2 size={14} className="text-ink-faint shrink-0" />{undoHint}
@@ -2195,7 +2220,7 @@ function Canvas() {
         <div className="canvas-toolbar-group canvas-toolbar-history" data-selection-menu>
         <button
           onClick={undo}
-          disabled={!undoable.canUndo}
+          disabled={!undoable.canUndo && !geometryActive}
           className="canvas-toolbar-button"
           data-tooltip={undoHint} aria-label={t('canvas.undo')} aria-keyshortcuts={canvasShortcuts.undo.aria}
         >
@@ -2392,9 +2417,15 @@ function ContinueLastThread() {
 }
 
 // Must live inside <ReactFlow> to reach the flow store.
-function ZoomTierTag({ scene, retained, onRetentionChange }: {
+function ZoomTierTag({ scene, retained, onRetentionChange, onGeometryFlow }: {
   scene: ReturnType<typeof documentScene>; retained: string | null; onRetentionChange: (key: string | null) => void;
+  onGeometryFlow: (flow: CanvasFlowStore | null) => void;
 }) {
+  const flow = useFlowStoreApi<ThoughtNodeType>();
+  useLayoutEffect(() => {
+    onGeometryFlow(flow);
+    return () => onGeometryFlow(null);
+  }, [flow, onGeometryFlow]);
   useDocumentSceneRetention(scene, retained, onRetentionChange);
   useCanvasViewportStyles();
   useCanvasSelectionModifiers();

@@ -6,7 +6,9 @@ import { addPrompt, beginPromptEdit, deletePrompt, detachPrompt, hidePromptQueue
 import { attachmentFileAccept } from '../../lib/attachments';
 import { openAttachment } from '../../lib/open-attachment';
 import { queueAttachment, queueOwnerBounds, type PromptQueueEntry } from '../../lib/prompt-queue/canvas-data';
-import { defaultQueueFirstLineOffset, queueConnectorPath, queueLayout, queueSourcePoint, resolveQueueOrigin, revealQueueTranslation, type QueuePoint } from '../../lib/prompt-queue/geometry';
+import { defaultQueueFirstLineOffset, queueConnectorPath, queueLayout, queueSourcePoint, resolveQueueOrigin, revealQueueTranslation, translateQueueWithOwner, type QueuePoint } from '../../lib/prompt-queue/geometry';
+import { canvasNodePositions } from '../../lib/canvas-alignment-scene';
+import { useCanvasGeometry } from '../../lib/canvas-geometry-session';
 import { selectQueueItems, lockedPromptIds } from '../../lib/prompt-queue/model';
 import { animateQueueReorder, captureQueueRows } from '../../lib/prompt-queue/motion';
 import { usePromptQueueDrag } from '../../lib/prompt-queue/use-prompt-queue-drag';
@@ -23,6 +25,9 @@ type Props = { canvas: RefObject<HTMLDivElement | null>; reveal: QueueReveal | n
 
 export function CanvasPromptQueues({ canvas, reveal, revealedSequence, disabled, projectId }: Props) {
   const entries = useStore(store => store.queueEntries);
+  const moving = useCanvasGeometry(state => state.session?.members);
+  const nodes = useStore(state => moving ? state.nodes : undefined);
+  const committed = useMemo(() => nodes && canvasNodePositions(nodes), [nodes]);
   const [message, setMessage] = useState('');
   const queues = Object.values(entries).filter(({ state: { document }, dock }) =>
     document.projectId === projectId && !dock.collapsed && document.order.length > 0);
@@ -30,14 +35,16 @@ export function CanvasPromptQueues({ canvas, reveal, revealedSequence, disabled,
     <span className="prompt-queue-live" data-prompt-status data-type-surface="conversation" role="status" aria-live="polite">{message}</span>
     {queues.length > 0 && <ViewportPortal><div data-prompt-queue-layer data-type-surface="canvas-geometry">{queues.map(entry => (
       <CanvasPromptQueue key={projectId + ':' + entry.state.document.id} entry={entry} canvas={canvas} reveal={reveal}
-        revealedSequence={revealedSequence} disabled={disabled} announce={setMessage} />
+        revealedSequence={revealedSequence} disabled={disabled} announce={setMessage}
+        committedOwner={moving?.has(entry.state.document.ownerNodeId) ? committed?.get(entry.state.document.ownerNodeId) : undefined} />
     ))}</div></ViewportPortal>}
   </>;
 }
 
-export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, disabled, announce }: Omit<Props, 'projectId'> & {
+export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, disabled, announce, committedOwner }: Omit<Props, 'projectId'> & {
   entry: PromptQueueEntry;
   announce: (message: string) => void;
+  committedOwner?: QueuePoint;
 }) {
   const { state, dock } = entry;
   const scope = queueScope(entry), ownerId = state.document.ownerNodeId;
@@ -142,7 +149,9 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
 
   if (!bounds || width === undefined) return null;
   const source = queueSourcePoint(bounds, dock.anchor);
-  const origin = resolveQueueOrigin(bounds, dock);
+  const previewDock = committedOwner && dock.anchor.side !== 'bottom'
+    ? { ...dock, rowOrigin: translateQueueWithOwner(dock.rowOrigin, committedOwner, bounds) } : dock;
+  const origin = resolveQueueOrigin(bounds, previewDock);
   const layout = queueLayout(origin, metrics.rowHeight, { rowWidth: width, ...metrics }, dock.anchor.side);
   const attachments = (id: string) => useStore.getState().queueEntries[scope.queueId]?.state.document.items[id]?.attachments;
   return <>

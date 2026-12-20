@@ -5,7 +5,7 @@ description: 节点移动、尺寸调整和持久参考线的交互、几何、�
 
 # 画布辅助线系统设计
 
-**状态：正式设计，待实现。** 本文确定第一版的交互与工程契约，不代表当前产品已经提供这些能力。功能实现完成后，须按第 11 节记录实际验收结果，再更新用户指南与功能状态。
+**状态：推进版已接入临时智能辅助线。** 节点、分区与选区移动，以及边角和尺寸摇杆调整，支持 Ctrl/Cmd 临时吸附。手动参考线的创建和保存属于后续批次。第 11 节保留完整验收矩阵，第 14 节记录本次实际验证。
 
 - 设计日期：2026-12-14。
 - 核对基线：[`bc956671627331c341a160893509f23cd78e0ec1`](https://github.com/linerrrrrrr/thoughtdag/commit/bc956671627331c341a160893509f23cd78e0ec1)，分支 `main`。
@@ -396,23 +396,20 @@ export type CanvasGuide = {
 
 ## 8. 模块结构与接入职责
 
-拟新增模块职责如下，具体文件拆分可以在实现时合并，但不能把几何求解复制到各组件：
+推进版的临时辅助线复用画布手势和文档存储接口。模块按以下职责接入：
 
 | 模块 | 职责 |
 | --- | --- |
-| `src/lib/snapping/types.ts` | 世界矩形、候选、关系、输入、结果与会话标识类型。 |
-| `src/lib/snapping/candidates.ts` | 从有效几何建立轴索引，排除 movingIds，处理目标失效。 |
-| `src/lib/snapping/solve-move.ts` | 组移动和单轴参考线移动的纯求解。 |
-| `src/lib/snapping/solve-resize.ts` | 主对象候选、纯投影、比例可行性与等尺寸关系。 |
-| `src/lib/snapping/session.ts` | raw/presented 分离、锁定、模式交接、清理；不直接写 store。 |
-| `src/lib/canvas-geometry-transaction.ts` | 拟新增的画布级事务所有者、已提交几何视图、联动队列投影及完成/取消协调；与纯吸附求解分离。 |
-| `src/components/CanvasGuidesOverlay.tsx` | 只绘制经过校验的关系与手动参考线，不改变节点位置。 |
-| `src/components/CanvasGuidesPanel.tsx` | 创建、列表、位置、显隐、锁定和删除；复用工具卡片与编辑协议。 |
-| `src/store/slices/guides.ts` | 持久 guide 动作及其历史边界；瞬态指针和候选不放入此 slice。 |
+| `src/lib/canvas-alignment.ts`、`src/lib/canvas-alignment-scene.ts` | 世界矩形、可见目标、分轴索引、稳定候选顺序及成立关系。挂载对象缓存实际边框测量，离屏组成员使用已有测量。 |
+| `src/lib/canvas-move-gesture.ts` | 组移动、锁定、网格回退与松键后的输入分段。原生拖动沿用现有启动阈值和边缘自动平移。 |
+| `src/lib/canvas-resize-alignment.ts`、`src/lib/canvas-resize-gesture.ts` | 原始意图、未吸附的网格输入、纯投影、主对象约束以及边角和摇杆的生命周期。 |
+| `src/lib/canvas-geometry-session.ts`、`src/lib/canvas-geometry-interaction.ts` | 画布级手势所有权、候选失效与结束协调。移动使用 DOM 或视口投影，resize 使用呈现几何，持久 store 只接收最终一次变更。 |
+| `src/components/CanvasAlignmentGuides.tsx` | 绘制实际成立的边缘、中心和等尺寸关系。绘制层随手势清除。 |
+| 手动参考线图层、管理卡片和文档状态 | 随第 10 节 B 批实现。 |
 
 现有代码接入要求：
 
-1. **`App.tsx` / React Flow 拖动。** 在实际合法拖动目标的按下阶段记录未量化原点；由已有拖动开始事件确认启动。对接受的位置变化统一求最终位移，继续基于 live store 合并。`moveCarry` 必须消费已修正的位移，不能再从未修正的回调 node 计算第二条路径；直接对象和携带成员作为同一批几何结果应用。
+1. **`App.tsx` / React Flow 拖动。** 按下时确定选择修饰键的优先级。原生拖拽跨过阈值后，适配层用未量化的客户端坐标建立输入原点。直接拖动对象、联动成员和随父对象移动的子节点消费同一位移。该手势中的网格量化由适配层计算一次。
 2. **`SelectionResizeControls.tsx` / 选区移动。** 在 `beginSelectionMove` 的 preview 输入前求解，再将同一 offset 用于 DOM 平移、边界边、选区矩形与结束提交。不能从仍保存起点的 store positions 求当前移动关系。
 3. **`NodeResizeControls.tsx` / 多选 resize。** 保留实际边角、启动阈值、取消快照与实时内容合并；接入纯 intent/投影路径，并显式传递主对象 ID。键盘精确调整继续走无吸附路径。
 4. **`node-geometry.ts`。** 抽出纯 transition 和 projected visible rect；保留既有宽度、内容高度、概览、比例与立即反向语义。旧接口可作为适配包装，不能让候选试算推进 live 状态。
@@ -450,7 +447,7 @@ export type CanvasGuide = {
 
 ## 11. 验收矩阵
 
-以下是待执行的验收契约，所有条目目前均未随本设计提交实现或执行。自动化应检查行为结果与几何不变量，避免只验证内部函数互相调用。单元用例与浏览器用例分别覆盖纯求解和真实命中/键盘/测量路径。
+以下是完整验收契约。临时辅助线的执行结果见第 14 节。单元用例与浏览器用例分别覆盖纯求解和真实命中、键盘与测量路径。
 
 ### 11.1 几何与手势
 
@@ -561,3 +558,39 @@ ThoughtDAG 当前为 MIT。第一版自行实现共享内核和适配层，不�
 复核用小型诊断脚本执行了基线 `node-geometry.ts`、`node-content-height.ts` 和 `history.ts` 的相关真实函数，外围依赖使用最小 fixture/stub。几何反例核对了输入夹紧、不可行比例和大坐标误判；历史反例核对了 `settleNode` 在拖动中间产生快照、取消后仍残留中间态的路径。这些结果证明原契约需要修订，不代表新的辅助线、事务隔离、浏览器交互或性能验收已经实现或通过。第 11 节仍是实现阶段的待执行验收标准。
 
 对应源码：[几何约束](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/node-geometry.ts)、[历史与生成结算](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/store/slices/history.ts)、[持久化与队列联动](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/store/index.ts)、[自动备份](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/local-backup.ts)、[画布库预览读取](https://github.com/linerrrrrrr/thoughtdag/blob/bc956671627331c341a160893509f23cd78e0ec1/src/lib/use-library-preview.ts)。
+
+## 14. 推进版临时吸附验收
+
+2026-12-20 在推进版 `main` 工作树完成临时辅助线，以 `fb4aabfb` 为提交基线。位置候选吸附到可视对象的边或中心，尺寸候选按节点和分区类型配对。手势结束时统一提交节点几何和随动队列位置。保存、后台生成和历史读取已提交数据，尺寸投影按到达顺序消费合并指针样本。释放辅助键时从已呈现几何重新起算。
+
+| 检查 | 覆盖与证据 |
+| --- | --- |
+| `node scripts/test-canvas-alignment.mjs` | 14 项纯几何通过。覆盖 6/10 CSS px 阈值边界、稳定排序、父子位移去重、大坐标、夹紧反向、主对象和多成员的独立主轴、候选试算纯度、等尺寸与不可行比例。 |
+| `node scripts/test-canvas-alignment-ui.mjs` | 18 项浏览器检查通过。覆盖临时切键、网格交接、分区联动、边角和摇杆、自动平移、目标失效、取消、撤销、保存、后台回答和带锁定请求的侧置队列。侧置队列预览与提交使用同一避让规则。截图及结果写入 `local-tests/canvas-alignment/`。 |
+| `node scripts/test-node-geometry.mjs`、`node scripts/test-node-resize-ui.mjs`、`node scripts/test-selection-region-ui.mjs`、`node scripts/test-canvas-history-shortcuts-ui.mjs` | 几何 66 项，尺寸 16 项，选区 41 项，历史快捷键 10 项通过。选区运动采样中，节点、边和选框的最大屏幕偏差约为 0.00006 CSS px，松手前无几何写入。 |
+
+G10 的静止反复切键用普通对象覆盖。含持久手动参考线的目标优先级、文档往返、管理入口和编辑用例随 B 批逐项执行。
+
+V01 实际查看了浅色中文画布和带并排阅读栏的窄屏深色英文画布。V02 组合覆盖 25%、50%、100%、200% 画布缩放，80%、100%、125% App 缩放及 DPR 1、2，共 24 组。每组检查 8 CSS px 时未捕获、约 4 CSS px 时捕获，以及缩放后 1 CSS px 的线宽。Cmd 使用 Chromium 的 macOS 平台映射模拟，原生 macOS 环境有待复测。
+
+生产构建、相关 ESLint、设计规范与 Storybook 清单检查通过。`npm run test:render-parity` 通过 Storybook、Vite、生产预览和 Electron 的浅色及深色画布，覆盖 100% 和 21.5% 两档画布缩放。App 缩放与 Electron 菜单缩放一致性通过。
+
+### 画布性能
+
+Windows x64，Chromium 159.0.4402.55 无头模式，1680×1000，288 个节点和 276 条边。普通画布使用同一工作树的两份快照，保留其他并行改动，两边各运行 21 轮 `npm run perf:canvas`。早期 7 轮比较出现平移退化判定，随后移除了空闲时的辅助线视口订阅和节点内容归一过程中的额外 DOM 查询，并以匹配快照复测。
+
+| `perf:canvas` 指标，中位数 | 改前 | 改后 | 判据 |
+| --- | ---: | ---: | --- |
+| 常规平移帧间隔 P95 | 29.1 ms | 20.9 ms | `pass` |
+| 返回并恢复输入 | 194.7 ms | 178.8 ms | `inconclusive` |
+
+匹配样本保存在 `local-tests/canvas-perf/alignment-matched-before.json` 和 `alignment-matched-after.json`。返回输入的样本区间仍跨过容差，保留为未定结果。
+
+`node scripts/benchmark-canvas-alignment.mjs` 在同样 288 节点样本上分别测移动和调整尺寸。每条路径开关辅助各 7 轮，单选、100% 缩放，画面可见 6 个节点。计时到辅助线进入 DOM、松手后第二帧，以及撤销后实际键入并绘制。慢帧为超过两倍空闲帧间隔的采样，空闲帧约 8.3 ms。
+
+| 路径 | 帧间隔 P95 关闭 → 开启 | 慢帧数 | 首次提示 | 松手延迟 | 撤销后恢复输入 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 移动 | 4.3 → 8.4 ms | 0 → 0 | 1.2 ms | 50.3 → 63.0 ms | 140.8 → 141.6 ms |
+| 调整尺寸 | 41.7 → 41.6 ms | 36 → 12 | 34.1 ms | 37.8 → 36.9 ms | 207.1 → 199.9 ms |
+
+移动吸附的帧间隔增量可重复，当前保留完整目标校验和开启辅助时的绘制。尺寸调整的两组 P95 都约为 42 ms，首次判断涉及内容高度测量。动作计时原始样本在 `local-tests/canvas-alignment/gesture-perf.json`。

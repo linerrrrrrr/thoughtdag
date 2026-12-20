@@ -84,9 +84,11 @@ export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height:
   return { width: conversationMinWidth, height: 240 };
 }
 
-export function nodeMaximumHeight(node: ThoughtNode, width?: number): number {
+type MeasureHeight = typeof getNodeContentHeightLimit;
+
+export function nodeMaximumHeight(node: ThoughtNode, width?: number, measure: MeasureHeight = getNodeContentHeightLimit): number {
   if (isFrameNode(node) || isMaterial(node.data.stepKind)) return Infinity;
-  const limit = getNodeContentHeightLimit(node.id, width);
+  const limit = measure(node.id, width);
   return positive(limit) ? Math.max(nodeGeometryMinimum(node).height, limit, intendedContentHeight(node.data) ?? 0) : Infinity;
 }
 
@@ -119,6 +121,23 @@ export function resizeFromEdge(nodes: ThoughtNode[], originals: ThoughtNode[], e
 type Size = { width: number; height: number };
 type Direction = { x: number; y: number };
 type RatioLimit = { sign: number; contentHeight: number; data: ThoughtNode['data'] };
+type ResizeItem = { node: ThoughtNode; width: number; height: number; measuredHeight: boolean; editedHeight: boolean; ratioLimit?: RatioLimit };
+export type ResizeState = ReadonlyMap<string, ResizeItem>;
+
+export function renderResizeNodes(nodes: ThoughtNode[], sizes: ResizeState | null, preview = true): ThoughtNode[] {
+  if (!sizes) return nodes;
+  let changed = false;
+  const next = nodes.map(node => {
+    const item = sizes.get(node.id);
+    if (!item) return node;
+    const resized = restoreResizeGeometry(node, item.node);
+    if (resized === node) return node;
+    changed = true;
+    return preview ? { ...resized, measured: { ...node.measured, width: item.width,
+      height: item.measuredHeight ? item.height : node.measured?.height } } : resized;
+  });
+  return changed ? next : nodes;
+}
 
 function scaledDimension(base: number, scale: number, minimum: number, requested?: number, maximum?: number) {
   if (scale === minimum / base) return minimum;
@@ -139,71 +158,89 @@ function edgeSize(node: ThoughtNode, overview?: boolean): Size {
  * The optional direction is unquantized pointer travel in canvas coordinates. */
 export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, overviewIds?: ReadonlySet<string>) {
   const axes = resizeEdgeAxes(edge);
-  const objects = new Map(originals.map(node => {
+  const bases = new Map(originals.map(node => {
     const overview = overviewIds?.has(node.id);
-    const size = edgeSize(node, overview);
-    return [node.id, { node, size, overview, width: size.width, height: size.height,
-      editedHeight: false, ratioLimit: undefined as RatioLimit | undefined }];
+    return [node.id, { node, size: edgeSize(node, overview), overview }];
   }));
+  const initial: ResizeState = new Map([...bases].map(([id, { node, size }]) => [id, {
+    node, ...size, editedHeight: false, measuredHeight: true,
+  }]));
+
+  function project(previous: ResizeState, nodes: ReadonlyMap<string, ThoughtNode>, dx: number, dy: number,
+    direction: Direction, measure: MeasureHeight = getNodeContentHeightLimit): ResizeState {
+    if (![dx, dy, direction.x, direction.y].every(Number.isFinite)) return previous;
+    const dw = axes.x * dx, dh = axes.y * dy;
+    if (!dw && !dh) return previous;
+    let changed = false;
+    const next = new Map(previous);
+    for (const [id, item] of previous) {
+      const current = nodes.get(id);
+      const basis = bases.get(id);
+      if (!basis || !current) continue;
+      const { node: original, size, overview } = basis;
+      const live = restoreResizeGeometry(current, item.node);
+      // Keep current content and the original ratio and fixed edges.
+      const { question, response, responseIndex } = current.data;
+      const node = question === original.data.question && response === original.data.response && responseIndex === original.data.responseIndex
+        ? original : { ...original, data: { ...original.data, question, response, responseIndex } };
+      let widthDelta: number | undefined = item.width !== size.width || dw ? item.width - size.width + dw : undefined;
+      let heightDelta: number | undefined = dh || item.editedHeight ? item.height - size.height + dh : undefined;
+      let ratioStep = 0;
+      if (node.data.lockAspectRatio) {
+        const byWidth = !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
+        ratioStep = byWidth ? dw : dh;
+        if (!ratioStep) continue;
+        const limit = item.ratioLimit;
+        if (limit?.sign === Math.sign(ratioStep) && limit.data === current.data &&
+          (overview || nodeMaximumHeight(node, item.width, measure) === limit.contentHeight)) continue;
+        if (byWidth) heightDelta = undefined;
+        else widthDelta = undefined;
+      }
+      // A round trip of fractional pixel steps can differ by machine epsilon.
+      if (widthDelta !== undefined && Math.abs(widthDelta) < 1e-9) widthDelta = 0;
+      if (heightDelta !== undefined && Math.abs(heightDelta) < 1e-9) heightDelta = 0;
+      const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, item.width, measure);
+      const width = resized.width === node.width ? size.width : resized.width ?? size.width;
+      const reducedHeight = resized.data.overviewResizeHeight;
+      const height = overview && reducedHeight === node.data.overviewResizeHeight ? size.height :
+        (overview ? reducedHeight : resized.height) ?? size.height;
+      const editedHeight = !!heightDelta && height !== size.height;
+      const previousSize = widthDelta === undefined ? item.height : item.width;
+      const attained = widthDelta === undefined ? height : width;
+      const sign = Math.sign(ratioStep);
+      const ratioLimit = ratioStep && sign * (ratioStep - (attained - previousSize)) > 1e-8 ? {
+        sign, contentHeight: overview ? Infinity : nodeMaximumHeight(node, width, measure), data: current.data,
+      } : undefined;
+      const fixedHeight = overview ? reducedHeight : resized.height ?? pixelDimension(resized.style?.height);
+      const measuredHeight = fixedHeight !== undefined || isFrameNode(node) || width === size.width;
+      if (resized !== item.node || width !== item.width || height !== item.height || editedHeight !== item.editedHeight
+        || ratioLimit !== item.ratioLimit || measuredHeight !== item.measuredHeight) {
+        next.set(id, { node: resized, width, height, editedHeight, ratioLimit, measuredHeight });
+        changed = true;
+      }
+    }
+    return changed ? next : previous;
+  }
+
+  let current = initial;
   return {
+    initial,
+    axes,
+    project,
+    ratioDriver(id: string, direction: Direction): 'x' | 'y' | undefined {
+      const item = bases.get(id);
+      if (!item?.node.data.lockAspectRatio) return;
+      return !axes.y || !!axes.x && Math.abs(direction.x / item.size.width) >= Math.abs(direction.y / item.size.height) ? 'x' : 'y';
+    },
     advance(nodes: ThoughtNode[], dx: number, dy: number, direction: Direction = { x: dx, y: dy }): ThoughtNode[] {
-      if (![dx, dy, direction.x, direction.y].every(Number.isFinite)) return nodes;
-      const dw = axes.x * dx, dh = axes.y * dy;
-      if (!dw && !dh) return nodes;
-      let changed = false;
-      const next = nodes.map(live => {
-        const item = objects.get(live.id);
-        if (!item) return live;
-        const { node: original, size, overview } = item;
-        // Content-height intentions belong to one answer. A live stream can
-        // replace its text while the geometry and ratio basis stay frozen.
-        const { question, response, responseIndex } = live.data;
-        const node = question === original.data.question && response === original.data.response && responseIndex === original.data.responseIndex
-          ? original : { ...original, data: { ...original.data, question, response, responseIndex } };
-        let widthDelta: number | undefined = item.width !== size.width || dw ? item.width - size.width + dw : undefined;
-        // A width-only reflow can cap a saved height without becoming an explicit height edit.
-        let heightDelta: number | undefined = dh || item.editedHeight ? item.height - size.height + dh : undefined;
-        let ratioStep = 0;
-        if (node.data.lockAspectRatio) {
-          const byWidth = !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
-          ratioStep = byWidth ? dw : dh;
-          if (!ratioStep) return live;
-          const limit = item.ratioLimit;
-          if (limit?.sign === Math.sign(ratioStep) && limit.data === live.data &&
-            (overview || nodeMaximumHeight(node, item.width) === limit.contentHeight)) return live;
-          if (byWidth) heightDelta = undefined;
-          else widthDelta = undefined;
-        }
-        // A round trip of fractional pixel steps can differ by machine epsilon.
-        if (widthDelta !== undefined && Math.abs(widthDelta) < 1e-9) widthDelta = 0;
-        if (heightDelta !== undefined && Math.abs(heightDelta) < 1e-9) heightDelta = 0;
-        const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, item.width);
-        const previous = widthDelta === undefined ? item.height : item.width;
-        item.width = resized.width === node.width ? size.width : resized.width ?? size.width;
-        const reducedHeight = resized.data.overviewResizeHeight;
-        item.height = overview && reducedHeight === node.data.overviewResizeHeight ? size.height :
-          (overview ? reducedHeight : resized.height) ?? size.height;
-        item.editedHeight = !!heightDelta && item.height !== size.height;
-        if (ratioStep) {
-          const attained = widthDelta === undefined ? item.height : item.width;
-          // Rechecking only the limit at the current width avoids repeated reflow searches
-          // while the pointer presses a boundary. New content or a reversal reopens it.
-          const sign = Math.sign(ratioStep);
-          item.ratioLimit = sign * (ratioStep - (attained - previous)) > 1e-8 ? {
-            sign, contentHeight: overview ? Infinity : nodeMaximumHeight(node, item.width),
-            data: resized.data,
-          } : undefined;
-        }
-        changed ||= resized !== live;
-        return resized;
-      });
-      return changed ? next : nodes;
+      current = project(current, new Map(nodes.filter(node => bases.has(node.id)).map(node => [node.id, node])), dx, dy, direction);
+      return renderResizeNodes(nodes, current, false);
     },
   };
 }
 
 function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: Direction, overview: boolean | undefined,
-  widthDelta?: number, heightDelta?: number, previousWidth?: number): ThoughtNode {
+  widthDelta?: number, heightDelta?: number, previousWidth?: number, measure?: MeasureHeight): ThoughtNode {
   const patch: NodeGeometryPatch = {
     ...(widthDelta !== undefined ? { width: Math.max(1, size.width + widthDelta) } : {}),
     ...(heightDelta !== undefined ? { height: Math.max(1, size.height + heightDelta) } : {}),
@@ -226,7 +263,7 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
   } else {
     // Restore the original geometry when the gesture returns to its origin.
     const resized = patch.width === undefined && patch.height === undefined
-      ? node : applyGeometry([node], [node.id], patch, previousWidth)[0];
+      ? node : applyGeometry([node], [node.id], patch, previousWidth, measure)[0];
     width = resized.width;
     height = resized.height === size.height ? node.height : resized.height;
     displayedHeight = height ?? size.height;
@@ -240,8 +277,9 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
   }
   if (width === size.width) width = node.width;
   const displayedWidth = width === node.width ? size.width : width ?? size.width;
-  const x = axes.x < 0 ? node.position.x + (size.width - displayedWidth) : live.position.x;
-  const y = axes.y < 0 ? node.position.y + (size.height - displayedHeight) : live.position.y;
+  const [originX, originY] = node.origin ?? [0, 0];
+  const x = axes.x < 0 || originX ? node.position.x + (size.width - displayedWidth) * (Number(axes.x < 0) - originX) : live.position.x;
+  const y = axes.y < 0 || originY ? node.position.y + (size.height - displayedHeight) * (Number(axes.y < 0) - originY) : live.position.y;
   const moved = x !== live.position.x || y !== live.position.y;
   if (!moved && width === live.width && height === live.height && data === live.data) return live;
   const next = { ...live, position: moved ? { x, y } : live.position, data };
@@ -279,7 +317,7 @@ export function applySelectionGeometry(nodes: ThoughtNode[], nodeIds: string[], 
   return applyGeometry(nodes, nodeIds, patch);
 }
 
-function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeometryPatch, previousWidth?: number): ThoughtNode[] {
+function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeometryPatch, previousWidth?: number, measure?: MeasureHeight): ThoughtNode[] {
   const fields = ['width', 'height', 'x', 'y'] as const;
   if (fields.some(key => patch[key] !== undefined && !Number.isFinite(patch[key]))) return nodes;
   if ((patch.width !== undefined && patch.width <= 0) || (patch.height !== undefined && patch.height <= 0)) return nodes;
@@ -311,7 +349,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
       const candidateWidth = locked && requestedScale !== undefined
         ? current.width * Math.max(minimumScale, requestedScale)
         : patch.width !== undefined ? Math.max(min.width, patch.width) : undefined;
-      const maximumHeight = nodeMaximumHeight(node, candidateWidth);
+      const maximumHeight = nodeMaximumHeight(node, candidateWidth, measure);
       let width = patch.width === undefined ? undefined : Math.max(min.width, patch.width);
       let height = autoHeight || patch.height === undefined ? undefined : Math.min(maximumHeight, Math.max(min.height, patch.height));
       // A saved oversized height must not bypass the current content cap,
@@ -324,13 +362,13 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
         let correctedBounds = false;
         if (current.height * scale > maximumHeight) {
           let lower = Math.max(minimumScale, maximumHeight / current.height);
-          const lowerMaximum = nodeMaximumHeight(node, current.width * lower);
+          const lowerMaximum = nodeMaximumHeight(node, current.width * lower, measure);
           if (current.height * lower > lowerMaximum) {
             // An inherited extreme ratio may have no solution within both
             // the minimum width and content height. Enforce those bounds
             // once; subsequent locked edits use the corrected card ratio.
             width = Math.max(min.width, patch.width ?? current.width);
-            height = Math.min(nodeMaximumHeight(node, width), Math.max(min.height, patch.height ?? current.height));
+            height = Math.min(nodeMaximumHeight(node, width, measure), Math.max(min.height, patch.height ?? current.height));
             correctedBounds = true;
           }
           // Constant limits resolve exactly. With reflow, solve on the same
@@ -341,7 +379,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
             while (low < high) {
               const middle = low + Math.ceil((high - low) / 2);
               const candidateHeight = middle / 4;
-              const allowed = nodeMaximumHeight(node, current.width * (candidateHeight / current.height));
+              const allowed = nodeMaximumHeight(node, current.width * (candidateHeight / current.height), measure);
               if (candidateHeight <= allowed) low = middle;
               else high = middle - 1;
             }

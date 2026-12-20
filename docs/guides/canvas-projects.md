@@ -64,7 +64,7 @@ Turn on **Fixed input area** under **Settings → Node display**. Choose **Sourc
 
 Open **Settings → Connection routing** in the upper-right toolbar. Choose **Curve** or **Elbow** as the **Default path** for this device. Each connection uses its own saved path first, then its source node’s layout setting, then this default.
 
-Choose **Curve** to adjust **Straight lead length**, **Endpoint perpendicularity**, and **Curve bend** together. Lead length sets how far each end runs straight. At zero, the curve starts at the port. At 100% perpendicularity, connections meet the node edges at right angles. Lower values aim each end toward the opposite port or the next turn around an obstacle. In the preview, small solid dots mark where the straight segments meet the curve. Dashed lines and open circles show the curve’s control arms.
+Choose **Curve** to adjust **Straight lead length**, **Endpoint perpendicularity**, and **Curve bend** together. Connections always meet node edges at right angles. Lead length sets how far each end runs straight. At zero, the curve starts at the port. Lower perpendicularity makes the curve turn sooner. Curve bend adjusts the middle of the connection. In the preview, small solid dots mark where the straight segments meet the curve. Dashed lines and open circles show how far the curve follows the direction of each port.
 
 Choose **Elbow** to adjust lead length and corner radius. Turn on **Avoid nodes** to see how the selected path goes around a node and adjust its clearance. Leads shorten in tight spaces. Turning avoidance off hides its controls and preserves its value.
 
@@ -87,6 +87,8 @@ Closing the selection card, selecting another object, or opening a tool such as 
 The line section of **Selection properties** uses the same purpose options, path diagrams, and label styling as the single-line editor. Different values show **Mixed values**; each changed field saves immediately, including a cleared label, while untouched fields keep their values. There are no Apply or Cancel buttons. Each choice and each continuous label edit is undoable. Special connections keep their fixed purpose. Closing keeps the saved settings; Escape ends label editing without reverting changes. Confirmed deletion removes only the selected lines.
 
 Use a node's book button or **View details** context-menu action to read it while keeping the selection and Object format panel available. Reading stays on that node while canvas clicks change the selection. Another explicit **View details** action switches the reader; closing it preserves the selection.
+
+To align while you work, start moving an object or adjusting its size, then hold **Ctrl** on Windows/Linux or **Cmd** on macOS. The object snaps to nearby edges, centers, or matching dimensions, and a guide shows the match. Release the key to continue from the snapped position or size.
 
 ## Use frames
 

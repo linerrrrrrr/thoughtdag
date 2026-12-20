@@ -31,6 +31,7 @@
 .pdf-document-page-label { padding: 0 0 6px; user-select: none; }
 .pdf-document-page { position: relative; flex-shrink: 0; background: white; box-shadow: 0 0 0 1px var(--color-line); }
 .pdf-document-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tdag-textlayer span { transition-property: none; }
 .pdf-document-status { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 160px; padding: 24px; }
 .pdf-document-fallback { display: flex; flex-direction: column; gap: 16px; padding: 12px; }
 .pdf-document-fallback-comments { display: flex; flex-direction: column; gap: 12px; }

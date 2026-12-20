@@ -7,7 +7,6 @@ export const LIBRARY_LAYOUT_PREFERENCE = 'thoughtdag:canvas-library:layout:v1';
 export interface CanvasLibraryResizeOptions {
   pageRef: RefObject<HTMLElement | null>;
   mainRef: RefObject<HTMLElement | null>;
-  collapsed: boolean;
   disabled?: boolean;
   onBeforeResize?: () => void;
 }
@@ -29,10 +28,11 @@ function savedNavWidth() {
   catch { return undefined; }
 }
 
-function measureMetrics(collapsed: boolean, page?: HTMLElement | null, main?: HTMLElement | null): LibraryPanelMetrics {
-  const scale = uiScale(), viewport = uiViewport().width;
+function measureMetrics(page?: HTMLElement | null, main?: HTMLElement | null): LibraryPanelMetrics {
+  const scale = uiScale();
+  const viewport = page?.parentElement ? page.parentElement.getBoundingClientRect().width / scale : uiViewport().width;
   const rootStyle = getComputedStyle(document.documentElement);
-  const compact = viewport <= 56 * parseFloat(rootStyle.fontSize);
+  const compact = viewport <= 42 * parseFloat(rootStyle.fontSize);
   const style = page ? getComputedStyle(page) : rootStyle;
   const mainStyle = main ? getComputedStyle(main) : null;
   const grid = main?.querySelector<HTMLElement>('.canvas-library-grid');
@@ -47,10 +47,10 @@ function measureMetrics(collapsed: boolean, page?: HTMLElement | null, main?: HT
     : 7;
   return {
     scale, viewport, peek: Math.max(16, Math.min(44, innerWidth * .03)),
-    cardWidth: token('--library-card-width', 390), insetStart, insetEnd, scrollbar,
-    gap: number(grid ? getComputedStyle(grid).columnGap : undefined, token('--library-grid-gap', 16)),
+    cardWidth: token('--library-card-width', 320), insetStart, insetEnd, scrollbar,
+    gap: number(grid ? getComputedStyle(grid).columnGap : undefined, token('--library-grid-gap', 12)),
     divider: token('--library-resize-width', 6), edge: compact ? 0 : token('--library-edge-width', 8),
-    border: compact ? 0 : number(style.borderRightWidth, 1), compact, collapsed,
+    border: compact ? 0 : number(style.borderRightWidth, 1), compact,
   };
 }
 
@@ -61,7 +61,7 @@ export function useCanvasLibraryResize(options: CanvasLibraryResizeOptions) {
   useLayoutEffect(() => { latest.current = options; });
   const [initialNav] = useState(savedNavWidth);
   const preferred = useRef(initialNav);
-  const [widths, setWidths] = useState(() => constrainLibraryPanels(initialNav, measureMetrics(options.collapsed)));
+  const [widths, setWidths] = useState(() => constrainLibraryPanels(initialNav, measureMetrics()));
   const live = useRef(widths), gesture = useRef<ResizeGesture | null>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState(false);
@@ -99,11 +99,11 @@ export function useCanvasLibraryResize(options: CanvasLibraryResizeOptions) {
 
   const measure = useCallback(() => {
     if (gesture.current) finish(true);
-    const { collapsed, pageRef, mainRef } = latest.current;
-    const next = constrainLibraryPanels(preferred.current, measureMetrics(collapsed, pageRef.current, mainRef.current));
+    const { pageRef, mainRef } = latest.current;
+    const next = constrainLibraryPanels(preferred.current, measureMetrics(pageRef.current, mainRef.current));
     write(next); setWidths(next);
   }, [finish, write]);
-  useLayoutEffect(() => { measure(); }, [options.collapsed, measure]);
+  useLayoutEffect(() => { measure(); }, [measure]);
   useLayoutEffect(() => {
     // Container-query insets can settle after the window resize event.
     // Observe the viewport-sized overlay, never the panel we write to.
@@ -131,10 +131,10 @@ export function useCanvasLibraryResize(options: CanvasLibraryResizeOptions) {
   useLayoutEffect(() => { if (options.disabled && gesture.current) cancel(); }, [options.disabled, cancel]);
 
   const commitValue = (requested?: number) => {
-    if (options.disabled || options.collapsed || widths.narrow) return;
+    if (options.disabled || widths.stacked) return;
     if (gesture.current) finish(true);
     options.onBeforeResize?.();
-    const metrics = measureMetrics(options.collapsed, options.pageRef.current, options.mainRef.current);
+    const metrics = measureMetrics(options.pageRef.current, options.mainRef.current);
     const next = constrainLibraryPanels(requested, metrics);
     // Reset clears the preference even when the current pixels match.
     if (requested === undefined) persist();
@@ -148,9 +148,9 @@ export function useCanvasLibraryResize(options: CanvasLibraryResizeOptions) {
     'data-cursor': 'resize-width', 'data-library-resize': '',
     disabled: options.disabled,
     onPointerDown: event => {
-      if (event.button !== 0 || !event.isPrimary || gesture.current || options.disabled || options.collapsed || widths.narrow) return;
+      if (event.button !== 0 || !event.isPrimary || gesture.current || options.disabled || widths.stacked) return;
       options.onBeforeResize?.(); event.preventDefault(); event.stopPropagation();
-      const metrics = measureMetrics(options.collapsed, options.pageRef.current, options.mainRef.current);
+      const metrics = measureMetrics(options.pageRef.current, options.mainRef.current);
       gesture.current = { pointerId: event.pointerId, startX: event.clientX, initial: live.current, metrics, capture: event.currentTarget };
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.classList.add('is-resizing'); options.pageRef.current?.setAttribute('data-library-resizing', 'nav');
@@ -178,6 +178,6 @@ export function useCanvasLibraryResize(options: CanvasLibraryResizeOptions) {
       '--library-nav-width': `${widths.nav}px`, '--library-panel-width': `${widths.panel}px`,
       '--library-columns': widths.columns,
     } as CSSProperties,
-    navProps, active, cancel, widths, narrow: widths.narrow, columns: widths.columns,
+    navProps, active, cancel, widths, stacked: widths.stacked, columns: widths.columns,
   };
 }

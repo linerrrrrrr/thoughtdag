@@ -79,13 +79,26 @@ unavailable, the app offers retry and download and preserves the source file.
 
 ## Installed desktop app
 
-Windows x64 builds include the local runtime. A Document Server installation
-can be managed separately or configured without rebuilding the frontend. Create
-`office-config.json` in the current Electron `userData` directory, next to
-`shell-prefs.json`. On Windows this profile is under `%APPDATA%` unless a data
+Windows x64 builds include the local runtime. To connect an existing Document
+Server, create `office-server/office-config.json` under the active Electron
+`userData` directory. On Windows the default installed path is
+`%APPDATA%\ThoughtDAG\office-server\office-config.json` unless a data
 location was explicitly selected. An existing `--user-data-dir` profile uses
 that directory; a configured data root may use its `desktop-profile` directory.
 Use the active profile so existing canvases and drafts remain in place.
+
+The older `userData/office-config.json` still works on its own. Quit the
+desktop app before moving it into the new subdirectory. The app rejects
+duplicate configurations. Each client needs its own callback listener.
+Keep credentials private and outside build artifacts and canvas folders.
+
+For an app-managed service, confirm installation in the document settings.
+The manager owns `userData/office-server/managed/state.json` and the matching
+engine resources. A standalone backend defaults to the document data root
+for managed deployments. Existing `<data root>/office-deployment/state.json`
+deployments stay in place until explicitly removed. Conflicting records block
+management. Leave these records to the manager. External configuration disables
+managed operations. See the [directory rules](../../docs/reference/office-server-deployment.md#storage).
 
 For the local Docker deployment above, the file is:
 

@@ -31,6 +31,7 @@ await page.addInitScript(() => {
 });
 const panel = () => page.locator('[data-selection-properties]');
 const section = type => page.locator(`[data-selection-section="${type}"]`);
+const arrangeHeading = () => panel().getByRole('heading', { name: '排列', exact: true });
 const close = () => page.locator('[data-selection-properties-close]').click();
 const choose = type => page.locator(`[data-selection-target="${type}"]`).click();
 const edgeLabel = () => page.locator('[data-edge-label], [data-batch-edge-label]');
@@ -529,6 +530,47 @@ try {
     assertResized(resized, await readGeometry(), ['f'], 'top', 0, -10);
     await choose('edges'); assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
   });
+  await probe('arrangement follows geometry before object actions and is shared only across nodes and frames', async () => {
+    await fixture();
+    for (const [ids, type, headings] of [
+      [['a'], 'nodes', ['尺寸', '位置', '排列', '节点操作']],
+      [['a', 'b'], 'nodes', ['尺寸', '排列', '节点操作']],
+      [['f'], 'frames', ['分区内容', '尺寸', '位置', '排列', '移动方式']],
+    ]) {
+      await select(ids);
+      assert.deepEqual(await panel().getByRole('heading').allInnerTexts(), headings);
+      const arrange = section(type).getByRole('region', { name: '排列', exact: true });
+      const box = await arrange.boundingBox();
+      const geometry = await section(type).locator('[data-node-format-geometry]').boundingBox();
+      const actions = await section(type).locator(type === 'nodes' ? '[data-node-format-content]' : '[data-frame-carry]').boundingBox();
+      assert.ok(geometry.y + geometry.height <= box.y + 1 && box.y + box.height <= actions.y + 1);
+      assert.deepEqual(await arrange.getByRole('button').allInnerTexts(), ['对齐', '层级', '创建分区']);
+      assert.equal(await arrange.locator('[data-create-selection-frame]').isDisabled(), type === 'frames');
+    }
+    await select(['a', 'b'], ['ab']);
+    assert.equal(await section('nodes').locator('[data-selection-align]').count(), 1);
+    await select([], ['ab']);
+    assert.equal(await arrangeHeading().count(), 0);
+    await select(['a', 'f'], ['ab']);
+    assert.equal(await arrangeHeading().count(), 1);
+    assert.equal(await panel().getByRole('heading').first().innerText(), '排列');
+    assert.equal(await panel().locator('[data-selection-section] [data-selection-align]').count(), 0);
+    assert.equal(await panel().locator('[data-create-selection-frame]').isDisabled(), true);
+  });
+  await probe('a new selection starts at the top while edits keep the current scroll position', async () => {
+    await fixture();
+    await page.setViewportSize({ width: 800, height: 500 });
+    await select(['f']);
+    const scroll = panel().locator('[data-selection-properties-scroll]');
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const bottom = await scroll.evaluate(el => el.scrollTop);
+    assert.ok(bottom > 0);
+    await page.locator('[data-frame-carry]').check();
+    assert.equal(await scroll.evaluate(el => el.scrollTop), bottom);
+    await select(['f', 'a']);
+    assert.equal(await scroll.evaluate(el => el.scrollTop), 0);
+    await arrangeHeading().waitFor();
+  });
   await probe('mixed picks keep outside nodes, skipped contents and typed filters independent', async () => {
     await fixture({ secondOutside: true });
     await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 80, zoom: 0.45 }, { duration: 0 }));
@@ -752,7 +794,7 @@ try {
       const before = await readGeometry();
       const width = section(type).locator('[data-node-format-field="width"]');
       const height = section(type).locator('[data-node-format-field="height"]');
-      const target = section(type).locator('h3').first();
+      const target = arrangeHeading();
       const requested = type === 'frames' ? 1550 : 520;
       await width.fill(String(requested));
       const steppers = width.locator('..').locator('button:enabled');
@@ -876,17 +918,17 @@ try {
       await section(type).locator('[data-node-format-field="x"]').fill('450');
       await section(type).locator('[data-node-format-field="y"]').fill('610');
       assert.deepEqual(await readGeometry(), before);
-      await section(type).locator('h3').first().click();
+      await arrangeHeading().click();
       assert.deepEqual((await readGeometry()).find(item => item.id === id).position, { x: 450, y: 610 });
       await undo(); assert.deepEqual(await readGeometry(), before);
     }
     const name = page.locator('[data-frame-name]');
     const original = await name.inputValue();
-    await name.fill('新的分区名称'); await section('frames').locator('h3').first().click();
+    await name.fill('新的分区名称'); await arrangeHeading().click();
     assert.equal(await name.inputValue(), '新的分区名称');
     await undo(); assert.equal(await name.inputValue(), original);
     await name.fill('取消的名称'); await page.keyboard.press('Escape');
-    await section('frames').locator('h3').first().click(); assert.equal(await name.inputValue(), original);
+    await arrangeHeading().click(); assert.equal(await name.inputValue(), original);
     await name.fill(''); await close(); await reopen();
     assert.equal(await name.inputValue(), '');
     assert.equal(await section('frames').getByRole('button', { name: '应用', exact: true }).count(), 0);
@@ -925,7 +967,7 @@ try {
     await fixture(); await select(['f']);
     const before = await readGeometry(), originalEdges = await readEdges();
     await section('frames').locator('[data-node-format-field="width"]').fill('1550');
-    await section('frames').locator('h3').first().click();
+    await arrangeHeading().click();
     const resized = await readGeometry();
     assert.equal(resized.find(node => node.id === 'f').width, 1550);
     assert.deepEqual(resized.filter(node => node.id !== 'f'), before.filter(node => node.id !== 'f'));

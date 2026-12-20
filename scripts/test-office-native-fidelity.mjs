@@ -1,4 +1,4 @@
-// Structural round-trip probes for the staged Windows x64 converter.
+// Reading previews and structural round trips for the staged Windows x64 converter.
 // No application, installation, external service or user documents.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -6,8 +6,10 @@ import path, { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { digest } from '../runtime/embedded-office.mjs';
 import { nativeCatalogDigest, readNativeCatalog, startNativeOffice } from '../runtime/native-office.mjs';
+import { createEmbeddedFixture } from './fixtures/office-embedded-fixture.mjs';
 import { pngPixels } from './fixtures/png-pixels.mjs';
 
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
@@ -15,7 +17,7 @@ const output = path.resolve('local-tests/office-native/fidelity');
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const figure = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAHklEQVR4nGNQTX6tmvz66zzur/O4GVA4EAoihMIBAH9CGInzV3tzAAAAAElFTkSuQmCC', 'base64');
 const report = { nativeCatalogDigest, platform: process.platform, arch: process.arch, node: process.version,
-  mode: 'x2t open and export without interactive edits', files: {}, failures: [] };
+  mode: 'x2t PDF preview, open and export without interactive edits', previews: {}, files: {}, failures: [] };
 const catalog = await readNativeCatalog(directory);
 await mkdir(output, { recursive: true });
 
@@ -167,8 +169,34 @@ async function inspect(bytes, format, record) {
   }
 }
 
+// A PDF with missing glyphs can still be valid and have the right page count.
+// Read the first projection before any editor has opened the document.
+async function checkPreview(format, bytes, expected) {
+  const { content } = await host.convert({ action: 'pdf', format, bytes });
+  const task = getDocument({ data: new Uint8Array(Buffer.from(content, 'base64')) });
+  try {
+    const doc = await task.promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const { items } = await page.getTextContent();
+      // The fraction uses mathematical italic code points for its numerator and denominator.
+      pages.push(items.map(item => item.str).join('').normalize('NFKC').replace(/\s+/g, ''));
+    }
+    const missing = expected.filter(text => !pages.some(page => page.includes(text)));
+    report.previews[format] = { pages: doc.numPages, missing };
+    if (missing.length) report.failures.push({ format, label: 'PDF preview', missing });
+    else console.log(format, 'PDF preview text passed');
+  } finally {
+    await task.destroy();
+  }
+}
+
 const host = await startNativeOffice(directory, 'http://127.0.0.1:5173');
 try {
+  await checkPreview('docx', await createEmbeddedFixture(), [
+    '研究记录', '内部校样', 'αb', 'INTERACTION', '第一章实验记录', '重点结论', '正文结束。',
+  ]);
   for (const [format, populate] of [['xlsx', workbook], ['pptx', presentation]]) {
     const file = report.files[format] = { input: {}, output: {} };
     try {
@@ -183,6 +211,7 @@ try {
       const start = report.failures.length;
       await inspect(bytes, format, file.input);
       assert.equal(report.failures.length, start, 'Invalid source fixture');
+      await checkPreview(format, bytes, format === 'xlsx' ? ['合计', '42', '甲', '乙'] : ['季度汇报', '母版标记']);
       const { content: binary, media } = await host.convert({ action: 'open', format, bytes });
       const { content } = await host.convert({ action: 'export', format, binary, media });
       const exported = Buffer.from(content, 'base64');

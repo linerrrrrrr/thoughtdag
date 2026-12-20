@@ -1,10 +1,9 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useT } from '../i18n';
-import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
 import { RESIZE_HIT_SIZE, RESIZE_TARGET_GAP } from '../lib/resize-controls';
 import { avoidSelectionEdges, placeSelectionPad, useSelectionPadObstacles } from '../lib/selection-pad-placement';
 import { createSizePadMotion, padCenter } from '../lib/selection-size-pad';
-import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { hasSelectionModifier } from '../lib/canvas-selection';
 import './SelectionSpringPad.css';
 
 type Point = { x: number; y: number };
@@ -16,7 +15,7 @@ type Props = {
   members: readonly ScreenRect[];
   paneWidth: number;
   paneHeight: number;
-  onStart: () => boolean;
+  onStart: (flush: () => void, stop: () => void) => boolean;
   onStep: (dx: number, dy: number, direction: Point) => void;
   onFinish: (cancel: boolean) => void;
   onNudge: (dx: number, dy: number) => void;
@@ -48,45 +47,26 @@ export default function SelectionSpringPad({ pane, screen, zoom, members, paneWi
     left: right - cornerRadius, right: right + cornerRadius, top: bottom - cornerRadius, bottom: bottom + cornerRadius,
   }]), paneWidth, paneHeight, padSize, RESIZE_TARGET_GAP, obstacles, screen, members);
 
-  const finish = useCallback((cancel = false, flush = true) => {
+  const stop = useCallback(() => {
     const drag = gesture.current;
     gesture.current = null;
     if (drag) {
-      if (!cancel && flush) drag.motion.flush();
       drag.motion.stop();
       if (button.current?.hasPointerCapture(drag.pointerId)) button.current.releasePointerCapture(drag.pointerId);
-      callbacks.current.onFinish(cancel);
     }
     setAnchor(null);
     setPoint(padCenter);
   }, []);
 
-  useDismissableLayer({ open: anchor !== null, refs: [button], priority: 11,
-    dismissOnOutside: false, restoreFocus: false, onDismiss: () => finish(true) });
-  useLayoutEffect(() => {
-    const blur = () => finish();
-    const visibility = () => { if (document.hidden) finish(); };
-    const history = (event: KeyboardEvent) => {
-      // The normal canvas shortcut can undo the entire hold once it has settled.
-      if (gesture.current && !event.isComposing && event.keyCode !== 229 && canvasHistoryCommand(event)) finish();
-    };
-    window.addEventListener('blur', blur);
-    document.addEventListener('visibilitychange', visibility);
-    document.addEventListener('keydown', history, true);
-    return () => {
-      window.removeEventListener('blur', blur);
-      document.removeEventListener('visibilitychange', visibility);
-      document.removeEventListener('keydown', history, true);
-      if (gesture.current) finish(false, false);
-    };
-  }, [finish]);
+  const finish = (cancel: boolean) => { if (gesture.current) callbacks.current.onFinish(cancel); };
+  useLayoutEffect(() => () => { if (gesture.current) callbacks.current.onFinish(true); }, []);
   const start = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || gesture.current) return;
+    if (event.button !== 0 || gesture.current || hasSelectionModifier(event)) return;
     event.stopPropagation();
-    if (!onStart()) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
     const motion = createSizePadMotion(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY,
       (dx, dy, direction) => callbacks.current.onStep(dx, dy, direction));
+    if (!onStart(motion.flush, stop)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = { pointerId: event.pointerId, motion };
     setAnchor(position);
     setPoint(motion.point(event.clientX, event.clientY));
@@ -113,7 +93,7 @@ export default function SelectionSpringPad({ pane, screen, zoom, members, paneWi
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)}
       onLostPointerCapture={event => release(event, true)}
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
-      onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); finish(); }}
+      onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); finish(true); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         const x = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;

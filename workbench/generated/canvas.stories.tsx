@@ -6,6 +6,7 @@ export default { id: 'parts-canvas', title: '组件/画布与节点' };
 export const AppearanceChoices = { ...componentStory('AppearanceChoices'), name: "配色与背景选项" };
 export const ArrangeItems = { ...componentStory('ArrangeItems'), name: "对齐与分布选项" };
 export const BranchMessage = { ...componentStory('BranchMessage'), name: "单条高亮消息" };
+export const CanvasAlignmentGuides = { ...componentStory('CanvasAlignmentGuides'), name: "智能辅助线" };
 export const CanvasChat = { ...componentStory('CanvasChat'), name: "画布问答" };
 export const CanvasControls = { ...componentStory('CanvasControls'), name: "画布导航控件" };
 export const CanvasDetailChoices = { ...componentStory('CanvasDetailChoices'), name: "详略单选组" };
@@ -19,7 +20,7 @@ export const CanvasLibrary = { ...componentStory('CanvasLibrary'), name: "画布
 export const CanvasLibraryCard = { ...componentStory('CanvasLibraryCard'), name: "画布预览卡" };
 export const CanvasLibraryDialog = { ...componentStory('CanvasLibraryDialog'), name: "画布库操作对话框" };
 export const CanvasLibraryMenu = { ...componentStory('CanvasLibraryMenu'), name: "CanvasLibraryMenu" };
-export const CanvasLibraryNavigation = { ...componentStory('CanvasLibraryNavigation'), name: "画布库窄屏导航抽屉" };
+export const CanvasLibraryNavigation = { ...componentStory('CanvasLibraryNavigation'), name: "画布库常驻目录" };
 export const CanvasLibraryPreview = { ...componentStory('CanvasLibraryPreview'), name: "CanvasLibraryPreview" };
 export const CanvasLibraryPreviewDialog = { ...componentStory('CanvasLibraryPreviewDialog'), name: "CanvasLibraryPreviewDialog" };
 export const CanvasLibrarySidebar = { ...componentStory('CanvasLibrarySidebar'), name: "CanvasLibrarySidebar" };

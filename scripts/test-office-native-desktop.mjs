@@ -130,7 +130,7 @@ async function exit(interrupt = false) {
   if (!interrupt) {
     const review = page.locator('[data-window-exit]');
     const shown = await Promise.race([exited.then(() => false), review.waitFor().then(() => true, () => false)]);
-    if (shown) await review.getByRole('button', { name: 'Close window', exact: true }).click({ timeout: 12000 });
+    assert.equal(shown, false, 'A saved file must close without a second prompt');
   }
   assert.equal((await exited)[0], 0);
   shell = page = undefined;

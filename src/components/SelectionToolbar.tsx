@@ -227,7 +227,10 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   }
 
   if (!contentNodes.length && !frames.length) return null;
-  const multiple = frames.length + contentNodes.length > 1;
+  const sharedArrangement = contentNodes.length > 0 && frames.length > 0;
+  const showScope = sharedArrangement || selection.edges.length > 0;
+  const nodeScope = fmt(t('selection.nodesSelected'), { n: contentNodes.length });
+  const frameScope = fmt(t('selection.framesSelected'), { n: frames.length });
   const singleNode = contentNodes.length === 1 ? contentNodes[0] : undefined;
   const name = singleNode ? getNodeDisplayName(singleNode.data, t('ctx.unnamedNode')) : '';
   const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
@@ -270,27 +273,28 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     batchDelete(contentIds);
   };
 
-  const arrange = <section className={`px-4 py-3 border-line ${multiple ? 'border-b' : 'border-t space-y-2.5'}`} aria-label={t('arrange.spatialTools')}>
-    {!multiple && <h3 className="text-title font-semibold">{t('format.arrange')}</h3>}
+  const arrange = <section className={`px-4 py-3 space-y-3 border-line ${sharedArrangement ? 'border-b' : 'border-t'}`} aria-label={t('format.arrange')}>
+    <h3 className="text-title font-semibold">{t('format.arrange')}</h3>
     <div className="[&>div]:w-full [&>div]:ml-0 [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:border [&>div>button]:border-line [&>div>button]:bg-card [&>div>button:hover]:bg-wash">
       <SelectionArrangeMenu ids={[...contentIds, ...frames.map(frame => frame.id)]} getViewportRect={getViewportRect} />
     </div>
   </section>;
   return <div data-node-format-panel data-node-format-scroll>
-    {multiple && arrange}
+    {sharedArrangement && arrange}
     {frames.length > 0 && <FrameSelectionActions frames={frames} nodeIds={contentIds} />}
-    {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={fmt(t('frame.nodeScope'), { n: contentNodes.length })}>
-      <div className="px-4 pt-3">
-        <h3 className="text-title font-semibold text-ink">{fmt(t('frame.nodeScope'), { n: contentNodes.length })}</h3>
-        {singleNode && <p className="text-control text-ink-muted mt-1 truncate" data-format-node-name
+    {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={nodeScope}>
+      {(showScope || singleNode) && <div className="px-4 pt-3 space-y-1">
+        {showScope && <h3 className="text-title font-semibold text-ink">{nodeScope}</h3>}
+        {singleNode && <p className="text-control text-ink-muted truncate" data-format-node-name
           data-tooltip={fullName} data-tooltip-overflow={fullName === name || undefined}>
           {name}
         </p>}
-      </div>
+      </div>}
       <GeometryEditor key={selectionKey} selectedNodes={contentNodes} allowPosition={contentNodes.length === 1} />
+      {!sharedArrangement && arrange}
       <div ref={contentEditor} onBlur={dismiss.onBlur} className="border-t border-line">
         <div className="flex items-center gap-2 px-4 py-3 text-control text-ink-muted" data-node-format-content>
-          <h3 className="font-medium text-ink">{t('format.contentActions')}</h3>
+          <h3 className="text-title font-semibold text-ink">{t('format.contentActions')}</h3>
           <span className="ml-auto tabular-nums">{fmt(t('toolbar.tokens'), { n: totalTokens })}</span>
         </div>
         <div className="px-2 pb-3 space-y-2">
@@ -324,13 +328,13 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       </footer>
     </section>}
     {frames.length > 0 && <section data-selection-section="frames" className={contentNodes.length ? 'border-t border-line' : undefined}
-      aria-label={fmt(t('frame.frameScope'), { n: frames.length })}>
-      <h3 className="px-4 pt-3 text-title font-semibold text-ink">{fmt(t('frame.frameScope'), { n: frames.length })}</h3>
+      aria-label={frameScope}>
+      {showScope && <h3 className="px-4 pt-3 text-title font-semibold text-ink">{frameScope}</h3>}
       <FrameSettings key={frameKey} frames={frames}>
         <GeometryEditor key={frameKey} selectedNodes={frames} allowPosition={frames.length === 1} />
+        {!sharedArrangement && arrange}
       </FrameSettings>
       <FrameObjectActions frames={frames} />
     </section>}
-    {!multiple && arrange}
   </div>;
 }

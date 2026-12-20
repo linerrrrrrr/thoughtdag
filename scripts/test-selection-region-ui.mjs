@@ -592,9 +592,11 @@ try {
         const storage = window.__store.persist.getOptions().storage;
         // Hydration flushes pending writes. Observe durable state without triggering a save.
         const { get } = await import('/src/lib/disk-storage.ts');
+        const persistence = performance.getEntriesByType('resource').find(resource => new URL(resource.name).pathname === '/src/lib/persistence.ts');
+        const { flushPendingWrites } = await import(persistence?.name ?? '/src/lib/persistence.ts');
         const key = 'selection-save-test';
         storage.setItem(key, { state: 1, version: 1 });
-        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+        await flushPendingWrites();
         storage.setItem(key, { state: 2, version: 1 });
         await new Promise(resolve => setTimeout(resolve, 1200));
         return (await get(key)).state;

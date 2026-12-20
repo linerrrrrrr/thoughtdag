@@ -1,21 +1,23 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { createPortal, flushSync } from 'react-dom';
-import { useReactFlow, useViewport, useStore as useFlowStore } from '@xyflow/react';
+import { createPortal } from 'react-dom';
+import { useReactFlow, useViewport, useStoreApi, useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { isFrameNode, nodeRect, resolveCarriedNodeIds, type Rect } from '../lib/frames';
 import { useNodeDetail } from '../lib/node-detail';
-import { beginSelectionMove, translatedNodes, type GroupOffset } from '../lib/selection-move';
-import { deferCanvasAutosave } from '../lib/persistence';
-import { createResizeGesture, restoreResizeGeometry } from '../lib/node-geometry';
+import { type GroupOffset } from '../lib/selection-move';
+import { movingWithChildren, translateMovingNodes } from '../lib/canvas-alignment-scene';
+import { lastGeometryPick, rememberGeometryPick, useCanvasGeometry } from '../lib/canvas-geometry-session';
+import { startCanvasMove } from '../lib/canvas-move-gesture';
+import { resizePointerSamples, startCanvasResize } from '../lib/canvas-resize-gesture';
+import { createResizeGesture, renderResizeNodes } from '../lib/node-geometry';
 import { canvasBoundsStyle, projectedBounds } from '../lib/canvas-dimensions';
 import { browserZoom } from '../lib/ui-scale';
-import { canvasHistoryCommand } from '../lib/canvas-shortcuts';
 import { useSelectionPortClips } from '../lib/selection-port-hits';
 import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { toggleNodeSelection, useCanvasEditing, type SelectionRegionMode } from '../lib/canvas-editing';
-import { fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry, type SelectionRegion, type SelectionTarget } from '../lib/canvas-selection';
+import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
+import { fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
 import { fmt, useT } from '../i18n';
 import type { ThoughtNode } from '../types';
 import SelectionSpringPad from './SelectionSpringPad';
@@ -24,21 +26,12 @@ import './NodeResizeControls.css';
 import './SelectionResizeControls.css';
 
 type Direction = 'move' | ResizeEdge;
-type Snapshot = {
-  originals: ThoughtNode[]; changed: boolean;
-  resumeAutosave?: () => void; preview?: ReturnType<typeof beginSelectionMove>; offset?: { x: number; y: number };
-  region: SelectionRegion | null; target: SelectionTarget; regionMode: SelectionRegionMode;
-};
-type ResizeSession = ReturnType<typeof createResizeGesture>;
-type PointerOrigin = {
-  x: number; y: number; zoom: number; pointerId: number; clickedId?: string;
-  lastX: number; lastY: number; engaged: boolean;
-};
-type ResizeAction = Snapshot & { resize: ResizeSession };
+type ResizeSession = NonNullable<ReturnType<typeof startCanvasResize>>;
+type PointerOrigin = { pointerId: number; clickedId?: string };
 type Gesture =
-  | (Snapshot & PointerOrigin & { direction: 'move' })
-  | (ResizeAction & PointerOrigin & { direction: ResizeEdge })
-  | (ResizeAction & { direction: 'pad' });
+  | (PointerOrigin & { direction: 'move'; session: NonNullable<ReturnType<typeof startCanvasMove>> })
+  | (PointerOrigin & { direction: ResizeEdge; session: ResizeSession })
+  | { direction: 'pad'; session: ResizeSession };
 
 function nodeHitAt(x: number, y: number) {
   // Frame wrappers pass through pointer events. Their title and border still receive hits.
@@ -70,21 +63,6 @@ function resizeBasis(pane: HTMLElement, selected: ThoughtNode[], zoom: number, d
   return { originals, overviewIds };
 }
 
-function beginChange(drag: Snapshot) {
-  if (drag.changed) return;
-  useStore.getState().pushHistory();
-  if (drag.region && drag.regionMode === 'inactive') useCanvasEditing.getState().setSelectionRegion(null);
-  drag.changed = true;
-}
-
-function advanceResize(drag: ResizeAction, dx: number, dy: number, direction?: { x: number; y: number }) {
-  const graph = useStore.getState();
-  const next = drag.resize.advance(graph.nodes, dx, dy, direction);
-  if (next === graph.nodes) return;
-  beginChange(drag);
-  graph.setNodes(next);
-}
-
 function dimensionRange(low: number, high: number) {
   const min = Math.round(low);
   const max = Math.round(high);
@@ -92,7 +70,7 @@ function dimensionRange(low: number, high: number) {
 }
 
 export default function SelectionResizeControls({ leftDragPans, onNodeContextMenu, projectPositions }: {
-  projectPositions: (offset: GroupOffset | null) => void;
+  projectPositions?: (offset: GroupOffset | null) => void;
   leftDragPans: boolean;
   onNodeContextMenu: (event: MouseEvent, node: { id: string }) => void;
 }) {
@@ -107,6 +85,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   // while clicking the parked marquee can resume the earlier range.
   const region = mode === 'inactive' && (ids.length || hasSelectedEdges) ? null : retained;
   const flow = useReactFlow();
+  const flowStore = useStoreApi<ThoughtNode>();
   const { x, y, zoom } = useViewport();
   // Lay out the pad and its clearances in page pixels. Pointer deltas still
   // use the full projection because the browser reports client coordinates.
@@ -118,22 +97,20 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   const connecting = useFlowStore(state => state.connection.inProgress);
   const drawing = useFlowStore(state => state.userSelectionActive);
   const root = useFlowStore(state => state.domNode);
+  const sizes = useCanvasGeometry(state => state.session?.root === root ? state.sizes : null);
+  const presented = useMemo(() => renderResizeNodes(nodes, sizes), [nodes, sizes]);
   const pane = root?.querySelector<HTMLElement>('.react-flow__pane');
   const paneHeight = useFlowStore(state => state.height) / scale;
   const paneWidth = useFlowStore(state => state.width) / scale;
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const headerPress = useRef<{ button: HTMLButtonElement; x: number; y: number; pointerId: number } | null>(null);
-  useLayoutEffect(() => () => {
-    gesture.current?.resumeAutosave?.();
-    gesture.current?.preview?.clear();
-    gesture.current = null;
-  }, [root]);
+  useLayoutEffect(() => () => gesture.current?.session.finish(true), [root]);
   const contextOrigin = useRef<{ x: number; y: number } | null>(null);
   const [active, setActive] = useState<Gesture['direction'] | null>(null);
   const t = useT();
-  const { move: moveRoots, resize: resizeTargets } = useMemo(() => resolveSelectionGeometry(nodes, ids, region, target),
-    [nodes, ids, region, target]);
+  const { move: moveRoots, resize: resizeTargets } = useMemo(() => resolveSelectionGeometry(presented, ids, region, target),
+    [presented, ids, region, target]);
   const multiple = moveRoots.length > 1;
   const bounds = region?.rect ?? rangePreview ?? fittedSelectionBounds(moveRoots, logicalZoom);
   const movable = region ? mode === 'editing' && moveRoots.length > 0 : multiple;
@@ -142,64 +119,13 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     ? root?.querySelector('.react-flow__viewport-portal') : null;
   useLayoutEffect(() => {
     // Removing a captured handle need not deliver lostpointercapture to it.
-    if (!viewportPortal && gesture.current) {
-      gesture.current.resumeAutosave?.();
-      gesture.current.preview?.clear();
-      gesture.current = null;
-      setActive(null);
-    }
-  }, [viewportPortal]);
+    if (!viewportPortal || connecting) gesture.current?.session.finish(true);
+  }, [viewportPortal, connecting]);
   useLayoutEffect(() => {
     if (!root || !movable || drawing) return;
-    root.dataset.groupMoveControls = '';
-    return () => { delete root.dataset.groupMoveControls; };
+    root.setAttribute('data-group-move-controls', '');
+    return () => root.removeAttribute('data-group-move-controls');
   }, [root, movable, drawing]);
-  const finish = (cancel = false) => {
-    const drag = gesture.current;
-    gesture.current = null;
-    setActive(null);
-    drag?.resumeAutosave?.();
-    if (!drag?.changed) return;
-    if (drag.direction === 'move') {
-      flushSync(() => {
-        drag.preview?.clear();
-        if (cancel) {
-          if (drag.regionMode === 'inactive' && drag.region) {
-            const editing = useCanvasEditing.getState();
-            editing.setSelectionRegion(drag.region, drag.regionMode);
-            editing.setSelectionTarget(drag.target);
-          }
-          return;
-        }
-        const offset = drag.offset;
-        if (!offset || (!offset.x && !offset.y)) return;
-        const graph = useStore.getState();
-        const moving = new Set(drag.originals.map(node => node.id));
-        const nodes = translatedNodes(graph.nodes, { moving, ...offset });
-        graph.pushHistory();
-        const editing = useCanvasEditing.getState();
-        if (drag.region && editing.selectionRegion === drag.region) {
-          const rect = drag.region.rect;
-          editing.setSelectionRegion({ ...drag.region, rect: { ...rect, x: rect.x + offset.x, y: rect.y + offset.y } }, editing.selectionRegionMode);
-        }
-        graph.setNodes(nodes);
-        graph.pushHistory();
-      });
-      return;
-    }
-    if (cancel) {
-      if (drag.region && drag.regionMode === 'inactive') {
-        useCanvasEditing.getState().setSelectionRegion(drag.region, drag.regionMode);
-        if (drag.region) useCanvasEditing.getState().setSelectionTarget(drag.target);
-      }
-      const previous = new Map(drag.originals.map(node => [node.id, node]));
-      useStore.setState(state => ({ nodes: state.nodes.map(node => {
-        const original = previous.get(node.id);
-        if (!original) return node;
-        return restoreResizeGeometry(node, original);
-      }) }));
-    } else useStore.getState().pushHistory();
-  };
   useDismissableLayer({
     open: !drawing && multiple && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
     onDismiss: () => {
@@ -211,19 +137,11 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     ignoreOutside: event => !!gesture.current || hasSelectionModifier(event) || isCanvasPanTarget(event.target)
       || event.target instanceof Element && !!event.target.closest('[data-selection-region-grips], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
   });
-  useDismissableLayer({ open: active !== null && active !== 'pad', refs: [ref], priority: 10, dismissOnOutside: false, restoreFocus: false, onDismiss: () => finish(true) });
-  if (!bounds || !pane || !viewportPortal) return null;
+  if (!bounds || !pane || !viewportPortal || !root) return null;
   const project = (rect: Rect) => projectedBounds(rect, x / scale, y / scale, logicalZoom);
   const screen = project(bounds);
-  const snapshot = (originals: ThoughtNode[]): Snapshot => {
-    const editing = useCanvasEditing.getState();
-    return { originals, changed: false, region: editing.selectionRegion, target: editing.selectionTarget, regionMode: editing.selectionRegionMode };
-  };
-  const movingIds = (graphNodes: ThoughtNode[]) => new Set(resolveCarriedNodeIds(graphNodes, moveRoots.map(node => node.id)));
-  const beginResize = (edge: ResizeEdge) => {
-    const { originals, overviewIds } = resizeBasis(pane, resizeTargets, zoom, detail);
-    return { ...snapshot(originals), resize: createResizeGesture(originals, edge, overviewIds) };
-  };
+  const carried = (graphNodes: ThoughtNode[]) => resolveCarriedNodeIds(graphNodes, moveRoots.map(node => node.id));
+  const clearParkedRegion = () => { if (mode === 'inactive' && retained) useCanvasEditing.getState().setSelectionRegion(null); };
   const start = (event: PointerEvent<HTMLButtonElement>, direction: Direction, memberId?: string) => {
     headerPress.current = null;
     if (direction === 'move' && event.button === 2) contextOrigin.current = flow.getViewport();
@@ -248,19 +166,36 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
       ? nodeHitAt(event.clientX, event.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
     if (additive) {
       const id = memberId ?? clickedId;
-      if (id) toggleNodeSelection(id);
+      if (id) { rememberGeometryPick(root, id); toggleNodeSelection(id); }
       return;
     }
     if (region && mode !== 'editing') useCanvasEditing.getState().resumeSelectionRegion();
-    const state = useStore.getState();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const pointer = { x: event.clientX, y: event.clientY, zoom, pointerId: event.pointerId, lastX: 0, lastY: 0, engaged: false, clickedId };
+    const button = event.currentTarget, pointerId = event.pointerId;
+    const pointer = { x: event.clientX, y: event.clientY };
+    const done = () => {
+      gesture.current = null;
+      setActive(null);
+      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+    };
     if (direction === 'move') {
-      const moving = movingIds(state.nodes);
-      gesture.current = { ...pointer, direction, ...snapshot(state.nodes.filter(node => moving.has(node.id))),
-        resumeAutosave: deferCanvasAutosave() };
-    } else gesture.current = { ...pointer, direction, ...beginResize(direction) };
+      const nodes = useStore.getState().nodes;
+      const roots = carried(nodes);
+      const anchor = nodes.find(node => roots.includes(node.id));
+      if (!anchor) return;
+      const session = startCanvasMove({ flow: flowStore, roots, anchor, pointer, threshold: 3, held: false,
+        grid: snapToGrid ? snapGrid : undefined, region, regionMode: mode, target, projectPositions,
+        finish: (cancel, engaged) => { done(); if (!cancel && engaged) clearParkedRegion(); } });
+      if (!session) return;
+      gesture.current = { pointerId, clickedId, direction, session };
+    } else {
+      const { originals, overviewIds } = resizeBasis(root, resizeTargets, zoom, detail);
+      const session = startCanvasResize({ flow: flowStore, originals, overviewIds, primaryId: memberId!, edge: direction, pointer,
+        finish: cancel => { done(); if (!cancel) clearParkedRegion(); } });
+      if (!session) return;
+      gesture.current = { pointerId, direction, session };
+    }
+    button.focus({ preventScroll: true });
+    button.setPointerCapture(pointerId);
     setActive(direction);
   };
   const move = (event: PointerEvent<HTMLButtonElement>) => {
@@ -268,26 +203,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 3) headerPress.current = null;
     const drag = gesture.current;
     if (!drag || drag.direction === 'pad' || event.pointerId !== drag.pointerId) return;
-    const axes = drag.direction === 'move' ? { x: 1, y: 1 } : resizeEdgeAxes(drag.direction);
-    const dx = axes.x ? (event.clientX - drag.x) / drag.zoom : 0;
-    const dy = axes.y ? (event.clientY - drag.y) / drag.zoom : 0;
-    if (!drag.engaged && Math.hypot(dx, dy) * drag.zoom < 3) return;
-    drag.engaged = true;
-    if (drag.direction === 'move') {
-      if (!drag.changed && drag.region && drag.regionMode === 'inactive') useCanvasEditing.getState().setSelectionRegion(null);
-      drag.changed = true;
-      const anchor = drag.originals[0].position;
-      const offsetX = snapToGrid ? Math.round((anchor.x + dx) / snapGrid[0]) * snapGrid[0] - anchor.x : dx;
-      const offsetY = snapToGrid ? Math.round((anchor.y + dy) / snapGrid[1]) * snapGrid[1] - anchor.y : dy;
-      if (drag.offset?.x === offsetX && drag.offset.y === offsetY) return;
-      drag.offset = { x: offsetX, y: offsetY };
-      drag.preview ??= beginSelectionMove(root!, drag.originals, useStore.getState(), projectPositions);
-      flushSync(() => drag.preview!.paint(offsetX, offsetY));
-    } else {
-      advanceResize(drag, dx - drag.lastX, dy - drag.lastY);
-      drag.lastX = dx;
-      drag.lastY = dy;
-    }
+    if (drag.direction === 'move') drag.session.step({ x: event.clientX, y: event.clientY });
+    else drag.session.samples(resizePointerSamples(event.nativeEvent));
   };
   const clickSurface = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -298,16 +215,18 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
   };
   const nudge = (edge: ResizeEdge, dx: number, dy: number) => {
     if (gesture.current || condenseGuard()) return;
-    const drag = beginResize(edge);
-    advanceResize(drag, dx, dy);
-    if (drag.changed) useStore.getState().pushHistory();
+    const { originals, overviewIds } = resizeBasis(root, resizeTargets, zoom, detail);
+    const graph = useStore.getState();
+    const next = createResizeGesture(originals, edge, overviewIds).advance(graph.nodes, dx, dy);
+    if (next === graph.nodes) return;
+    graph.pushHistory();
+    clearParkedRegion();
+    graph.setNodes(next);
+    graph.pushHistory();
   };
   const resizeWithKeys = (event: KeyboardEvent<HTMLButtonElement>, edge: ResizeEdge) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (gesture.current) {
-      if (canvasHistoryCommand(event)) finish();
-      return;
-    }
+    if (gesture.current) return;
     const horizontal = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const vertical = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     const axes = resizeEdgeAxes(edge);
@@ -324,10 +243,11 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     if (!drag || drag.direction === 'pad' || event.pointerId !== drag.pointerId) return;
     event.stopPropagation();
     if (!cancel) move(event);
-    const clickedId = !cancel && !drag.changed ? drag.clickedId : undefined;
-    finish(cancel);
+    const clickedId = !cancel && drag.direction === 'move' && !drag.session.engaged ? drag.clickedId : undefined;
+    drag.session.finish(cancel);
     // A click drills into a selected node; a drag still moves the whole selection.
     if (clickedId) {
+      rememberGeometryPick(root, clickedId);
       useCanvasEditing.getState().detachSelectionRegion();
       useCanvasEditing.getState().requestProperties();
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
@@ -391,7 +311,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
         const state = useStore.getState();
         const step = event.shiftKey ? 10 : 1;
         state.pushHistory();
-        state.setNodes(translatedNodes(state.nodes, { moving: movingIds(state.nodes), x: horizontal * step, y: vertical * step }));
+        state.setNodes(translateMovingNodes(state.nodes, movingWithChildren(state.nodes, new Set(carried(state.nodes))),
+          { x: horizontal * step, y: vertical * step }));
         state.pushHistory();
       }} />}
     {!connecting && (!region || mode === 'editing') && memberSurfaces.map(({ id, style }, index) =>
@@ -413,17 +334,23 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     {showPad && <SelectionSpringPad key={JSON.stringify([target, ...resizeTargets.map(node => node.id)])}
       pane={pane} screen={screen} zoom={logicalZoom} members={memberSurfaces.map(member => member.box)}
       paneWidth={paneWidth} paneHeight={paneHeight} status={padStatus}
-      onStart={() => {
+      onStart={(flushInput, stop) => {
         if (gesture.current || condenseGuard()) return false;
-        gesture.current = { direction: 'pad', ...beginResize('bottom-right') };
+        const { originals, overviewIds } = resizeBasis(root, resizeTargets, zoom, detail);
+        const recent = lastGeometryPick(root);
+        const primaryId = recent && originals.some(node => node.id === recent) ? recent : originals.map(node => node.id).sort()[0];
+        const session = startCanvasResize({ flow: flowStore, originals, overviewIds, primaryId, edge: 'bottom-right', flushInput,
+          finish: cancel => { gesture.current = null; stop(); setActive(null); if (!cancel) clearParkedRegion(); } });
+        if (!session) return false;
+        gesture.current = { direction: 'pad', session };
         setActive('pad');
         return true;
       }}
       onStep={(dx, dy, direction) => {
         const drag = gesture.current;
-        if (drag?.direction === 'pad') advanceResize(drag, dx, dy, direction);
+        if (drag?.direction === 'pad') drag.session.padStep(dx, dy, direction);
       }}
-      onFinish={cancel => { if (gesture.current?.direction === 'pad') finish(cancel); }}
+      onFinish={cancel => { if (gesture.current?.direction === 'pad') gesture.current.session.finish(cancel); }}
       onNudge={(dx, dy) => nudge('bottom-right', dx, dy)} />}
   </div>
     {!region && <SelectionRegionResizeHandle region={{ rect: bounds }}

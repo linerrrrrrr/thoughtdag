@@ -244,8 +244,44 @@ function createCodexEventProjector(run) {
   return { notification, finish, userInput };
 }
 
-function createCodexRuntime({ log } = {}) {
+// These overrides are scoped to the child. Do not change an external CLI's
+// login, config.toml or environment, or put an access token on its command line.
+const planProvider = 'openai_chatgpt_plan';
+function planTurnError(error) {
+  const info = error?.codexErrorInfo;
+  const status = info && typeof info === 'object' ? Object.values(info)[0]?.httpStatusCode : null;
+  if (info === 'usageLimitExceeded') return 'plan:limit';
+  if (info === 'unauthorized' || status === 401) return 'plan:reauthorize';
+  if (info === 'modelNotFound') return 'plan:model';
+  if (info === 'rateLimitExceeded' || status === 429) return 'plan:busy';
+  if (status === 403) return 'plan:permission';
+  return error?.message;
+}
+
+function planLaunch(found, token) {
+  const prefix = 'model_providers.' + planProvider + '.';
+  const config = [
+    'model_provider="' + planProvider + '"',
+    prefix + 'name="ChatGPT plan"',
+    prefix + 'base_url="https://api.openai.com/v1"',
+    prefix + 'env_key="ACCESS_TOKEN"',
+    prefix + 'wire_api="responses"',
+    prefix + 'requires_openai_auth=false',
+    prefix + 'supports_websockets=false',
+    'cli_auth_credentials_store="ephemeral"',
+    'shell_environment_policy.ignore_default_excludes=false',
+  ];
+  const env = { ...found.env };
+  for (const key of Object.keys(env)) {
+    if (/^(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY|CODEX_ACCESS_TOKEN|CODEX_INTERNAL_ORIGINATOR_OVERRIDE)$/i.test(key)) delete env[key];
+  }
+  env.ACCESS_TOKEN = token;
+  return { ...found, args: [...found.args, ...config.flatMap(setting => ['-c', setting])], env };
+}
+
+function createCodexRuntime({ log, plan } = {}) {
   const say = log || (() => {});
+  let closed = false;
   let proc = null;            // the app-server child
   let ready = null;           // initialize handshake
   let launching = null;       // concurrent first runs share one launch/handshake
@@ -295,7 +331,9 @@ function createCodexRuntime({ log } = {}) {
   }
 
   async function launchServer(lookup) {
-    const found = lookup ?? await findCodex();
+    const launch = lookup ?? await findCodex();
+    if (closed) throw new Error('The agent connection was closed.');
+    const found = plan && launch.path ? planLaunch(launch, plan.token) : launch;
     const b = found.path;
     if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
     proc = spawn(found.command, found.args, { env: found.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -307,14 +345,15 @@ function createCodexRuntime({ log } = {}) {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line.trim()) continue;
-        let msg; try { msg = JSON.parse(line); } catch { continue; }
+        let msg; try { msg = JSON.parse(plan ? line.replaceAll(plan.token, '[redacted]') : line); } catch { continue; }
         dispatch(msg);
       }
     });
-    proc.stderr.on('data', (d) => say('[codex stderr] ' + d.toString().trim().slice(0, 400)));
+    if (plan) proc.stderr.resume();
+    else proc.stderr.on('data', (d) => say('[codex stderr] ' + d.toString().trim().slice(0, 400)));
     proc.on('error', (e) => die('spawn error: ' + e.message));
     proc.on('exit', (code, signal) => die(`codex exited (${signal || code})`));
-    ready = send('initialize', { clientInfo: { name: 'thoughtdag', title: 'ThoughtDAG', version: '0.5.0' }, capabilities: { experimentalApi: true } })
+    ready = send('initialize', { clientInfo: { name: plan ? 'ThoughtDAG' : 'thoughtdag', title: 'ThoughtDAG', version: '0.5.0' }, capabilities: { experimentalApi: true } })
       .then(() => { write({ jsonrpc: '2.0', method: 'initialized', params: {} }); });
     return ready;
   }
@@ -376,7 +415,7 @@ function createCodexRuntime({ log } = {}) {
       }
       case 'turn/completed': {
         const turn = params.turn ?? {};
-        if (turn.status === 'failed') run.emit({ type: 'run_error', message: turn.error?.message ?? 'the turn failed' });
+        if (turn.status === 'failed') run.emit({ type: 'run_error', message: (plan ? planTurnError(turn.error) : turn.error?.message) ?? 'the turn failed' });
         run.end(turn.status === 'interrupted' ? 'aborted' : turn.status === 'failed' ? 'error' : 'end');
         break;
       }
@@ -554,12 +593,14 @@ function createCodexRuntime({ log } = {}) {
     },
 
     async run(req, onEvent) {
+      if ((plan || req.model?.provider?.startsWith?.('plan_')) && plan?.id !== req.model?.provider) throw new Error('plan:reauthorize');
       const cwd = String(req.cwd || '');
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
       const explicitOnly = req.codexWorkspace?.explicitContextOnly === true;
       const nativeInput = validateHistory(req.codexHistory);
       await fsp.mkdir(cwd, { recursive: true });
       await ensureServer();
+      if (closed) throw new Error('The agent connection was closed.');
       const runId = randomUUID();
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, threadId: null, turnId: null, text: '', final: null, waiting: false, emit, end: null, done: null,
@@ -596,7 +637,7 @@ function createCodexRuntime({ log } = {}) {
           const extra = explicitOnly ? [] : req.additionalDirectories ?? [];
           const roots = [...(req.managedFileDirs ?? []), ...extra];
           const directoryInfo = extra.length ? 'Additional working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(extra) : '';
-          const settings = { cwd, ...policy, ...(model ? { model } : {}),
+          const settings = { cwd, ...policy, ...(model ? { model } : {}), ...(plan && { modelProvider: planProvider }),
             ...(explicitOnly ? (instructions ? { developerInstructions: instructions } : {})
               : req.codexWorkspace || state.canvasTools || directoryInfo ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions, directoryInfo].filter(Boolean).join('\n\n') }
               : typeof req.instructions === 'string' ? { developerInstructions: instructions } : {}) };
@@ -605,6 +646,7 @@ function createCodexRuntime({ log } = {}) {
             // Codex persists dynamic tools at thread creation. Resume and
             // fork do not accept a tool specification.
             const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
+            if (plan && response.modelProvider !== planProvider) throw new Error('plan:unavailable');
             const base = response.sandbox;
             sandboxPolicy = undefined;
             // Respect read-only and native approval/network settings. Extra
@@ -657,7 +699,7 @@ function createCodexRuntime({ log } = {}) {
           if (!continued) state.allowRules.clear();
           state.threadId = thread.id;
           byThread.set(thread.id, runId);
-          const session = { type: 'session', sessionId: thread.id, sessionFile: thread.path ?? null, model: model ? { provider: 'codex', id: model, name: model } : null, cwd, continued };
+          const session = { type: 'session', sessionId: thread.id, sessionFile: thread.path ?? null, model: model ? { provider: plan?.id ?? 'codex', id: model, name: model } : null, cwd, continued };
           try {
             if (nativeInput && nativeInput.items.length > injectedCount) {
               await send('thread/inject_items', { threadId: thread.id, items: nativeInput.items.slice(injectedCount) });
@@ -774,8 +816,8 @@ function createCodexRuntime({ log } = {}) {
       return true;
     },
 
-    shutdown() { clearInterval(retire); try { proc?.kill(); } catch { /* gone */ } proc = null; ready = null; },
+    shutdown() { closed = true; clearInterval(retire); try { proc?.kill(); } catch { /* gone */ } proc = null; ready = null; },
   };
 }
 
-module.exports = { createCodexRuntime, findCodex, createCodexEventProjector };
+module.exports = { createCodexRuntime, findCodex, createCodexEventProjector, planLaunch, planTurnError };

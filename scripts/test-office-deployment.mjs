@@ -2,7 +2,7 @@
 // daemon. If staged release assets exist, also builds their real OCI archive.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -178,7 +178,7 @@ try {
   assert.equal((await operate('start')).state, 'running');
   assert.equal((await operate('restart')).healthy, true);
 
-  const data = path.join(f.dataRoot, 'office-deployment', 'state.json');
+  const data = path.join(f.dataRoot, 'office-server', 'managed', 'state.json');
   const record = JSON.parse(await readFile(data, 'utf8'));
   const old = [...mock.containers.values()][0];
   record.current.version = '9.0.0';
@@ -221,6 +221,44 @@ try {
     console.log('PASS amd64 offline release archive digest and import invocation (injected CLI)');
   }
 } finally { await f.close(); }
+
+const profile = await mkdtemp(path.join(tmpdir(), 'office-profile-'));
+const desktop = await fixture({ env: { THOUGHTDAG_OFFICE_PROFILE: profile } });
+try {
+  const managed = path.join(profile, 'office-server', 'managed');
+  const state = path.join(managed, 'state.json');
+  const legacy = path.join(desktop.dataRoot, 'office-deployment');
+  await desktop.host.runtime();
+  await desktop.request();
+  await assert.rejects(stat(path.dirname(managed)), { code: 'ENOENT' });
+  assert.equal((await desktop.operate('install')).healthy, true);
+  const record = await readFile(state, 'utf8');
+  await assert.rejects(stat(legacy), { code: 'ENOENT' });
+  await assert.rejects(stat(path.join(profile, 'office-server', 'office-config.json')), { code: 'ENOENT' });
+  assert.equal((await desktop.host.setMode('server')).mode, 'server');
+  assert.equal(JSON.parse(await readFile(path.join(desktop.dataRoot, 'office-mode.json'), 'utf8')).mode, 'server');
+  await desktop.host.setMode('local');
+  await rename(managed, legacy);
+  assert.equal((await desktop.request()).body.healthy, true);
+  assert.equal((await desktop.operate('restart')).healthy, true);
+  await assert.rejects(stat(state), { code: 'ENOENT' });
+  await mkdir(managed);
+  await writeFile(state, record);
+  assert.equal((await desktop.request()).body.error, 'invalid_deployment');
+  await assert.rejects(desktop.host.setMode('server'), /mode_unavailable/);
+  assert.equal((await desktop.operate('remove')).error, 'invalid_deployment');
+  assert.equal(desktop.mock.containers.size, 1);
+  await rm(state);
+  assert.equal((await desktop.operate('remove')).state, 'absent');
+  assert.equal(desktop.mock.containers.size, 0);
+  assert.equal((await desktop.operate('install')).healthy, true);
+  assert.ok((await stat(state)).isFile());
+  assert.equal((await desktop.operate('remove')).state, 'absent');
+  console.log('PASS explicit install, profile layout, legacy lifecycle, conflict protection and reinstall');
+} finally {
+  await desktop.close();
+  await rm(profile, { recursive: true, force: true });
+}
 
 for (const options of [
   { env: { ONLYOFFICE_URL: 'http://127.0.0.1:5000' }, field: 'external', value: true },

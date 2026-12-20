@@ -246,12 +246,16 @@ async function boot() {
     // else — not even if the user's ambient environment carries HOST=0.0.0.0.
     // The HOST opt-in escape hatch is for `npm run server` power users only.
     env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
+      THOUGHTDAG_OFFICE_PROFILE: app.getPath('userData'),
       ...(app.isPackaged && { THOUGHTDAG_NATIVE_OFFICE: nativeBuild ? '1' : '0' }),
       THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
     stdio: 'pipe',
     serviceName: 'thoughtdag-server',
   });
   serverProc.stdout?.on('data', (d) => console.log('[server]', String(d).trimEnd()));
+  serverProc.on('message', message => {
+    if (message?.type === 'plan-sign-out') runtimes.get('codex')?.signOut(message.id);
+  });
   serverProc.stderr?.on('data', (d) => console.error('[server]', String(d).trimEnd()));
 
   const projectLighting = storage?.database
@@ -282,17 +286,26 @@ async function boot() {
   // while the bundled server warms up behind it
   const w = win;
   require('./waiting-popup.cjs')(w, showWindow, () => quitting || !!explicitClose);
+  let closingWindow = false;
   w.on('close', (e) => {
-    if (quitting || explicitClose || !hidesOnClose()) return;
+    if (quitting || explicitClose || !hidesOnClose()) {
+      closingWindow = true;
+      return;
+    }
     e.preventDefault();
     w.hide();
   });
+  w.webContents.ipc.on('shell:show-window', event => {
+    if (event.senderFrame === w.webContents.mainFrame) showWindow();
+  });
   w.webContents.on('will-prevent-unload', () => {
-    // The page kept its draft and is showing the reason. A quit via the
-    // tray or Dock may have started with this window hidden or minimized.
+    // A reload can also be vetoed. Only an actual close may resume after
+    // saving, and only after Electron has cancelled the original attempt.
+    const intent = closingWindow ? explicitClose ?? 'close' : null;
+    closingWindow = false;
     quitting = false;
     explicitClose = null;
-    showWindow();
+    w.webContents.send('shell:unload-blocked', intent);
   });
   w.on('closed', () => { if (win === w) win = null; });
   const statusPages = path.join(ROOT, 'runtime', 'status-pages');
@@ -636,7 +649,11 @@ const RUNTIME_DIR = app.isPackaged ? path.join(process.resourcesPath, 'payload',
 const agentOps = require(path.join(RUNTIME_DIR, 'agents', 'ops.cjs'));
 const RUNTIME_FACTORIES = {
   pi: () => require(path.join(RUNTIME_DIR, 'agents', 'pi.cjs')).createPiRuntime({ log: (line) => console.log(line) }),
-  codex: () => require(path.join(RUNTIME_DIR, 'agents', 'codex.cjs')).createCodexRuntime({ log: (line) => console.log(line) }),
+  codex: () => {
+    const { credentialRoot, createPlanAccounts } = require(path.join(RUNTIME_DIR, 'plan-chat-accounts.mjs'));
+    const accounts = createPlanAccounts({ directory: credentialRoot(packagedHome || ROOT) });
+    return require(path.join(RUNTIME_DIR, 'agents', 'plan-codex.cjs')).createAccountCodex({ log: (line) => console.log(line), accounts });
+  },
   'claude-code': () => require(path.join(RUNTIME_DIR, 'agents', 'claude.cjs')).createClaudeRuntime({ log: (line) => console.log(line) }),
 };
 const runtimes = new Map();

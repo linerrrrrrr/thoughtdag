@@ -1,5 +1,9 @@
 {
   "boundaries": {
+    "src/components/CanvasAlignmentGuides.tsx": {
+      "[data-canvas-alignment-guides]": "canvas-geometry",
+      "[data-alignment-size-label]": "canvas-screen-tools"
+    },
     "src/components/prompt-queue/CanvasPromptQueues.tsx": {
       "[data-prompt-queue-layer]": "canvas-geometry",
       "[data-prompt-status]": "conversation"

@@ -2,7 +2,7 @@ import type { ContextMessage, ImageAttachment, StreamCallbacks } from './api';
 import type { Reference } from '../types';
 import { API_BASE } from './constants';
 import { storedProviderForModel, type RuntimeProvider } from './runtime-providers';
-import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
+import { parseApiConnectionModelId, planAccountLabel } from '../../runtime/api-model-sources.mjs';
 
 // Direct browser→gateway streaming. On the Workers deployment the proxy has
 // a small per-request CPU allowance; big contexts + thinking models exhaust
@@ -45,6 +45,7 @@ export function directProvider(modelId?: string): RuntimeProvider | null {
     search (any direct lane except OpenRouter's `:online`). Search toggles
     hide for such models — search that cannot run must not be offerable. */
 export function directWithoutSearch(modelId?: string): boolean {
+  if (planAccountLabel(modelId)) return true;
   const p = directProvider(modelId);
   return !!p && !isOpenRouterURL(p.baseURL);
 }

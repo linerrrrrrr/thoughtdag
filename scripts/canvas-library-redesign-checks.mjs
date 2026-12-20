@@ -352,15 +352,11 @@ export async function checkLibraryRedesign(page, { activeGraph, openLibrary, res
   await resize.dispatchEvent('pointercancel', { pointerId: Number(await resize.getAttribute('data-cancel-test-pointer')) });
   await page.mouse.up();
   await waitForWidth();
-  await nav.locator('.canvas-library-desktop-only').click();
-  await nav.waitFor({ state: 'hidden' });
+  assert.ok(await nav.isVisible());
+  assert.equal(await nav.locator('.canvas-library-nav-header button').count(), 1, 'Only Back to canvas remains');
+  assert.equal(await library(page).locator('[data-library-nav-toggle]').count(), 0);
   await checkCollectionWidth();
-  const navToggle = library(page).locator('[data-library-nav-toggle]');
-  await navToggle.and(page.locator(':focus')).waitFor();
-  await navToggle.press('Enter');
-  await nav.waitFor();
-  await checkCollectionWidth();
-  console.log('PASS sidebar collapse, pointer and keyboard sizing, reset, Escape and pointer cancellation');
+  console.log('PASS permanent directory, pointer and keyboard sizing, reset, Escape and pointer cancellation');
 
   // Foreign text/forged MIME never moves a canvas. A real internal drag never imports a file.
   const stable = await inspectCatalog(page);

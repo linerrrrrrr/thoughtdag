@@ -5,7 +5,7 @@ import { decodeBytes, loadNodePdfFile, nodeFileVaultKey } from './attachment-vau
 import { vaultBinaryAddress } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
 import { readPdfVaultBytes } from './pdf-file-background';
-import { blockWindowUnload } from './window-exit';
+import { blockWindowUnload, exitReviewRequested } from './window-exit';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type PdfTask = ReturnType<Pdfjs['getDocument']>;
@@ -77,6 +77,7 @@ export function clearExitPdfFailures() {
   exitWrites.clear();
   if (!exitFailures.length) return;
   exitFailures = [];
+  if (!saves.size) window.removeEventListener('beforeunload', beforeUnload);
   publishSaves();
 }
 
@@ -91,7 +92,7 @@ function publishSaves() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (saves.size && blockWindowUnload(event)) {
+  if ((saves.size || exitFailures.length) && blockWindowUnload(event)) {
     for (const doc of saves.values()) exitWrites.add(doc);
   }
 }
@@ -101,13 +102,15 @@ export function beginPdfDocumentSave(resource: PdfDocumentResource, doc: PdfSave
   // The write owns the document until it finishes, even after both views close.
   resource.refs++;
   saves.set(resource.key, doc);
+  // Another save can start while a previous write is delaying the close.
+  if (exitReviewRequested()) exitWrites.add(doc);
   exitFailures = exitFailures.filter(item => pdfDocumentKey(item.projectId, item.nodeId, item.attachmentId) !== resource.key);
   if (saves.size === 1) window.addEventListener('beforeunload', beforeUnload);
   publishSaves();
   return (error?: MessageKey) => {
     if (exitWrites.delete(doc) && error) exitFailures = [...exitFailures, { ...doc, error }];
     saves.delete(resource.key);
-    if (!saves.size) window.removeEventListener('beforeunload', beforeUnload);
+    if (!saves.size && !exitFailures.length) window.removeEventListener('beforeunload', beforeUnload);
     releasePdfDocument(resource);
     publishSaves();
   };

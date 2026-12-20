@@ -3,6 +3,17 @@
 // for it is declared here, explicitly, one method at a time.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+// A save veto registers during beforeunload. Other vetoes still need to
+// reveal the retained window, including when quitting from the tray.
+const showWindow = () => ipcRenderer.send('shell:show-window');
+let pendingUnload;
+ipcRenderer.on('shell:unload-blocked', (_event, intent) => {
+  const resolve = pendingUnload;
+  pendingUnload = undefined;
+  if (resolve) resolve(intent);
+  else showWindow();
+});
+
 contextBridge.exposeInMainWorld('desktop', {
   offlineEvaluation: process.argv.includes('--thoughtdag-offline-evaluation'),
   startupLighting: ipcRenderer.sendSync('shell:get-startup-lighting'),
@@ -25,6 +36,8 @@ contextBridge.exposeInMainWorld('desktop', {
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   closeWindow: () => ipcRenderer.invoke('shell:close-window'),
+  waitForCloseIntent: () => new Promise(resolve => { pendingUnload = resolve; }),
+  showWindow,
   setWaiting: (request) => ipcRenderer.send('waiting:set', request),
   onWaitingAction: (callback) => {
     const listener = (_event, action) => callback(action);

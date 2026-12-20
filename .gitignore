@@ -6,6 +6,10 @@ npm-debug.log*
 # Dependencies
 node_modules
 /.office-runtime/
+# Desktop service credentials and managed deployment state in custom profiles
+office-config.json
+**/office-server/managed/
+**/office-deployment/state.json
 .env
 
 # Build

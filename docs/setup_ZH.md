@@ -27,6 +27,12 @@ ThoughtDAG 会处理预设 endpoint、读取可用模型、保留你的选择，
 
 ## 订阅与 Coding Plan
 
+在本机浏览器或桌面版打开 **设置 → 回答模型 → 订阅账号**，点击 **使用 ChatGPT 登录**，在浏览器选择账号和工作区并授权。点击 **设为默认** 后，API 聊天和本机 Codex Agent 共用这个账号。在 **设置 → Agent 执行** 中也能管理同一组账号。Agent 需要本机装有可用的 Codex，使用[同一次订阅授权](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)，无需再登录 CLI。原有的本机 Codex 连接仍可单独选择。
+
+用 **添加账号或工作区** 保留多个登录。每个连接都有独立的编号和本机备注名。添加连接保留已有默认选择。切换默认账号时，保留聊天或 Agent 模式，优先沿用同名模型，按钮会显示目标模型。提问时点击 **API 聊天** 或 **Agent 执行**，选择标有 **沿用当前账号** 的连接即可在同一账号下换模式。单次选择只影响这次提问。已固定的节点和运行中的任务继续使用原连接。跨账号接续时，Agent 使用画布提供的上下文新建会话，原生会话和会话审批留在原账号。
+
+模型列表由各账号提供。聊天通过 [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 发送画布上下文，不读取账号原有聊天记录。回答、Agent 任务和选用此连接的摘要、识图等会消耗订阅额度，可通过 **管理用量** 查看。额度不足或登录过期时，请手动换号或重新登录。退出会停止该账号在当前服务中的聊天和 Agent 任务，保留回答和账号登记。
+
 如果某项计划提供可用于兼容接口的 key，直接选择对应预设并粘贴 key，不需要自行填写专用 endpoint。GLM Coding、Kimi Code 和 MiniMax 等入口已经包含在 App 中。
 
 普通消费者订阅不一定同时提供第三方 API 访问，请以服务商实际提供的 API 凭证和接口为准。

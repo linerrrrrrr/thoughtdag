@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useT, fmt } from '../i18n';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
@@ -26,6 +26,10 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
   const [collapse, setCollapse] = useState({ signature, collapsed: false });
   if (signature !== collapse.signature) setCollapse({ signature, collapsed: false });
   const ref = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [signature]);
   const pickRequest = useCanvasEditing(state => state.selectionRegionMode === 'inactive' ? state.propertiesRequest : null);
   const [drafts] = useState(() => new Map<symbol, SelectionDraftBoundary>());
   const position = useCanvasPanelPosition(true, 'selection-properties');
@@ -38,9 +42,9 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
   // The selection opens this layer now. Delaying only its DOM lets a later
   // editor keep Escape even when the inspector appears during that edit.
   if (!visible) return null;
+  const edgeScope = connections.length ? fmt(t('selection.edgesSelected'), { n: connections.length }) : '';
   const summary = [nodeCount ? fmt(t('selection.nodesSelected'), { n: nodeCount }) : '',
-    connections.length ? fmt(t('selection.edgesSelected'), { n: connections.length }) : '',
-    frameCount ? fmt(t('selection.framesSelected'), { n: frameCount }) : ''].filter(Boolean).join(' · ');
+    frameCount ? fmt(t('selection.framesSelected'), { n: frameCount }) : '', edgeScope].filter(Boolean).join(' · ');
   const card = <aside ref={ref} className="canvas-tool-panel flex flex-col max-w-full pointer-events-auto" style={{ position: 'relative' }}
     onKeyDown={handleCanvasPanelKeyDown}
     aria-label={t('selection.properties')} data-selection-properties data-selection-toolbar data-with-details={withDetails || undefined}
@@ -59,10 +63,10 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
         data-selection-properties-close onClick={onClose}><X size={17} /></button>
     </header>
     <SelectionPanelContext.Provider value={drafts}>
-      <div className="min-h-0 overflow-y-auto overscroll-contain" hidden={collapse.collapsed} data-selection-properties-scroll>
+      <div ref={scroll} className="min-h-0 overflow-y-auto overscroll-contain" hidden={collapse.collapsed} data-selection-properties-scroll>
         {hasSpatialObjects && <SelectionToolbar selection={selection} getViewportRect={getViewportRect} />}
         {connections.length > 0 && <div className={hasSpatialObjects ? 'border-t border-line' : undefined}>
-          {hasSpatialObjects && <h3 className="px-4 pt-3 text-title font-semibold">{fmt(t('selection.edgesSelected'), { n: connections.length })}</h3>}
+          {hasSpatialObjects && <h3 className="px-4 pt-3 text-title font-semibold">{edgeScope}</h3>}
           <ConnectionProperties selected={connections} onLocateNode={onLocateNode} />
         </div>}
       </div>
