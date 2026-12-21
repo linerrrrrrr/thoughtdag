@@ -50,4 +50,16 @@
 .shape-resize-handle[data-resize-edge^='bottom-'] { bottom: var(--edge-outset); }
 .shape-resize-handle[data-resize-edge$='-left'] { left: var(--edge-outset); }
 .shape-resize-handle[data-resize-edge$='-right'] { right: var(--edge-outset); }
+/* Keep the middle of the grab area on the contour when a ruler sits beside
+   it. The painted ticks and the reading action retain their own targets. */
+[data-node-detail-level]:has(> .overview-ruler) > .node-resize-controls > [data-resize-edge$='right'] {
+  right: calc(-.5 * var(--edge-band));
+}
+[data-node-overview-surface] > .node-resize-controls > [data-resize-edge*='-'] {
+  height: min(var(--corner-size), calc(16% - var(--edge-outset)));
+}
+/* On very short cards the two horizontal bands can meet between corners. */
+[data-node-overview-surface] > .node-resize-controls > :is([data-resize-edge='top'], [data-resize-edge='bottom']) {
+  z-index: 1;
+}
 .node-resize-controls[hidden], .shape-resize-handle[hidden] { display: none; }

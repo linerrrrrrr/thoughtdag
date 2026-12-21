@@ -110,8 +110,8 @@ const drag = async (target, dx, dy) => {
 };
 const screenshot = async name => { await page.mouse.move(10, 110); await settle(); await page.screenshot({ path: `${output}/${name}.png` }); };
 const appearance = mode => page.evaluate(async mode => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(mode), mode);
-const seed = async () => {
-  await page.evaluate(() => {
+const seed = async (overview = false) => {
+  await page.evaluate(overview => {
     window.__canvasEditing.getState().reset();
     // Keep the general resize gestures below the separately tested content
     // height ceiling; short conversations now intentionally stop growing.
@@ -129,12 +129,23 @@ const seed = async () => {
       { id: 'resize-b', type: 'thought', dragHandle: '.drag-handle', position: { x: 940, y: 180 }, width: 380, selected: false, data: data('材料节点', true) },
       { id: 'resize-c', type: 'thought', dragHandle: '.drag-handle', position: { x: 1110, y: 690 }, width: 400, height: 260, selected: false, data: data('连接目标') },
     ];
-    window.__store.setState({ nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0, selectedNodeIds: ['resize-a'], selectedNodeId: 'resize-a' });
+    const edges = [];
+    if (overview) {
+      const chapters = Array.from({ length: 12 }, (_, i) => '## Heading ' + i + '\n\nParagraph ' + i).join('\n\n');
+      nodes.forEach((node, index) => {
+        node.position = { x: 0, y: -270 * index };
+        node.width = index ? 700 : 777.35;
+        delete node.height;
+        node.data = { ...data(node.id), response: chapters, responses: [chapters], detailLevel: 'compact' };
+        if (index) edges.push({ id: 'wire-' + index, type: 'smoothstep', source: node.id, target: nodes[index - 1].id, data: {} });
+      });
+    }
+    window.__store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0, selectedNodeIds: ['resize-a'], selectedNodeId: 'resize-a' });
     window.__ui.getState().setPanelOpen(false);
     window.__ui.getState().setTutorialOpen(false);
     window.__ui.getState().setReleaseNotesOpen(false);
-    window.__ui.getState().setCanvasDetail('full');
-  });
+    window.__ui.getState().setCanvasDetail(overview ? 'compact' : 'full');
+  }, overview);
   await page.waitForFunction(() => window.__store.getState().nodes.every(item => item.measured?.width && item.measured?.height));
   await page.waitForTimeout(550);
   await setZoom(1);
@@ -142,10 +153,107 @@ const seed = async () => {
 
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5293', { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui
+    && window.__projects?.getState().activeId && !window.__projects.getState().switching);
   await page.evaluate(() => {
     window.__importLive = path => import([...performance.getEntriesByType('resource')].reverse().find(entry => new URL(entry.name).pathname === path)?.name ?? path);
   });
+  await seed(true);
+  await expandFormat();
+  const shell = node('a').locator('[data-node-overview-surface]');
+  const heightField = page.locator('[data-node-format-field="height"]');
+  const widthField = page.locator('[data-node-format-field="width"]');
+  const original = geometry(await read('a'));
+  for (const zoom of [.04, .115, .16]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 225, y: 650, zoom }, { duration: 0 }), zoom);
+    await settle();
+    // The tick and contour can share a pixel. The inside of the band remains usable.
+    const box = await shell.boundingBox();
+    const x = box.x + box.width - 3.5, y = box.y + box.height / 3;
+    await page.mouse.move(x, y);
+    await settle();
+    assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.dataset.resizeEdge, { x, y }),
+      'right', 'The reading button leaves room for width changes at ' + zoom);
+  }
+  for (const zoom of [.33, .7]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 225, y: 650, zoom }, { duration: 0 }), zoom);
+    await settle();
+    const box = await shell.boundingBox();
+    const x = box.x + box.width, y = box.y + box.height / 3;
+    await page.mouse.move(x, y);
+    await settle();
+    assert.equal(await heightField.getAttribute('placeholder'), '自动');
+    assert.equal(await heightField.inputValue(), '');
+    const targets = await shell.evaluate((el, { x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      const ownsCenter = selector => {
+        const b = el.querySelector(selector).getBoundingClientRect();
+        return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest(selector);
+      };
+      const b = el.getBoundingClientRect();
+      return {
+        edge: hit.dataset.resizeEdge, cursor: getComputedStyle(hit).cursor,
+        middle: document.elementFromPoint(b.right, b.top + b.height / 2)?.dataset.resizeEdge,
+        port: ownsCenter('[data-connection-side="right"][data-connection-role="source"]'),
+        ruler: ownsCenter('[data-overview-ruler-mark]'), reader: ownsCenter('.node-overview-action button'),
+      };
+    }, { x, y });
+    assert.deepEqual(targets, { edge: 'right', cursor: 'ew-resize', middle: 'right', port: true, ruler: true, reader: true },
+      'The visible contour and adjacent controls have distinct targets at ' + zoom);
+    await page.mouse.down();
+    // Sample the painted card and SVG on the same frame, including reversals.
+    await shell.evaluate(el => {
+      const path = document.querySelector('[data-graph-edge="wire-1"] .react-flow__edge-path');
+      const tick = el.querySelector('[data-overview-ruler-mark]');
+      const gap = tick.getBoundingClientRect().x - el.getBoundingClientRect().right;
+      const frames = [];
+      const collect = () => {
+        const b = el.getBoundingClientRect();
+        const tip = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM());
+        frames.push({ width: b.width, wire: tip.x - b.x - b.width / 2, ruler: tick.getBoundingClientRect().x - b.right - gap });
+        el.sampleId = requestAnimationFrame(collect);
+      };
+      el.finishSampling = () => { cancelAnimationFrame(el.sampleId); return frames; };
+      collect();
+    });
+    for (const dx of [-75, 20, -105]) {
+      await page.mouse.move(x + dx, y - 30, { steps: 4 });
+      await settle();
+      const current = await shell.boundingBox();
+      near(current.x, box.x, 'The opposite edge stays fixed');
+      near(current.width, box.width + dx, 'The visible edge follows the pointer in screen pixels');
+      near(Number(await widthField.inputValue()) * zoom, current.width, 'The field agrees with the painted card before release');
+      assert.deepEqual(geometry(await read('a')), original, 'No intermediate geometry is saved');
+    }
+    const frames = await shell.evaluate(el => el.finishSampling());
+    assert.ok(new Set(frames.map(f => f.width)).size >= 4);
+    for (const { wire, ruler } of frames) {
+      assert.ok(Math.abs(wire) < 1 && Math.abs(ruler) < 1, 'Wire and ruler track every preview frame ' + JSON.stringify({ wire, ruler, zoom }));
+    }
+    const preview = await shell.boundingBox();
+    await page.mouse.up();
+    await settle();
+    near((await shell.boundingBox()).width, preview.width, 'No jump on release');
+    near((await read('a')).width * zoom, preview.width, 'Release stores the last preview');
+    assert.equal((await read('a')).height, undefined);
+    assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 2);
+    await page.evaluate(() => window.__store.getState().undo());
+    await settle();
+    assert.deepEqual(geometry(await read('a')), original);
+    near((await shell.boundingBox()).width, box.width, 'One undo restores the painted card');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 42, y + 18);
+    await settle();
+    near((await shell.boundingBox()).width, box.width + 42, 'Crossing the ruler keeps the same drag');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await settle();
+    near((await shell.boundingBox()).width, box.width, 'Escape restores the visible width');
+    near(Number(await widthField.inputValue()), original.width, 'Escape restores the field');
+    assert.deepEqual(geometry(await read('a')), original);
+  }
+  check('Dense chapter rulers leave the right edge usable at 33% and 70%. Width, wire and ticks follow each reversal before release');
   await seed();
   await select([]);
   const checkContour = async id => {
@@ -181,7 +289,10 @@ try {
       assert.equal(await handle(id, direction).isVisible(), true);
     }
     const before = await read(id);
-    await drag(handle(id, 'width'), 40, 0);
+    await startDrag(handle(id, 'width'), 40, 0);
+    near((await node(id).locator('[data-node-detail-level]').boundingBox()).width, before.width + 40, 'The card previews its new width before release');
+    await page.mouse.up();
+    await settle();
     near((await read(id)).width, before.width + 40, 'Width responds to dragging');
     assert.equal((await read(id)).height, undefined, 'Width-only resizing preserves automatic height');
   }

@@ -109,6 +109,8 @@ interface DesktopAgentModel {
 }
 
 interface DesktopAgentRunRequest {
+  /** Chat has no agent workspace. The host supplies a fresh, restricted thread. */
+  codexChat?: { messages: { role: 'user' | 'assistant' | 'system'; content: string }[]; explicitContextOnly: boolean };
   queueRun?: import('./lib/prompt-queue/types').RunIdentity;
   /** Inherit the installed runtime's permissions unless the canvas selects an override. */
   nativePermissions?: boolean;
@@ -155,7 +157,7 @@ interface DesktopAgentsBridge {
   /** where the runtime's binary is, or null when not installed */
   available(): Promise<Record<string, string | null>>;
   codexUsage?(): Promise<import('./lib/agents/codex-usage').CodexUsage | null>;
-  models(runtime?: 'pi' | 'codex' | 'claude-code'): Promise<{ installed: boolean; models: DesktopAgentModel[]; default: string | null; thinkingLevel?: string | null; /** where the host looked, when the CLI was not found (PATH, the login shell's PATH, the usual homes) */ searched?: string[]; error?: string }>;
+  models(runtime?: 'pi' | 'codex' | 'claude-code'): Promise<{ installed: boolean; models: DesktopAgentModel[]; default: string | null; localChat?: boolean; thinkingLevel?: string | null; /** where the host looked, when the CLI was not found (PATH, the login shell's PATH, the usual homes) */ searched?: string[]; error?: string }>;
   /** resolves with the run id at once; events follow through onEvent */
   run(request: DesktopAgentRunRequest): Promise<string>;
   abort(runId: string): Promise<boolean>;

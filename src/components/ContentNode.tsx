@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
@@ -39,7 +39,9 @@ import { hasNativeOfficeSource } from '../lib/office-formats';
 import { isEditableDocument } from '../lib/document-copy';
 import DocumentAttachmentCard from './DocumentAttachmentCard';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
-import { pixelDimension } from '../lib/node-content-height';
+import { useNodeShellSize } from '../lib/use-node-shell-size';
+import { registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { measureMaterialContentHeight } from '../lib/material-content-height';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { NODE_CSS_WIDTH } from '../lib/constants';
 import { usePdfImportProgress } from '../lib/pdf-import-progress';
@@ -121,11 +123,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   useEffect(() => { updateNodeInternals(id); }, [zoomTier, id, updateNodeInternals]);
 
   const kind = data.stepKind === 'file' ? 'file' : data.stepKind === 'link' ? 'link' : 'markdown';
-  // a height of the card's own (the corner handle) vs. the measured one React Flow passes in props
-  const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
-  const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
-  const customStyleHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.height);
-  const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
+  const { width: customWidth, height: configuredHeight } = useNodeShellSize(id);
   const nodeRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(!isViewerMode && kind === 'markdown' && !data.question);
   const markdownDraft = useMarkdownDraft(id, data.question);
@@ -207,6 +205,13 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     ? !editing && !!data.question
     : kind === 'file' ? attachments.length > 0 : !linkLoading && !data.linkTitle?.startsWith('⚠'));
   const overview = (glyphTier && overviewAllowed) || showPlaque;
+  const canMeasure = !overview && !editingMaterial && !linkLoading && !pdfImport &&
+    !attachments.some(att => hasNativeOfficeSource(att) || att.isExtracting);
+  const shortHeight = kind === 'file' ? 340 : 220;
+  useLayoutEffect(() => {
+    if (canMeasure) return registerNodeContentHeightMeasure(id,
+      width => measureMaterialContentHeight(nodeRef.current, shortHeight, width));
+  }, [id, canMeasure, shortHeight]);
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
   const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
     [id, data.question, data.stepKind, data.attachments, overview, fitContentHeight, agentRules], customWidth,
@@ -214,11 +219,12 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const resized = configuredHeight != null || viewHeight.height != null;
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
   // File identity and document tools need more vertical room than a Markdown node or link.
-  const shortCard = availableHeight <= (kind === 'file' ? 340 : 220);
+  const shortCard = availableHeight <= shortHeight;
   // The page viewport has a canvas-space height even when the file header
   // and surrounding reading controls follow the conversation curve.
   const documentHeight = `calc(${DOCUMENT_BODY_MAX}px / var(--canvas-conversation-scale, 1))`;
-  const bodyLimit = kind === 'markdown' && !fitContentHeight ? MARKDOWN_BODY_MAX : attachments.some(isEditableDocument) ? documentHeight : undefined;
+  const bodyLimit = fitContentHeight ? undefined : kind === 'markdown' ? MARKDOWN_BODY_MAX
+    : attachments.some(isEditableDocument) ? documentHeight : undefined;
   const nameLabel = data.displayName && <div className="material-node-name text-title font-semibold text-ink"
     data-tooltip={nodeNameSource} data-tooltip-overflow={nodeNameSource === nodeName || undefined} data-node-name>{nodeName}</div>;
   const cardStyle = { ...nodeShellMetrics(customWidth ?? width, height), height: overview ? data.overviewResizeHeight : viewHeight.height };
@@ -469,7 +475,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 <div data-content-body className={`material-preview nowheel ${resized || fitContentHeight ? '' : 'max-h-[200px]'}`}>
                   {data.linkSnapshotHtml
                     ? <HtmlMaterialView source={data.linkSnapshotHtml} baseUrl={data.linkUrl} canvas nodeId={id} actionsHost={documentActionsHost} />
-                    : <div data-cursor="text" className="text-body text-ink-muted whitespace-pre-wrap">{data.question.slice(0, 1200)}{data.question.length > 1200 ? '…' : ''}</div>}
+                    : <div data-link-text data-cursor="text" className="text-body text-ink-muted whitespace-pre-wrap">{data.question.slice(0, 1200)}{data.question.length > 1200 ? '…' : ''}</div>}
                 </div>
               )}
               {data.linkFetchedAt && (

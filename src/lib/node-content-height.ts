@@ -59,7 +59,11 @@ export function contentHeightKey(data: Pick<ThoughtData, 'question' | 'response'
   return `${text.length}:${a >>> 0}:${b >>> 0}`;
 }
 
-export function intendedContentHeight(data: ThoughtData): number | undefined {
+export function intendedContentHeight(data: ThoughtData, resizing = false): number | undefined {
+  // Earlier versions let a question alone grow without a ceiling. Keep the
+  // saved height on restore, but apply the live limit on the next resize.
+  if (resizing && data.question && !data.response && (!data.stepKind || data.stepKind === 'human')
+    && !(data.agentActivity ?? data.agentActivities?.[data.responseIndex])?.length) return;
   const intent = data.contentHeightIntent;
   return intent && Number.isFinite(intent.height) && intent.height > 0 && intent.content === contentHeightKey(data)
     ? intent.height : undefined;
@@ -97,16 +101,36 @@ export function measureConversationContentHeight(root: HTMLElement | null, width
   }
 }
 
+/** A submitted human step or a standalone question has no split. Count its
+ * actual rows and clipped prose without changing either scroll position. */
+function readQuestionCardHeight(root: HTMLElement): number | undefined {
+  const question = root.querySelector<HTMLElement>('.conversation-question-body > [data-conversation-question]');
+  const body = question?.parentElement;
+  const message = question?.querySelector<HTMLElement>('[data-conversation-user-message]');
+  if (!body?.offsetHeight || !question || !message || body.querySelector('[data-branch-prompt-editor]')) return;
+  const style = getComputedStyle(body);
+  let height = root.offsetHeight - body.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  for (const child of body.children) {
+    if (!(child instanceof HTMLElement)) continue;
+    const row = getComputedStyle(child);
+    height += child.offsetHeight + parseFloat(row.marginTop) + parseFloat(row.marginBottom);
+  }
+  // A sent attachment can make the question row scroll as well as the bubble.
+  height += question.scrollHeight - question.clientHeight + message.scrollHeight - message.clientHeight;
+  return Math.ceil(height);
+}
+
 function readConversationContentHeight(root: HTMLElement): number | undefined {
   const split = root.querySelector<HTMLElement>('[data-conversation-split="node"]');
-  const question = split?.querySelector<HTMLElement>('[data-conversation-split-question]');
-  const answer = split?.querySelector<HTMLElement>('[data-conversation-split-answer]');
+  if (!split) return readQuestionCardHeight(root);
+  const question = split.querySelector<HTMLElement>('[data-conversation-split-question]');
+  const answer = split.querySelector<HTMLElement>('[data-conversation-split-answer]');
   const questionContent = question?.querySelector<HTMLElement>('.conversation-split-content');
   const answerContent = answer?.querySelector<HTMLElement>('.conversation-split-content');
-  const divider = split?.querySelector<HTMLElement>('[data-conversation-divider]');
+  const divider = split.querySelector<HTMLElement>('[data-conversation-divider]');
   // During a React update the split can briefly have no layout yet. Its
   // zero height would make the entire card look like surrounding chrome.
-  if (!split || split.offsetHeight <= 0 || !question || !answer || !questionContent || !answerContent || !divider) return;
+  if (split.offsetHeight <= 0 || !question || !answer || !questionContent || !answerContent || !divider) return;
   // Measure content rather than pane scrollHeight, which is never smaller
   // than an already oversized viewport. offsetHeight stays in canvas units.
   const questionHeight = Math.max(questionContent.offsetHeight, questionContent.scrollHeight);

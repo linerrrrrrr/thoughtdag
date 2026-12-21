@@ -12,7 +12,7 @@ import { confirmNodeDeletion } from '../lib/node-deletion';
 import NodeOverview from './NodeOverview';
 import { useNodeDetail } from '../lib/node-detail';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
-import { pixelDimension } from '../lib/node-content-height';
+import { useNodeShellSize } from '../lib/use-node-shell-size';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 
 // Orchestration-view card. A paradigm has exactly two node kinds:
@@ -39,12 +39,7 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
   const [editing, setEditing] = useState(false);
   const { tier, fixed } = useNodeDetail(data.detailLevel);
   const overview = tier !== 'work' && !editing;
-  const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
-  const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
-  const customStyleWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.width);
-  const customStyleHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.height);
-  const configuredWidth = customWidth ?? pixelDimension(customStyleWidth);
-  const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
+  const { width: configuredWidth, height: configuredHeight } = useNodeShellSize(id);
   const patch = (p: Partial<ThoughtData>) => {
     useStore.setState((state) => ({
       nodes: state.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...p } } : n)),

@@ -12,8 +12,7 @@ export function clientPoint(event: Pick<MouseEvent, 'clientX' | 'clientY'> | Tou
   if (point) return { x: point.clientX, y: point.clientY };
 }
 
-export function canvasPoint(flow: FlowState, point: Point): Point {
-  const bounds = flow.domNode?.getBoundingClientRect();
+export function canvasPoint(flow: FlowState, point: Point, bounds = flow.domNode?.getBoundingClientRect()): Point {
   const [x, y, scale] = flow.transform;
   return { x: (point.x - (bounds?.left ?? 0) - x) / scale, y: (point.y - (bounds?.top ?? 0) - y) / scale };
 }

@@ -72,7 +72,8 @@ import { useQuestionExecutionDraft } from '../lib/use-question-execution-draft';
 import { nodeDraftKey } from '../lib/node-draft-key';
 import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
-import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, pixelDimension, recordedNodeWidth, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, recordedNodeWidth, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { useNodeShellSize } from '../lib/use-node-shell-size';
 import { ownsResizeMeasurement } from '../lib/canvas-geometry-session';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { useStreamFollow } from '../lib/use-stream-follow';
@@ -115,12 +116,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
   const headerMenuButton = useRef<HTMLButtonElement>(null);
-  const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
-  const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
-  const customStyleWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.width);
-  const customStyleHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.height);
-  const configuredWidth = customWidth ?? pixelDimension(customStyleWidth);
-  const configuredHeight = customHeight ?? pixelDimension(customStyleHeight);
+  const { width: configuredWidth, height: configuredHeight } = useNodeShellSize(id);
   const nodeRef = useRef<HTMLDivElement>(null);
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
   const [draftCardHeight, setDraftCardHeight] = useState(0);
@@ -185,12 +181,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const glyphTier = zoomTier === 'glyph' && zoomedOut;
   // Handles move to hug the seal at glyph tier — tell React Flow to re-measure
   const updateNodeInternals = useUpdateNodeInternals();
-  useEffect(() => { updateNodeInternals(id); }, [glyphTier, zoomedOut, isCollapsed, metadataEditing, configuredWidth, configuredHeight, connectionLayout, id, updateNodeInternals]);
+  useEffect(() => {
+    if (!ownsResizeMeasurement(nodeRef.current, id)) updateNodeInternals(id);
+  }, [glyphTier, zoomedOut, isCollapsed, metadataEditing, configuredWidth, configuredHeight, connectionLayout, id, updateNodeInternals]);
   const contentCeiling = useRef<{ question: string; response: string; responseIndex: number; width: number | undefined; height: number } | undefined>(undefined);
   useLayoutEffect(() => {
     // Live tails and textareas intentionally bound their own content. Resume
     // the complete-reading limit when the turn or editing session settles.
-    const canLimit = !data.isLoading && !awaiting && !draftBubble && !editingQuestionHere && !editingResponseHere && !metadataEditing;
+    const canLimit = !data.isLoading && !awaiting && !isWaitingUpstream && !draftBubble && !editingQuestionHere && !editingResponseHere && !metadataEditing;
     const unregister = registerNodeContentHeightMeasure(id, width => canLimit
       ? measureConversationContentHeight(nodeRef.current, width) : undefined);
     const root = nodeRef.current;
@@ -236,7 +234,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       if (frame !== undefined) cancelAnimationFrame(frame);
       unregister();
     };
-  }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, customStyleHeight, connectionLayout]);
+  }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, isWaitingUpstream, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, configuredHeight, connectionLayout]);
   // Upstream changed since this answer was written (see recomputeStaleness)
   const isStale = useStore((s) => s.staleIds.includes(id) && !staleHiddenByJudge(s, id));
   const staleVerdict = useStore((s) => currentStaleVerdict(s, id));
@@ -442,6 +440,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // "Continue last thread" hover: this node is the flight destination
   const isBeacon = useUiStore((s) => s.beaconNodeId === id);
   const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
+  const sizedQuestion = !splitEnabled && !isWaitingUpstream && !awaiting && !draftBubble && !editingQuestionHere && configuredHeight != null;
   useLayoutEffect(() => {
     const input = questionTaRef.current;
     const card = nodeRef.current;
@@ -707,6 +706,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
       {!isCollapsed && !zoomedOut && (
         <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan`} data-thought-body data-conversation-split-body={splitEnabled || undefined}
+          data-sized-question={sizedQuestion || undefined}
           data-has-response-footer={responseFooter || undefined}
           data-cursor="neutral" onMouseUp={highlighter.markSelection}>
           {data.anchor && anchorMaterialId && (
@@ -756,15 +756,15 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               )}
             </div>
           ) : (
-            // The split pane owns question scrolling; pending turns retain
-            // their original bounded reading area.
+            // Keep the default preview compact until the user sizes the card.
             <div className="conversation-question" data-conversation-question>
               <SentQuestionAttachments nodeId={id} files={data.attachments} />
               {renderQuestionBubble({
                 text: displayedQuestion, draft: draftBubble ? { text: editValue, label: t('question.unsentDraft') } : undefined,
                 canvas: true, highlights: questionHighlights, penActive: highlighter.active,
                 base: data.agentSession?.cwd ?? data.importSource?.cwd, onDoubleClick: handleDoubleClickQuestion,
-                className: splitEnabled || (fitContentHeight && fixedHeight == null) ? undefined : 'max-h-[180px] overflow-y-auto',
+                className: splitEnabled || (fitContentHeight && fixedHeight == null) ? undefined
+                  : sizedQuestion ? 'overflow-y-auto' : 'max-h-[180px] overflow-y-auto',
               })}
             </div>
           )}

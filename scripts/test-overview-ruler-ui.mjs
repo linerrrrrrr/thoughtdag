@@ -425,6 +425,25 @@ try {
       width: rulerBox.x + rulerBox.width - markdownBox.x + 16, height: markdownBox.height + 16,
     } });
   }
+  const tip = page.locator('.tdag-tooltip');
+  for (const tick of [chapter, section]) {
+    await tick.hover();
+    await tip.waitFor();
+    assert.equal(await tip.innerText(), await tick.getAttribute('aria-label'));
+    const box = await tip.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    assert.equal(await tip.count(), 0, 'Moving onto the hint immediately dismisses it');
+  }
+  await chapter.focus();
+  await tip.waitFor();
+  await chapter.hover();
+  await page.mouse.move(50, 150);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  assert.equal(await tip.count(), 0, 'Keyboard focus cannot pin a heading hint after pointer exit');
+  assert.ok(await chapter.evaluate(el => el === document.activeElement), 'Dismissing the hint preserves focus');
+  console.log('PASS chapter and section hints only track their own ruler marks');
+
   const scopedText = id => page.evaluate(async id => {
     const { buildIncomingContext } = await import('/src/store/context-builder.ts');
     const { nodes, edges } = window.__store.getState();

@@ -9,6 +9,7 @@ import { useQuestionExecutionDraft } from '../../lib/use-question-execution-draf
 import { useT } from '../../i18n';
 import type { ThoughtData } from '../../types';
 import { DraftExecutionPicker } from './ModelPicker';
+import { isLocalChat } from '../../../runtime/api-model-sources.mjs';
 
 /** Selection is explicit and local; dismissing the model menu never sends the draft. */
 export default function NodeExecutionPicker({ nodeId, revision = false, onOpenChange }: {
@@ -23,9 +24,10 @@ export default function NodeExecutionPicker({ nodeId, revision = false, onOpenCh
   const { effective, pickModel, setAgentOptions: stageAgentOptions } = useQuestionExecutionDraft(nodeId, data, revision && editable);
   const models = useModels(editable);
   const kind = nodeExecutionKind(effective);
+  const local = isLocalChat(effective?.model ?? globalModel);
   useEffect(() => {
-    if (editable && kind !== 'api') void ensureAgentsFresh();
-  }, [editable, kind]);
+    if (editable && (kind !== 'api' || local)) void ensureAgentsFresh();
+  }, [editable, kind, local]);
   if (!editable || !effective) return null;
   const choices = draftExecutionModels(models);
   const inherited = resolveNodeModel(effective, globalModel, choices);
@@ -68,6 +70,7 @@ export function NodeExecutionBadge({ data }: { data: Partial<ThoughtData> }) {
   return <span className="text-meta text-ink-muted shrink-0" data-node-execution-kind={kind}>
     {kind === 'legacy-agent' && runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'unknown' ? 'insight.usageUnrecorded'
       : kind === 'material' ? 'nodeExecution.fromMaterial' : kind === 'assistant' ? 'nodeExecution.assembled'
-      : kind === 'api' ? 'nodeExecution.api' : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
+      : kind === 'api' ? isLocalChat(data.generatedBy?.[data.responseIndex ?? 0] ?? data.model) ? 'nodeExecution.chat' : 'nodeExecution.api'
+      : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
   </span>;
 }

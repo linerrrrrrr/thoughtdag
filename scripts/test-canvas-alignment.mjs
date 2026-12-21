@@ -107,6 +107,25 @@ test('R02/R09/R12: unquantized samples clamp per member and keep same-frame reve
   }
 });
 
+test('R09: coalesced input shares a content measurement only within one event and width', () => {
+  const card = node('a', 580, 380, 0, 0, { stepKind: undefined });
+  const widths = [];
+  let cap = 425;
+  const { resize, live } = gesture([card], card.id, 'bottom-right', (_, width) => {
+    widths.push(width);
+    return cap;
+  });
+  const batch = resize.batch(live);
+  const height = result => result.sizes.get(card.id).height;
+  assert.equal(height(batch(input(0, 120), input(0, 120))), 425);
+  assert.equal(height(batch(input(0, -11), input(0, -11))), 414, 'Reverse immediately from the capped height');
+  assert.equal(height(batch(input(20, 1), input(20, 1))), 415);
+  assert.deepEqual(widths, [undefined, 600], 'A new width requires a fresh wrapping measurement');
+  cap = 530;
+  assert.equal(height(resize.batch(live)(input(0, 40), input(0, 40))), 455);
+  assert.deepEqual(widths, [undefined, 600, 600], 'The next event reads updated content');
+});
+
 test('R03/R11: holding a snapped shared dimension does not enlarge a peer at its minimum', () => {
   const a = node('a', 1), b = node('b', 100);
   const { step } = gesture([a, b], 'b', 'right');

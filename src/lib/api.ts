@@ -1,9 +1,9 @@
 import { API_BASE } from './constants';
-import { planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 import { planFailure } from './plan-chat';
-import { isAgentModel, agentCallStream } from './agents/agent-runtime';
+import { isAgentModel, agentCallStream, localChatStream } from './agents/agent-runtime';
 import { toast, useUiStore } from './ui-store';
-import { getModelsOnce, reportPlanIssue, setModelsCache } from './use-models';
+import { ensureAgentsFresh, getCachedModels, getModelsOnce, reportPlanIssue, setModelsCache } from './use-models';
 import { t, fmt } from '../i18n';
 import { storedProviders, storedProviderForModel, learnVision, pushProviders } from './runtime-providers';
 import { directProvider, directLlmStream, directLlmCall } from './direct-llm';
@@ -22,6 +22,14 @@ const statelessProviders = () => {
 const STREAM_URL = `${API_BASE}/api/stream`;
 const PDF_EXTRACT_URL = `${API_BASE}/api/pdf-extract`;
 const APPROVALS_URL = `${API_BASE}/api/approvals`;
+
+async function checkLocalChat(id: string, images?: ImageAttachment[]) {
+  await ensureAgentsFresh();
+  const data = getCachedModels();
+  const entry = data?.models.find(model => model.id === id);
+  if (!entry || !data?.runtimes?.codex?.localChat) throw new Error(t('model.localChatUnavailable'));
+  if (images?.length && !entry.vision) throw new Error(t('error.textOnlyModelImages'));
+}
 
 /** The person's answer to a pending question, back to the runtime that
     asked: a yes/no for a confirm, a value for a pick or a text, or a
@@ -185,6 +193,14 @@ export async function llmCallAnswered(contextMessages: ContextMessage[], images?
   const timer = deadline ? setTimeout(() => deadline.abort(new Error(`no answer within ${Math.round(timeoutMs! / 1000)} s`)), timeoutMs) : undefined;
   const signal = opts?.signal && deadline ? AbortSignal.any([opts.signal, deadline.signal]) : opts?.signal ?? deadline?.signal;
   const timedOut = (err: unknown): unknown => (signal?.aborted ? signal.reason : err);
+  if (modelId && isLocalChat(modelId)) {
+    try {
+      await checkLocalChat(modelId, images);
+      return { text: await localChatStream(modelId, contextMessages, images, () => {}, signal), model: modelId };
+    } catch (err) {
+      throw timedOut(err);
+    } finally { clearTimeout(timer); }
+  }
   const direct = directProvider(modelId);
   if (direct && modelId) {
     try {
@@ -280,7 +296,7 @@ export interface ToolPrefs {
  *  OpenRouter interface searches as `:online`, without tools); browser-direct
  *  lanes carry none; the proxy declares a tool group whenever it is on. */
 export function declaresTools(modelId: string | undefined, prefs: ToolPrefs): boolean {
-  if (planAccountLabel(modelId)) return false;
+  if (isLocalChat(modelId) || planAccountLabel(modelId)) return false;
   if (IN_HARNESS) return !!prefs.web && !(modelId && storedProviderForModel(modelId));
   if (directProvider(modelId)) return false;
   return !!(prefs.web || prefs.scholar || prefs.mcp);
@@ -323,6 +339,11 @@ export async function llmCallStream(
   }
   contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));
+
+  if (modelId && isLocalChat(modelId)) {
+    await checkLocalChat(modelId, images);
+    return localChatStream(modelId, contextMessages, images, onChunk, signal, callbacks, toolPrefs?.explicitContextOnly);
+  }
 
   // The proxy substituting a vision stand-in is a verdict on the model's
   // OWN eyes — a run that got rerouted must not teach vision:true below.

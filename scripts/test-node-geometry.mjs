@@ -695,17 +695,52 @@ try {
     assert.deepEqual(next.map(n => n.position), nodes.map(n => n.position));
     assert.deepEqual(sizes(resizeSelectionBy(nodes, nodes, undefined, 600)), sizes(next));
   }));
-  test('unmeasured, material and frame cards retain their existing height behavior', () => {
+  test('unmeasured cards and frames remain free while loaded materials stop at their own content', () => {
     const unmeasured = [node('a')];
     assert.equal(nodeMaximumHeight(unmeasured[0]), Infinity);
     assert.equal(apply(unmeasured, ['a'], { height: 9000 })[0].height, 9000);
     withHeightLimits({ a: undefined, m: 500, f: 500 }, () => {
       assert.equal(nodeMaximumHeight(unmeasured[0]), Infinity);
       const nodes = [node('m', 600, 300, { stepKind: 'markdown' }), node('f', 600, 300, { stepKind: 'frame' })];
-      assert.ok(nodes.every(n => nodeMaximumHeight(n) === Infinity));
-      assert.deepEqual(sizes(apply(nodes, ['m', 'f'], { height: 9000 })), [[600, 9000], [600, 9000]]);
+      assert.equal(nodeMaximumHeight(nodes[0]), 500);
+      assert.equal(nodeMaximumHeight(nodes[1]), Infinity);
+      assert.deepEqual(sizes(apply(nodes, ['m', 'f'], { height: 9000 })), [[600, 500], [600, 9000]]);
     });
   });
+  test('material caps apply to proposed widths, opposite edges and mixed selections', () => {
+    const nodes = ['file', 'link', 'markdown'].map((stepKind, index) =>
+      node(stepKind, 600, 300, { stepKind }, index * 700, 70));
+    const release = nodes.map((n, i) => registerNodeContentHeightMeasure(n.id,
+      width => width === 800 ? 250 : 400 + i * 50));
+    try {
+      const expanded = resizeFromEdge(nodes, nodes, 'top', 0, -500);
+      assert.deepEqual(sizes(expanded), [[600, 400], [600, 450], [600, 500]]);
+      assert.ok(expanded.every(n => n.position.y + n.height === 370));
+      const wider = apply(nodes, nodes.map(n => n.id), { width: 800 });
+      assert.deepEqual(sizes(wider), [[800, 250], [800, 250], [800, 250]]);
+      assert.equal(apply(nodes, ['file'], { x: 30 })[0].height, 300);
+    } finally { release.forEach(fn => fn()); }
+  });
+  test('continued overshoot keeps the last preview until the pointer reverses', () => withHeightLimits({ a: 500 }, () => {
+    const card = node('a', 600, 300, { stepKind: 'file' });
+    const gesture = createResizeGesture([card], 'bottom');
+    const live = new Map([[card.id, card]]);
+    const advance = (from, y) => gesture.project(from, live, 0, y, { x: 0, y });
+    const atEnd = advance(gesture.initial, 400);
+    assert.equal(atEnd.get('a').height, 500);
+    assert.equal(advance(atEnd, 100), atEnd);
+    assert.equal(advance(atEnd, -1).get('a').height, 499);
+  }));
+  test('outward drag preserves a fitted card at a fractional end and reverses immediately', () => withHeightLimits({ a: 500 }, () => {
+    const card = { ...node('a', 600, 300, { stepKind: 'file', fitContentHeight: true }),
+      height: undefined, measured: { width: 600, height: 499.74 } };
+    const gesture = createResizeGesture([card], 'bottom');
+    const nodes = [card];
+    assert.equal(gesture.advance(nodes, 0, 400), nodes);
+    const [shorter] = gesture.advance(nodes, 0, -1);
+    assert.equal(shorter.height, 498.74);
+    assert.equal(shorter.data.fitContentHeight, undefined);
+  }));
   test('measured limits preserve the conversation minimum height', () => withHeightLimits({ a: 120 }, () => {
     const nodes = [node('a')];
     assert.equal(nodeMaximumHeight(nodes[0]), 240);

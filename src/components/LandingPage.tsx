@@ -9,6 +9,7 @@ import type { PendingAttachmentFile } from '../lib/node-file-import';
 import { draftExecutionModels, ensureAgentsFresh, useModels } from '../lib/use-models';
 import { catalogModel, defaultModelId } from '../lib/model-sources';
 import { runtimeOf } from '../lib/agents/agent-runtime';
+import { isLocalChat } from '../../runtime/api-model-sources.mjs';
 import { modelExecutionKind, supportedAgentOptions } from '../lib/node-execution';
 import type { AddQuestionOptions } from '../store/types';
 import { startOpenRouterOAuth } from '../lib/openrouter-oauth';
@@ -47,12 +48,12 @@ export default function LandingPage({
     ? selectedModel : defaultModelId(models, selectedModel);
   const [choice, setChoice] = useState<{ model: string; agentOptions?: AgentTurnOptions }>();
   const choices = draftExecutionModels(models);
-  const inheritedModel = defaultModel ?? choices.find(candidate => modelExecutionKind(candidate.id) === 'api')?.id;
+  const inheritedModel = defaultModel ?? choices.find(candidate => modelExecutionKind(candidate.id) === 'api' && !isLocalChat(candidate.id))?.id;
   const model = choice?.model ?? inheritedModel ?? undefined;
   const kind = modelExecutionKind(model);
   const active = catalogModel(choices, model);
   useEffect(() => {
-    if (runtimeOf(model)) void ensureAgentsFresh();
+    if (runtimeOf(model) || isLocalChat(model)) void ensureAgentsFresh();
   }, [model]);
   const documentInput = useRef<HTMLInputElement>(null);
   const extracting = pendingFiles.length > 0 || attachments.some(file => file.isExtracting);

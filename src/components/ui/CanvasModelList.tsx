@@ -41,7 +41,7 @@ export default function CanvasModelList({ models, activeId, pending, onPick }: C
           aria-controls={expanded ? groupId : undefined} onClick={() => setChosenSource(expanded ? null : source.key)}
           className={`${rowClass} px-2 font-medium text-ink-muted hover:bg-wash`}>
           <Icon size={15} strokeWidth={1.75} className="shrink-0 text-ink-faint" aria-hidden="true" />
-          <span className="sr-only">{source.agent ? 'Agent' : 'API'}</span>
+          <span className="sr-only">{source.agent ? 'Agent' : source.key === 'chat/codex' ? '' : 'API'}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{[source.label, source.detail].filter(Boolean).join(' · ')}</span>
           <span className="mr-auto text-meta font-normal tabular-nums text-ink-faint">{source.models.length}</span>
           {allVision && <VisionIcon kind="source" label={t('model.catalogSourceVision')} />}

@@ -58,7 +58,7 @@ export default function PlanChatSettings({ data, actions }: { data: ModelData; a
   if (!plan) return null;
   return <section className="settings-field-section settings-section-divider" data-plan-chat>
     <h4 className="text-title font-semibold">{t('plan.title')}</h4>
-    <p className="text-control text-ink-muted">{t('plan.hint')}</p>
+    <p className="text-control text-ink-muted">{t(data.runtimes?.codex?.localChat && !plan.accounts.length ? 'plan.localChatHint' : 'plan.hint')}</p>
     {plan.accounts.map(account => {
       const models = data.models.filter(m => m.sourceId === account.id && !m.id.startsWith('codex/'));
       const current = active?.sourceId === account.id;

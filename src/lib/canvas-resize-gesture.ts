@@ -46,15 +46,15 @@ export function startCanvasResize(options: {
   const owner = openAlignmentGesture({ flow, originals, kind: 'resize', assist: setAssist, refresh, finish });
   if (!owner) return;
   const { x, y } = geometry.axes;
-  const project = (raw: Point, natural: Point, direction = raw) => {
+  const projection = () => {
     const graph = useStore.getState();
     const live = new Map(graph.nodes.filter(node => ids.has(node.id)).map(node => [node.id, node]));
     if (!live.has(main.id)) { finish(true); return; }
     const scene = assist ? owner.scene.read(graph.nodes) : undefined;
     if (scene) owner.observeScene();
-    return resize.apply(live, raw, natural, direction, scene);
+    return resize.batch(live, scene);
   };
-  function publish(result: ReturnType<typeof project>) {
+  function publish(result?: ReturnType<typeof resize.apply>) {
     if (result) owner?.publish(result.sizes, result.guides);
   }
 
@@ -64,7 +64,7 @@ export function startCanvasResize(options: {
     options.flushInput?.();
     assist = held;
     if (!engaged) return;
-    if (held) publish(project(zero, zero));
+    if (held) publish(projection()?.(zero, zero));
     else {
       resize.rebase(owner.scene.read(useStore.getState().nodes).revision);
       origin = current;
@@ -75,11 +75,11 @@ export function startCanvasResize(options: {
     }
   }
 
-  function step(point: Point) {
-    if (!owner?.owns() || !pointer) return;
+  function step(point: Point, state: ReturnType<typeof flow.getState>, bounds: DOMRect | undefined) {
+    if (!pointer) return;
     lastPointer = point;
     if (!engaged && Math.hypot(point.x - pointer.x, point.y - pointer.y) < 3) return;
-    current = canvasPoint(flow.getState(), point);
+    current = canvasPoint(state, point, bounds);
     const travel = { x: x ? current.x - origin.x : 0, y: y ? current.y - origin.y : 0 };
     const raw = { x: travel.x - last.x, y: travel.y - last.y };
     if (!raw.x && !raw.y) return;
@@ -92,18 +92,30 @@ export function startCanvasResize(options: {
     const natural = { x: next.x - quantized.x, y: next.y - quantized.y };
     last = travel;
     quantized = next;
-    return project(raw, natural);
+    return { raw, natural };
   }
 
   function samples(points: Point[]) {
+    if (!owner?.owns() || !pointer) return;
+    const state = flow.getState();
+    const bounds = state.domNode?.getBoundingClientRect();
+    // Preserve reversals at size limits while reading the graph and layout
+    // once per event. No intermediate sample is painted.
+    let project;
     let latest;
-    for (const point of points) latest = step(point) ?? latest;
+    for (const point of points) {
+      const input = step(point, state, bounds);
+      if (!input) continue;
+      project ??= projection();
+      if (!project) return;
+      latest = project(input.raw, input.natural);
+    }
     publish(latest);
   }
 
   function refresh(cameraMoved: boolean) {
     if (!owner || !engaged) return;
-    if (cameraMoved && lastPointer) { publish(step(lastPointer)); return; }
+    if (cameraMoved && lastPointer) { samples([lastPointer]); return; }
     if (!assist) return;
     const scene = owner.scene.read(useStore.getState().nodes, true);
     const element = [...owner.root.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')].find(node => node.dataset.id === main!.id);
@@ -136,6 +148,6 @@ export function startCanvasResize(options: {
     if (!owner.owns() || !dx && !dy) return;
     engaged = true;
     const input = { x: dx, y: dy };
-    publish(project(input, input, direction));
+    publish(projection()?.(input, input, direction));
   } };
 }

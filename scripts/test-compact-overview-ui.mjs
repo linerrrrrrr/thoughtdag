@@ -168,16 +168,25 @@ try {
   const alignment = await page.evaluate(() => {
     const edge = document.querySelector('.react-flow__edge[data-id="wire"] .react-flow__edge-path');
     const pathPoint = distance => edge.getPointAtLength(distance).matrixTransform(edge.getScreenCTM());
-    const start = pathPoint(0), end = pathPoint(edge.getTotalLength());
-    const source = document.querySelector('.react-flow__node[data-id="thought-380"] [data-node-overview]').getBoundingClientRect();
-    const target = document.querySelector('.react-flow__node[data-id="target"] [data-node-overview]').getBoundingClientRect();
-    return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y },
-      source: { left: source.left, right: source.right, bottom: source.bottom }, target: { left: target.left, right: target.right, top: target.top } };
+    // The material between these cards can route the wire through a side port.
+    const wire = window.__rf.getEdges().find(item => item.id === 'wire');
+    return ['source', 'target'].map(role => {
+      const card = document.querySelector(`.react-flow__node[data-id="${wire[role]}"] [data-node-overview-surface]`);
+      const port = card.querySelector(`[data-handleid="${wire[role + 'Handle']}"]`);
+      const side = port.dataset.connectionSide;
+      const rect = port.getBoundingClientRect();
+      const tip = pathPoint(role === 'source' ? 0 : edge.getTotalLength());
+      const horizontal = side === 'left' || side === 'right';
+      return { role, side, x: tip.x, y: tip.y, boundary: card.getBoundingClientRect()[side],
+        portX: horizontal ? rect[side] : rect.x + rect.width / 2,
+        portY: horizontal ? rect.y + rect.height / 2 : rect[side] };
+    });
   });
-  near(alignment.start.y, alignment.source.bottom, 'Source wire meets the compact card', 4);
-  near(alignment.end.y, alignment.target.top, 'Target wire meets the compact card', 4);
-  assert.ok(alignment.start.x >= alignment.source.left && alignment.start.x <= alignment.source.right);
-  assert.ok(alignment.end.x >= alignment.target.left && alignment.end.x <= alignment.target.right);
+  for (const { role, side, x, y, boundary, portX, portY } of alignment) {
+    near(x, portX, role + ' endpoint follows its port horizontally');
+    near(y, portY, role + ' endpoint follows its port vertically');
+    near(side === 'left' || side === 'right' ? x : y, boundary, role + ' meets the compact card', 4);
+  }
   console.log('PASS wires meet the visible compact card boundaries');
 
   await page.evaluate(() => window.__ui.getState().setCanvasDetail('compact'));

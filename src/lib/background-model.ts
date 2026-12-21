@@ -1,5 +1,5 @@
 import { appSettings } from './disk-storage';
-import { parseApiConnectionModelId, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, parseApiConnectionModelId, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 // Background calls: what the canvas asks a model on the person's behalf
 // without them choosing one for it. Plaques and ladders, material labels,
 // memory and profile lines, recall cards and topics, the journey line, and
@@ -70,13 +70,14 @@ export async function backgroundModels(prefer: (string | null | undefined)[] = [
   // A subscription must be chosen deliberately. Never retry a failed call
   // under another account or switch a paid API request to a subscription.
   const chosen = [...prefer, selected].map(id => planModelId(id, 'api') ?? id).find(isApiModel);
+  if (chosen && isLocalChat(chosen)) return known?.has(chosen) ? [chosen] : [];
   if (chosen && planAccountLabel(chosen)) {
     const sourceId = parseApiConnectionModelId(chosen)?.sourceId;
     const account = md?.planChat?.accounts.find(a => a.id === sourceId);
     return known?.has(chosen) && !account?.error ? [chosen] : [];
   }
   const order = [...prefer, selected, lastApi, md?.default, ...(md?.models ?? []).map((m) => m.id)]
-    .filter(id => !planAccountLabel(id));
+    .filter(id => !isLocalChat(id) && !planAccountLabel(id));
   const out: string[] = [];
   for (const id of order) if (isApiModel(id) && (!known || known.has(id)) && !out.includes(id)) out.push(id);
   return [...out.filter((id) => !cooling(id)), ...out.filter(cooling)];

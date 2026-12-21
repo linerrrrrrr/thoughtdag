@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import type { InternalNodeUpdate } from '@xyflow/system';
 import { useStore as useFlowStore, ViewportPortal } from '@xyflow/react';
 import { useT } from '../i18n';
 import { rectAnchor, type AlignmentGuide, type Axis } from '../lib/canvas-alignment';
@@ -10,6 +11,27 @@ export default function CanvasAlignmentGuides() {
   const scale = useFlowStore(state => state.transform[2]);
   const session = useCanvasGeometry(state => state.session?.root === root ? state.session : null);
   const guides = useCanvasGeometry(state => state.guides);
+  const projectedNodes = useFlowStore(state => session?.kind === 'resize' ? state.nodes : null);
+  const updateInternals = useFlowStore(state => state.updateNodeInternals);
+  const targets = useRef(new Map<string, InternalNodeUpdate>());
+  // React Flow adopts the preview after the graph renders. Measure the new
+  // ports together before paint, since its normal observer runs a frame later.
+  useLayoutEffect(() => {
+    if (!projectedNodes || !session || !useCanvasGeometry.getState().sizes) return;
+    const updates = targets.current;
+    // Reuse mounted shells during the drag. A virtualized member can leave
+    // or re-enter the viewport while a selection is being resized.
+    for (const [id, { nodeElement }] of updates) {
+      if (!session.members.has(id) || !session.root.contains(nodeElement)) updates.delete(id);
+    }
+    if (updates.size < session.members.size) {
+      for (const nodeElement of session.root.querySelectorAll<HTMLDivElement>('.react-flow__node[data-id]')) {
+        const id = nodeElement.dataset.id!;
+        if (session.members.has(id)) updates.set(id, { id, nodeElement, force: true });
+      }
+    }
+    if (updates.size) updateInternals(updates);
+  }, [session, projectedNodes, updateInternals]);
   const ref = useRef<HTMLDivElement>(null);
   const t = useT();
   useDismissableLayer({ open: !!session, refs: [ref], priority: 10, dismissOnOutside: false,

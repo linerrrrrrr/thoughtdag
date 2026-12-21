@@ -2,6 +2,7 @@
 
 const { planAccountLabel } = require('../api-model-sources.mjs');
 const { createCodexRuntime } = require('./codex.cjs');
+const { startLocalChat } = require('./codex-chat.cjs');
 
 // The token belongs to a single app-server process. A refreshed grant gets
 // a new process, while turns already in flight keep their original owner.
@@ -25,6 +26,7 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
 
   async function run(req, onEvent) {
     const id = req.model?.provider;
+    if (id === 'codex-chat' || req.codexChat) return startLocalChat(req, onEvent, createRuntime, owners, () => closed);
     if (typeof id !== 'string' || !id.startsWith('plan_')) return native.run(req, onEvent);
     if (!accounts || !planAccountLabel(id) || !req.model.id) throw new Error('plan:reauthorize');
     const entry = { id };
@@ -78,6 +80,10 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
   const owner = runId => owners.get(runId) ?? native;
   return {
     ...native, run, signOut,
+    async models() {
+      const catalog = await native.models();
+      return { ...catalog, localChat: catalog.installed };
+    },
     abort: id => owner(id).abort(id),
     answer: (id, ...args) => owner(id).answer(id, ...args),
     steer: (id, ...args) => owner(id).steer(id, ...args),
@@ -85,7 +91,13 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
     prepareGuidance: (id, ...args) => owner(id).prepareGuidance(id, ...args),
     shutdown() {
       closed = true;
-      for (const session of sessions) stop(session);
+      const remaining = new Set(owners.values());
+      for (const session of sessions) {
+        remaining.delete(session.runtime);
+        stop(session);
+      }
+      for (const runtime of remaining) runtime.shutdown();
+      owners.clear();
       native.shutdown();
     },
   };

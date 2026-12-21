@@ -65,6 +65,12 @@ body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(
   z-index: 13;
 }
 
+/* Side ports keep the wire gesture at the square. On a short overview the
+   enlarged hit area must leave room for horizontal dragging above and below. */
+[data-node-overview-surface] > .tdag-handle-lg.tdag-output-port:is([data-connection-side='left'], [data-connection-side='right'])::after {
+  height: min(var(--overview-port-hit-width), calc(.2 * var(--node-short-side, 240px)));
+}
+
 /* Multi-selection gestures belong to the selection, even where a port
    protrudes beyond its resize band. Single selections keep their ports. */
 .react-flow:has([data-selection-multiple]) .react-flow__node.selected .react-flow__handle.tdag-output-port {

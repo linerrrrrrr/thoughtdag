@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ModelIcon, SettingsIcon } from '../../lib/ui-icons';
-import { planAccountLabel, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
+import { isLocalChat, localCodexModelId, planAccountLabel, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
 import { PLAN_USAGE_URL } from '../../lib/plan-chat';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../../lib/use-canvas-panel-position';
@@ -62,6 +62,7 @@ export default function ModelPicker() {
       if (effort) label += ' · ' + effort;
     }
   }
+  if (isLocalChat(activeId)) label = 'Chat · ' + label;
   const description = t('toolbar.model') + ' · ' + label;
   return <div ref={rootRef} className="relative">
     <button ref={triggerRef} type="button" data-model-picker-trigger aria-expanded={open} aria-controls={open ? menuId : undefined}
@@ -238,16 +239,19 @@ export function DraftExecutionPicker({
   const activeSource = groups.find(source => source.models.some(model => model.id === activeId));
   const activeModel = activeSource?.models.find(model => model.id === activeId);
   const viewSource = groups.find(source => source.key === view?.sourceKey);
+  const backLabel = view?.lane === 'codex' ? 'Agent' : isLocalChat(viewSource?.models[0]?.id) ? 'Chat' : 'API';
   const atModelButton = !!viewSource || !!view?.direct;
   const canvasHost = view?.canvas?.host;
   const panelKind = `${view?.lane === 'api' ? 'api' : 'agent'}-${viewSource ? 'models' : 'sources'}` as const;
   const visibleSources = groups.filter(source => source.agent === (view?.lane === 'codex'));
   const account = planModel(activeId)?.sourceId;
-  const paired = view && planModelId(activeId, view.lane);
-  const sameAccount = (source: ModelSource) => !!account && source.models[0]?.sourceId === account;
-  if (account) visibleSources.sort((a, b) => Number(sameAccount(b)) - Number(sameAccount(a)));
+  const localPair = view && localCodexModelId(activeId, view.lane);
+  const paired = localPair ?? (view && planModelId(activeId, view.lane));
+  const sameAccount = (source: ModelSource) => account ? source.models[0]?.sourceId === account
+    : !!localPair && source.models.some(model => model.id === localPair);
+  if (account || localPair) visibleSources.sort((a, b) => Number(sameAccount(b)) - Number(sameAccount(a)));
   const split = !!viewSource?.models.some(model => runtimeOf(model.id) && (model.efforts?.length || model.supportsFast));
-  const pending = view?.lane === 'codex' ? data?.agentsPending : apiPending;
+  const pending = data?.agentsPending || (view?.lane === 'api' && apiPending);
   const lane = kind === 'api' ? 'api' : 'codex';
   const effort = modelEffort(activeModel, agentOptions, preference).effort;
   const fast = modelFast(activeModel, agentOptions);
@@ -276,8 +280,8 @@ export function DraftExecutionPicker({
     const host = node?.closest<HTMLElement>('[data-type-surface="canvas-viewport"]');
     const canvas = host && node?.dataset.id ? { host, nodeId: node.dataset.id } : undefined;
     setView({ lane: nextLane, sourceKey, direct, canvas });
-    if (nextLane === 'codex') void ensureAgentsFresh();
-    else if (!data) loadApiSources();
+    void ensureAgentsFresh();
+    if (nextLane === 'api' && !data) loadApiSources();
   }
 
   function preferredModel(source: ModelSource): ModelInfo {
@@ -382,12 +386,14 @@ export function DraftExecutionPicker({
     <div className={variant === 'landing' ? 'landing-execution-options' : 'draft-execution-options flex items-center gap-1'} data-draft-source-picker role="group" aria-label={t('nodeExecution.type')}>
       {(['api', 'codex'] as const).map(option => {
         const SourceIcon = option === 'api' ? ApiSourceIcon : AgentSourceIcon;
-        const label = t(option === 'api' ? 'nodeExecution.api' : 'settings.agents');
         const sourceLabel = option === lane ? activeSource?.label : undefined;
-        const shortLabel = option === 'api' ? 'API' : 'Agent';
-        const modeLabel = sourceLabel ? shortLabel + ' · ' + sourceLabel : label;
+        const local = option === 'api' && isLocalChat(activeId);
+        const api = option === 'api' && sourceLabel && !local;
+        const label = t(option === 'codex' ? 'settings.agents' : api ? 'nodeExecution.api' : 'nodeExecution.chat');
+        const shortLabel = option === 'codex' ? 'Agent' : api ? 'API' : 'Chat';
+        const modeLabel = !sourceLabel ? label : local ? sourceLabel : shortLabel + ' · ' + sourceLabel;
         const selectedStyle = lane === option ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-line/50';
-        return <button key={option} type="button" aria-label={sourceLabel ? label + ' · ' + sourceLabel : label} aria-pressed={lane === option}
+        return <button key={option} type="button" aria-label={sourceLabel && !local ? label + ' · ' + sourceLabel : modeLabel} aria-pressed={lane === option}
           aria-controls={view?.lane === option && !atModelButton ? panelId : undefined}
           aria-expanded={view?.lane === option && !atModelButton}
           data-node-execution-option={option} data-tooltip={modeLabel} data-tooltip-overflow data-tooltip-icon-only
@@ -423,13 +429,13 @@ export function DraftExecutionPicker({
         {viewSource ? <>
           <div className="draft-source-heading text-control">
             <button type="button" className="draft-source-back" data-draft-source-back
-              aria-label={fmt(t('model.backToSources'), { source: view.lane === 'api' ? 'API' : 'Agent' })}
+              aria-label={fmt(t('model.backToSources'), { source: backLabel })}
               onClick={showSources}>
               <ChevronLeft size={15} strokeWidth={1.75} aria-hidden />
-              <span>{view.lane === 'api' ? 'API' : 'Agent'}</span>
+              <span>{backLabel}</span>
             </button>
             <span className="draft-source-divider" aria-hidden>/</span>
-            <span className="draft-source-title">{[viewSource.label, viewSource.detail].filter(Boolean).join(' · ')}</span>
+            <span className="draft-source-title">{[isLocalChat(viewSource.models[0]?.id) ? 'Codex' : viewSource.label, viewSource.detail].filter(Boolean).join(' · ')}</span>
             {planAccountLabel(viewSource.models[0]?.id) &&
               <a href={PLAN_USAGE_URL} target="_blank" rel="noreferrer" className="ms-auto text-accent hover:underline">{t('plan.usage')}</a>}
           </div>
@@ -467,9 +473,11 @@ export function DraftExecutionPicker({
               const preview = preferredModel(source);
               const selected = source.key === activeSource?.key;
               const remembered = preview.id === rememberedNames[source.key] || preview.id === value;
-              const previewLabel = fmt(t(sameAccount(source) && !selected ? 'plan.same' : remembered ? 'model.sourceLastUsed' : 'model.sourceDefault'), {
-                model: modelName(preview, source),
-              });
+              const switching = sameAccount(source) && !selected;
+              const model = modelName(preview, source);
+              const previewLabel = switching && isLocalChat(preview.id) ? model
+                : fmt(t(switching ? localPair ? 'model.sameLocal' : 'plan.same'
+                  : remembered ? 'model.sourceLastUsed' : 'model.sourceDefault'), { model });
               return <button key={source.key} type="button" className="agent-options-model draft-source-option text-control"
                 data-draft-model-source={source.key} aria-pressed={selected}
                 onClick={() => chooseSource(source)}>
@@ -478,7 +486,7 @@ export function DraftExecutionPicker({
                 </span>
                 <span className="draft-source-option-name">
                   <span className="font-medium">{source.label}</span>
-                  <span className="text-meta text-ink-muted">{[source.detail, previewLabel].filter(Boolean).join(' · ')}</span>
+                  <span className="text-meta text-ink-muted">{[isLocalChat(preview.id) ? t('model.localChatHint') : source.detail, previewLabel].filter(Boolean).join(' · ')}</span>
                 </span>
                 <span className="draft-source-trailing" aria-hidden>
                   {selected && <Check size={14} strokeWidth={1.75} />}

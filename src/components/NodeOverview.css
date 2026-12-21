@@ -104,7 +104,12 @@
 .node-file-type { padding: 2px 4px; border-radius: var(--radius-tag); background: var(--color-material-file-wash); color: var(--color-material-file-ink); font-family: var(--font-mono); white-space: nowrap; }
 .node-overview-heading { display: flex; align-items: center; gap: var(--overview-gap); min-width: 0; min-height: var(--overview-row); }
 .node-overview-action { margin-left: auto; flex-shrink: 0; }
-.node-overview-action button { width: var(--overview-control); height: var(--overview-control); }
+/* At distant zoom a whole tick can land in the border's screen pixel.
+   Leave a sliver inside the contour without shrinking the reading button. */
+[data-node-overview-surface]:has(> .overview-ruler) .node-overview-action {
+  margin-right: clamp(0px, 5px / var(--tdag-zoom, 1) / var(--overview-zoom, 1) - var(--overview-inset), 15%);
+}
+.node-overview-action button { position: relative; z-index: 13; width: var(--overview-control); height: var(--overview-control); }
 .node-overview-action svg { width: var(--overview-icon); height: var(--overview-icon); }
 /* An inline button's baseline gap would outgrow its reduced padding. */
 @container node-overview not style(--overview-density: 1) {

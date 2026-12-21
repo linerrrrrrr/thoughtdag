@@ -48,7 +48,7 @@ import { flushPendingWrites } from '../persistence';
 import type { createCanvasNodeTools } from './canvas-node-tools';
 import { carriesContext, isStructuralEdge } from '../graph';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
-import { planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
+import { LOCAL_CHAT_PREFIX, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
 
 /** The runtimes the shell can run, keyed by the prefix of their picker ids. */
 export const AGENT_RUNTIMES: Record<AgentRuntime, { prefix: string; label: string; rootKey: string }> = {
@@ -92,7 +92,7 @@ export function agentTarget(id: string): { runtime: AgentRuntime; provider: stri
 /** Every live runtime's configured models as picker entries; a runtime
  *  that is not installed contributes nothing. */
 /** What a runtime said when asked for its catalog: present or not, and where the host looked when not. */
-export type RuntimeStatus = { installed: boolean; searched?: string[]; error?: string };
+export type RuntimeStatus = { installed: boolean; localChat?: boolean; searched?: string[]; error?: string };
 
 function catalogDefault(runtime: AgentRuntime, models: DesktopAgentModel[], selected: string | null) {
   const bare = models.filter(model => model.id === selected);
@@ -113,8 +113,9 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
   LIVE_RUNTIMES.forEach((runtime, i) => {
     const def = AGENT_RUNTIMES[runtime];
     const r = answers[i];
-    const note = r as { searched?: string[]; error?: string } | null;
-    runtimes[runtime] = { installed: !!r?.installed, ...(note?.searched ? { searched: note.searched } : {}), ...(note?.error ? { error: note.error } : {}) };
+    const note = r as { searched?: string[]; error?: string; localChat?: boolean } | null;
+    runtimes[runtime] = { installed: !!r?.installed, ...(note?.localChat && { localChat: true }),
+      ...(note?.searched ? { searched: note.searched } : {}), ...(note?.error ? { error: note.error } : {}) };
     if (!r?.installed) return; // not installed, or it did not answer: it stays out of the list
     const entries = r.models ?? [];
     const byVendor = new Map<string, (typeof entries)[number][]>();
@@ -528,6 +529,82 @@ function subscribe() {
   });
 }
 
+function finishStarting() {
+  startingRuns--;
+  if (!startingRuns) { earlyEvents.clear(); earlyOverflow.clear(); earlyRunOverflow = false; }
+}
+
+function replayEvents(runId: string, stop: () => void) {
+  const pending = earlyEvents.get(runId);
+  earlyEvents.delete(runId);
+  if (earlyOverflow.delete(runId) || (!pending && earlyRunOverflow)) {
+    handlers.get(runId)?.({ type: 'run_error', message: 'The agent event buffer overflowed before the run connected. Please retry.' });
+    stop();
+  } else {
+    for (const event of pending ?? []) handlers.get(runId)?.(event);
+  }
+}
+
+/** Chat shares transport with Agent but passes only the API conversation.
+ * No file lookup, canvas tools, approval state, session or agent callbacks. */
+export async function localChatStream(
+  modelId: string, messages: ContextMessage[], images: ImageAttachment[] | undefined,
+  onChunk: (chunk: string, full: string) => void, signal?: AbortSignal, callbacks?: StreamCallbacks, explicitContextOnly = false,
+): Promise<string> {
+  const bridge = window.desktopAgents;
+  if (!bridge) throw new Error(t('model.localChatUnavailable'));
+  signal?.throwIfAborted();
+  callbacks?.onDispatch?.({ messages, images: images ?? [], model: modelId,
+    toolPrefs: { explicitContextOnly, web: false, scholar: false, mcp: false }, lane: 'proxy' });
+  subscribe();
+  startingRuns++;
+  return new Promise<string>((resolve, reject) => {
+    // An empty cwd is intentional. Older hosts reject it before starting a turn.
+    void bridge.run({
+      runtime: 'codex', cwd: '', prompt: '', model: { provider: 'codex-chat', id: modelId.slice(LOCAL_CHAT_PREFIX.length) },
+      codexChat: { messages, explicitContextOnly },
+      images: images?.map(({ data, mimeType }) => ({ type: 'image', data, mimeType })),
+    }).then(runId => {
+      let text = '';
+      const finish = (error?: Error) => {
+        handlers.delete(runId);
+        signal?.removeEventListener('abort', stop);
+        if (error) reject(error);
+        else {
+          callbacks?.onRunCompleted?.();
+          resolve(text);
+        }
+      };
+      const stop = () => {
+        void bridge.abort(runId).catch(() => {});
+        finish(new DOMException('The operation was aborted.', 'AbortError'));
+      };
+      handlers.set(runId, event => {
+        if (event.type === 'message_update') {
+          const change = event.assistantMessageEvent as { type?: string; delta?: string; text?: string } | undefined;
+          if (change?.type === 'text_delta' && change.delta) { text += change.delta; onChunk(change.delta, text); }
+          else if (change?.type === 'text_replace' && typeof change.text === 'string') { text = change.text; onChunk('', text); }
+        } else if (event.type === 'run_error') {
+          const message = String(event.message ?? '');
+          finish(new Error(message === 'chat:unavailable' ? t('model.localChatUnavailable')
+            : message === 'chat:restricted' ? t('model.localChatRestricted')
+            : message === 'chat:incomplete' ? t('model.localChatIncomplete') : message || t('model.localChatUnavailable')));
+        } else if (event.type === 'run_end') {
+          if (event.how === 'aborted') return finish(new DOMException('The operation was aborted.', 'AbortError'));
+          if (event.how !== 'end') return finish(new Error(t('model.localChatIncomplete')));
+          if (typeof event.text === 'string' && event.text !== text) { text = event.text; onChunk('', text); }
+          finish(text.trim() ? undefined : new Error(t('model.localChatIncomplete')));
+        }
+      });
+      if (signal?.aborted) return stop();
+      signal?.addEventListener('abort', stop, { once: true });
+      callbacks?.onModelResolved?.(modelId);
+      callbacks?.onRunStarted?.();
+      replayEvents(runId, stop);
+    }).catch(reject).finally(finishStarting);
+  });
+}
+
 /** One line naming what a tool call does, for the node's progress row. */
 function toolQuery(name: string, args: unknown): string {
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : null;
@@ -869,20 +946,10 @@ export async function agentCallStream(
             break;
         }
       });
-      const pending = earlyEvents.get(runId);
-      earlyEvents.delete(runId);
-      if (earlyOverflow.delete(runId) || (!pending && earlyRunOverflow)) {
-        handlers.get(runId)?.({ type: 'run_error', message: 'The agent event buffer overflowed before the run connected. Please retry.' });
-        stop();
-      } else {
-        for (const event of pending ?? []) handlers.get(runId)?.(event);
-      }
+      replayEvents(runId, stop);
       if (signal?.aborted && !ended) stop();
     }).catch((e: unknown) => resolve({ how: 'error', error: e instanceof Error ? e.message : String(e) }))
-      .finally(() => {
-        startingRuns--;
-        if (!startingRuns) { earlyEvents.clear(); earlyOverflow.clear(); earlyRunOverflow = false; }
-      });
+      .finally(finishStarting);
   });
   const r = await done;
   const syncFailure = await finishAgentFileEdits(files);

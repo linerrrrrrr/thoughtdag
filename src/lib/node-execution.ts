@@ -2,7 +2,7 @@ import type { AgentTurnOptions, ThoughtData } from '../types';
 import { en } from '../i18n/en';
 import { zh } from '../i18n/zh';
 import { codexVersionThreadIds } from './codex-thread-link';
-import { planModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, planModelId } from '../../runtime/api-model-sources.mjs';
 
 /** Other agent runtimes, including imported sessions, are identified by the model's runtime prefix. */
 export type NodeExecutionKind = 'api' | 'codex' | 'legacy-agent';
@@ -79,7 +79,7 @@ export function resolveNodeModel(data: NodeData, globalModel?: string | null, mo
     return prefix ? `${prefix}${prefix === 'claude/' ? 'claude-code/' : prefix}default` : undefined;
   }
   if (modelMatchesExecution(globalModel, kind)) return globalModel ?? undefined;
-  return planModelId(globalModel, kind) ?? models.find(model => modelMatchesExecution(model.id, kind) && !planModelId(model.id, kind))?.id
+  return planModelId(globalModel, kind) ?? models.find(model => modelMatchesExecution(model.id, kind) && !isLocalChat(model.id) && !planModelId(model.id, kind))?.id
     ?? (kind === 'codex' ? 'codex/codex/default' : undefined);
 }
 

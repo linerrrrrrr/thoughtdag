@@ -2,16 +2,17 @@ import { AGENT_PROVIDER, AGENT_RUNTIMES, LIVE_RUNTIMES, agentTarget, runtimeLabe
 import { preferredAgentEffort, type AgentEffortDefaults } from './agent-effort';
 import type { ModelData, ModelInfo } from './use-models';
 import type { AgentTurnOptions } from '../types';
-import { parseApiConnectionModelId, planAccountLabel, planModel } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, LOCAL_CHAT_PREFIX, parseApiConnectionModelId, planAccountLabel, planModel } from '../../runtime/api-model-sources.mjs';
 
 /** Old canvases can carry an upstream model id from before connections had their own ids. */
 export function catalogModel(models: readonly ModelInfo[], id?: string | null) {
   if (!id) return undefined;
-  return models.find(model => model.id === id) ?? models.find(model => model.modelId === id && !planAccountLabel(model.id));
+  return models.find(model => model.id === id) ?? (isLocalChat(id) ? undefined
+    : models.find(model => model.modelId === id && !planAccountLabel(model.id)));
 }
 
 export function defaultModelId(data: ModelData | null, selected: string | null) {
-  if (planAccountLabel(selected)) return selected;
+  if (isLocalChat(selected) || planAccountLabel(selected)) return selected;
   return catalogModel(data?.models ?? [], selected)?.id ?? data?.default ?? null;
 }
 
@@ -77,9 +78,10 @@ export function groupBySource(models: ModelInfo[]) {
   for (const model of models) {
     const agent = model.provider === AGENT_PROVIDER;
     const account = agent && planAccountLabel(model.id);
-    const label = agent ? [runtimeLabelOf(model.id), account].filter(Boolean).join(' · ')
+    const localChat = isLocalChat(model.id);
+    const label = localChat ? 'Chat · Codex' : agent ? [runtimeLabelOf(model.id), account].filter(Boolean).join(' · ')
       : model.connectionName ? model.provider : model.sourceLabel || model.provider;
-    const key = agent ? `agent/${account ? model.sourceId : label}` : `api/${model.sourceId || model.provider}`;
+    const key = localChat ? 'chat/codex' : agent ? `agent/${account ? model.sourceId : label}` : `api/${model.sourceId || model.provider}`;
     const group = groups.get(key);
     if (group) group.models.push(model);
     else groups.set(key, { key, label, detail: model.connectionName, agent, models: [model] });
@@ -89,6 +91,7 @@ export function groupBySource(models: ModelInfo[]) {
 
 /** Format a UI label while keeping the runtime's routing ID intact. */
 export function displayModelName(id: string, name?: string): string {
+  if (isLocalChat(id)) return ['Codex', name || id.slice(LOCAL_CHAT_PREFIX.length)].join(' · ');
   const account = planAccountLabel(id);
   if (account) return [id.startsWith('codex/') && 'Agent', account, name && name !== id ? name : planModel(id)?.modelId].filter(Boolean).join(' · ');
   const target = agentTarget(id);
@@ -102,5 +105,5 @@ export function modelName(model: ModelInfo, source: Pick<ModelSource, 'label' | 
   const name = model.name.endsWith(suffix) ? model.name.slice(0, -suffix.length) : model.name;
   const prefix = `${source.label} · `;
   const label = source.agent && name.startsWith(prefix) ? name.slice(prefix.length) : name;
-  return planAccountLabel(model.id) ? label : displayModelName(model.id, label);
+  return isLocalChat(model.id) || planAccountLabel(model.id) ? label : displayModelName(model.id, label);
 }

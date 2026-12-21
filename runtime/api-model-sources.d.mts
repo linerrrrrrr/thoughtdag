@@ -1,3 +1,6 @@
+export const LOCAL_CHAT_PREFIX: string;
+export function isLocalChat(id: string | null | undefined): boolean;
+export function localCodexModelId(id: string | null | undefined, kind: 'api' | 'codex'): string | undefined;
 export function planAccountLabel(id: string | null | undefined): string | undefined;
 export function planModel(id: string | null | undefined): { sourceId: string; modelId: string } | null;
 export function planModelId(id: string | null | undefined, kind: 'api' | 'codex'): string | undefined;

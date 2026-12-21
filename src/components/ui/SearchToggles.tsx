@@ -8,6 +8,7 @@ import { useModels } from '../../lib/use-models';
 import { directWithoutSearch } from '../../lib/direct-llm';
 import { useT } from '../../i18n';
 import { nodeExecutionKind, type NodeExecutionKind } from '../../lib/node-execution';
+import { isLocalChat } from '../../../runtime/api-model-sources.mjs';
 
 // Per-ask search permissions, shown next to every input that asks. The two
 // toggles edit the shared default (ui-store, persisted); each new node
@@ -27,8 +28,11 @@ export default function SearchToggles({ size = 16, nodeId, executionNodeId = nod
   const setScholarDefault = useUiStore((s) => s.setScholarSearchEnabled);
   const nodeWeb = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.webSearch : undefined));
   const nodeScholar = useStore((s) => (nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.scholarSearch : undefined));
-  const storedCodexNode = useStore((s) => !!executionNodeId && nodeExecutionKind(s.nodes.find((n) => n.id === executionNodeId)?.data) === 'codex');
-  const isCodexNode = draftExecution ? draftExecution.kind === 'codex' : storedCodexNode;
+  const storedCodexNode = useStore((s) => {
+    const data = executionNodeId && s.nodes.find(n => n.id === executionNodeId)?.data;
+    return !!data && (nodeExecutionKind(data) === 'codex' || isLocalChat(data.model));
+  });
+  const isCodexNode = draftExecution ? draftExecution.kind === 'codex' || isLocalChat(draftExecution.model) : storedCodexNode;
   const patchNode = (p: { webSearch?: boolean; scholarSearch?: boolean }) =>
     useStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...p } } : n)) }));
   const web = !explicitOnly && (nodeId ? nodeWeb ?? webDefault : webDefault);

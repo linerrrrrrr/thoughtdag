@@ -75,13 +75,23 @@ const fullyVisible = async label => {
   for (const key of ['question', 'answer']) assert.ok(measured[key].scroll <= measured[key].client + 1, `${label}: ${key} still overflows ${JSON.stringify(measured)}`);
   return measured;
 };
-const startDrag = async (direction, dx, dy) => {
-  await handle(direction).hover();
+// The middle of the bottom edge belongs to the visible output port.
+const edgePoint = async direction => {
   const rect = await handle(direction).boundingBox();
   assert.ok(rect, 'Resize control is visible');
+  const point = { x: rect.x + rect.width * (direction === 'height' ? .35 : .5), y: rect.y + rect.height / 2 };
+  await page.mouse.move(point.x, point.y);
+  assert.ok(await handle(direction).evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+    'The resize band beside the port owns the press');
+  return point;
+};
+const fitHeight = async () => {
+  const point = await edgePoint('height');
+  await page.mouse.dblclick(point.x, point.y);
+};
+const startDrag = async (direction, dx, dy) => {
+  const { x, y } = await edgePoint(direction);
   await handle(direction).evaluate(el => el.addEventListener('pointerdown', event => { el.__testPointerId = event.pointerId; }, { once: true }));
-  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-  await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 });
   await settle();
@@ -117,13 +127,16 @@ const growToLimit = async label => {
   const zoom = Math.min(.8, 700 / cap);
   await frame(zoom);
   const original = await startDrag('height', 0, (cap - current.height + 90) * zoom);
-  const capped = await read();
-  near(capped.height, cap, `${label}: drag reaches content cap`);
+  const preview = (await inspect()).outer;
+  near(preview, cap, `${label}: visible preview reaches content cap`);
+  assert.equal((await read()).height, current.height, 'Preview stays out of saved geometry');
   await page.mouse.move(original.x, original.y + (cap - current.height + 220) * zoom, { steps: 4 });
   await settle();
-  near((await read()).height, capped.height, `${label}: continuing to drag does not increase height`);
+  near((await inspect()).outer, preview, `${label}: continuing to drag does not increase height`);
   await page.mouse.up();
   await settle();
+  const capped = await read();
+  near(capped.height, cap, `${label}: release commits the content cap`);
   assert.deepEqual((await read()).position, current.position, `${label}: resize does not move the node`);
   const visible = await fullyVisible(label);
   measurements.push({ label, cap, height: capped.height, visible });
@@ -165,7 +178,8 @@ try {
   const beforeCancel = (await read()).height;
   await frame(Math.min(.8, 700 / longCap));
   await startDrag('height', 0, 40);
-  assert.ok((await read()).height > beforeCancel);
+  assert.ok((await inspect()).outer > beforeCancel);
+  assert.equal((await read()).height, beforeCancel, 'The original stays committed until release');
   await page.keyboard.press('Escape');
   await page.mouse.up();
   near((await read()).height, beforeCancel, 'Escape cancels the resize');
@@ -258,7 +272,7 @@ try {
   await frame(1);
   const fixed = await read();
   const initialViewport = await page.evaluate(() => window.__rf.getViewport());
-  await handle('height').dblclick();
+  await fitHeight();
   await settle();
   const fitted = await read();
   assert.equal(fitted.data.fitContentHeight, true);
@@ -317,7 +331,7 @@ try {
 
   await patch({ question: Array(12).fill(q).join('\n\n'), response: '', responses: [''] });
   await format({ height: 280 });
-  await handle('height').dblclick();
+  await fitHeight();
   await settle();
   const question = await node().locator('.conversation-user-message').evaluate(element => ({
     client: element.clientHeight, scroll: element.scrollHeight,
@@ -329,12 +343,51 @@ try {
   const streaming = await fullyVisible('streaming begins');
   await patch({ response: longer, responses: [longer] });
   await settle();
-  assert.equal(await node().locator('[data-conversation-answer]').textContent(), longer);
+  assert.equal((await read()).data.response, longer, 'Streaming preserves the complete answer source');
+  assert.deepEqual(await node().locator('[data-conversation-answer] p').allTextContents(), longer.split('\n\n'),
+    'Each source paragraph appears once in the rendered answer');
   assert.ok((await fullyVisible('streaming grows')).outer > streaming.outer + 100);
   await patch({ isLoading: false });
   await settle();
   await fullyVisible('stream completed');
   check('A pending question fits on its own and the card keeps fitting the entire streaming answer');
+
+  for (const stepKind of [undefined, 'human']) {
+    const label = stepKind ?? 'standalone question';
+    await patch({ stepKind, question: Array(3).fill(q).join('\n\n'), response: '', responses: [''] });
+    await settle();
+    await format({ width: 600, height: 240 });
+    await frame(.65);
+    const questionSize = () => node().evaluate(el => {
+      const card = el.querySelector('.conversation-node');
+      const bubble = card.querySelector('[data-conversation-user-message]');
+      const actions = card.querySelector('.conversation-question-actions').getBoundingClientRect();
+      const text = bubble.getBoundingClientRect();
+      return { card: card.offsetHeight, visible: bubble.clientHeight, full: bubble.scrollHeight,
+        actionsFit: text.bottom <= actions.top + 1 && actions.bottom <= card.getBoundingClientRect().bottom + 1 };
+    });
+    const small = await questionSize();
+    assert.ok(small.visible >= 28 && small.actionsFit, label + ': a line and its actions fit at minimum height');
+    await fitHeight();
+    await settle();
+    const fit = await questionSize();
+    assert.ok(fit.visible > 300 && fit.visible >= fit.full - 1);
+    await startDrag('height', 0, -65);
+    const preview = await questionSize();
+    near(preview.visible, fit.visible - 100, label + ': resizing preserves the available reading space');
+    await page.mouse.up();
+    await settle();
+    near((await questionSize()).visible, preview.visible, label + ': releasing preserves the preview');
+    await drag('height', 0, 130);
+    near((await questionSize()).card, fit.card, label + ': growth stops at the last row');
+    await format({ width: 360, height: 100000 });
+    await settle();
+    assert.ok((await questionSize()).card > fit.card, label + ': a narrower question wraps');
+    await format({ width: 600 });
+    await settle();
+    near((await questionSize()).card, fit.card, label + ': restoring width removes spare height');
+    check(label + ' resizes continuously up to its own content ceiling');
+  }
 
   assert.deepEqual(writes, [], 'Resizing never sends mutating API requests');
   assert.deepEqual(errors, [], 'No browser runtime errors');

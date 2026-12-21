@@ -4,7 +4,7 @@ import { API_BASE } from './constants';
 import { storedProviders, pushProviders, refreshStoredProviders } from './runtime-providers';
 import { agentCatalog, AGENT_PROVIDER, AGENT_RUNTIMES, agentTarget, isAgentModel, runtimeOf, type RuntimeStatus } from './agents/agent-runtime';
 import { catalogModel, displayModelName, groupBySource } from './model-sources';
-import { parseApiConnectionModelId, planAccountLabel, planModel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, localCodexModelId, parseApiConnectionModelId, planAccountLabel, planModel, planModelId } from '../../runtime/api-model-sources.mjs';
 import { modelMatchesExecution, nodeExecutionKind, resolveNodeModel, type NodeExecutionKind } from './node-execution';
 import type { AgentRuntime, ThoughtData } from '../types';
 import { t, fmt } from '../i18n';
@@ -55,26 +55,33 @@ let inflight: Promise<ModelData | null> | null = null;
 const listeners = new Set<() => void>();
 
 function publishModels(data: ModelData) {
-  cache = withPlanAgents(data);
+  cache = withPairedModels(data);
   for (const notify of listeners) notify();
 }
 
-// Discovery and sign-in complete independently. Derive agent rows from the
-// account catalog every time, never from a previous login's cached picker.
-function withPlanAgents(data: ModelData): ModelData {
-  const models = data.models.filter(m => !(isRuntimeAgent(m) && planModel(m.id)));
-  if (!data.runtimes?.codex?.installed || !data.planChat?.accounts.length) {
+// Discovery and sign-in complete independently. Derive local chat only from
+// live native models, and subscription agents only from registered accounts.
+function withPairedModels(data: ModelData): ModelData {
+  const models = data.models.filter(m => !isLocalChat(m.id) && !(isRuntimeAgent(m) && planModel(m.id)));
+  const runtime = data.runtimes?.codex;
+  if (!runtime?.installed) {
     return models.length === data.models.length ? data : { ...data, models };
   }
   const native = new Map(models.filter(m => m.id.startsWith('codex/codex/')).map(m => [m.id.slice('codex/codex/'.length), m]));
-  const shared = models.flatMap(model => {
+  const chat: ModelInfo[] = [];
+  if (runtime.localChat) for (const entry of native.values()) {
+    const id = localCodexModelId(entry.id, 'api');
+    if (id) chat.push({ id, name: displayModelName(entry.id, entry.name), provider: 'Codex',
+      vision: entry.vision, sourceDefault: entry.sourceDefault });
+  }
+  const shared = !data.planChat?.accounts.length ? [] : models.flatMap(model => {
     const id = planModelId(model.id, 'codex');
     if (!id || !model.modelId) return [];
     const caps = native.get(model.modelId);
     return [{ ...model, id, provider: AGENT_PROVIDER, efforts: caps?.efforts, defaultEffort: caps?.defaultEffort,
       supportsFast: caps?.supportsFast, defaultFast: caps?.defaultFast, sourceDefault: caps?.sourceDefault }];
   });
-  return { ...data, models: [...models, ...shared] };
+  return { ...data, models: [...models, ...chat, ...shared] };
 }
 
 async function fetchServerModels(): Promise<ModelData> {
@@ -124,10 +131,10 @@ const RETIRED_MODEL_IDS: Record<string, string> = {
 export function reconcileModelId(pinned: string, models: ModelInfo[]): string | null {
   const exact = catalogModel(models, pinned);
   if (exact) return exact.id;
-  if (parseApiConnectionModelId(pinned) || planModel(pinned)) return null;
+  if (isLocalChat(pinned) || parseApiConnectionModelId(pinned) || planModel(pinned)) return null;
   const base = modelBasename(pinned);
   const successor = RETIRED_MODEL_IDS[base];
-  const ordinary = models.filter(m => !planAccountLabel(m.id));
+  const ordinary = models.filter(m => !isLocalChat(m.id) && !planAccountLabel(m.id));
   const match = ordinary.find((m) => modelBasename(m.modelId ?? m.id) === base)
     ?? (successor ? ordinary.find((m) => modelBasename(m.modelId ?? m.id) === successor) : undefined);
   return match ? match.id : null;
@@ -141,7 +148,7 @@ const hasAgentsBridge = () => typeof window !== 'undefined' && !!window.desktopA
 export function availableExecutionModels(data: ModelData | null, kind: NodeExecutionKind): ModelInfo[] {
   return data?.models.filter(model => {
     if (!modelMatchesExecution(model.id, kind)) return false;
-    const runtime = runtimeOf(model.id);
+    const runtime = isLocalChat(model.id) ? 'codex' : runtimeOf(model.id);
     return !runtime || (hasAgentsBridge() && data.runtimes?.[runtime]?.installed === true);
   }) ?? [];
 }
@@ -149,7 +156,7 @@ export function availableExecutionModels(data: ModelData | null, kind: NodeExecu
 /** Offer API connections and the installed local runtimes that can start a new turn. */
 export function draftExecutionModels(data: ModelData | null): ModelInfo[] {
   return data?.models.filter(model => {
-    const runtime = runtimeOf(model.id);
+    const runtime = isLocalChat(model.id) ? 'codex' : runtimeOf(model.id);
     return runtime ? hasAgentsBridge() && data.runtimes?.[runtime]?.installed === true
       : model.provider !== AGENT_PROVIDER && modelMatchesExecution(model.id, 'api');
   }) ?? [];
@@ -184,7 +191,7 @@ function withResolvedNames(models: ModelInfo[]): ModelInfo[] {
 /** Display the recorded model with its resolved alias and the effort used for that version. */
 export function describeModel(id: string | null | undefined, effort?: string | null, opts?: { /** omit the resolved alias on compact cards */ compact?: boolean }): string {
   if (!id) return '';
-  if (planAccountLabel(id)) return [displayModelName(id), effort].filter(Boolean).join(' · ');
+  if (isLocalChat(id) || planAccountLabel(id)) return [displayModelName(id), effort].filter(Boolean).join(' · ');
   const target = agentTarget(id);
   if (!target) {
     const raw = parseApiConnectionModelId(id)?.modelId ?? id;
@@ -354,11 +361,11 @@ export function useDraftModelUnavailable(draft?: Partial<ThoughtData>): boolean 
   const kind = nodeExecutionKind(draft);
   const pinned = draft?.model;
   const checkApi = !!parseApiConnectionModelId(pinned);
-  const runtime = kind === 'codex' ? 'codex' : runtimeOf(pinned ?? (draft && resolveNodeModel(draft)));
+  const runtime = kind === 'codex' || isLocalChat(pinned) ? 'codex' : runtimeOf(pinned ?? (draft && resolveNodeModel(draft)));
   const data = useModels(!!draft && (checkApi || !!runtime));
   if (checkApi) return !data?.models.some(model => model.id === pinned);
   if (!runtime) return false;
   const available = availableExecutionModels(data, kind);
-  if (pinned && (planModel(pinned) || !pinned.endsWith('/default'))) return !available.some(model => model.id === pinned);
+  if (pinned && (isLocalChat(pinned) || planModel(pinned) || !pinned.endsWith('/default'))) return !available.some(model => model.id === pinned);
   return !available.some(model => runtimeOf(model.id) === runtime);
 }

@@ -21,7 +21,7 @@ import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
 import { useProjects } from '../store/projects';
-import { planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 
 // Content nodes: canvas material (Markdown / file / link). Shared creation and
 // ingestion used by the palette, canvas paste, and canvas drop.
@@ -267,9 +267,9 @@ function visionRank(m: { id: string; name: string }): number {
 function rankVision(vision: { id: string; name: string }[]): { id: string; name: string }[] {
   const pref = useUiStore.getState().visionModelPref;
   const chosen = pref && pref !== 'auto' ? pref : useUiStore.getState().selectedModel;
-  const plan = planModelId(chosen, 'api');
+  const plan = isLocalChat(chosen) ? chosen : planModelId(chosen, 'api');
   if (plan) return vision.filter(model => model.id === plan);
-  const ranked = vision.filter(model => !planAccountLabel(model.id)).sort((a, b) => visionRank(b) - visionRank(a));
+  const ranked = vision.filter(model => !isLocalChat(model.id) && !planAccountLabel(model.id)).sort((a, b) => visionRank(b) - visionRank(a));
   const usable = ranked.filter((m) => !extractionAuthFailed.has(m.id));
   const base = usable.length > 0 ? usable : ranked; // stale cache shouldn't dead-end us
   if (pref && pref !== 'auto') {

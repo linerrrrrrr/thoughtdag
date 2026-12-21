@@ -19,7 +19,7 @@ import { modelExecutionKind } from '../../lib/node-execution';
 import AgentConnectionSection from './AgentConnectionSection';
 import PlanChatSettings from './PlanChatSettings';
 import { usePlanActions } from '../../lib/use-plan-actions';
-import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
+import { isLocalChat, planAccountLabel } from '../../../runtime/api-model-sources.mjs';
 import { restoreCanvasToolbarFocus } from '../../lib/use-responsive-canvas-header';
 
 import { NodePreferences, InterfacePreferences } from '../CanvasPreferences';
@@ -127,7 +127,7 @@ export default function WorkspaceSettings() {
   const [initialPicked, setInitialPicked] = useState<Set<string>>(new Set());
 
   const apiModels = useMemo(() => (data?.models ?? []).filter(model => model.provider !== '__agent__'
-    && modelExecutionKind(model.id) === 'api' && !planAccountLabel(model.id)), [data]);
+    && modelExecutionKind(model.id) === 'api' && !isLocalChat(model.id) && !planAccountLabel(model.id)), [data]);
   const serverModels = useMemo(
     () => apiModels.filter(m => !providers.some(p => m.sourceId ? p.id === m.sourceId : p.models.some(x => x.id === m.id))),
     [apiModels, providers],

@@ -15,7 +15,7 @@ import { countTokens, activeSummary } from '../utils';
 import { toast, useUiStore } from '../lib/ui-store';
 import { availableExecutionModels, getCachedModels, getModelsOnce, reconcileModelId, describeModel } from '../lib/use-models';
 import { contextLengthFor } from '../lib/runtime-providers';
-import { parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
+import { isLocalChat, parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
 import { displayModelName, modelEffort } from '../lib/model-sources';
 import { contextSignal, usesMemory, usesRecall } from '../lib/context-policy';
 import { memoryContextBlock, judgeMemory } from '../lib/memory';
@@ -232,12 +232,12 @@ export async function runNodeGeneration(
   // A verified local catalog is enough to start an Agent even if the API list is still loading.
   const cachedModels = getCachedModels();
   const executionKind = nodeExecutionKind(executionData);
-  const localAgentReady = executionKind !== 'api' && availableExecutionModels(cachedModels, executionKind)
+  const localAgentReady = (executionKind !== 'api' || isLocalChat(pinnedRaw)) && availableExecutionModels(cachedModels, executionKind)
     .some(model => !pinnedRaw || model.id === pinnedRaw
       || (pinnedRaw.endsWith('/default') && runtimeOf(model.id) === runtimeOf(pinnedRaw)));
   const modelData = localAgentReady ? cachedModels : await getModelsOnce();
   const serverDefaultModel: string | null = modelData?.default ?? null;
-  if (pinnedRaw && !isAgentModel(pinnedRaw) && !parseApiConnectionModelId(pinnedRaw) && modelData && modelData.models.length > 0) {
+  if (pinnedRaw && !isLocalChat(pinnedRaw) && !isAgentModel(pinnedRaw) && !parseApiConnectionModelId(pinnedRaw) && modelData && modelData.models.length > 0) {
     const r = reconcileModelId(pinnedRaw, modelData.models);
     if (r !== pinnedRaw) {
       pinnedModel = r ?? undefined;

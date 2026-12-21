@@ -17,6 +17,7 @@ ThoughtDAG 会处理预设 endpoint、读取可用模型、保留你的选择，
 
 | 你的情况 | 在 App 中选择 | 还需要准备什么 |
 |---|---|---|
+| 本机已登录 Codex CLI | **聊天 → Chat · Codex** 或 **Agent 执行 → Codex** | 保持本机 CLI 可用，无需在应用内再次授权 |
 | 希望快速开始 | **OpenRouter** | 在浏览器完成授权，回到 App 选择模型 |
 | 已有服务商 API key | 对应服务商预设 | 粘贴 key；endpoint 已经预填 |
 | 已有 Coding Plan | 对应的 Coding 预设 | 使用该计划提供的 key |
@@ -24,6 +25,15 @@ ThoughtDAG 会处理预设 endpoint、读取可用模型、保留你的选择，
 | 使用其他兼容服务 | **自定义 endpoint** | Base URL，以及该服务要求的凭证 |
 
 当前界面包含 OpenRouter、智谱 GLM / Z.ai GLM、GLM Coding、Kimi Code、MiniMax、DeepSeek、OpenAI、Google AI Studio、Kimi / Moonshot、Ollama 和自定义 OpenAI-compatible endpoint 等预设。界面实际显示的模型取决于对应服务当前返回的目录和你的账户权限。
+
+## 使用本机 Codex 登录
+
+在桌面版或连接本机服务的浏览器中，打开提问框的模型菜单。若已选中 API 模型，点击当前的 **API** 按钮即可打开聊天连接列表。找不到本机模型时，在 **设置 → Agent 执行** 中重新检测。
+
+- **聊天 → Chat · Codex** 用于问答。每次发送都新建临时会话，按画布连线传入上下文和所选图片。聊天不接续 Agent 的工作目录、工具记录或审批，不开放命令执行、网页搜索或 MCP 工具。本机 CLI 的全局偏好仍可能生效。
+- **Agent 执行 → Codex** 使用原有的工作目录和执行权限。切换模式时会优先沿用同一模型。
+
+两种模式都通过本机 CLI 请求其配置的模型服务，无需在 ThoughtDAG 中另行授权 ChatGPT。本机指连接所在的电脑，模型请求仍可能发往云端。原有订阅账号和 API 连接可以继续单独选择。本机聊天不可用时，应用会提示错误，不会自动改用其他账号。
 
 ## 订阅与 Coding Plan
 

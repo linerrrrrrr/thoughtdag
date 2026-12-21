@@ -7,6 +7,7 @@ import type { ThoughtNode } from '../types';
 import { confirmDeletion, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { effectiveNodeGeometry, nodeGeometryMinimum } from '../lib/node-geometry';
+import { pixelDimension } from '../lib/node-content-height';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
 import { isImeComposing } from '../utils';
@@ -120,6 +121,11 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const field = (name: GeometryField) => {
     const dimension = name === 'width' || name === 'height';
     const display = displayFor(name);
+    // A natural overview measurement varies with the camera. It is not the
+    // working height that this field edits. Keep the measurement for nudges.
+    const automatic = name === 'height' && kind === 'nodes' && selectedNodes.length === 1
+      && !anyLocked && draft.height === undefined && selectedNodes[0].height == null
+      && pixelDimension(selectedNodes[0].style?.height) === undefined;
     const value = display.value.trim() ? Number(display.value) : NaN;
     const min = dimension ? minimum(name) : -Infinity;
     const valid = Number.isFinite(value) && value > 0 && value >= min;
@@ -135,7 +141,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
       <label htmlFor={id} className="block text-control text-ink-muted">{t(fieldLabels[name])}</label>
       <div data-editor-frame="field" className="flex min-w-0 items-center h-9 p-0">
         <input data-editor="embedded" id={id} type="text" inputMode="decimal" data-node-format-field={name}
-          {...display} autoComplete="off"
+          {...automatic ? { value: '', placeholder: t('format.automaticHeight') } : display} autoComplete="off"
           aria-invalid={error?.field === name ? true : undefined}
           aria-describedby={error?.field === name ? errorId : undefined}
           aria-keyshortcuts={dimension ? 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown' : undefined}
@@ -150,7 +156,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
             }
           }}
           className="flex-1 h-full px-2 tabular-nums" />
-        <label htmlFor={id} data-cursor="text" className="flex h-full items-center pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</label>
+        {!automatic && <label htmlFor={id} data-cursor="text" className="flex h-full items-center pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</label>}
         {dimension && <div className="flex h-full shrink-0 items-center border-l border-line px-0.5">
           {([-1, 1] as const).map(delta => {
             const label = fmt(t(delta < 0 ? 'format.decrease' : 'format.increase'), { field: t(fieldLabels[name]) });

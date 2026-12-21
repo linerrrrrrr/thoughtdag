@@ -5,6 +5,7 @@ import { nodeKindIcons } from '../lib/content-icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
+import { pdfPageWidth } from '../lib/material-content-height';
 import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { alignLegacyPdfMarks, readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
 import { fitPdfTextRuns, pdfInkAlignment } from '../lib/pdf-text-layout';
@@ -226,7 +227,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
       }
       zoom = element.currentCSSZoom;
       density = window.devicePixelRatio;
-      const next = Math.max(160, Math.min(900, entries[0].contentRect.width - 32));
+      const next = pdfPageWidth(entries[0].contentRect.width);
       const host = compact ? 'compact' : 'reader';
       const previous = resourceRef.current?.widths.get(host);
       // Fractional CSS zoom can turn 820 into 819.97. Replacing the page

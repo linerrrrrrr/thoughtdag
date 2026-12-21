@@ -1309,10 +1309,14 @@ function Canvas() {
     return focus.targets.size ? focus : null;
   }, [selectedNodeId, selectedNodeIds, nodes, edges, layoutOpen, inspectedTarget, canvasSelection.frames.length]);
 
-  // Preview overlays only geometry and visual defaults: streamed content stays live.
+  // Only automatic frame stacking depends on the size of a resized object.
+  // For ordinary cards apply the preview after decoration so unrelated nodes
+  // retain their React Flow identities throughout the drag.
+  const resizeFrames = sizePreview && Array.from(sizePreview.values()).some(item => isFrameNode(item.node));
+  const layerNodes = resizeFrames ? sizedNodes : nodes;
   const renderNodes = useMemo(() => {
     if (groupOffset) return translatedNodes(nodes, groupOffset);
-    if (!layoutPreview) return sizedNodes;
+    if (!layoutPreview) return layerNodes;
     const planned = new Map(layoutPreview.map((node) => [node.id, node]));
     return nodes.map((node) => {
       const draft = planned.get(node.id);
@@ -1320,13 +1324,13 @@ function Canvas() {
         measured: draft.measured, style: { ...node.style, width: draft.style?.width, height: draft.style?.height }, data: { ...node.data,
         layoutDirection: draft.data.layoutDirection, edgeRouteDefault: draft.data.edgeRouteDefault } } : node;
     });
-  }, [nodes, layoutPreview, groupOffset, sizedNodes]);
+  }, [nodes, layoutPreview, groupOffset, layerNodes]);
 
   const canvasNodesDraggable = !isViewerMode && !layoutPreview && !condenseBuilding;
   useLayoutEffect(() => {
     if (!canvasNodesDraggable) useCanvasGeometry.getState().session?.finish(true);
   }, [canvasNodesDraggable]);
-  const displayNodes = useMemo((): typeof nodes => {
+  const decoratedNodes = useMemo((): typeof nodes => {
     const layers = nodeLayerIndices(renderNodes);
     let out = renderNodes.map(node => ({ ...node, zIndex: layers.get(node.id),
       ...(node.data.stepKind === 'frame' ? { style: { ...node.style, pointerEvents: 'none' as const } } : {}) }));
@@ -1376,6 +1380,9 @@ function Canvas() {
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
   }, [renderNodes, edges, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
 
+  const displayNodes = useMemo(() => groupOffset || layoutPreview || resizeFrames
+    ? decoratedNodes : renderResizeNodes(decoratedNodes, sizePreview),
+  [decoratedNodes, groupOffset, layoutPreview, resizeFrames, sizePreview]);
   const scene = useMemo(() => documentScene(displayNodes, edges.length, activeProjectId), [displayNodes, edges.length, activeProjectId]);
   const [retainedScene, setRetainedScene] = useState<string | null>(null);
 

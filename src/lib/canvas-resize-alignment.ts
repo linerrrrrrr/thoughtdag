@@ -60,11 +60,11 @@ export function createResizeAlignment(geometry: Geometry, main: ThoughtNode, par
     (constraint.axis !== 'y' || result.get(main.id)!.measuredHeight)
     && sameAlignmentCoordinate(alignmentValue(rect(result), constraint), constraint.value, scale);
 
-  function apply(live: ReadonlyMap<string, ThoughtNode>, rawStep: Point, naturalStep: Point, physical: Point, scene?: Scene) {
+  function apply(live: ReadonlyMap<string, ThoughtNode>, rawStep: Point, naturalStep: Point, physical: Point, scene?: Scene,
+    readings = resizeMeasurements(measure)) {
     const moved = !!(rawStep.x || rawStep.y);
     if (physical.x || physical.y) direction = physical;
     if (moved) released = undefined;
-    const readings = resizeMeasurements(measure);
     const sameStep = rawStep.x === naturalStep.x && rawStep.y === naturalStep.y && natural === raw;
     raw = project(raw, live, rawStep.x, rawStep.y, direction, readings.lookup);
     natural = sameStep ? raw : project(natural, live, naturalStep.x, naturalStep.y, direction, readings.lookup);
@@ -138,6 +138,12 @@ export function createResizeAlignment(geometry: Geometry, main: ThoughtNode, par
   }
   return {
     apply,
+    // Only synchronous samples from one input event share a layout. The next
+    // event must measure again even when its requested width hasn't changed.
+    batch(live: ReadonlyMap<string, ThoughtNode>, scene?: Scene) {
+      const readings = resizeMeasurements(measure);
+      return (raw: Point, natural: Point, physical = raw) => apply(live, raw, natural, physical, scene, readings);
+    },
     rebase(revision: number) {
       released = { pair, revision };
       pair = {};

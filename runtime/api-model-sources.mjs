@@ -1,6 +1,20 @@
 const MODEL_SOURCE_PREFIX = 'api-connection:';
 const PLAN_SOURCE = /^plan_(\d+)_[0-9a-f-]{36}$/;
 
+// Local chat has its own identity. Never interpret it as an API provider
+// slug, a subscription registration, or an executable agent session.
+export const LOCAL_CHAT_PREFIX = 'codex-chat/';
+export function isLocalChat(id) {
+  return typeof id === 'string' && id.startsWith(LOCAL_CHAT_PREFIX);
+}
+
+export function localCodexModelId(id, kind) {
+  const native = 'codex/codex/';
+  const prefix = isLocalChat(id) ? LOCAL_CHAT_PREFIX : native;
+  if (!id?.startsWith(prefix) || id.length === prefix.length) return undefined;
+  return (kind === 'api' ? LOCAL_CHAT_PREFIX : native) + id.slice(prefix.length);
+}
+
 // Both routes carry the same registration through drafts, queued runs and
 // saved answers. Neither a display name nor a process-wide login is a route.
 export function planModel(id) {

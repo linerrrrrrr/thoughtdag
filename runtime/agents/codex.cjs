@@ -19,6 +19,7 @@ const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
 const { validateHistory, readRollout, captureNativeTurn } = require('./codex-history.cjs');
 const { mediaBudget, projectCodexTool, splitToolOutput } = require('./codex-tool-activity.mjs');
 const { canvasTools, canvasToolInstructions } = require('./canvas-tools.cjs');
+const { chatLaunch, chatSettings, checkChatThread } = require('./codex-chat.cjs');
 
 const fsp = fs.promises;
 const RESPONSE_MS = 30 * 1000;
@@ -279,7 +280,7 @@ function planLaunch(found, token) {
   return { ...found, args: [...found.args, ...config.flatMap(setting => ['-c', setting])], env };
 }
 
-function createCodexRuntime({ log, plan } = {}) {
+function createCodexRuntime({ log, plan, chat } = {}) {
   const say = log || (() => {});
   let closed = false;
   let proc = null;            // the app-server child
@@ -320,7 +321,11 @@ function createCodexRuntime({ log, plan } = {}) {
   const die = (reason) => {
     for (const p of pending.values()) p({ error: { message: reason } });
     pending.clear();
-    for (const r of runs.values()) { r.end('exit'); r.emit({ type: 'run_error', message: reason }); }
+    for (const r of runs.values()) {
+      if (chat && r.ended) continue;
+      r.end('exit');
+      r.emit({ type: 'run_error', message: reason });
+    }
     proc = null; ready = null;
   };
 
@@ -333,10 +338,10 @@ function createCodexRuntime({ log, plan } = {}) {
   async function launchServer(lookup) {
     const launch = lookup ?? await findCodex();
     if (closed) throw new Error('The agent connection was closed.');
-    const found = plan && launch.path ? planLaunch(launch, plan.token) : launch;
+    const found = chat && launch.path ? chatLaunch(launch) : plan && launch.path ? planLaunch(launch, plan.token) : launch;
     const b = found.path;
     if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
-    proc = spawn(found.command, found.args, { env: found.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    proc = spawn(found.command, found.args, { env: found.env, ...(chat && { cwd: chat.cwd }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     buf = '';
     const decoder = new StringDecoder('utf8');
     proc.stdout.on('data', (d) => {
@@ -390,7 +395,7 @@ function createCodexRuntime({ log, plan } = {}) {
     if (msg.id !== undefined && msg.method === undefined) { const p = pending.get(msg.id); if (p) { pending.delete(msg.id); p(msg); } return; }
     const params = msg.params ?? {};
     const run = runOf(params.threadId);
-    if (msg.id !== undefined && msg.method) { serverRequest(msg, run); return; }
+    if (msg.id !== undefined && msg.method) { serverRequest(msg, chat ? null : run); return; }
     if (!run) {
       if (['warning', 'guardianWarning', 'configWarning', 'deprecationNotice'].includes(msg.method)) {
         for (const active of runs.values()) active.projector.notification(msg.method, params, msg.emittedAtMs);
@@ -416,7 +421,10 @@ function createCodexRuntime({ log, plan } = {}) {
       case 'turn/completed': {
         const turn = params.turn ?? {};
         if (turn.status === 'failed') run.emit({ type: 'run_error', message: (plan ? planTurnError(turn.error) : turn.error?.message) ?? 'the turn failed' });
-        run.end(turn.status === 'interrupted' ? 'aborted' : turn.status === 'failed' ? 'error' : 'end');
+        if (chat && !['completed', 'failed', 'interrupted'].includes(turn.status)) {
+          run.emit({ type: 'run_error', message: 'chat:incomplete' });
+          run.end('error');
+        } else run.end(turn.status === 'interrupted' ? 'aborted' : turn.status === 'failed' ? 'error' : 'end');
         break;
       }
       case 'serverRequest/resolved': {
@@ -596,10 +604,10 @@ function createCodexRuntime({ log, plan } = {}) {
       if ((plan || req.model?.provider?.startsWith?.('plan_')) && plan?.id !== req.model?.provider) throw new Error('plan:reauthorize');
       const cwd = String(req.cwd || '');
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
-      const explicitOnly = req.codexWorkspace?.explicitContextOnly === true;
-      const nativeInput = validateHistory(req.codexHistory);
+      const explicitOnly = !!chat || req.codexWorkspace?.explicitContextOnly === true;
+      const nativeInput = chat ? { items: chat.items } : validateHistory(req.codexHistory);
       await fsp.mkdir(cwd, { recursive: true });
-      await ensureServer();
+      if (!chat) await ensureServer();
       if (closed) throw new Error('The agent connection was closed.');
       const runId = randomUUID();
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
@@ -624,7 +632,11 @@ function createCodexRuntime({ log, plan } = {}) {
           setTimeout(() => state.end('idle'), 5000);
         }, 15000);
         try {
-          const policy = await policyFor(req, cwd);
+          // Return a run id before launching a private chat process so even
+          // a slow CLI handshake can be cancelled from the composer.
+          if (chat) await ensureServer();
+          if (chat && state.abortRequested) { state.emit({ type: 'run_end', text: '', how: 'aborted' }); return; }
+          const policy = chat ? await chatSettings(send, cwd) : await policyFor(req, cwd);
           const model = (req.model && typeof req.model === 'object' && req.model.id ? req.model.id : null) ?? await defaultModelId();
           if (model && (req.codexWorkspace || req.effort !== undefined || typeof req.fast === 'boolean') && !modelsById.has(model)) {
             await send('model/list', {}).then(noteModels).catch(() => {});
@@ -648,6 +660,7 @@ function createCodexRuntime({ log, plan } = {}) {
             const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
             if (plan && response.modelProvider !== planProvider) throw new Error('plan:unavailable');
             const base = response.sandbox;
+            if (chat) checkChatThread(response, model);
             sandboxPolicy = undefined;
             // Respect read-only and native approval/network settings. Extra
             // roots are scoped to this turn, never to a global config file.
@@ -706,13 +719,13 @@ function createCodexRuntime({ log, plan } = {}) {
             }
           } catch (error) {
             // A failed materialization is never used for inference or silently retried.
-            if (fresh) await send('thread/archive', { threadId: thread.id }).catch(() => {});
+            if (fresh && !chat) await send('thread/archive', { threadId: thread.id }).catch(() => {});
             throw new Error(`Native history injection failed: ${error instanceof Error ? error.message : String(error)}`);
           }
           state.emit(session);
           // External workspace files belong to the user. Only legacy runs
           // capture directory changes as implicit canvas attachments.
-          const before = req.codexWorkspace ? null : await snapshotDir(cwd).catch(() => null);
+          const before = chat || req.codexWorkspace ? null : await snapshotDir(cwd).catch(() => null);
           const input = [{ type: 'text', text: String(req.prompt ?? ''), text_elements: [] }];
           for (const img of Array.isArray(req.images) ? req.images : []) if (img && typeof img.data === 'string') input.push({ type: 'image', url: `data:${img.mimeType};base64,${img.data}` });
           const modelInfo = modelsById.get(model);
@@ -735,6 +748,10 @@ function createCodexRuntime({ log, plan } = {}) {
           state.emit({ ...session, turnId: state.turnId });
           if (state.abortRequested && state.turnId) send('turn/interrupt', { threadId: state.threadId, turnId: state.turnId }).catch(() => {});
           const how = await state.done;
+          if (chat) {
+            state.emit({ type: 'run_end', text: state.final ?? state.text, how });
+            return;
+          }
           const ran = await turnEffortOf(thread.path);
           const capture = how === 'end'
             ? await captureNativeTurn(thread.path, { turnId: state.turnId, userTexts: state.userTexts })
@@ -749,6 +766,7 @@ function createCodexRuntime({ log, plan } = {}) {
           }
           state.emit({ type: 'run_end', text: state.final ?? state.text, how });
         } catch (e) {
+          if (chat && state.abortRequested) { state.emit({ type: 'run_end', text: '', how: 'aborted' }); return; }
           state.projector.finish('error');
           state.emit({ type: 'run_error', message: e instanceof Error ? e.message : String(e) });
           state.emit({ type: 'run_end', text: state.final ?? state.text, how: 'error' });
@@ -786,6 +804,7 @@ function createCodexRuntime({ log, plan } = {}) {
     },
 
     async steer(runId, prompt) {
+      if (chat) throw new Error('chat:restricted');
       const text = typeof prompt === 'string' ? prompt : '';
       if (!text.trim()) throw new Error('A steering message cannot be empty');
       const run = runs.get(runId);
@@ -800,6 +819,7 @@ function createCodexRuntime({ log, plan } = {}) {
       const r = runs.get(runId);
       if (!r) return false;
       r.abortRequested = true;
+      if (chat) { r.end('aborted'); proc?.kill(); return true; }
       // withdraw any question still open for this run, then interrupt
       for (const [id, ask] of serverAsks) if (ask.runId === runId) { serverAsks.delete(id); ask.respond({ confirmed: false, cancelled: true }, id); }
       if (r.threadId && r.turnId) send('turn/interrupt', { threadId: r.threadId, turnId: r.turnId }).catch(() => {});

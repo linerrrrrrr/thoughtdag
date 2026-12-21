@@ -1,7 +1,7 @@
 .overview-ruler {
   position: absolute;
   pointer-events: none;
-  /* Let ticks receive clicks where a node port or resize target extends past the shell. */
+  /* The painted ticks keep their own connection targets outside the card. */
   z-index: 14;
 }
 .content-card[data-node-detail-level='full'] > .overview-ruler { --ruler-parent-border: 0px; }
@@ -32,23 +32,27 @@
 .overview-ruler .overview-ruler-mark[data-ruler-kind='chapter'] { background: var(--ruler-chapter-color); }
 .overview-ruler .overview-ruler-mark[data-ruler-kind='section'] { background: var(--ruler-section-color); }
 .overview-ruler .overview-ruler-mark[data-ruler-kind='highlight'] { --ruler-tick-height: var(--ruler-highlight-height); }
-/* Keep the painted port above every transparent target, even when nearby
-   targets overlap at overview zoom. Only the target uses screen dimensions. */
+/* Grow the hit area away from the card. Centering a screen-sized target on
+   a zoomed-out tick would cover the entire right border and its side port. */
 .overview-ruler .overview-ruler-mark::after {
   content: '';
   position: absolute;
   z-index: -1;
   top: 50%;
-  left: 50%;
+  left: 0;
   width: max(100%, calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
   height: max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1)));
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
 }
 .overview-ruler-mark:is(:hover, :focus-visible, .connectingfrom) {
   outline: 1px solid var(--color-accent);
   outline-offset: 1px;
 }
 body.tdag-connecting .overview-ruler .overview-ruler-mark { pointer-events: none; }
+.react-flow__node:has([data-node-resizing]) .overview-ruler .overview-ruler-mark,
+.react-flow:has([data-selection-gesture]:not([data-selection-gesture='move'])) .overview-ruler .overview-ruler-mark {
+  pointer-events: none;
+}
 
 ::highlight(ruler-destination) {
   background-color: color-mix(in srgb, var(--color-accent) 26%, var(--color-card));

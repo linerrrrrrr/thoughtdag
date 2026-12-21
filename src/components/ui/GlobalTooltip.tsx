@@ -80,9 +80,11 @@ export default function GlobalTooltip() {
     let timer = 0;
     let current: HTMLElement | null = null;
     let pointerFocus = false;
+    const triggerOnly = () => current?.hasAttribute('data-tooltip-trigger-only');
+    const heldByFocus = () => current?.contains(document.activeElement) && !triggerOnly();
     const overHint = (event: MouseEvent) => {
       const box = boundsRef.current;
-      return box && event.clientX >= box.left && event.clientX <= box.right
+      return box && !triggerOnly() && event.clientX >= box.left && event.clientX <= box.right
         && event.clientY >= box.top && event.clientY <= box.bottom;
     };
     const clearDescription = () => {
@@ -129,11 +131,10 @@ export default function GlobalTooltip() {
     };
     // Pointer focus must not reopen a hint just dismissed by a drag or click.
     const over = (e: MouseEvent) => { if (e.buttons === 0 && !overHint(e)) show(e.target); };
-    // The non-interactive portal lets clicks through. Its measured area still
-    // holds the hint open while the pointer crosses the gap or reads its text.
+    // By default the hint and the gap hold it open without intercepting clicks.
     function followPointer(e: MouseEvent) {
       if (e.buttons || overHint(e) || (e.target instanceof Node && current?.contains(e.target))) return;
-      if (!current?.contains(document.activeElement)) clear();
+      if (!heldByFocus()) clear();
       show(e.target);
     }
     const focus = (e: FocusEvent) => {
@@ -145,7 +146,7 @@ export default function GlobalTooltip() {
       if (!current) return;
       const to = e.relatedTarget;
       if (to instanceof Node && (current.contains(to) || overHint(e))) return;
-      if (document.activeElement && current.contains(document.activeElement)) return;
+      if (heldByFocus()) return;
       if (e.target instanceof Node && (current === e.target || current.contains(e.target))) clear();
     };
     const blur = (e: FocusEvent) => {

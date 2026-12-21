@@ -81,7 +81,24 @@
 }
 
 .conversation-question-body > .conversation-question-actions {
-  margin-bottom: var(--spacing-surface-inset);
+  margin-bottom: var(--question-bottom, var(--spacing-surface-inset));
+}
+
+/* Reserve a line of text and the 28px actions before sharing the remaining
+   height between three outer insets and two smaller message paddings.
+   Content fitting measures the standard spacing at every size. */
+.conversation-node:not([data-measure-content-height]) [data-sized-question] {
+  container-type: size;
+  padding-block: 0;
+  --question-space: max(0px, 100cqh - 28px - var(--text-body) * var(--text-body--line-height));
+  --question-inset: min(var(--spacing-surface-inset), var(--question-space) / 4.5);
+  --question-bottom: calc(2 * var(--question-inset));
+}
+[data-sized-question] > :first-child {
+  margin-top: var(--question-inset, 0px);
+}
+.conversation-node:not([data-measure-content-height]) [data-sized-question] > .conversation-question > .conversation-user-message {
+  padding-block: min(var(--spacing-section-gap), var(--question-space) / 6);
 }
 
 /* Unanswered and human turns have a single reading or writing area. Keep

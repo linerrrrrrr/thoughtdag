@@ -212,7 +212,9 @@ await withInteractionApp(async (page, settle) => {
   await page.keyboard.up('Control'); await settle();
   const pad = page.locator('[data-selection-size-pad]');
   drag = await press(pad, .5, .5);
-  await drag.move(14);
+  // The pad controls velocity. Approach slowly enough for the browser to
+  // report the guide and receive the return to center before leaving it.
+  await drag.move(6);
   await page.waitForFunction(() => window.__rf.getNode('b').width >= 275);
   await page.keyboard.down('Control');
   await guide('x', 'width', 'size').waitFor();

@@ -87,9 +87,11 @@ export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height:
 type MeasureHeight = typeof getNodeContentHeightLimit;
 
 export function nodeMaximumHeight(node: ThoughtNode, width?: number, measure: MeasureHeight = getNodeContentHeightLimit): number {
-  if (isFrameNode(node) || isMaterial(node.data.stepKind)) return Infinity;
+  if (isFrameNode(node)) return Infinity;
   const limit = measure(node.id, width);
-  return positive(limit) ? Math.max(nodeGeometryMinimum(node).height, limit, intendedContentHeight(node.data) ?? 0) : Infinity;
+  if (!positive(limit)) return Infinity;
+  const intent = isMaterial(node.data.stepKind) ? undefined : intendedContentHeight(node.data, true);
+  return Math.max(nodeGeometryMinimum(node).height, limit, intent ?? 0);
 }
 
 /** Apply deltas from a frozen drag snapshot without moving nodes or replacing live content. */
@@ -213,7 +215,9 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
       } : undefined;
       const fixedHeight = overview ? reducedHeight : resized.height ?? pixelDimension(resized.style?.height);
       const measuredHeight = fixedHeight !== undefined || isFrameNode(node) || width === size.width;
-      if (resized !== item.node || width !== item.width || height !== item.height || editedHeight !== item.editedHeight
+      // Compare against the projected geometry. Rebuilding it from the live
+      // graph can allocate a copy even when the edge is still at its limit.
+      if (resized !== live || width !== item.width || height !== item.height || editedHeight !== item.editedHeight
         || ratioLimit !== item.ratioLimit || measuredHeight !== item.measuredHeight) {
         next.set(id, { node: resized, width, height, editedHeight, ratioLimit, measuredHeight });
         changed = true;
@@ -265,7 +269,12 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
     const resized = patch.width === undefined && patch.height === undefined
       ? node : applyGeometry([node], [node.id], patch, previousWidth, measure)[0];
     width = resized.width;
-    height = resized.height === size.height ? node.height : resized.height;
+    // The pointer starts at a fractional DOMRect, but the content limit is
+    // rounded to CSS pixels. Pulling an already fitted card outward must not
+    // silently pin its height or switch to the shorter fixed-height header.
+    const atFittedEnd = node.data.fitContentHeight && !widthDelta && (heightDelta ?? 0) > 0
+      && resized.height !== undefined && resized.height <= size.height + 1;
+    height = resized.height === size.height || atFittedEnd ? node.height : resized.height;
     displayedHeight = height ?? size.height;
     const keepOverviewHeight = node.data.keepOverviewHeight || height !== node.height;
     const { contentHeightIntent, fitContentHeight } = resized.data;
@@ -349,12 +358,16 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
       const candidateWidth = locked && requestedScale !== undefined
         ? current.width * Math.max(minimumScale, requestedScale)
         : patch.width !== undefined ? Math.max(min.width, patch.width) : undefined;
-      const maximumHeight = nodeMaximumHeight(node, candidateWidth, measure);
+      // Moving a card or switching to a natural height must not resize it.
+      // A width-only edit of an automatic card needs no height measurement.
+      const needsLimit = !autoHeight && (patch.height !== undefined ||
+        (patch.width !== undefined && (locked || node.height !== undefined || pixelDimension(node.style?.height) !== undefined)));
+      const maximumHeight = needsLimit ? nodeMaximumHeight(node, candidateWidth, measure) : Infinity;
       let width = patch.width === undefined ? undefined : Math.max(min.width, patch.width);
       let height = autoHeight || patch.height === undefined ? undefined : Math.min(maximumHeight, Math.max(min.height, patch.height));
       // A saved oversized height must not bypass the current content cap,
       // including width-only edits that change text wrapping.
-      if (!autoHeight && height === undefined && node.height !== undefined && current.height > maximumHeight) height = maximumHeight;
+      if (height === undefined && current.height > maximumHeight && (node.height !== undefined || pixelDimension(node.style?.height) !== undefined)) height = maximumHeight;
       if (locked && (width !== undefined || height !== undefined)) {
         // If a caller supplies both axes, width is the source. The editor can
         // send only its last edited axis to make that choice explicit.

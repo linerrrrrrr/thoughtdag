@@ -954,4 +954,8 @@ body.tdag-connecting, body.tdag-connecting * {
     scroll-behavior: auto !important;
   }
   .tdag-flow-ov { animation: none; display: none; }
+  /* Even a 0.01ms transition on 'all' delays DOM measurements by a frame.
+     Keep the projected card, port bounds and SVG paths in the same layout. */
+  .react-flow__viewport, .react-flow__viewport *,
+  .react-flow__viewport *::before, .react-flow__viewport *::after { transition-duration: 0s !important; }
 }

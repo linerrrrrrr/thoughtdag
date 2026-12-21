@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
+import { fitHtmlPage } from '../lib/material-content-height';
 import { readHtmlImages } from '../lib/managed-document-file';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
 import { useProjects } from '../store/projects';
@@ -131,26 +132,8 @@ function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen
   const [clipping, setClipping] = useState(false);
 
   const fitToColumn = useCallback((frame: HTMLIFrameElement) => {
-    const idoc = frame.contentDocument;
-    if (!idoc?.body || !idoc.defaultView || !frame.clientWidth) return;
-    // Measure the authored width without the fit from the previous column.
-    delete idoc.body.dataset.fitToColumn;
-    const body = idoc.body;
-    const style = idoc.defaultView.getComputedStyle(body);
-    const documentWidth = body.getBoundingClientRect().left + Math.max(body.scrollWidth, body.offsetWidth)
-      + (parseFloat(style.marginRight) || 0);
-    const columnWidth = frame.clientWidth;
-    if (documentWidth > columnWidth + 2) {
-      idoc.body.style.setProperty('--document-fit-zoom', String(columnWidth / documentWidth));
-      idoc.body.dataset.fitToColumn = '';
-    }
-    // Body scroll height is in unscaled document pixels. Reading the document
-    // root here would include the old iframe height and prevent shrink-to-fit.
-    const zoom = parseFloat(style.zoom) || 1;
-    const bounds = body.getBoundingClientRect();
-    const bottom = Math.max(bounds.bottom, bounds.top + body.scrollHeight * zoom)
-      + (parseFloat(style.marginBottom) || 0) * zoom;
-    setHeight(Math.max(40, Math.ceil(bottom) + 2));
+    const next = fitHtmlPage(frame);
+    if (next !== undefined) setHeight(next);
   }, []);
 
   useEffect(() => {
@@ -272,7 +255,7 @@ function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen
     <div ref={holderRef} className="relative">
       <iframe
         ref={ref}
-        data-html-material data-reading-attachment={attachmentId}
+        data-html-material data-html-width={rendered.width} data-reading-attachment={attachmentId}
         data-html-loaded={(!!pageDocument && Math.abs(height - rendered.height) <= 1) || undefined}
         data-type-surface="native-document" sandbox="allow-same-origin"
         srcDoc={srcdoc}

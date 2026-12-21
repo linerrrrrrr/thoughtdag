@@ -17,6 +17,7 @@ ThoughtDAG supplies the preset endpoint, reads the available catalog, keeps your
 
 | Your situation | Choose in the app | What remains for you |
 |---|---|---|
+| You already use Codex CLI on this computer | **Chat → Chat · Codex** or **Agent execution → Codex** | Keep the signed-in CLI available |
 | You want the shortest start | **OpenRouter** | Authorize in the browser, then choose models in the app |
 | You already have a provider API key | That provider preset | Paste the key; the endpoint is already filled in |
 | You have a coding plan | Its coding preset | Use the key issued by that plan |
@@ -24,6 +25,15 @@ ThoughtDAG supplies the preset endpoint, reads the available catalog, keeps your
 | You use another compatible service | **Custom endpoint** | Provide its base URL and any credentials it requires |
 
 Current presets include OpenRouter, Zhipu GLM / Z.ai GLM, GLM Coding, Kimi Code, MiniMax, DeepSeek, OpenAI, Google AI Studio, Kimi / Moonshot, Ollama, and custom OpenAI-compatible endpoints. The models shown in the interface depend on the catalog returned by the service and the access available to your account.
+
+## Use your local Codex sign-in
+
+Open the model menu in the composer in the desktop app or a browser connected to the local server. If an API model is selected, click its **API** button to see the chat connections. If the local models are missing, recheck the connection in **Settings → Agent execution**.
+
+- **Chat → Chat · Codex** starts a temporary thread for each question with the linked canvas context and selected images. It leaves out the agent's working directory, tool history and approvals. Commands, web search and MCP tools are disabled. Global CLI preferences may still apply.
+- **Agent execution → Codex** keeps the existing workspace and permission settings. Switching modes selects the same model when available.
+
+Both modes use the model service configured in your local CLI. You can skip the separate ChatGPT authorization in ThoughtDAG. The service may still process requests in the cloud. Existing subscription accounts and API connections remain available. If local chat fails, the app displays an error and keeps your selected connection.
 
 ## Subscriptions and coding plans
 

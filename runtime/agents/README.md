@@ -13,6 +13,14 @@ Codex-origin nodes keep their native runtime when followed up. The runtime resol
 
 For Claude Code, `forkEntryId` identifies the last included transcript entry. The runtime passes its UUID to `--resume-session-at` with `--resume` and `--fork-session`. A continuation can send `expectedTailEntryId` to verify the last main-thread message before resuming. If the transcript has advanced, its tail cannot be verified, or another run in this runtime is writing the session, the runtime forks at that checkpoint. ThoughtDAG collects separate session approvals for the fork. The session event carries `forked` and the session ID the CLI actually reported.
 
+### Local Codex chat
+
+The account router advertises `localChat` alongside the native model list. The picker derives `codex-chat/<model>` only from live `codex/codex/<model>` entries. The desktop and HTTP bridges send `model.provider = "codex-chat"`, a `codexChat` payload of public messages, and optional images. The host supplies the working directory. The empty request directory prevents older agent hosts from accepting a chat as an ordinary run.
+
+`codex-chat.cjs` creates an isolated app-server for each question using the CLI's existing provider and sign-in. It disables execution and configured MCP servers, checks the effective profile and ephemeral thread before inference, and rebuilds history from the selected canvas messages. The CLI can still apply global user instructions. Only answer updates, errors and completion events reach the renderer. A failed check stops the request. Run `npm run test:codex-chat` for transport and browser coverage.
+
+### Run events
+
 A run emits exactly these event kinds (the renderer reads nothing else):
 
 | kind | meaning |
