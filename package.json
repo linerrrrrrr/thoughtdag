@@ -82,6 +82,7 @@
     "test:agent-qa": "node scripts/test-agent-qa.mjs",
     "test:agent-rules": "node scripts/test-agent-rules-ui.mjs",
     "test:markdown-node": "node scripts/test-conversation-normalization.mjs && node scripts/test-markdown-node-migration-ui.mjs",
+    "test:node-deletion": "node scripts/test-node-deletion.mjs && node scripts/test-node-deletion-ui.mjs",
     "test:background": "node scripts/test-background.mjs",
     "preview": "vite preview",
     "docs:dev": "vitepress dev docs",

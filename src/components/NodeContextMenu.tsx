@@ -24,7 +24,8 @@ import { showFilePanel } from '../lib/canvas-files';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
 import { isFileMaterial } from '../lib/node-files';
 import { showQuestionBubble } from '../lib/question-presentation';
-import { confirmRunnableNodeDeletion } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
+import { isStructuralEdge } from '../lib/graph';
 import { isRunnableKind } from '../types';
 
 // Right-click on a node: the app's own context menu (same visual language
@@ -40,6 +41,8 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const node = useStore((s) => s.nodes.find((n) => n.id === nodeId));
+  const hasBranch = useStore(s => !header && node?.data.stepKind !== 'frame'
+    && s.edges.some(edge => edge.source === nodeId && isStructuralEdge(edge)));
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
 
@@ -91,10 +94,11 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
   const copy = (text: string) => run(() => {
     void copyText(text).catch(() => toast('error', ti('local.copyFailed')));
   });
-  const remove = <button type="button"
-    className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2.5"
-    onClick={run(() => { void confirmRunnableNodeDeletion(nodeId); })}>
-    <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('common.delete')}
+  const deleteItem = 'w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2.5';
+  const remove = <button type="button" className={deleteItem} data-delete-node
+    onClick={run(() => { void confirmNodeDeletion({ nodeIds: [nodeId] }); })}>
+    <Trash2 size={14} strokeWidth={1.75} className="shrink-0" />
+    {t(kind === 'frame' ? 'frame.deleteOnlyAction' : hasBranch ? 'actions.deleteNode' : 'common.delete')}
   </button>;
 
   return createPortal((
@@ -206,6 +210,10 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
       </button>
       <div className="h-px bg-line my-1" />
       {remove}
+      {hasBranch && <button type="button" className={deleteItem} data-delete-branch
+        onClick={run(() => { void confirmNodeDeletion({ branchRoot: nodeId }); })}>
+        <Trash2 size={14} strokeWidth={1.75} className="shrink-0" /> {t('actions.deleteBranch')}
+      </button>}
       </>}
     </div>
   ), document.body);

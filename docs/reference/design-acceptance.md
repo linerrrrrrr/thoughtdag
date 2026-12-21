@@ -245,7 +245,7 @@ npm run test:storybook-ownership
 | 选区属性：混合分区与节点 | 节点与分区操作分别标明范围；节点区使用创建副本／导出／删除，分区区保留仅分区与含内容的区别 | `SelectionInspector.tsx`、`SelectionToolbar.tsx` |
 | 分区属性 | 副本（仅分区）；副本（含内容）；仅删除分区，确认时说明内容保留 | `FrameSettings.tsx` |
 | 对话、材料、范式节点 | 删除节点；对话正文提供复制回答及删除回答版本 | `ThoughtNode.tsx`、`ContentNode.tsx`、`ParadigmNode.tsx` |
-| 节点右键菜单 | 复制回答／内容；创建副本；删除节点 | `NodeContextMenu.tsx` |
+| 节点右键菜单 | 复制回答／内容、创建副本、删除节点。有「续接上文」出线时单列「删除分支」，确认框区分删除和保留的数量 | `NodeContextMenu.tsx` |
 | 节点详情 | 创建副本；复制上下文；导出，提示说明上下文链及 Markdown 格式；删除节点 | `focus-panel/HeaderActions.tsx` |
 | 回答与高亮卡片 | 复制回答；删除回答版本；删除高亮 | `focus-panel/ResponseSection.tsx`、`focus-panel/HighlightsSection.tsx` |
 | 连线属性及诊断卡片 | 删除当前／所选／诊断对应连线；保留节点；属性卡片的单、多删除共用确认规则 | `ConnectionProperties.tsx`、`DiagnosticsPanel.tsx` |
@@ -294,6 +294,7 @@ npm run test:storybook-ownership
 | 工具栏入口状态与排版草稿 | `node scripts/test-toolbar-states-ui.mjs` | 打开、关闭、覆盖时工具栏几何稳定；入口与设置标记区分；排版范围恢复；深浅主题、中英文和窄屏 |
 | 选区整体移动 | `node scripts/test-selection-surface-ui.mjs` | 单选从填色空白或对象拖动区起拖，多选从填色区域起拖，选框随所选对象移动，拖动取消与一步撤销，左键平移。保持默认节点类型，验证混合节点与分区、纯空分区及追加框选的整体移动，再切换分区类型验证联动范围 |
 | 框选范围和对象类型 | `node scripts/test-selection-region-ui.mjs` | 命中与空类型切换、空框保留、收窄或压扁、从同一点再次拉开、范围手柄与对象尺寸手柄的作用。覆盖宽窄屏、中英文、深浅主题与缩放 |
+| 节点与分支删除 | `npm run test:node-deletion` | 对照标题栏、右键、详情、选区及键盘删除，校验共享下游、分支独有节点、确认期间的范围变化、运行保护与撤销重做 |
 | 统一选区属性与类型边界 | `node scripts/test-selection-properties-ui.mjs` | 三类框选计数；单、多连线即时保存与撤销；几何外点保存及 Esc 取消；关闭/覆盖保留选区；混合类型修改范围；分区独立删除；中英文、深浅主题与窄屏 |
 | 画布撤销与面板键盘边界 | `node scripts/test-canvas-history-shortcuts-ui.mjs` | 真实框选和键盘事件；对齐后直接撤销、连续撤销与两种重做；保持选区；面板和 portal 菜单焦点；输入、组合输入、已消费事件及模态保护 |
 | 问答与详情排版 | `node scripts/test-conversation-gui-ui.mjs` | 节点/详情、窄卡片、元信息编辑和匹配条件下的截图；`BASELINE=1` 仅采集现状，不能作为行为验收通过 |

@@ -7,7 +7,7 @@ import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
-import { deleteNodeWithRunnableProtection } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 import { staleHiddenByJudge, currentStaleVerdict } from '../lib/stale-judge';
 import { setNodeDetail, useNodeDetail } from '../lib/node-detail';
 import { isImeComposing, activeSummary, formatStamp } from '../utils';
@@ -638,7 +638,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             )}
             {canDelete && (
               <button type="button" data-node-header-delete onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
-                onClick={event => { event.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
+                onClick={event => { event.stopPropagation(); void confirmNodeDeletion({ nodeIds: [id] }); }}
                 className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
                 <Trash2 size={16} strokeWidth={1.75} />
               </button>

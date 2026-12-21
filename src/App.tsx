@@ -39,7 +39,7 @@ import { holdCanvasDragCursor } from './lib/canvas-drag-cursor';
 import ContentNode from './components/ContentNode';
 import RunnableNode from './components/RunnableNode';
 import RunnableDetails from './components/RunnableDetails';
-import { runnableDeletionReady } from './lib/runnable-deletion';
+import { confirmNodeDeletion } from './lib/node-deletion';
 import FrameNode, { FrameNavigationMenu } from './components/FrameNode';
 import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
@@ -1068,7 +1068,6 @@ function Canvas() {
   useEffect(() => {
     if (panelNodeId && !readingNode) useUiStore.setState({ panelOpen: false, panelNodeId: null });
   }, [panelNodeId, readingNode]);
-  const batchDelete = useStore((s) => s.batchDelete);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1206,46 +1205,20 @@ function Canvas() {
       // Frames delete only their explicitly selected bounds, never contents.
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (inField || target.closest('button, a, summary, [role="button"]')) return;
-        const selection = new Set(selectedNodeIds);
-        const selected = useStore.getState().nodes.filter(node => selection.has(node.id));
-        const frameCount = selected.filter(node => node.data.stepKind === 'frame').length;
         const selectedEdgeIds = edges.filter(edge => edge.selected).map(edge => edge.id);
-        if (selectedNodeIds.length && selectedEdgeIds.length) {
+        if (selectedNodeIds.length) {
           e.preventDefault();
-          void (async () => {
-            const canvasId = useProjects.getState().activeId;
-            if (!await runnableDeletionReady(selectedNodeIds)) return;
-            const ok = await confirmDeletion({ title: ti('selection.deleteObjects'),
-              message: fmt(ti('selection.deleteObjectsConfirm'), { nodes: selected.length - frameCount, frames: frameCount, edges: selectedEdgeIds.length }),
-            });
-            if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds, selectedEdgeIds);
-          })();
-        } else if (selectedNodeIds.length > 0) {
+          void confirmNodeDeletion({ nodeIds: selectedNodeIds, edgeIds: selectedEdgeIds });
+        } else if (selectedEdgeIds.length) {
           e.preventDefault();
-          const nodeCount = selected.length - frameCount;
-          void (async () => {
-            const canvasId = useProjects.getState().activeId;
-            if (!await runnableDeletionReady(selectedNodeIds)) return;
-            const ok = await confirmDeletion({
-              title: ti(frameCount > 0 && nodeCount === 0 ? 'frame.deleteOnly' : 'confirm.deleteNodesTitle'),
-              message: frameCount === 0 ? fmt(ti('confirm.deleteNodes'), { n: selectedNodeIds.length })
-                : nodeCount === 0 ? fmt(ti('frame.deleteOnlyConfirm'), { n: frameCount })
-                  : fmt(ti('frame.deleteMixedConfirm'), { frames: frameCount, nodes: nodeCount }),
-            });
-            if (ok && canvasId === useProjects.getState().activeId && await runnableDeletionReady(selectedNodeIds)) batchDelete(selectedNodeIds);
-          })();
-        } else {
-          if (selectedEdgeIds.length > 0) {
-            e.preventDefault();
-            void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: selectedEdgeIds.length }) })
-              .then(ok => { if (ok) deleteEdges(selectedEdgeIds); });
-          }
+          void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: selectedEdgeIds.length }) })
+            .then(ok => { if (ok) deleteEdges(selectedEdgeIds); });
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, batchDelete, edges, deleteEdges, isParadigm, centerNode]);
+  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, deleteEdges, isParadigm, centerNode]);
 
   const handleSubmit = (execution?: AddQuestionOptions['execution']) => {
     const attachments = landingAttachmentsRef.current;

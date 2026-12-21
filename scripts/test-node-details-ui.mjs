@@ -277,20 +277,25 @@ try {
       await page.mouse.click(x, y);
       await settle();
       assert.deepEqual(await graph(), original, 'A covered delete action cannot delete a multi-selected node');
+      assert.equal(await page.getByRole('alertdialog').count(), 0);
       await page.evaluate(() => window.__store.getState().setSelectedNodeId('b'));
       await settle();
     }
     await page.mouse.click(x, y);
+    const confirmation = page.getByRole('alertdialog');
+    await confirmation.waitFor();
+    assert.deepEqual(await graph(), original, 'The header waits for explicit confirmation');
+    await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
     await node('a').waitFor({ state: 'detached' });
     await reader.waitFor({ state: 'detached' });
-    assert.deepEqual(await graph(), { nodes: ['b'], edges: [] });
+    assert.deepEqual(await graph(), { nodes: ['b', 'c'], edges: [] });
     assert.deepEqual(await selected(), ['b']);
     await page.keyboard.press('Control+z');
     await node('a').waitFor();
     assert.deepEqual(await graph(), original);
     if (pan) await page.locator('.react-flow__controls-pan').click();
   }
-  check('multi-selection protects covered delete actions; a normal header click deletes the branch and undo restores it');
+  check('multi-selection protects header actions; a confirmed header deletion keeps the child and undo restores its connection');
   await open('b');
   await page.locator('[data-project-switcher] .canvas-project-button').click();
   await page.getByRole('button', { name: 'New canvas', exact: true }).click();

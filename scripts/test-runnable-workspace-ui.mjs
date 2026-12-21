@@ -500,7 +500,7 @@ try {
   assert.ok(await data());
   check('Deletion checks all host runs and stays blocked when fresh execution state cannot be confirmed');
 
-  // Preserve the existing descendant-aware deletion semantics, then verify undo.
+  // A normal deletion keeps the runnable child. Undo restores the parent and edge.
   const childId = 'runnable-workspace-child';
   const edgeId = 'runnable-workspace-edge';
   await page.evaluate(({ nodeId, childId, edgeId }) => {
@@ -522,14 +522,21 @@ try {
   await panel().locator('[data-runnable-delete]').click();
   await confirmation.waitFor();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(({ nodeId, childId }) => !window.__store.getState().nodes.some(node => node.id === nodeId || node.id === childId), { nodeId, childId });
-  await page.mouse.click(1000, 880);
+  await page.waitForFunction(id => !window.__store.getState().nodes.some(node => node.id === id), nodeId);
+  assert.ok(await page.evaluate(({ childId, edgeId }) => {
+    const store = window.__store.getState();
+    return store.nodes.some(node => node.id === childId) && !store.edges.some(edge => edge.id === edgeId);
+  }, { childId, edgeId }));
+  // The old click position now lands inside the surviving child's source view,
+  // which intentionally owns undo. Return focus to the canvas first.
+  await panel().waitFor({ state: 'detached' });
+  await page.locator('.react-flow__pane').click({ position: { x: 260, y: 150 } });
   await page.keyboard.press('ControlOrMeta+Z');
   await page.waitForFunction(({ nodeId, childId, edgeId }) => {
     const store = window.__store.getState();
     return store.nodes.some(node => node.id === nodeId) && store.nodes.some(node => node.id === childId) && store.edges.some(edge => edge.id === edgeId);
   }, { nodeId, childId, edgeId });
-  check('Deletion preserves confirmation focus, existing descendant scope and graph undo');
+  check('Deletion preserves confirmation focus, keeps the runnable child and supports graph undo');
 
   await page.evaluate(() => {
     window.__ui.getState().setPanelOpen(false);

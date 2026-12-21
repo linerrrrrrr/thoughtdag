@@ -1,30 +1,17 @@
-import { fmt, t } from '../i18n';
+import { t } from '../i18n';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { isRunnableKind } from '../types';
-import { getDescendantIds } from './graph';
 import { checkLocalRunner, getRecoveredRunnableRuns, isLocalRunnableApp, isRunnableObservationDismissed, recoverRunnableCanvas, runnableTaskKey, terminalRun, useRunnableTasks } from './runnable-node';
-import { confirmDeletion, toast } from './ui-store';
+import { toast } from './ui-store';
 import { isViewerMode } from './viewer';
 
-function deletionIds(nodeIds: readonly string[], includeDescendants: boolean, { nodes, edges } = useStore.getState()) {
-  const existing = new Set(nodes.map(node => node.id));
-  const ids = new Set(nodeIds.filter(id => existing.has(id)));
-  if (includeDescendants) {
-    for (const id of nodeIds) for (const descendant of getDescendantIds(id, edges)) {
-      if (existing.has(descendant)) ids.add(descendant);
-    }
-  }
-  return ids;
-}
-
-/** True means blocked. Batch deletion checks only its explicit selection;
- * deleteNode callers include structural descendants to match the store. */
-export function runnableDeletionBlocked(nodeIds: readonly string[], includeDescendants = false,
+/** Check exactly the nodes the caller intends to remove, including on a background canvas. */
+export function runnableDeletionBlocked(nodeIds: readonly string[],
   canvasId = useProjects.getState().activeId, graph = useStore.getState()): boolean {
   if (!canvasId) return false;
   const active = useRunnableTasks.getState().active;
-  const ids = deletionIds(nodeIds, includeDescendants, graph);
+  const ids = new Set(nodeIds);
   for (const id of ids) {
     if (active.has(runnableTaskKey(canvasId, id))) {
       toast('info', t('runnable.stopBeforeDelete'));
@@ -46,10 +33,10 @@ export function runnableDeletionBlocked(nodeIds: readonly string[], includeDesce
 
 /** Refresh before reviewing or applying a deletion. After a reload an empty
  * browser task map is not evidence that the host has no active executions. */
-export async function runnableDeletionReady(nodeIds: readonly string[], includeDescendants = false): Promise<boolean> {
+export async function runnableDeletionReady(nodeIds: readonly string[]): Promise<boolean> {
   const project = useProjects.getState();
   if (isViewerMode || project.switching) return false;
-  const ids = deletionIds(nodeIds, includeDescendants);
+  const ids = new Set(nodeIds);
   if (project.activeId && isLocalRunnableApp() && useStore.getState().nodes.some(node => ids.has(node.id) && isRunnableKind(node.data.stepKind))) {
     await checkLocalRunner();
     if (useProjects.getState().activeId !== project.activeId || useProjects.getState().switching) return false;
@@ -61,43 +48,5 @@ export async function runnableDeletionReady(nodeIds: readonly string[], includeD
     }
   }
   if (useProjects.getState().activeId !== project.activeId || useProjects.getState().switching) return false;
-  return !runnableDeletionBlocked([...ids]);
-}
-
-/** Preserve direct deletion on existing conversation/material headers. Only
- * a scope containing executable nodes needs the runnable confirmation path. */
-export function deleteNodeWithRunnableProtection(nodeId: string): void {
-  const ids = deletionIds([nodeId], true);
-  if (useStore.getState().nodes.some(node => ids.has(node.id) && isRunnableKind(node.data.stepKind))) {
-    void confirmRunnableNodeDeletion(nodeId);
-    return;
-  }
-  if (!runnableDeletionBlocked([...ids])) useStore.getState().deleteNode(nodeId);
-}
-
-/** Keep confirmation, descendant scope and execution checks identical for
- * node titles, their details and context menus. Never interrupt implicitly. */
-export async function confirmRunnableNodeDeletion(nodeId: string): Promise<boolean> {
-  const project = useProjects.getState();
-  if (isViewerMode || !project.activeId || project.switching || !useStore.getState().nodes.some(node => node.id === nodeId)) return false;
-  if (!await runnableDeletionReady([nodeId], true)) return false;
-  const ids = deletionIds([nodeId], true);
-  if (!ids.has(nodeId)) return false;
-  const descendants = ids.size - 1;
-  const confirmed = await confirmDeletion({
-    title: t('confirm.deleteNodesTitle'),
-    message: descendants ? fmt(t('runnable.deleteDescendants'), { n: descendants }) : t('runnable.deleteConfirm'),
-  });
-  if (!confirmed || useProjects.getState().activeId !== project.activeId || useProjects.getState().switching) return false;
-  if (!await runnableDeletionReady([nodeId], true)) return false;
-  if (!useStore.getState().nodes.some(node => node.id === nodeId)) return false;
-  const current = deletionIds([nodeId], true);
-  // A newly attached descendant was not included in the reviewed scope.
-  if (current.size !== ids.size || [...current].some(id => !ids.has(id))) {
-    toast('info', t('runnable.deleteScopeChanged'));
-    return false;
-  }
-  if (runnableDeletionBlocked([...current])) return false;
-  useStore.getState().deleteNode(nodeId);
-  return !useStore.getState().nodes.some(node => node.id === nodeId);
+  return !runnableDeletionBlocked(nodeIds);
 }

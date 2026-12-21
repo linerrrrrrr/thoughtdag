@@ -6,7 +6,7 @@ import { nodeKindIcons } from '../lib/content-icons';
 import { useNodeDetail } from '../lib/node-detail';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { runnableTaskKey, useRunnableTasks } from '../lib/runnable-node';
-import { confirmRunnableNodeDeletion } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 import { isViewerMode } from '../lib/viewer';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
@@ -55,8 +55,8 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
         <span className="text-control font-medium text-ink shrink-0">{label}</span>
         <span className="truncate text-control text-ink-muted flex-1" data-node-name>{data.displayName}</span>
         <NodeDetailsButton nodeId={id} onToggle={() => setEditing(false)} />
-        {editable && <button type="button" data-runnable-delete className="runnable-icon-button object-action-danger nodrag nopan" aria-label={t('common.delete')}
-          onClick={event => { event.stopPropagation(); void confirmRunnableNodeDeletion(id); }}><Trash2 size={14} /></button>}
+        {editable && <button type="button" data-runnable-delete data-node-header-delete className="runnable-icon-button object-action-danger nodrag nopan" aria-label={t('actions.deleteNode')}
+          onClick={event => { event.stopPropagation(); void confirmNodeDeletion({ nodeIds: [id] }); }}><Trash2 size={14} /></button>}
       </div>
       <div className="material-content runnable-content nodrag nowheel" data-type-surface="canvas-object">
         <RunnableWorkspace id={id} data={data} kind={kind} surface="node" editable={editable} editing={editing} onEditingChange={setEditing} />

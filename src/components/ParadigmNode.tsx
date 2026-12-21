@@ -8,6 +8,7 @@ import { useT } from '../i18n';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import { isViewerMode } from '../lib/viewer';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 import NodeOverview from './NodeOverview';
 import { useNodeDetail } from '../lib/node-detail';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
@@ -38,7 +39,6 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
   const [editing, setEditing] = useState(false);
   const { tier, fixed } = useNodeDetail(data.detailLevel);
   const overview = tier !== 'work' && !editing;
-  const deleteNode = useStore((s) => s.deleteNode);
   const customWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.width);
   const customHeight = useStore((s) => s.nodes.find((n) => n.id === id)?.height);
   const customStyleWidth = useStore((s) => s.nodes.find((n) => n.id === id)?.style?.width);
@@ -91,13 +91,13 @@ export default function ParadigmNode({ id, data, selected, width, height }: Node
             {t(`paradigm.kind.${kind}` as Parameters<typeof t>[0])}
           </span>
         </div>
-        <button type="button" data-node-header-delete
-          onClick={(e) => { e.stopPropagation(); deleteNode(id); }}
+        {!isViewerMode && <button type="button" data-node-header-delete
+          onClick={(e) => { e.stopPropagation(); void confirmNodeDeletion({ nodeIds: [id] }); }}
           aria-label={t('actions.deleteNode')}
           className="nodrag nopan rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only
         >
           <Trash2 size={13} strokeWidth={1.75} />
-        </button>
+        </button>}
       </div>
 
       <div className="paradigm-content px-5 py-3 gap-2.5 nodrag flex flex-col min-h-0 flex-auto" data-type-surface="canvas-object">

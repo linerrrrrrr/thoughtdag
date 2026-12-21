@@ -258,6 +258,39 @@ export function selectionSinks(nodeIds: string[], edges: ThoughtEdge[]): string[
   return nodeIds.filter((id) => !getDescendantIds(id, edges).some((d) => selected.has(d)));
 }
 
+/** Follow conversation edges only. Any downstream node still receiving context
+ * from outside the branch keeps its own downstream path, even across merges. */
+export function branchDeletionScope(rootId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]) {
+  const eligible = new Set(nodes.filter(node => node.data.stepKind !== 'frame').map(node => node.id));
+  const ids = new Set<string>();
+  if (!eligible.has(rootId)) return { ids, retained: 0 };
+
+  const outgoing = new Map<string, ThoughtEdge[]>();
+  for (const edge of edges) {
+    if (!carriesContext(edge) || !eligible.has(edge.source) || !eligible.has(edge.target)) continue;
+    const list = outgoing.get(edge.source) ?? [];
+    list.push(edge);
+    outgoing.set(edge.source, list);
+  }
+  // Both sets are iterative work lists. A diamond is visited once per pass.
+  ids.add(rootId);
+  for (const id of ids) {
+    for (const edge of outgoing.get(id) ?? []) if (isStructuralEdge(edge)) ids.add(edge.target);
+  }
+
+  // External references also supply context, but never expand the deletion.
+  const keep = new Set<string>();
+  for (const [source, links] of outgoing) {
+    if (ids.has(source)) continue;
+    for (const { target } of links) if (target !== rootId && ids.has(target)) keep.add(target);
+  }
+  for (const id of keep) {
+    for (const { target } of outgoing.get(id) ?? []) if (target !== rootId && ids.has(target)) keep.add(target);
+  }
+  for (const id of keep) ids.delete(id);
+  return { ids, retained: keep.size };
+}
+
 // All structural descendants (cross-links don't count as parent-child).
 export function getDescendantIds(
   nodeId: string,

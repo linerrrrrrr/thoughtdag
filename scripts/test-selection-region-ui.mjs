@@ -302,7 +302,9 @@ try {
     const box = await trash.boundingBox();
     assert.ok(box, 'The selected node has a delete button');
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
     await node('a').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), before.filter(id => id !== 'a'));
     await page.keyboard.press('Control+z');
     await node('a').waitFor();
     assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.map(item => item.id).sort()), before,

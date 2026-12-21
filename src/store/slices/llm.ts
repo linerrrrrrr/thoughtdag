@@ -300,7 +300,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // the deletion guard itself observes the store and execution service.
     const deletionBlocked = deleteAfter ? (await import('../../lib/runnable-deletion')).runnableDeletionBlocked : undefined;
     if (deleteAfter && !originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
-    if (deletionBlocked?.(ids, false, canvasIdFor(get), get())) return;
+    if (deletionBlocked?.(ids, canvasIdFor(get), get())) return;
     // One-Rule honest converge: the synthesis node hangs from the selection's
     // SINKS with real edges — ancestors flow in along the chains (transitive
     // reduction), nothing embedded as invisible text.
@@ -386,7 +386,7 @@ ${intent.trim()}` : ''}` },
       // the fan-in parents ARE the members, plus whatever the compiler drew
       sources: [...selected.map((n) => ({ layer: 'chain' as const, nodeId: n.id, part: 'response' as const })), ...ctx.sources],
       onSuccess: deleteAfter ? () => {
-        if (!get().nodes.some(node => node.id === id) || condenseGuard() || deletionBlocked?.(ids, false, canvasIdFor(get), get())) return;
+        if (!get().nodes.some(node => node.id === id) || condenseGuard() || deletionBlocked?.(ids, canvasIdFor(get), get())) return;
         if (!originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
         const remove = new Set(ids);
         const state = get();

@@ -4,7 +4,7 @@ import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2,
 import { nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
-import { deleteNodeWithRunnableProtection } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 import { useNodeDetail } from '../lib/node-detail';
 import { screenZoom } from '../lib/ui-scale';
 import { toast, useUiStore } from '../lib/ui-store';
@@ -339,7 +339,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       {!isViewerMode && <DocumentFreezeButton nodeId={id} attachment={singleDocument} />}
     </>}
     {!isViewerMode && <button type="button" data-node-header-delete
-      onClick={(e) => { e.stopPropagation(); deleteNodeWithRunnableProtection(id); }}
+      onClick={(e) => { e.stopPropagation(); void confirmNodeDeletion({ nodeIds: [id] }); }}
       aria-label={t('actions.deleteNode')}
       className="rounded-control w-6 h-6 flex items-center justify-center transition-colors object-action-danger" data-icon-only
     >

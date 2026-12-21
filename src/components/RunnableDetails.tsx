@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { useUiStore } from '../lib/ui-store';
 import { isViewerMode } from '../lib/viewer';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { confirmRunnableNodeDeletion } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 import ReadingPanelShell from './focus-panel/ReadingPanelShell';
 import RunnableWorkspace from './RunnableWorkspace';
 
@@ -22,8 +22,8 @@ export default function RunnableDetails({ nodeId, inactive = false }: { nodeId: 
     data-export-omit={inactive ? 'hidden-page' : undefined} aria-label={t('runnable.details')}>
     <div className="focus-panel-header flex items-center gap-related shrink-0">
       <h2 className="focus-panel-title flex-1" data-reading-node-name>{node.data.displayName || t(`palette.${kind}`)}</h2>
-      {!isViewerMode && <button type="button" className="runnable-icon-button object-action-danger" data-runnable-delete aria-label={t('common.delete')}
-        onClick={() => { void confirmRunnableNodeDeletion(nodeId); }}><Trash2 size={16} /></button>}
+      {!isViewerMode && <button type="button" className="runnable-icon-button object-action-danger" data-runnable-delete aria-label={t('actions.deleteNode')}
+        onClick={() => { void confirmNodeDeletion({ nodeIds: [nodeId] }); }}><Trash2 size={16} /></button>}
       <button type="button" className="runnable-icon-button" data-node-details-close onClick={close} aria-label={t('panel.close')}><X size={16} /></button>
     </div>
     <div className="runnable-details-content">

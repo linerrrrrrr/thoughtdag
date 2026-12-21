@@ -10,7 +10,7 @@ import { effectiveNodeGeometry, nodeGeometryMinimum } from '../lib/node-geometry
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
 import { isImeComposing } from '../utils';
-import { useT, t as ti, fmt } from '../i18n';
+import { useT, fmt } from '../i18n';
 import SelectionArrangeMenu, { type ViewportRectGetter } from './SelectionArrangeMenu';
 import FrameSettings, { FrameObjectActions, FrameSelectionActions } from './FrameSettings';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
@@ -18,6 +18,7 @@ import { useSessionDraft } from '../lib/use-session-draft';
 import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
 import type { CanvasSelection } from '../lib/canvas-selection';
 import { runnableDeletionReady } from '../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../lib/node-deletion';
 
 type PendingAction = 'merge' | 'mergeDelete' | 'weave' | null;
 type GeometryField = 'width' | 'height' | 'x' | 'y';
@@ -200,7 +201,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
 }
 
 export default function SelectionToolbar({ selection, getViewportRect }: { selection: CanvasSelection; getViewportRect: ViewportRectGetter }) {
-  const { batchDelete, batchMergeSummarize, weaveHighlights, setArchived, duplicateSelection } = useStore.getState();
+  const { batchMergeSummarize, weaveHighlights, setArchived, duplicateSelection } = useStore.getState();
   const project = useProjects(state => state.activeId);
   const t = useT();
   const [pending, setPending] = useState<PendingAction>(null);
@@ -264,14 +265,6 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     setInput(useUiStore.getState().drafts[draftKey(action)] ?? '');
   };
   const actionClass = (action: Exclude<PendingAction, null>) => `${buttonClass} ${pending === action ? 'bg-accent/10 text-accent' : ''}`;
-  const deleteSelection = async () => {
-    const canvasId = useProjects.getState().activeId;
-    if (!await runnableDeletionReady(contentIds)) return;
-    const confirmed = await confirmDeletion({ title: ti('confirm.deleteNodesTitle'),
-      message: fmt(ti('confirm.deleteNodes'), { n: contentIds.length }) });
-    if (!confirmed || useProjects.getState().activeId !== canvasId || !await runnableDeletionReady(contentIds)) return;
-    batchDelete(contentIds);
-  };
 
   const arrange = <section className={`px-4 py-3 space-y-3 border-line ${sharedArrangement ? 'border-b' : 'border-t'}`} aria-label={t('format.arrange')}>
     <h3 className="text-title font-semibold">{t('format.arrange')}</h3>
@@ -323,7 +316,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       <footer className="border-t border-line px-2 py-2 flex flex-wrap gap-1 [&>button]:px-2 [&>button]:gap-1.5 [&_svg]:shrink-0">
         <button type="button" onClick={() => duplicateSelection(contentIds)} className={buttonClass} ><Files size={14} strokeWidth={1.75} />{t('common.duplicate')}</button>
         <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>
-        <button type="button" data-selection-delete-nodes onClick={() => { void deleteSelection(); }}
+        <button type="button" data-selection-delete-nodes onClick={() => { void confirmNodeDeletion({ nodeIds: contentIds }); }}
           className={`${buttonClass} ml-auto object-action-danger`} aria-label={t('confirm.deleteNodesTitle')}><Trash2 size={14} strokeWidth={1.75} />{t('common.delete')}</button>
       </footer>
     </section>}

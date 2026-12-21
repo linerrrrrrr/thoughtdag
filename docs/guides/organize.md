@@ -8,6 +8,12 @@
 
 For **Merge & delete**, check the number of original nodes before confirming. Only those originals are removed after a complete synthesis. Unselected descendants stay on the canvas. If generation is interrupted or an original changes while you wait, the originals stay too.
 
+## Delete a node or a branch
+
+Click the trash icon on a card and confirm to remove that card and its connections. To remove several nodes, select them and press Delete or Backspace. Other nodes stay in place.
+
+To remove a conversation branch, right-click its starting node and choose **Delete branch**. This follows **Continue conversation** connections. Nodes that still receive context from another source keep their downstream conversations. Review the count before confirming. Press Escape to cancel. After deletion, use Undo once to restore the nodes and connections.
+
 ## Highlight and weave
 
 Select text in a node or its [panel](/guides/conversations#floating-panel-areas), then click **Highlighter**. You can also turn the pen on first and mark several passages in a question, follow-up instruction, or answer.

@@ -11,7 +11,7 @@ import AgentInstructionInput from './AgentInstructionInput';
 import { uiRect, uiViewport } from '../../lib/ui-scale';
 import { displayedCodexThreadId } from '../../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../../lib/source-navigation';
-import { deleteNodeWithRunnableProtection } from '../../lib/runnable-deletion';
+import { confirmNodeDeletion } from '../../lib/node-deletion';
 
 // The reading header keeps the model and menu; answer actions live below the prose.
 
@@ -123,7 +123,7 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
             <div className="border-t border-line my-1" />
             <button
               className="w-full text-left px-3 py-2 text-control object-action-danger transition-colors flex items-center gap-2"
-              onClick={() => { setMenuOpen(false); deleteNodeWithRunnableProtection(nodeId); }}
+              onClick={() => { setMenuOpen(false); void confirmNodeDeletion({ nodeIds: [nodeId] }); }}
             >
               <Trash2 size={15} strokeWidth={1.75} /> {t('common.delete')}
             </button>

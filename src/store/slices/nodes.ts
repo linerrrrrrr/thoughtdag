@@ -152,20 +152,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
   },
 
-  deleteNode: (nodeId: string) => {
-    if (condenseGuard()) return;
-    get().logEvent('delete', nodeId, { n: 1 });
-    get().pushHistory();
-    const { edges } = get();
-    const descendants = getDescendantIds(nodeId, edges);
-    const removeIds = new Set([nodeId, ...descendants]);
-    abortGenerations(get, removeIds);
-    set((state) => ({
-      nodes: state.nodes.filter((n) => !removeIds.has(n.id)),
-      edges: state.edges.filter((e) => !removeIds.has(e.source) && !removeIds.has(e.target)),
-    }));
-    get().pushHistory();
-  },
+  // Only an explicit branch command may expand the reviewed set of nodes.
+  deleteNode: (nodeId: string) => get().batchDelete([nodeId]),
 
   deleteEdges: (edgeIds: string[]) => {
     if (condenseGuard()) return;
