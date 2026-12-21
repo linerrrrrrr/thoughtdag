@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import spawn from 'cross-spawn';
+import { createRequire } from 'node:module';
+import { ensureDependencies } from './source-dependencies.mjs';
 import storageLock from '../runtime/storage-lock.cjs';
 import paths from './source-build-paths.cjs';
 
@@ -41,6 +42,7 @@ export function sourceKey(root, env, mode, base, desktop = false) {
 }
 
 function runNpm(root, env, args) {
+  const spawn = createRequire(import.meta.url)('cross-spawn');
   const result = spawn.sync('npm', ['run', ...args], { cwd: root, env, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('npm run ' + args[0] + ' failed (' + (result.signal ?? result.status) + ')');
@@ -92,11 +94,13 @@ export function recordWebBuild(root, outDir, key, bundleFiles, publicDir) {
 
 /** Validate the exact checkout and outputs before a source consumer serves or packages them. */
 export async function ensureSourceBuild({ root, env = process.env, desktop = false,
-  outDir = desktop ? paths.desktopWebDir(root, env) : path.join(root, 'dist'), mode = 'production', base = '/', verifyOnly = false, onReady }) {
+  outDir = desktop ? paths.desktopWebDir(root, env) : path.join(root, 'dist'), mode = 'production', base = '/', verifyOnly = false, onReady,
+  syncDependencies = false }) {
   const cache = buildCache(root);
   const receipt = receiptFor(root, outDir);
   const whyPath = desktop ? path.join(root, 'desktop', 'why.mjs') : undefined;
   return storageLock.withStorageLock(cache, async () => {
+    if (syncDependencies && !verifyOnly) ensureDependencies(root, env);
     const key = sourceKey(root, env, mode, base, desktop);
     let record = readCurrent(receipt, key, outDir, whyPath);
     const built = !record;
@@ -142,5 +146,6 @@ export async function ensureSourceBuild({ root, env = process.env, desktop = fal
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const root = fileURLToPath(new URL('../', import.meta.url));
-  await ensureSourceBuild({ root, desktop: process.argv.includes('--desktop') });
+  const desktop = process.argv.includes('--desktop');
+  await ensureSourceBuild({ root, desktop, syncDependencies: desktop });
 }

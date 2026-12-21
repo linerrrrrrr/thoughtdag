@@ -8,6 +8,7 @@ export function ensureSourceBuild(options: {
   base?: string;
   desktop?: boolean;
   verifyOnly?: boolean;
+  syncDependencies?: boolean;
   onReady?: (result: SourceBuild) => void | Promise<void>;
 }): Promise<SourceBuild>;
 
