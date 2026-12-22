@@ -301,6 +301,15 @@ Neutral surface, card, wash, line, and ink roles establish canvas, reading, hove
 
 The `conversation-surface`, `conversation-line`, and `conversation-muted` colors alias the shared `card`, `line`, and `ink-muted` roles; composer and code backgrounds alias `wash`. Thought cards, their metadata editor, and the focus panel therefore follow More, Selection Properties, and the layout inspector in both themes. The frontmatter records the resolved light and dark values. The blue user-message surface identifies the speaker; it does not replace graph selection or the material-file identity. Assistant answers share the surrounding card surface. Material nodes and graph accents retain their existing palettes.
 
+### Panel depth
+
+Apply the same hierarchy to every Settings page, Selection Properties and the reading sidebar. [Panel styles](src/design-system/panel-depth.css) derive three local roles from the active theme. Use the property overview in **Settings → Node display** as the reference for how two surfaces can separate several levels of information.
+
+- **Group by fill.** Keep the panel and reading text on `--color-card`. Use `--panel-inset` (`--color-surface`) for fields and for a continuous region of supporting information. In the sidebar, group the name, summary, highlights and activity on this surface. A record inside it can return to the card fill. Reuse these two fills as content nests.
+- **Rank existing lines by purpose.** Keep `--color-line` at the outer edge. Use `--panel-control-line` (85% line mixed with card) for controls and major boundaries. Use `--panel-divider` (46% line over the local fill) between groups and within compound controls. Keep line widths fixed and give each compound field a single outline.
+- **Preserve state and identity.** Apply these roles to neutral surfaces and resting borders only. Retain hover, focus, selection, disabled and error treatments. Keep theme samples, property previews, canvas nodes and semantic colors independent of panel styling.
+- **Check both themes.** Compare the same content at desktop and narrow widths. Verify that input boundaries remain visible, active states stand out and section lines recede. Text, positions, dimensions and hit areas must stay unchanged.
+
 ## Typography
 
 Use the shared body family for interface and reading content; use the mono family for file extensions, code, and technical identifiers. Chinese fallbacks remain in the shared family stack. Estimated token counts use the body family with tabular numerals and the complete word `tokens`.

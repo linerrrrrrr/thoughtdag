@@ -7,6 +7,7 @@
 @import "./design-system/typography-surfaces.css";
 @import "./design-system/collection-page.css";
 @import "./design-system/editors.css";
+@import "./design-system/panel-depth.css";
 @import "../runtime/design-system/cursors.css";
 
 /* Multi-selection has one screen-space drag surface and resize boundary;

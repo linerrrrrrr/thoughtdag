@@ -1,0 +1,89 @@
+/* Keep the full theme line on the shell. Recess inputs and supporting
+   information, then separate groups with a quieter line on their own fill. */
+.workspace-settings,
+[data-selection-properties],
+.focus-panel-shell[data-focus-node-id] {
+  --panel-inset: var(--color-surface);
+  --panel-control-line: color-mix(in srgb, var(--color-line) 85%, var(--color-card));
+  --panel-divider: color-mix(in srgb, var(--color-line) 46%, transparent);
+}
+
+/* Keep editor state rules in charge of hover, focus, errors and disabled fields.
+   A compound field paints its frame once, leaving the embedded input clear. */
+@layer components {
+  :where(.workspace-settings, [data-selection-properties])
+    :is([data-editor="field"], [data-editor="body"], [data-editor-frame="field"]) {
+    background-color: var(--panel-inset);
+    border-color: var(--panel-control-line);
+  }
+}
+
+/* Settings: leave theme samples, preview scenes and selected options intact. */
+.workspace-settings :is(.settings-identity, .settings-navigation, .settings-page,
+  .settings-page-heading, .settings-page-footer, .settings-add-button, [data-appearance-zoom] .border,
+  [data-office-settings] button.border, [data-office-deployment] button.border,
+  .settings-api button.border-line) {
+  border-color: var(--panel-control-line);
+}
+
+.workspace-settings .settings-page :is(.settings-field-section + .settings-field-section,
+  .settings-section-divider, .canvas-layout-choice + .canvas-layout-choice,
+  .settings-appearance-choice button + button, [data-appearance-zoom] output) {
+  border-color: var(--panel-divider);
+}
+
+.workspace-settings :is(select:enabled, input.settings-field-control.bg-wash:enabled,
+  [data-agent-cwd-input], .rule-number-input, .canvas-layout-choices,
+  .settings-appearance-choice[role="group"].border, [data-menu-language] [role="group"]) {
+  background-color: var(--panel-inset);
+  border-color: var(--panel-control-line);
+}
+
+.workspace-settings .canvas-routing-number:not(:has([aria-invalid="true"])) {
+  border-color: var(--panel-control-line);
+}
+.workspace-settings :is(.canvas-routing-number, [data-appearance-zoom] output,
+  .agent-group-heading, .agent-connection-overview, [data-provider-models]) {
+  background-color: var(--panel-inset);
+}
+.workspace-settings .agent-connection { --agent-hairline: var(--panel-divider); }
+.workspace-settings :is(.agent-group, .settings-api > .bg-surface, [data-provider-models]) {
+  border-color: var(--panel-divider);
+}
+
+/* Selection Properties shares the same section boundaries across object types. */
+[data-selection-properties] :is(header.border-b, [data-selection-align],
+  [data-selection-layers], [data-create-selection-frame], .edge-inspector-routes button[aria-pressed="false"]) {
+  border-color: var(--panel-control-line);
+}
+[data-selection-properties-scroll] :is(.border-t.border-line, .border-b.border-line,
+  .edge-inspector-endpoints, .edge-inspector-footer) {
+  border-color: var(--panel-divider);
+}
+[data-selection-properties] [data-node-format-geometry] [data-editor-frame="field"] > .border-l {
+  background-color: var(--color-card);
+  border-color: var(--panel-divider);
+}
+
+/* The top inset belongs to the same surface as the scrollable metadata. */
+.focus-panel-shell[data-focus-node-id] .focus-panel-tabs {
+  border-bottom-color: var(--panel-control-line);
+}
+.focus-panel-shell .focus-panel-content:has(> .focus-panel-prelude:not(:empty)) {
+  background-image: linear-gradient(var(--panel-inset) 0 var(--spacing-section-gap), transparent var(--spacing-section-gap));
+}
+.focus-panel-shell .focus-panel-prelude,
+.focus-panel-inspect .panel-card .rounded-content.bg-wash:has([data-attachment-open]) {
+  background-color: var(--panel-inset);
+}
+.focus-panel-shell .focus-panel-prelude > [data-node-highlights] {
+  background-color: color-mix(in srgb, var(--panel-inset), var(--color-card));
+}
+.focus-panel-shell .focus-panel-prelude > :is([data-node-highlights], [data-agent-session-line], [data-handoff-line]),
+.focus-panel-shell .focus-panel-inspect > :is(.focus-panel-info, .panel-card, [data-recall-section], [data-related-section]) {
+  border-color: var(--panel-divider);
+}
+.focus-panel-inspect [data-recall-item]:not([data-recall-item-kind="dossier"]) {
+  background-color: var(--panel-inset);
+  border-color: var(--panel-divider);
+}
