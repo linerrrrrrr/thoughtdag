@@ -10,7 +10,7 @@ import { placeNewNodes } from './layout';
 import { effectiveNodeGeometry } from './node-geometry';
 import { openWhyLink } from './source-navigation';
 import { toast, useUiStore } from './ui-store';
-import { contextSignal, usesRecall } from './context-policy';
+import { answerSessions, contextSignal, usesRecall } from './context-policy';
 import type { WhyBridge } from './why-bridge';
 import { judge, judgeAvailable, type JudgeQuestion } from './judge';
 import { contextLengthFor } from './runtime-providers';
@@ -117,10 +117,25 @@ export function recallTerms(question: string): string[] {
   return terms.slice(0, RECALL_MAX_TERMS);
 }
 
-export interface RecallOptions {
-  signal?: AbortSignal;
+interface RecallExclusions {
   /** hits from this canvas's own record are left out */
   excludeSession?: string | null;
+  /** Do not rank or replay turns from this node's earlier agent sessions. */
+  excludeAgentSessions?: ReadonlySet<string>;
+}
+
+function independentDossier(sessions: string[] | undefined, opts: RecallExclusions): boolean {
+  if (!opts.excludeAgentSessions) return true;
+  return !!sessions?.length && sessions.every(id => id !== opts.excludeSession && !opts.excludeAgentSessions?.has(id));
+}
+
+function independentHit(hit: Pick<RecallItem, 'session' | 'runner' | 'dossier'>, opts: RecallExclusions): boolean {
+  if (hit.dossier) return independentDossier(hit.dossier.sourceSessions, opts);
+  return !(hit.runner === 'thoughtdag' && hit.session === opts.excludeSession) && !opts.excludeAgentSessions?.has(hit.session);
+}
+
+export interface RecallOptions extends RecallExclusions {
+  signal?: AbortSignal;
   /** items already on the node (session#turn keys): skipped, so "more" adds new ones */
   excludeKeys?: Set<string>;
   /** a cap on items and a budget for one round ("more" passes smaller ones); the defaults follow the policy */
@@ -254,11 +269,12 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
   // the dossiers of those topics come first, whole (at most two)
   const items: RecallItem[] = [];
   let used = 0;
-  const dossiers = await dossiersFor(about.slice(0, 2).map((a) => a.id)).catch(() => []);
+  const dossiers = (await dossiersFor(about.slice(0, 2).map((a) => a.id)).catch(() => []))
+    .filter(d => independentDossier(d.sourceSessions, opts));
   if (signal.aborted) return { items: [], meta };
   for (const d of dossiers) {
     if (items.length && used + d.tokens > budget) continue;
-    items.push({ id: generateId(), kind: 'memory', runner: 'thoughtdag', session: `dossier:${d.topicId}`, turn: 0, title: d.name, cwd: '', file: '', open: '', matched: [], text: d.md, tokens: d.tokens, dossier: { topicId: d.topicId, name: d.name, updatedAt: d.updatedAt } });
+    items.push({ id: generateId(), kind: 'memory', runner: 'thoughtdag', session: `dossier:${d.topicId}`, turn: 0, title: d.name, cwd: '', file: '', open: '', matched: [], text: d.md, tokens: d.tokens, dossier: { topicId: d.topicId, name: d.name, updatedAt: d.updatedAt, sourceSessions: d.sourceSessions } });
     used += d.tokens;
     meta.dossiers = [...(meta.dossiers ?? []), d.name];
   }
@@ -277,7 +293,7 @@ export async function fetchRecallItems(question: string, opts: RecallOptions = {
   const found = new Map<string, { hit: WhyFindHit; matched: string[]; topics: string[]; head?: string }>();
   let total = 0;
   const admit = (h: WhyFindHit): { hit: WhyFindHit; matched: string[]; topics: string[]; head?: string } | null => {
-    if (opts.excludeSession && h.runner === 'thoughtdag' && h.session === opts.excludeSession) return null;
+    if (!independentHit(h, opts)) return null;
     const k = keyOf(h);
     if (opts.excludeKeys?.has(k)) return null;
     let cur = found.get(k);
@@ -415,7 +431,8 @@ export async function recallHeld(nodeId: string): Promise<number> {
   const held = node?.data.recallMeta?.heldBack ?? [];
   if (!bridge || !node || !held.length || !usesRecall(useUiStore.getState(), node.data.recall)) return 0;
   const have = new Set((node.data.recallItems ?? []).map(keyOf));
-  const recs = await Promise.all(held.filter((h) => !have.has(keyOf(h))).map(async (h) => ({ h, rec: await bridge.recall(h.session, h.turn).catch(() => null) })));
+  const previous = answerSessions(node.data);
+  const recs = await Promise.all(held.filter((h) => !have.has(keyOf(h)) && !previous.has(h.session)).map(async (h) => ({ h, rec: await bridge.recall(h.session, h.turn).catch(() => null) })));
   if (signal.aborted) return 0;
   const items: RecallItem[] = recs.filter((x): x is typeof x & { rec: WhyRecalledTurn } => !!x.rec).map(({ h, rec }) => {
     const text = clip(recalledMarkdown(rec), ITEM_CAP_CHARS);
@@ -437,7 +454,8 @@ export async function recallMore(nodeId: string): Promise<number> {
   const have = node.data.recallItems ?? [];
   const { useProjects } = await import('../store/projects');
   if (signal.aborted) return 0;
-  const out = await fetchRecallItems(node.data.question, { excludeSession: useProjects.getState().activeId, excludeKeys: new Set(have.map(keyOf)), reach: node.data.recallReach, scale: node.data.recallScale, limit: scale(node.data.recallScale).more, budget: Math.floor(judgedBudget(node.data.model ?? useUiStore.getState().selectedModel ?? undefined) / 2), model: node.data.model ?? useUiStore.getState().selectedModel ?? undefined });
+  const out = await fetchRecallItems(node.data.question, { excludeSession: useProjects.getState().activeId, excludeAgentSessions: answerSessions(node.data),
+    excludeKeys: new Set(have.map(keyOf)), reach: node.data.recallReach, scale: node.data.recallScale, limit: scale(node.data.recallScale).more, budget: Math.floor(judgedBudget(node.data.model ?? useUiStore.getState().selectedModel ?? undefined) / 2), model: node.data.model ?? useUiStore.getState().selectedModel ?? undefined });
   if (signal.aborted || !out.items.length) return 0;
   useStore.setState((s) => ({
     nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, recallItems: [...(n.data.recallItems ?? []), ...out.items], recallMeta: { ...(n.data.recallMeta ?? { corrections: [], pool: 0, total: 0 }), ...out.meta, corrections: [...(n.data.recallMeta?.corrections ?? []), ...out.meta.corrections] } } } : n)),
@@ -447,9 +465,9 @@ export async function recallMore(nodeId: string): Promise<number> {
 }
 
 /** The items as one context message, or null when nothing is included. */
-export function recallContextBlock(items: RecallItem[] | undefined): { role: 'user'; content: string } | null {
+export function recallContextBlock(items: RecallItem[] | undefined, opts: RecallExclusions = {}): { role: 'user'; content: string } | null {
   if (!usesRecall(useUiStore.getState())) return null;
-  const included = (items ?? []).filter((i) => !i.excluded);
+  const included = (items ?? []).filter((i) => !i.excluded && independentHit(i, opts));
   if (!included.length) return null;
   const parts = included.map((i) => `--- ${recallSourceLine({ kind: i.kind, runner: i.runner, session: i.session, turn: i.turn, title: i.title, file: i.file, at: i.at, open: i.open, cwd: i.cwd, dossier: i.dossier })}${i.card ? ' (card)' : ''} ---\n${i.card ?? i.text}`);
   const hasDossier = included.some((i) => i.dossier);

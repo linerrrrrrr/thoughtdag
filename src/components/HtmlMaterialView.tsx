@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
+import { HtmlAppPreview } from './HtmlAppPreview';
 import { fitHtmlPage } from '../lib/material-content-height';
 import { readHtmlImages } from '../lib/managed-document-file';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
@@ -41,13 +42,14 @@ export interface HtmlSelection {
 type PagePen = Pick<ReturnType<typeof useTextHighlighter>, 'active' | 'markPageSelection'>;
 
 export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, onClipped, baseUrl,
-  nodeId, attachmentId, actionsHost, highlighter }: {
+  nodeId, attachmentId, actionsHost, highlighter, onScriptOnlyChange }: {
   source: string;
   canvas?: boolean;
   nodeId?: string;
   attachmentId?: string;
   actionsHost?: HTMLElement | null;
   highlighter?: PagePen;
+  onScriptOnlyChange?: (value: boolean) => void;
   onSelect?: (sel: HtmlSelection | null) => void;
   clipMode?: boolean;
   onClipped?: ClipHandler;
@@ -70,7 +72,9 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
   const pages = loaded?.source === source && loaded.baseUrl === baseUrl && loaded.readImages === readImages ? loaded.pages : undefined;
   const highlights = useMemo(() => attachmentId && data ? attachmentHighlights(data, attachmentId)
     : conversationHighlights(data?.highlights, 'response'), [data, attachmentId]);
-  const canMark = !!(canvas && actionsHost && data && canHighlightText(data) && pages?.length && !isViewerMode);
+  const scriptOnly = !baseUrl && attachmentId ? pages?.[0]?.scriptOnly : undefined;
+  useEffect(() => { onScriptOnlyChange?.(!!scriptOnly); }, [onScriptOnlyChange, scriptOnly]);
+  const canMark = !!(canvas && actionsHost && data && canHighlightText(data) && pages?.length && !scriptOnly && !isViewerMode);
   const canvasPen = useTextHighlighter({ nodeId, materialTurn: 'response', scopeKey: source, surfaceRef, enabled: canMark });
   const pen = canvas ? canvasPen : highlighter;
 
@@ -92,6 +96,9 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
         <Loader2 size={16} strokeWidth={1.75} className="animate-spin text-accent" /> {t('reader.loading')}
       </div>
     );
+  }
+  if (scriptOnly) {
+    return <HtmlAppPreview key={attachmentId} canvas={canvas} source={source} enabled={scriptOnly === 'inline' && !isViewerMode} />;
   }
   return (
     <div ref={surfaceRef} data-html-pages data-html-node={nodeId} data-html-revision={revision}

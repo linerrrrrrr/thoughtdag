@@ -215,7 +215,7 @@ export type AgentPermissionMode = 'native' | 'ask' | 'auto' | 'allow';
     price and source. Excluded items stay listed but leave the prompt. */
 export interface RecallItem {
   /** a dossier item: the topic's maintained document, brought in whole */
-  dossier?: { topicId: string; name: string; updatedAt: string };
+  dossier?: { topicId: string; name: string; updatedAt: string; sourceSessions?: string[] };
   id: string;
   kind: 'turn' | 'memory';
   runner: string;
@@ -453,6 +453,8 @@ export interface ThoughtData extends Record<string, unknown> {
   recallScale?: 'lean' | 'standard' | 'generous';
   /** Saved recall results can be reused on a rerun only when recall is still allowed. */
   recallItems?: RecallItem[];
+  /** Session IDs retained solely to exclude this node's earlier turns from automatic recall. */
+  previousAgentSessions?: string[];
   recallMeta?: RecallMeta;
   /** while a wide recall is being judged: how many candidates the judge has seen */
   recallProgress?: { done: number; total: number } | null;

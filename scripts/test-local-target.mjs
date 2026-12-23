@@ -10,6 +10,9 @@ for (const target of [
   { path: 'C:/work/100%20report.pdf' },
   { path: 'C:/work/100%25report.pdf' },
   { path: 'D:/画布/指数预测论文/02-中文 文件.pdf' },
+  { path: 'D:/Canvas Files/图解#1.html', hash: '#A1-06' },
+  { path: '/tmp/step.htm', hash: '#/details:2' },
+  { path: '/tmp/page.html#chapter' },
   { path: '/tmp/notes#L12' },
   { path: '/tmp/snapshot:12' },
   { path: '/tmp/100%20report.ts', line: 9, column: 3 },
@@ -37,6 +40,11 @@ assert.deepEqual(localTargetOf('./report.pdf', '~/folder%25'), { path: '~/folder
 assert.deepEqual(localTargetOf('src/file.ts#L12C4', 'C:/work/app'), { path: 'C:/work/app/src/file.ts', line: 12, column: 4 });
 assert.deepEqual(localTargetOf('C:\\work\\file.ts:12:4'), { path: 'C:/work/file.ts', line: 12, column: 4 });
 assert.deepEqual(localTargetOf('file:///C:/work/file.ts#L8-L12'), { path: 'C:/work/file.ts', line: 8 });
+assert.deepEqual(localTargetOf('D:/Canvas Files/配置图解.html#A1-06'), { path: 'D:/Canvas Files/配置图解.html', hash: '#A1-06' });
+assert.deepEqual(localTargetOf('./配置图解.HTM#步骤 2', 'D:/work'), { path: 'D:/work/配置图解.HTM', hash: '#%E6%AD%A5%E9%AA%A4%202' });
+assert.deepEqual(localTargetOf('file:///D:/work/doc.html#L8C2'), { path: 'D:/work/doc.html', line: 8, column: 2 });
+assert.deepEqual(localTargetOf('doc.html%23A1-06', '/tmp'), { path: '/tmp/doc.html#A1-06' });
+assert.equal(localTargetOf('doc.html#%00', '/tmp'), null);
 assert.deepEqual(localTargetOf('/tmp/notes%23L12'), { path: '/tmp/notes#L12' });
 assert.deepEqual(localTargetOf('/tmp/snapshot%3A12'), { path: '/tmp/snapshot:12' });
 assert.deepEqual(localTargetOf(localPathHref('src/100%20report.ts'), 'C:/work/a%20b'), { path: 'C:/work/a%20b/src/100%20report.ts' });

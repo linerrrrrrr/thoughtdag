@@ -282,6 +282,25 @@ export function buildContext(
   return compileContext(nodeId, nodes, edges, 'record', excludedAttachmentIds, includedAttachmentIds, staleIds, explicitContextOnly);
 }
 
+/** Rebuild a question from its inputs. The target's tool records are outputs
+ * of earlier answers, even when enabled for downstream turns. Keep its files
+ * and incoming selections, and never follow a reference back to the target. */
+export function buildQuestionContext(
+  target: ThoughtNode,
+  nodes: ThoughtNode[],
+  edges: ThoughtEdge[],
+  staleIds: ReadonlySet<string> | string[],
+  explicitContextOnly: boolean,
+): BuildContextResult {
+  const { id, data } = target;
+  const inputs = nodes.map(node => node.id === id ? {
+    ...node, data: { ...data, question: '', response: '', liveHighlightPrompt: undefined,
+      attachments: data.attachments?.filter(file => !isToolStep(file)) },
+  } : node);
+  return buildContext(id, inputs, edges.filter(edge => edge.source !== id),
+    data.excludedAttachmentIds, data.includedAttachmentIds, staleIds, explicitContextOnly);
+}
+
 /** Compile every incoming edge of a newly created turn, including @-mention
  *  references. The caller appends that turn's own question and attachments. */
 export function buildIncomingContext(

@@ -6,6 +6,8 @@ export interface DismissableLayerOptions {
   onDismiss: (reason: DismissReason) => void;
   refs: ReadonlyArray<RefObject<HTMLElement | null>>;
   dismissOnOutside?: boolean;
+  /** Replace a context menu on the next right click without settling its parent. */
+  dismissOnRightClickOutside?: boolean;
   dismissOnEscape?: boolean;
   dismissOnFocusOutside?: boolean;
   /** Canvas selections can clear while unrelated non-modal work panels stay open. */
@@ -106,6 +108,11 @@ function onFocusIn(event: FocusEvent) {
 }
 
 function onPointerDown(event: PointerEvent) {
+  if (event.button === 2) {
+    const current = topLayer();
+    if (current?.options().dismissOnRightClickOutside && !contains(current, event.target as Node)) dismiss(current, 'outside');
+    return;
+  }
   if (event.button > 0) return;
   const ordered = orderedLayers().reverse();
   // Settle the nested chain once, stopping at the surface that owns the click.

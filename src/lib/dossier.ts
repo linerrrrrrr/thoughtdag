@@ -142,19 +142,26 @@ export async function editDossierSection(topicId: string, sec: DossierSection, l
   return bridge!.setDossier(topicId, { sections: { ...current.sections, [sec]: next }, changelog: [...current.changelog, { at: now, note: fmt(t('dossier.logEdited'), { s: t(SECTION_KEY[sec]) }) }].slice(-40) });
 }
 
+type ContextDossier = { topicId: string; name: string; updatedAt: string; md: string; tokens: number; sourceSessions?: string[] };
+
 /** The dossiers of the given topics that exist, rendered for a context. */
-export async function dossiersFor(topicIds: string[]): Promise<{ topicId: string; name: string; updatedAt: string; md: string; tokens: number }[]> {
+export async function dossiersFor(topicIds: string[]): Promise<ContextDossier[]> {
   const bridge = whyBridge();
   if (!bridge || !topicIds.length) return [];
   const summaries = await bridge.dossiers().catch(() => []);
-  const out: { topicId: string; name: string; updatedAt: string; md: string; tokens: number }[] = [];
+  const out: ContextDossier[] = [];
   for (const id of topicIds) {
     const s = summaries.find((x) => x.topicId === id);
     if (!s?.built) continue;
     const d = await bridge.dossier(id).catch(() => null);
     if (!d || dossierEmpty(d)) continue;
     const md = renderDossier(d, s.name);
-    out.push({ topicId: id, name: s.name, updatedAt: d.updatedAt, md, tokens: countTokens(md) });
+    // A filed fact can have no corresponding session. Preserve that uncertainty
+    // so a later re-answer never treats an untraceable summary as independent.
+    const traceable = SECTION_ORDER.every(key => d.sections[key].every(line =>
+      line.src.length > 0 && line.src.every(ref => d.sources[ref]?.session)));
+    const sourceSessions = traceable ? [...new Set(Object.values(d.sources).map(source => source.session))] : undefined;
+    out.push({ topicId: id, name: s.name, updatedAt: d.updatedAt, md, tokens: countTokens(md), sourceSessions });
   }
   return out;
 }

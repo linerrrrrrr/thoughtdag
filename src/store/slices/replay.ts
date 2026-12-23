@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand';
 import { isRunnableKind } from '../../types';
 import { useUiStore } from '../../lib/ui-store';
 import { shownStaleIds } from '../../lib/stale-judge';
-import { buildContext } from '../context-builder';
+import { buildQuestionContext } from '../context-builder';
 import { runNodeGeneration } from '../streaming';
 import { t } from '../../i18n';
 import type { StoreState, ReplaySlice } from '../types';
@@ -48,17 +48,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
       return;
     }
 
-    // Standard context with this node's own Q&A blanked out (same pattern
-    // as editQuestion) — ancestors, highlights, attachments all
-    // resolve exactly like any other generation.
-    const ctx = buildContext(
-      nodeId,
-      nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, question: '', response: '' } } : n)),
-      edges,
-      node.data.excludedAttachmentIds,
-      node.data.includedAttachmentIds,
-      shownStaleIds(get()), useUiStore.getState().explicitContextOnly,
-    );
+    const ctx = buildQuestionContext(node, nodes, edges, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
     const messages = ctx.messages;
     messages.push({ role: 'user', content: node.data.question });
 

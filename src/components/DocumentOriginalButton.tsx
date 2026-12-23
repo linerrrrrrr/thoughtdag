@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import type { Attachment } from '../types';
-import { decodeBytes, loadAttachmentContent, loadDocumentContent, loadNodePdfFile } from '../lib/attachment-vault';
-import { hasNativeOfficeSource } from '../lib/office-formats';
+import { downloadAttachment } from '../lib/attachment-actions';
 import { toast } from '../lib/ui-store';
 import { useT } from '../i18n';
 
@@ -14,18 +13,7 @@ export default function DocumentOriginalButton({ attachment, compact = false }: 
     if (busy) return;
     setBusy(true);
     try {
-      const content = await (hasNativeOfficeSource(attachment) ? loadDocumentContent(attachment)
-        : attachment.type === 'application/pdf' ? loadNodePdfFile(attachment) : loadAttachmentContent(attachment));
-      if (!content && (attachment.size > 0 || attachment.contentInVault)) throw new Error('Missing original');
-      const binary = attachment.opaqueFile || attachment.type.startsWith('image/') || attachment.type === 'application/pdf'
-        || hasNativeOfficeSource(attachment);
-      const data = binary ? decodeBytes(content) : content;
-      const url = URL.createObjectURL(new Blob([data], { type: attachment.type || 'application/octet-stream' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = attachment.name;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadAttachment(attachment);
     } catch {
       toast('error', t('document.originalUnavailable'));
     } finally { setBusy(false); }

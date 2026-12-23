@@ -158,7 +158,7 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
     <svg className="prompt-queue-wire" aria-hidden="true">
       <path d={queueConnectorPath(source, layout.target, dock.anchor.side)} />
     </svg>
-    <div ref={layer} className="prompt-queue-position" style={{ left: origin.x, top: origin.y }} data-queue-side={layout.railSide}
+    <div ref={layer} className="prompt-queue-position" style={{ left: origin.x, top: origin.y }} data-queue-side={layout.railSide} data-queue-owner={ownerId}
       onFocusCapture={() => setFocused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
       <PromptQueue items={items} nodeWidth={width} enabled={state.runtime.enabled} readOnly={disabled} railSide={layout.railSide}
         lockedItemIds={locked} containerRef={root} listRef={list}
@@ -167,6 +167,7 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
         onAdd={() => addPrompt(scope)} onEditStart={() => beginPromptEdit(scope)} onDelete={id => deletePrompt(scope, id)}
         onTextChange={(id, text) => updatePrompt(scope, id, { text })} onModeChange={(id, mode) => updatePrompt(scope, id, { mode })}
         onImportFiles={(id, files) => { void importPromptFiles(scope, id, files); }}
+        resolveAttachment={ref => queueAttachment(ref, useStore.getState().queueResources)}
         onPreviewAttachment={(id, attachmentId) => {
           const ref = attachments(id)?.find(file => file.id === attachmentId);
           if (ref) openAttachment({ kind: 'snapshot', snapshotKey: 'queue:' + ref.resourceRevision, ownerNodeId: ownerId, originNodeId: ownerId },

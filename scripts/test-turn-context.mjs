@@ -29,7 +29,7 @@ await build({
       export { DshSessionCollector } from './lib/adapters/dsh-session';
       export { CodexSessionCollector } from './lib/adapters/codex-session';
       export { turnComposition, thinkingTokens, toolStepIds } from './lib/turn-insight';
-      export { buildContext } from './store/context-builder';
+      export { buildContext, buildQuestionContext } from './store/context-builder';
       export { countTokens } from './utils';`,
     resolveDir: join(ROOT, 'src'),
     loader: 'ts',
@@ -98,6 +98,23 @@ const explicit = buildContext('child', graph(onTurn).nodes, graph(onTurn).edges,
 check('explicit-only matches a clean graph including token totals and sources', JSON.stringify(explicit) === JSON.stringify(bare));
 check('switched on: the execution record with every result reaches it', on.includes('[Execution record') && on.includes('cjk + latin/4'));
 check('switched on: thinking still never reaches it', !on.includes('look at the parser'));
+
+// A tool step which is available downstream is never an input to a new
+// answer on its own node. Keep user-provided files in both channels.
+const file = { id: 'input', type: 'text/plain', name: 'brief.txt', content: 'USER_BRIEF' };
+const photo = { id: 'photo', type: 'image/png', name: 'photo.png', content: 'YWJj', extractedText: 'USER_CAPTION' };
+const legacyStep = { id: 'old-log', type: 'text/plain', name: '⌨️ Shell', content: 'OLD_LOG' };
+const self = { ...onTurn, data: { ...onTurn.data, attachments: [...onTurn.data.attachments, legacyStep, file, photo],
+  includedAttachmentIds: ids, highlightMode: 'filter', responseIndex: 1, responses: ['OLDER_ANSWER', onTurn.data.response] } };
+const before = JSON.stringify(self);
+const again = m.buildQuestionContext(self, [self], [], new Set(), false);
+check('re-answer omits every prior answer and its enabled tools',
+  textOf(again) === '[File: brief.txt]\nUSER_BRIEF\n[Image: photo.png]\nUSER_CAPTION' &&
+  again.sources.map(s => s.attachmentId).join(',') === 'input,photo', textOf(again));
+check('re-answer preserves user images and their provenance', again.images.length === 1 &&
+  again.images[0].data === photo.content && again.imageSources[0].nodeId === self.id);
+check('compiling a new answer does not erase saved records or downstream context',
+  JSON.stringify(self) === before && textOf(buildContext('child', graph(self).nodes, graph(self).edges)).includes('cjk + latin/4'));
 
 // ── the turn bar reads the same state ──
 const cOff = turnComposition(ccTurn.data);

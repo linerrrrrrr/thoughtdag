@@ -78,6 +78,9 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
         ...n.data,
         isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
         codexVisuals: undefined,
+        previousAgentSessions: undefined,
+        recallItems: n.data.recallItems?.map(item => item.dossier
+          ? { ...item, dossier: { ...item.dossier, sourceSessions: undefined } } : item),
         ...activityWithoutMediaData(n.data),
         insertedAnswers: insertedOrigins(n.data),
         attachments: (n.data.attachments ?? []).map(viewerAttachment),

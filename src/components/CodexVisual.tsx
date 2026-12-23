@@ -38,7 +38,7 @@ function previewDocument(html: string, label: string) {
   return head('about:') + `<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><script>${syncTheme}${relaySize}</script></head><body><iframe id="visual-guest" aria-label="${attr(label)}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attr(guest)}"></iframe></body></html>`;
 }
 
-export function CodexVisual({ path, title, html, sourceBounds }: { path: string; title?: string; html?: string; sourceBounds?: string }) {
+export function CodexVisual({ path, title, html, pending, sourceBounds }: { path: string; title?: string; html?: string; pending?: boolean; sourceBounds?: string }) {
   const t = useT();
   const theme = useAppearance(state => state.resolved);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -59,6 +59,9 @@ export function CodexVisual({ path, title, html, sourceBounds }: { path: string;
     window.addEventListener('message', resize);
     return () => window.removeEventListener('message', resize);
   }, [srcDoc]);
+  if (pending) return <p className="text-control text-ink-muted" data-codex-visual-pending data-md-source={sourceBounds} aria-busy="true">
+    {t('md.previewPending')}
+  </p>;
   if (!srcDoc) return <p className="text-control text-ink-muted" data-codex-visual-missing data-md-source={sourceBounds}>
     {t('md.previewUnavailable')} · {title || basenameOf(path)}
   </p>;

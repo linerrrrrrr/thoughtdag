@@ -568,6 +568,7 @@ try {
       .map(node => ({ nodeNumber: node.data.nodeNumber, attachmentId: node.data.attachments[0].id, filePath: node.data.attachments[0].treePath })));
     assert.deepEqual(restoredFiles.sort((a, b) => a.nodeNumber - b.nodeNumber), fileReceipts.map(({ nodeNumber, attachmentId, filePath }) =>
       ({ nodeNumber, attachmentId, filePath })).sort((a, b) => a.nodeNumber - b.nodeNumber));
+    await checkInheritedImage(page);
   }
   assert.equal(codeExecutions, 0);
   assert.deepEqual(errors, []);
@@ -585,6 +586,72 @@ async function assertEventually(check, message) {
   const deadline = Date.now() + 30000;
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(check(), message);
+}
+
+// A parent question already supplied its image to the model. Losing the
+// working copy during that turn or before the next one must not lose answers.
+async function checkInheritedImage(page) {
+  const image = await page.evaluate(async () => {
+    const { buildContentNode } = await import('/src/lib/content.ts');
+    const { openNodeFile } = await import('/src/lib/node-files.ts');
+    const store = window.__store;
+    store.setState({ nodes: [], edges: [], lastNodeNumber: 39 });
+    const parent = buildContentNode('markdown', { x: 0, y: 0 }, { question: 'Review this image' });
+    const content = document.createElement('canvas').toDataURL().split(',')[1];
+    const attachment = { id: crypto.randomUUID(), name: 'image.png', treePath: 'image (3).png',
+      type: 'image/png', size: atob(content).length, content };
+    Object.assign(parent.data, { stepKind: undefined, attachments: [attachment], response: 'Reviewed', responses: ['Reviewed'], responseIndex: 0 });
+    store.getState().setNodes([parent]);
+    const file = await openNodeFile(window.__projects.getState().activeId, parent.id, attachment);
+    return { path: file.path, content, parentId: parent.id, number: store.getState().nodes[0].data.nodeNumber };
+  });
+  assert.ok(path.resolve(image.path).startsWith(root + path.sep));
+  assert.equal(path.basename(image.path), 'image (3).png');
+  const outside = path.join(root, 'moved.png');
+  await page.exposeFunction('moveImageOutsideCanvas', () => rename(image.path, outside));
+  const ask = (question, move = false, exclude = false) => page.evaluate(async ({ question, parentId, move, exclude }) => {
+    const store = window.__store;
+    window.__ui.setState({ toasts: [] });
+    let request;
+    window.desktopAgents.run = async req => {
+      request = req;
+      if (move) await window.moveImageOutsideCanvas();
+      const runId = crypto.randomUUID();
+      setTimeout(() => window.fixtureEvent({ runId, event: { type: 'run_end', how: 'end', text: 'Completed.' } }), 10);
+      return runId;
+    };
+    let id;
+    await store.getState().addQuestion(question, { parentId, excludeAllInheritedAttachments: exclude,
+      execution: { executionKind: 'codex', model: 'codex/codex/test' }, onCreated: created => { id = created; } });
+    const data = store.getState().nodes.find(n => n.id === id).data;
+    return { response: data.response, failed: !!data.generationFailed, request, toasts: window.__ui.getState().toasts };
+  }, { question, parentId: image.parentId, move, exclude });
+
+  const during = await ask('Check the requirements', true);
+  const before = await ask('Anything missing?');
+  assert.deepEqual([during.response, before.response], ['Completed.', 'Completed.']);
+  for (const turn of [during, before]) {
+    assert.equal(turn.failed, false);
+    const parts = turn.request.codexHistory.items.flatMap(item => item.content);
+    assert.deepEqual(parts.filter(p => p.type === 'input_image').map(p => p.image_url), ['data:image/png;base64,' + image.content]);
+    assert.ok(turn.toasts.some(t => t.kind === 'info' && t.message.includes('image (3).png')));
+  }
+  assert.ok(during.request.managedFileDirs?.length);
+  assert.equal(before.request.managedFileDirs, undefined);
+  assert.ok(!JSON.stringify(before.request).includes('image (3).png'));
+  const explicit = await ask('Edit #' + image.number);
+  assert.equal(explicit.request, undefined);
+  assert.equal(explicit.failed, true);
+  assert.ok(explicit.toasts.some(t => t.kind === 'error' && t.message.includes('image (3).png')));
+  const excluded = await ask('Ignore the image', false, true);
+  assert.equal(excluded.failed, false);
+  assert.doesNotMatch(JSON.stringify(excluded.request), /input_image|image\.png/);
+  assert.ok(!existsSync(image.path));
+  await rename(outside, image.path);
+  const restored = await ask('Edit #' + image.number);
+  assert.ok(restored.request.managedFileDirs?.length);
+  assert.equal(restored.failed, false);
+  console.log('PASS inherited image loss before dispatch and during completion, explicit edit, exclusion and restoration.');
 }
 
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex'); }

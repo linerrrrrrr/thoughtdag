@@ -57,7 +57,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
     }
     onClose();
   };
-  useDismissableLayer({ dismissOnFocusOutside: true, open: !!node, refs: header ? [ref, header.trigger] : [ref],
+  useDismissableLayer({ dismissOnFocusOutside: true, dismissOnRightClickOutside: !header, open: !!node, refs: header ? [ref, header.trigger] : [ref],
     restoreFocusRef: header && { get current() { return nodeHeaderFocusTarget(header.card.current); } },
     onDismiss: onClose });
   // Own focus before deferred outside-focus checks from the canvas settle.

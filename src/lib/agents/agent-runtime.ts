@@ -21,7 +21,7 @@
 import type { ContextMessage, ImageAttachment, StreamCallbacks, ToolPrefs } from '../api';
 import type { ModelInfo } from '../use-models';
 import type { AgentRuntime, AgentPermissionMode, AgentTurnOptions, ThoughtData, ThoughtNode } from '../../types';
-import { canResumeTextTurn } from '../context-policy';
+import { canResumeTextTurn, hasPriorAnswer } from '../context-policy';
 import { toast, useUiStore } from '../ui-store';
 import { preferredAgentEffort } from '../agent-effort';
 import { getCanvasStore } from '../../store';
@@ -276,7 +276,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   if (!cwd) return undefined;
   const fresh = { cwd };
   const settings = useUiStore.getState();
-  if (settings.explicitContextOnly) return fresh;
+  if (settings.explicitContextOnly || hasPriorAnswer(child?.data)) return fresh;
   const workspaceRevision = meta?.agentWorkspaceRevisions?.[runtime];
   if (!tail || typeof sessionCwd !== 'string' || !sameHostPath(sessionCwd, cwd)
     || tail.data.agentSession?.workspaceRevision !== workspaceRevision) return fresh;
@@ -721,9 +721,11 @@ export async function agentCallStream(
   const project = currentCanvas();
   const workspaceRevision = project?.agentWorkspaceRevisions?.[target.runtime];
   const explicitOnly = toolPrefs?.explicitContextOnly === true;
+  const turn = nodeId ? store.getState().nodes.find(n => n.id === nodeId)?.data : undefined;
+  const freshSession = explicitOnly || hasPriorAnswer(turn);
   const additionalDirectories = explicitOnly ? [] : agentDirectories(project, cwd);
   const permissionMode = agentPermission(project, target.runtime);
-  if (explicitOnly || (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision))) route = undefined;
+  if (freshSession || (route && (!sameHostPath(route.cwd, cwd) || route.workspaceRevision !== workspaceRevision))) route = undefined;
   // Bind instructions to this turn, independently of the runtime's cwd or
   // extra folders. Keep them out of file material and canvas tool grants.
   const { agentRulesNodeId, agentRulesAttachmentId } = project ?? {};
@@ -771,7 +773,7 @@ export async function agentCallStream(
       native.history.mappings.push({ nodeId: null, revision: await nodeHistoryRevision(materials, ''), itemStart, itemEnd: itemStart + 1, representation: 'messages' });
       native.history.fingerprint = await historyFingerprint(native.history.items, native.instructions);
     }
-    if (!explicitOnly) await selectCodexBase(native.history, native.instructions, sameAccountNodes(), cwd, workspaceRevision);
+    if (!freshSession) await selectCodexBase(native.history, native.instructions, sameAccountNodes(), cwd, workspaceRevision);
   }
   // Continued text sessions inherit their own history, but must receive
   // the current canvas rules even when no ancestor messages are replayed.
@@ -1032,8 +1034,10 @@ export async function adoptAgentTurn(nodeId: string, session: NonNullable<Though
             // footprints are pointers, not contents: an agent turn's tool
             // outputs stay out of downstream context unless brought back by hand
             excludedAttachmentIds: [...new Set([...(n.data.excludedAttachmentIds ?? []), ...(session.runtime === 'codex' && session.nativeHistory?.capture === 'complete' ? [] : agentAtts.map((a) => a.id))])],
-            // the thinking the session file counted, on the version this run answered
-            ...(turn.data.reasoningTokens?.[0] ? { reasoningTokens: Object.assign([...(n.data.reasoningTokens ?? [])], { [n.data.responseIndex]: turn.data.reasoningTokens[0] }) } : {}),
+            // During a re-answer the selected index still belongs to the old version.
+            ...(turn.data.reasoningTokens?.[0] ? { reasoningTokens: Object.assign([...(n.data.reasoningTokens ?? [])], {
+              [n.data.isLoading ? n.data.responses.length : n.data.responseIndex]: turn.data.reasoningTokens[0],
+            }) } : {}),
             importSource: turn.data.importSource,
             // A matched transport prompt includes canvas rules that are not
             // part of the question shown or restored by the editor.

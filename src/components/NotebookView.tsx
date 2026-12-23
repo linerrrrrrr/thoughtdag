@@ -4,6 +4,7 @@ import type { Attachment } from '../types';
 import { loadAttachmentContent } from '../lib/attachment-vault';
 import { fence, parseNotebook, type NotebookOutput, type ParsedNotebook } from '../lib/notebook';
 import { Markdown } from './Markdown';
+import { AttachmentImage } from './AttachmentMenu';
 import { useT } from '../i18n';
 
 // The original view for a notebook: its cells as the author left them —
@@ -19,8 +20,8 @@ function Output({ o }: { o: NotebookOutput }) {
   if (o.kind === 'text') return <pre className={`${outputBox} border-l-2 border-line pl-3 text-ink-muted`}>{o.text.replace(/\n+$/, '')}</pre>;
   if (o.kind === 'error') return <pre className={`${outputBox} border-l-2 border-danger pl-3 text-danger`}>{o.text}</pre>;
   // figures keep a white ground: plots are drawn for paper, often transparent
-  if (o.kind === 'image') return <img src={`data:${o.mimeType};base64,${o.data}`} alt={o.label} className="max-w-full rounded-content border border-line/60 bg-white" />;
-  if (o.kind === 'vector') return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(o.svg)}`} alt={o.label} className="max-w-full rounded-content border border-line/60 bg-white" />;
+  if (o.kind === 'image') return <AttachmentImage src={`data:${o.mimeType};base64,${o.data}`} alt={o.label} className="max-w-full rounded-content border border-line/60 bg-white" />;
+  if (o.kind === 'vector') return <AttachmentImage src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(o.svg)}`} alt={o.label} className="max-w-full rounded-content border border-line/60 bg-white" />;
   return <p className="text-control text-ink-faint italic">{t('reader.notebookInteractive')}</p>;
 }
 

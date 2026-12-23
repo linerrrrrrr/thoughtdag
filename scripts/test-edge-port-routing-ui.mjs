@@ -228,7 +228,9 @@ try {
   await settle();
   check('fixed input layouts retain their specified ports instead of being overridden by automatic routing');
 
-  const dragPoint = await page.locator('.react-flow__node[data-id="target"] [data-node-details-header]').evaluate(header => {
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId('source'));
+  const target = page.locator('.react-flow__node[data-id="target"]');
+  const dragPoint = await target.locator('[data-node-details-header]').evaluate(header => {
     const r = header.getBoundingClientRect();
     for (const y of [r.top + 4, r.bottom - 4]) for (const x of [r.left + r.width * 0.4, r.left + r.width * 0.6]) {
       const hit = document.elementFromPoint(x, y);
@@ -237,22 +239,32 @@ try {
     throw new Error('No unblocked header drag point');
   });
   const scale = (await geometry())[0].scale;
+  const beforeMove = await target.boundingBox();
   await page.mouse.move(dragPoint.x, dragPoint.y);
   await page.mouse.down();
   await page.mouse.move(dragPoint.x + 188 * scale, dragPoint.y - 390 * scale, { steps: 16 });
-  await page.waitForFunction(() => window.__rf.getNode('target')?.dragging === true);
+  // The live move is painted before its position is committed to the graph.
+  await page.waitForFunction(({ x, y, scale }) => {
+    const box = document.querySelector('.react-flow__node[data-id="target"]').getBoundingClientRect();
+    return box.x > x + 150 * scale && box.y < y - 350 * scale;
+  }, { ...beforeMove, scale });
   await page.mouse.up();
   await settle();
   const moved = (await geometry()).find(route => route.id === 'download');
   assert.equal(moved.sourceHandle, 'out-right'); assert.equal(moved.targetHandle, 'in-left');
   assertRoute(moved, 28);
   assert.deepEqual((await graph()).edges, original.edges, 'dragging a card must not rewrite edge semantics or persisted handle aliases');
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['target']);
   record('drag-released', await geometry());
   check('a real header drag recomputes port orientation on release and keeps the wire attached');
 
   const source = page.locator('.react-flow__node[data-id="source"]');
   const beforeResize = await source.boundingBox();
   const resizePoint = { x: beforeResize.x + beforeResize.width, y: beforeResize.y + beforeResize.height * 0.65 };
+  await page.mouse.click(resizePoint.x, resizePoint.y);
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), [], 'A click on an outside resize handle only clears selection');
+  near((await source.boundingBox()).width, beforeResize.width, 'A stationary press cannot resize');
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId('target'));
   await page.mouse.move(resizePoint.x, resizePoint.y);
   await page.mouse.down();
   await page.mouse.move(resizePoint.x + 70 * scale, resizePoint.y, { steps: 8 });
@@ -260,6 +272,7 @@ try {
   await settle();
   const afterResize = await source.boundingBox();
   assert.ok(afterResize.width > beforeResize.width + 50 * scale, 'the actual right resize handle changes card width');
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['source']);
   const resized = (await geometry()).find(route => route.id === 'download');
   assertRoute(resized, 28);
   assert.notEqual(resized.d, moved.d, 'resizing redraws the route against the measured card boundary');

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { Handle, Position, useStore as useFlowStore, useUpdateNodeInternals } from '@xyflow/react';
+import { Handle, Position, useStore as useFlowStore } from '@xyflow/react';
+import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import type { ThoughtData } from '../types';
 import { fmt, useT } from '../i18n';
 import { overviewRulerMarks, overviewRulerTicks, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
@@ -83,7 +84,7 @@ export default function OverviewRuler({ id, data, textSurface }: { id: string; d
     if (ruler) return observeRulerLayout(ruler, marks, textSurface, setLayout);
   }, [marks, textSurface]);
   const connectable = useFlowStore(state => state.nodesConnectable && state.nodeLookup.get(id)?.connectable !== false);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useBatchedNodeInternals();
   useEffect(() => {
     let active = true;
     for (const att of data.attachments ?? []) {

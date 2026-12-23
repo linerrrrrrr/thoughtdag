@@ -11,6 +11,7 @@ import { fileIconFor, fileKindIcons } from '../lib/content-icons';
 import { fileIdentity, fileSizeLabel } from '../lib/file-identity';
 import type { CanvasFileEntry, CanvasFileInfo } from '../lib/managed-document-file';
 import { navigateActionMenu } from '../lib/menu-keyboard';
+import { placeContextMenu } from '../lib/anchored-menu';
 import { uiRect, uiViewport } from '../lib/ui-scale';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { isImeComposing } from '../utils';
@@ -30,19 +31,6 @@ interface MenuProps {
   onClose: () => void;
 }
 
-function placeMenu(menu: HTMLElement, x: number, y: number, reserveSide = false) {
-  const viewport = uiViewport(), rect = uiRect(menu);
-  if (x + rect.width + 8 > viewport.width && x - rect.width >= 8) x -= rect.width;
-  if (y + rect.height + 8 > viewport.height && y - rect.height >= 8) y -= rect.height;
-  // Leave room for Open with before the pointer enters the menu so the
-  // trigger stays still while the user moves into the adjacent submenu.
-  if (reserveSide && x < rect.width + 8 && x + 2 * rect.width + 8 > viewport.width) {
-    x = x + rect.width / 2 < viewport.width / 2 ? viewport.width - 2 * rect.width - 8 : rect.width + 8;
-  }
-  menu.style.left = Math.max(8, Math.min(x, viewport.width - rect.width - 8)) + 'px';
-  menu.style.top = Math.max(8, Math.min(y, viewport.height - rect.height - 8)) + 'px';
-}
-
 export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseApp, tree, onAction, onClose }: MenuProps) {
   const t = useT();
   const menu = useRef<HTMLDivElement>(null), choices = useRef<HTMLDivElement>(null);
@@ -58,7 +46,7 @@ export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseAp
   useLayoutEffect(() => {
     const place = () => {
       if (!menu.current) return;
-      placeMenu(menu.current, target.x, target.y, !target.folder);
+      placeContextMenu(menu.current, target.x, target.y, !target.folder);
       if (choices.current && trigger.current) {
         const anchor = uiRect(menu.current), child = uiRect(choices.current), viewport = uiViewport();
         const left = anchor.right + child.width <= viewport.width - 7 ? anchor.right : anchor.left - child.width;

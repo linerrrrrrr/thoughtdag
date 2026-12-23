@@ -11,8 +11,9 @@ import { LARGE_PDF_BYTES } from './large-pdf-jobs';
 import { fileEditPreview } from './document-edit-preview';
 import { managedDocumentFile, probeManagedDocuments, type ManagedFileKey, type ManagedFileState } from './managed-document-file';
 import { toast } from './ui-store';
+import { isToolStep } from './turn-insight';
 
-export const isFileMaterial = (att: Attachment) => !att.op && !/^(tool: |🔧|⌨️)/.test(att.name);
+export const isFileMaterial = (att: Attachment) => !isToolStep(att);
 export const hasNodeFileHost = () => diskStorageNamespace() !== 'browser' || !!window.desktopAgents?.managedDocument;
 const identity = (key: ManagedFileKey) => JSON.stringify([key.canvasId, key.nodeId, key.attachmentId]);
 const tracked = new Map<string, { key: ManagedFileKey; file: ManagedFileState; attachment: Attachment }>();

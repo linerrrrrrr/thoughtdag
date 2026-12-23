@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { useStore as useFlowStore, useStoreApi, useUpdateNodeInternals } from '@xyflow/react';
 import { useStore } from '../store';
-import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
+import { applyObjectSelection, toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
 import { hasSelectionModifier } from '../lib/canvas-selection';
 import { condenseGuard } from '../lib/condense-guard';
 import { rememberGeometryPick } from '../lib/canvas-geometry-session';
@@ -40,6 +40,8 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
   };
   const start = (event: PointerEvent<HTMLButtonElement>, edge: ResizeEdge) => {
     if (event.button !== 0 || gesture.current || unavailable || multi || condenseGuard()) return;
+    // A press used to dismiss another node can still turn into a real resize.
+    const deferPick = event.defaultPrevented;
     event.preventDefault();
     event.stopPropagation();
     // Decide at press time so changing modifiers mid-drag cannot toggle the object.
@@ -53,10 +55,18 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
     if (!original || original.selectable === false) return;
     const target = event.currentTarget;
     const pointerId = event.pointerId;
+    const pick = () => {
+      target.focus({ preventScroll: true });
+      if (!selected) {
+        useCanvasEditing.getState().detachSelectionRegion();
+        applyObjectSelection([id], []);
+      }
+      setActive(edge);
+    };
     const { transform, snapGrid, snapToGrid } = flow.getState();
     const resize = startCanvasResize({ flow, originals: [basisFor(original, transform[2])], edge, primaryId: id,
       overviewIds: overview ? new Set([id]) : undefined, grid: snapToGrid ? snapGrid : undefined,
-      pointer: { x: event.clientX, y: event.clientY }, finish: () => {
+      pointer: { x: event.clientX, y: event.clientY }, onEngage: deferPick ? pick : undefined, finish: () => {
         gesture.current = null;
         setActive(null);
         if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
@@ -64,14 +74,8 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
       } });
     if (!resize) return;
     gesture.current = { pointerId, resize };
-    target.focus({ preventScroll: true });
     target.setPointerCapture(pointerId);
-    if (!selected) {
-      useCanvasEditing.getState().detachSelectionRegion();
-      state.setSelectedNodeId(id);
-      if (state.edges.some(e => e.selected)) state.setEdges(state.edges.map(e => e.selected ? { ...e, selected: false } : e));
-    }
-    setActive(edge);
+    if (!deferPick) pick();
   };
   const move = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = gesture.current;

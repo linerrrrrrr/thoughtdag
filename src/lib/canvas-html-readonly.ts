@@ -43,6 +43,9 @@ function asLabel(element: HTMLElement, text?: string) {
 export function applyReadonlyCanvas(root: ParentNode) {
   for (const template of root.querySelectorAll('template')) applyReadonlyCanvas(template.content);
   for (const hit of root.querySelectorAll(Object.values(readonlyOmissions).join(','))) hit.remove();
+  for (const image of root.querySelectorAll('img[aria-haspopup="menu"]')) {
+    for (const attribute of ['aria-haspopup', 'aria-expanded', 'aria-keyshortcuts', 'tabindex']) image.removeAttribute(attribute);
+  }
   for (const surface of root.querySelectorAll('[data-markdown-edit-surface]')) {
     for (const attribute of ['data-markdown-edit-surface', 'tabindex', 'role', 'aria-label', 'aria-keyshortcuts']) surface.removeAttribute(attribute);
     surface.removeAttribute('data-cursor');

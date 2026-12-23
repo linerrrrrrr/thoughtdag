@@ -211,11 +211,14 @@ try {
   const secondMarkdownTick = marks('note').last();
   const markdownScroll = card('note').locator('[data-content-body]');
   await markdownScroll.evaluate(el => { el.scrollTop = 0; });
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId('file'));
   const tick = await secondMarkdownTick.boundingBox();
   const x = tick.x + tick.width / 2, y = tick.y + tick.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 70, y, { steps: 7 });
+  await page.waitForFunction(() => document.body.classList.contains('tdag-connecting'));
+  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
   await page.mouse.move(x, y, { steps: 7 });
   await page.mouse.up();
   assert.equal(await markdownScroll.evaluate(el => el.scrollTop), 0, 'Returning a wire to its starting tick must not navigate');
@@ -285,10 +288,13 @@ try {
   await reader.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'file');
   await secondMarkdownTick.click();
+  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
+  assert.equal(await reader.count(), 0, 'A first click on a different card only clears selection');
+  await secondMarkdownTick.click();
   const readingSurface = page.locator('[data-reader-docked] [data-reader-highlight-content]');
   await assertInReadingViewport(latePassage(readingSurface));
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'note',
-    'Opening a docked ruler jump must override an earlier selection of another material');
+    'The next ruler click opens the requested material');
   await marks('note').first().click();
   await assertInReadingViewport(passage(readingSurface, '起始观测'));
   await sectionTicks.last().click();

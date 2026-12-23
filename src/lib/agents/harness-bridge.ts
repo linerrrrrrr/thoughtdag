@@ -1,7 +1,7 @@
 // Host integration shared by native agent execution and the embedded harness.
 import type { StoreApi } from 'zustand';
 import type { StoreState } from '../../store/types';
-import { canResumeTextTurn } from '../context-policy';
+import { canResumeTextTurn, hasPriorAnswer } from '../context-policy';
 import { useUiStore } from '../ui-store';
 import { carriesContext, isStructuralEdge, walkUpAncestors } from '../graph';
 
@@ -111,6 +111,7 @@ export async function harnessOutbound(nodeId: string | undefined, model: string 
   if (!nodeId) return base;
   try {
     const { nodes, edges } = store.getState();
+    if (hasPriorAnswer(nodes.find(n => n.id === nodeId)?.data)) return base;
     const incoming = edges.filter((e) => e.target === nodeId && carriesContext(e));
     if (incoming.length === 1 && isStructuralEdge(incoming[0])) {
       const parentId = incoming[0].source;

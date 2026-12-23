@@ -14,6 +14,7 @@ import {
 } from '../lib/runnable-node';
 import { runnableOutputPreview } from '../lib/runnable-output';
 import RunnableCodeEditor from './RunnableCodeEditor';
+import { AttachmentImage } from './AttachmentMenu';
 import RunnableEnvironmentPanel from './RunnableEnvironmentPanel';
 import './RunnableNode.css';
 
@@ -24,7 +25,7 @@ export function RunnableOutput({ output, fallback }: { output?: RunOutput[]; fal
   const t = useT();
   const preview = runnableOutputPreview(output, fallback);
   return <>{preview.items.map((item, index) => {
-    if (item.kind === 'image') return <img key={index} className="runnable-output-image" src={`data:${item.mime};base64,${item.data}`} alt={t('runnable.figure')} />;
+    if (item.kind === 'image') return <AttachmentImage key={index} className="runnable-output-image" src={`data:${item.mime};base64,${item.data}`} alt={t('runnable.figure')} />;
     if (item.kind === 'html') {
       const html = DOMPurify.sanitize(item.html, {
         ALLOWED_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'div', 'span', 'p', 'pre', 'code', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li'],

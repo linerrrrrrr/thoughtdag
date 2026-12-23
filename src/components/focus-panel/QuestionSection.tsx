@@ -104,9 +104,10 @@ export default function QuestionSection({
     const branches = finishBranchDrafts(nodeId, 'submit');
     if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(draftKey, '');
-    if (!canResend && !branches.changed && !executionDraft.pending && editValue.trim() === question) { setEditing(nodeId, false); return; }
-    if (isHuman) submitHumanTurn(nodeId, editValue.trim());
-    else {
+    if (isHuman) {
+      if (!branches.changed && editValue.trim() === question) { setEditing(nodeId, false); return; }
+      submitHumanTurn(nodeId, editValue.trim());
+    } else {
       editQuestion(nodeId, editValue.trim(), executionDraft.pending);
       executionDraft.clear();
     }

@@ -72,12 +72,29 @@ function sharedLength(left, right, tolerance = 2) {
 try {
   buildSync({ entryPoints: ['src/lib/edge-path.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundle,
     define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' }, logLevel: 'silent' });
-  const { routeEdge, createEdgeRoutingContext, normalizeEdgeRoutingSettings } = await import(pathToFileURL(bundle).href);
+  const { routeEdge, createEdgeRoutingContext, createEdgeRoutingPlanner, normalizeEdgeRoutingSettings } = await import(pathToFileURL(bundle).href);
   const vertical = (cards, routeMode, options) => {
     const [s, t] = cards;
     return routeEdge(s.position.x + s.measured.width / 2, s.position.y + s.measured.height, 'bottom',
       t.position.x + t.measured.width / 2, t.position.y, 'top', s.id, t.id, cards, routeMode, options);
   };
+  test('editing reuses the route plan until card geometry, lanes or settings change', () => {
+    const plan = createEdgeRoutingPlanner();
+    const cards = [node('s', 0, 0), node('t', 0, 400), node('far', 9000, 400)];
+    const edges = ['t', 'far'].map(target => ({ id: target, source: 's', target, sourceHandle: 'continue', targetHandle: 'top' }));
+    const initial = plan(cards, edges);
+    assert.equal(plan(cards.map(n => ({ ...n, selected: true, data: { ...n.data, isEditing: true } })),
+      edges.map(edge => ({ ...edge, selected: true }))), initial);
+    const moved = cards.map(n => n.id === 'far' ? { ...n, position: { x: 9050, y: 430 } } : n);
+    const shifted = plan(moved, edges);
+    assert.notEqual(shifted, initial);
+    const rewired = [edges[0], { ...edges[1], source: 't' }];
+    const single = plan(moved, rewired);
+    assert.notEqual(single, shifted);
+    assert.deepEqual(single, createEdgeRoutingContext(moved, rewired));
+    assert.notEqual(plan(moved, rewired, { avoidObstacles: false }), single);
+    assert.notEqual(createEdgeRoutingPlanner()(cards, edges), initial);
+  });
   test('aligned chain is straight and flows downward', () => {
     const cards = [node('s', 0, 0), node('t', 0, 400)];
     const points = clear(vertical(cards), cards);

@@ -9,9 +9,11 @@ import { openLocalPath, revealLocalPath as reveal } from '../lib/local-path';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { screenToUi, uiRect, uiViewport } from '../lib/ui-scale';
+import { isViewerMode } from '../lib/viewer-mode';
+import { HtmlAppPreview } from './HtmlAppPreview';
 import './ConversationLink.css';
 
-interface Preview { target: LocalTarget; text: string; truncated: boolean }
+interface Preview { target: LocalTarget; text: string; truncated: boolean; html: boolean }
 
 function FilePreview({ value, onClose }: { value: Preview; onClose: () => void }) {
   const identity = fileIdentity(value.target.path);
@@ -19,23 +21,26 @@ function FilePreview({ value, onClose }: { value: Preview; onClose: () => void }
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const selected = useRef<HTMLSpanElement>(null);
-  useDismissableLayer({ open: true, refs: [ref], onDismiss: onClose, modal: true });
+  const { isTopLayer } = useDismissableLayer({ open: true, refs: [ref], onDismiss: onClose, modal: true });
+  const { target: { path, hash, line }, html } = value;
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('[data-file-preview-close]')?.focus();
     selected.current?.scrollIntoView({ block: 'center' });
   }, []);
   return createPortal(<div data-type-surface="portal" className="file-preview-backdrop nodrag nopan" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
-    <div ref={ref} className="file-preview" role="dialog" aria-modal="true" aria-label={t('local.preview')} data-file-preview>
+    <div ref={ref} className="file-preview" role="dialog" aria-modal="true" aria-label={t('local.preview')} data-file-preview data-file-html={html || undefined}>
       <header>
         <Icon size={17} />
-        <div className="file-preview-heading"><strong>{basenameOf(value.target.path)}</strong><span data-tooltip={value.target.path} data-tooltip-overflow>{value.target.path}</span></div>
-        <button type="button" aria-label={t('local.reveal')} onClick={() => void reveal(value.target.path)}><FolderOpen size={17} /></button>
+        <div className="file-preview-heading"><strong>{basenameOf(path)}{hash}</strong><span data-tooltip={path} data-tooltip-overflow>{path}</span></div>
+        <button type="button" aria-label={t('local.reveal')} onClick={() => void reveal(path)}><FolderOpen size={17} /></button>
         <button type="button" aria-label={t('common.close')} data-file-preview-close onClick={onClose}><X size={18} /></button>
       </header>
-      {value.truncated && <div className="file-preview-notice">{t('local.previewTruncated')}</div>}
-      <pre tabIndex={0} className="file-preview-content" aria-label={basenameOf(value.target.path)}>{value.text.split('\n').map((line, i) =>
-        <span key={i} ref={i + 1 === value.target.line ? selected : undefined} data-file-line={i + 1} data-selected={i + 1 === value.target.line || undefined}><span aria-hidden="true">{i + 1}</span><code>{line || ' '}</code></span>,
-      )}</pre>
+      {value.truncated && <div className="file-preview-notice">{t(html ? 'local.htmlIncomplete' : 'local.previewTruncated')}</div>}
+      {html && !value.truncated && <HtmlAppPreview canvas={false} source={value.text} enabled
+        link={{ hash: hash ?? '', onEscape: () => { if (isTopLayer()) onClose(); } }} />}
+      {!html && <pre tabIndex={0} className="file-preview-content" aria-label={basenameOf(path)}>{value.text.split('\n').map((text, i) =>
+        <span key={i} ref={i + 1 === line ? selected : undefined} data-file-line={i + 1} data-selected={i + 1 === line || undefined}><span aria-hidden="true">{i + 1}</span><code>{text || ' '}</code></span>,
+      )}</pre>}
     </div>
   </div>, document.body);
 }
@@ -48,7 +53,7 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
   const linkHref = target ? localFileHref(target) : href;
   let hint = title?.trim();
   if (target) {
-    const location = [target.path, target.line, target.column].filter(Boolean).join(':');
+    const location = [target.path, target.line, target.column].filter(Boolean).join(':') + (target.hash ?? '');
     const label = labelText ?? (typeof props.children === 'string' ? props.children : '');
     const distinctTitle = hint && hint !== label && hint !== target.path && hint !== location;
     if (!distinctTitle) hint = location;
@@ -62,7 +67,8 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
   const pending = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useDismissableLayer({ open: !!point, refs: [menu], restoreFocusRef: anchor, onDismiss: () => setPoint(null), dismissOnFocusOutside: true });
+  useDismissableLayer({ open: !!point, refs: [menu], restoreFocusRef: anchor, onDismiss: () => setPoint(null),
+    dismissOnFocusOutside: true, dismissOnRightClickOutside: true });
   useEffect(() => { if (point) menu.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [point]);
   const run = async (action: 'open' | 'reveal') => {
     if (!target) { if (href) window.open(href, '_blank', 'noopener,noreferrer'); return; }
@@ -72,8 +78,9 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
     try {
       if (action === 'reveal') await reveal(target.path);
       else {
-        const result = await openLocalPath(target.path, { preview: true });
-        if (alive.current && result) setPreview({ target, ...result });
+        const html = !isViewerMode && !target.line && /\.html?$/i.test(target.path);
+        const result = await openLocalPath(target.path, { preview: html ? 'html' : true });
+        if (alive.current && result) setPreview({ target, html, ...result });
       }
     } finally { pending.current = false; if (alive.current) setBusy(false); }
   };
@@ -110,7 +117,7 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
         buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
       }}>
-      {target && <div className="conversation-link-menu-path" data-tooltip={target.path}>{basenameOf(target.path)}{target.line ? `:${target.line}` : ''}</div>}
+      {target && <div className="conversation-link-menu-path" data-tooltip={target.path}>{basenameOf(target.path)}{target.hash}{target.line ? `:${target.line}` : ''}</div>}
       <button type="button" role="menuitem" onClick={() => action(() => void run('open'))}>{target ? <FileText size={15} /> : <ExternalLink size={15} />}{t(target ? 'local.open' : 'local.openLink')}</button>
       {target && <>
         <button type="button" role="menuitem" onClick={() => action(() => void run('reveal'))}><FolderOpen size={15} />{t('local.reveal')}</button>

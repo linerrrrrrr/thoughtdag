@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useContext, type CSSProperties } from 'react';
 import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
-import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { useReactFlow, type NodeProps } from '@xyflow/react';
+import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Ellipsis, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Square, Trash2, UserRound, Pencil } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 
@@ -83,6 +84,21 @@ const isGeometryControl = (target: EventTarget | null) => target instanceof Elem
   && !!target.closest('.react-flow__resize-control, .react-flow__controls, [data-conversation-divider]');
 const stopMenuEvent = (event: React.SyntheticEvent) => event.stopPropagation();
 
+// Publish the cards measured in one frame together. A separate store write
+// per card would lay out the entire graph again for each new height.
+let pendingHeights: Map<string, () => number | undefined> | undefined;
+function queueContentHeight(id: string, measure: () => number | undefined) {
+  if (!pendingHeights) {
+    pendingHeights = new Map();
+    requestAnimationFrame(() => {
+      const batch = pendingHeights;
+      pendingHeights = undefined;
+      if (batch?.size) useStore.getState().normalizeNodeContentHeights(batch);
+    });
+  }
+  pendingHeights.set(id, measure);
+}
+
 export default function ThoughtNode({ id, data, selected, width, height }: NodeProps<ThoughtNodeType>) {
   // Actions are stable references: selecting them one by one (instead of a
   // bare useStore() destructure) means this card no longer re-renders on
@@ -96,7 +112,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const setEditingResponse = useStore((s) => s.setEditingResponse);
   const editResponse = useStore((s) => s.editResponse);
   const setSelectedNodeId = useStore((s) => s.setSelectedNodeId);
-  const selectedNodeId = useStore((s) => s.selectedNodeId);
+  const isSelected = useStore(s => s.selectedNodeId === id) || selected;
   const filesPending = useNodeFilesPending(id);
   const rerunNode = useStore((s) => s.rerunNode);
   const t = useT();
@@ -180,7 +196,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // Glyph tier: the node collapses to one seal — the thinking's skeleton
   const glyphTier = zoomTier === 'glyph' && zoomedOut;
   // Handles move to hug the seal at glyph tier — tell React Flow to re-measure
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useBatchedNodeInternals();
   useEffect(() => {
     if (!ownsResizeMeasurement(nodeRef.current, id)) updateNodeInternals(id);
   }, [glyphTier, zoomedOut, isCollapsed, metadataEditing, configuredWidth, configuredHeight, connectionLayout, id, updateNodeInternals]);
@@ -200,7 +216,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       || previous.responseIndex !== data.responseIndex || previous.width !== configuredWidth) {
       contentCeiling.current = { question: data.question, response: data.response, responseIndex: data.responseIndex, width: configuredWidth, height: 0 };
     }
-    const normalize = () => useStore.getState().normalizeNodeContentHeight(id, () => {
+    const measure = () => {
       if (ownsResizeMeasurement(root, id)) {
         // The visible width may still belong to the preview. A background
         // content update must cap saved geometry against its committed width.
@@ -216,13 +232,18 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       const ceiling = contentCeiling.current!;
       ceiling.height = Math.max(ceiling.height, 240, measured);
       return ceiling.height;
-    });
+    };
     let frame: number | undefined;
-    const scheduleNormalization = () => {
+    const cancelNormalization = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
+      if (pendingHeights?.get(id) === measure) pendingHeights.delete(id);
+    };
+    const scheduleNormalization = () => {
+      cancelNormalization();
       // Let the split and its footer finish reflowing before retaining a height ceiling.
       frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => { frame = undefined; normalize(); });
+        frame = undefined;
+        queueContentHeight(id, measure);
       });
     };
     const observer = new ResizeObserver(scheduleNormalization);
@@ -231,7 +252,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     scheduleNormalization();
     return () => {
       observer.disconnect();
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelNormalization();
       unregister();
     };
   }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, isWaitingUpstream, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, configuredHeight, connectionLayout]);
@@ -263,7 +284,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // React Flow mounts new nodes visibility:hidden until measured, so the
   // textarea's autoFocus fires against a hidden element and is dropped.
   // Re-focus an explicitly opened first question after measurement. Idle
-  // empty nodes must not claim focus when zoom or viewport culling remounts them.
+  // empty nodes must not claim focus when zoom restores the full card.
   useEffect(() => {
     if ((!isAwaitingAsk && !isAwaitingHuman) || !questionEditActive) return;
     const focusAtActivation = document.activeElement;
@@ -351,8 +372,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     const branches = finishBranchDrafts(id, 'submit');
     if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(questionEditKey, '');
-    if (!canResend && !branches.changed && !executionDraft.pending && editValue.trim() === data.question) { setEditing(id, false); return; }
     if (isHuman) {
+      if (!branches.changed && editValue.trim() === data.question) { setEditing(id, false); return; }
       // Human turn: record the question only — no generation on this node;
       // downstream prompt steps answer (and the cascade advances).
       submitHumanTurn(id, editValue.trim());
@@ -542,10 +563,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         });
       }}
       className={glyphTier
-        ? `animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${selected || selectedNodeId === id ? 'glyph-selected ' : ''}`
+        ? `animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${isSelected ? 'glyph-selected ' : ''}`
         : `thought-node conversation-node relative flex flex-col rounded-node animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${zoomedOut ? 'map-node ' : ''}${condenseLit ? 'condense-lit ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${isWaitingUpstream ? 'opacity-60 ' : ''}${
         isHuman ? 'human-node' : isStart ? 'root-node' : 'conversation-step-node'
-      } ${data.isLoading ? 'loading-border' : ''} ${selected || selectedNodeId === id ? 'node-selected' : ''} ${isDropTarget ? 'node-drop-target' : ''}`}
+      } ${data.isLoading ? 'loading-border' : ''} ${isSelected ? 'node-selected' : ''} ${isDropTarget ? 'node-drop-target' : ''}`}
       onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
       onDrop={(e) => {
         e.preventDefault();
@@ -557,7 +578,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDropTarget(true); }}
       onDragLeave={() => setIsDropTarget(false)}
     >
-      {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview={overview} />}
+      {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview={overview} />}
       {data.focusRole === 'down' && !glyphTier && (
         // Context Focus: floating corner tag — the card may have no meta
         // row yet (unanswered follow-up), so it cannot live there

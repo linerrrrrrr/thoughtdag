@@ -211,33 +211,40 @@ export const createHistorySlice: StateCreator<StoreState, [], [], HistorySlice> 
     get().pushHistory();
   },
 
-  normalizeNodeContentHeight: (nodeId, requested) => {
+  normalizeNodeContentHeight: (nodeId, requested) =>
+    get().normalizeNodeContentHeights(new Map([[nodeId, requested]])),
+
+  normalizeNodeContentHeights: limits => {
     const state = get();
-    const live = state.nodes.find(node => node.id === nodeId);
-    if (!live) return;
     const active = state.history[state.historyIndex];
-    const historical = active?.nodes.find(node => node.id === nodeId);
-    // A natural height or an explicitly retained size already fits the store's
-    // constraints. Only read layout if either the live card or its active undo
-    // snapshot could be clamped by the measured ceiling.
-    if (typeof requested === 'function' && !canShrinkToContent(live) && !canShrinkToContent(historical)) return;
-    const limit = typeof requested === 'function' ? requested() : requested;
-    if (limit === undefined || !Number.isFinite(limit) || limit <= 0) return;
-    const normalized = clampContentHeight(live, limit);
-    let history = state.history;
-    // The limit describes the current prose at its current width. Only
-    // that active snapshot can share it; older turns are measured on restore.
-    if (active && historical && historical.width === live.width && historical.style?.width === live.style?.width) {
-      const clamped = historical === live ? normalized : clampContentHeight(historical, limit);
-      if (clamped !== historical && sameContent(historical.data, live.data)) {
-        history = history.slice();
-        history[state.historyIndex] = { ...active,
-          nodes: active.nodes.map(node => node.id === nodeId ? clamped : node) };
+    const snapshot = new Map(active?.nodes.map(node => [node.id, node]));
+    const changed = new Map<string, ThoughtNode>();
+    const historyChanges = new Map<string, ThoughtNode>();
+    for (const live of state.nodes) {
+      const requested = limits.get(live.id);
+      if (requested === undefined) continue;
+      const historical = snapshot.get(live.id);
+      // Skip layout reads for natural heights and explicitly retained sizes.
+      if (typeof requested === 'function' && !canShrinkToContent(live) && !canShrinkToContent(historical)) continue;
+      const limit = typeof requested === 'function' ? requested() : requested;
+      if (limit === undefined || !Number.isFinite(limit) || limit <= 0) continue;
+      const normalized = clampContentHeight(live, limit);
+      if (normalized !== live) changed.set(live.id, normalized);
+      // Only the active undo snapshot with matching width and prose can share this limit.
+      if (historical && historical.width === live.width && historical.style?.width === live.style?.width) {
+        const clamped = historical === live ? normalized : clampContentHeight(historical, limit);
+        if (clamped !== historical && sameContent(historical.data, live.data)) historyChanges.set(live.id, clamped);
       }
     }
     // Zustand persist schedules a save even when a set updater returns its input.
-    if (normalized === live && history === state.history) return;
-    set({ nodes: normalized === live ? state.nodes : state.nodes.map(node => node.id === nodeId ? normalized : node), history });
+    if (!changed.size && !historyChanges.size) return;
+    const nodes = changed.size ? state.nodes.map(node => changed.get(node.id) ?? node) : state.nodes;
+    let history = state.history;
+    if (historyChanges.size) {
+      history = history.slice();
+      history[state.historyIndex] = { ...active, nodes: active.nodes.map(node => historyChanges.get(node.id) ?? node) };
+    }
+    set({ nodes, history });
   },
 
   undo: () => {

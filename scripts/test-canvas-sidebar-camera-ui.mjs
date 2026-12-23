@@ -29,9 +29,11 @@ const frames = (viewer = page) => viewer.evaluate(() => new Promise(done => requ
 const canvas = page.locator('.react-flow');
 const dock = page.locator('[data-reader-docked]');
 const details = page.locator('[data-focus-panel]');
-const openReader = () => page.locator('[data-open-export-reader="material"]').click();
+// A pointer press on another card first dismisses a selection. Keyboard
+// activation keeps the witness selected while testing the camera alone.
+const openReader = () => page.locator('[data-open-export-reader="material"]').press('Enter');
 const closeReader = () => page.locator('[data-material-reader-close]').click();
-const openDetails = () => page.locator('[data-node-details="target"]:visible').first().click();
+const openDetails = () => page.locator('[data-node-details="target"]:visible').first().press('Enter');
 const closeDetails = () => page.locator('[data-node-details-close]').click();
 const textBounds = (id = 'target') => page.locator(`.react-flow__node[data-id="${id}"] [data-node-name]`).evaluate(element => {
   const range = document.createRange();
@@ -164,17 +166,17 @@ try {
       await frames();
       await closeDetails();
     }));
-    assert.equal(await page.locator('.react-flow__node[data-id="distant"]').count(), 0);
+    assert.ok((await textBounds('distant')).left > page.viewportSize().width, 'The distant title is ready beyond the right edge');
 
     // Following a link in open details still reveals the referenced node.
     await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'target'));
     await details.waitFor();
     await details.locator('[data-node-cite="distant"]').click();
-    await page.waitForFunction(() => document.querySelector('.react-flow__node[data-id="distant"] [data-node-name]'));
+    await page.waitForFunction(() => document.querySelector('.react-flow__node[data-id="distant"] [data-node-name]').getBoundingClientRect().left < innerWidth);
     await frames();
-    near((await textBounds('distant')).right, edge, 'Culled title revealed at the nearest edge');
+    near((await textBounds('distant')).right, edge, 'Distant title revealed at the nearest edge');
     await details.locator('[data-node-cite="target"]').click();
-    await page.waitForFunction(() => document.querySelector('.react-flow__node[data-id="target"] [data-node-name]'));
+    await page.waitForFunction(() => document.querySelector('.react-flow__node[data-id="target"] [data-node-name]').getBoundingClientRect().right > 0);
     await frames();
     near((await textBounds()).left, 0, 'Returning from the other side reveals only the title');
     await closeDetails();

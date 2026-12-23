@@ -5,6 +5,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 
 const MAX_TEXT = 1024 * 1024;
+const MAX_HTML = 64 * 1024 * 1024;
 const LAUNCH_TIMEOUT = 10000;
 const { viewableExtensions, canvasTextExtensions } = require('./local-file-types.json');
 const VIEWABLE = new Set(viewableExtensions);
@@ -148,7 +149,7 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
   }
   const open = raw => activate(raw, false);
   const reveal = raw => activate(raw, true);
-  async function read(raw) {
+  async function read(raw, format) {
     const file = await inspect(raw);
     if (!file.ok) return file;
     // Even an ASCII-only PDF must use its viewer, not the source-code preview.
@@ -156,8 +157,21 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
     let handle;
     try {
       handle = await fs.open(file.path, 'r');
-      const buffer = Buffer.alloc(Math.min(file.stat.size, MAX_TEXT));
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      // Self-contained reports can include many screenshots. Only return a
+      // runnable document when the entire file fits. Larger files and other
+      // source previews keep the bounded text excerpt.
+      const html = format === 'html' && /\.html?$/i.test(file.path) && file.stat.size <= MAX_HTML;
+      const buffer = Buffer.alloc(html ? file.stat.size : Math.min(file.stat.size, MAX_TEXT));
+      let bytesRead = 0;
+      while (bytesRead < buffer.length) {
+        const chunk = await handle.read(buffer, bytesRead, buffer.length - bytesRead, bytesRead);
+        if (!chunk.bytesRead) break;
+        bytesRead += chunk.bytesRead;
+      }
+      if (html) {
+        const end = await handle.stat();
+        if (end.size !== file.stat.size || end.mtimeMs !== file.stat.mtimeMs) return failure('File changed while reading.');
+      }
       const bytes = buffer.subarray(0, bytesRead);
       if (bytes.includes(0)) return { ok: false, reason: 'not-text' };
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: file.stat.size > bytesRead });
@@ -192,7 +206,7 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
     }
     try {
       if (sub === '/local/codex-visual') return send(200, await codexVisual(body));
-      return send(200, await ({ open, reveal, read, image })[sub.slice(7)](body?.path));
+      return send(200, await ({ open, reveal, read, image })[sub.slice(7)](body?.path, body?.format));
     }
     catch (error) { return send(500, failure(error)); }
   }

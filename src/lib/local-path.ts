@@ -22,12 +22,12 @@ export function localPathOf(href: string | undefined | null, base?: string | nul
 type FileAction = 'open' | 'reveal' | 'read';
 const viewable = new Set(viewableExtensions);
 
-async function request(action: FileAction, path: string): Promise<LocalFileResult> {
+async function request(action: FileAction, path: string, format?: 'html'): Promise<LocalFileResult> {
   const bridge = window.desktopLocal;
   const operation = bridge?.[action];
   if (!operation) return { ok: false, reason: 'unavailable' };
   try {
-    const result = await localFileRequest(() => operation.call(bridge, path));
+    const result = await localFileRequest(() => operation.call(bridge, path, format));
     return result && typeof result.ok === 'boolean' ? result : { ok: false, reason: 'error' };
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') return { ok: false, reason: 'timeout' };
@@ -45,12 +45,12 @@ function reportFailure(action: FileAction, path: string, result: LocalFileResult
   toast(result.reason === 'unavailable' ? 'info' : 'error', result.message ? `${message}\n${result.message}` : message, 7000);
 }
 
-/** Documents go straight to their viewer. Only text/source links request a
- * preview; unknown binary files retain the host's reveal-only policy. */
-export async function openLocalPath(path: string, { preview = false } = {}): Promise<{ text: string; truncated: boolean } | null> {
+/** Only an HTML page preview needs the full document. Source-line links
+ * keep the text budget, and unknown binary files remain reveal-only. */
+export async function openLocalPath(path: string, { preview = false }: { preview?: boolean | 'html' } = {}): Promise<{ text: string; truncated: boolean } | null> {
   const extension = path.match(/\.([^./\\]+)$/)?.[1].toLowerCase();
   if (preview && !viewable.has(extension ?? '') && window.desktopLocal?.read) {
-    const result = await request('read', path);
+    const result = await request('read', path, preview === 'html' ? 'html' : undefined);
     if (result.ok && typeof result.text === 'string') return { text: result.text, truncated: !!result.truncated };
     if (result.reason !== 'not-text') { reportFailure('read', path, result); return null; }
   }

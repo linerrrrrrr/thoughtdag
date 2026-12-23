@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, truncate, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -101,6 +101,18 @@ try {
   await writeFile(source, 'x'.repeat(1024 * 1024 + 10));
   assert.equal((await files.read(source)).text.length, 1024 * 1024);
   assert.equal((await files.read(source)).truncated, true);
+  const html = path.join(dir, '图解 #1.HTML');
+  const documentText = '<!doctype html><!--' + 'x'.repeat(1024 * 1024) + '--><h1 id="A1-06">最后一页</h1>';
+  await writeFile(html, documentText);
+  assert.equal((await files.read(html)).truncated, true, 'Reading HTML as source keeps the text limit');
+  assert.equal((await files.read(source, 'html')).truncated, true, 'Other extensions cannot opt into the larger budget');
+  assert.deepEqual(await files.read(html, 'html'), { ok: true, text: documentText, truncated: false });
+  await files.open(html);
+  assert.equal(revealed.at(-1), html, 'A document preview does not grant shell execution');
+  await truncate(html, 64 * 1024 * 1024 + 1);
+  const excerpt = await files.read(html, 'html');
+  assert.equal(excerpt.truncated, true);
+  assert.equal(excerpt.text.length, 1024 * 1024);
   for (const value of ['relative/path', '//server/share', '\\\\server\\share', 'file:///tmp/x', 'C:/x\u0000']) assert.equal(nativePath(value), null, value);
   console.log('PASS bounded text preview, binary fallback, missing files, and executable-file reveal');
   const request = async (origin, method = 'POST', type = 'application/json') => {

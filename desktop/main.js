@@ -490,7 +490,7 @@ function setupAgentSessions() {
   // does not run.
   const localFiles = require(path.join(ROOT, 'runtime', 'local-files.cjs')).createLocalFiles({ shell });
   for (const action of ['open', 'reveal', 'read', 'image']) {
-    ipcMain.handle(`local:${action}`, (_e, raw) => localFiles[action](raw));
+    ipcMain.handle(`local:${action}`, (_e, raw, format) => localFiles[action](raw, format));
   }
   ipcMain.handle('local:codex-visual', (event, request) =>
     win && event.senderFrame === win.webContents.mainFrame ? localFiles.codexVisual(request) : null);

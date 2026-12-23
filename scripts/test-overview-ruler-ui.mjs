@@ -436,7 +436,10 @@ try {
     assert.equal(await tip.count(), 0, 'Moving onto the hint immediately dismisses it');
   }
   await chapter.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   await tip.waitFor();
+  assert.equal(await tip.innerText(), await chapter.getAttribute('aria-label'));
   await chapter.hover();
   await page.mouse.move(50, 150);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));

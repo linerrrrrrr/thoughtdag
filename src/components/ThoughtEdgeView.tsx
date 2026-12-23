@@ -1,7 +1,7 @@
 import { useCallback, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useStore as useFlowStore, type EdgeProps } from '@xyflow/react';
 import { bindMoveEdge, type BoundaryTranslation } from '../lib/selection-move';
-import { routeEdge } from '../lib/edge-path';
+import { resolveEdgeRoute, routeEdge, type EdgeRouteMode } from '../lib/edge-path';
 import { CanvasEdgeRouting, StaticEdgeLabels } from '../lib/edge-routing-context';
 import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editing';
 import { isViewerMode } from '../lib/viewer';
@@ -35,8 +35,12 @@ export default function ThoughtEdgeView({
 }: EdgeProps<ThoughtEdge>) {
   const requestProperties = useCanvasEditing((s) => s.requestProperties);
   const routingContext = useContext(CanvasEdgeRouting);
-  const visibleNodes = useFlowStore((s) => s.nodes as ThoughtNode[]);
+  // The shared plan already holds every obstacle. Subscribe only to the
+  // source's routing preference when a plan is available.
+  const fallbackNodes = useFlowStore(s => routingContext ? undefined : s.nodes as ThoughtNode[]);
+  const sourceRoute = useFlowStore(s => s.nodeLookup.get(source)?.data.edgeRouteDefault as EdgeRouteMode | undefined);
   const edges = useFlowStore((s) => s.edges as ThoughtEdge[]);
+  const fallbackEdges = routingContext ? undefined : edges;
   const zoom = useFlowStore((s) => canvasZoom(s.transform[2]));
   const t = useT();
   const inspectedTarget = useContextInspection((state) => state.targetId);
@@ -45,16 +49,16 @@ export default function ThoughtEdgeView({
   const association = relation === 'association';
   const inspecting = !association && inspectedTarget === target;
   const active = inspecting && activeEdgeId === id;
-  const routeMode = data?.route;
+  const routeMode = routingContext ? resolveEdgeRoute(data?.route, sourceRoute, routingContext.settings.defaultRoute) : data?.route;
   const label = data?.label?.trim();
   const annotationClass = 'max-w-[240px] rounded-tag border border-line bg-card px-2 py-1 text-control text-ink break-words';
   const [translation, setTranslation] = useState<BoundaryTranslation | null>(null);
   const bindEdge = useCallback((element: SVGGElement | null) =>
     element ? bindMoveEdge(element, setTranslation) : undefined, []);
   const settledRoute = useMemo(
-    () => routeEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode,
-      { edgeId: id, context: routingContext, ...(!routingContext ? { edges } : {}) }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, visibleNodes, routeMode, id, routingContext, edges],
+    () => routeEdge(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, fallbackNodes ?? [], routeMode,
+      { edgeId: id, context: routingContext, edges: fallbackEdges }),
+    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, source, target, fallbackNodes, routeMode, id, routingContext, fallbackEdges],
   );
 
   // During group motion only a crossing wire changes shape. Use its endpoint
@@ -70,7 +74,7 @@ export default function ThoughtEdgeView({
       card.id === movingId ? { ...card, x1: card.x1 + x, x2: card.x2 + x, y1: card.y1 + y, y2: card.y2 + y } : card) } : undefined;
     route = routeEdge(sourceX + (sourceMoves ? x : 0), sourceY + (sourceMoves ? y : 0), sourcePosition,
       targetX + (sourceMoves ? 0 : x), targetY + (sourceMoves ? 0 : y), targetPosition,
-      source, target, visibleNodes, routeMode, { edgeId: id, context });
+      source, target, fallbackNodes ?? [], routeMode, { edgeId: id, context });
   }
   const { path, labelX, labelY } = route;
 

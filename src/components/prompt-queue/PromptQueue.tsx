@@ -6,7 +6,7 @@ import { PromptQueueRow, type PromptQueueRowProps, type PromptRowDragProps } fro
 import './PromptQueue.css';
 
 export interface PromptQueueProps<A extends AttachmentRef = AttachmentRef> extends Pick<PromptQueueRowProps<A>,
-  'fileAccept' | 'onEditStart' | 'onTextChange' | 'onModeChange' | 'onImportFiles' | 'onPreviewAttachment' | 'onRemoveAttachment'> {
+  'fileAccept' | 'onEditStart' | 'onTextChange' | 'onModeChange' | 'onImportFiles' | 'onPreviewAttachment' | 'resolveAttachment' | 'onRemoveAttachment'> {
   items: readonly PromptItem<A>[];
   /** Logical canvas width: the row itself is W; the rail is additional width. */
   nodeWidth: number;

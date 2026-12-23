@@ -54,7 +54,8 @@ export interface TurnComposition {
   toolStepsForwarded: number;
 }
 
-export const isToolStep = (att: { name: string; op?: string }) => !!att.op || att.name.startsWith('tool: ');
+// Early imports used a glyph instead of the "tool: " prefix.
+export const isToolStep = (att: { name: string; op?: string }) => !!att.op || /^(tool: |🔧|⌨️)/.test(att.name);
 
 /** The thinking the active version spent: counted from its text when the
  *  text is kept (a live answer), else the count an importer left. */

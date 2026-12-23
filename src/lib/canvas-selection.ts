@@ -17,6 +17,13 @@ export function hasSelectionModifier(event: Pick<MouseEvent, 'ctrlKey' | 'metaKe
   return event.ctrlKey || event.metaKey || event.shiftKey;
 }
 
+/** The edge label and a node's queue live in separate viewport portals. */
+export function canvasObjectTarget(target: EventTarget | null) {
+  return target instanceof Element
+    ? target.closest<HTMLElement | SVGElement>('.react-flow__node[data-id], .react-flow__edge[data-id], [data-edge-label-for], [data-queue-owner]')
+    : null;
+}
+
 /** Capture the selected nodes and the saved endpoints of their internal connections. */
 export function canvasSelectionFragment(nodes: ThoughtNode[], edges: ThoughtEdge[], nodeIds: string[]): CanvasFragment {
   const selected = new Set(nodeIds);

@@ -122,8 +122,11 @@ export function withQuestionExecution(
   // A legacy session describes a specific turn. A later identical wording can have a different answer.
   const nativeIndex = native ? data.responses.reduce((found, answer, i) =>
     native.response === answer && native.question === (data.questions?.[i] ?? data.question) ? i : found, -1) : -1;
+  const patch = questionExecutionPatch(data, selection, globalModel, models);
+  const droppedSession = !patch.agentSession && data.agentSession?.sessionId;
   return {
-    ...data, ...questionExecutionPatch(data, selection, globalModel, models),
+    ...data, ...patch,
+    ...(droppedSession && { previousAgentSessions: [...new Set([...(data.previousAgentSessions ?? []), droppedSession])] }),
     ...(threadIds ? { codexThreadIds: threadIds } : {}),
     ...(native && nativeIndex >= 0 ? { codexHistories: data.responses.map((_, i) => i === nativeIndex ? native : null) } : {}),
   };

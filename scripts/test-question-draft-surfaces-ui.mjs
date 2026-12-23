@@ -393,11 +393,14 @@ try {
     assert.deepEqual(ordinals, [[1, 1, 2, 2, 7], [4, 4]], 'The preview preserves paired, skipped and nested source numbers');
   }
   await page.screenshot({ path: `${output}/numbered-question.png`, animations: 'disabled' });
+  // Opening another node's details did not change the canvas selection.
+  await blank();
   await card('draft-agent').locator('[data-edit-question]').click();
   assert.equal(await canvasInput('draft-agent').inputValue(), numberedQuestion);
   await card('draft-agent').locator('[data-edit-cancel]').click();
   pass('The canvas and details show authored list numbers and reopening the editor restores the exact source');
 
+  await blank();
   await card(nodeId).locator('[data-edit-question]').click();
   await canvasInput().fill('在画布修订问题');
   await settle();

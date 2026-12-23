@@ -673,6 +673,8 @@ try {
   if (!await firstQuestion.count()) await firstCard.locator('[data-edit-question]').click();
   assert.equal(await firstQuestion.inputValue(), '同时保留问题草稿');
   await firstCard.locator('[data-edit-cancel]').click();
+  // Deselect the previous card before testing a control on a different card.
+  await page.mouse.click(435, 130);
   await bubble('second').click();
   assert.equal(await secondCard.locator('[data-branch-prompt-editor]').count(), 1);
   assert.equal(await secondCard.locator('[data-canvas-question-editor]').count(), 0);
@@ -711,6 +713,7 @@ try {
   assert.equal(await localPrompt('third').inputValue(), '斜率\n全局指令');
   await saveBranch('third');
   assert.deepEqual(await prompts(), [firstEdit, null, null]);
+  await page.mouse.click(435, 130);
   await firstCard.locator('[data-node-details]').click();
   const branchSection = page.locator('.focus-question-section');
   const panelBranch = branchSection.locator('[data-highlight-branch-for="first"]');
@@ -751,6 +754,9 @@ try {
   await branchSection.locator('[data-edit-submit]').click();
   const revised = { before: '只修改提示词', after: '' };
   assert.deepEqual(await page.evaluate(() => window.__branchSends), [['one', '执行设计', revised]]);
+  await branchSection.locator('[data-edit-question]').click();
+  await branchSection.locator('[data-edit-submit]').click();
+  assert.deepEqual(await page.evaluate(() => window.__branchSends), Array(2).fill(['one', '执行设计', revised]));
   await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await bubble('second').click();
@@ -762,7 +768,7 @@ try {
   await secondCard.locator('[data-edit-question]').click();
   await secondCard.locator('[data-canvas-question-editor]').fill('对照两项');
   await secondCard.locator('[data-edit-submit]').click();
-  assert.deepEqual(await page.evaluate(() => window.__branchSends.slice(1)), [
+  assert.deepEqual(await page.evaluate(() => window.__branchSends.slice(2)), [
     ['two', '对照两项', { before: '处理', after: '分类' }, { before: '处理', after: '回归' }],
   ]);
   await page.evaluate(() => window.__store.getState().undo());

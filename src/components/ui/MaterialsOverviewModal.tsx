@@ -6,6 +6,8 @@ import { fileIconFor, nodeKindIcons } from '../../lib/content-icons';
 import { isFileMaterial } from '../../lib/node-files';
 import { nodeAttachmentSource, openAttachment } from '../../lib/open-attachment';
 import { attachmentOpenSurface } from '../../lib/attachment-open-target';
+import type { Attachment } from '../../types';
+import { AttachmentButton } from '../AttachmentMenu';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { useT, fmt } from '../../i18n';
@@ -27,7 +29,7 @@ interface Entry {
   at?: string;
   nodeId: string;
   nodeTitle: string;
-  attachmentId?: string;
+  attachment?: Attachment;
   showGroup?: boolean;
 }
 
@@ -56,7 +58,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
       for (const a of n.data.attachments?.filter(isFileMaterial) ?? []) {
         const icon = a.type === 'application/pdf' ? 'pdf' : attachmentOpenSurface(a) === 'image-dialog' ? 'img' : 'txt';
         out.push({
-          key: JSON.stringify([n.id, a.id]), attachmentId: a.id, name: a.name, icon, mime: a.type,
+          key: JSON.stringify([n.id, a.id]), attachment: a, name: a.name, icon, mime: a.type,
           sizeKB: a.size / 1024, at: a.addedAt,
           nodeId: n.id, nodeTitle: holder,
         });
@@ -74,11 +76,10 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
   if (!open) return null;
 
   const close = () => setOpen(false);
-  const openReader = ({ nodeId, attachmentId }: Entry) => {
+  const openReader = ({ nodeId, attachment }: Entry) => {
     close();
-    if (attachmentId) {
-      openAttachment(nodeAttachmentSource(nodeId), nodes.find(node => node.id === nodeId)?.data.attachments?.find(file => file.id === attachmentId));
-    } else useUiStore.getState().setReaderNodeId(nodeId);
+    if (attachment) openAttachment(nodeAttachmentSource(nodeId), attachment);
+    else useUiStore.getState().setReaderNodeId(nodeId);
   };
 
   const chip = 'shrink-0 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors';
@@ -123,9 +124,9 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                   <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate" data-tooltip={e.nodeTitle} data-tooltip-overflow>{e.nodeTitle}</div>
                 )}
                 <div role="listitem" aria-label={entry} className="group flex items-center gap-2.5 py-1.5 border-b border-line/50 last:border-0">
-                  <button type="button" className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-control hover:bg-wash"
+                  <AttachmentButton file={e.attachment} type="button" className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-control hover:bg-wash"
                     onClick={() => openReader(e)} aria-label={fmt(t('matov.readRecord'), { entry })}
-                    aria-haspopup={e.icon === 'img' ? 'dialog' : undefined} data-overview-file={e.attachmentId}>
+                    aria-haspopup={e.icon === 'img' ? 'dialog' : undefined} data-overview-file={e.attachment?.id}>
                     <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
                       e.icon === 'markdown' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
                     }`}>
@@ -139,7 +140,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                       </span>
                     </span>
                     <BookOpen size={14} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
-                  </button>
+                  </AttachmentButton>
                   {sort === 'time' && (
                     <button className={`${chip} max-w-[min(14em,35%)] truncate`} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={e.nodeTitle} data-tooltip-overflow aria-label={locate}>
                       {e.nodeTitle}

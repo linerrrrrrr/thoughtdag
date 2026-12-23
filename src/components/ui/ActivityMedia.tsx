@@ -7,6 +7,7 @@ import { localFileRequest } from '../../lib/local-file-request';
 import { basenameOf, localPathHref } from '../../lib/local-target';
 import { ConversationLink } from '../ConversationLink';
 import { ImageDialog } from '../QuestionAttachmentDialog';
+import { AttachmentButton } from '../AttachmentMenu';
 
 export function ActivityMedia({ group, base }: { group: MediaGroup; base?: string }) {
   const t = useT();
@@ -93,13 +94,13 @@ function ImageGallery({ group, base }: { group: MediaGroup; base?: string }) {
   return <>
     <div className="activity-image-grid" data-single={images.length === 1 || undefined}>
       {images.map(({ name, path, src }, index) => src ? (
-        <button key={index} type="button" className="activity-image-tile" aria-label={fmt(t('activity.previewImage'), { name })}
+        <AttachmentButton key={index} file={{ name, imageUrl: src }} type="button" className="activity-image-tile" aria-label={fmt(t('activity.previewImage'), { name })}
           aria-haspopup="dialog" data-tooltip={path || name} data-cursor="zoom-in"
           onClick={event => { event.stopPropagation(); setSelected(index); }}
           onDoubleClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
           <img src={src} alt={name} loading="lazy" decoding="async" draggable={false}
             onError={() => setBroken(previous => new Set(previous).add(src))} />
-        </button>
+        </AttachmentButton>
       ) : <div key={index} className="activity-image-tile activity-image-fallback">
         {src === undefined ? <Loader2 size={15} className="activity-spinner" aria-label={t('reader.loading')} />
           : <><ImageOff size={15} aria-hidden /><span>{t('attach.imageUnavailable')}</span></>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createLocalFileServiceFixture } from './test-local-files-http.mjs';
@@ -18,7 +18,10 @@ const errors = [];
 let fileService;
 page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
 await page.route('**/api/**', route => route.fulfill({ json: {} }));
-await page.addInitScript(() => { localStorage.setItem('thoughtdag.seeded', 'yes'); localStorage.setItem('thoughtdag.tutorialDone', '1'); localStorage.setItem('thoughtdag.lang', 'zh'); });
+await page.addInitScript(() => {
+  if (window !== window.top) return;
+  localStorage.setItem('thoughtdag.seeded', 'yes'); localStorage.setItem('thoughtdag.tutorialDone', '1'); localStorage.setItem('thoughtdag.lang', 'zh');
+});
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
   await page.evaluate(async () => {
@@ -70,6 +73,9 @@ try {
     await page.keyboard.press('Escape');
     await tip.waitFor({ state: 'detached' });
     await anchor.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await anchor.evaluate(el => el === document.activeElement));
     await tip.waitFor();
     assert.equal(await tip.innerText(), expected);
     await page.keyboard.press('Escape');
@@ -288,6 +294,64 @@ try {
   assert.equal(await preview.count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS real HTTP open/reveal failures, bad responses, timeout feedback and successful retry');
+
+  const report = resolve(fileService.folder, '03 配置图解.html');
+  const reportPath = report.replace(/\\/g, '/');
+  await writeFile(report, `<!doctype html>
+    <a style="position:fixed;inset:0" href="#A2-01">Next</a><!--${'x'.repeat(1024 * 1024)}-->
+    <script>
+      function report() { parent.parent.postMessage({ step: location.hash, bridge: !!window.desktopLocal }, '*'); }
+      report();
+      addEventListener('hashchange', report);
+    </script>`);
+  await page.evaluate(path => {
+    window.addEventListener('message', event => {
+      const el = document.querySelector('[data-file-html] iframe');
+      if (event.origin !== 'null' || !el?.contentWindow?.length || event.source !== el.contentWindow[0] || !event.data?.step) return;
+      el.dataset.step = event.data.step;
+      el.dataset.bridge = String(event.data.bridge);
+    });
+    const response = `[红框图解](<${path}#A1-06>)\n\n[查看源码](<${path}#L2>)`;
+    const store = window.__store.getState();
+    store.setNodes(store.nodes.map(node => node.id !== 'file-citations' ? node : {
+      ...node, data: { ...node.data, response, responses: [response] },
+    }));
+  }, reportPath);
+  const diagram = panel.getByRole('link', { name: '红框图解', exact: true });
+  await diagram.waitFor();
+  assert.equal(await diagram.getAttribute('data-local-path'), reportPath);
+  const href = await diagram.getAttribute('href');
+  assert.ok(href.startsWith('file:///') && href.endsWith('.html#A1-06'));
+  await activateMenu(diagram, '复制路径');
+  assert.equal((await page.evaluate(() => window.__fileCopies)).at(-1), reportPath);
+  await activateMenu(diagram, '复制链接');
+  assert.equal((await page.evaluate(() => window.__fileCopies)).at(-1), href);
+  await activateMenu(diagram, '在文件夹中显示');
+  await page.waitForFunction(() => !document.querySelector('a[aria-busy="true"]'));
+  assert.deepEqual(fileService.calls.at(-1), ['reveal', report]);
+  await diagram.click();
+  await preview.locator('[data-html-run]').waitFor();
+  assert.deepEqual(fileService.requests.at(-1).body, { path: reportPath, format: 'html' });
+  assert.equal(await preview.locator('iframe').count(), 0, 'Opening a file link alone cannot run scripts');
+  await preview.locator('[data-html-run]').click();
+  const frame = preview.locator('iframe[data-html-interactive]');
+  await preview.locator('iframe[data-step="#A1-06"]').waitFor();
+  assert.equal(await frame.getAttribute('data-bridge'), 'false');
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
+  await frame.click();
+  await preview.locator('iframe[data-step="#A2-01"]').waitFor();
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  assert.ok(await diagram.evaluate(el => el === document.activeElement));
+  assert.equal(page.url().replace(/\/$/, ''), appUrl.replace(/\/$/, ''));
+  await panel.getByRole('link', { name: '查看源码' }).click();
+  await preview.locator('[data-file-line="2"][data-selected]').waitFor();
+  assert.deepEqual(fileService.requests.at(-1).body, { path: reportPath });
+  assert.equal(await preview.locator('[data-html-run], iframe').count(), 0);
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  console.log('PASS large HTML keeps its step through the file bridge, isolated startup, page navigation, Escape and source-line preview');
 
   if (process.env.FILE_SERVICE_URL) {
     await page.unroute('**/api/**');

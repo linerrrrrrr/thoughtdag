@@ -80,7 +80,7 @@ interface DesktopLocalBridge {
   codexVisual?(request: { path: string; threadId: string }): Promise<string | null>;
   open(path: string): Promise<LocalFileResult>;
   reveal?(path: string): Promise<LocalFileResult>;
-  read?(path: string): Promise<LocalFileResult>;
+  read?(path: string, format?: 'html'): Promise<LocalFileResult>;
   /** data URL for an image file (images only, bounded), null otherwise */
   image(path: string): Promise<string | null>;
 }

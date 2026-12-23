@@ -173,18 +173,38 @@ try {
 
   assert.equal(await page.evaluate(() => document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas') === window.__originalSheet), true,
     'Nearby document cards keep the same painted canvas across viewport edges.');
-  // Reveal a distant card to exercise culling without triggering the new-node camera animation.
-  await page.evaluate(() => {
+  // Explicit hiding still controls mounting, independently of the camera.
+  const setHidden = (id, hidden) => page.evaluate(({ id, hidden }) => {
     const graph = window.__store.getState();
-    graph.setNodes(graph.nodes.map(node => node.id === 'far-note' ? { ...node, hidden: false } : node));
+    graph.setNodes(graph.nodes.map(node => node.id === id ? { ...node, hidden } : node));
+  }, { id, hidden });
+  const note = page.locator('.react-flow__node[data-id="far-note"]');
+  assert.equal(await note.count(), 0);
+  await setHidden('far-note', false);
+  await note.locator('[data-content-body]').waitFor();
+  assert.ok(await note.evaluate(el => el.getBoundingClientRect().left > innerWidth && el.textContent.includes('Distant note')));
+  await page.evaluate(() => window.__rf.setViewport({ x: -8900, y: 0, zoom: 1 }, { duration: 0 }));
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.react-flow__node[data-id="far-note"]')?.getBoundingClientRect();
+    return box && box.left >= 0 && box.right < innerWidth;
   });
+  assert.ok(await page.evaluate(() => window.__originalSheet.isConnected && window.__originalSheet.getBoundingClientRect().right < 0));
+  assert.ok(await frame.evaluate(el => el.isConnected));
+  assert.equal(await editor.inputValue(), 'EDGE-DRAFT');
+  assert.ok(Math.abs(await pdfBody.evaluate(el => el.scrollTop) - pdfScroll) < 2);
+  assert.deepEqual(await pdfWork.evaluate(probe => probe.calls), { render: 0, getTextContent: 0 });
+  console.log('PASS distant Markdown loads before arrival and panning retains the PDF page and document draft');
+
+  // Force a real remount during a held pan to exercise the warm and cold page queue.
   for (const cached of [true, false]) {
     await page.evaluate(() => window.__rf.setViewport({ x: -900, y: 0, zoom: 1 }, { duration: 0 }));
+    await setHidden('viewport-pdf', true);
     await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
     if (!cached) await page.evaluate(() => window.__pdfResource.pages.clear());
     await page.mouse.move(600, 870); await page.mouse.down({ button: 'middle' });
     try {
       await page.mouse.move(1080, 870, { steps: 12 });
+      await setHidden('viewport-pdf', false);
       await page.waitForFunction(() => {
         const sheet = document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas');
         return sheet && sheet.width > 300;
@@ -194,8 +214,10 @@ try {
         'The bitmap is ready while a held pan defers selectable runs.');
       if (!cached) await page.evaluate(() => { window.__partial = window.__pdfResource.pages.get(1); });
       await page.mouse.move(600, 870, { steps: 8 });
+      await setHidden('viewport-pdf', true);
       await page.locator('[data-pdf-document="viewport-pdf-att"]').waitFor({ state: 'detached' });
       await page.mouse.move(1080, 870, { steps: 8 });
+      await setHidden('viewport-pdf', false);
       await page.waitForFunction(() => document.querySelector('[data-pdf-document="viewport-pdf-att"] canvas')?.width > 300);
       if (!cached) assert.equal(await page.evaluate(() => !!window.__partial && window.__partial === window.__pdfResource.pages.get(1)
         && !window.__partial.text), true, 'An unfinished page reuses its bitmap on the next crossing.');

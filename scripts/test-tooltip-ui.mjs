@@ -9,7 +9,8 @@ const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
 ].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true });
-const page = await browser.newPage({ viewport: { width: 1760, height: 1000 }, locale: 'zh-CN' });
+const context = await browser.newContext({ viewport: { width: 1760, height: 1000 }, locale: 'zh-CN' });
+const page = await context.newPage();
 page.setDefaultTimeout(10000);
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -45,14 +46,19 @@ const hover = async locator => {
   await page.waitForTimeout(450);
 };
 const noTip = async message => assert.equal(await tip.count(), 0, message);
+const tabTo = async control => {
+  await control.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  assert.ok(await control.evaluate(el => document.activeElement === el));
+};
 const checkIconName = async control => {
   const name = await control.getAttribute('aria-label');
   assert.ok(name, 'Icon controls have a permanent accessible name');
   await hover(control);
   assert.equal(await tip.innerText(), name, 'An icon shows its action name on hover');
   await reset();
-  await page.keyboard.press('Tab');
-  await control.focus();
+  await tabTo(control);
   await tip.waitFor();
   assert.equal(await tip.innerText(), name, 'The same name is visible on keyboard focus');
   assert.equal(await control.getAttribute('aria-describedby'), null, 'The name is announced only once');
@@ -74,6 +80,13 @@ try {
     const answer = '[项目说明](https://example.org/guide "项目说明") 和 [参考资料](https://example.org/source "研究资料 · 第三章")';
     nodes[0].data.response = answer;
     nodes[0].data.responses = [answer];
+    const image = document.createElement('canvas');
+    image.height = 75;
+    image.getContext('2d').fillRect(0, 0, image.width, image.height);
+    window.desktopLocal = { image: async () => image.toDataURL(), open: async () => ({ ok: true }) };
+    nodes[1].height = 460;
+    nodes[1].data.response = '![示意图](C:/work/diagram.png)';
+    nodes[1].data.responses = [nodes[1].data.response];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
       history: [{ nodes, edges: [] }], historyIndex: 0 });
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
@@ -113,6 +126,34 @@ try {
   await page.setViewportSize({ width: 1760, height: 1000 });
   await page.waitForTimeout(150);
 
+  // Opening a modal moves focus from the opener to its first control.
+  const settings = page.locator('[data-settings-entry]');
+  const closeSettings = page.locator('[data-settings-panel] .settings-close');
+  await settings.click();
+  await closeSettings.waitFor();
+  await page.waitForTimeout(450);
+  assert.ok(await closeSettings.evaluate(el => el === document.activeElement));
+  await noTip('Automatic focus on the settings close button is silent');
+  await closeSettings.hover();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), '关闭');
+  await page.mouse.move(960, 220);
+  await tip.waitFor({ state: 'detached' });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), '关闭');
+  await page.mouse.move(980, 240);
+  await tip.waitFor({ state: 'detached' });
+  assert.ok(await closeSettings.evaluate(el => el === document.activeElement));
+  await closeSettings.blur();
+  await closeSettings.focus();
+  await page.waitForTimeout(80);
+  await noTip('A previous Tab must not authorize a later automatic focus hint');
+  await page.keyboard.press('Escape');
+  await closeSettings.waitFor({ state: 'detached' });
+  await noTip('Closing the modal does not open another hint');
+
   const more = page.locator('[data-toolbar-more]');
   await checkIconName(more);
   const zoom = page.locator('.react-flow__controls-zoomin');
@@ -137,12 +178,67 @@ try {
   assert.equal(await tip.innerText(), '研究资料 · 第三章', 'The source description stays open as the pointer crosses into it');
   await reset();
   await noTip('Leaving both the source and the tooltip dismisses the description');
-  await page.keyboard.press('Tab');
-  await source.focus();
+  await tabTo(source);
   await tip.waitFor();
   assert.equal(await source.getAttribute('aria-describedby'), await tip.getAttribute('id'), 'The supplemental source description is available from the link');
   await page.keyboard.press('Escape');
   assert.equal(await source.getAttribute('aria-describedby'), null);
+
+  // Let Chromium restore focus as it does when returning from an external file viewer.
+  const session = await context.newCDPSession(page);
+  await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  const pathLink = page.locator('a[data-local-path="C:/work/diagram.png"]');
+  const image = pathLink.locator('img');
+  const home = await page.evaluate(() => window.__rf.getViewport());
+  await hover(image);
+  assert.equal(await tip.innerText(), 'C:/work/diagram.png');
+  await image.click();
+  const viewer = await context.newPage();
+  await viewer.bringToFront();
+  assert.equal(await page.evaluate(() => document.hasFocus()), false);
+  await page.bringToFront();
+  await viewer.close();
+  await page.waitForTimeout(80);
+  assert.ok(await pathLink.evaluate(el => document.hasFocus() && document.activeElement === el));
+  await noTip('Restoring window focus must not reopen the link hint');
+  await page.mouse.move(1440, 410, { steps: 5 });
+  assert.ok(await page.locator('.react-flow__pane').evaluate(el => el.matches(':hover')));
+  await page.mouse.wheel(0, 180);
+  await page.mouse.move(1450, 430, { steps: 5 });
+  await page.waitForFunction(y => window.__rf.getViewport().y !== y, home.y);
+  await page.waitForTimeout(450);
+  await noTip('Moving on blank canvas and panning after returning leaves no stale path');
+  await image.hover();
+  await tip.waitFor();
+  await page.mouse.move(1440, 410);
+  await tip.waitFor({ state: 'detached' });
+  assert.ok(await pathLink.evaluate(el => document.activeElement === el), 'Leaving a focused link preserves focus');
+  assert.equal(await pathLink.getAttribute('aria-describedby'), null);
+
+  // A small camera move keeps the trigger under the pointer without a native scroll or mouseout.
+  await image.hover();
+  await tip.waitFor();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -30);
+  await page.keyboard.up('Control');
+  await page.waitForFunction(zoom => window.__rf.getViewport().zoom !== zoom, home.zoom);
+  await tip.waitFor({ state: 'detached' });
+  assert.ok(await image.evaluate(el => el.matches(':hover')));
+  await reset();
+  await image.hover();
+  await page.evaluate(() => {
+    const view = window.__rf.getViewport();
+    return window.__rf.setViewport({ ...view, x: view.x + 8 });
+  });
+  await page.waitForTimeout(450);
+  assert.ok(await image.evaluate(el => el.matches(':hover')));
+  await noTip('Moving the canvas cancels a pending hover timer');
+  await hover(more);
+  await page.evaluate(view => window.__rf.setViewport(view), home);
+  await page.waitForTimeout(100);
+  assert.equal(await tip.innerText(), await more.getAttribute('aria-label'), 'A fixed toolbar hint stays with its control');
+  await session.detach();
+  console.log('PASS returning from a viewer, hovering a focused link, wheel pan, zoom and pending hints');
 
   const usage = page.locator('button[data-node-token-usage]').first();
   const tokenDetails = page.locator('[data-node-token-details]');
@@ -187,8 +283,7 @@ try {
   await hover(page.locator('#tooltip-both'));
   assert.equal(await tip.innerText(), '选择模型：模型名称', 'a collapsed command identifies its action as well as the current value');
   await reset();
-  await page.keyboard.press('Tab');
-  await page.locator('#tooltip-both').focus();
+  await tabTo(page.locator('#tooltip-both'));
   await tip.waitFor();
   assert.equal(await page.locator('#tooltip-both').getAttribute('aria-describedby'), null);
   await page.locator('#tooltip-both').dispatchEvent('keydown', { key: 'Escape', isComposing: true });
@@ -200,6 +295,12 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(700);
   await noTip('click and pointer focus do not reopen a hint');
+  await page.mouse.move(1440, 410);
+  await name.hover();
+  await tip.waitFor();
+  await page.mouse.move(1440, 410);
+  await tip.waitFor({ state: 'detached' });
+  assert.ok(await name.evaluate(el => el === document.activeElement), 'Pointer focus does not pin a clipped name');
   assert.equal(await name.getAttribute('title'), null, 'clicking never restores a native title');
   await page.evaluate(() => document.querySelector('#tooltip-content-fixture').remove());
 
@@ -234,6 +335,9 @@ try {
   await page.locator('[data-timeline-overview-btn]').click();
   const timeline = page.locator('[data-timeline-overview-dialog]');
   const closeTimeline = timeline.getByRole('button', { name: /^关闭/ });
+  await closeTimeline.waitFor();
+  await page.waitForTimeout(450);
+  await noTip('Automatic focus is silent in the timeline modal too');
   await closeTimeline.hover();
   await tip.waitFor();
   assert.equal(await tip.innerText(), await closeTimeline.getAttribute('aria-label'), 'An icon-only close action identifies the surface');

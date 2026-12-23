@@ -245,6 +245,7 @@ try {
   Object.assign(next.data, forkTurn.data, { agentSession: fork,
     approvals: [{ outcome: 'allowed-session', rule: 'claude:[{"toolName":"Fixture"}]' }] });
   const priorTail = next.data.importSource.itemIds.at(-1);
+  assert.deepEqual(await route(), fresh, 'Re-answering this node cannot reuse the imported branch');
   const child = { id: 'later', data: { question: 'continue', response: '' } };
   graph.nodes.push(child);
   graph.edges.push({ source: next.id, target: child.id });
@@ -279,12 +280,15 @@ try {
   // on disk still ends at the expected UUID when the competing run arrives.
   const anchor = JSON.parse(advanced.trim().split('\n').at(-1)).uuid;
   const current = { ...continued, expectedTailEntryId: anchor };
+  const sibling = { id: 'competing', data: { question: 'check permission', response: '' } };
+  graph.nodes.push(sibling);
+  graph.edges.push({ source: next.id, target: sibling.id });
   const first = send(current, 'hold', child.id);
   try {
     const deadline = Date.now() + 5000;
     while (!existsSync(traceFile + '.ready') && Date.now() < deadline) await delay(10);
     assert.ok(existsSync(traceFile + '.ready'), 'First continuation did not start');
-    assert.equal(await send(current, 'check permission', next.id), 'done');
+    assert.equal(await send(current, 'check permission', sibling.id), 'done');
     trace = JSON.parse(readFileSync(traceFile));
     assert.equal(option('--resume-session-at'), anchor);
     assert.ok(trace.args.includes('--fork-session'));
@@ -294,8 +298,8 @@ try {
     await first;
   }
   console.log('PASS concurrent continuations receive distinct sessions and approval scopes');
-  await assert.rejects(send(branch, 'missing'), /No message found for the requested entry/);
-  await assert.rejects(send(branch, 'unsupported'), /unknown option '--resume-session-at'/);
+  await assert.rejects(send(branch, 'missing', child.id), /No message found for the requested entry/);
+  await assert.rejects(send(branch, 'unsupported', child.id), /unknown option '--resume-session-at'/);
   console.log('PASS continuing the branch, preserving the original transcript and reporting CLI errors');
 } finally {
   runtime?.shutdown();

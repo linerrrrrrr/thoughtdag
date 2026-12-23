@@ -89,8 +89,10 @@ async function checkLibraryEntryPoints(page) {
   await trigger.click();
   const recent = menu.locator('[data-project-option="legacy-active"]');
   const name = recent.locator('button:has([data-project-option-name])');
-  await page.keyboard.press('Tab');
   await name.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await name.evaluate(el => document.activeElement === el));
   await tip.waitFor();
   assert.equal(await tip.innerText(), await name.getAttribute('aria-label'), 'focus reveals the clipped canvas name');
   await name.press('Tab');

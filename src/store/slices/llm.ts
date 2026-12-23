@@ -6,7 +6,7 @@ import { getContextPath, getDescendantIds, isStructuralEdge, selectionSinks } fr
 import { COLORS } from '../../lib/constants';
 import { newNodeWidth } from '../../lib/node-geometry';
 import type { ContextMessage } from '../../lib/api';
-import { buildContext, buildIncomingContext } from '../context-builder';
+import { buildContext, buildIncomingContext, buildQuestionContext } from '../context-builder';
 import { runNodeGeneration, triggerParadigmCascade } from '../streaming';
 import { abortNodeRun } from '../running-tasks';
 import { canvasIdFor } from '../canvas-sessions';
@@ -161,11 +161,13 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
 
   editQuestion: async (nodeId, question, execution, queued) => {
     if (condenseGuard()) return;
+    const original = get().nodes.find(n => n.id === nodeId);
+    if (!original || original.data.isLoading) return;
     get().pushHistory();
     get().logEvent('edit-question', nodeId, { chars: question.length });
     // Staleness seed: descendants keep answers written against the OLD
     // content — surface the blast radius now, replay stays manual.
-    const prevQuestion = get().nodes.find((n) => n.id === nodeId)?.data.question;
+    const prevQuestion = original.data.question;
     if (prevQuestion && prevQuestion !== question) {
       const staleCount = getDescendantIds(nodeId, get().edges)
         .filter((id) => get().nodes.find((n) => n.id === id)?.data.response).length;
@@ -195,14 +197,12 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         } } : n
       ),
     }));
-    // Rebuild context with this node's own Q&A blanked out
     const editNode = get().nodes.find((n) => n.id === nodeId);
-    if (editNode && execution?.model) rememberDraftExecutionModel(execution.model);
-    const editCtx = buildContext(nodeId, get().nodes.map(n =>
-      n.id === nodeId ? { ...n, data: { ...n.data, question: '', response: '' } } : n
-    ), get().edges, editNode?.data.excludedAttachmentIds, editNode?.data.includedAttachmentIds, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
+    if (!editNode) return;
+    if (execution?.model) rememberDraftExecutionModel(execution.model);
+    const editCtx = buildQuestionContext(editNode, get().nodes, get().edges, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
     const contextMessages = editCtx.messages;
-    contextMessages.push({ role: 'user', content: question || (editNode?.data.attachments?.length ? t('promptQueue.filesOnly') : question) });
+    contextMessages.push({ role: 'user', content: question || (editNode.data.attachments?.length ? t('promptQueue.filesOnly') : question) });
 
     // Append, never replace: the old (question, answer) pairs stay switchable
     // — an edited question must not orphan or erase the versions written

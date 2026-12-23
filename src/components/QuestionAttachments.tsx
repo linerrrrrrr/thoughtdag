@@ -8,6 +8,7 @@ import { attachmentOpenSurface, type AttachmentOpenSource } from '../lib/attachm
 import { nodeAttachmentSource, openAttachment } from '../lib/open-attachment';
 import { fileSizeLabel } from '../lib/file-identity';
 import FileIdentity from './FileIdentity';
+import { AttachmentButton } from './AttachmentMenu';
 import { nodeImportScope, removePendingAttachmentFile, usePendingAttachmentFiles, type PendingAttachmentFile } from '../lib/node-file-import';
 import { useStore } from '../store';
 import './QuestionAttachments.css';
@@ -59,10 +60,10 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
   </>;
   return <div className="question-attachment" data-question-attachment={attachment?.id}
     data-pending-attachment={attachment ? undefined : file.id}>
-    {attachment ? <button type="button" className="question-attachment-face" data-attachment-open data-export-reading-label
+    {attachment ? <AttachmentButton file={attachment} type="button" className="question-attachment-face" data-attachment-open data-export-reading-label
       aria-haspopup={attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined} aria-label={fmt(t('inputRegion.open'), { name: file.name })}
       data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow onPointerDown={event => event.stopPropagation()}
-      onClick={event => { event.stopPropagation(); onOpen(attachment); }}>{contents}</button>
+      onClick={event => { event.stopPropagation(); onOpen(attachment); }}>{contents}</AttachmentButton>
       : <div className="question-attachment-face" data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow>{contents}</div>}
     {onRemove && <button type="button" data-attachment-remove className="question-attachment-remove"
       aria-label={`${t('actions.removeAttachment')} · ${file.name}`} data-tooltip={t('actions.removeAttachment')}

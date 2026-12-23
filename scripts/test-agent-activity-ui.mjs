@@ -150,6 +150,57 @@ try {
   assert.ok(overflow.width <= overflow.viewport, JSON.stringify(overflow));
   assert.ok(overflow.scrollWidth <= overflow.clientWidth + 1, JSON.stringify(overflow));
   check('narrow dark focus panel contains the timeline without horizontal overflow');
+
+  // Let a running card size to its contents, so the outer height limit cannot
+  // conceal a follow button that adds an extra row below a full timeline.
+  const progress = Array.from({ length: 28 }, (_, i) => ({
+    ...entries[1], id: `progress-${i}`, text: `正在验证第 ${i + 1} 项。`,
+  }));
+  for (const [surface, fitContentHeight] of [[node(), true], [node(), undefined], [panel, undefined]]) {
+    const streamAnswer = text => patch({ fitContentHeight, response: text,
+      agentActivity: [...progress, { ...withAnswer.at(-1), text }] });
+    const timeline = surface.locator('.activity-scroll');
+    const follow = surface.locator('.activity-follow');
+    const heights = () => timeline.evaluate(async el => {
+      // Allow the split's ResizeObserver to publish the new natural height.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {
+        activity: el.closest('[data-agent-activity]').offsetHeight,
+        card: el.closest('.conversation-node')?.offsetHeight,
+      };
+    });
+    const atBottom = () => timeline.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) < 2);
+    await streamAnswer(liveText);
+    await row(surface, 'progress-27').waitFor();
+    const before = await heights();
+    assert.ok(await atBottom());
+    await timeline.hover();
+    await page.mouse.wheel(0, -200);
+    await follow.waitFor({ state: 'visible' });
+    assert.deepEqual(await heights(), before, 'Pausing follow keeps the timeline and card height');
+    assert.ok(await follow.evaluate(button => {
+      const pane = button.closest('[data-conversation-split-answer]').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return rect.top >= pane.top - 1 && rect.bottom <= pane.bottom + 1;
+    }), 'The whole follow button fits in the visible answer pane');
+    const paused = await timeline.evaluate(el => el.scrollTop);
+    const next = `${liveText}\n\n继续验证下一项。`;
+    await streamAnswer(next);
+    await timeline.getByText('继续验证下一项。', { exact: true }).waitFor();
+    assert.equal(await timeline.evaluate(el => el.scrollTop), paused, 'New activity preserves the reading position');
+    await follow.click();
+    await follow.waitFor({ state: 'hidden' });
+    assert.deepEqual(await heights(), before, 'Resuming follow keeps the timeline and card height');
+    assert.ok(await atBottom(), 'Follow returns to the latest activity');
+    assert.ok(await timeline.evaluate(el => el.getBoundingClientRect().bottom <=
+      el.closest('[data-conversation-split-answer]').getBoundingClientRect().bottom + 1), 'The end of the timeline is visible');
+    await streamAnswer(`${next}\n\n验证通过。`);
+    await timeline.getByText('验证通过。', { exact: true }).waitFor();
+    assert.deepEqual(await heights(), before, 'Streaming preserves the timeline and card height');
+    assert.ok(await atBottom(), 'Following includes the next paragraph and its spacing');
+  }
+  check('pausing and resuming a live timeline preserves the card and panel layout');
+
   await page.setViewportSize({ width: 1450, height: 1050 });
   await page.evaluate(async () => {
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light');

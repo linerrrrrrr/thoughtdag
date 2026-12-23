@@ -9,7 +9,7 @@ import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
-import { hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
+import { canvasObjectTarget, hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
 import { selectionHits } from '../lib/selection-preview';
 import type { Rect } from '../lib/frames';
 import './SelectionResizeControls.css';
@@ -91,8 +91,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
       if (event.target.closest('[data-selection-region-grips], [data-selection-resizer], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-edge-inspector], [data-batch-edge-inspector], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]')) return true;
       // Canvas objects finish their own click or drag. Detaching on pointerdown
       // would put the retained fill above a node before its click can arrive.
-      return event.target.classList.contains('react-flow__pane')
-        || !!event.target.closest('.react-flow__node,.react-flow__edge');
+      return event.target.classList.contains('react-flow__pane') || !!canvasObjectTarget(event.target);
     },
   });
   if (!region || !candidates || !root) return null;

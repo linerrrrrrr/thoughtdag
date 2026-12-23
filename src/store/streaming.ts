@@ -17,7 +17,7 @@ import { availableExecutionModels, getCachedModels, getModelsOnce, reconcileMode
 import { contextLengthFor } from '../lib/runtime-providers';
 import { isLocalChat, parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
 import { displayModelName, modelEffort } from '../lib/model-sources';
-import { contextSignal, usesMemory, usesRecall } from '../lib/context-policy';
+import { answerSessions, contextSignal, hasPriorAnswer, usesMemory, usesRecall } from '../lib/context-policy';
 import { memoryContextBlock, judgeMemory } from '../lib/memory';
 import { fetchRecallItems, recallContextBlock } from '../lib/recall';
 import { fillCards } from '../lib/recall-cards';
@@ -219,6 +219,7 @@ export async function runNodeGeneration(
   let capturedForRun: CodexNativeHistory | undefined;
   let visualSnapshots: CodexVisualSnapshot[] | undefined;
   let runThreadId: string | null = null;
+  let receivedAgentSession = false;
 
   // Model provenance: pinned override, else the global pick, else the
   // server default. A pin that isn't reachable here (imported canvas,
@@ -226,6 +227,9 @@ export async function runNodeGeneration(
   // the global pick — SAID OUT LOUD and recorded as what actually ran,
   // never silently mismatched between execution and provenance.
   const executionData = get().nodes.find((n) => n.id === nodeId)?.data;
+  const repeating = hasPriorAnswer(executionData);
+  const priorSessions = executionData && repeating ? answerSessions(executionData) : undefined;
+  const recallExclusions = { excludeSession: projectId, excludeAgentSessions: priorSessions };
   const selectedModel = useUiStore.getState().selectedModel;
   const pinnedRaw = deriveFollowupModel(executionData, selectedModel);
   let pinnedModel = pinnedRaw;
@@ -301,10 +305,11 @@ export async function runNodeGeneration(
         const generatedBy = [...kept.map(({ by }) => by), modelUsed];
         const gatewaySearches = [...kept.map(({ gw }) => gw), gatewaySearched || undefined];
         // the effort this version ran at: only an agent turn has one, from the run's own record
-        const generatedEfforts = [...kept.map(({ ef }) => ef), (isAgentModel(modelUsed) && n.data.agentSession?.effort) || undefined];
+        const generatedEfforts = [...kept.map(({ ef }) => ef), (receivedAgentSession && isAgentModel(modelUsed) && n.data.agentSession?.effort) || undefined];
         const reasonings = [...kept.map(({ rs }) => rs), n.data.reasoning || undefined];
-        // counts stay on the versions that had them; the new one, if an agent's, gets its count on adoption
-        const reasoningTokens = kept.some(({ rt }) => rt) ? [...kept.map(({ rt }) => rt), undefined] : undefined;
+        // Adoption runs before this append, while responseIndex still selects the old answer.
+        const runTokens = receivedAgentSession ? n.data.reasoningTokens?.[n.data.responses.length] : undefined;
+        const reasoningTokens = runTokens || kept.some(({ rt }) => rt) ? [...kept.map(({ rt }) => rt), runTokens] : undefined;
         const generatedAts = [...kept.map(({ at }) => at), now];
         const promptVersions = [...kept.map(({ i }) => n.data.promptVersions?.[i] ?? null), observed?.versionKey ?? null];
         const responseDurationsMs = [...kept.map(({ i }) => n.data.responseDurationsMs?.[i]),
@@ -321,6 +326,7 @@ export async function runNodeGeneration(
           questions, responseIndex: responses.length - 1, agentActivities, promptVersions, promptGuidance: n.data.promptGuidance,
         });
         return { ...n, data: { ...n.data, ...summaries, insertedAnswers, promptVersions, livePromptVersion: undefined,
+          ...(priorSessions?.size && { previousAgentSessions: [...priorSessions] }),
           highlightPrompts, liveHighlightPrompt: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
     }));
@@ -332,7 +338,7 @@ export async function runNodeGeneration(
   abortController.signal.throwIfAborted();
   // Text-only session continuations skip compiled history. A selected passage
   // must travel with its question, including when replaying an older branch.
-  const resumeNodeId = explicitOnly || messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
+  const resumeNodeId = explicitOnly || repeating || messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
   const harnessRoute = await harnessOutbound(resumeNodeId, requestedModel, projectId ?? undefined);
   const agentRoute = harnessRoute ? undefined : await agentOutbound(requestedModel, resumeNodeId, projectId ?? undefined);
   // Check the local policy before reading saved node data, including on replay.
@@ -347,7 +353,7 @@ export async function runNodeGeneration(
       if (canRecall() && !abortController.signal.aborted && isCurrent()) set(state => ({ nodes: state.nodes.map(n => n.id === nodeId
         ? { ...n, data: { ...n.data, recallProgress: { done, total } } } : n) }));
     };
-    const out = await fetchRecallItems(question, { excludeSession: projectId, model: requestedModel,
+    const out = await fetchRecallItems(question, { ...recallExclusions, model: requestedModel,
       signal: abortController.signal, onProgress, reach: selfData?.recallReach, scale: selfData?.recallScale });
     if (!isCurrent()) return;
     const keep = !abortController.signal.aborted && canRecall();
@@ -358,8 +364,11 @@ export async function runNodeGeneration(
       fillCards(nodeId, items, set);
     }
   }
-  const recallBlock = items && canRecall() ? recallContextBlock(items) : null;
-  const memBlock = ordinary && memorySignal && !memorySignal.aborted ? memoryContextBlock() : null;
+  // Stored recall can predate the session exclusions used by a new lookup.
+  const recallBlock = items && canRecall() ? recallContextBlock(items, recallExclusions) : null;
+  const owner = useProjects.getState().projects.find(p => p.id === projectId);
+  const memorySource = owner ? { id: owner.id, name: owner.name, nodeId } : undefined;
+  const memBlock = ordinary && memorySignal && !memorySignal.aborted ? memoryContextBlock(repeating ? memorySource : undefined) : null;
   // Preserve the cacheable prefix and never insert an empty placeholder.
   if (recallBlock || memBlock) {
     let at = messages.length - 1;
@@ -586,6 +595,8 @@ export async function runNodeGeneration(
       },
       onAgentSession: (session) => {
         if (!isCurrent()) return;
+        const previousEvent = receivedAgentSession;
+        receivedAgentSession = true;
         if (session.runtime === 'codex') runThreadId = codexThreadId(session.sessionId) ?? runThreadId;
         if (session.nativeHistory) capturedForRun = session.nativeHistory;
         const continued = session.continued ?? !!agentRoute?.continue;
@@ -596,7 +607,7 @@ export async function runNodeGeneration(
             ? n.data.approvals?.map((approval) => approval.outcome === 'allowed-session' && approval.rule?.startsWith(session.runtime === 'codex' ? 'codex:' : 'claude:') ? { ...approval, rule: null } : approval)
             : n.data.approvals,
           liveCodexThreadId: runThreadId ?? undefined,
-          agentSession: { ...n.data.agentSession, ...session, nativeHistory: session.nativeHistory, continued, forked: session.forked } } } : n) }));
+          agentSession: { ...(previousEvent && n.data.agentSession), ...session, nativeHistory: session.nativeHistory, continued, forked: session.forked } } } : n) }));
       },
       onAgentChanges: (changes) => {
         if (!isCurrent()) return;
@@ -677,7 +688,8 @@ export async function runNodeGeneration(
     let adopted = true;
     if (agentRoute) {
       const currentNode = get().nodes.find((n) => n.id === nodeId)?.data;
-      if (currentNode?.agentSession) adopted = await adoptAgentTurn(nodeId, currentNode.agentSession, currentNode.question, isCurrent, projectId ?? undefined).catch(() => false);
+      if (currentNode?.agentSession) adopted = receivedAgentSession
+        && await adoptAgentTurn(nodeId, currentNode.agentSession, currentNode.question, isCurrent, projectId ?? undefined).catch(() => false);
     }
     if (capturedForRun) {
       capturedForRun = { ...capturedForRun, toolAttachmentsFingerprint: await toolAttachmentsFingerprint(get().nodes.find((n) => n.id === nodeId)) };
@@ -707,8 +719,7 @@ export async function runNodeGeneration(
     if (!explicitOnly && !automaticSignal.aborted) void generateSummary(nodeId, question, response, get().setSummary, collectMapLines(nodeId, get().nodes, get().edges), { model: harnessRoute || agentRoute ? undefined : requestedModel, set: get().setLadder, ...ladderContextFor(nodeId, get().nodes, get().edges) })
       .finally(holdCanvas(get));
     if (ordinary && memorySignal && !memorySignal.aborted) {
-      const owner = useProjects.getState().projects.find(p => p.id === projectId);
-      judgeMemory(question, response, owner ? { id: owner.id, name: owner.name } : undefined);
+      judgeMemory(question, response, memorySource);
     }
     triggerParadigmCascade(get, nodeId);
   } catch (err) {

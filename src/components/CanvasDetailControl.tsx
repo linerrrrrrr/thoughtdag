@@ -36,7 +36,6 @@ export function NodeDetailControls({ nodeId }: { nodeId: string }) {
         {locked === level && <LockKeyhole size={12} />}{t(`detail.${level}`)}
       </button>)}
     </div>
-    <p className="text-control text-ink-muted">{t('detail.lockHint')}</p>
   </fieldset>;
 }
 

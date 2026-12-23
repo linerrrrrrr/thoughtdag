@@ -144,7 +144,9 @@ async function seed(editor, options) {
   if (options.panel) await editor.locator('[data-focus-panel]').waitFor();
   await editor.mouse.move(15, viewport.height - 10);
   await settle(editor);
-  await editor.locator('.react-flow__node[data-id="outside"]').waitFor({ state: 'detached' });
+  const outside = editor.locator('.react-flow__node[data-id="outside"]');
+  assert.ok(await outside.evaluate(el => el.getBoundingClientRect().left > innerWidth));
+  assert.match(await outside.textContent(), /开放自习室之前/);
 }
 
 async function measurements(page, selectors) {
@@ -358,8 +360,7 @@ async function check(browser, url, options) {
         const current = new DOMMatrix(getComputedStyle(flow.querySelector('.react-flow__viewport')).transform).a;
         flow.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log2(target / current) / .002, ctrlKey: true, cancelable: true }));
       }, zoom);
-      // Both ports must stay mounted in the editor. Outside the viewport
-      // React Flow retains the row height from the previous zoom level.
+      // Keep both ports on screen for the endpoint comparison.
       await editor.evaluate(zoom => {
         const last = window.__rf.getNode('next-row');
         const y = Math.min(28, innerHeight - 28 - (last.position.y + last.height) * zoom);

@@ -66,15 +66,24 @@ When a Codex answer contains a Visualize file reference on its own line, the
 local host looks for the reference in the thread's recorded assistant answers,
 including resumed segments on other dates and archived records. It reads the
 HTML from the workspace of the matching answer or the thread's visualization
-folder. Generation and session import save each available document with the
-answer version. An older canvas can recover a missing document when reopened
-on the source machine.
+folder. While an answer streams, its preview stays pending even if an earlier
+version used the same filename. Completion and session import save each
+available document with its answer version. An older canvas can recover a
+missing document when reopened on the source machine.
 Each recovered preview reflects the file at capture time. An unavailable
 original leaves a labeled placeholder in the answer.
 
 The canvas node, details panel, and full answer reader present the saved
 preview in an isolated frame. HTML controls can run their local interactions.
 Reopening the reader starts from the view in the saved HTML.
+
+Local Markdown links to HTML files open a separate file preview. The file
+service reads the path without the fragment. **Start interactive preview**
+runs the complete document in an isolated frame with the requested fragment
+in place before the first page script runs. Only embedded resources are
+available. The HTML limit is 64 MiB. Source references such as `#L12` keep
+the ordinary 1 MiB text preview. A truncated document cannot run.
+
 The main Markdown renderer keeps its usual sanitization. The node context
 menu and the details panel's More menu can open the selected answer's
 original local chat through the registered desktop protocol.

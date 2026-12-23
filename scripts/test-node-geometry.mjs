@@ -79,6 +79,27 @@ try {
     assert.equal(store.getState().history[0].nodes[0].height, 500);
   });
 
+  test('one frame of content limits writes once and updates only matching active undo geometry', () => {
+    const writes = [];
+    const store = makeStore({ setItem: (_name, value) => writes.push(sizes(value.state.nodes)) });
+    const original = [node('near', 600, 800), node('far', 600, 720), node('edited', 600, 630)];
+    const live = [original[0], original[1], node('edited', 600, 630, { response: 'new answer' })];
+    const earlier = { nodes: original, edges: [] };
+    store.setState({ nodes: live, history: [earlier, { nodes: original, edges: [] }], historyIndex: 1 });
+    const limits = new Map([['near', 500], ['far', () => 450], ['edited', 350],
+      ['removed', () => assert.fail('A removed card cannot be measured')]]);
+    store.getState().normalizeNodeContentHeights(limits);
+    store.getState().normalizeNodeContentHeights(limits);
+    const { nodes, history, historyIndex } = store.getState();
+    assert.deepEqual(writes, [sizes(live), [[600, 500], [600, 450], [600, 350]]]);
+    assert.equal(history.length, 2);
+    assert.equal(historyIndex, 1);
+    assert.equal(history[0], earlier);
+    assert.equal(history[1].nodes[0], nodes[0]);
+    assert.equal(history[1].nodes[1], nodes[1]);
+    assert.equal(history[1].nodes[2], original[2]);
+  });
+
   test('only repeated dimension reports can bypass a graph update', () => {
     const nodes = [{ ...node('measured'), measured: { width: 600, height: 480 } }];
     const report = { id: 'measured', type: 'dimensions', dimensions: nodes[0].measured };

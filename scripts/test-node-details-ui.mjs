@@ -4,12 +4,14 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
 ].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true });
-const page = await browser.newPage({ viewport: { width: 1760, height: 1100 }, locale: 'zh-CN', reducedMotion: 'reduce' });
+const context = await browser.newContext({ viewport: { width: 1760, height: 1100 }, locale: 'zh-CN', reducedMotion: 'reduce', hasTouch: true });
+const page = await newIsolatedCanvasPage(context);
 page.setDefaultTimeout(12000);
 const errors = [], writes = [], checks = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -57,12 +59,43 @@ try {
     const nodes = ['a', 'b', 'c'].map((id, i) => ({ id, type: 'thought', width: 380, height: 300,
       position: { x: i === 1 ? 480 : 80, y: i === 2 ? 540 : 160 }, data: {
         displayName: `节点 ${id.toUpperCase()}`, question: `研究问题 ${id.toUpperCase()}`, response: `回答 ${id.toUpperCase()}`,
+        agentActivities: id === 'b' ? [[{ id: 'cmd', kind: 'command', status: 'completed', command: 'echo ready', output: 'ready' }]] : [],
         responses: [`回答 ${id.toUpperCase()}`], responseIndex: 0, isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 10, highlights: [], attachments: [],
       } }));
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges: [] }], historyIndex: 0 });
   });
   await page.waitForTimeout(650);
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 0.9 }, { duration: 0 }));
+  await node('b').locator('[data-activity-history]').click();
+  const command = node('b').locator('[data-activity-id="cmd"] button[aria-expanded]');
+  await select('a'); await format.waitFor();
+  await format.locator('[data-node-format-field="width"]').fill('395');
+  await command.click();
+  assert.equal(await command.getAttribute('aria-expanded'), 'false', 'The first outside click must not expand another command');
+  assert.equal(await command.evaluate(el => el === document.activeElement), false);
+  assert.deepEqual(await selected(), []);
+  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].width), 395, 'Outside dismissal still saves the previous geometry');
+  assert.equal(await page.locator('.react-flow__node.selected, .focus-dim, [data-selection-properties]').count(), 0);
+  await command.click();
+  assert.equal(await command.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await selected(), []);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].width), 380);
+  await select('b');
+  await command.click();
+  assert.equal(await command.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await selected(), ['b']);
+  check('an outside activity click only clears focus, then the command and selected-node controls work normally');
+
+  await page.mouse.dblclick(950, 860);
+  assert.deepEqual(await selected(), []);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 3, 'Clearing on the pane cannot also add a draft');
+  await select('b');
+  await node('a').locator('.thought-node-header').dblclick({ position: { x: 150, y: 15 } });
+  assert.deepEqual(await selected(), ['a']);
+  assert.equal(await reading(), null, 'A consumed first click cannot turn the next click into a header double-click');
+  check('fast outside clicks neither create a draft nor open the reader');
   await select('a'); await format.waitFor();
   assert.equal(await reader.count(), 0);
   await node('a').locator('.thought-node-header').dblclick({ position: { x: 150, y: 15 } });
@@ -97,10 +130,15 @@ try {
   await page.keyboard.press('Enter');
   await reader.waitFor();
   assert.equal(await reading(), 'a');
+  await page.locator('[data-selection-properties-close]').click();
+  await format.waitFor({ state: 'detached' });
+  assert.deepEqual(await selected(), ['a']);
+  await open('b'); assert.equal(await reading(), 'a');
+  assert.deepEqual(await selected(), []);
   await open('b'); assert.equal(await reading(), 'b');
   await open('a'); assert.equal(await reading(), 'a');
-  assert.deepEqual(await selected(), ['a']);
-  check('details icon toggles by click or keyboard, keeps drafts and selection, and switches to another node');
+  assert.deepEqual(await selected(), []);
+  check('the reader stays pinned through deselection and switches on the next explicit click');
 
   const resize = reader.locator('[data-panel-resize]');
   const assertPlainResizeEdge = async () => {
@@ -143,7 +181,10 @@ try {
   await open('b');
   assert.equal(await reading(), 'b');
   await (await summaryDraft()).fill('保留在 B 的摘要草稿');
-  await select('a'); assert.equal(await (await summaryDraft()).inputValue(), '保留在 B 的摘要草稿');
+  await select('a'); assert.deepEqual(await selected(), []);
+  await select('a'); assert.deepEqual(await selected(), ['a']);
+  await format.waitFor();
+  assert.equal(await (await summaryDraft()).inputValue(), '保留在 B 的摘要草稿');
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['a', 'c']));
   assert.equal(await reading(), 'b'); assert.equal(await format.count(), 1);
   await page.mouse.click(600, 1000);
@@ -160,6 +201,8 @@ try {
   check('selection and body/control double-clicks keep the reader; header double-click switches its target');
 
   assert.equal(await reading(), 'a');
+  await select('b');
+  assert.deepEqual(await selected(), []);
   await select('b');
   await reader.locator('[data-edit-response]').click();
   const responseEditor = reader.locator('[data-conversation-answer] textarea');
@@ -217,16 +260,18 @@ try {
   assert.equal(await format.getByRole('button', { name: 'View details', exact: true }).count(), 0);
   await assertPanelsFit();
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 0, zoom: 0.9 }, { duration: 0 }));
-  await node('a').locator('[data-node-details]').click(); assert.equal(await reading(), 'a');
-  assert.deepEqual(await selected(), ['b']);
+  await node('a').locator('[data-node-details]').tap();
+  assert.deepEqual(await selected(), []); assert.equal(await reading(), 'b');
+  await node('a').locator('[data-node-details]').tap(); assert.equal(await reading(), 'a');
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId('a'));
   await screenshot('overview-dark-english');
   await node('a').locator('[data-node-details]').click();
   await reader.waitFor({ state: 'detached' });
-  assert.deepEqual(await selected(), ['b']);
+  assert.deepEqual(await selected(), ['a']);
   await node('a').locator('[data-node-details]').click();
   await reader.waitFor();
   await page.keyboard.press('Escape');
-  assert.equal(await reader.count(), 0); assert.deepEqual(await selected(), ['b']);
+  assert.equal(await reader.count(), 0); assert.deepEqual(await selected(), ['a']);
   check('overview details icon also toggles; Escape closes the reader while keeping format selection');
 
   await node('a').locator('[data-node-name]').dblclick();
@@ -283,13 +328,16 @@ try {
     }
     await page.mouse.click(x, y);
     const confirmation = page.getByRole('alertdialog');
+    assert.deepEqual(await selected(), []);
+    assert.equal(await confirmation.count(), 0, 'Dismissing a selection cannot open a delete dialog');
+    await page.mouse.click(x, y);
     await confirmation.waitFor();
     assert.deepEqual(await graph(), original, 'The header waits for explicit confirmation');
     await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
     await node('a').waitFor({ state: 'detached' });
     await reader.waitFor({ state: 'detached' });
     assert.deepEqual(await graph(), { nodes: ['b', 'c'], edges: [] });
-    assert.deepEqual(await selected(), ['b']);
+    assert.deepEqual(await selected(), []);
     await page.keyboard.press('Control+z');
     await node('a').waitFor();
     assert.deepEqual(await graph(), original);

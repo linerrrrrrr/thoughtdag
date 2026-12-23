@@ -12,6 +12,9 @@
     "src/App.tsx": {
       ".viewer-error-symbol": "entry-display"
     },
+    "src/components/AttachmentMenu.tsx": {
+      "[data-attachment-menu]": "portal"
+    },
     "src/components/CanvasDetailControl.tsx": {
       "[data-canvas-detail-panel]": "portal"
     },
@@ -47,6 +50,9 @@
     },
     "src/components/DocumentRichBody.tsx": {
       "[data-document-rich-body]": "native-document"
+    },
+    "src/components/HtmlAppPreview.tsx": {
+      "iframe": "native-document"
     },
     "src/components/HtmlMaterialView.tsx": {
       "[data-html-pen]": "portal",

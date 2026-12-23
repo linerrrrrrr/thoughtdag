@@ -153,15 +153,24 @@ try {
   await zoom(1);
   await question().fill('');
   await blank();
+  const input = await question().elementHandle();
+  await page.evaluate(() => window.__rf.setViewport({ x: -9000, y: 180, zoom: 1 }, { duration: 0 }));
+  await settle();
+  assert.ok(await input.evaluate(el => el.isConnected && el.getBoundingClientRect().right < 0 && el.value === ''),
+    'Panning keeps the same empty composer mounted far outside the viewport');
+  await zoom(1);
+  assert.ok(await input.evaluate(el => el === document.querySelector('.react-flow__node[data-id="input-blank"] [data-canvas-question-editor]')));
+  await input.dispose();
   await page.evaluate(() => window.__rf.setViewport({ x: -9000, y: 180, zoom: .6 }, { duration: 0 }));
-  await node('input-blank').waitFor({ state: 'detached' });
+  await settle();
+  assert.equal(await detail(), 'summary');
   await zoom(.6);
   await node('input-blank').waitFor();
   assert.equal(await detail(), 'summary');
   await zoom(1);
   assert.equal(await question().inputValue(), '');
   assert.equal(await question().evaluate(el => el === document.activeElement), false);
-  check('Pan culling and remount preserve an emptied question draft without taking focus');
+  check('Panning keeps the editor mounted and distant detail changes preserve an empty draft without taking focus');
 
   await zoom(.6);
   await page.locator('[data-content-palette] button').first().click();

@@ -7,7 +7,7 @@ import { whyBridge } from './why-bridge';
 import { t, fmt } from '../i18n';
 import { judgeAvailable, decideMemory, MEMORY_DURABLE_BAR, MEMORY_PROJECT_BAR, MEMORY_STATED_BAR } from './judge';
 import { topicsOf, TOPIC_BAR } from './topics';
-import { profileLines, docLines, mergeIntoDoc, restoreDoc, addInbox, migrateLegacyMemories, CREDENTIAL_PATTERN, type ProfileKind, type FactOrigin } from './profile';
+import { profileLines, docLines, lineNote, mergeIntoDoc, restoreDoc, addInbox, migrateLegacyMemories, CREDENTIAL_PATTERN, type ProfileKind, type FactOrigin, type MemoryDoc } from './profile';
 
 // Ambient long-term memory. The contract, agreed 2026-07 and reshaped
 // 2026-09-25:
@@ -53,15 +53,23 @@ const SESSION_ADD_CAP = 3; // auto-writes per canvas per visit; updates free
 const sessionAddCounts = new Map<string, number>();
 export function resetMemoryWriteCaps(): void { sessionAddCounts.clear(); }
 /** The canvas a generation ran on: the cap's key, and the `from` tag on what it files. */
-export interface MemoryCanvas { id: string; name: string }
+export interface MemoryCanvas { id: string; name: string; nodeId?: string }
 
 /** The [Memory] context block: the two documents, or null when disabled/empty. */
-export function memoryContextBlock(): ContextMessage | null {
+export function memoryContextBlock(exclude?: MemoryCanvas): ContextMessage | null {
   if (!usesMemory(useUiStore.getState())) return null;
   migrateLegacyMemories();
   const { profile } = useUiStore.getState();
-  const idn = docLines(profile.identity);
-  const pref = docLines(profile.preferences);
+  const inputs = (doc: MemoryDoc) => docLines(doc).filter(line => {
+    if (!exclude?.nodeId) return true;
+    const note = lineNote(doc, line);
+    if (!note || note.evidence === 'manual') return true;
+    // Older automatic notes only record the canvas name.
+    if (!note.sourceNode) return !note.from || note.from !== exclude.name;
+    return note.sourceNode.projectId !== exclude.id || note.sourceNode.nodeId !== exclude.nodeId;
+  });
+  const idn = inputs(profile.identity);
+  const pref = inputs(profile.preferences);
   if (!idn.length && !pref.length) return null;
   const parts: string[] = [];
   if (idn.length) parts.push(`Who they are:\n${idn.map((l) => `- ${l}`).join('\n')}`);
@@ -225,7 +233,11 @@ export function judgeMemory(question: string, response: string, canvas?: MemoryC
         sessionAddCounts.set(capKey, (sessionAddCounts.get(capKey) ?? 0) + 1);
       }
       if (category === 'project') await fileProjectFact(text, canvas?.name, signal);
-      else await mergeProfileFact(category === 'identity' ? 'identity' : 'preferences', text, { evidence: verdict.evidence === 'stated' ? 'stated' : 'inferred', ...(canvas?.name ? { from: canvas.name } : {}) }, signal);
+      else await mergeProfileFact(category === 'identity' ? 'identity' : 'preferences', text, {
+        evidence: verdict.evidence === 'stated' ? 'stated' : 'inferred',
+        ...(canvas?.name ? { from: canvas.name } : {}),
+        ...(canvas?.nodeId ? { sourceNode: { projectId: canvas.id, nodeId: canvas.nodeId } } : {}),
+      }, signal);
     } catch { /* background judge failures are silent by design */ }
   })();
 }

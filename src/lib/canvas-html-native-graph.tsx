@@ -32,7 +32,7 @@ type Kind = 'chat' | 'paradigm';
 const nodeLayer = '.react-flow__nodes', edgeLayer = '.react-flow__edges', labelLayer = '.react-flow__edgelabel-renderer';
 
 /** Preserve what the user actually saw. The template is only used for material
- * that has no mounted page renderer (including virtualized offscreen nodes). */
+ * that has no mounted page renderer, such as a compact document card. */
 export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<string, string>) {
   for (const mark of root.querySelectorAll<HTMLElement>('[data-file-preview-original]')) mark.replaceWith(mark.dataset.filePreviewOriginal ?? '');
   // An open Office reader and its canvas card can share a dirty editing
@@ -119,7 +119,7 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   if (node.data.stepKind === 'frame') element.dataset.exportFrame = '';
   const marks = overviewRulerMarks(node.data);
   const indices = new Map(marks.map((mark, index) => [mark.id, index]));
-  // After a card leaves the viewport its edge retains the last measured port.
+  // A card without a live renderer can still have a measured port.
   // Place the static tick at that same height, including when the text wraps.
   const trackHeight = (node.measured?.height ?? 0) - 2 * rulerGeometry.inset;
   const frozenTops = new Map<string, number>();
@@ -215,7 +215,7 @@ const readingViews = {
   work: { tier: 'work', level: 3 },
 } as const;
 
-/** Render offscreen nodes and the other automatic views in one static pass.
+/** Render missing nodes and the other automatic views in one static pass.
  * The live camera, node locks and editing sessions stay in the application. */
 function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind: Kind, zoom: number,
   visibleNodes: Set<string>, visibleEdges: Set<string>, layout: ConnectionLayout | undefined,
@@ -260,8 +260,8 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
   return template.content;
 }
 
-/** Freeze mounted objects immediately, then fill the culled region using the
- * same node components, edge component, markers and React Flow wrappers. */
+/** Freeze mounted objects immediately and render any missing objects using
+ * the same node components, edge component, markers and React Flow wrappers. */
 export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: ThoughtEdge[], kind: Kind = 'chat',
   assets: Assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark')) {
   const flow = currentNativeGraph();

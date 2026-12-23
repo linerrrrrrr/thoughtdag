@@ -1,6 +1,6 @@
 // Export through the application, then read the downloaded file in a fresh, offline browser.
 // Run with node scripts/test-canvas-html-ui.mjs; --dark also checks the Chinese dark theme.
-// After npm run build, --built drives the main download through the compiled application.
+// Build with THOUGHTDAG_DISK_STORAGE=0 so --built can read the same IndexedDB fixture.
 // Add --native on Windows to check the actual document converter and page colors.
 // CHROME_PATH can select a Chromium installation.
 import assert from 'node:assert/strict';
@@ -248,7 +248,18 @@ try {
       return route.fulfill({ path: file });
     });
     await exporter.goto(appUrl);
-    await exporter.locator('.react-flow__node[data-id="qa"]').waitFor();
+    // Restoring an old multi-file card splits it into several cards. The
+    // fitted overview shows their titles, so zoom in before reading a preview.
+    const discussionNode = exporter.locator('.react-flow__node[data-id="qa"]');
+    await discussionNode.hover({ trial: true });
+    const fitted = await exporter.locator('.react-flow__viewport').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
+    if (fitted < 1) {
+      const { x, y } = await discussionNode.boundingBox();
+      await exporter.locator('.react-flow__pane').dispatchEvent('wheel', {
+        ctrlKey: true, deltaMode: 0, clientX: x, clientY: y,
+        deltaY: -Math.log2(1 / fitted) / (process.platform === 'darwin' ? .02 : .002),
+      });
+    }
     const workspace = exporter.locator('[data-office-document="document"]');
     if (!native) {
       const preview = workspace.locator('[data-office-text-preview]');
@@ -293,7 +304,7 @@ try {
   await app.evaluate(() => window.__ui.getState().setCanvasDetail('summary'));
   await app.locator('.react-flow__node[data-id="qa"] [data-node-detail-level="summary"]').waitFor();
   await app.evaluate(() => window.__rf.setViewport({ x: 3600, y: 280, zoom: 1 }, { duration: 0 }));
-  await app.locator('.react-flow__node[data-id="docs"]').waitFor({ state: 'detached' });
+  await app.waitForFunction(() => document.querySelector('.react-flow__node[data-id="docs"]')?.getBoundingClientRect().left > innerWidth);
   await downloadFromMenu(app, summaryArchive);
   await app.evaluate(() => window.__ui.getState().setCanvasDetail('auto'));
   await app.evaluate(async () => {
@@ -323,7 +334,7 @@ try {
     useConnectionLayoutPreferences.getState().setSettings({ enabled: false });
     await createProject('阅读示例', 'paradigm');
     // The canvas centers the newest node. Keep that target in the visible group
-    // so the export consistently exercises the two virtualized materials.
+    // so the export consistently exercises both distant materials.
     window.__store.getState().setNodes([human, link, note, legacy, distantReview, prompt]);
     window.__store.getState().setEdges([
       { id: 'review', source: prompt.id, target: human.id, data: { label: '复核' } },
@@ -351,10 +362,10 @@ try {
   };
   const liveSectionPosition = await app.locator(remoteTick).evaluate(positionOnRail);
   await app.evaluate(() => window.__rf.setViewport({ x: 36, y: 36, zoom: 1 }));
-  await app.locator('.react-flow__node[data-id="offscreen-note"]').waitFor({ state: 'detached' });
-  await app.locator('.react-flow__node[data-id="offscreen-document"]').waitFor({ state: 'detached' });
-  await app.locator('.react-flow__node[data-id="offscreen-review"]').waitFor({ state: 'detached' });
-  await app.locator('.react-flow__edge[data-id="distant-source"]').waitFor({ state: 'detached' });
+  await app.waitForFunction(() => ['offscreen-note', 'offscreen-document', 'offscreen-review'].every(id =>
+    document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getBoundingClientRect().left > innerWidth));
+  assert.ok(await app.locator('.react-flow__edge[data-id="distant-source"] .react-flow__edge-path')
+    .evaluate(el => el.getBoundingClientRect().left > innerWidth));
   await app.locator('[data-toolbar-more]').click();
   await app.evaluate(() => window.__contextInspection.getState().trace('human', 'review'));
   await app.locator('[data-context-edge-id="review"]').waitFor({ state: 'attached' });
@@ -731,6 +742,10 @@ try {
     const emptyPage = page.locator('[data-document-card="empty"] [data-document-rich-body="empty"]');
     assert.equal(await emptyPage.textContent(), '');
     assert.equal(await emptyPage.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+    // The production export starts at the saved camera. Pan back to the
+    // discussion before exercising the header button with a real click.
+    const origin = await discussion.boundingBox();
+    await exportCamera.dispatchEvent('wheel', { deltaX: origin.x - 150, deltaY: origin.y - 180 });
     await verifyFocusPanel();
     await read(discussion);
     await verifyDockAndExpand();
@@ -759,7 +774,7 @@ try {
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
   console.log('PASS native canvas navigation, saved attachments, rich content, versions, ordered lists and immutable annotation links');
-  console.log('PASS virtualized notes, paradigm instructions, web snapshots, read-only input docks and phone layouts without the network');
+  console.log('PASS distant notes, paradigm instructions, web snapshots, read-only input docks and phone layouts without the network');
 } finally {
   await browser?.close();
   await server.close();

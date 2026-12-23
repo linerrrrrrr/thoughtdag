@@ -677,6 +677,7 @@ try {
     assert.equal(globalThis.__lastSubmittedModel, 'api-second');
     assert.equal(apiTurn.data.executionKind, 'api');
     assert.equal(apiTurn.data.agentSession, undefined);
+    assert.deepEqual(apiTurn.data.previousAgentSessions, [thread]);
     assert.equal(apiTurn.data.agentOptions, undefined);
     assert.deepEqual(apiTurn.data.generatedBy, ['codex/codex/old']);
     assert.deepEqual(apiTurn.data.codexThreadIds, [thread]);

@@ -1,4 +1,18 @@
-import { uiScale } from './ui-scale';
+import { uiRect, uiScale, uiViewport } from './ui-scale';
+
+/** Place a measured context menu at a pointer or keyboard anchor in UI units. */
+export function placeContextMenu(menu: HTMLElement, x: number, y: number, reserveSide = false) {
+  const viewport = uiViewport(), rect = uiRect(menu);
+  if (x + rect.width + 8 > viewport.width && x - rect.width >= 8) x -= rect.width;
+  if (y + rect.height + 8 > viewport.height && y - rect.height >= 8) y -= rect.height;
+  // Leave room for Open with before the pointer enters the menu so the
+  // trigger stays still while the user moves into the adjacent submenu.
+  if (reserveSide && x < rect.width + 8 && x + 2 * rect.width + 8 > viewport.width) {
+    x = x + rect.width / 2 < viewport.width / 2 ? viewport.width - 2 * rect.width - 8 : rect.width + 8;
+  }
+  menu.style.left = Math.max(8, Math.min(x, viewport.width - rect.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, viewport.height - rect.height - 8)) + 'px';
+}
 
 type Alignment = 'start' | 'end' | ((rect: DOMRect, menuWidth: number, scale: number) => number);
 

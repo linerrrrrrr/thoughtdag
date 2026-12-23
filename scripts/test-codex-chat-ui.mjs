@@ -122,6 +122,14 @@ try {
   assert.equal(result.request.canvasTools, undefined);
   assert.equal(result.request.codexHistory, undefined);
   assert.match(result.request.codexChat.messages.at(-1).content, /First local question/);
+  const repeat = await page.evaluate(async () => {
+    const state = window.__store.getState();
+    const first = state.nodes[0];
+    await state.editQuestion(first.id, first.data.question);
+    return { versions: window.__store.getState().nodes[0].data.responses, request: window.sent.at(-1) };
+  });
+  assert.deepEqual(repeat.versions, ['Chat reply', 'Chat reply']);
+  assert.deepEqual(repeat.request.codexChat.messages, result.request.codexChat.messages);
   await page.evaluate(() => window.__ui.getState().setApiKeyModalOpen(true, 'providers'));
   const settings = page.locator('[data-settings-panel]');
   assert.match(await settings.locator('[data-plan-chat]').innerText(), /without another sign-in/);

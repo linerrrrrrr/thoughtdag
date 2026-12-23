@@ -17,7 +17,7 @@ import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from
 import { condenseGuard } from '../lib/condense-guard';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
-import { fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
+import { canvasObjectTarget, fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
 import { fmt, useT } from '../i18n';
 import type { ThoughtNode } from '../types';
 import SelectionSpringPad from './SelectionSpringPad';
@@ -49,8 +49,8 @@ function resizeBasis(pane: HTMLElement, selected: ThoughtNode[], zoom: number, d
   const originals = selected.map(node => {
     const element = elements.get(node.id);
     if (!element) {
-      // React Flow unmounts offscreen cards when panning a captured selection.
-      // Use their last measurement and the same locked or automatic detail tier.
+      // A hidden or newly inserted member may still lack a mounted card.
+      // Use its last measurement and the same locked or automatic detail tier.
       const fixed = node.data.detailLevel ?? detail.fixed;
       const reduced = fixed ? fixed !== 'full' : detail.tier !== 'work' || node.data.isCollapsed;
       if (!isFrameNode(node) && reduced) overviewIds.add(node.id);
@@ -135,6 +135,8 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     // The selection's own editing controls form one interaction boundary.
     // Additive gestures must retain the old selection until React Flow reads it.
     ignoreOutside: event => !!gesture.current || hasSelectionModifier(event) || isCanvasPanTarget(event.target)
+      // Keep the picks until the canvas can consume the outside press.
+      || (!!canvasObjectTarget(event.target) && moveRoots.some(node => !isFrameNode(node)))
       || event.target instanceof Element && !!event.target.closest('[data-selection-region-grips], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),
   });
   if (!bounds || !pane || !viewportPortal || !root) return null;

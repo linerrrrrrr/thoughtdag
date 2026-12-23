@@ -164,6 +164,10 @@ try {
   graph.edges = [{ source: 'parent', target: 'child' }];
   const resumed = await agentOutbound('codex/codex/default', 'child');
   assert.deepEqual(resumed, { cwd: workspace, sessionId: sid, sessionPath: sid, continue: true });
+  child.data.responses = ['previous child answer'];
+  assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), { cwd: workspace },
+    'Only the first send of a child may continue its parent session');
+  child.data.responses = [];
   graph.edges[0].data = { isAssociation: true };
   assert.deepEqual(await agentOutbound('codex/codex/default', 'child'), { cwd: workspace });
   delete graph.edges[0].data;
@@ -301,6 +305,16 @@ try {
     assert.equal(JSON.parse(focus.content[0].text.split('\n').at(-1)).selected, mark.text);
     assert.ok(payload.codexHistory.items.some(item => item.role === 'assistant' && item.content[0].text.includes('Start with 01')));
     fingerprints.add(payload.codexHistory.fingerprint);
+    const target = graph.nodes.find(n => n.id === id);
+    Object.assign(target.data, { isLoading: false, response: 'OLD_ANSWER', responses: ['OLD_ANSWER'],
+      responseIndex: 0, highlightPrompts: ['OLD_FOCUS'], agentSession: { runtime: 'codex', sessionId: sid } });
+    await graph.editQuestion(id, prompt);
+    const repeated = generated.at(-1).request;
+    assert.notEqual(repeated, request);
+    await agentCallStream(repeated.messages, () => {}, undefined, undefined, undefined, 'codex/native-model', undefined, id);
+    assert.deepEqual(sent.at(-1).codexHistory.items, payload.codexHistory.items);
+    assert.equal(sent.at(-1).codexHistory.base, undefined);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)), /OLD_ANSWER|OLD_FOCUS/);
   }
   assert.equal(fingerprints.size, 5);
   console.log('PASS five highlight branches carry distinct targets through draft creation, submission and Codex history');
@@ -350,8 +364,9 @@ try {
   // shared working directories. The rule text itself grants no node access.
   project.agentRulesNodeId = 'rules';
   const rule = 'Canvas AGENTS.md\nCheck #42 before editing.';
-  const withRules = (model, route, callbacks) =>
-    agentCallStream(messages, () => {}, undefined, undefined, callbacks, model, route, 'fresh');
+  graph.nodes.push({ id: 'unanswered', data: { question: 'next', response: '', responses: [] } });
+  const withRules = (model, route, callbacks, target = 'fresh') =>
+    agentCallStream(messages, () => {}, undefined, undefined, callbacks, model, route, target);
   let reads = 0;
   globalThis.readRules = async id => { assert.equal(id, 'canvas'); reads++; return rule; };
   await agentCallStream(messages, () => {}, undefined, undefined, undefined, 'codex/native-model', undefined);
@@ -382,6 +397,9 @@ try {
     assert.ok(fresh.prompt.endsWith('\n\n---\n\nnext'));
     const route = { ...resumed, workspaceRevision: project.agentWorkspaceRevisions[runtime] };
     await withRules(model, route);
+    assert.equal(sent.at(-1).sessionPath, undefined, 'An answered target rejects even a supplied continuation route');
+    assert.equal(sent.at(-1).prompt, fresh.prompt, 'Answering again recompiles the same upstream context');
+    await withRules(model, route, undefined, 'unanswered');
     assert.equal(sent.at(-1).sessionPath, resumed.sessionPath);
     assert.equal(sent.at(-1).prompt, rule + '\n\n---\n\nnext', 'resumed text sessions refresh rules without replaying history');
     assert.deepEqual(sent.at(-1).additionalDirectories, folders);
@@ -402,8 +420,12 @@ try {
   } });
   const sameSuffix = piTurn('unrelated\n\n---\n\n' + originalQuestion, 'unrelated');
   const piTurns = [piTurn(sent.at(-1).prompt, 'answer'), sameSuffix];
+  piTurns[0].data.reasoningTokens = [42];
+  Object.assign(graph.nodes[0].data, { isLoading: true, responses: ['Old version'], responseIndex: 0, reasoningTokens: [17] });
   globalThis.conversation = { sessionId: sid, build: () => ({ nodes: piTurns, edges: [] }) };
   assert.equal(await adoptAgentTurn('fresh', piSession, originalQuestion), true);
+  assert.deepEqual(graph.nodes[0].data.reasoningTokens, [17, 42]);
+  graph.nodes[0].data.isLoading = false;
   assert.deepEqual(graph.nodes[0].data.source, { question: originalQuestion, response: 'answer' });
   assert.equal(graph.nodes[0].data.question, originalQuestion);
   assert.ok(piTurns[0].data.source.question.includes(rule), 'the native transcript is unchanged');

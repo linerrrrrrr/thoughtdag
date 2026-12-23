@@ -229,6 +229,58 @@ try {
   await rerun();
   assert.match(last(), /PROFILE_ONLY/);
   assert.match(last(), /RECALL_ONLY/);
+  await page.evaluate(() => {
+    const projectId = window.__projects.getState().activeId;
+    const ui = window.__ui.getState();
+    const notes = ['SELF_PROFILE', 'OTHER_PROFILE'].map((text, i) => ({
+      evidence: 'inferred', text, sourceNode: { projectId, nodeId: i ? 'parent' : 'child' },
+    }));
+    ui.setProfile({ ...ui.profile, preferences: { ...ui.profile.preferences,
+      text: '- SELF_PROFILE\n- OTHER_PROFILE\n- USER_PREFERENCE', notes } });
+    window.__store.setState(state => ({ nodes: state.nodes.map(n => {
+      if (n.id !== 'child') return n;
+      const [hit] = n.data.recallItems;
+      const previous = [projectId, 'first-thread', 'second-thread', 'imported-session', 'older-session'];
+      const summaries = [['first-thread', 'unrelated'], undefined, ['unrelated']].map((sourceSessions, i) => ({
+        ...hit, id: 'dossier-' + i, session: 'dossier:' + i, runner: 'thoughtdag',
+        dossier: { topicId: String(i), name: 'Topic', updatedAt: '2026-01-02', sourceSessions },
+        text: i === 2 ? 'OTHER_TOPIC' : 'SELF_TOPIC',
+      }));
+      return { ...n, data: { ...n.data, codexThreadIds: previous.slice(1, 3),
+        previousAgentSessions: ['older-session'], importSource: { runner: 'pi', sessionId: 'imported-session', itemIds: [] },
+        recallItems: [hit, ...summaries, ...previous.map((session, i) => ({ ...hit, id: 'old-' + i,
+          session, runner: i ? 'codex' : 'thoughtdag', card: 'SELF_RECALL_' + i }))] } };
+    }) }));
+  });
+  await rerun();
+  assert.match(last(), /OTHER_PROFILE/);
+  assert.match(last(), /USER_PREFERENCE/);
+  assert.match(last(), /RECALL_ONLY/);
+  assert.match(last(), /OTHER_TOPIC/);
+  assert.doesNotMatch(last(), /SELF_PROFILE|SELF_RECALL_|SELF_TOPIC|Previous answer|Short answer/);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'child').data.recallItems.length), 9);
+  console.log('PASS same-node session hits, cached cards and derived profile notes stay out of re-answers');
+  const lookup = await page.evaluate(async () => {
+    const { fetchRecallItems } = await window.__importLive('/src/lib/recall.ts');
+    const bridge = window.desktopWhy;
+    const saved = { ...bridge };
+    const reads = [];
+    const topics = [{ id: 'one', name: 'Alpha' }, { id: 'two', name: 'Beta' }];
+    try {
+      bridge.topics = async () => ({ topics });
+      bridge.dossiers = async () => topics.map(t => ({ topicId: t.id, name: t.name, built: true }));
+      bridge.dossier = async id => ({
+        sections: { what: [{ text: id, src: ['a'] }], decisions: [], now: [], open: [] },
+        sources: { a: { session: id === 'one' ? 'first-thread' : 'unrelated', runner: 'codex' } },
+      });
+      bridge.find = async () => ({ turns: 25, hits: [{ session: 'first-thread', runner: 'codex', turn: 1 }] });
+      bridge.recall = async session => { reads.push(session); return null; };
+      const out = await fetchRecallItems('Alpha Beta', { excludeAgentSessions: new Set(['first-thread']), reach: 'light' });
+      return { reads, topics: out.items.map(i => i.dossier?.topicId), pool: out.meta.pool };
+    } finally { Object.assign(bridge, saved); }
+  });
+  assert.deepEqual(lookup, { reads: [], topics: ['two'], pool: 0 });
+  console.log('PASS fresh lookup drops earlier sessions before ranking and keeps independent topic summaries');
   // Simulate a transport that still returns an accepted memory after cancellation.
   const cancellation = await page.evaluate(async () => {
     const { judgeMemory } = await window.__importLive('/src/lib/memory.ts');

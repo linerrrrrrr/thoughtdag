@@ -115,7 +115,11 @@ export async function measureCanvasPanEdit(page) {
     }
     return intervals;
   }, home);
-  await page.locator(targetSelector).waitFor({ state: 'detached' });
+  // Check the same traversal on older reference builds that unmount distant cards.
+  await page.waitForFunction(selector => {
+    const start = document.querySelector(selector);
+    return !start || start.getBoundingClientRect().right <= 0;
+  }, targetSelector);
 
   // Time from the return request through a trusted keystroke and a subsequent
   // paint opportunity. A hit test avoids Playwright's retry/backoff for clicks.

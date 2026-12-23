@@ -27,7 +27,9 @@ PDF and image views also expose relevant zoom, region-clipping, and recognition 
 
 Keep the HTML file and its figures together in the local canvas folder. If `answer.html` references `figures/a.png`, put the `figures` folder next to `answer.html`. Dragging in the HTML file alone does not copy neighboring files.
 
-The canvas and the reader's **Original** view display embedded images and PNG, JPEG, GIF and WebP files in the same folder or its subfolders. Each HTML file can reference up to 64 distinct local image paths totaling 16 MiB. Reopen the original view to pick up a replacement image. Page scripts stay disabled.
+The canvas and the reader's **Original** view display embedded images and PNG, JPEG, GIF and WebP files in the same folder or its subfolders. Each HTML file can reference up to 64 distinct local image paths totaling 16 MiB. Reopen the original view to pick up a replacement image. Page scripts are off by default.
+
+Some single-file prototypes rely on embedded scripts to draw the entire page. If you trust the file, select **Start interactive preview** on the file node or in **Original**. The isolated preview cannot load external resources or save your changes. Select **Stop preview** to exit. Start a new preview after the file changes. Text extraction and canvas sharing never run file scripts.
 
 **Extracted text** retains table headers and captions. MathML formulas with TeX annotations become typeset expressions. If the source already contains `�`, check the original material for the missing text.
 

@@ -2,6 +2,7 @@ import { AlertTriangle, Check, ChevronRight, Loader2, Minus, X } from 'lucide-re
 import { fileIdentity } from '../../lib/file-identity';
 import { fileKindIcons } from '../../lib/content-icons';
 import { isFileMaterial } from '../../lib/node-files';
+import { AttachmentButton } from '../AttachmentMenu';
 import { nodeAttachmentSource, openAttachment } from '../../lib/open-attachment';
 import { attachmentOpenSurface } from '../../lib/attachment-open-target';
 import { isNotebook } from '../../lib/notebook';
@@ -162,7 +163,7 @@ function AttachmentRowButton({ attachment, owner, origin, excluded, children }: 
   const t = useT();
   const Icon = fileKindIcons[fileIdentity(attachment.name, attachment.type).kind];
   const pdf = attachment.type === 'application/pdf';
-  return <button type="button" data-attachment-open={attachment.id} data-export-reading-label
+  return <AttachmentButton file={attachment} type="button" data-attachment-open={attachment.id} data-export-reading-label
     data-open-export-reader={pdf ? owner : undefined} data-document-open={pdf ? attachment.id : undefined}
     aria-haspopup={attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined}
     aria-label={fmt(t('inputRegion.open'), { name: attachment.name })} data-tooltip={attachment.name} data-tooltip-overflow
@@ -174,5 +175,5 @@ function AttachmentRowButton({ attachment, owner, origin, excluded, children }: 
       <span className={`block text-control truncate ${excluded ? 'text-ink-faint line-through' : ''}`}>{attachment.name}</span>
       {children}
     </span>
-  </button>;
+  </AttachmentButton>;
 }

@@ -194,10 +194,16 @@ try {
   assert.equal(await canvasInput().count(), 0);
   assert.equal(await panelInput().count(), 0);
   assert.equal((await data()).responses.includes('这里是已经生成的一部分。'), true);
+  const previous = await data();
   await card().locator('[data-edit-question]').click();
-  await card().locator('[data-edit-submit]').click();
-  assert.equal(sends.length, 4, 'An unchanged successful answer does not send again');
-  pass('Success closes both composers, retains prior content, and preserves unchanged-edit behavior');
+  await sendApi(() => card().locator('[data-edit-submit]').click());
+  assert.equal(sends.length, 5);
+  assert.deepEqual(sends.at(-1).messages, [{ role: 'user', content: previous.question }]);
+  await finishApi('success', '第二个独立回答。');
+  await page.waitForFunction(id => !window.__store.getState().nodes.find(n => n.id === id).data.isLoading, nodeId);
+  assert.deepEqual((await data()).responses, [...previous.responses, '第二个独立回答。']);
+  assert.deepEqual((await data()).questions, [...previous.questions, previous.question]);
+  pass('Submitting an unchanged successful question adds a version without sending previous attempts');
 
   await page.evaluate(async id => {
     window.__agentSends = [];
@@ -256,7 +262,7 @@ try {
   assert.equal(await panelInput().count(), 0);
   assert.equal(await card().locator('[data-ask-submit]').count(), 0);
   assert.equal(await panel.locator('[data-question-send]').count(), 0);
-  assert.equal(sends.length, 4);
+  assert.equal(sends.length, 5);
   pass('Shared read-only canvases retain failure status without exposing an input or send action');
   assert.deepEqual(errors, []);
 } catch (error) {

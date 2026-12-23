@@ -53,7 +53,7 @@ try {
       </script></body></html>`;
     window.addEventListener('message', event => {
       if (event.origin !== 'null' || !event.data?.fixture) return;
-      const frame = [...document.querySelectorAll('[data-codex-visual]')].find(el => el.contentWindow?.[0] === event.source);
+      const frame = [...document.querySelectorAll('[data-codex-visual]')].find(el => el.contentWindow?.length && el.contentWindow[0] === event.source);
       if (frame) {
         frame.dataset.fixtureReport = JSON.stringify(event.data.fixture);
         frame.dataset.fixtureValue = event.data.fixture.value;
@@ -135,6 +135,19 @@ try {
     await reader.locator('[data-material-reader-close]').click();
   }
   console.log('PASS isolated frame and interactive reading after closing and reopening');
+  // During a rerun the previous version can have an identical path. Do not
+  // reuse it and do not report the still-pending capture as a missing file.
+  await page.evaluate(() => window.__store.setState(state => ({
+    nodes: state.nodes.map(node => ({ ...node, data: { ...node.data, isLoading: true, executionKind: 'codex' } })),
+  })));
+  await node.locator('[data-codex-visual-pending]').waitFor();
+  assert.equal(await node.locator('[data-codex-visual-missing], [data-codex-visual]').count(), 0);
+  await page.evaluate(() => window.__store.setState(state => ({
+    nodes: state.nodes.map(node => ({ ...node, data: { ...node.data, isLoading: false } })),
+  })));
+  await node.locator('[data-codex-visual][data-fixture-report]').waitFor();
+  assert.equal(await node.locator('[data-codex-visual-pending]').count(), 0);
+  console.log('PASS streaming waits for this version and displays the captured preview on completion');
   await page.evaluate(() => window.__store.setState(state => ({
     nodes: state.nodes.map(node => ({ ...node, data: { ...node.data, codexVisuals: undefined } })),
   })));

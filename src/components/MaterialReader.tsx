@@ -7,6 +7,7 @@ import { useSessionDraft } from '../lib/use-session-draft';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { focusComposerBackground } from '../lib/editor-focus';
 import MarkdownViewportAnchor from './MarkdownViewportAnchor';
+import { AttachmentImage } from './AttachmentMenu';
 import { useMarkdownDraft, useMarkdownEditSurface } from '../lib/use-markdown-draft';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { markdownLabel } from '../lib/ruler-chapters';
@@ -341,6 +342,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     ? (pdfAtt ? 'original' : 'text')
     : imageAtts.length || htmlAtt || nbAtt || linkHtml ? 'original' : 'text');
   const htmlOriginal = view === 'original' && !pdfAtt ? htmlAtt?.content || linkHtml : undefined;
+  const [scriptOnly, setScriptOnly] = useState(false);
   // image view zoom: 1 = fit the column; beyond it the row scrolls sideways
   const [imgZoom, setImgZoom] = useState(1);
   // zoomed past the column, the mouse drags the picture around: horizontal
@@ -676,7 +678,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   };
 
   const canMarkBody = !editingMarkdown && !documentAttachment && !previewParts && !exportBody
-    && (!!htmlOriginal || (view === 'text' && !!textBody.trim()))
+    && ((!!htmlOriginal && !scriptOnly) || (view === 'text' && !!textBody.trim()))
     && (conversationTurn ? canHighlightConversation(data) : canHighlightText(data));
   const materialHighlighter = useTextHighlighter({
     nodeId: node.id,
@@ -1211,7 +1213,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     <Copy size={15} strokeWidth={1.75} />{t(view === 'digest' ? 'reader.copyDigest' : 'reader.copyBody')}
                   </button>
                 )}
-                {(pdfAtt || imageAtts.length > 0 || htmlAtt || linkHtml) && view === 'original' && !isViewerMode && (
+                {(pdfAtt || imageAtts.length > 0 || htmlAtt || linkHtml) && !(htmlOriginal && scriptOnly) && view === 'original' && !isViewerMode && (
                   <button
                     onClick={() => {
                       if (materialHighlighter.active) materialHighlighter.toggle();
@@ -1337,7 +1339,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
 
           {htmlOriginal && (
             <HtmlMaterialView key={htmlAtt?.id ?? node.id} source={htmlOriginal} baseUrl={htmlAtt ? undefined : data.linkUrl}
-              nodeId={node.id} attachmentId={htmlAtt?.id} highlighter={materialHighlighter}
+              nodeId={node.id} attachmentId={htmlAtt?.id} highlighter={materialHighlighter} onScriptOnlyChange={setScriptOnly}
               onSelect={previewParts ? undefined : s => setAsk(s ? { ...s, attachmentId: htmlAtt?.id, htmlSource: htmlOriginal } : null)}
               clipMode={clipMode} onClipped={handleClipped} />
           )}
@@ -1628,7 +1630,7 @@ function ImageFigure({ att, source, zoom, clipMode, onClipped }: {
   return (
     <figure className="shrink-0" data-reader-image style={{ '--reader-image-zoom': zoom } as CSSProperties}>
       <div ref={holderRef} className="relative">
-        <img
+        <AttachmentImage file={source ? undefined : att}
           ref={imgRef}
           src={source ?? `data:${att.type};base64,${att.content}`}
           alt={att.name}

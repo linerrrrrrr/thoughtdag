@@ -47,6 +47,10 @@ try {
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });
   delete original.data.excludedAttachmentIds;
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work', session: 'session-1' });
+  next.data.responses = ['prior answer'];
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
+    'Resubmitting an answered node cannot reuse a session, even after the answer display is cleared');
+  delete next.data.responses;
   assert.equal(await harnessOutbound('next', 'api/model'), undefined);
   graph.edges[0].data = { isAssociation: true };
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' });

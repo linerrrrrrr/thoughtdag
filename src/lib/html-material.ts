@@ -1,4 +1,4 @@
-// HTML materials: parse → sanitize (scripts never execute) → slide detection
+// HTML materials: parse → sanitize (no script execution) → slide detection
 // → Markdown with tdag-page markers, all in the browser. The extracted
 // Markdown is the ONLY thing a model ever sees; raw source serves the
 // canvas and reader original views. Heavy converters load lazily — non-HTML users
@@ -18,6 +18,7 @@ export interface ReaderPage {
   page: number | null;
   srcdoc: string;
   images?: (string | null)[];
+  scriptOnly?: 'inline' | 'external';
 }
 
 export interface HtmlSourceOptions {
@@ -45,7 +46,18 @@ async function sanitize(source: string, opts?: HtmlSourceOptions, extractText = 
   // diagnostic list. Authorization never depends on this count.
   const removedLinks = DOMPurify.removed.filter(item => 'attribute' in item
     && item.attribute?.name === 'href' && item.from.nodeName === 'A').length;
-  return { doc, removedLinks };
+  // A hint for an otherwise empty local page, never permission to execute.
+  let scriptOnly: ReaderPage['scriptOnly'];
+  if (!extractText && !opts?.baseUrl && !hasSubstance(doc.body) && !doc.body.querySelector('input,button,select,textarea')) {
+    for (const item of DOMPurify.removed) {
+      if (!('element' in item) || item.element.nodeName !== 'SCRIPT') continue;
+      const script = item.element as HTMLScriptElement;
+      if (!/^(?:module|(?:text|application)\/(?:java|ecma)script)?$/i.test(script.type.trim())) continue;
+      if (script.hasAttribute('src')) scriptOnly = 'external';
+      else if (script.textContent?.trim()) { scriptOnly = 'inline'; break; }
+    }
+  }
+  return { doc, removedLinks, scriptOnly };
 }
 
 /** Make a fetched page renderable away from home: absolutize the URLs the
@@ -341,6 +353,39 @@ function shellWrap(el: Element, inner: string): string {
 // Automatically displayed previews and offline exports use only embedded assets.
 const embeddedPagePolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; base-uri 'none'; form-action 'none'";
 
+export const htmlPreviewEscape = 'thoughtdag:html-preview-escape';
+
+// Only built on an explicit click. The outer sandbox also constrains guest
+// navigations. Neither frame shares an origin with the app or the other frame.
+export function interactiveHtmlDocument(source: string, label: string, linkHash?: string): string {
+  const head = (frames: string) => `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="${embeddedPagePolicy}; script-src 'unsafe-inline'; worker-src 'none'; frame-src ${frames}">
+    <meta name="referrer" content="no-referrer"><style>${documentTypography}</style>`;
+  // srcdoc inherits the application's base URL. Set the initial hash before
+  // a report reads it and keep its own in-page links inside the guest.
+  const navigation = linkHash === undefined ? '' : `<script>
+    (() => {
+      const hash = ${JSON.stringify(linkHash).replaceAll('<', '\\u003c')};
+      if (hash.startsWith('#')) history.replaceState(null, '', 'about:srcdoc' + hash);
+      addEventListener('click', e => {
+        const anchor = e.target.closest?.('a[href^="#"]');
+        if (!anchor || e.defaultPrevented) return;
+        e.preventDefault();
+        location.hash = anchor.getAttribute('href');
+      });
+      addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || e.defaultPrevented ||
+            document.querySelector('dialog[open], :popover-open')) return;
+        parent.parent.postMessage('${htmlPreviewEscape}', '*');
+      });
+    })();
+  </script>`;
+  const guest = head("'none'") + navigation + source;
+  return head('about:') + '<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style></head><body>' +
+    '<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" aria-label="' + escapeAttr(label) +
+    '" srcdoc="' + escapeAttr(guest).replaceAll('<', '&lt;') + '"></iframe></body></html>';
+}
+
 function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bodyStyle: string | null, embeddedOnly = false, slide = false): string {
   const policy = embeddedOnly ? `<meta http-equiv="Content-Security-Policy" content="${embeddedPagePolicy}">` : '';
   const cls = bodyClass ? ` class="${escapeAttr(bodyClass)}"` : '';
@@ -379,7 +424,7 @@ async function localImages(doc: Document, read: ReadImages) {
 export async function buildReaderPages(source: string, opts?: HtmlSourceOptions & {
   embeddedOnly?: boolean; readImages?: ReadImages;
 }): Promise<ReaderPage[]> {
-  const { doc } = await sanitize(source, opts);
+  const { doc, scriptOnly } = await sanitize(source, opts);
   // A drag starting on a link selects text in a reading surface. A click
   // still follows the host's normal link policy when the pen is off.
   for (const el of doc.querySelectorAll('a[href], [draggable]')) el.setAttribute('draggable', 'false');
@@ -391,7 +436,7 @@ export async function buildReaderPages(source: string, opts?: HtmlSourceOptions 
   const bodyStyle = doc.body?.getAttribute('style');
   const slides = detectSlides(doc);
   if (!slides) {
-    return [{ page: null, images, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle, opts?.embeddedOnly) }];
+    return [{ page: null, images, scriptOnly, srcdoc: pageDoc(styles, doc.body?.innerHTML ?? '', bodyClass, bodyStyle, opts?.embeddedOnly) }];
   }
   return slides.map((slide, i) => {
     const copy = slide.cloneNode(true) as Element;

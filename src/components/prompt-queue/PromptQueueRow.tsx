@@ -5,6 +5,8 @@ import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { focusComposerBackground } from '../../lib/editor-focus';
 import { handleDismissableLayerKeyDown } from '../../lib/use-dismissable-layer';
 import type { AttachmentRef, PromptItem, PromptMode } from '../../lib/prompt-queue/types';
+import type { Attachment } from '../../types';
+import { AttachmentButton } from '../AttachmentMenu';
 import { isImeComposing } from '../../utils';
 import './PromptQueue.css';
 
@@ -23,6 +25,7 @@ export interface PromptQueueRowProps<A extends AttachmentRef = AttachmentRef> {
   onModeChange?: (id: string, mode: PromptMode) => void;
   onImportFiles?: (id: string, files: readonly File[]) => void;
   onPreviewAttachment?: (id: string, attachmentId: string) => void;
+  resolveAttachment?: (ref: A) => Attachment;
   onRemoveAttachment?: (id: string, attachmentId: string) => void;
   onDelete?: (id: string) => void;
 }
@@ -30,7 +33,7 @@ export interface PromptQueueRowProps<A extends AttachmentRef = AttachmentRef> {
 /** A controlled editor. Callbacks update the cached draft; no blur/Enter submission. */
 export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
   item, readOnly = false, placementLocked = false, presentation = 'row', modeSurface = false, dragHandleProps, registerRow, fileAccept,
-  onEditStart, onTextChange, onModeChange, onImportFiles, onPreviewAttachment, onRemoveAttachment, onDelete,
+  onEditStart, onTextChange, onModeChange, onImportFiles, onPreviewAttachment, resolveAttachment, onRemoveAttachment, onDelete,
 }: PromptQueueRowProps<A>) {
   const t = useT();
   const row = useRef<HTMLDivElement>(null), textarea = useRef<HTMLTextAreaElement>(null);
@@ -161,8 +164,9 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
           </>;
           return <span className="prompt-queue-file" key={file.id} data-prompt-attachment={file.id} aria-busy={file.isExtracting || undefined}>
             {onPreviewAttachment && !ghost
-              ? <button type="button" className="prompt-queue-file-open" aria-label={fmt(t('promptQueue.openAttachment'), { name: file.name })}
-                data-tooltip={file.name} data-tooltip-overflow onClick={() => onPreviewAttachment(item.id, file.id)}>{contents}</button>
+              ? <AttachmentButton file={resolveAttachment && (() => resolveAttachment(file))} type="button"
+                className="prompt-queue-file-open" aria-label={fmt(t('promptQueue.openAttachment'), { name: file.name })}
+                data-tooltip={file.name} data-tooltip-overflow onClick={() => onPreviewAttachment(item.id, file.id)}>{contents}</AttachmentButton>
               : <span className="prompt-queue-file-label" data-tooltip={file.name} data-tooltip-overflow>{contents}</span>}
             {onRemoveAttachment && <button type="button" className="prompt-queue-file-remove" disabled={locked}
               aria-label={fmt(t('promptQueue.removeAttachment'), { name: file.name })} data-tooltip-icon-only

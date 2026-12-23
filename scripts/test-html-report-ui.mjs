@@ -46,6 +46,7 @@ try {
     return route.continue();
   });
   await page.addInitScript(() => {
+    if (window !== window.top) return;
     localStorage.setItem('thoughtdag.seeded', 'yes');
     localStorage.setItem('thoughtdag.tutorialDone', '1');
     window.runs = [];
@@ -69,7 +70,11 @@ try {
     const remote = await buildReaderPages('<img src="figures/a.png">', {
       baseUrl: 'https://invalid.test/report/', readImages: async () => { throw new Error('Unexpected file access'); },
     });
+    const shell = '<div id="app"></div><script src="app.js"></script>';
+    const [external] = await buildReaderPages(shell);
+    const [snapshot] = await buildReaderPages(shell, { baseUrl: 'https://invalid.test/' });
     return { report: (await extractHtmlMaterial(report)).markdown, deck: await extractHtmlMaterial(deck),
+      external: external.scriptOnly, snapshot: snapshot.scriptOnly,
       remote: remote[0].srcdoc.includes('https://invalid.test/report/figures/a.png') };
   });
   assert.match(copies.report, /velocity/);
@@ -79,6 +84,8 @@ try {
   assert.match(copies.deck.markdown, /\$\$\nq_2\n\$\$/);
   assert.doesNotMatch(copies.deck.markdown, /duplicate/);
   assert.ok(copies.remote);
+  assert.equal(copies.external, 'external');
+  assert.equal(copies.snapshot, undefined);
   console.log('PASS accessible transcripts, distinct figure descriptions, slide formulas and remote snapshot URLs');
   const fixture = await page.evaluate(async html => {
     window.__ui.getState().setTutorialOpen(false);
@@ -255,6 +262,74 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log('PASS title-only save refreshes both open originals, the text and the agent preview at the new revision');
+
+  // A client-rendered file has no content after script removal. Both surfaces
+  // must wait for a click, even on refresh or a second copy of the same file.
+  const app = `<!doctype html><html><head><title>Interactive</title></head><body>
+    <div id="app"></div><noscript>Enable scripts</noscript>
+    <script>
+      const b = document.createElement('button');
+      b.textContent = 'Open leads';
+      const report = () => top.postMessage({ tag: 'preview-test', label: b.textContent }, '*');
+      b.onclick = () => { b.textContent = '8 leads'; report(); };
+      b.style.cssText = 'position:fixed;top:0;left:0;width:120px;height:60px';
+      document.getElementById('app').append(b);
+      report();
+      const image = new Image();
+      image.src = 'https://invalid.test/preview.png';
+    </script></body></html>`;
+  const node = page.locator('.react-flow__node[data-id="' + fixture.id + '"]');
+  const panel = page.locator('[data-material-reader]');
+  const start = '[data-html-run]', live = 'iframe[data-html-interactive]';
+  // A sandboxed srcdoc may be rendered in a different process. The fixture
+  // reports actual button clicks, without asking the host for DOM access.
+  await page.evaluate(() => {
+    window.addEventListener('message', event => {
+      if (event.origin !== 'null' || event.data?.tag !== 'preview-test') return;
+      const frame = [...document.querySelectorAll('iframe[data-html-interactive]')]
+        .find(el => el.contentWindow?.[0] === event.source);
+      if (frame) frame.dataset.testLabel = event.data.label;
+    });
+  });
+  const exercise = async scope => {
+    await scope.locator(start).click();
+    const frame = scope.locator(live);
+    await scope.locator(live + '[data-test-label="Open leads"]').waitFor();
+    const hit = await frame.evaluate(el => {
+      const guest = new DOMParser().parseFromString(el.srcdoc, 'text/html').querySelector('iframe');
+      return { outer: el.getAttribute('sandbox'), inner: guest.getAttribute('sandbox'),
+        scale: el.getBoundingClientRect().width / el.clientWidth };
+    });
+    assert.equal(hit.outer, 'allow-scripts');
+    assert.equal(hit.inner, 'allow-scripts');
+    await frame.click({ position: { x: 60 * hit.scale, y: 30 * hit.scale } });
+    await scope.locator(live + '[data-test-label="8 leads"]').waitFor();
+  };
+  await writeFile(fixture.file, app);
+  await panel.locator(start).waitFor();
+  await node.locator(start).waitFor();
+  assert.equal(await page.locator(live).count(), 0);
+  assert.equal(await panel.locator('[data-reader-clip-toggle]').count(), 0);
+  await exercise(panel);
+  assert.equal(await node.locator(live).count(), 0);
+  await panel.locator('[data-html-stop]').click();
+  assert.equal(await panel.locator(live).count(), 0);
+  await page.evaluate(async () => {
+    window.__ui.getState().setReaderNodeId(null);
+    // Clear the earlier agent selection before testing a click on another node.
+    window.__store.getState().setSelectedNodeId(null);
+    await window.__rf.setViewport({ x: 100, y: 100, zoom: .5 });
+  });
+  await exercise(node);
+  await writeFile(fixture.file, app.replace('8 leads', '9 leads'));
+  await node.locator(start).waitFor();
+  assert.equal(await node.locator(live).count(), 0);
+  await writeFile(fixture.file, fixed);
+  await waitForImages('.react-flow__node iframe', 17);
+  assert.equal(await node.locator(start).count(), 0);
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+  console.log('PASS isolated interactive HTML needs a separate click per surface and revision, and stops on return to static content');
 } finally {
   await browser?.close();
   await server?.close();

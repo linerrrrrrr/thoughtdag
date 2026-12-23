@@ -111,7 +111,7 @@ try {
     window.__ui.getState().setReleaseNotesOpen(false);
     window.__store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0, selectedNodeId: null, selectedNodeIds: [] });
   });
-  // The canvas fits the first mounted node before culling offscreen cards.
+  // Wait for the initial camera animation before setting the test zoom.
   await page.locator('.react-flow__node[data-id="parent"]').waitFor();
   await page.waitForTimeout(550);
   await setZoom(.95);

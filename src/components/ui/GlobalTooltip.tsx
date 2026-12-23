@@ -79,9 +79,8 @@ export default function GlobalTooltip() {
   useEffect(() => {
     let timer = 0;
     let current: HTMLElement | null = null;
-    let pointerFocus = false;
+    let keyboardNavigation = false;
     const triggerOnly = () => current?.hasAttribute('data-tooltip-trigger-only');
-    const heldByFocus = () => current?.contains(document.activeElement) && !triggerOnly();
     const overHint = (event: MouseEvent) => {
       const box = boundsRef.current;
       return box && !triggerOnly() && event.clientX >= box.left && event.clientX <= box.right
@@ -96,22 +95,28 @@ export default function GlobalTooltip() {
     };
     const clear = () => {
       window.clearTimeout(timer);
+      viewportObserver.disconnect();
       document.removeEventListener('mousemove', followPointer, true);
       boundsRef.current = null;
       clearDescription();
       current = null;
       setTip(null);
     };
+    // Canvas pan and zoom transform the viewport without scrolling. Watch only
+    // the owning viewport, and only while its hint is pending or visible.
+    const viewportObserver = new MutationObserver(clear);
 
     const show = (target: EventTarget | null, keyboard = false) => {
       const el = (target as Element | null)?.closest?.<HTMLElement>(triggerSelector);
       if (!el || el === current) return;
       clear();
       current = el;
+      const canvas = el.closest('.react-flow__viewport');
+      if (canvas) viewportObserver.observe(canvas, { attributes: true, attributeFilter: ['style'] });
       timer = window.setTimeout(() => {
-        if (current !== el || !el.isConnected) return;
-        const text = hintText(el);
-        if (!text) return;
+        if (current !== el) return;
+        const text = el.isConnected && hintText(el);
+        if (!text) return clear();
         if (needsDescription(el, text)) {
           const descriptions = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
           el.setAttribute('aria-describedby', [...descriptions, tipId].join(' '));
@@ -129,24 +134,23 @@ export default function GlobalTooltip() {
         });
       }, keyboard ? 0 : SHOW_DELAY_MS);
     };
-    // Pointer focus must not reopen a hint just dismissed by a drag or click.
     const over = (e: MouseEvent) => { if (e.buttons === 0 && !overHint(e)) show(e.target); };
-    // By default the hint and the gap hold it open without intercepting clicks.
+    // Once the pointer moves, focus alone must not pin a hint on screen.
     function followPointer(e: MouseEvent) {
       if (e.buttons || overHint(e) || (e.target instanceof Node && current?.contains(e.target))) return;
-      if (!heldByFocus()) clear();
+      clear();
       show(e.target);
     }
     const focus = (e: FocusEvent) => {
-      if (pointerFocus) { pointerFocus = false; return; }
-      show(e.target, true);
+      // One click can focus both an opener and the first control in its dialog.
+      // Only keyboard navigation requests a hint, never automatic focus restoration.
+      if (keyboardNavigation) show(e.target, true);
     };
 
     const out = (e: MouseEvent) => {
       if (!current) return;
       const to = e.relatedTarget;
       if (to instanceof Node && (current.contains(to) || overHint(e))) return;
-      if (heldByFocus()) return;
       if (e.target instanceof Node && (current === e.target || current.contains(e.target))) clear();
     };
     const blur = (e: FocusEvent) => {
@@ -154,13 +158,15 @@ export default function GlobalTooltip() {
     };
     // The tooltip never consumes Escape; the active editor/layer still owns it.
     const key = (e: KeyboardEvent) => {
+      if (e.type === 'keyup') { keyboardNavigation = false; return; }
       if (e.isComposing || e.keyCode === 229) return;
-      pointerFocus = false;
+      keyboardNavigation = e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End'
+        || e.key === 'PageUp' || e.key === 'PageDown';
       if (e.key === 'Escape') clear();
     };
 
-    const down = (event: Event) => {
-      pointerFocus = event.type === 'mousedown';
+    const down = () => {
+      keyboardNavigation = false;
       clear();
     };
 
@@ -169,8 +175,9 @@ export default function GlobalTooltip() {
     document.addEventListener('focusin', focus, true);
     document.addEventListener('focusout', blur, true);
     document.addEventListener('keydown', key, true);
-    document.addEventListener('mousedown', down, true);
-    document.addEventListener('scroll', down, true);
+    document.addEventListener('keyup', key, true);
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('scroll', clear, true);
     window.addEventListener('resize', clear);
     window.addEventListener('blur', down);
     return () => {
@@ -180,8 +187,9 @@ export default function GlobalTooltip() {
       document.removeEventListener('focusin', focus, true);
       document.removeEventListener('focusout', blur, true);
       document.removeEventListener('keydown', key, true);
-      document.removeEventListener('mousedown', down, true);
-      document.removeEventListener('scroll', down, true);
+      document.removeEventListener('keyup', key, true);
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('scroll', clear, true);
       window.removeEventListener('resize', clear);
       window.removeEventListener('blur', down);
     };

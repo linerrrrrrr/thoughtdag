@@ -197,6 +197,12 @@ try {
       await waitForInitialCamera(page);
       await page.mouse.move(900, 890);
       const stateBefore = await sceneSnapshot(page);
+      if (tier === 'work') {
+        const distant = page.locator('.react-flow__node[data-id="motion-5-11"]');
+        assert.ok(await distant.evaluate(el => el.getBoundingClientRect().left > innerWidth));
+        assert.equal(await distant.locator('[data-highlight-turn="question"]').textContent(), 'What does observation 6.12 show?');
+        assert.match(await distant.locator('[data-conversation-answer]').textContent(), /Additional evidence/);
+      }
       const geometry = await paintGeometry(page);
       // Request CSS-resolution references and motion frames. The browser still
       // paints at the requested device scale; validate the actual rasters below
@@ -215,8 +221,9 @@ try {
       assert.ok(Math.abs(gesture.after.zoom - gesture.before.zoom) < .0001, currentScenario + ': panning changed the zoom');
       assert.ok(gesture.samples.length >= 12, currentScenario + ': expected continuous camera presentations');
       assert.ok(frames.length >= 4, currentScenario + ': expected at least four presented frames during movement');
-      assert.ok(gesture.samples.every(sample => sample.tier === tier && sample.mountedNodes && sample.mountedEdges
-        && sample.headerMounted && sample.minimapMounted), currentScenario + ': a visible layer or semantic tier changed during pan');
+      assert.ok(gesture.samples.every(sample => sample.tier === tier && sample.mountedNodes === stateBefore.nodes.length
+        && sample.mountedEdges === stateBefore.edges.length && sample.headerMounted && sample.minimapMounted),
+      currentScenario + ': a node, connection, fixed control or semantic tier changed during pan');
       references.forEach((reference, index) => assert.deepEqual(reference.raster, viewport,
         `${currentScenario} reference ${index}: capture raster mismatch`));
       const samples = frames.map(frame => ({ timestamp: frame.timestamp, paint: canvasPaintSample(frame.bytes, geometry) }));

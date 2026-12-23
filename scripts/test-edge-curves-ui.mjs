@@ -72,7 +72,7 @@ const geometry = () => page.evaluate(() => window.__rf.getEdges().map((e) => {
   }).map((n) => n.dataset.id);
   const port = (id, role, side) => {
     const handle = document.querySelector(`.react-flow__node[data-id="${id}"] [data-connection-role="${role}"][data-connection-side="${side}"]`);
-    if (!handle) return null; // Offscreen nodes can be culled by React Flow.
+    if (!handle) return null;
     const r = handle.getBoundingClientRect();
     // React Flow attaches to the outward face of the measured handle box.
     return { x: side === 'left' ? r.left : side === 'right' ? r.right : r.left + r.width / 2,

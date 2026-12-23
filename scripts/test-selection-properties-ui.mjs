@@ -123,7 +123,9 @@ async function shapeFixture({ touchCorner = false, summaryId } = {}) {
       const nodes = state.nodes.map(node => ['a', 'b'].includes(node.id)
         ? { ...node, position: node.id === 'b' ? { ...node.position, x: 1095 } : node.position,
             width: node.id === 'a' ? 400 : 460, height: node.id === 'a' ? 270 : 290,
-            data: { ...node.data, stepKind: 'markdown', detailLevel: node.id === summaryId ? 'summary' : 'full' } } : node);
+            data: { ...node.data, stepKind: 'markdown', detailLevel: node.id === summaryId ? 'summary' : 'full',
+              // Leave room to grow the full card without hitting its content height limit.
+              question: node.id === summaryId ? node.data.question : (node.data.question + '\n\n').repeat(18) } } : node);
       return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
     });
   }, summaryId);
@@ -465,8 +467,6 @@ try {
     const panDistance = 630;
     await page.mouse.move(130, 120); await page.mouse.down({ button: 'middle' });
     await page.mouse.move(130, 120 + panDistance, { steps: 10 }); await page.mouse.up({ button: 'middle' });
-    await node('b').waitFor({ state: 'detached' });
-    // The summary can unmount one pointer move before the pan finishes rendering.
     await page.waitForFunction(expectedY => {
       const area = document.querySelector('[data-selection-region]')?.getBoundingClientRect();
       const card = document.querySelector('.react-flow__node[data-id="a"]')?.getBoundingClientRect();
@@ -474,6 +474,8 @@ try {
       return area && card && border && Math.abs(area.y - expectedY) < 1
         && Math.abs(card.bottom - border.bottom) < 1 && Math.abs(card.left - border.left) < 1;
     }, initialRange.y + panDistance);
+    assert.ok(await summary.evaluate(el => el.getBoundingClientRect().top >= innerHeight),
+      'The selected summary stays mounted below the viewport');
     const pannedRange = await range.boundingBox(), visible = await node('a').boundingBox();
     assert.ok(visible && visible.y + visible.height < 1000);
     await dragShapeEdge(visible, 'bottom', .27, 0, 22);
@@ -484,7 +486,10 @@ try {
       'The offscreen summary keeps its independent full-detail geometry');
     const savedHeight = await page.evaluate(() => window.__store.getState().nodes.find(item => item.id === 'b').data.overviewResizeHeight);
     assert.ok(Math.abs(savedHeight - (original.height + 22) / viewport.zoom) < 1);
-    assert.equal(await node('b').count(), 0);
+    assert.ok(await summary.evaluate((el, height) => {
+      const box = el.getBoundingClientRect();
+      return box.top >= innerHeight && Math.abs(box.height - height) < 1;
+    }, original.height + 22), 'The offscreen summary already has its new height before panning back');
     assert.deepEqual(await readScope(), scope); assert.deepEqual(await range.boundingBox(), pannedRange);
     await selected(['a', 'b'], []);
     await page.evaluate(vp => window.__rf.setViewport(vp, { duration: 0 }), viewport);

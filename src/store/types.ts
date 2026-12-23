@@ -22,6 +22,8 @@ export interface EventSlice {
   logEvent: (op: CanvasOp, id?: string, d?: Record<string, string | number | boolean>) => void;
 }
 
+type ContentHeightLimit = number | (() => number | undefined);
+
 export interface HistorySlice {
   history: Snapshot[];
   historyIndex: number;
@@ -30,7 +32,8 @@ export interface HistorySlice {
       result into the snapshots taken while it was pending, then record. */
   settleNode: (nodeId: string, pending?: (data: ThoughtNode['data']) => boolean) => void;
   /** Derived content ceilings update matching active geometry without creating an undo step. */
-  normalizeNodeContentHeight: (nodeId: string, limit: number | (() => number | undefined)) => void;
+  normalizeNodeContentHeight: (nodeId: string, limit: ContentHeightLimit) => void;
+  normalizeNodeContentHeights: (limits: ReadonlyMap<string, ContentHeightLimit>) => void;
   undo: () => void;
   redo: () => void;
 }

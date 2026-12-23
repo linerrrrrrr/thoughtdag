@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { useReactFlow, type NodeProps } from '@xyflow/react';
+import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
@@ -23,6 +24,7 @@ import OverviewRuler from './OverviewRuler';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import FileAttachmentHeader from './FileAttachmentHeader';
+import { AttachmentImage } from './AttachmentMenu';
 import FileTextPreview from './FileTextPreview';
 import AgentRulesFile from './AgentRulesFile';
 import { isRulesNode } from '../lib/agents/canvas-rule-source';
@@ -111,7 +113,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const agentRules = useProjects(state => !isViewerMode && isRulesNode(state.projects.find(p => p.id === state.activeId), id, data));
   const pdfImport = usePdfImportProgress(id);
   const removeAttachment = useStore((s) => s.removeAttachment);
-  const selectedNodeId = useStore((s) => s.selectedNodeId);
+  const isSelected = useStore(s => s.selectedNodeId === id) || selected;
   const setSelectedNodeId = useStore((s) => s.setSelectedNodeId);
   // Wiring material happens mostly from the overview — grow the handle there
   const { tier: zoomTier, fixed: fixedDetail } = useNodeDetail(data.detailLevel);
@@ -119,7 +121,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const rf = useReactFlow();
   const nodePos = useStore((s) => { const n = s.nodes.find((x) => x.id === id); return n ? n.position : null; });
   const glyphTier = zoomTier === 'glyph';
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useBatchedNodeInternals();
   useEffect(() => { updateNodeInternals(id); }, [zoomTier, id, updateNodeInternals]);
 
   const kind = data.stepKind === 'file' ? 'file' : data.stepKind === 'link' ? 'link' : 'markdown';
@@ -237,7 +239,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   if (glyphTier && overviewAllowed) {
     // Stored dimensions belong to the complete material, not its overview.
     return (
-      <div data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="compact" data-node-detail-locked={data.detailLevel || undefined} className={`material-${kind} drag-handle w-full ${selected || selectedNodeId === id ? 'glyph-selected' : ''}`}
+      <div data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="compact" data-node-detail-locked={data.detailLevel || undefined} className={`material-${kind} drag-handle w-full ${isSelected ? 'glyph-selected' : ''}`}
         style={cardStyle}
         data-node-overview-surface="compact" data-node-overview-kind={kind}
         data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
@@ -246,7 +248,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined} />
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
-        {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview />}
+        {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview />}
       </div>
     );
   }
@@ -254,7 +256,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   if (showPlaque) {
     return (
       <div
-        className={`content-card material-${kind} w-full flex flex-col animate-fade-in ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
+        className={`content-card material-${kind} w-full flex flex-col animate-fade-in ${isSelected ? 'node-selected' : ''}`}
         data-cursor="inherit" data-type-surface="canvas-geometry" data-node-overview-surface="summary" data-node-overview-kind={kind}
         data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
         style={cardStyle}
@@ -285,7 +287,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         </div>
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
-        {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} overview />}
+        {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview />}
       </div>
     );
   }
@@ -357,7 +359,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     <div
       ref={nodeRef}
       style={cardStyle}
-      className={`content-card material-${kind} w-full h-full min-w-0 flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${selected || selectedNodeId === id ? 'node-selected' : ''}`}
+      className={`content-card material-${kind} w-full h-full min-w-0 flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${isSelected ? 'node-selected' : ''}`}
       data-material-short={shortCard || undefined}
       data-material-tight={availableHeight <= 160 || undefined}
       data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="full" data-node-detail-locked={data.detailLevel || undefined}
@@ -542,7 +544,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                   </FileAttachmentHeader>
                   {(!shortCard || openExtract !== att.id) && (
                     <div className="material-preview nowheel" data-content-body>
-                      <img src={`data:${att.type};base64,${att.content}`} alt={att.name} className="w-full rounded-content border border-line/60" />
+                      <AttachmentImage file={att} src={`data:${att.type};base64,${att.content}`} alt={att.name} className="w-full rounded-content border border-line/60" />
                     </div>
                   )}
                   {/* Extraction panel: SEE what the model read, fix it, or redo it —
@@ -579,7 +581,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </div>
 
       </div>
-      {!isViewerMode && <NodeResizeControls id={id} selected={selected || selectedNodeId === id} />}
+      {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} />}
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'markdown' ? 'markdown' : undefined} />
       <NodeConnectionHandles id={id} isTargetAllowed={false} muted />

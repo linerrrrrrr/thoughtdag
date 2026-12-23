@@ -339,6 +339,15 @@
           "evidence": ["src/components/CanvasFileMenu.tsx#data-canvas-file-menu", "src/components/CanvasFileMenu.tsx#data-canvas-file-apps"]
         },
         {
+          "id": "attachment-context",
+          "name": "附件与图片右键菜单",
+          "entry": "右键附件或图片，也可聚焦后按菜单键或 Shift + F10。",
+          "natural": "从指针位置或键盘焦点对象的左下角展开。",
+          "fallback": "按实际菜单尺寸向窗口内翻转，四边留出 8 个界面单位，空间不足时内部滚动。",
+          "coexistence": "保留当前节点与预览，Esc 先收起菜单并归焦原对象。",
+          "evidence": ["src/components/AttachmentMenu.tsx#data-attachment-menu", "src/lib/anchored-menu.ts#placeContextMenu"]
+        },
+        {
           "id": "node-context",
           "name": "节点右键菜单",
           "entry": "编辑态右键节点或选区中命中的节点",

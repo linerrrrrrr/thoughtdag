@@ -24,6 +24,7 @@ import { renderMarkdownDiagram } from '../lib/markdown-diagram';
 import { useAppearance } from '../lib/appearance';
 import { localFileHref, rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-target';
 import { ConversationLink } from './ConversationLink';
+import { AttachmentImage } from './AttachmentMenu';
 import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
 import { rehypeQuestionLines } from '../lib/rehype-question-lines';
@@ -194,7 +195,9 @@ function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: 
     return () => { live = false; };
   }, [path]);
   if (src) {
-    return <ConversationLink href={localFileHref({ path })} title={title}><img src={src} alt={alt ?? basenameOf(path)} data-cursor="zoom-in" className="nopan" /></ConversationLink>;
+    return <ConversationLink href={localFileHref({ path })} title={title}>
+      <AttachmentImage file={{ name: basenameOf(path), imageUrl: src }} tabIndex={-1} src={src} alt={alt ?? basenameOf(path)} data-cursor="zoom-in" className="nopan" />
+    </ConversationLink>;
   }
   return (
     <ConversationLink href={localFileHref({ path })} title={title} labelText={basenameOf(path)}
@@ -209,13 +212,14 @@ function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: 
 function Img({ title, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   const local = localPathOf(props.src, useContext(BaseContext));
   const figure = answerFigure(props.src, useContext(AnswerAssetsContext));
-  if (figure !== undefined) return figure ? <img {...props} src={figure} data-cursor="native" data-tooltip={title} /> : <>{props.alt}</>;
+  if (figure !== undefined) return figure ? <AttachmentImage {...props} src={figure} data-cursor="native" data-tooltip={title} /> : <>{props.alt}</>;
   if (local) return <LocalImage path={local} alt={props.alt} title={title} />;
-  return <img {...props} data-cursor="native" data-tooltip={title} />;
+  // The browser owns remote images. Keep its image actions above the node menu.
+  return <img {...props} data-cursor="native" data-tooltip={title} onContextMenu={event => event.stopPropagation()} />;
 }
 
-type Visuals = ReturnType<typeof activeCodexVisuals>;
-type VisualBlock = { path: string; title?: string; html?: string };
+type Visuals = ReturnType<typeof activeCodexVisuals> | 'pending';
+type VisualBlock = { path: string; title?: string; html?: string; pending?: boolean };
 const VisualBlocks = createContext<ReadonlyMap<number, VisualBlock> | undefined>(undefined);
 
 // Retain a single Markdown tree so links, footnotes, and highlights can span
@@ -228,8 +232,9 @@ function prepareVisualBlocks(source: string, visuals: Visuals | undefined, chang
   let end = 0;
   for (const ref of refs) {
     text += source.slice(end, ref.start) + '\n\n';
-    const snapshot = visuals?.find(item => item?.path === ref.path && typeof item.html === 'string');
-    blocks.set(text.length, { ...ref, html: snapshot?.html });
+    const pending = visuals === 'pending';
+    const snapshot = pending ? undefined : visuals?.find(item => item?.path === ref.path && typeof item.html === 'string' && item.html);
+    blocks.set(text.length, { ...ref, html: snapshot?.html, pending });
     text += '\uFFFC\n\n';
     changes.push({ from: ref.start, to: ref.end, length: 5 });
     end = ref.end;
@@ -307,7 +312,9 @@ export function AnswerMarkdown({ data, text = data.response, highlights, diagram
   const inserted = data.isLoading ? undefined : data.insertedAnswers?.[data.responseIndex];
   const assets = inserted?.assets;
   const base = inserted ? assets?.linkBase : data.agentSession?.cwd ?? data.importSource?.cwd;
-  const visuals = isCodexVisualAnswer(data) ? activeCodexVisuals(data) : undefined;
+  // The host captures the recorded answer before settling this version.
+  // A previous version may reference a different snapshot at the same path.
+  const visuals = isCodexVisualAnswer(data) ? (data.isLoading ? 'pending' : activeCodexVisuals(data)) : undefined;
   const references = activeWebReferences(data);
   const diagramMode = data.isLoading ? 'deferred' : diagrams;
   // Keep the same subtree (and horizontal code scroll) across the first and last mark.

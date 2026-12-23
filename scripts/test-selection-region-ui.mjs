@@ -557,26 +557,29 @@ try {
     assert.deepEqual(await nodeGeometry(), first, 'the immediate second drag undoes in one step');
   });
 
-  await probe('group drag brings a culled selected node into view and Escape restores its position', async () => {
+  await probe('group drag brings a distant selected node into view and Escape restores its position', async () => {
     await fixture(true);
     await page.evaluate(() => {
       const graph = window.__store.getState();
       graph.setNodes(graph.nodes.map(node => node.id === 'c' ? { ...node, position: { x: -630, y: 290 } } : node));
       graph.setSelectedNodeIds(['a', 'c']);
     });
-    const culled = node('c');
-    await culled.waitFor({ state: 'detached' });
+    const distant = await node('c').elementHandle();
+    const outside = el => el.isConnected && el.getBoundingClientRect().right < 0;
+    await page.waitForFunction(outside, distant);
     const origin = await nodeGeometry();
     const start = { x: 400, y: 245 };
     await page.mouse.move(start.x, start.y); await page.mouse.down();
     try {
       await page.mouse.move(start.x + 140, start.y, { steps: 16 });
-      await culled.waitFor({ state: 'attached' });
-      assert.ok((await culled.boundingBox()).x < 0);
+      await page.waitForFunction(el => {
+        const box = el.getBoundingClientRect();
+        return box.left < 0 && box.right > 0;
+      }, distant);
       assert.deepEqual(await nodeGeometry(), origin, 'visible preview leaves stored positions alone');
       await page.keyboard.press('Escape');
-      await culled.waitFor({ state: 'detached' });
-    } finally { await page.mouse.up(); }
+      await page.waitForFunction(outside, distant);
+    } finally { await page.mouse.up(); await distant.dispose(); }
     assert.deepEqual(await nodeGeometry(), origin);
   });
 
@@ -798,15 +801,31 @@ try {
     assert.ok(await region(), 'Picking a different object retains the previous marquee until it is cleared');
     await clearFromBlank();
   });
+  await probe('a separate edge label receives only the second click outside a selected node', async () => {
+    await fixture(true);
+    await node('a').locator('[data-node-details-header]').click({ position: { x: 20, y: 8 } });
+    await selected(['a'], []);
+    const label = page.locator('[data-edge-label-for="cd"] [data-edge-annotation]');
+    await label.click();
+    await selected([], []);
+    assert.equal(await label.evaluate(el => document.activeElement === el), false);
+    await label.click();
+    await selected([], ['cd']);
+  });
   await probe('another selected object owns its geometry while the previous marquee can be resumed', async () => {
     await fixture(); await singleNodeMarquee();
     const saved = await region();
+    await node('b').locator('[data-node-details-header]').click({ position: { x: 20, y: 8 } });
+    await selected([], []);
+    assert.deepEqual(await region(), saved);
     await node('b').locator('[data-node-details-header]').click({ position: { x: 20, y: 8 } });
     await selected(['b'], []);
     await page.locator('[data-selection-section="nodes"]').waitFor();
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0);
     assert.equal(await page.locator('[data-selection-region-grips]:visible').count(), 0);
     const outside = await linePoint('cd');
+    await page.mouse.click(outside.x, outside.y);
+    await selected([], []);
     await page.mouse.click(outside.x, outside.y);
     await selected([], ['cd']);
     assert.equal(await page.locator('[data-selection-resize]:visible').count(), 0, 'Picking a line does not expose obsolete node handles');

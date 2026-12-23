@@ -17,13 +17,13 @@ import type { MemoryEntry } from './memory';
  *  decided at admission and carried through every rewrite since it cannot
  *  be re-decided from the rewritten words; #51). A hand edit is its own
  *  evidence; lines folded from the pre-0.5 fragment list say so. */
-export interface LineNote { text: string; at: string; from?: string; evidence: 'stated' | 'inferred' | 'manual' | 'folded'; /** the line this one replaced, when the rewrite touched exactly one */ was?: string }
+export interface LineNote { text: string; at: string; from?: string; sourceNode?: { projectId: string; nodeId: string }; evidence: 'stated' | 'inferred' | 'manual' | 'folded'; /** the line this one replaced, when the rewrite touched exactly one */ was?: string }
 export interface MemoryDoc { text: string; updatedAt: string | null; changelog: { at: string; note: string }[]; /** provenance per line, by the line's text; lines written before 0.5.9 have none */ notes?: LineNote[] }
 export interface Profile { preferences: MemoryDoc; identity: MemoryDoc }
 export type ProfileKind = keyof Profile;
 export interface InboxItem { id: string; text: string; at: string; from?: string }
 /** What a merged fact rests on, as the admission decided it. */
-export interface FactOrigin { evidence: 'stated' | 'inferred'; from?: string }
+export interface FactOrigin { evidence: 'stated' | 'inferred'; from?: string; sourceNode?: LineNote['sourceNode'] }
 
 export const emptyDoc = (): MemoryDoc => ({ text: '', updatedAt: null, changelog: [] });
 export const emptyProfile = (): Profile => ({ preferences: emptyDoc(), identity: emptyDoc() });

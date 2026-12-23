@@ -1,5 +1,6 @@
 import { useContext, useEffect, type ComponentProps } from 'react';
-import { Handle, Position, useNodeConnections, useStore as useFlowStore, useUpdateNodeInternals } from '@xyflow/react';
+import { Handle, Position, useNodeConnections, useStore as useFlowStore } from '@xyflow/react';
+import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import { anchorHandle, fixedConnectionSides, handleSide, rulerSourceHandle, sideAnchorOffset, supportsFixedPorts, type AnchorSide } from '../lib/edge-anchors';
 import { CanvasConnectionLayout } from '../lib/edge-routing-context';
 import { visibleSideEntry } from '../lib/prompt-queue/geometry';
@@ -22,7 +23,7 @@ export function PromptQueueSourceHandle({ ownerId, side, style, className, ...pr
     const entry = visibleSideEntry({ nodeId: ownerId, side, node: box, visibleFlowRect: view, zoom, preferredOffsetY: sideAnchorOffset(box.height) });
     return entry?.purpose === 'proxy' ? entry.offsetY : null;
   });
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useBatchedNodeInternals();
   useEffect(() => { updateNodeInternals(ownerId); }, [ownerId, proxy, updateNodeInternals]);
   return <Handle {...props}
     className={proxy === null ? className : className?.replace('tdag-port-candidate', 'tdag-port-used')}
@@ -51,7 +52,7 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
   const connectingFrom = useFlowStore((state) => state.connection.inProgress ? state.connection.fromNode.id : null);
   const connectingMark = useFlowStore(state => state.connection.inProgress ? rulerSourceHandle(state.connection.fromHandle.id) : undefined);
   const running = queueEntry && connectable;
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useBatchedNodeInternals();
   const offset = sideAnchorOffset(height);
   const incoming = new Set(connections.filter((edge) => edge.target === id).map((edge) => handleSide(edge.targetHandle)));
   const outgoing = new Set(connections.filter(edge => edge.source === id && !rulerSourceHandle(edge.sourceHandle)).map(edge => handleSide(edge.sourceHandle)));

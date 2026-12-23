@@ -18,6 +18,7 @@ import { isViewerMode } from '../lib/viewer';
 import type { Attachment, ThoughtEdge, ThoughtNode } from '../types';
 import './NodeInputRegion.css';
 import NodeContextSources from './NodeContextSources';
+import { AttachmentButton } from './AttachmentMenu';
 
 type SourceKind = 'conversation' | 'material' | 'local' | 'inherited';
 interface SourceRow {
@@ -130,7 +131,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
       onFocus={trace} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) endTrace(nodeId, edge?.id);
       }}>
-      <button type="button" className="input-source-open" aria-label={openLabel}
+      <AttachmentButton file={snapshot ? undefined : attachment} type="button" className="input-source-open" aria-label={openLabel}
         aria-haspopup={(kind === 'local' || kind === 'inherited') && attachment && attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined}
         data-tooltip={[name, origin, inheritedStatus].filter(Boolean).join('\n')} data-tooltip-overflow onClick={onOpen}>
         <span className="input-source-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.75} /></span>
@@ -139,7 +140,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
         {origin && <span className="input-source-origin">{origin}</span>}
         {inheritedStatus && <span className="input-source-origin">{inheritedStatus}</span>}
         </span>
-      </button>
+      </AttachmentButton>
       {editable && kind === 'inherited' && attachment ? <button type="button" className="input-source-action"
         aria-label={t(excluded ? 'attach.titleInclude' : 'attach.titleExclude')} aria-pressed={!excluded}
         onClick={() => useStore.getState().toggleExcludeAttachment(nodeId, attachment.id, row.ancestorExcluded)}>

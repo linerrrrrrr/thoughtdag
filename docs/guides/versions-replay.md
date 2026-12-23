@@ -4,6 +4,8 @@
 
 **Regenerate in place** adds another answer version to the same node. Switch between versions, remove an unwanted version, or restore an earlier one. Use a [sibling node](/guides/conversations#regenerate-and-compare) when the comparison should remain visible on the canvas.
 
+On the canvas or in the details panel, choose **Edit question** and **Send** to add a version even when the question and model are unchanged. The new request uses your current question, enabled attachments, upstream context and highlight instructions. It excludes earlier answers and tool records from this node. Agents start a fresh session in the same working directory.
+
 ## Understand stale answers
 
 Generated nodes record a fingerprint of their upstream context. Editing an ancestor, changing a relevant wire, or switching the active upstream version can mark dependent nodes **Stale**.

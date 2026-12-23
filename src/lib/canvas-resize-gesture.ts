@@ -23,6 +23,7 @@ export function startCanvasResize(options: {
   primaryId: string;
   grid?: [number, number];
   pointer?: Point;
+  onEngage?: () => void;
   flushInput?: () => void;
   finish: (cancel: boolean) => void;
 }) {
@@ -83,7 +84,10 @@ export function startCanvasResize(options: {
     const travel = { x: x ? current.x - origin.x : 0, y: y ? current.y - origin.y : 0 };
     const raw = { x: travel.x - last.x, y: travel.y - last.y };
     if (!raw.x && !raw.y) return;
-    engaged = true;
+    if (!engaged) {
+      engaged = true;
+      options.onEngage?.();
+    }
     const size = incrementalGrid ? { width: 0, height: 0 } : gridSize;
     const next = grid ? {
       x: x && travel.x ? x * (Math.round((size.width + x * travel.x) / grid[0]) * grid[0] - size.width) : 0,

@@ -98,27 +98,30 @@ export function AgentActivityView({ entries, running = false, compact = false, b
           : entry.kind === 'user' && <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
             questionHighlights={questionHighlights} penActive={penActive} />)}
       </ol>}
-      {open && <div ref={scrollRef} className={`activity-scroll ${compact ? 'activity-scroll-compact' : ''}`}
-        onScroll={() => {
-          const el = scrollRef.current;
-          if (!el) return;
+      {open && <div className={`activity-timeline ${compact ? 'activity-timeline-compact' : ''}`}>
+        <div ref={scrollRef} className="activity-scroll" onScroll={event => {
+          const el = event.currentTarget;
           const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
           followRef.current = atBottom;
           setFollowing(atBottom);
         }}>
-        <ol className="activity-list" role="log" aria-live="off">
-          {rows.map(({ entry, group }) => group ? <ActivityMedia key={entry.id} group={group} base={base} /> :
-            <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
-            answerData={entry.kind === 'message' ? answerData : undefined}
-            questionHighlights={entry.kind === 'user' ? questionHighlights : undefined} penActive={entry.kind === 'user' && penActive} />)}
-        </ol>
-        {running && !current && <div className="activity-between" role="status"><Loader2 size={12} className="activity-spinner" />{t('activity.thinking')}</div>}
+          <ol className="activity-list" role="log" aria-live="off">
+            {rows.map(({ entry, group }) => group ? <ActivityMedia key={entry.id} group={group} base={base} /> :
+              <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
+              answerData={entry.kind === 'message' ? answerData : undefined}
+              questionHighlights={entry.kind === 'user' ? questionHighlights : undefined} penActive={entry.kind === 'user' && penActive} />)}
+          </ol>
+          {running && !current && <div className="activity-between" role="status"><Loader2 size={12} className="activity-spinner" />{t('activity.thinking')}</div>}
+        </div>
+        {running && !following && <button type="button" className="activity-follow" onClick={(event) => {
+          event.stopPropagation(); followRef.current = true; setFollowing(true);
+          const el = scrollRef.current;
+          if (el) el.scrollTop = el.scrollHeight;
+          // An explicit jump also reveals the tail in a shorter reading pane.
+          const pane = event.currentTarget.closest<HTMLElement>('[data-conversation-split-answer], [data-reader-body]');
+          if (pane) pane.scrollTop = pane.scrollHeight;
+        }}><ChevronDown size={12} />{t('activity.follow')}</button>}
       </div>}
-      {running && open && !following && <button type="button" className="activity-follow" onClick={(event) => {
-        event.stopPropagation(); followRef.current = true; setFollowing(true);
-        const el = scrollRef.current;
-        if (el) el.scrollTop = el.scrollHeight;
-      }}><ChevronDown size={12} />{t('activity.follow')}</button>}
       {liveAnswer}
     </section>
   );

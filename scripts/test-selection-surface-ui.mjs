@@ -581,17 +581,22 @@ try {
   await page.mouse.click(1080, 850); await selected([]);
   await selectPair(); await page.locator('[data-selection-move]').waitFor();
   await node('c').locator('.drag-handle').first().click({ position: { x: 80, y: 20 } });
-  await selected(['c']);
+  await selected([]);
   assert.equal(await page.locator('[data-selection-resizer]').count(), 0);
-  check('outside pane and another node cancel the old multi-selection, while the new node still selects');
+  await node('c').locator('.drag-handle').first().click({ position: { x: 80, y: 20 } });
+  await selected(['c']);
+  check('the first outside click clears the multi-selection and the next click selects the new node');
 
   await selectPair(); await page.locator('[data-selection-move]').waitFor();
   const line = await page.locator('.react-flow__edge[data-id="cd"] .react-flow__edge-path').evaluate(path => {
     const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()); return { x: p.x, y: p.y };
   });
   await page.mouse.click(line.x, line.y); await selected([]);
+  assert.equal(await page.locator('[data-edge-inspector]').count(), 0);
+  assert.equal(await page.evaluate(() => window.__store.getState().edges.some(edge => edge.selected)), false);
+  await page.mouse.click(line.x, line.y);
   await page.locator('[data-edge-inspector]').waitFor();
-  check('clicking an outside line clears the node selection and opens that line editor');
+  check('the outside line editor opens only on the second click');
 
   await probe('the toolbar overflow menu preserves selection for its contained selection actions', async () => {
     await page.evaluate(() => window.__store.setState(state => ({ edges: state.edges.map(edge => ({ ...edge, selected: false })) })));
@@ -682,11 +687,14 @@ try {
   await node('b').locator('.drag-handle').first().click({ modifiers: ['Control'] });
   await selected(['a', 'b']);
   const padBefore = await geometry();
+  const initialWidth = (await node('a').boundingBox()).width;
   const padBox = await page.locator('[data-selection-size-pad]').boundingBox();
   const padX = padBox.x + padBox.width / 2, padY = padBox.y + padBox.height / 2;
   await page.mouse.move(padX, padY); await page.mouse.down();
   await page.mouse.move(padX + 24, padY);
-  await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'a').width > width, padBefore[0].width);
+  // The pad previews the new size on the canvas and commits it on release.
+  await page.waitForFunction(width => document.querySelector('.react-flow__node[data-id="a"]').getBoundingClientRect().width > width, initialWidth);
+  assert.deepEqual(await geometry(), padBefore);
   await page.mouse.up();
   const padAfter = await geometry();
   const widthDelta = padAfter[0].width - padBefore[0].width;
@@ -808,7 +816,7 @@ try {
         await page.mouse.click(700, 850); await selected([]);
       } else if (target === 'node') {
         await node('c').locator('.drag-handle').first().click({ position: { x: 60, y: 12 } });
-        await selected(['c']);
+        await selected([]);
       } else if (target === 'toolbar') {
         await page.locator('[data-toolbar-more]').click();
         await selected(['a', 'b']); await page.locator('[data-toolbar-more-panel]').waitFor();

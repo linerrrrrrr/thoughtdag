@@ -112,6 +112,10 @@
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-lg);
 }
+.canvas-file-menu[data-attachment-menu] {
+  z-index: 130;
+  width: min(168px, calc(100 * var(--ui-vw) - 16px));
+}
 .canvas-file-menu button {
   position: relative;
   display: flex;

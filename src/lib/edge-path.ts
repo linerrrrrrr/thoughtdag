@@ -1,4 +1,5 @@
 import type { Position } from '@xyflow/system';
+import { shallow } from 'zustand/vanilla/shallow';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { nodeHeight } from './layout';
 import { NODE_CSS_WIDTH } from './constants';
@@ -74,6 +75,26 @@ export function createEdgeRoutingContext(nodes: readonly ThoughtNode[], edges: r
     }
   }
   return { cards, lanes, settings: normalizedSettings };
+}
+
+/** Selection and editing change node and edge objects without necessarily
+ * changing any route. Keep just the last geometry plan for this canvas. */
+export function createEdgeRoutingPlanner() {
+  let previous: EdgeRoutingContext | undefined;
+  return (...args: Parameters<typeof createEdgeRoutingContext>): EdgeRoutingContext => {
+    const plan = createEdgeRoutingContext(...args);
+    const prior = previous;
+    if (prior && shallow(plan.settings, prior.settings) && plan.cards.length === prior.cards.length
+      && plan.lanes.size === prior.lanes.size && plan.cards.every((card, i) => shallow(card, prior.cards[i]))) {
+      let sameLanes = true;
+      for (const [id, lane] of plan.lanes) {
+        if (!shallow(lane, prior.lanes.get(id))) { sameLanes = false; break; }
+      }
+      if (sameLanes) return prior;
+    }
+    previous = plan;
+    return plan;
+  };
 }
 
 /** Route one rendered edge; a shared context separates port and obstacle lanes. */

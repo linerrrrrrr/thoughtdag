@@ -8,7 +8,7 @@ export function rehypeLocalFiles() {
       if (node.type === 'element' && (node.tagName === 'a' || node.tagName === 'img')) {
         const key = node.tagName === 'a' ? 'href' : 'src';
         const target = localTargetOf(typeof node.properties[key] === 'string' ? node.properties[key] as string : undefined);
-        if (target) node.properties[key] = `${localPathHref(target.path)}${target.line ? `#L${target.line}${target.column ? `C${target.column}` : ''}` : ''}`;
+        if (target) node.properties[key] = localPathHref(target.path) + targetSuffix(target);
       }
       if ('children' in node) node.children.forEach(walk);
     };
@@ -16,7 +16,12 @@ export function rehypeLocalFiles() {
   };
 }
 
-export interface LocalTarget { path: string; line?: number; column?: number }
+export interface LocalTarget { path: string; line?: number; column?: number; hash?: string }
+
+function targetSuffix(target: LocalTarget): string {
+  if (!target.line) return target.hash ?? '';
+  return '#L' + target.line + (target.column ? 'C' + target.column : '');
+}
 
 const decode = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 const drive = /^[a-z]:[\\/]/i;
@@ -50,11 +55,19 @@ export function localTargetOf(href: string | undefined | null, base?: string | n
       value = url.pathname + url.hash;
     } catch { return null; }
   } else if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !drive.test(value)) return null;
-  let line: number | undefined, column: number | undefined;
+  let line: number | undefined, column: number | undefined, hash: string | undefined;
   // Split URL location syntax before decoding; %23L12 and %3A12 can be
   // literal filename characters rather than a request for a source line.
   const location = value.match(/(?::(\d+)(?::(\d+))?|#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?)$/i);
-  if (location) {
+  const separator = value.indexOf('#');
+  // A document anchor belongs to the HTML reader. Keep it URL-encoded
+  // across the sanitizer pass, including router fragments such as #/step:2.
+  if (separator > 0 && separator !== location?.index && /\.html?$/i.test(decode(value.slice(0, separator)))) {
+    const fragment = value.slice(separator);
+    if (hasControl(decode(fragment))) return null;
+    hash = new URL(fragment, 'file:///').hash;
+    value = value.slice(0, separator);
+  } else if (location) {
     line = Number(location[1] ?? location[3]) || undefined;
     column = Number(location[2] ?? location[4]) || undefined;
     value = value.slice(0, location.index);
@@ -69,7 +82,7 @@ export function localTargetOf(href: string | undefined | null, base?: string | n
     value = `${root.replace(/\/$/, '')}/${value}`;
   }
   const path = normalizePath(value);
-  return path ? { path, ...(line ? { line } : {}), ...(column ? { column } : {}) } : null;
+  return path ? { path, ...(line ? { line } : {}), ...(column ? { column } : {}), ...(hash ? { hash } : {}) } : null;
 }
 
 export const basenameOf = (path: string): string => path.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? path;
@@ -85,7 +98,7 @@ export function localPathHref(path: string): string {
 export function localFileHref(target: LocalTarget): string {
   const encoded = encodedPath(target.path);
   const href = target.path.startsWith('~/') ? encoded : `file://${encoded.startsWith('/') ? '' : '/'}${encoded}`;
-  return `${href}${target.line ? `#L${target.line}${target.column ? `C${target.column}` : ''}` : ''}`;
+  return href + targetSuffix(target);
 }
 
 /** Only these web schemes may reach the browser; local hrefs are intercepted. */

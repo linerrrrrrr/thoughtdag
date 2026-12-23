@@ -203,8 +203,69 @@ async function checkRevision(start) {
       assert.deepEqual((await current()).generatedBy, [original, apiModel, secondApiModel]);
       assert.deepEqual((await current()).questions, [question, question, question]);
     }
+    console.log('PASS', start, '→', finish, 'same wording, cancelled selection, transferred draft, explicit', nextKind, 'run, version authors and navigation.');
+
+    // Resubmit from a non-latest version with all previous artifacts still present.
+    // An upstream answer is a positive control: only the target's history is private.
+    const before = await current();
+    const count = before.responses.length;
+    const requests = () => nextKind === 'api' ? apiRequests : agentRequests();
+    const sent = (await requests()).length;
+    await page.evaluate(id => {
+      const store = window.__store;
+      const node = store.getState().nodes.find(n => n.id === id);
+      const parent = { ...node, id: 'upstream', position: { x: 0, y: -600 }, selected: false,
+        data: { question: 'Upstream question', response: 'Upstream answer', responses: ['Upstream answer'],
+          responseIndex: 0, attachments: [], highlights: [], isLoading: false, isCollapsed: false } };
+      const attachments = [
+        { id: 'trace', name: 'tool: Read', type: 'text/plain', content: '[call] inspect\n[result]\nOLD_TOOL', size: 30 },
+        { id: 'paths', name: 'Changed files', type: 'text/plain', op: 'write', content: 'OLD_PATH', size: 8 },
+      ];
+      store.setState({ nodes: [parent, { ...node, data: { ...node.data, attachments, includedAttachmentIds: ['trace', 'paths'],
+        summary: 'OLD_SUMMARY', reasonings: ['OLD_REASONING'], source: { question: 'OLD_QUESTION', response: 'OLD_SOURCE' },
+      } }], edges: [{ id: 'upstream-link', source: parent.id, target: id }] });
+      store.getState().navigateVersion(id, 'prev');
+    }, target);
+    const finishCount = length => page.waitForFunction(({ id, length }) => {
+      const d = window.__store.getState().nodes.find(n => n.id === id).data;
+      return !d.isLoading && d.responses.length === length;
+    }, { id: target, length });
+    await openEditor(finish);
+    await frame(finish).locator('[data-edit-submit]').click();
+    await finishCount(count + 1);
+    const another = await current();
+    assert.equal(another.responseIndex, count);
+    assert.deepEqual(another.responses, [...before.responses, replies[nextKind]]);
+    assert.deepEqual(another.questions, [...before.questions, question]);
+    assert.equal(another.reasonings[0], 'OLD_REASONING');
+    await openEditor(start);
+    const revised = question + '请标出起点。';
+    await input(start).fill(revised);
+    await input(start).press('Enter');
+    await finishCount(count + 2);
+    await frame(start).getByRole('button', { name: '重新生成', exact: true }).click();
+    await finishCount(count + 3);
+    const attempts = (await requests()).slice(sent);
+    assert.equal(attempts.length, 3);
+    for (const [index, req] of attempts.entries()) {
+      const prompt = index === 0 ? question : revised;
+      if (nextKind === 'api') {
+        assert.deepEqual(req.messages, [{ role: 'user', content: 'Upstream question' },
+          { role: 'assistant', content: 'Upstream answer' }, { role: 'user', content: prompt }]);
+      } else {
+        assert.equal(req.prompt, prompt);
+        assert.equal(req.sessionPath, undefined);
+        assert.equal(req.codexHistory.base, undefined);
+        assert.deepEqual(req.codexHistory.items.map(item => item.content[0].text), ['Upstream question', 'Upstream answer']);
+      }
+      assert.doesNotMatch(JSON.stringify(req), /OLD_/);
+      for (const answer of before.responses) assert.ok(!JSON.stringify(req).includes(answer));
+    }
+    const final = await current();
+    assert.deepEqual(final.questions, [...before.questions, question, revised, revised]);
+    assert.deepEqual(final.responses, [...before.responses, ...Array(3).fill(replies[nextKind])]);
     assert.deepEqual(errors, []);
     assert.deepEqual(writes, []);
-    console.log('PASS', start, '→', finish, 'same wording, cancelled selection, transferred draft, explicit', nextKind, 'run, version authors and navigation.');
+    console.log('PASS', nextKind, 'unchanged send, revised Enter and Regenerate each append once and isolate prior versions.');
   } finally { await context.close(); }
 }

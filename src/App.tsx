@@ -11,6 +11,8 @@ import {
   type OnEdgesChange,
   type OnConnect,
   type OnNodeDrag,
+  type NodeMouseHandler,
+  type EdgeMouseHandler,
   type ReactFlowInstance,
   applyNodeChanges,
   applyEdgeChanges,
@@ -56,7 +58,7 @@ import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from
 import { useContextInspection } from './lib/context-inspection';
 import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
 import { createEdgeAnchorResolver, handleSide, positionNodeAtConnectionEnd, supportsFixedPorts } from './lib/edge-anchors';
-import { createEdgeRoutingContext } from './lib/edge-path';
+import { createEdgeRoutingPlanner } from './lib/edge-path';
 import { docxHighlightsVersion, subscribeDocxHighlights } from './lib/docx-highlight-drafts';
 import { liveDocxRulerNode } from './lib/docx-ruler-data';
 import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-context';
@@ -88,10 +90,10 @@ import { canvasHistoryCommand, canvasShortcuts, hasAlignmentModifier, isTextEdit
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
 import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionKind } from './lib/canvas-selection';
 import { canvasGeometryPress, useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
+import { useNodeSelectionClick } from './lib/use-node-selection-click';
 import { clientPoint, type CanvasFlowStore } from './lib/canvas-alignment-scene';
 import { rememberGeometryPick, useCanvasGeometry } from './lib/canvas-geometry-session';
 import { startCanvasMove } from './lib/canvas-move-gesture';
-import { documentScene, useDocumentSceneRetention } from './lib/canvas-document-culling';
 import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
 import type { ArrangeRect } from './lib/arrange-selection';
@@ -166,6 +168,7 @@ const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof Thought
   return isParadigm ? <ParadigmNode key={projectId} {...props} /> : <ThoughtNode key={projectId} {...props} />;
 });
 const nodeTypes = { thought: NodeDispatch };
+const canvasSnapGrid: [number, number] = [22, 22];
 const canvasClipboardType = 'application/x-thoughtdag-canvas-selection';
 function hasReadingPanel(node: ThoughtNodeType) {
   const kind = node.data.stepKind;
@@ -319,7 +322,9 @@ function Canvas() {
   const wheelPans = useUiStore((s) => s.wheelPans);
   const [leftDragPans, setLeftDragPans] = useState(isViewerMode);
   const marqueeOnDrag = !isViewerMode && !leftDragPans;
-  const panButtons = isViewerMode ? [1] : [1, 2];
+  const panButtons = useMemo(() => [
+    ...(leftDragPans ? [0] : []), 1, ...(!isViewerMode ? [2] : []),
+  ], [leftDragPans]);
   const [inputValue, setInputValue] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -395,6 +400,13 @@ function Canvas() {
   const resolvedTheme = useAppearance((s) => s.resolved);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const themePalette = useMemo(() => edgePalette(), [resolvedTheme]);
+  // React Flow broadcasts each changed option to every mounted card and port.
+  const defaultEdgeOptions = useMemo(() => ({
+    type: 'smoothstep',
+    animated: false,
+    style: { stroke: themePalette.accent, strokeWidth: 2 },
+    markerEnd: { type: 'arrowclosed' as const, color: themePalette.accent, ...EDGE_ARROW_GEOMETRY },
+  }), [themePalette.accent]);
   // The minimap viewport uses a light tint and an explicit boundary, not a shadow-like slab.
   const minimapColors = useMemo(() => {
     const cs = getComputedStyle(document.documentElement);
@@ -1004,6 +1016,7 @@ function Canvas() {
   const panelNodeId = useUiStore((s) => s.panelNodeId);
   const viewerLoadError = useUiStore((s) => s.viewerLoadError);
   const selectedNode = nodes.find((nd) => nd.id === selectedNodeId);
+  const selectionClick = useNodeSelectionClick(canvasSelection, selectedNode);
   const readingNode = nodes.find((node) => node.id === panelNodeId);
   const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && hasReadingPanel(readingNode);
   useEffect(() => {
@@ -1383,8 +1396,6 @@ function Canvas() {
   const displayNodes = useMemo(() => groupOffset || layoutPreview || resizeFrames
     ? decoratedNodes : renderResizeNodes(decoratedNodes, sizePreview),
   [decoratedNodes, groupOffset, layoutPreview, resizeFrames, sizePreview]);
-  const scene = useMemo(() => documentScene(displayNodes, edges.length, activeProjectId), [displayNodes, edges.length, activeProjectId]);
-  const [retainedScene, setRetainedScene] = useState<string | null>(null);
 
   const highlightedEdges = useMemo((): ThoughtEdge[] => {
     // Theme mapping: storage keeps the canonical light hex
@@ -1447,14 +1458,41 @@ function Canvas() {
       return anchors ? { ...edge, sourceHandle: anchors.sourceHandle, targetHandle: anchors.targetHandle } : edge;
     });
   }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings]);
-  const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
+  const [planRoutes] = useState(createEdgeRoutingPlanner);
+  const routingContext = useMemo(() => planRoutes(routingNodes, displayEdges, edgeRoutingSettings),
+    [planRoutes, routingNodes, displayEdges, edgeRoutingSettings]);
+
+  const onEdgeClick = useCallback<EdgeMouseHandler<ThoughtEdge>>((event, edge) => {
+    if (isViewerMode) return;
+    if (hasSelectionModifier(event)) {
+      leaveRegionForObjectPick(true);
+      useCanvasEditing.getState().requestProperties();
+    } else openEdgeEditor(edge.id);
+  }, [openEdgeEditor]);
+  const onEdgeDoubleClick = useCallback<EdgeMouseHandler<ThoughtEdge>>((_event, edge) => openEdgeEditor(edge.id), [openEdgeEditor]);
+  const onNodeClick = useCallback<NodeMouseHandler<ThoughtNodeType>>((event, node) => {
+    rememberGeometryPick(canvasRef.current, node.id);
+    useCanvasEditing.getState().requestProperties();
+    const additive = hasSelectionModifier(event);
+    leaveRegionForObjectPick(additive);
+    if (!additive && useStore.getState().edges.some(edge => edge.selected)) {
+      useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
+    }
+  }, []);
+  const onNodeDoubleClick = useCallback<NodeMouseHandler<ThoughtNodeType>>((event, node) => {
+    const target = event.target as Element;
+    if (isParadigm || !hasReadingPanel(node) || !target.closest('[data-node-details-header]')
+      || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], .nodrag')) return;
+    const ui = useUiStore.getState();
+    ui.setPanelOpen(!(ui.panelOpen && ui.panelNodeId === node.id), node.id);
+  }, [isParadigm]);
 
   return (
     <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
       <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <div
         data-canvas-pane data-cursor="neutral"
-        onDoubleClickCapture={onOutputDoubleClick}
+        {...(!isViewerMode && selectionClick)}
         onDoubleClick={(e) => {
           // Double-click on empty canvas → drop an ask node right there
           // Node headers handle their own reading gesture.
@@ -1527,6 +1565,7 @@ function Canvas() {
       <CanvasConnectionLayout.Provider value={fixedLayout}>
       <ReactFlow
         ref={canvasRef}
+        onDoubleClickCapture={onOutputDoubleClick}
         data-type-surface="canvas-viewport"
         data-fixed-connection-layout={fixedLayout}
         onKeyDownCapture={event => {
@@ -1582,36 +1621,17 @@ function Canvas() {
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         onEdgeContextMenu={onEdgeContextMenu}
-        onEdgeClick={(event, edge) => {
-          if (isViewerMode) return;
-          if (hasSelectionModifier(event)) {
-            leaveRegionForObjectPick(true);
-            useCanvasEditing.getState().requestProperties();
-          } else openEdgeEditor(edge.id);
-        }}
-        onEdgeDoubleClick={(_event, edge) => openEdgeEditor(edge.id)}
-        onNodeClick={(event, node) => {
-          rememberGeometryPick(canvasRef.current, node.id);
-          useCanvasEditing.getState().requestProperties();
-          const additive = hasSelectionModifier(event);
-          leaveRegionForObjectPick(additive);
-          if (!additive) {
-            useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
-          }
-        }}
-        onNodeDoubleClick={(event, node) => {
-          const target = event.target as Element;
-          if (isParadigm || !hasReadingPanel(node) || !target.closest('[data-node-details-header]')
-            || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], .nodrag')) return;
-          const ui = useUiStore.getState();
-          ui.setPanelOpen(!(ui.panelOpen && ui.panelNodeId === node.id), node.id);
-        }}
+        onEdgeClick={onEdgeClick}
+        onEdgeDoubleClick={onEdgeDoubleClick}
+        onNodeClick={onNodeClick}
+        onNodeDoubleClick={onNodeDoubleClick}
         onNodeContextMenu={onNodeContextMenu}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         deleteKeyCode={null}
         fitView
-        onlyRenderVisibleElements={!scene || retainedScene !== scene.key}
+        // Panning must preserve distant cards, their reading state and their connections.
+        onlyRenderVisibleElements={false}
         onMove={postponeCanvasAutosave}
         // 0.04, not 0.1: a canvas with a condensed copy beside the original
         // doubles in width — the overview must still fit in one screen for
@@ -1619,14 +1639,9 @@ function Canvas() {
         defaultViewport={{ x: 0, y: 0, zoom: pageScale }}
         minZoom={0.04 * pageScale}
         maxZoom={2 * pageScale}
-        defaultEdgeOptions={{
-          type: 'smoothstep',
-          animated: false,
-          style: { stroke: themePalette.accent, strokeWidth: 2 },
-          markerEnd: { type: 'arrowclosed' as const, color: themePalette.accent, ...EDGE_ARROW_GEOMETRY },
-        }}
+        defaultEdgeOptions={defaultEdgeOptions}
         snapToGrid={paperTexture === 'grid'}
-        snapGrid={[22, 22]}
+        snapGrid={canvasSnapGrid}
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{
           'controls.zoomIn.ariaLabel': t('canvas.zoomIn'),
@@ -1643,7 +1658,7 @@ function Canvas() {
         selectionOnDrag={marqueeOnDrag}
         nodesDraggable={canvasNodesDraggable}
         nodesConnectable={!isViewerMode && !layoutPreview}
-        panOnDrag={leftDragPans ? [0, ...panButtons] : panButtons}
+        panOnDrag={panButtons}
         // Ordinary scrolling respects node scroll regions. Modified scrolling is
         // captured by CanvasWheelZoom, including over node editors and the minimap.
         panOnScroll={wheelPans}
@@ -1663,7 +1678,7 @@ function Canvas() {
         ) : (
           <Background variant={BackgroundVariant.Dots} gap={canvasGrid.dots} size={1} color="var(--canvas-dot)" />
         )}
-        <ZoomTierTag scene={scene} retained={retainedScene} onRetentionChange={setRetainedScene} onGeometryFlow={bindGeometryFlow} />
+        <ZoomTierTag onGeometryFlow={bindGeometryFlow} />
         <NativeGraphSource />
         <CanvasWheelZoom />
         {!isViewerMode && geometryActive && <CanvasAlignmentGuides />}
@@ -2397,8 +2412,7 @@ function ContinueLastThread() {
 }
 
 // Must live inside <ReactFlow> to reach the flow store.
-function ZoomTierTag({ scene, retained, onRetentionChange, onGeometryFlow }: {
-  scene: ReturnType<typeof documentScene>; retained: string | null; onRetentionChange: (key: string | null) => void;
+function ZoomTierTag({ onGeometryFlow }: {
   onGeometryFlow: (flow: CanvasFlowStore | null) => void;
 }) {
   const flow = useFlowStoreApi<ThoughtNodeType>();
@@ -2406,7 +2420,6 @@ function ZoomTierTag({ scene, retained, onRetentionChange, onGeometryFlow }: {
     onGeometryFlow(flow);
     return () => onGeometryFlow(null);
   }, [flow, onGeometryFlow]);
-  useDocumentSceneRetention(scene, retained, onRetentionChange);
   useCanvasViewportStyles();
   useCanvasSelectionModifiers();
   useCanvasPdfMotion();

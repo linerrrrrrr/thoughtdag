@@ -119,7 +119,7 @@ contextBridge.exposeInMainWorld('desktopLocal', {
   codexVisual: (request) => ipcRenderer.invoke('local:codex-visual', request),
   open: (p) => ipcRenderer.invoke('local:open', p),
   reveal: (p) => ipcRenderer.invoke('local:reveal', p),
-  read: (p) => ipcRenderer.invoke('local:read', p),
+  read: (p, format) => ipcRenderer.invoke('local:read', p, format),
   image: (p) => ipcRenderer.invoke('local:image', p),
 });
 
