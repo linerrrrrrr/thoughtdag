@@ -1,0 +1,13 @@
+{
+  "name": "thoughtdag-edgeless",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@blocksuite/blocks": "0.19.5",
+    "@blocksuite/icons": "2.1.75",
+    "@blocksuite/presets": "0.19.5",
+    "@blocksuite/store": "0.19.5",
+    "@toeverything/theme": "1.1.1",
+    "yjs": "13.6.27"
+  }
+}

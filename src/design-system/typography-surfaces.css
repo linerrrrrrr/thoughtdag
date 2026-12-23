@@ -12,6 +12,7 @@
 /* The compatibility overlay starts in unscaled screen coordinates.
    Transform-only density compensation changes its device pixel ratio and can
    make the embedded editor rescale its own UI and pointer coordinates. */
+[data-edgeless-frame][data-type-surface='native-document'],
 [data-office-frame][data-office-placement='overlay'][data-type-surface='native-document'] {
   zoom: calc(1 / var(--ui-scale));
 }

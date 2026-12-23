@@ -75,6 +75,7 @@ import SearchBar from './components/SearchBar';
 import CanvasChat from './components/CanvasChat';
 import { REPO_URL, useGithubStars, formatStars } from './lib/github-stars';
 import DiagnosticsPanel from './components/DiagnosticsPanel';
+import EdgelessBoard from './components/EdgelessBoard';
 import MaterialReader from './components/MaterialReader';
 import { NativeGraphSource } from './lib/canvas-html-native-source';
 import ProjectSwitcher from './components/ProjectSwitcher';
@@ -1280,6 +1281,11 @@ function Canvas() {
   // Toolbar overflow menu: low-frequency actions live behind one ⋯ button
   // so the action toolbar stays short in both languages and with the panel
   // dragged wide.
+  const [boardProject, setBoardProject] = useState<string | null>(null);
+  const boardOpen = !!boardProject && boardProject === activeProjectId;
+  useEffect(() => {
+    if (boardProject && !boardOpen) setBoardProject(null);
+  }, [boardOpen, boardProject]);
   const [moreRequested, setMoreOpen] = useState(false);
   const [exportingHtml, setExportingHtml] = useState(false);
   const [overflowMenu, setOverflowMenu] = useState<HTMLDivElement | null>(null);
@@ -1450,7 +1456,7 @@ function Canvas() {
   const routingContext = useMemo(() => createEdgeRoutingContext(routingNodes, displayEdges, edgeRoutingSettings), [routingNodes, displayEdges, edgeRoutingSettings]);
 
   return (
-    <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
+    <div className="relative w-full h-full" inert={settingsOpen || boardOpen} data-canvas-workspace data-searching={searching || undefined}>
       <CanvasPdfScheduling.Provider value={pdfScheduler}>
       <div
         data-canvas-pane data-cursor="neutral"
@@ -2090,6 +2096,13 @@ function Canvas() {
                   <Paperclip size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {fmt(t('matov.entry'), { n: materialCount })}
                 </button>
               )}
+              {activeProjectId && !isParadigm && !isViewerMode && (
+                <button data-edgeless-entry disabled={condenseBuilding || !!layoutPreview}
+                  onClick={() => { setMoreOpen(false); setBoardProject(activeProjectId); }}
+                  className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5">
+                  <Presentation size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('board.entry')}
+                </button>
+              )}
               {hasNodes && <div className="border-t border-line/60 my-1" />}
               {hasNodes && !isParadigm && !isViewerMode && (
                 <button
@@ -2345,6 +2358,9 @@ function Canvas() {
           centerNode(n, { zoom: 1 });
         }
       }} />
+      {boardOpen && (
+        <EdgelessBoard project={boardProject} onClose={() => setBoardProject(null)} />
+      )}
       </CanvasPdfScheduling.Provider>
     </div>
   );

@@ -1,3 +1,4 @@
+import { edgelessAssets } from './scripts/edgeless-vite'
 import { defineConfig, loadEnv, normalizePath } from 'vite'
 import type { Connect, Plugin } from 'vite'
 import { renderingPlugins } from './scripts/vite-rendering'
@@ -86,7 +87,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
   }
   return {
     define: { __THOUGHTDAG_DISK_STORAGE_REQUIRED__: JSON.stringify(Boolean(options)) },
-    plugins: [verifySourceOutput(), protectLocalData(privateDirs), {
+    plugins: [verifySourceOutput(), edgelessAssets(projectRoot), protectLocalData(privateDirs), {
       name: 'thoughtdag-local-runner',
       configureServer: attachRunner,
       configurePreviewServer: options ? attachRunner : undefined,

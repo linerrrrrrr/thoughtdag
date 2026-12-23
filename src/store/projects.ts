@@ -1,3 +1,4 @@
+import { boardKey } from '../lib/edgeless-key';
 import { create } from 'zustand';
 import { get as idbGet, set as idbSet, del as idbDel, updateStoredValue } from '../lib/disk-storage';
 import { activateCanvas, loadCanvas, useStore } from './index';
@@ -386,6 +387,7 @@ export async function deleteProject(id: string): Promise<void> {
   await flushPendingWrites();
   await removeCanvasDocuments(id);
   await idbDel(projectStorageKey(id));
+  await idbDel(boardKey(id));
   await editIndex(index => {
     const remaining = index.projects.filter(p => p.id !== id);
     return {

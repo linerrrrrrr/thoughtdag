@@ -11,7 +11,9 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const webInputs = ['index.html', 'src', 'public', 'runtime', 'vendor/design-references',
   'vite.config.ts', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'package.json', 'package-lock.json',
   'node_modules/.package-lock.json', 'scripts/vite-rendering.ts',
-  'scripts/design-registry-vite.ts',
+  'scripts/design-registry-vite.ts', 'scripts/edgeless-vite.ts',
+  'integrations/edgeless/board.html', 'integrations/edgeless/board.js',
+  'integrations/edgeless/package.json', 'integrations/edgeless/package-lock.json',
   'scripts/source-build.mjs', 'scripts/source-build-paths.cjs', 'scripts/source-build-vite.ts'];
 
 function filesIn(dir) {
