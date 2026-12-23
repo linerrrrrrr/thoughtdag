@@ -76,7 +76,9 @@ export default function ThoughtEdgeView({
 
   // When selected, force full visibility (overrides the ancestor-dim pass)
   // and thicken the stroke as selection feedback.
-  const baseStyle: CSSProperties | undefined = association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
+  const baseStyle: CSSProperties | undefined = data?.mindMap
+    ? { ...style, stroke: selected ? 'var(--color-accent)' : style?.stroke, strokeDasharray: 'none', strokeLinecap: 'round' }
+    : association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
     strokeDasharray: '2 5', strokeLinecap: 'round' } : style;
   const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: SELECTED_EDGE_WIDTH, opacity: 1 }
     : inspecting ? { ...baseStyle, opacity: activeEdgeId ? 0.45 : 1 } : baseStyle;
@@ -107,7 +109,7 @@ export default function ThoughtEdgeView({
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
-    <g ref={bindEdge} data-graph-edge={id} data-edge-hit-base={interactionWidth} data-edge-purpose={relation} data-context-edge-active={active || undefined}
+    <g ref={bindEdge} data-graph-edge={id} data-mindmap-edge={data?.mindMap || undefined} data-edge-hit-base={interactionWidth} data-edge-purpose={relation} data-context-edge-active={active || undefined}
       style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'],
         '--edge-default-hit': `max(var(--edge-hit-base, ${edgeHitWidth(1)}px), calc(${edgeHitWidth(.04) * .04}px / var(--tdag-zoom, 1)))`,
         '--edge-hit-base': interactionWidth === undefined ? undefined : interactionWidth + 'px' } as CSSProperties}>

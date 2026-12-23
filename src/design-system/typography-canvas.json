@@ -1,5 +1,12 @@
 {
   "boundaries": {
+    "src/components/MindMapTopic.tsx": {
+      "[data-mindmap-topic]": "canvas-geometry",
+      ".mind-map-topic-label": "canvas-object",
+      "[data-topic-collapse]": "canvas-object"
+    },
+    "src/components/MindMapToolbar.tsx": { "NodeToolbar": "canvas-screen-tools" },
+    "src/lib/canvas-html-native-graph.tsx": { "[data-mindmap-topic]": "canvas-object" },
     "src/components/CanvasAlignmentGuides.tsx": {
       "[data-canvas-alignment-guides]": "canvas-geometry",
       "[data-alignment-size-label]": "canvas-screen-tools"

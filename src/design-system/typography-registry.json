@@ -1,6 +1,8 @@
 {
   "roles": ["meta", "control", "body", "title", "heading", "section", "page"],
   "modules": {
+    "src/components/MindMapTopic.tsx": ["MindMapTopic"],
+    "src/components/MindMapToolbar.tsx": ["MindMapToolbar"],
     "src/lib/use-canvas-library-drag.ts": ["makeAvatar"],
     "src/components/prompt-queue/CanvasPromptQueues.tsx": ["CanvasPromptQueues", "CanvasPromptQueue"],
     "src/components/prompt-queue/PromptQueue.tsx": [

@@ -52,6 +52,7 @@ export function edgeEditRestriction(edge: ThoughtEdge, nodes: ThoughtNode[]): Ed
 }
 
 export function canSetEdgeRelation(edge: ThoughtEdge, restriction: EdgeEditRestriction | null, relation: EdgeRelation): boolean {
+  if (edge.data?.mindMap === true) return relation === 'association';
   if (restriction === 'frame') return edgeRelation(edge) === relation;
   // A material can opt out and restore its original intake route.
   if (restriction === 'material') return relation === 'association' || relation === (edge.data?.isCrossLink ? 'reference' : 'continue');

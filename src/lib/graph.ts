@@ -13,7 +13,9 @@ export function chapterReferenceHandle(edge: Pick<ThoughtEdge, 'data' | 'sourceH
 }
 
 export function edgeRelation(edge: Pick<ThoughtEdge, 'data' | 'sourceHandle'>): EdgeRelation {
-  if (edge.data?.isAssociation) return 'association';
+  // A branch describes a topic hierarchy, even if an imported edge omitted
+  // the generic association flag. Explicit non-branch wires retain their role.
+  if (edge.data?.mindMap === true || edge.data?.isAssociation) return 'association';
   return edge.data?.isCrossLink || chapterReferenceHandle(edge) ? 'reference' : 'continue';
 }
 

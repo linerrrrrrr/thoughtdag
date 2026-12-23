@@ -499,7 +499,7 @@ code, pre {
 }
 .canvas-timeline {
   /* The rail begins after the centered palette and the gap below it. */
-  --palette-rows: 8;
+  --palette-rows: 9;
   --palette-offset: calc(((var(--spacing-control-size) + var(--spacing-control-gap)) * var(--palette-rows) - var(--spacing-control-gap)) / 2 + var(--spacing-toolbar-inset) + var(--spacing-surface-inset));
   --controls-height: calc(5 * var(--spacing-control-size) + 4 * var(--spacing-control-gap) + 2 * var(--spacing-toolbar-inset) + 2px);
   left: var(--spacing-canvas-inset);
@@ -508,7 +508,7 @@ code, pre {
 }
 .canvas-timeline > button { flex-shrink: 0; }
 @container canvas-workspace (height < 587px) {
-  .canvas-palette { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
+  .canvas-palette { display: grid; grid-template-columns: repeat(5, var(--spacing-control-size)); }
   .canvas-timeline { --palette-rows: 2; }
 }
 

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Position, ReactFlow, ReactFlowProvider, type EdgeProps, type NodeProps } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
@@ -145,6 +146,7 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   // While a project is exported, a field can still show a session draft.
   // Keep the same control and fill it with the committed model value.
   const { data } = node;
+  if (data.mindMap) element.querySelector('[data-topic-input]')?.replaceWith(data.question);
   const textFields: [string, string | undefined][] = [
     ['[data-node-paradigm] input,[data-frame-title-editor]', data.question],
     ['[data-node-paradigm] textarea', data.instruction],
@@ -220,10 +222,21 @@ const readingViews = {
 function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind: Kind, zoom: number,
   visibleNodes: Set<string>, visibleEdges: Set<string>, layout: ConnectionLayout | undefined,
   snapshot: SemanticZoomSnapshot, automatic: boolean) {
+  const branches = new Set(edges.filter(edge => edge.data?.mindMap).map(edge => edge.target));
   function NativeNode(props: NodeProps<ThoughtNode>) {
     const mounted = visibleNodes.has(props.id);
     const step = props.data.stepKind;
     if (step === 'frame') return mounted ? null : <FrameNode {...props} />;
+    if (props.data.mindMap) {
+      if (mounted) return null;
+      // A topic has one visual form at all zoom levels. Do not render it as
+      // a material card, or mount the editable topic's hooks in the export.
+      return <div className="mind-map-topic" data-mindmap-topic data-type-surface="canvas-object"
+        data-root-topic={!branches.has(props.id) || undefined} data-side={props.data.mindMap.side}
+        style={{ '--topic-color': props.data.mindMap.color } as CSSProperties}>
+        <span className="mind-map-topic-label">{props.data.question}</span>
+      </div>;
+    }
     const adaptive = automatic && !props.data.detailLevel;
     if (mounted && !adaptive) return null;
     const card = isRunnableKind(step) ? <RunnableNode {...props} readOnly />
@@ -270,7 +283,13 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   const view = !flow || projected ? document.querySelector<HTMLElement>('#root .react-flow__viewport') : null;
   const prefs = useConnectionLayoutPreferences.getState().settings;
   const layout = prefs.enabled && kind === 'chat' ? prefs.layout : undefined;
-  const { nodes, edges } = nativeProjection(projected?.nodes ?? rawNodes, projected?.edges ?? rawEdges, layout, projected);
+  // A static file has no fold controls. Export the complete map even when
+  // the mounted renderer has temporarily hidden some descendants.
+  const expandTopics = rawNodes.some(node => node.data.mindMap?.folded);
+  const { nodes, edges } = nativeProjection(
+    expandTopics ? rawNodes : projected?.nodes ?? rawNodes,
+    expandTopics ? rawEdges : projected?.edges ?? rawEdges, layout, projected,
+  );
   const automatic = useUiStore.getState().canvasDetail === 'auto'
     && nodes.some(node => !node.hidden && node.data.stepKind !== 'frame' && !node.data.detailLevel);
   const byId = new Map(nodes.filter(node => !node.hidden).map(node => [node.id, node]));

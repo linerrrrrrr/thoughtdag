@@ -31,11 +31,12 @@ export function PromptQueueSourceHandle({ ownerId, side, style, className, ...pr
 }
 
 /** Canvas geometry chooses where to draw each role; the edge owns its context semantics. */
-export default function NodeConnectionHandles({ id, isTargetAllowed = true, muted = false, large = false, queueEntry = false }: {
+export default function NodeConnectionHandles({ id, isTargetAllowed = true, muted = false, large = false, centered = false, queueEntry = false }: {
   id: string;
   isTargetAllowed?: boolean;
   muted?: boolean;
   large?: boolean;
+  centered?: boolean;
   queueEntry?: boolean;
 }) {
   const layout = useContext(CanvasConnectionLayout);
@@ -52,7 +53,7 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
   const connectingMark = useFlowStore(state => state.connection.inProgress ? rulerSourceHandle(state.connection.fromHandle.id) : undefined);
   const running = queueEntry && connectable;
   const updateNodeInternals = useUpdateNodeInternals();
-  const offset = sideAnchorOffset(height);
+  const offset = centered ? height / 2 : sideAnchorOffset(height);
   const incoming = new Set(connections.filter((edge) => edge.target === id).map((edge) => handleSide(edge.targetHandle)));
   const outgoing = new Set(connections.filter(edge => edge.source === id && !rulerSourceHandle(edge.sourceHandle)).map(edge => handleSide(edge.sourceHandle)));
   const naturalOutput = outgoing.values().next().value ?? (horizontal ? 'right' : 'bottom');

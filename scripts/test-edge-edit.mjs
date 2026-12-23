@@ -190,6 +190,21 @@ try {
       }
     }
   });
+  test('mind-map branches stay visual even if an old snapshot omits isAssociation', () => {
+    const ns = [node('a', { stepKind: 'markdown', question: 'Parent topic' }),
+      node('b', { stepKind: 'markdown', question: 'Child topic' }), node('c')];
+    const branch = edge('a', 'b', { mindMap: true });
+    const explicit = edge('b', 'c');
+    const wires = [branch, explicit];
+    assert.equal(readEdgeSettings(branch).relation, 'association');
+    assert.deepEqual(buildContext('c', ns, wires), buildContext('c', ns, [explicit]));
+    assert.equal(change(branch, { relation: 'continue' }, ns, wires).error, 'restricted');
+    assert.equal(change(branch, { relation: 'reference' }, ns, wires).error, 'restricted');
+    const labeled = change(branch, { label: 'Branch' }, ns, wires);
+    assert.ok(labeled.ok);
+    assert.equal(labeled.edge.data.mindMap, true);
+    assert.equal(labeled.semanticChanged, false);
+  });
   test('associations allow feedback loops and never contribute structural cycle constraints', () => {
     const backward = edge('c', 'a', { isAssociation: true });
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c'), backward]).error, 'cycle');

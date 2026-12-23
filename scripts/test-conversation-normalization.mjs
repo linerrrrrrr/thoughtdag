@@ -88,6 +88,20 @@ try {
   assert.equal(normalizeConversationGraph(migrated).nodes[0], migrated.nodes[0]);
   assert.ok(buildContext('target', migrated.nodes, migrated.edges).messages.some(m => m.content === '[Markdown]\n' + body));
   console.log('PASS legacy Markdown node identity, raw source, annotation and context compatibility');
+  const style = { color: '#3595FF', side: 'left', folded: true, layout: 'both' };
+  const topics = [node('map', { stepKind: 'markdown', mindMap: style }),
+    node('child', { stepKind: 'markdown', mindMap: { color: '#123456', folded: 'false', side: 'invalid' } }),
+    node('unsafe', { stepKind: 'markdown', mindMap: { color: 'url(https://example.org)' } }),
+    node('ordinary', { mindMap: style })];
+  const branch = { id: 'branch', source: 'map', target: 'child', data: { mindMap: true } };
+  const restored = normalizeConversationGraph(JSON.parse(JSON.stringify({ nodes: topics, edges: [branch] })));
+  assert.deepEqual(restored.nodes[0].data.mindMap, style);
+  assert.deepEqual(restored.nodes[1].data.mindMap, { color: '#123456' });
+  assert.equal(restored.nodes[2].data.mindMap, undefined);
+  assert.equal(restored.nodes[3].data.mindMap, undefined);
+  assert.equal(restored.edges[0].data.isAssociation, true);
+  assert.deepEqual(normalizeConversationGraph(restored), restored);
+  console.log('PASS topic metadata, color validation and visual-only branch restore');
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }
