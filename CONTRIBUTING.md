@@ -29,15 +29,24 @@ Set `PORT` to change the proxy port. The frontend follows it unless you set `VIT
 
 To avoid accidentally leaving new files out of a commit, run `npm run hooks:install` once in each clone. The hook reports untracked files that are not ignored and asks you to stage or ignore them before committing; it never stages files for you. Review `git status --short --untracked-files=all`, then use `git add` for the files you intend to commit. Local data and secrets should stay ignored. For an intentional partial commit, set `THOUGHTDAG_ALLOW_UNTRACKED=1` for that commit only. The installer preserves existing custom hooks instead of replacing them.
 
-Before submitting, run the checks relevant to your change:
+### Select checks for a change
+
+Preview the plan, then run it. Both commands include staged, unstaged and untracked files relative to `HEAD`, excluding ignored files. Use a base revision to include commits.
 
 ```bash
-npm run lint
-npm run build
-npm run smoke
+npm run check:plan
+npm run check:changed
+npm run check:plan -- --base origin/main
+npm run check:changed -- --base origin/main
 ```
 
-If a check cannot be run or has an unrelated pre-existing failure, explain that clearly in the pull request.
+To supply paths directly, list them after `--`. Git detection includes both sides of renames. Use `--all` for all planned local checks. Browser checks and standalone `npm run smoke` use isolated storage. Set `CHROME_PATH` to select Chromium.
+
+Prose changes skip application checks. Changes to `DESIGN.md` still run the design contract. Product changes keep lint, the production build, storage, backup, undo, deletion, context, geometry and drafts. The build already validates all four design registries. Only changes to a checker or its integration run the corresponding missing-registration tests.
+
+The [planner](scripts/acceptance-plan.mjs) adds affected suites, removes checks already included by a suite and preserves different storage backends and host environments. Test rule changes with `npm run test:acceptance`. GitHub selects library, local file and cross-platform rendering checks on pull requests and main pushes. Document and Office integration run on relevant pull requests and manual dispatch. Affected pull requests retain the 21-run comparison of canvas panning and return to editing against the base. Manual Acceptance runs select every feature group. Desktop releases always check rendering across hosts.
+
+Local canvas performance checks record a new sample. Compare it with a baseline from the same environment before drawing conclusions. If a check cannot be run or has an unrelated pre-existing failure, explain that clearly in the pull request.
 
 ### Check rendering across hosts
 

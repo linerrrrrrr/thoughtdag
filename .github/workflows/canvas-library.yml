@@ -1,27 +1,12 @@
 name: Canvas library interactions
 
 on:
-  pull_request:
-    paths:
-      - 'src/components/CanvasLibrary*'
-      - 'src/components/ProjectUuid.tsx'
-      - 'src/lib/*canvas-library*'
-      - 'src/store/projects.ts'
-      - 'src/i18n/**'
-      - 'scripts/*canvas-library*'
-      - 'package*.json'
-      - '.github/workflows/canvas-library.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'src/components/CanvasLibrary*'
-      - 'src/components/ProjectUuid.tsx'
-      - 'src/lib/*canvas-library*'
-      - 'src/store/projects.ts'
-      - 'src/i18n/**'
-      - 'scripts/*canvas-library*'
-      - 'package*.json'
-      - '.github/workflows/canvas-library.yml'
+  workflow_call:
+    inputs:
+      core-build:
+        description: The shared checks already include a production build
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -48,7 +33,8 @@ jobs:
         run: npx --yes npm@11.19.1 ci
       - run: npm run test:library-organization
       - run: npm run test:library-geometry
-      - run: npm run build
+      - if: "${{ !inputs.core-build }}"
+        run: npm run build
       - name: Prepare browser layout checks
         id: browser
         run: |

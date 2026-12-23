@@ -4,7 +4,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { onRequest } from '../functions/api/[[path]].js';
-import { apply as mountHarness } from '../dsh/lib/index.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadPackagedHarness } from './fixtures/packaged-harness.mjs';
 import { apiConnectionModelId, parseApiConnectionModelId } from '../runtime/api-model-sources.mjs';
 
 const sharedId = 'vendor/shared:beta';
@@ -104,6 +107,7 @@ async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
 }
 
 const loopback = await (async () => {
+  const lib = await mkdtemp(join(tmpdir(), 'thoughtdag-harness-'));
   const seen = [];
   const upstream = createServer(async (req, res) => {
     let input = '';
@@ -137,6 +141,7 @@ const loopback = await (async () => {
     await checkConnectionRoutes(post, providersFor(base), seen, true);
     let handler;
     const noop = () => {};
+    const { apply: mountHarness } = await loadPackagedHarness(lib);
     await mountHarness({
       effect: fn => fn(), inject: noop, on: noop, logger: { info: noop, warn: noop, error: noop },
       sessionController: { modelCatalog: async () => ({ groups: [{ id: 'host', models: [{ id: 'local' }] }] }) },
@@ -161,6 +166,7 @@ const loopback = await (async () => {
   } finally {
     server.kill();
     upstream.close();
+    await rm(lib, { recursive: true, force: true });
   }
 })();
 

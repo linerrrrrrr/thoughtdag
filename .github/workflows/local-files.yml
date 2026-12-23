@@ -1,34 +1,13 @@
 name: Local file actions
 
 on:
-  pull_request:
-    paths:
-      - 'runtime/local-file*'
-      - 'runtime/canvas-file-tree.cjs'
-      - 'runtime/managed-documents.cjs'
-      - 'runtime/agents/canvas-tools.cjs'
-      - 'runtime/agents/codex.cjs'
-      - 'src/lib/local-*'
-      - 'src/lib/agents/**'
-      - 'src/lib/canvas-files.ts'
-      - 'src/lib/node-files.ts'
-      - 'src/lib/managed-document-file.ts'
-      - 'src/components/CanvasFilesPanel.*'
-      - 'src/lib/remark-file-citations.ts'
-      - 'src/components/ConversationLink.*'
-      - 'src/components/Markdown.tsx'
-      - 'src/components/ui/AgentActivityView.tsx'
-      - 'src/desktop-bridge.d.ts'
-      - 'src/i18n/**'
-      - 'scripts/test-local-*'
-      - 'scripts/test-named-canvas-folders.mjs'
-      - 'scripts/test-file-links-ui.mjs'
-      - 'scripts/test-canvas-file-tree.mjs'
-      - 'scripts/test-agent-canvas-nodes.mjs'
-      - 'package*.json'
-      - '.github/workflows/local-files.yml'
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      core-build:
+        description: The shared checks already include a production build
+        type: boolean
+        default: false
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -68,7 +47,8 @@ jobs:
       - run: npm install --global npm@11.19.1
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
-      - run: npm run build
+      - if: "${{ !inputs.core-build }}"
+        run: npm run build
       - name: Verify file actions on the canvas and reading panel
         shell: bash
         run: |

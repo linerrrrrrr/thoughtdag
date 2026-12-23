@@ -193,13 +193,15 @@ try {
   await hover(image);
   assert.equal(await tip.innerText(), 'C:/work/diagram.png');
   await image.click();
+  // The attachment image is a pointer focus target inside the keyboard link.
+  assert.ok(await image.evaluate(el => document.activeElement === el), 'Clicking the image focuses the attachment');
   const viewer = await context.newPage();
   await viewer.bringToFront();
   assert.equal(await page.evaluate(() => document.hasFocus()), false);
   await page.bringToFront();
   await viewer.close();
-  await page.waitForTimeout(80);
-  assert.ok(await pathLink.evaluate(el => document.hasFocus() && document.activeElement === el));
+  await page.waitForFunction(() => document.hasFocus());
+  assert.ok(await image.evaluate(el => document.activeElement === el), 'The viewer restores the same image focus');
   await noTip('Restoring window focus must not reopen the link hint');
   await page.mouse.move(1440, 410, { steps: 5 });
   assert.ok(await page.locator('.react-flow__pane').evaluate(el => el.matches(':hover')));
@@ -208,6 +210,10 @@ try {
   await page.waitForFunction(y => window.__rf.getViewport().y !== y, home.y);
   await page.waitForTimeout(450);
   await noTip('Moving on blank canvas and panning after returning leaves no stale path');
+  assert.ok(await image.evaluate(el => document.activeElement === el), 'Canvas panning preserves the restored focus');
+  await tabTo(pathLink);
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), 'C:/work/diagram.png');
   await image.hover();
   await tip.waitFor();
   await page.mouse.move(1440, 410);

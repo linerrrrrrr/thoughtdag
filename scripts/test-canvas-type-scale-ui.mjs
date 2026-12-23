@@ -927,6 +927,7 @@ try {
     const nodes = ['markdown', 'link', 'file', 'python'].map((stepKind, index) => ({
       ...source, id: stepKind, width: 440, height: 420, position: { x: index * 15, y: index * 10 },
       data: { ...source.data, stepKind, detailLevel: 'full', question: 'Source', response: 'Result',
+        displayName: stepKind === 'file' ? 'Named document' : undefined,
         linkTitle: 'Snapshot', attachments: stepKind === 'file' ? [file] : [] },
     }));
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [] });
@@ -936,11 +937,25 @@ try {
   for (const zoom of [.5, 1, 2]) {
     await setZoom(zoom);
     for (const [node, selector] of [['markdown', '.markdown-body'], ['link', '.material-link-title'],
-      ['file', '.material-file-name'], ['python', '[data-runnable-source-view]'], ['python', '.runnable-stdout']]) {
+      ['file', '.material-node-name'], ['python', '[data-runnable-source-view]'], ['python', '.runnable-stdout']]) {
       near(await screenFont(card(node).locator(selector)), 16 * Math.min(1, zoom), node + ' reading role at ' + zoom);
     }
+    near(await screenFont(card('file').locator('.material-node-name + .material-file-name')),
+      14 * Math.min(1, zoom), 'Secondary filename next to the node title at ' + zoom);
     near(await screenFont(originalText), 20 * zoom, 'Authored document size at ' + zoom);
     near((await card('markdown').boundingBox()).width, 440 * zoom, 'Stored material width at ' + zoom);
+  }
+  // Without a custom node title the filename itself is the primary title.
+  await page.evaluate(() => {
+    const { nodes } = window.__store.getState();
+    window.__store.setState({ nodes: nodes.map(node => node.id === 'file'
+      ? { ...node, data: { ...node.data, displayName: undefined } } : node) });
+  });
+  await card('file').locator('.material-node-name').waitFor({ state: 'detached' });
+  for (const zoom of [.5, 1, 2]) {
+    await setZoom(zoom);
+    near(await screenFont(card('file').locator('.material-file-name')),
+      16 * Math.min(1, zoom), 'Primary filename at ' + zoom);
   }
   await page.setViewportSize({ width: 420, height: 900 });
   await page.evaluate(async () => {

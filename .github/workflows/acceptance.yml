@@ -1,0 +1,135 @@
+name: Acceptance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/acceptance-plan.test.mjs
+      - id: select
+        run: node scripts/run-acceptance.mjs --github
+
+  check:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).runChecks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      THOUGHTDAG_DISK_STORAGE: '0'
+      THOUGHTDAG_CHECK_PLAN: ${{ needs.scope.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npx --yes npm@11.19.1 ci
+      - name: Prepare browser checks
+        if: fromJSON(needs.scope.outputs.plan).jobs.core
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - run: npm run check:changed -- --ci
+      - name: Upload Agent settings layout evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-settings-layout
+          path: local-tests/agent-api-connections/
+          if-no-files-found: ignore
+      - name: Upload failed control layout screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-layout
+          path: local-tests/layout-visibility/*.png
+          if-no-files-found: ignore
+
+  canvas-library:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).jobs.library
+    uses: ./.github/workflows/canvas-library.yml
+    with:
+      core-build: ${{ fromJSON(needs.scope.outputs.plan).jobs.core }}
+
+  document-nodes:
+    needs: scope
+    if: github.event_name != 'push' && fromJSON(needs.scope.outputs.plan).jobs.documents
+    uses: ./.github/workflows/document-nodes.yml
+    with:
+      office-checks: ${{ fromJSON(needs.scope.outputs.plan).jobs.office }}
+
+  local-files:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).jobs.localFiles
+    uses: ./.github/workflows/local-files.yml
+    with:
+      core-build: ${{ fromJSON(needs.scope.outputs.plan).jobs.core }}
+
+  office-documents:
+    needs: scope
+    if: github.event_name != 'push' && fromJSON(needs.scope.outputs.plan).jobs.office
+    uses: ./.github/workflows/office-documents.yml
+    with:
+      core-build: ${{ fromJSON(needs.scope.outputs.plan).jobs.core }}
+
+  render-parity:
+    needs: scope
+    if: fromJSON(needs.scope.outputs.plan).jobs.parity
+    uses: ./.github/workflows/render-parity.yml
+
+  canvas-performance:
+    name: Compare canvas panning and return to editing
+    needs: scope
+    if: github.event_name == 'pull_request' && fromJSON(needs.scope.outputs.plan).jobs.performance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      THOUGHTDAG_DISK_STORAGE: '0'
+      BASELINE_REF: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npx --yes npm@11.19.1 ci
+      - name: Prepare the base with its locked dependencies
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/thoughtdag-canvas-baseline" "$BASELINE_REF"
+          cd "$RUNNER_TEMP/thoughtdag-canvas-baseline"
+          npx --yes npm@11.19.1 ci
+      - name: Measure the same canvas traversal before and after
+        run: |
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --runs 21 --project "$RUNNER_TEMP/thoughtdag-canvas-baseline" --output local-tests/canvas-perf/before.json
+          CHROME_PATH="$(command -v google-chrome)" npm run perf:canvas -- --runs 21 --baseline local-tests/canvas-perf/before.json --output local-tests/canvas-perf/after.json
+      - name: Keep comparable performance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canvas-performance
+          path: local-tests/canvas-perf/
+          if-no-files-found: ignore
+          retention-days: 7

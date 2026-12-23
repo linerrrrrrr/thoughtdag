@@ -31,7 +31,7 @@ async function storageRequest(url, request) {
   return res.json();
 }
 
-export async function testRegistrationGate({ name, sourceFile, marker, expected, check, extraBuildTest }) {
+export async function testRegistrationGate({ name, sourceFile, marker, replacement = '', expected, check, extraBuildTest }) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const scratch = path.join(root, 'local-tests');
   await fs.mkdir(scratch, { recursive: true });
@@ -40,13 +40,14 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
   process.env.THOUGHTDAG_DISK_STORAGE = '1';
   process.env.THOUGHTDAG_HOME = path.join(fixture, 'local-data', 'data');
   function rejectedBuild() {
-    const build = spawnSync('npm run build', { cwd: fixture, shell: true, encoding: 'utf8', timeout: 60000 });
+    const build = spawnSync('npm run build', { cwd: fixture, shell: true, encoding: 'utf8', timeout: 180000 });
     assert.ifError(build.error);
     assert.notEqual(build.status, 0, 'the normal production build must reject the omission');
     return build.stdout + build.stderr;
   }
   try {
-    const files = ['package.json', 'vite.config.ts', 'scripts', 'src',
+    // The production registry gate runs in Vite, after the real type check.
+    const files = ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'vite.config.ts', 'scripts', 'src',
       'public', 'runtime', 'desktop', 'workbench/examples/canvas-fixture.tsx', 'vendor/design-references', 'server.mjs',
       ...(await fs.readdir(root)).filter(file => /\.html?$/.test(file))];
     for (const name of files) {
@@ -78,7 +79,7 @@ export async function testRegistrationGate({ name, sourceFile, marker, expected,
     }
     const original = await fs.readFile(file, 'utf8');
     assert.equal(original.split(marker).length, 2, 'remove exactly one real registration');
-    await fs.writeFile(file, original.replace(marker, ''));
+    await fs.writeFile(file, original.replace(marker, replacement));
     assert.match(check(fixture).join('\n'), expected);
     await waitForResponse(url, expected);
     const canvas = { namespace, space: 'kv', key: 'thoughtdag:project:registry-test' };

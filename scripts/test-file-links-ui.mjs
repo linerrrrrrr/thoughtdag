@@ -25,9 +25,7 @@ await page.addInitScript(() => {
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
   await page.evaluate(async () => {
-    const React = await import('/node_modules/.vite/deps/react.js');
-    const client = await import('/node_modules/.vite/deps/react-dom_client.js');
-    const createRoot = client.createRoot ?? client.default.createRoot;
+    const { createElement: h, createRoot } = await import('/scripts/fixtures/react-root.mjs');
     const { Markdown } = await import('/src/components/Markdown.tsx');
     window.__fileCalls = []; window.__fileCopies = []; window.__outerContext = 0;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => window.__fileCopies.push(value) } });
@@ -40,7 +38,6 @@ try {
     fixture.id = 'file-fixture'; fixture.className = 'prose'; fixture.style.cssText = 'position:fixed;inset:100px 150px;background:var(--color-card);color:var(--color-ink);padding:32px;z-index:80;overflow:auto';
     document.body.append(fixture);
     const text = '[windows](C:/work/app/file.ts:12:4 "校对方法")\n\n[uri](file:///C:/work/app/file.ts#L8 "C:/work/app/file.ts:8")\n\n[**relative**](src/hello.ts#L3 "relative")\n\n[unicode](</C:/work/中文 文件.ts:9>)\n\n[web](https://example.com)\n\n[unsafe](javascript:alert(1))\n\n[missing](C:/work/missing.ts)\n\n[archive](C:/work/论文_章节分割_9份.zip)\n\n![架构图](diagram.png "模块之间的调用关系")\n\n![附件](missing.png "附件说明")\n\n摘要 :codex-file-citation{path="C:/work/00_Abstract.pdf" purpose="output"}\n\n示例 `:codex-file-citation{path="C:/work/example.pdf" purpose="output"}`';
-    const h = React.createElement ?? React.default.createElement;
     window.__fileFixtureRoot = createRoot(fixture);
     window.__fileFixtureRoot.render(h('div', { onContextMenu: () => window.__outerContext++ }, h(Markdown, { base: 'C:\\work\\app' }, text)));
   });

@@ -29,13 +29,30 @@ npm run dev:vite-server   # Vite 默认使用 5173 端口，LLM 代理默认使�
 
 为避免提交时漏掉新文件，每次克隆后运行一次 `npm run hooks:install`。提交检查会列出未被忽略、尚未加入暂存区的文件，提醒先处理；它不会自动暂存文件。先用 `git status --short --untracked-files=all` 查看，再用 `git add` 加入需要提交的文件。本地数据和密钥应继续保持忽略。如果有意分批提交，可仅在该次提交时设置 `THOUGHTDAG_ALLOW_UNTRACKED=1`。安装脚本不会覆盖已有的自定义钩子。
 
-提交前，请运行与改动相关的检查：
+### 按改动选择验收
+
+在仓库根目录先预览，再运行。默认检查相对 `HEAD` 的已暂存、未暂存和未忽略的新文件。已提交的改动用 `--base` 指定基准。
 
 ```bash
-npm run lint
-npm run build
-npm run smoke
+npm run check:plan
+npm run check:changed
+npm run check:plan -- --base origin/main
+npm run check:changed -- --base origin/main
 ```
+
+两条命令都可以在 `--` 后列出文件，替代自动收集的路径。重命名会同时影响新旧位置。`--all` 选择全部已编排的本地检查。浏览器检查使用隔离数据，可通过 `CHROME_PATH` 指定 Chromium。单独的 `npm run smoke` 默认也会启动隔离服务器。
+
+| 改动 | 验收范围 |
+| --- | --- |
+| 普通说明文字 | 复核链接与内容。修改 `DESIGN.md` 时另核对设计快照。 |
+| 产品代码与构建脚本 | lint、生产构建、数据保存与恢复、备份、撤销、删除、上下文、节点几何和草稿。 |
+| 组件或功能模块 | 追加对应的浏览器场景和模块测试。共享样式、入口或依赖变化会扩大范围。 |
+| 画布平移、可见节点或返回编辑 | 本地采集当前版本的 `perf:canvas` 报告。按[优化验收](docs/reference/optimization-checks.md)与同环境基准比较。 |
+| 注册检查器或构建接入 | 对应的漏登记拦截测试。正常构建已检查字号、光标、间距和页面层级。 |
+
+以 [验收计划](scripts/acceptance-plan.mjs) 为准。组合测试覆盖的子项只跑一次，仍可独立排错。不同存储后端、模拟与真实文档服务、渲染一致性与交互耗时分别验证。修改规则后运行 `npm run test:acceptance`。
+
+GitHub 的 Acceptance 工作流按推送或合并请求的差异选择专项。画布库、本地文件和跨系统渲染按影响触发。文档节点和 Office 集成保留在合并请求及手动运行中。影响平移或返回编辑的合并请求按原阈值对照前后各 21 轮。手动启动 Acceptance 可选中所有功能组，发布桌面版前仍完整检查跨系统渲染。实际环境验收与性能基准对照需单独记录。
 
 如果某项检查无法运行，或者失败来自与本次改动无关的既有问题，请在 Pull Request 中明确说明。
 

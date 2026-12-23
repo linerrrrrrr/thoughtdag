@@ -1,47 +1,13 @@
 name: Document node regressions
 
 on:
-  pull_request:
-    paths:
-      # Shared controls and CSS can resize a document without editing its renderer.
-      - 'src/App.*'
-      - 'src/app-entry.tsx'
-      - 'src/index.css'
-      - 'src/components/**'
-      - 'src/design-system/**'
-      - 'src/store/**'
-      - 'src/types.ts'
-      - 'src/lib/**/*attachment*'
-      - 'src/lib/**/*canvas*'
-      - 'src/lib/**/*doc*'
-      - 'src/lib/**/*file*'
-      - 'src/lib/**/*frame*'
-      - 'src/lib/**/*layout*'
-      - 'src/lib/**/*node*'
-      - 'src/lib/**/*pdf*'
-      - 'src/lib/**/*reader*'
-      - 'src/lib/**/*resize*'
-      - 'src/lib/**/*ruler*'
-      - 'src/lib/**/*selection*'
-      - 'src/lib/**/*viewport*'
-      - 'src/lib/**/*zoom*'
-      - 'src/lib/panel-shift.ts'
-      - 'src/lib/ui-store.ts'
-      - 'runtime/design-system/**'
-      - 'package*.json'
-      - 'index.html'
-      - 'vite.config.ts'
-      - 'scripts/vite-rendering.ts'
-      - 'scripts/fixtures/original-file-browser.mjs'
-      - 'scripts/fixtures/docx-fixture.mjs'
-      - 'scripts/fixtures/office-ui-transport.mjs'
-      - 'scripts/test-office-unavailable-ui.mjs'
-      - 'scripts/fixtures/document-zoom-pan.mjs'
-      - 'scripts/test-document-zoom-pan.mjs'
-      - 'scripts/test-pdf-freeze-ui.mjs'
-      - 'scripts/test-document-viewport-ui.mjs'
-      - 'scripts/test-pdf-document-ui.mjs'
-      - '.github/workflows/document-nodes.yml'
+  workflow_call:
+    inputs:
+      office-checks:
+        description: The Office contract suite already includes the shared highlight index
+        type: boolean
+        default: false
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -82,11 +48,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npx --yes npm@11.19.1 ci
-      - name: Check the production bundle and highlight indexing
+      - if: matrix.server == 'preview' && !inputs.office-checks
+        run: node scripts/test-office-highlight-index.mjs
+      - name: Build the production preview
         if: matrix.server == 'preview'
-        run: |
-          npm run build
-          node scripts/test-office-highlight-index.mjs
+        run: npm run build
       - name: Run the document interaction in Chromium
         shell: bash
         env:

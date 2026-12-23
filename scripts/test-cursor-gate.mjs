@@ -3,6 +3,7 @@ import { checkCursors } from './check-cursors.mjs';
 
 await testRegistrationGate({
   name: 'cursor', sourceFile: 'src/components/ui/CondenseDialog.tsx',
-  marker: "data-cursor={dragging ? 'dragging' : 'draggable'}",
+  // Keep the drag state read so TypeScript reaches the missing cursor check.
+  marker: 'data-cursor={dragging', replacement: 'data-probe={dragging',
   expected: /CondenseDialog\.tsx:\d+: [^\n]*cursor/i, check: checkCursors,
 });

@@ -296,6 +296,8 @@ export const contentExamples: Record<string, Example> = {
   PdfPageSurface: part('PdfDocumentView', 'PDF 页面图像与文本层', '选取页面文字，或使用高亮工具标记原文。'),
   ProjectUuid: part('ProjectSwitcher', '画布唯一标识', '点项目名称下方的 UUID，复制画布标识。', '[data-project-switcher] button'),
   AttachmentHost: part('SentQuestionAttachments', '打开附件', '从已发送的问题查看附件。', '[data-attachment-open]'),
+  AttachmentMenu: entry('附件右键菜单', attachments, '在已发送的附件上打开菜单，检查打开和另存为操作。', () =>
+    <OpenChild selector="[data-attachment-open]" contextMenu><SentFiles /></OpenChild>),
   AttachmentBody: part('SentQuestionAttachments', '附件阅读正文', '阅读已保存的文件内容。', '[data-attachment-open]'),
   FileContent: part('SentQuestionAttachments', '文本附件', '在右栏阅读原始文本。', '[data-attachment-open]'),
   AttachmentDetails: part('SentQuestionAttachments', '附件详情', '返回原页或关闭右侧文件详情。', '[data-attachment-open]'),

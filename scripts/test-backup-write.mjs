@@ -9,12 +9,12 @@
 //   2. every way a `name` or `dir` could escape the picked folder is refused
 //   3. the actual Harness route reports size, parse and write errors over HTTP
 import { createServer } from 'node:http';
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { loadPackagedHarness } from './fixtures/packaged-harness.mjs';
 
 const require = createRequire(import.meta.url);
 const { writeBackup, BackupRequestError } = require('../runtime/backup-write.cjs');
@@ -113,13 +113,8 @@ try {
   {
     const dir = await pick('over-http');
     const lib = await pick('plugin/lib');
-    await mkdir(join(lib, 'runtime'));
-    await copyFile(new URL('../dsh/lib/index.js', import.meta.url), join(lib, 'index.mjs'));
-    for (const name of ['backup-write.cjs', 'zstd-frames.cjs', 'api-model-sources.mjs']) {
-      await copyFile(new URL('../runtime/' + name, import.meta.url), join(lib, 'runtime', name));
-    }
     const server = createServer();
-    const { apply } = await import(pathToFileURL(join(lib, 'index.mjs')).href);
+    const { apply } = await loadPackagedHarness(lib);
     await apply({
       effect: fn => fn(), on() {}, inject() {}, logger: { info() {}, error: console.error },
       webServer: { register({ path, handler }) {

@@ -44,6 +44,14 @@ const readSelection = () => page.evaluate(() => ({
 }));
 const readEdges = () => page.evaluate(() => window.__store.getState().edges.map(({ selected: _selected, ...edge }) => edge));
 const readGeometry = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height }) => ({ id, position, width, height })));
+// During a drag React Flow renders provisional sizes. The store commits on release.
+const readResizePreview = () => page.evaluate(async () => {
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  return window.__store.getState().nodes.map(({ id }) => {
+    const { position, width, height } = window.__rf.getNode(id);
+    return { id, position, width, height };
+  });
+});
 const reopen = () => page.evaluate(() => window.__canvasEditing.getState().requestProperties());
 const undo = () => page.evaluate(() => window.__store.getState().undo());
 async function selected(nodes, edges) {
@@ -146,7 +154,9 @@ async function mixedWidthFixture(narrowFile = false) {
     const nodes = state.nodes.map(item => {
       if (!['a', 'b'].includes(item.id)) return item;
       const [width, stepKind] = item.id === 'a' ? [900, 'markdown'] : narrowFile ? [240, 'file'] : [500, undefined];
-      return { ...item, width, height: 290, data: { ...item.data, stepKind, detailLevel: 'full' } };
+      // A one-line note would be clamped to its content height during a width change.
+      return { ...item, width, height: 290, data: { ...item.data, stepKind, detailLevel: 'full',
+        question: (item.data.question + '\n\n').repeat(20) } };
     });
     return { nodes, history: [{ nodes, edges: state.edges }], historyIndex: 0 };
   }), narrowFile);
@@ -263,17 +273,18 @@ try {
     const rect = await range.boundingBox(), start = await padMiddle(), originalPad = await springPad.boundingBox();
     await page.mouse.move(start.x, start.y); await page.mouse.down();
     await page.mouse.move(start.x + 30, start.y - 22);
-    await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width >= 720);
+    await page.waitForFunction(() => window.__rf.getNode('b').width >= 720);
     await assertPadThumbDirection(1, -1);
     await page.mouse.move(start.x, start.y);
-    const neutral = await readGeometry(), note = neutral.find(n => n.id === 'a'), conversation = neutral.find(n => n.id === 'b');
+    const neutral = await readResizePreview(), note = neutral.find(n => n.id === 'a'), conversation = neutral.find(n => n.id === 'b');
+    assert.deepEqual(await readGeometry(), before, 'The pad has not committed a preview');
     assert.equal(note.width - 900, conversation.width - 500);
     assert.ok(note.height < 290 && conversation.height < 290, 'An upward-right drag shrinks height while increasing width');
-    await page.waitForTimeout(140); assert.deepEqual(await readGeometry(), neutral);
+    await page.waitForTimeout(140); assert.deepEqual(await readResizePreview(), neutral);
     await page.mouse.move(start.x - 13, start.y);
-    await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width - 3, conversation.width);
+    await page.waitForFunction(width => window.__rf.getNode('b').width < width - 3, conversation.width);
     await page.mouse.move(start.x, start.y);
-    const partial = await readGeometry(), a = partial.find(n => n.id === 'a'), b = partial.find(n => n.id === 'b');
+    const partial = await readResizePreview(), a = partial.find(n => n.id === 'a'), b = partial.find(n => n.id === 'b');
     assert.ok(a.width < note.width);
     assert.equal(note.width - a.width, conversation.width - b.width, 'Both widths reverse immediately');
     assert.equal(a.height, note.height); assert.equal(b.height, conversation.height);
@@ -285,9 +296,9 @@ try {
     await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), partial);
     const next = await padMiddle(), releasedWidth = b.width;
     await page.mouse.move(next.x, next.y); await page.mouse.down(); await page.mouse.move(next.x - 13, next.y);
-    await page.waitForFunction(width => window.__store.getState().nodes.find(n => n.id === 'b').width < width, releasedWidth);
+    await page.waitForFunction(width => window.__rf.getNode('b').width < width, releasedWidth);
     await page.mouse.move(next.x, next.y);
-    const fresh = await readGeometry(), freshShrink = releasedWidth - fresh.find(n => n.id === 'b').width;
+    const fresh = await readResizePreview(), freshShrink = releasedWidth - fresh.find(n => n.id === 'b').width;
     assert.equal(fresh.find(n => n.id === 'a').width, a.width - freshShrink, 'A new hold starts from the visible width');
     await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(120);
     assert.deepEqual(await readGeometry(), partial); assert.deepEqual(await readScope(), scope);
@@ -303,18 +314,21 @@ try {
       assert.equal(await springPad.getAttribute('data-pad-axis'), 'y');
       await assertPadThumbDirection(0, dy);
       if (dy > 0) {
-        await page.waitForFunction(height => window.__store.getState().nodes.find(n => n.id === 'a').height > height + 5, a.height);
+        await page.waitForFunction(height => window.__rf.getNode('a').height > height + 5, a.height);
       } else {
         await page.waitForFunction(minimum => ['a', 'b'].every(id =>
-          window.__store.getState().nodes.find(n => n.id === id).height === minimum), minimumNoteHeight);
+          window.__rf.getNode(id).height === minimum), minimumNoteHeight);
       }
       await page.mouse.move(center.x, center.y);
-      const nodes = await readGeometry(), afterA = nodes.find(n => n.id === 'a'), afterB = nodes.find(n => n.id === 'b');
+      const nodes = await readResizePreview(), afterA = nodes.find(n => n.id === 'a'), afterB = nodes.find(n => n.id === 'b');
+      assert.deepEqual(await readGeometry(), baseline);
       assert.equal(afterA.width, a.width); assert.equal(afterB.width, b.width);
       if (dy > 0) assert.equal(afterA.height - a.height, afterB.height - b.height);
       else assert.deepEqual([afterA.height, afterB.height], [minimumNoteHeight, minimumNoteHeight]);
     }
+    const preview = await readResizePreview();
     await page.mouse.up(); await assertPadThumbDirection(0, 0);
+    assert.deepEqual(await readGeometry(), preview);
     await undo(); assert.deepEqual(await readGeometry(), baseline);
   });
   await probe('direct group and single corners follow wide and narrow drags without disturbing height', async () => {
@@ -323,11 +337,12 @@ try {
       if (single) await select(['a']);
       const before = await readGeometry(), box = await node('a').boundingBox(), scope = await readScope();
       await dragShapeEdge(box, 'bottom-right', .5, 110, 11, async () => {
-        const grown = await readGeometry(), note = grown.find(n => n.id === 'a');
+        const grown = await readResizePreview(), note = grown.find(n => n.id === 'a');
+        assert.deepEqual(await readGeometry(), before);
         assert.ok(Math.abs(note.width - 1100) < 1); assert.ok(Math.abs(note.height - 310) < 1);
         if (!single) assert.ok(Math.abs(grown.find(n => n.id === 'b').width - 700) < 1);
         await page.mouse.move(box.x + box.width + 99, box.y + box.height + 11);
-        const reversed = await readGeometry();
+        const reversed = await readResizePreview();
         assert.ok(Math.abs(reversed.find(n => n.id === 'a').width - 1080) < 1, 'The first reversal moves the note edge');
         assert.equal(reversed.find(n => n.id === 'a').height, note.height);
         const neighbor = reversed.find(n => n.id === 'b');
@@ -337,7 +352,7 @@ try {
           assert.equal(neighbor.height, grown.find(n => n.id === 'b').height);
         }
         await page.mouse.move(box.x + box.width - 363, box.y + box.height + 11);
-        const narrow = await readGeometry();
+        const narrow = await readResizePreview();
         assert.ok(Math.abs(narrow.find(n => n.id === 'a').width - 240) < 1);
         assert.equal(narrow.find(n => n.id === 'b').width, single ? 500 : 360);
         assert.equal(narrow.find(n => n.id === 'a').height, note.height);
@@ -364,7 +379,7 @@ try {
       await mixedWidthFixture();
       const start = await padMiddle();
       await page.mouse.move(start.x + 23, start.y); await page.mouse.down();
-      await page.waitForFunction(() => window.__store.getState().nodes.find(n => n.id === 'b').width > 520);
+      await page.waitForFunction(() => window.__rf.getNode('b').width > 520);
       if (remove) {
         await page.evaluate(() => window.__store.getState().setNodes(window.__store.getState().nodes.filter(n => n.id !== 'a')));
         await node('a').waitFor({ state: 'detached' });
@@ -514,7 +529,8 @@ try {
       captured.rect.width * .8);
     const box = await node('a').boundingBox();
     await dragShapeEdge(box, 'left', .68, -24, 16, async () => {
-      assertResized(before, await readGeometry(), ['a', 'b'], 'left', -30, 20);
+      assertResized(before, await readResizePreview(), ['a', 'b'], 'left', -30, 20);
+      assert.deepEqual(await readGeometry(), before, 'The edge preview has not been committed');
       await page.keyboard.press('Escape');
     });
     assert.deepEqual(await readGeometry(), before); assert.deepEqual(await readScope(), captured); await selected(['a', 'b'], []);

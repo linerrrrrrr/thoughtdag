@@ -219,20 +219,28 @@ try {
         }), ['0px', 'none', 'none', '0px', '16px'], 'The compound field has only its outer focus boundary');
       }
       await state.selectOption('readonly');
+      await page.locator('[data-sample-input][readonly]').waitFor();
       await input.focus();
+      assert.ok(await input.evaluate(el => document.activeElement === el));
       await input.press('x');
       assert.equal(await input.inputValue(), '', 'Read-only content supports focus and rejects edits');
+      // Move focus to the selector as a user would before attempting to refocus a disabled field.
+      await state.focus();
       await state.selectOption('disabled');
+      await page.locator('[data-sample-input]:disabled').waitFor();
       assert.ok(await input.isDisabled());
       await input.evaluate(el => el.focus());
-      assert.equal(await input.evaluate(el => el === document.activeElement), false);
+      assert.ok(await state.evaluate(el => document.activeElement === el), 'A disabled editor cannot take focus');
       await state.selectOption('writable');
+      await page.locator('[data-sample-input]:enabled:read-write').waitFor();
     }
   }
   await page.emulateMedia({ forcedColors: 'active' });
   for (const role of ['prose', 'body']) {
     await kind.selectOption(role);
+    await page.locator(`[data-sample-input][data-editor="${role}"]`).waitFor();
     await input.focus();
+    await settle();
     const chrome = await input.evaluate(el => {
       const css = getComputedStyle(el);
       return [css.outlineStyle, css.boxShadow, parseFloat(css.borderWidth) > 0, css.caretColor];

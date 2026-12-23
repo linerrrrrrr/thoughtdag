@@ -8,8 +8,10 @@ ThoughtDAG：把 LLM 对话变成无限画布上可编辑的思维 DAG（节点=
 npm run dev      # Vite 前端 (默认 5173)
 npm run server   # LLM 代理 server.mjs (端口 3001，前端默认指向它)
 npm run build    # tsc -b && vite build
-npm run smoke    # scripts/smoke.mjs 冒烟测试
+npm run smoke    # 隔离环境下的持久化冒烟测试
 npm run lint
+npm run check:plan     # 预览本次改动涉及的检查
+npm run check:changed  # 执行选中的本地检查
 ```
 
 需要 `.env`（见 `.env.example`）：至少一把 LLM key（`ZHIPU_API_KEY` 免费档 glm-4.5-flash，或 `DASHSCOPE_API_KEY` 付费）。
@@ -35,17 +37,18 @@ npm run lint
 
 ## 优化验收
 
+- 提交前按[改动范围](CONTRIBUTING_ZH.md#按改动选择验收)选择检查。组合验收已覆盖的子项无需重复执行。生产构建统一检查字号、光标、设置间距与页面层级。修改检查器或构建接入时复验相应的漏登记拦截。单项命令保留用于排错。
 - 做性能或交互优化前，写明用户的完整操作、预期改善，以及成本最可能转移到哪一步。复用这条路径的测试，核对主指标、受影响步骤的指标和已有的交互约定。
 - 修改画布平移、可见节点渲染或返回编辑时，按[优化验收](docs/reference/optimization-checks.md)运行 `npm run perf:canvas`。用相同环境和样本对照改动前后的结果，保留已认可版本的基准以识别多次小幅退化。出现可重复的退化时，记录受影响的操作、幅度与取舍理由。
 
 ## 设计语言
 
-- 集合浏览页按[页面层级规范](DESIGN.md#collection-pages)使用共享角色组织页面标题、结果分区、条目和辅助操作。新增产品主内容区时声明页面类型。运行 `npm run hierarchy:check`，按[集合浏览页验收](docs/reference/design-acceptance.md#集合浏览页的层级验收)复核实际渲染。
+- 集合浏览页按[页面层级规范](DESIGN.md#collection-pages)使用共享角色组织页面标题、结果分区、条目和辅助操作。新增产品主内容区时声明页面类型。可用 `npm run hierarchy:check` 单独核对登记，按[集合浏览页验收](docs/reference/design-acceptance.md#集合浏览页的层级验收)复核实际渲染。
 
 - 设置页正文的说明、标题与首项、同组行、相邻分区使用 [间距注册表](src/design-system/settings-spacing.json)。新设置页登记页面和样式绑定。修改数值后运行 `npm run spacing:sync`，`npm run spacing:check` 校验来源、间距层级与 CSS。维护步骤见[设置页间距](docs/reference/settings-spacing.md)。
 
-- 应用光标统一登记在 `runtime/design-system/cursors.css`，主界面、桌面状态页和离线导出共用它。按钮、链接和输入框按原生语义接入。自定义点击、拖动、缩放、尺寸调节目标要在实际命中元素上选用已登记的 `data-cursor` 或注册选择器，按只读、禁用、拖动中等状态更新。运行 `npm run cursor:check` 查漏，`npm run test:cursor-gate` 复验构建拦截。
-- 新增应用组件、渲染函数或独立 HTML 页面时，在 `src/design-system/typography-registry.json` 登记。普通文字继承所在界面的字号，显式字号使用语义角色。画布、弹层、原始文档和导出内容切换缩放方式时，在实际渲染元素上设置 `data-type-surface`，并在对应的 `typography-canvas.json` 或 `typography-interface.json` 登记。开发和构建会运行同一检查，`npm run test:typography-gate` 可复验外接输入坞漏接后的拦截。
+- 应用光标统一登记在 `runtime/design-system/cursors.css`，主界面、桌面状态页和离线导出共用它。按钮、链接和输入框按原生语义接入。自定义点击、拖动、缩放、尺寸调节目标要在实际命中元素上选用已登记的 `data-cursor` 或注册选择器，按只读、禁用、拖动中等状态更新。可用 `npm run cursor:check` 单独查漏。修改检查器或接入时用 `npm run test:cursor-gate` 复验构建拦截。
+- 新增应用组件、渲染函数或独立 HTML 页面时，在 `src/design-system/typography-registry.json` 登记。普通文字继承所在界面的字号，显式字号使用语义角色。画布、弹层、原始文档和导出内容切换缩放方式时，在实际渲染元素上设置 `data-type-surface`，并在对应的 `typography-canvas.json` 或 `typography-interface.json` 登记。开发和构建会运行同一检查。修改检查器或接入时用 `npm run test:typography-gate` 复验外接输入坞漏接后的拦截。
 - 新增、调整或审查应用 UI 时，使用项目技能 [thoughtdag-design-system](.agents/skills/thoughtdag-design-system/SKILL.md)，按工具、阅读、画布场景选择规则。
 - [DESIGN.md](DESIGN.md) 说明视觉角色和组件组合；运行数值来自共享 CSS token。避免把当前局部差异直接升级为全局标准。
 - 工具栏与卡片的显隐按 [入口状态规则](DESIGN.md#toolbar-and-card-visibility) 分类：区分打开态、持续设置、选区操作与直接动作；卡片切换保持工具栏结构稳定，覆盖即关闭旧卡片且不自动恢复。「节点／连线／分区」属于框选后出现的选区操作；分区不计入节点，单选和多选共用「选区属性」。

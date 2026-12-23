@@ -114,6 +114,12 @@
     "group": "content"
   },
   {
+    "key": "AttachmentMenu",
+    "file": "src/components/AttachmentMenu.tsx",
+    "symbol": "AttachmentMenu",
+    "group": "content"
+  },
+  {
     "key": "QuestionAttachmentTile",
     "file": "src/components/QuestionAttachments.tsx",
     "symbol": "QuestionAttachmentTile",

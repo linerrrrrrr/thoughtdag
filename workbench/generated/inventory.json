@@ -337,6 +337,15 @@
     "storyId": "parts-content--attachment-body"
   },
   {
+    "key": "AttachmentButton",
+    "file": "src/components/AttachmentMenu.tsx",
+    "symbol": "AttachmentButton",
+    "group": "content",
+    "title": "AttachmentButton",
+    "preview": "product-page",
+    "storyId": "parts-content--attachment-button"
+  },
+  {
     "key": "AttachmentDetails",
     "file": "src/components/AttachmentHost.tsx",
     "symbol": "AttachmentDetails",
@@ -365,6 +374,25 @@
     "description": "从已发送的问题查看附件。",
     "category": "提问附件",
     "storyId": "parts-content--attachment-host"
+  },
+  {
+    "key": "AttachmentImage",
+    "file": "src/components/AttachmentMenu.tsx",
+    "symbol": "AttachmentImage",
+    "group": "content",
+    "title": "AttachmentImage",
+    "preview": "product-page",
+    "storyId": "parts-content--attachment-image"
+  },
+  {
+    "key": "AttachmentMenu",
+    "file": "src/components/AttachmentMenu.tsx",
+    "symbol": "AttachmentMenu",
+    "group": "content",
+    "title": "附件右键菜单",
+    "category": "提问附件",
+    "description": "在已发送的附件上打开菜单，检查打开和另存为操作。",
+    "storyId": "parts-content--attachment-menu"
   },
   {
     "key": "AttachmentRowButton",
@@ -1489,6 +1517,15 @@
     "category": "回忆与资料",
     "description": "展开一条历史记录，并查看可引用的上下文。",
     "storyId": "parts-controls--hit-cards"
+  },
+  {
+    "key": "HtmlAppPreview",
+    "file": "src/components/HtmlAppPreview.tsx",
+    "symbol": "HtmlAppPreview",
+    "group": "content",
+    "title": "HtmlAppPreview",
+    "preview": "product-page",
+    "storyId": "parts-content--html-app-preview"
   },
   {
     "key": "HtmlMaterialView",
