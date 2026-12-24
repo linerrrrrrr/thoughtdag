@@ -14,6 +14,24 @@ const RETIRED_EDGE_FIELDS = [
 ] as const;
 const CURRENT_KINDS = new Set(['human', 'prompt', 'markdown', 'file', 'link', 'frame', ...RUNNABLE_KINDS]);
 
+// Only accept native topic metadata on markdown cards. Imported strings
+// ultimately reach a CSS custom property, so restrict colors to hex literals.
+function normalizedTopic(data: ThoughtData) {
+  const topic = data.mindMap;
+  if (!topic || typeof topic !== 'object' || Array.isArray(topic) || data.stepKind !== 'markdown'
+    || typeof topic.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(topic.color)) return undefined;
+  const { layout, side, folded } = topic;
+  if ((layout === undefined || layout === 'left' || layout === 'right' || layout === 'both')
+    && (side === undefined || side === 'left' || side === 'right')
+    && (folded === undefined || typeof folded === 'boolean')) return topic;
+  return {
+    color: topic.color,
+    ...((layout === 'left' || layout === 'right' || layout === 'both') && { layout }),
+    ...((side === 'left' || side === 'right') && { side }),
+    ...(typeof folded === 'boolean' && { folded }),
+  };
+}
+
 export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const original = node.data;
   // Persisted canvases and imports can contain kinds predating the live type.
@@ -21,8 +39,12 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const legacyMarkdown = storedKind === 'note';
   const retiredKind = storedKind !== undefined && !legacyMarkdown && !CURRENT_KINDS.has(storedKind);
   const hasExternalPath = original.attachments?.some(att => 'sourcePath' in att);
-  if (!legacyMarkdown && !retiredKind && !hasExternalPath && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
+  const topic = normalizedTopic(original);
+  if (!legacyMarkdown && !retiredKind && !hasExternalPath && topic === original.mindMap
+    && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
   const data: ThoughtData = { ...original };
+  if (topic) data.mindMap = topic;
+  else delete data.mindMap;
   if (hasExternalPath) data.attachments = original.attachments?.map(att => {
     if (!('sourcePath' in att)) return att;
     const clean = { ...att };
@@ -46,12 +68,17 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
 
 export function normalizeConversationEdge(edge: ThoughtEdge): ThoughtEdge {
   const original = edge.data;
-  if (!original || !RETIRED_EDGE_FIELDS.some(key => key in original)) return edge;
+  if (!original) return edge;
+  const repairBranch = original.mindMap !== undefined
+    && (original.mindMap !== true || original.isAssociation !== true);
+  if (!repairBranch && !RETIRED_EDGE_FIELDS.some(key => key in original)) return edge;
   const data = { ...original } as Record<string, unknown>;
+  if (data.mindMap === true) data.isAssociation = true;
+  else delete data.mindMap;
   const special = !!(data.isWatch || data.isBranchFromSelection || data.followsTip);
   for (const key of RETIRED_EDGE_FIELDS) delete data[key];
   if (!special) return { ...edge, data };
-  if (original.isAssociation) return { ...edge, data, animated: false };
+  if (data.isAssociation) return { ...edge, data, animated: false };
   const reference = !!data.isCrossLink;
   return {
     ...edge, data, animated: false,

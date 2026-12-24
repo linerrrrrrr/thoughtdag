@@ -383,6 +383,8 @@ export type HighlightPrompt = string | HighlightPromptText;
 export type HighlightPromptSnapshot = string | Record<string, HighlightPrompt>;
 
 export interface ThoughtData extends Record<string, unknown> {
+  /** Canvas topic metadata. Parentage lives solely on the directed branch wires. */
+  mindMap?: { color: string; folded?: boolean; side?: "left" | "right"; layout?: "left" | "right" | "both" };
   livePromptVersion?: string;
   initialDraftText?: string;
   promptReservation?: string;
@@ -656,6 +658,7 @@ export type ThoughtNode = Node<ThoughtData, 'thought'>;
 
 export interface ThoughtEdge extends Edge {
   data?: {
+    mindMap?: boolean;
     /** Visual overrides. Absence follows the source node's canvas preference. */
     route?: 'auto' | 'curve' | 'orthogonal';
     label?: string;

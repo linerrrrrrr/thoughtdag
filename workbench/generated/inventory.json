@@ -1831,6 +1831,24 @@
     "storyId": "parts-controls--message-copy-button"
   },
   {
+    "key": "MindMapToolbar",
+    "file": "src/components/MindMapToolbar.tsx",
+    "symbol": "MindMapToolbar",
+    "group": "content",
+    "title": "MindMapToolbar",
+    "preview": "product-page",
+    "storyId": "parts-content--mind-map-toolbar"
+  },
+  {
+    "key": "MindMapTopic",
+    "file": "src/components/MindMapTopic.tsx",
+    "symbol": "MindMapTopic",
+    "group": "content",
+    "title": "MindMapTopic",
+    "preview": "product-page",
+    "storyId": "parts-content--mind-map-topic"
+  },
+  {
     "key": "ModelPicker",
     "file": "src/components/ui/ModelPicker.tsx",
     "symbol": "ModelPicker",

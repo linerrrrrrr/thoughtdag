@@ -706,6 +706,7 @@ export const en = {
   'node.backToVersionTitle': 'A failed run never destroys history: switch back to an earlier version',
 
   // Content palette + content nodes (canvas material)
+  'palette.mindmap': 'Mind map',
   'palette.askTitle': 'New question node',
   'node.askPlaceholder': 'Type a question… whatever flows in along the edges is its context',
   'node.unsentQuestion': 'Unsent question',

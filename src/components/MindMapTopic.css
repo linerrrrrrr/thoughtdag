@@ -1,0 +1,77 @@
+/* The topic itself is the canvas object. All strokes and controls follow
+   its local transform except the screen-sized React Flow toolbar. */
+.mind-map-topic {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink);
+  background: var(--color-card);
+  border: 3px solid color-mix(in srgb, var(--topic-color) 78%, var(--color-card));
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgb(20 32 55 / 11%);
+  text-align: center;
+  transition: box-shadow 140ms ease;
+}
+.mind-map-topic[data-root-topic] {
+  border-width: 4px;
+  border-color: color-mix(in srgb, var(--topic-color) 58%, var(--color-card));
+  box-shadow: 0 6px 12px rgb(20 32 55 / 14%);
+}
+.mind-map-topic[data-topic-selected] {
+  outline: calc(1.5px / var(--tdag-zoom, 1)) solid var(--color-accent);
+  outline-offset: calc(4px / var(--tdag-zoom, 1));
+}
+.mind-map-topic-label {
+  padding: 0 16px;
+  width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  line-height: 1.35;
+  font-weight: 500;
+}
+[data-root-topic] > .mind-map-topic-label {
+  font-size: var(--text-heading);
+  font-weight: 600;
+}
+.mind-map-topic-label input {
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  outline: none;
+}
+.mind-map-topic:focus-within { border-color: var(--topic-color); }
+.mind-map-topic > [data-topic-add], .mind-map-topic > [data-topic-collapse] {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  z-index: 5;
+  border-radius: 50%;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 3px;
+  font-size: var(--text-control);
+  font-weight: 600;
+  background: var(--color-card);
+  color: color-mix(in srgb, var(--topic-color) 75%, var(--color-ink));
+  border: 2px solid var(--topic-color);
+}
+.mind-map-topic > [data-topic-add] { bottom: -34px; left: calc(50% - 11px); }
+.mind-map-topic > [data-topic-collapse] { left: calc(100% + 18px); }
+.mind-map-topic[data-side="left"] > [data-topic-collapse] { left: auto; right: calc(100% + 18px); }
+.mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > [data-topic-collapse][aria-expanded="true"] {
+  visibility: hidden;
+}
+.mind-map-topic > [data-topic-collapse][aria-expanded="false"],
+.mind-map-topic > [data-topic-add]:hover, .mind-map-topic > [data-topic-collapse]:hover {
+  background: color-mix(in srgb, var(--topic-color) 82%, #111);
+  color: white;
+}
+.mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > .react-flow__handle:not(.tdag-port-receiving) {
+  opacity: 0;
+}

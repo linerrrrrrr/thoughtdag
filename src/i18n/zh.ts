@@ -706,6 +706,7 @@ export const zh: Record<keyof typeof en, string> = {
   'node.backToVersionTitle': '生成失败不覆盖历史：切回之前的版本',
 
   // Content palette + content nodes (canvas material)
+  'palette.mindmap': '思维导图',
   'palette.askTitle': '新建提问节点',
   'node.askPlaceholder': '输入问题……沿连线流入的内容就是它的上下文',
   'node.unsentQuestion': '待提问',

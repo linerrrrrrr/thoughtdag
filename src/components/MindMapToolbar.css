@@ -1,0 +1,28 @@
+.canvas-toolbar.mindmap-toolbar {
+  flex-wrap: nowrap;
+  width: max-content;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  pointer-events: auto;
+  gap: 2px;
+  padding: var(--spacing-control-gap);
+  border-radius: calc(var(--radius-control) + var(--spacing-control-gap) + 1px);
+  box-shadow: var(--shadow-sm), var(--shadow-lg);
+}
+.mindmap-toolbar .canvas-toolbar-button {
+  width: calc(var(--spacing-control-size) + 4px);
+  height: calc(var(--spacing-control-size) + 4px);
+}
+.mindmap-toolbar .canvas-toolbar-button > .lucide { stroke-width: 1.7; }
+.mindmap-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  margin-inline: var(--spacing-control-gap);
+  background: var(--color-line);
+}
+.mindmap-toolbar-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-card), 0 0 0 3px var(--color-line-strong);
+}
