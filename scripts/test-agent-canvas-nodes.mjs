@@ -138,7 +138,23 @@ try {
     }, id);
     const diff = card.locator('[data-runnable-diff]');
     await diff.waitFor();
-    await diff.locator('summary').click();
+    const summary = diff.locator('summary');
+    // Sending the question can leave another card selected. Its dismissal owns
+    // the first pointer gesture, including a click on a nested disclosure.
+    const elsewhere = await page.evaluate(id => {
+      const { selectedNodeId, selectedNodeIds } = window.__store.getState();
+      return selectedNodeId !== id && !selectedNodeIds.includes(id) && (!!selectedNodeId || selectedNodeIds.length > 0);
+    }, id);
+    if (elsewhere) {
+      await summary.click();
+      assert.ok(await page.evaluate(() => {
+        const { selectedNodeId, selectedNodeIds } = window.__store.getState();
+        return !selectedNodeId && selectedNodeIds.length === 0;
+      }), 'The first click dismisses the other selection');
+      assert.equal(await diff.evaluate(element => element.open), false);
+    }
+    await summary.click();
+    await diff.locator('pre').waitFor();
     assert.ok((await diff.innerText()).includes('-' + source));
     assert.ok((await diff.innerText()).includes('+import sympy'));
     assert.equal(await card.locator('[data-runnable-source-view] code').textContent(), replacement);
@@ -629,7 +645,8 @@ async function checkInheritedImage(page) {
 
   const during = await ask('Check the requirements', true);
   const before = await ask('Anything missing?');
-  assert.deepEqual([during.response, before.response], ['Completed.', 'Completed.']);
+  assert.deepEqual([during.response, before.response], ['Completed.', 'Completed.'],
+    'Moving an inherited image during a turn or before the next turn must preserve both answers');
   for (const turn of [during, before]) {
     assert.equal(turn.failed, false);
     const parts = turn.request.codexHistory.items.flatMap(item => item.content);

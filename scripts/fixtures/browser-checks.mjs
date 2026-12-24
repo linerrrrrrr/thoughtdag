@@ -1,6 +1,7 @@
 // Own the local server and browser processes in one invocation, including isolated executors.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -9,9 +10,9 @@ import { createServer } from 'vite';
 
 export async function runBrowserChecks(selected) {
   const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
-  const outputRoot = path.join(projectRoot, 'local-tests');
-  await mkdir(outputRoot, { recursive: true });
-  const temporary = await mkdtemp(path.join(outputRoot, '.browser-checks-'));
+  // Chromium creates its Unix socket below TMPDIR. A checkout path can exceed
+  // the socket limit before the browser has even created a page.
+  const temporary = await mkdtemp(path.join(tmpdir(), 'td-'));
   const cacheParent = path.join(projectRoot, 'node_modules', '.cache');
   await mkdir(cacheParent, { recursive: true });
   const cacheDirectory = await mkdtemp(path.join(cacheParent, 'browser-checks-'));
