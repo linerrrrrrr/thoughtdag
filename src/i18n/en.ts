@@ -1317,6 +1317,8 @@ export const en = {
   'panel.response': 'Response',
   'panel.more': 'More actions',
   // Material reader (the reading overlay)
+  'reader.study': 'Study',
+  'reader.studyDue': 'Due for review',
   'reader.open': 'Read & ask',
   'reader.viewOriginal': 'Original',
   'reader.conversation': 'Conversation',

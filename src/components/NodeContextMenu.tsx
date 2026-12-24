@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, Layers, MessageCircle, Pencil, RefreshCw, Square, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, ClipboardCopy, Copy, ExternalLink, Files, GitFork, GraduationCap, Layers, MessageCircle, Pencil, RefreshCw, Square, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { useUiStore, toast } from '../lib/ui-store';
 import { nodeKindIcons } from '../lib/content-icons';
@@ -27,6 +27,7 @@ import { showQuestionBubble } from '../lib/question-presentation';
 import { confirmNodeDeletion } from '../lib/node-deletion';
 import { isStructuralEdge } from '../lib/graph';
 import { isRunnableKind } from '../types';
+import { isViewerMode } from '../lib/viewer-mode';
 
 // Right-click on a node: the app's own context menu (same visual language
 // as the toolbar's ⋯ menu). The browser menu stays available where it is
@@ -156,6 +157,15 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header, convers
           data-tooltip={node.data.isLoading ? t('ctx.renameBusy') : undefined}
           onClick={() => { setRenameDraft(node.data.displayName ?? ''); setRenaming(true); }} data-rename-node>
           <Pencil size={14} strokeWidth={1.75} className={icon} /> {t('ctx.rename')}
+        </button>
+      )}
+      {conversationCanvas && !isViewerMode && (kind === 'markdown' || kind === 'link'
+        || (kind === 'file' && !!node.data.attachments?.length)) && (
+        <button type="button" className={item} data-study-node onClick={run(() => {
+          const attachmentId = kind === 'file' ? node.data.attachments?.[0]?.id : '';
+          useUiStore.getState().setReaderNodeId(nodeId, { study: true, attachmentId });
+        })}>
+          <GraduationCap size={14} strokeWidth={1.75} className={icon} /> {t('reader.study')}
         </button>
       )}
       {(!isContent || isRunnableKind(kind)) && (

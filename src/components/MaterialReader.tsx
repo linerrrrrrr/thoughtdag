@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { officeDocumentBoundaryRef } from '../lib/office-document-session';
+import { loadStudy, studyKey } from '../lib/study-storage';
+import type { StudySection } from '../lib/study-source';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { focusComposerBackground } from '../lib/editor-focus';
@@ -15,7 +17,7 @@ import { canHighlightConversation, canHighlightText, useTextHighlighter } from '
 import { attachmentHighlights, conversationHighlights, highlightFoundIn, visibleHighlights } from '../lib/highlight-match';
 import { questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
-import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, GraduationCap, LocateFixed, Loader2, Maximize2, MessagesSquare, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
 import { isRunnableKind, type Attachment, type ThoughtNode } from '../types';
 import { useStore } from '../store';
@@ -71,6 +73,7 @@ import './ReaderContent.css';
 // copy is the readable surface there; "Recognize" rewrites page images into
 // Markdown through the same visible-extraction channel image nodes use.
 
+const StudyPanel = lazy(() => import('./StudyPanel'));
 const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
@@ -441,6 +444,29 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // A canvas p.N chip can pre-address the landing: open on that thread,
   // scroll to that page (one-shot; consumed here so reopen starts clean).
   const readerJump = useUiStore(s => s.readerJump);
+  const [studying, setStudying] = useState(!!readerJump?.study);
+  const studyAttachment = kind === 'file' ? activeAttachment ?? pdfAtt ?? attachments[0] : undefined;
+  const canStudy = !conversationTurn && !exportBody && !isViewerMode && (kind !== 'file' || !!studyAttachment);
+  const studyId = studyKey(projectId, node.id, studyAttachment?.id);
+  const [due, setDue] = useState(0);
+  useEffect(() => {
+    if (!canStudy || studying) return;
+    let closed = false;
+    let timer: number | undefined;
+    void loadStudy(studyId).then(course => {
+      if (closed) return;
+      if (!course) { setDue(0); return; }
+      const dates = course.cards.map(card => card.due).sort((a, b) => a - b);
+      const refresh = () => {
+        const now = Date.now();
+        const index = dates.findIndex(date => date > now);
+        setDue(index < 0 ? dates.length : index);
+        if (index >= 0) timer = window.setTimeout(refresh, Math.min(2_000_000_000, dates[index] - now + 1));
+      };
+      refresh();
+    }).catch(() => { /* Report read failures in the study panel. */ });
+    return () => { closed = true; window.clearTimeout(timer); };
+  }, [canStudy, studying, studyId]);
   const [landing, setLanding] = useState<typeof readerJump>(null);
   const [threadId, setActiveThread] = useState<string | null>(readerJump?.threadId ?? null);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -458,6 +484,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     onDismiss: () => setRelatedOpen(false),
   });
   const setThreadId = useCallback((id: string | null) => {
+    if (id) setStudying(false);
     setActiveThread(id);
     setComposerOpen(false);
     setRelatedOpen(false);
@@ -821,6 +848,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   useEffect(() => {
     if (!readerJump || readerJump !== useUiStore.getState().readerJump) return;
     useUiStore.setState({ readerJump: null });
+    if (readerJump.study) {
+      setThreadId(null);
+      setExpandedForJump(true);
+      setStudying(true);
+      return;
+    }
     if (readerJump.officeTarget && editableAttachment) {
       setExpandedForJump(true);
       setReadDocumentCopy(false);
@@ -926,8 +959,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // Docked reading is a workspace: canvas clicks keep it open. Child
   // editors and selection popups own their own Escape before this layer.
   useDismissableLayer({
-    open: !docked || !!threadId, refs: [layerRef, officeFrameRef], dismissOnOutside: false, modal: !docked,
-    onDismiss: () => { if (threadId) setThreadId(null); else close(); },
+    open: !docked || !!threadId || studying, refs: [layerRef, officeFrameRef], dismissOnOutside: false, modal: !docked,
+    onDismiss: () => { if (studying) setStudying(false); else if (threadId) setThreadId(null); else close(); },
   });
 
   const title = (conversationTurn ? data.displayName || t('reader.conversation') : undefined) ?? activeAttachment?.name
@@ -1010,7 +1043,21 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   );
 
   // the three faces share this body: header, reading column (+ rail), footer
-  const showingThread = !editingMarkdown && thread.length > 0;
+  const showStudy = canStudy && studying;
+  const showingThread = !showStudy && !editingMarkdown && thread.length > 0;
+  const studyLocate = (part: StudySection) => {
+    if (editingMarkdown) return;
+    scrollRestored.current = true;
+    if (part.page && pdfAtt) {
+      setView('original');
+      setLanding({ page: part.page });
+      return;
+    }
+    setView('text');
+    const rulerMark = part.mark ?? { id: part.id, fraction: 0, text: part.text.split('\n')[0].slice(0, 80) };
+    setReadDocumentCopy(!!editableAttachment && !rulerMark.documentMarkId);
+    setLanding({ rulerMark });
+  };
   const ChatIcon = nodeKindIcons.qa;
   const canAsk = !isViewerMode && !exportBody;
   const materialAction = t(conversationTurn ? 'reader.followConversation' : kind === 'markdown' ? 'reader.askMarkdown' : 'reader.askMaterial');
@@ -1037,7 +1084,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const askButton = canAsk && (
     <button type="button" ref={composeTriggerRef} data-reader-compose-toggle data-export-omit="run"
       aria-expanded={composerOpen} aria-label={askAction}
-      onClick={() => { setRelatedOpen(false); setComposerOpen(!composerOpen); }} className="reader-heading-action">
+      onClick={() => { setStudying(false); setRelatedOpen(false); setComposerOpen(!composerOpen); }} className="reader-heading-action">
       <ChatIcon size={15} strokeWidth={1.75} /><span className="reader-ask-label">{t(showingThread || conversationTurn ? 'reader.followUp' : 'reader.ask')}</span>
     </button>
   );
@@ -1197,6 +1244,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 </div>
               )}
               <div className="reader-heading-tools">
+                {canStudy && !editingMarkdown && (
+                  <button type="button" data-reader-study data-export-omit="run" aria-pressed={showStudy}
+                    className="reader-heading-action" onClick={() => { setThreadId(null); setStudying(!studying); }}>
+                    <GraduationCap size={16} strokeWidth={1.75} />{t('reader.study')}
+                    {!showStudy && due > 0 && <span className="text-meta text-accent">{t('reader.studyDue')} {due}</span>}
+                  </button>
+                )}
                 {linkSource && <a href={linkSource} target="_blank" rel="noopener noreferrer"
                   className="reader-heading-action" data-reader-source-link>
                   <ExternalLink size={15} strokeWidth={1.75} />{t('reader.openSourcePage')}
@@ -1439,6 +1493,19 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             view — quote, streaming answer, follow-up. A rail beside the text
             in the overlay; docked, a band under the text (the column has
             no width to spare, and the answer belongs where you read). */}
+        {showStudy && (
+          <Suspense fallback={<div className="reader-discussion p-4 text-control">{t('reader.loading')}</div>}>
+            <StudyPanel storageKey={studyId} attachment={studyAttachment} text={data.question} title={shownTitle}
+              onClose={() => setStudying(false)} onLocate={studyLocate}
+              onPin={(part, text) => {
+                const anchor = studyAttachment && part.page ? { attId: studyAttachment.id, page: part.page } : undefined;
+                spawnContentNode('markdown', findClipSpot('markdown'), {
+                  displayName: part.title, question: '## ' + part.title + '\n\n' + text, anchor,
+                });
+                toast('success', t('reader.clippedMarkdown'));
+              }} />
+          </Suspense>
+        )}
         {showingThread && (
           <div className="reader-discussion" data-reader-rail data-reader-thread={docked || undefined}>
             <div className="reader-column reader-discussion-heading">
@@ -1605,7 +1672,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // the overlay: the reader as a focused sheet over the canvas
   return (
     <div className="fixed inset-0 z-[80] bg-ink/25 flex items-center justify-center animate-fade-in" data-type-surface="reading" data-material-reader>
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={shownTitle} tabIndex={-1} className={`bg-card rounded-panel shadow-lg border border-line ${threadId ? "w-[min(1480px,calc(96*var(--ui-vw)))]" : "w-[min(1060px,calc(94*var(--ui-vw)))]"} h-[calc(93*var(--ui-dvh))] flex flex-col overflow-hidden`}>
+      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={shownTitle} tabIndex={-1} className={`bg-card rounded-panel shadow-lg border border-line ${threadId || showStudy ? "w-[min(1480px,calc(96*var(--ui-vw)))]" : "w-[min(1060px,calc(94*var(--ui-vw)))]"} h-[calc(93*var(--ui-dvh))] flex flex-col overflow-hidden`}>
         {inner}
       </div>
       {askBar}

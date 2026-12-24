@@ -3039,6 +3039,56 @@
     "storyId": "parts-controls--structured-details"
   },
   {
+    "key": "StudyCardEditor",
+    "file": "src/components/StudyCards.tsx",
+    "symbol": "StudyCardEditor",
+    "group": "content",
+    "title": "添加记忆卡片",
+    "description": "输入问题和答案，保存后加入复习。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--study-card-editor"
+  },
+  {
+    "key": "StudyCardReview",
+    "file": "src/components/StudyCards.tsx",
+    "symbol": "StudyCardReview",
+    "group": "content",
+    "title": "卡片复习",
+    "description": "先回忆，再显示答案并根据难度选择复习间隔。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--study-card-review"
+  },
+  {
+    "key": "StudyCards",
+    "file": "src/components/StudyCards.tsx",
+    "symbol": "StudyCards",
+    "group": "content",
+    "title": "记忆卡片",
+    "category": "阅读与展示",
+    "description": "查看本节记忆卡片、搜索内容并安排复习。",
+    "storyId": "parts-content--study-cards"
+  },
+  {
+    "key": "StudyDesk",
+    "file": "src/components/StudyPanel.tsx",
+    "symbol": "StudyDesk",
+    "group": "content",
+    "title": "课堂进度",
+    "description": "选择要学习的小节，查看已读状态和答题记录。",
+    "category": "阅读与展示",
+    "storyId": "parts-content--study-desk"
+  },
+  {
+    "key": "StudyPanel",
+    "file": "src/components/StudyPanel.tsx",
+    "symbol": "StudyPanel",
+    "group": "content",
+    "title": "教材学习",
+    "category": "阅读与展示",
+    "description": "从阅读器打开课堂，选择学习目标并查看教材进度。",
+    "storyId": "parts-content--study-panel"
+  },
+  {
     "key": "SubscriptionUsage",
     "file": "src/components/TaskMonitor.tsx",
     "symbol": "SubscriptionUsage",
