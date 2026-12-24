@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { createStudyCard, reviewStudyCard, studyQueue } from '../src/lib/study-cards.ts';
+
+const start = new Date(2026, 2, 7, 10, 30).getTime();
+const first = createStudyCard('s1', '  Q  ', ' A ', start);
+const second = createStudyCard('s1', 'Another', 'Answer', start);
+assert.notEqual(first.id, second.id);
+assert.equal(first.front, 'Q');
+assert.equal(first.back, 'A');
+assert.equal(first.due, start);
+assert.equal(studyQueue([], start).next, undefined);
+const easy = reviewStudyCard(first, 'easy', start);
+const good = reviewStudyCard(first, 'good', start);
+const hard = reviewStudyCard(first, 'hard', start);
+assert.ok(easy.due > good.due && good.due > hard.due && hard.due > start);
+assert.equal(new Date(hard.due).getHours(), 10);
+assert.equal(new Date(hard.due).getDate(), 8);
+assert.equal(first.reviews, 0);
+assert.equal(good.reviews, 1);
+assert.equal(good.lastReview, start);
+const missed = reviewStudyCard(good, 'again', good.due);
+assert.equal(missed.due, good.due + 600_000);
+assert.equal(missed.reviews, 2);
+assert.equal(missed.lapses, 1);
+assert.equal(missed.intervalDays, 0);
+assert.equal(missed.sectionId, first.sectionId);
+const late = reviewStudyCard(missed, 'good', easy.due);
+assert.ok(late.due > easy.due);
+assert.equal(late.lapses, 1);
+const cards = [late, second, createStudyCard('s2', 'q', 'a', start - 1)];
+const restored = JSON.parse(JSON.stringify(cards));
+const queue = studyQueue(restored, start);
+assert.deepEqual(queue.due, [cards[2], second]);
+assert.deepEqual(queue.next, late);
+assert.deepEqual(restored, cards, 'viewing the queue leaves the stored card order unchanged');
+assert.equal(studyQueue(restored, late.due - 1).due.length, 2);
+assert.equal(studyQueue(restored, late.due).due.length, 3);
+let card = good;
+for (let attempt = 0; attempt < 20; attempt++) {
+  const next = reviewStudyCard(card, 'easy', card.due);
+  assert.ok(next.intervalDays >= card.intervalDays && next.intervalDays <= 365);
+  card = next;
+}
+console.log('Study cards: queue, restoration, spacing, retries, and interval bounds passed.');

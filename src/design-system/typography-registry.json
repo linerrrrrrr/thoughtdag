@@ -1,6 +1,8 @@
 {
   "roles": ["meta", "control", "body", "title", "heading", "section", "page"],
   "modules": {
+    "src/components/StudyPanel.tsx": ["StudyPanel", "StudyDesk"],
+    "src/components/StudyCards.tsx": ["StudyCardEditor", "StudyCardReview", "StudyCards"],
     "src/components/MindMapTopic.tsx": ["MindMapTopic"],
     "src/components/MindMapProperties.tsx": ["MindMapProperties", "TopicOptions", "TopicInset"],
     "src/components/MindMapToolbar.tsx": ["MindMapToolbar"],

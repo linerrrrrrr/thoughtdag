@@ -11,6 +11,7 @@ import type { OverviewRulerMark } from './overview-ruler';
 import type { JudgeSettings } from './judge';
 
 interface ReaderJump {
+  study?: boolean;
   officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
   officeQuote?: string;
   editDocument?: boolean;

@@ -1,0 +1,59 @@
+.study-cards, .study-card-editor, .study-card-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-section-gap);
+  overflow-wrap: anywhere;
+}
+
+.study-card-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-control-gap);
+}
+
+.study-card-heading > :first-child { margin-inline-end: auto; }
+
+.study-card-link {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  max-width: 100%;
+  min-height: var(--spacing-control-size);
+  color: var(--color-accent);
+  border-radius: var(--radius-control);
+  text-align: start;
+}
+
+.study-card-link > svg { flex: none; }
+.study-card-link:hover { color: var(--color-accent-strong); text-decoration: underline; }
+
+.study-card-review { container: study-review / inline-size; }
+.study-card-review > [data-editor-action] { justify-self: start; }
+.study-card-answer { border-top: 1px solid var(--color-line); padding-top: var(--spacing-section-gap); }
+
+.study-card-ratings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-control-gap);
+}
+
+@container study-review (width < 19rem) {
+  .study-card-ratings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.study-card-ratings > button {
+  padding-block: var(--spacing-related);
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
+}
+
+.study-card-ratings > button:hover { background: var(--color-wash); color: var(--color-accent); }
+.study-card-ratings > button > span { display: block; }
+.study-card-editor label { display: grid; gap: var(--spacing-control-gap); }
+.study-card-list { border-top: 1px solid var(--color-line); }
+.study-card-list > summary { padding-block: var(--spacing-section-gap); }
+.study-card-list > input { width: 100%; margin-bottom: var(--spacing-related); }
+.study-card-row { padding-block: var(--spacing-related); }
+.study-card-row + .study-card-row { border-top: 1px solid var(--color-line); }

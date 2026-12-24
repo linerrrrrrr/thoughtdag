@@ -9,6 +9,8 @@ import LandingExample from '../../src/components/LandingExample';
 import LandingPage from '../../src/components/LandingPage';
 import { AnswerMarkdown, HighlightedMarkdown, Markdown } from '../../src/components/Markdown';
 import MaterialReader, { CanvasExportReader } from '../../src/components/MaterialReader';
+import StudyCards from '../../src/components/StudyCards';
+import { createStudyCard } from '../../src/lib/study-cards';
 import ProjectSwitcher from '../../src/components/ProjectSwitcher';
 import AttachmentHost from '../../src/components/AttachmentHost';
 import { openAttachment, useAttachmentNavigation } from '../../src/lib/open-attachment';
@@ -71,6 +73,13 @@ function Reader() {
   }, []);
   return readerId ? <MaterialReader onLocate={id => useStore.setState({selectedNodeId: id})} />
     : <button type="button" onClick={() => useUiStore.getState().setReaderNodeId(nodeId)}>重新打开阅读器</button>;
+}
+function ReviewCards() {
+  const [now] = useState(Date.now);
+  const [cards, setCards] = useState(() => [createStudyCard(nodeId, '如何控制步行观察的时间因素？', '在同一时段比较两条路线。', now)]);
+  return <ReadingSurface><StudyCards lang="zh" sectionId={nodeId} draftKey="example:study" now={now}
+    sections={[{ id: nodeId, title: '步行观察方法' }]} cards={cards} onChange={async value => { setCards(value); return true; }}
+    onLocate={() => useStore.setState({ selectedNodeId: nodeId })} /></ReadingSurface>;
 }
 function ExportReader() {
   const node = useNode();
@@ -202,6 +211,9 @@ const primary: Record<string, Example> = {
   HighlightedMarkdown: entry('带高亮的 Markdown', reading, '查看标记内容在排版后的原文中所处的位置。', () => <ReadingSurface><HighlightedMarkdown content={paragraph + '\n\n' + answer} highlights={[{ id: 'shade', text: '树荫覆盖的路段' }]} /></ReadingSurface>),
   AnswerMarkdown: entry('回答正文', reading, '查看真实回答数据在阅读界面中的 Markdown 排版。', function Answer() {return <ReadingSurface><AnswerMarkdown data={useNode().data} /></ReadingSurface>;} ),
   MaterialReader: entry('材料阅读器', reading, '在示例材料的原文与文本视图之间切换，体验阅读器工具。', Reader),
+  StudyPanel: entry('教材学习', reading, '从阅读器打开课堂，选择学习目标并查看教材进度。', () =>
+    <OpenChild selector="[data-reader-study]"><Reader /></OpenChild>),
+  StudyCards: entry('记忆卡片', reading, '查看本节记忆卡片、搜索内容并安排复习。', ReviewCards),
   CanvasExportReader: entry('离线画布阅读器', reading, '阅读离线画布中的节点正文，操作阅读器的显示控件。', ExportReader),
   ProjectSwitcher: entry('画布项目切换器', start, '打开项目菜单，浏览两份样例画布及其管理操作。', Project),
   QuestionAttachments: entry('节点提问附件', attachments, '打开节点中的样例附件，编辑或移除文件。', () => <><QuestionAttachments nodeId={nodeId} /><ExampleFileHost files={[]} save={() => {}} /></>),
@@ -289,6 +301,9 @@ export const contentExamples: Record<string, Example> = {
   Table: entry('Markdown 表格', reading, '对照每条路线的长度和遮荫记录。', md('| 路线 | 长度 | 遮荫 |\n| --- | ---: | --- |\n| 河岸 | 180 m | 连续 |\n| 市集 | 120 m | 间断 |')),
   DigestBody: part('MaterialReader', '材料导读与页码引用', '点击导读中的页码标签，回到原文的位置。', 'button[aria-pressed]', '导读'),
   ImageFigure: entry('阅读器图片画幅', reading, '在阅读器中查看原图，调整缩放或框选局部。', ImageReader),
+  StudyDesk: part('StudyPanel', '课堂进度', '选择要学习的小节，查看已读状态和答题记录。', '[data-study-tab="progress"]'),
+  StudyCardEditor: part('StudyCards', '添加记忆卡片', '输入问题和答案，保存后加入复习。', '.study-card-heading button'),
+  StudyCardReview: part('StudyCards', '卡片复习', '先回忆，再显示答案并根据难度选择复习间隔。', '.study-card-review button'),
   ReaderOverlay: part('MaterialReader', '材料阅读面板', '切换原文与文本视图，在面板中滚动阅读。'),
   Output: part('NotebookCells', '笔记本执行结果', '对照代码单元和本地文件保存的输出值。'),
   PdfComment: part('PdfDocumentView', 'PDF 批注编辑器', '修改已有批注，保存或取消编辑。', '[data-pdf-comment-pin]'),

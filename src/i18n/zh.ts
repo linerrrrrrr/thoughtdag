@@ -1364,6 +1364,8 @@ export const zh: Record<keyof typeof en, string> = {
   'panel.response': '回答',
   'panel.more': '更多操作',
   // Material reader (the reading overlay)
+  'reader.study': '学习',
+  'reader.studyDue': '待复习',
   'reader.open': '阅读并提问',
   'reader.viewOriginal': '原版',
   'reader.conversation': '对话',

@@ -144,7 +144,7 @@ const chapterCache = new WeakMap<NonNullable<Attachment['docxChapters']>,
 /** DOCX import produces Markdown, while native revisions have plain text.
  * Resolve each boundary in the actual saved model copy. XML offsets and page
  * fractions are never valid offsets into either projection. */
-function docxChapterMarks(att: Attachment, source: string): OverviewRulerMark[] {
+export function docxChapterMarks(att: Attachment, source: string): OverviewRulerMark[] {
   const headings = att.docxChapters;
   if (!headings?.length) return [];
   const imported = att.editedText === undefined;

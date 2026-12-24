@@ -24,7 +24,7 @@ const browserChecks = [
   'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
   'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
   'test-selection-region-ui.mjs', 'test-selection-surface-ui.mjs', 'test-selection-properties-ui.mjs',
-  'test-tooltip-ui.mjs', 'test-canvas-creation-ui.mjs',
+  'test-tooltip-ui.mjs', 'test-study-ui.mjs', 'test-canvas-creation-ui.mjs',
   'test-edge-routing-settings-ui.mjs', 'test-canvas-connections-ui.mjs',
 ];
 export const sharedServer = new Set([
@@ -87,6 +87,8 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(core, 'lint', 'build', 'test-browser-storage.mjs', 'test:undo', 'test:backup', 'test-node-deletion.mjs', 'test:turn-context',
     'test-node-geometry.mjs', 'smoke', 'test-question-draft-surfaces-ui.mjs');
   add(hit(/^scripts\/fixtures\/browser-checks\.mjs$/), ...(ci ? browserChecks : sharedServer));
+  add(hit(/^src\/(?:components\/(?:Study|MaterialReader|NodeContextMenu)|lib\/study-)/, /^scripts\/test-study-/),
+    'test-study-source.mjs', 'test-study-tutor.mjs', 'test-study-course.mjs', 'test-study-cards.mjs', 'test-study-ui.mjs');
   add(hit(/^runtime\/(?:project|browser)-storage/, /^src\/lib\/disk-storage/, /^scripts\/test-project-storage-entry/, /^vite\.config\.ts$/),
     'test-project-storage-entry.mjs');
   add(workbench || hit(/^src\/(?:components\/.*\.tsx|design-system\/typography-registry\.json|App\.tsx)$/), 'storybook:check');
