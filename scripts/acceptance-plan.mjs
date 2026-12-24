@@ -16,6 +16,20 @@ export function uniqueChecks(checks) {
   return [...selected].filter(name => !included.has(name));
 }
 
+// Browser tests that share APP_URL. File and document jobs provision separate
+// hosts on GitHub, so only the local runner shares its server with those tests.
+const browserChecks = [
+  'smoke', 'test:layout-visibility', 'test:canvas-type-ui', 'test:spacing-ui', 'test:design-ui',
+  'test-attachment-menu-ui.mjs', 'test-question-draft-surfaces-ui.mjs', 'test-node-input-region-ui.mjs',
+  'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
+  'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
+  'test-selection-region-ui.mjs', 'test-selection-surface-ui.mjs', 'test-selection-properties-ui.mjs',
+  'test-tooltip-ui.mjs',
+];
+export const sharedServer = new Set([
+  ...browserChecks, 'test:file-links-ui', 'test-document-viewport-ui.mjs', 'test-pdf-document-ui.mjs', 'test-pdf-freeze-ui.mjs',
+]);
+
 export function planChecks(paths, { all = false, ci = false } = {}) {
   const files = paths.map(file => file.replaceAll('\\', '/').replace(/^\.\//, ''));
   const hit = (...patterns) => all || files.some(file => patterns.some(pattern => pattern.test(file)));
@@ -71,6 +85,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(!ci && hit(/^scripts\/(?:acceptance-plan|run-acceptance)/, /^\.github\/workflows\/acceptance\.yml$/), 'test:acceptance');
   add(core, 'lint', 'build', 'test-browser-storage.mjs', 'test:undo', 'test:backup', 'test-node-deletion.mjs', 'test:turn-context',
     'test-node-geometry.mjs', 'smoke', 'test-question-draft-surfaces-ui.mjs');
+  add(hit(/^scripts\/fixtures\/browser-checks\.mjs$/), ...(ci ? browserChecks : sharedServer));
   add(hit(/^runtime\/(?:project|browser)-storage/, /^src\/lib\/disk-storage/, /^scripts\/test-project-storage-entry/, /^vite\.config\.ts$/),
     'test-project-storage-entry.mjs');
   add(workbench || hit(/^src\/(?:components\/.*\.tsx|design-system\/typography-registry\.json|App\.tsx)$/), 'storybook:check');

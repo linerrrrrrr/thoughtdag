@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { planChecks } from './acceptance-plan.mjs';
+import { planChecks, sharedServer } from './acceptance-plan.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -41,17 +41,6 @@ if (values.github) {
 }
 if (values.plan || !checks.length) process.exit(0);
 
-// Only tests that read APP_URL share a server. Tests that provision a real
-// filesystem, document transport or production build keep their own fixtures.
-const sharedServer = new Set([
-  'smoke', 'test:layout-visibility', 'test:canvas-type-ui', 'test:spacing-ui', 'test:file-links-ui',
-  'test-attachment-menu-ui.mjs', 'test-question-draft-surfaces-ui.mjs', 'test-node-input-region-ui.mjs',
-  'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
-  'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-document-viewport-ui.mjs',
-  'test-pdf-document-ui.mjs', 'test-pdf-freeze-ui.mjs',
-  'test-question-revision-execution-ui.mjs', 'test-selection-region-ui.mjs', 'test-selection-surface-ui.mjs',
-  'test-tooltip-ui.mjs', 'test-selection-properties-ui.mjs', 'test:design-ui',
-]);
 const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
 const browser = [];
 delete process.env.APP_URL;
@@ -69,7 +58,12 @@ for (const name of checks) {
   const args = script ? [script] : [process.env.npm_execpath, 'run', name];
   const result = spawnSync(process.execPath, args, { stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  if (result.status !== 0) {
+    console.error('FAIL', name);
+    if (result.signal || name === 'build') process.exit(result.status ?? 1);
+    // A failed specialty test must not prevent the queued smoke and draft checks.
+    process.exitCode = 1;
+  }
 }
 if (browser.length) {
   const { runBrowserChecks } = await import('./fixtures/browser-checks.mjs');

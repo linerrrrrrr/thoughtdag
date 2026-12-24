@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { planChecks, uniqueChecks } from './acceptance-plan.mjs';
+import { planChecks, sharedServer, uniqueChecks } from './acceptance-plan.mjs';
 
 const enabled = plan => Object.keys(plan.jobs).filter(key => plan.jobs[key]);
 const gates = path => planChecks([path]).checks.filter(check => check.endsWith('-gate'));
@@ -29,6 +29,19 @@ test('an ordinary UI change retains the core without Office, benchmarks or multi
   }
   assert.deepEqual(gates('src/components/ui/Button.tsx'), []);
   assert.deepEqual(gates('src/design-system/settings-spacing.json'), []);
+});
+
+test('a shared browser fixture change covers its clients without duplicating dedicated CI hosts', () => {
+  const paths = ['scripts/fixtures/browser-checks.mjs'];
+  const local = planChecks(paths);
+  const ci = planChecks(paths, { ci: true });
+  assert.deepEqual(enabled(ci), ['core']);
+  for (const name of sharedServer) {
+    assert.equal(local.checks.filter(check => check === name).length, 1, name);
+    if (!name.endsWith('.mjs')) assert.match(scripts[name], /^node scripts\/[\w-]+\.mjs$/);
+  }
+  assert.ok(ci.checks.includes('test:design-ui') && ci.checks.includes('test-selection-properties-ui.mjs'));
+  assert.ok(!ci.checks.includes('test:file-links-ui') && !ci.checks.includes('test-document-viewport-ui.mjs'));
 });
 
 test('each negative gate follows its checker and shared gate wiring covers all four', () => {
