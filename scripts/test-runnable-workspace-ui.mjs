@@ -64,6 +64,7 @@ try {
   ]);
   await chooser.setFiles({ name: 'workspace-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Runnable workspace fixture') });
   await page.locator('[data-material-reader-close]').click();
+  await page.locator('[data-creation-trigger="code"]').click();
   await page.locator('[data-content-palette] [data-create-runnable="python"]').click();
   const nodeId = await page.evaluate(() => window.__store.getState().nodes.at(-1).id);
   const card = () => page.locator(`.react-flow__node[data-id="${nodeId}"] [data-runnable-node="python"]`);

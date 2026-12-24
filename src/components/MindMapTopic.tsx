@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
-import { useReactFlow, type NodeProps } from '@xyflow/react';
+import { useLayoutEffect, useRef } from 'react';
+import { topicAppearance } from '../lib/mind-map-geometry';
+import type { NodeProps } from '@xyflow/react';
 import { Minus, Plus } from 'lucide-react';
 import type { ThoughtNode } from '../types';
 import { useStore } from '../store';
@@ -10,7 +11,7 @@ import { useCanvasEditing } from '../lib/canvas-editing';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { CanvasConnectionLayout } from '../lib/edge-routing-context';
 import { addTopic, arrangeTopics, detachTopic, foldTopic, renameTopic, tintTopic, useTopicEdit } from '../lib/mind-map';
-import { foldedMindMapIds, mindMapBranchIds, mindMapIndex, mindMapRootId } from '../lib/mind-map-layout';
+import { mindMapIndex, mindMapRootId } from '../lib/mind-map-layout';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import MindMapToolbar from './MindMapToolbar';
 import './MindMapTopic.css';
@@ -20,9 +21,8 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
   const topic = data.mindMap!;
   const input = useRef<HTMLInputElement>(null);
   const editable = !isViewerMode && draggable !== false;
-  const active = useStore(s => s.selectedNodeId === id);
+  const active = useStore(s => s.selectedNodeId === id && s.selectedNodeIds.length === 1);
   const editing = useTopicEdit(s => s.id === id) && editable;
-  const flow = useReactFlow();
   const parent = useStore(s => mindMapIndex(s.edges).parent.get(id));
   const count = useStore(s => mindMapIndex(s.edges).children.get(id)?.length ?? 0);
   const layout = useStore(s => {
@@ -30,26 +30,6 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
     const root = mindMapRootId(s.edges, id);
     return s.nodes.find(n => n.id === root)?.data.mindMap?.layout;
   });
-  const arrange = (mode: 'left' | 'right' | 'both') => {
-    arrangeTopics(id, mode);
-    const { nodes, edges } = useStore.getState();
-    const tree = mindMapBranchIds(edges, mindMapRootId(edges, id));
-    const hidden = foldedMindMapIds(nodes, edges);
-    const visible = nodes.filter(node => tree.has(node.id) && !hidden.has(node.id));
-    const bounds = inputHost.current?.closest('.react-flow')?.getBoundingClientRect();
-    if (!bounds) return;
-    const zoom = flow.getZoom();
-    if (visible.some(node => {
-      const { x, y } = flow.flowToScreenPosition(node.position);
-      return x < bounds.left + 56 || x + (node.width ?? 184) * zoom > bounds.right - 32
-        || y < bounds.top + 100 || y + (node.height ?? 52) * zoom > bounds.bottom - 48;
-    })) {
-      // Fit just this tree. Moving unrelated cards or zooming in would
-      // disrupt the rest of the workspace.
-      void flow.fitView({ nodes: visible, maxZoom: zoom, padding: 0.2 });
-    }
-  };
-  const inputHost = useRef<HTMLDivElement>(null);
   const preview = useCanvasEditing(s => !!s.layoutPreview);
   const cancel = () => {
     if (useTopicEdit.getState().id === id) useTopicEdit.setState({ id: null });
@@ -69,9 +49,9 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
   const foldLabel = topic.folded ? (zh ? '展开分支' : 'Expand branch') : (zh ? '折叠分支' : 'Collapse branch');
   const showTools = editable && !editing && selected && active && !dragging && !preview;
   return <>
-  <div ref={inputHost} data-cursor={editable ? 'draggable' : 'neutral'} data-mindmap-topic data-node-id={id} data-type-surface="canvas-geometry"
+  <div data-cursor={editable ? 'draggable' : 'neutral'} data-mindmap-topic data-node-id={id} data-type-surface="canvas-geometry"
     data-root-topic={!parent || undefined} data-side={topic.side} data-topic-selected={selected || undefined}
-    className="mind-map-topic drag-handle" style={{ '--topic-color': topic.color } as CSSProperties}
+    className="mind-map-topic drag-handle" {...topicAppearance(topic)}
     onDoubleClick={event => {
       if (!(event.target as Element).closest('button, input, .react-flow__handle')) start();
     }}>
@@ -102,7 +82,7 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
     {showTools && <MindMapToolbar onAddChild={() => addTopic(id)} onAddSibling={parent ? () => addTopic(id, true) : undefined}
         onRename={start} onToggleFold={count ? () => foldTopic(id) : undefined}
         folded={!!topic.folded} onColor={color => tintTopic(id, color)} color={topic.color}
-        layout={layout ?? 'right'} onLayout={arrange}
+        layout={layout ?? 'right'} onLayout={mode => arrangeTopics(id, mode)}
         onDetach={parent ? () => detachTopic(id) : undefined} />
     }
   </>;

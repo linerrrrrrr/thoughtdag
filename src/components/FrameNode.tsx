@@ -165,7 +165,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-x-0 bottom-0 h-2.5" />
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-y-0 left-0 w-2.5" />
       <div data-frame-border className="drag-handle pointer-events-auto absolute inset-y-0 right-0 w-2.5" />
-      {!isViewerMode && <NodeResizeControls id={id} selected={selected} />}
+      {!isViewerMode && <NodeResizeControls id={id} selected={selected} frame />}
     </div>
   );
 }

@@ -39,13 +39,14 @@ const sameVersion = (a: ThoughtData, b: ThoughtData) => VERSION.every((k) => sam
 function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
   return a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
     && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
-    && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent);
+    && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent)
+    && same(a.heightBeforeFit, b.heightBeforeFit);
 }
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
   if (sameReadingSettings(live, target)) return live;
   return { ...live, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
-    fitContentHeight: target.fitContentHeight, lockAspectRatio: target.lockAspectRatio,
+    fitContentHeight: target.fitContentHeight, heightBeforeFit: target.heightBeforeFit, lockAspectRatio: target.lockAspectRatio,
     overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
     contentHeightIntent: target.contentHeightIntent };
 }

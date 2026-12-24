@@ -65,6 +65,38 @@ try {
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
 
+  test('topics resize their insets without inheriting material heights or affecting blank Markdown widths', () => {
+    const topic = { ...node('topic', 160, 120, { stepKind: 'markdown', mindMap: { color: '#123456' } }),
+      height: undefined, measured: { width: 160, height: 43 } };
+    const card = node('card', 560, 240, { stepKind: 'markdown' });
+    assert.equal(newNodeWidth([topic, card], 'markdown'), 560);
+    const [tall, other] = apply([topic, card], ['topic', 'card'], { height: 100 });
+    assert.equal(tall.height, undefined);
+    assert.equal(tall.data.mindMap.paddingY, 12);
+    assert.equal(effectiveNodeGeometry(tall).height, 55);
+    assert.equal(other.height, 120);
+    const [short] = apply([topic], ['topic'], { height: 1 });
+    assert.equal(short.data.mindMap.paddingY, 3);
+    assert.equal(effectiveNodeGeometry(short).height, 37);
+    const gesture = createResizeGesture([topic], 'top-left', new Set(['topic']));
+    const [next] = gesture.advance([topic], 10, 4);
+    assert.equal(next.width, 150);
+    assert.equal(next.data.mindMap.paddingY, 4);
+    assert.deepEqual(next.position, { x: 10, y: 4 });
+    assert.equal(next.data.overviewResizeHeight, undefined);
+    assert.deepEqual(gesture.advance([topic], -10, -4), [topic]);
+    const bottom = createResizeGesture([topic], 'bottom');
+    const live = new Map([[topic.id, topic]]);
+    let state = bottom.initial;
+    for (let i = 1; i <= 18; i++) {
+      state = bottom.project(state, live, 0, 2, { x: 0, y: 2 });
+      assert.equal(state.get(topic.id).height, 43 + 2 * Math.min(i, 6));
+      assert.equal(state.get(topic.id).node.data.mindMap.paddingY, Math.min(6 + i, 12));
+    }
+    state = bottom.project(state, live, 0, -2, { x: 0, y: -2 });
+    assert.equal(state.get(topic.id).node.data.mindMap.paddingY, 11);
+  });
+
   test('repeated content limits do not schedule another persisted write', () => {
     const writes = [];
     const store = makeStore({ setItem: (_name, value) => writes.push(value.state.nodes[0].height) });
@@ -528,6 +560,66 @@ try {
     assert.equal(locked.data.lockAspectRatio, true);
     assert.equal(apply(nodes, ['a'], { autoHeight: true })[0].data.fitContentHeight, undefined);
   });
+  test('golden ratio uses each saved width, respects minimum heights and leaves frames alone', () => {
+    const nodes = [node('a', 800, 300, { lockAspectRatio: true }), node('b', 600, 380, { stepKind: 'python' }),
+      node('m', 80, 250, { stepKind: 'markdown' }), node('f', 800, 600, { stepKind: 'frame' })];
+    const ids = nodes.map(n => n.id);
+    const preset = { heightPreset: 'goldenRatio' };
+    const next = apply(nodes, ids, preset);
+    assert.deepEqual(next.map(n => n.width), nodes.map(n => n.width));
+    assert.deepEqual(next.map(n => n.position), nodes.map(n => n.position));
+    assert.equal(next[0].data.lockAspectRatio, true);
+    for (const n of next.slice(0, 2)) assert.ok(Math.abs(n.width / n.height - (1 + Math.sqrt(5)) / 2) < 1e-10);
+    assert.equal(next[2].height, 120);
+    assert.equal(next[3], nodes[3]);
+    assert.equal(apply(next, ids, preset), next);
+    const resized = apply(next, ['a'], { width: 680 });
+    assert.equal(resized[0].height, next[0].height * .85);
+  });
+  test('mixed fits retain individual return heights, automatic sizing and live content across serialization', () => {
+    const toggle = { heightPreset: 'toggleFit' };
+    const first = { ...node('a', 620, 345, { lockAspectRatio: true, keepOverviewHeight: true,
+      contentHeightIntent: { content: 'saved', height: 345 } }), style: { height: '345px', width: 620 } };
+    const auto = { ...node('auto'), height: undefined, measured: { width: 600, height: 450 } };
+    const frame = node('f', 900, 900, { stepKind: 'frame' });
+    const ids = ['a', 'auto', 'f'];
+    const partial = apply([first, auto, frame], ['a'], toggle);
+    const fitted = apply(partial, ids, toggle);
+    assert.equal(fitted[0], partial[0]);
+    assert.equal(fitted[2], frame);
+    assert.equal(fitted[1].data.fitContentHeight, true);
+    const wider = apply(JSON.parse(JSON.stringify(fitted)), ['a'], { width: 740, y: 70 });
+    wider[0].data.response = 'new text';
+    const restored = apply(wider, ids, toggle);
+    assert.equal(restored[0].height, first.height);
+    assert.equal(restored[0].width, 740);
+    assert.equal(restored[0].position.y, 70);
+    assert.deepEqual(restored[0].style, first.style);
+    assert.equal(restored[0].data.response, 'new text');
+    assert.equal(restored[0].data.lockAspectRatio, true);
+    assert.equal(restored[0].data.keepOverviewHeight, true);
+    assert.deepEqual(restored[0].data.contentHeightIntent, first.data.contentHeightIntent);
+    assert.equal(restored[1].height, undefined);
+    assert.equal(restored[1].data.fitContentHeight, undefined);
+    assert.equal(restored[1].data.heightBeforeFit, undefined);
+    const legacy = { ...auto, data: { ...auto.data, fitContentHeight: true } };
+    assert.equal(apply([legacy], ['auto'], toggle)[0].data.fitContentHeight, undefined);
+  });
+  test('manual edits clear the return height and a cancelled drag preserves it', () => {
+    const toggle = { heightPreset: 'toggleFit' };
+    const fitted = apply([node('a', 600, 320)], ['a'], toggle);
+    const measured = [{ ...fitted[0], measured: { height: 800 } }];
+    const shorter = resizeSelectionBy(measured, measured, undefined, -100);
+    assert.equal(shorter[0].data.heightBeforeFit, undefined);
+    assert.equal(apply(apply(shorter, ['a'], toggle), ['a'], toggle)[0].height, 700);
+    const cancelled = restoreResizeGeometry(shorter[0], measured[0]);
+    assert.equal(apply([cancelled], ['a'], toggle)[0].height, 320);
+    for (const patch of [{ height: 400 }, { lockAspectRatio: true }, { heightPreset: 'goldenRatio' }]) {
+      const fixed = apply(measured, ['a'], patch)[0];
+      assert.equal(fixed.data.fitContentHeight, undefined);
+      assert.equal(fixed.data.heightBeforeFit, undefined);
+    }
+  });
   test('fitting a streaming node is undoable while its latest answer remains live', () => {
     const store = makeStore(), edges = [];
     const nodes = [node('a', 520, 350, { isLoading: true, lockAspectRatio: true })];
@@ -545,6 +637,13 @@ try {
     assert.equal(store.getState().nodes[0].height, undefined);
     assert.equal(store.getState().nodes[0].data.fitContentHeight, true);
     assert.equal(store.getState().nodes[0].data.response, 'new text');
+    store.getState().setSelectionGeometry(['a'], { heightPreset: 'toggleFit' });
+    assert.equal(store.getState().nodes[0].height, 350);
+    assert.equal(store.getState().nodes[0].data.response, 'new text');
+    store.getState().undo();
+    assert.equal(store.getState().nodes[0].data.heightBeforeFit.height, 350);
+    store.getState().redo();
+    assert.equal(store.getState().nodes[0].data.heightBeforeFit, undefined);
     const automatic = [{ ...nodes[0], height: undefined, data: { ...nodes[0].data, lockAspectRatio: false } }];
     store.setState({ nodes: automatic, history: [{ nodes: automatic, edges }], historyIndex: 0 });
     store.getState().setSelectionGeometry(['a'], { fitContentHeight: true });

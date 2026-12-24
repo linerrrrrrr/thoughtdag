@@ -505,23 +505,23 @@ try {
     }
     await resetCanvas();
   }
-  for (const [type,label] of [['markdown','新建 Markdown 节点'],['file','新建文件节点'],['frame','新建分区'],['ask','新建提问节点']]) {
+  for (const [type,label] of [['markdown','新建 Markdown 节点'],['file','空文档节点'],['frame','新建分区'],['ask','新建提问节点']]) {
     const name='palette:'+type;
     if (!wants(name)) continue;
     const rendered = await q('.react-flow__node[data-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.id));
     const ids = [...rendered,...groups.flatMap(group=>[...group.nodeIds,group.frameId])];
-    await q('[data-content-palette]').getByRole('button',{name:new RegExp('^'+label)}).click();
+    if (type === 'file') await q('[data-creation-trigger="document"]').click();
+    await q('[data-content-palette]').getByRole(type === 'file' ? 'menuitem' : 'button',{name:new RegExp('^'+label)}).click();
     const id=await page.waitForFunction(ids=>Array.from(document.querySelectorAll('.react-flow__node[data-id]'),n=>n.dataset.id).find(id=>!ids.includes(id)),ids);
     const nodeId=await id.jsonValue();
     await focus(nodeId,true);
     await scan(name,{scope:'.react-flow__node[data-id="'+nodeId+'"]',grid:false,expectedNode:nodeId});
   }
-  const runKinds = await q('[data-create-runnable]').evaluateAll(items=>items.map(el=>el.dataset.createRunnable));
-  assert.ok(runKinds.length,'The canvas must offer runnable nodes');
-  for (const kind of runKinds) {
+  for (const kind of ['python','notebook-cell','cli']) {
     const name='runnable:'+kind;
     if (filter && !filter.test(name)) continue;
     await focus('branch-river',true);
+    await q('[data-creation-trigger="code"]').click();
     await q('[data-create-runnable="'+kind+'"]').click();
     const created=q('[data-runnable-node="'+kind+'"]').last();
     await created.waitFor();

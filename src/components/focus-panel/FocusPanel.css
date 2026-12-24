@@ -135,10 +135,15 @@
   scrollbar-gutter: stable;
 }
 
-.focus-panel-prelude > [data-agent-session-line],
-.focus-panel-prelude > [data-handoff-line] {
-  width: calc(100% - var(--spacing-surface-inset) * 2);
-  margin: 0 auto var(--spacing-related);
+.focus-question-section > :is([data-agent-session-line], [data-handoff-line]) {
+  flex: none;
+  margin-bottom: var(--spacing-related);
+}
+
+/* In short panes the session details can scroll out of the editor's way. */
+.focus-panel-conversation [data-question-editing]:has([data-agent-session-line], [data-handoff-line]) {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .focus-panel-content--split .focus-question-section,
@@ -175,9 +180,13 @@
   gap: 4px;
 }
 
+.focus-user-message,
+.focus-panel-shell .activity-user-message {
+  max-width: 90%;
+}
+
 .focus-user-message {
   width: fit-content;
-  max-width: 90%;
   padding: var(--spacing-section-gap) var(--spacing-surface-inset);
   border-radius: var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);
   background: var(--conversation-user-bg, var(--color-wash));
@@ -266,5 +275,6 @@
 
 @container (max-width: 420px) {
   .focus-panel-header-actions [data-model-picker-trigger] { max-width: 88px; }
-  .focus-user-message { max-width: 94%; }
+  .focus-user-message,
+  .focus-panel-shell .activity-user-message { max-width: 94%; }
 }

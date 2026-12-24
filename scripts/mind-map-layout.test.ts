@@ -31,6 +31,16 @@ test('layout from a descendant anchors the root and spaces variable subtrees aro
   assert.deepEqual(layoutMindMap(result, links, 'e'), result);
 });
 
+test('a spacing preset belongs to one root and applies to future descendants', () => {
+  const nodes = ['a','b','c','d','e','other'].map(id => topic(id));
+  nodes[0].data.mindMap!.spacing = 'compact';
+  const [a,b,,d,e,other] = layoutMindMap(nodes, links, 'e');
+  assert.equal(b.position.x - a.position.x - a.width!, 128);
+  assert.equal(d.position.x - b.position.x - b.width!, 80);
+  assert.equal(e.position.y - d.position.y - d.height!, 36);
+  assert.equal(other, nodes[5]);
+});
+
 test('explicit left and balanced layouts persist and never split a branch', () => {
   const nodes = ['a','b','c','d','e'].map(id => topic(id));
   const left = layoutMindMap(nodes, links, 'b', 'left');

@@ -12,8 +12,8 @@ export type NodeDetailScope = { kind: 'canvas' } | { kind: 'nodes'; nodes: Thoug
 
 export function nodeDetailScope(selection: CanvasSelection): NodeDetailScope {
   if (!selection.hasSelectionContext) return { kind: 'canvas' };
-  if (!selection.nodes.length) return { kind: 'unavailable' };
-  return { kind: 'nodes', nodes: selection.nodes };
+  const nodes = selection.nodes.filter(node => !node.data.mindMap);
+  return nodes.length ? { kind: 'nodes', nodes } : { kind: 'unavailable' };
 }
 
 /** A node lock wins over the global preference; automatic detail keeps hysteresis. */
@@ -30,7 +30,7 @@ export function setNodeDetail(nodeIds: string | readonly string[], detailLevel?:
   const state = useStore.getState();
   let changed = false;
   const nodes = state.nodes.map(node => {
-    if (!targets.has(node.id) || isFrameNode(node) || node.data.detailLevel === detailLevel) return node;
+    if (!targets.has(node.id) || isFrameNode(node) || node.data.mindMap || node.data.detailLevel === detailLevel) return node;
     changed = true;
     return { ...node, data: { ...node.data, detailLevel } };
   });

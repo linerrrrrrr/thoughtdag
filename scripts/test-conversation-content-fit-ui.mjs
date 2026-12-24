@@ -64,9 +64,11 @@ const metrics = () => node().evaluate(el => {
   };
   const question = pane('data-conversation-split-question'), answer = pane('data-conversation-split-answer');
   const line = split.querySelector('[data-conversation-divider]').offsetHeight;
+  // Docked question actions occupy their own row outside both scroll panes.
+  const tools = split.querySelector('[data-split-question-tools]').offsetHeight;
   const chrome = root.offsetHeight - split.offsetHeight;
-  return { outer: root.offsetHeight, split: split.offsetHeight, chrome, line, question, answer,
-    fullContentCap: Math.ceil(chrome + question.content + answer.content + line) + 1 };
+  return { outer: root.offsetHeight, split: split.offsetHeight, chrome, line, tools, question, answer,
+    fullContentCap: Math.ceil(chrome + question.content + answer.content + line + tools) + 1 };
 });
 const seed = async ({ question = shortQuestion, answer = longAnswer, height, styleHeight, ratio = .85, activity = true } = {}) => {
   await page.evaluate(({ id, question, answer, height, styleHeight, ratio, activity }) => {
@@ -114,7 +116,7 @@ try {
       const name = `short-question-${ratio}-${height ?? 'natural'}`;
       measurements.push({ name, ratio, height, storedHeight: (await read()).height, ...measured });
       if (measured.question.height > measured.question.content + 1) failures.push(`${name}: question pane ${measured.question.height}px exceeds its ${measured.question.content}px content`);
-      if (measured.answer.height < measured.split - measured.line - measured.question.content - 2) failures.push(`${name}: freed question space was not assigned to the answer`);
+      if (measured.answer.height < measured.split - measured.line - measured.tools - measured.question.content - 2) failures.push(`${name}: freed question space was not assigned to the answer`);
       if (measured.outer > measured.fullContentCap + 2) failures.push(`${name}: outer ${measured.outer}px exceeds sum-content cap ${measured.fullContentCap}px`);
       if (height === 1200 && ratio === .85) {
         await page.mouse.move(1000, 1100);

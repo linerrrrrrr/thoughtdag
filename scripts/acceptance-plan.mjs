@@ -24,7 +24,8 @@ const browserChecks = [
   'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
   'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
   'test-selection-region-ui.mjs', 'test-selection-surface-ui.mjs', 'test-selection-properties-ui.mjs',
-  'test-tooltip-ui.mjs',
+  'test-tooltip-ui.mjs', 'test-canvas-creation-ui.mjs',
+  'test-edge-routing-settings-ui.mjs', 'test-canvas-connections-ui.mjs',
 ];
 export const sharedServer = new Set([
   ...browserChecks, 'test:file-links-ui', 'test-document-viewport-ui.mjs', 'test-pdf-document-ui.mjs', 'test-pdf-freeze-ui.mjs',
@@ -102,6 +103,9 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   const settings = shared || hit(/^(?:src\/(?:components\/ui\/.*(?:Settings|ConnectionSection)|design-system\/settings-spacing)|scripts\/test-(?:settings-spacing-ui|agent-api-connections-ui))/);
   const cursor = shared || hit(/^(?:runtime\/design-system\/cursors\.css|scripts\/(?:check-cursors|test-.*cursor)|src\/lib\/.*cursor)/);
   add(ui || hit(/^scripts\/test-layout-visibility/), 'test:layout-visibility');
+  add(shared || hit(/^src\/components\/(?:CanvasCreationMenu|ContentNode|ui\/(?:CodeSettings|SettingsNavigation))\.tsx$/,
+    /^src\/lib\/(?:runnable-preferences|content|content-icons|menu-keyboard|canvas-insertion)\.ts$/,
+    /^scripts\/test-canvas-creation-ui/), 'test-canvas-creation-ui.mjs');
   add(settings, 'test:spacing-ui', 'test-agent-api-connections-ui.mjs');
   add(canvas || hit(/^(?:src\/components\/(?:Question|NodeConnection)|scripts\/test-node-input-region)/), 'test-node-input-region-ui.mjs');
   add(canvas || hit(/^(?:src\/design-system\/typography|scripts\/test-canvas-type-scale)/), 'test:canvas-type-ui');
@@ -129,6 +133,11 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(hit(/^src\/components\/ui\/GlobalTooltip/, /^scripts\/test-tooltip-/), 'test-tooltip-ui.mjs');
   add(hit(/^(?:src\/(?:lib\/.*deletion|store\/.*(?:graph|deletion)|components\/NodeContextMenu)|scripts\/test-node-deletion)/), 'test:node-deletion');
   add(hit(/^(?:src\/lib\/(?:edge-|arrange-selection)|src\/components\/(?:ThoughtEdgeView|Edge|Connection)|scripts\/test-edge-)/), 'test:edge-routing');
+  add(hit(/^src\/components\/(?:Edge(?:RoutingControls|CurvePreview|AvoidancePreview)|CanvasLayout(?:Choices|Panel)|CanvasSettingSwitch|ui\/WorkspaceSettings)\./,
+    /^src\/lib\/edge-(?:routing-|path|anchors|port-selection)/, /^scripts\/(?:test-edge-routing-settings-ui|fixtures\/edge-path-assertions)/),
+    'test-edge-routing-settings-ui.mjs');
+  add(hit(/^scripts\/(?:test-canvas-connections-ui|fixtures\/edge-path-assertions)/, /^src\/components\/(?:ConnectionProperties|EdgeInspectorControls)\./),
+    'test-canvas-connections-ui.mjs');
   add(hit(/^src\/(?:lib\/edge-(?:path|anchors)|components\/(?:ThoughtEdgeView|NodeConnectionHandles))/,
     /^scripts\/test-edge-port-routing/), 'test:edge-routing:ui');
   add(hit(/^(?:runtime\/node-run(?:ner|-http)|src\/(?:components\/RunnableNode|lib\/node-run)|scripts\/test-(?:node-runner|runnable-nodes))/), 'test:runnable-nodes');

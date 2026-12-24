@@ -36,9 +36,18 @@ After arriving, continue the conversation directly or choose **Summarize to a Ma
 
 Use search and keyboard navigation below when you know the target. Use **Continue last thread** when you are returning after a break and want to resume where the work last changed.
 
+## Create documents and code from the left toolbar
+
+The left toolbar ends with **New frame**, **Documents**, and **Code**. The last two are also available on an empty canvas. Each opens a vertical menu. Click a creation option for automatic placement or drag it to a specific spot on the canvas.
+
+- In **Documents**, choose **Empty document node** to add an existing file later. **New DOCX document**, **New XLSX workbook**, and **New PPTX presentation** each create a node with a blank file. The last item, **Document settings**, opens **Office documents**.
+- In **Code**, choose a Python script, Notebook cell, or CLI command. Creating a node never runs it. The last item, **Code settings**, opens **Code execution**. Choose a default interpreter for new Python scripts and Notebook cells there. Existing nodes keep their settings.
+
+With a button focused, press → or ↓ to open its menu. Move with ↑ and ↓ and press Enter to choose an item. Esc or ← closes the menu and returns focus to its button. Press Esc during a drag to cancel creation.
+
 ## Run code on the canvas
 
-Choose **Python script**, **Notebook cell**, or **CLI command** on an empty canvas or in the left toolbar. Edit and save the source, then click **Run** when ready. The desktop app and the local development server execute in the current canvas’s working directory. Scripts and cells require a local Python 3 installation.
+After creating a node from the **Code** menu, edit and save the source, then click **Run** when ready. The desktop app and the local development server execute in the current canvas’s working directory. Scripts and cells require a local Python 3 installation.
 
 - Each Python script starts a fresh process. Notebook cells on the same canvas share Python variables in execution order and display their last expression. Run `x = 6` in one cell and `x * 7` in another to see `42`.
 - CLI nodes start with `tree`. Use `tree -L 2` for two levels, `tree "Project files" -L 2` for a specific folder, or `pwd` to see the current path. Other commands use PowerShell on Windows and the system sh on macOS and Linux.
@@ -62,11 +71,16 @@ Open **Layout** in the upper-right toolbar and choose the scope, method, directi
 
 Turn on **Fixed input area** under **Settings → Node display**. Choose **Source sidebar**, **Top source bar**, or **Input dock** to place the sources beside, above, or outside the conversation. Upstream turns and linked canvas files share one input port, and continuations use a separate output. **Show attachment sources** controls which source details appear on the card.
 
-Open **Settings → Connection routing** in the upper-right toolbar. Choose **Curve** or **Elbow** as the **Default path** for this device. Each connection uses its own saved path first, then its source node’s layout setting, then this default.
+Choose the **Default path** in **Settings → Connection routing**. Changes apply immediately to all canvases on this device. To change one connection, select it and choose its **Path** in **Selection properties**. A connection with no individual path uses its source node’s **Layout path**, then the device default.
 
-Choose **Curve** to adjust **Straight lead length**, **Endpoint perpendicularity**, and **Curve bend** together. Connections always meet node edges at right angles. Lead length sets how far each end runs straight. At zero, the curve starts at the port. Lower perpendicularity makes the curve turn sooner. Curve bend adjusts the middle of the connection. In the preview, small solid dots mark where the straight segments meet the curve. Dashed lines and open circles show how far the curve follows the direction of each port.
+**Example layout** changes only the preview. Try **Offset** to see the bend, **Near level** for a small height difference and **Stacked** for a straight vertical connection. On the canvas, wires follow their ports during a drag. Releasing the node lets the router pick better sides. Mind map branches can connect vertically without changing parentage or context.
 
-Choose **Elbow** to adjust lead length and corner radius. Turn on **Avoid nodes** to see how the selected path goes around a node and adjust its clearance. Leads shorten in tight spaces. Turning avoidance off hides its controls and preserves its value.
+- With **Curve**, increase **Curve bend** for a stronger bend in the middle. Higher **Turn timing** values delay the turn. The line always meets the node edge at a right angle.
+- With **Elbow**, set **Corner radius** to zero for sharp corners.
+- **Straight length at each end** applies to both paths. Zero allows the turn to start at the port. Tight spaces shorten the straight sections while preserving the requested length.
+- Turn on **Avoid other nodes** to adjust **Clearance**. The gap can shrink in tight spaces. With avoidance off, lines may cross other nodes.
+
+Empty or out-of-range fields keep the last valid value active. Reopen Settings in the same session to continue editing. **Reset routing** restores all device routing preferences, including hidden fields, and clears incomplete entries on this page. It preserves individual paths and saved layout choices.
 
 When a node marquee encloses a frame and all its contents, arranging the selection includes that frame. The frame moves and fits its contents, working from the innermost frame outward. When the marquee covers only part of a frame, selected cards stay within its existing bounds. Outside cards clear the frames, including empty ones. You can also select a frame directly to arrange its contents, or choose the whole canvas. Each applied layout is one undo step.
 
@@ -116,9 +130,11 @@ Mixed node/frame selections show counts and a **Nodes / Frames** scope switch. G
 
 Left-drag on empty canvas space to fully enclose nodes. Ctrl / Cmd / Shift-click adds or removes objects, and modifier-drag adds another rectangle to the current selection. A plain marquee replaces the selection. Ctrl / Cmd+A selects all selectable nodes; Tab / Shift+Tab cycles objects while the canvas has focus. Text fields retain normal editing and form navigation.
 
-Selecting one or more objects opens **Object format** below the toolbar to adjust node geometry. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Use a node's book button or **View details** context-menu action to open its reader. Each panel names its own target; narrow windows stack them with independent scrolling.
+Select one or more nodes to adjust their size and position in the **Selection properties** panel on the right. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Use a node's book button or **View details** context-menu action to open its reader. Each panel names its own target. Narrow windows stack them with independent scrolling.
 
-**Size** edits width and height in canvas pixels, independently of zoom. Lock aspect ratio couples the other dimension to the node's current ratio, including manual resize handles. Mixed values are shown for a multi-selection: editing an axis updates each selected node, with locked nodes preserving their individual ratios. Dimensions and ratio locks are saved with the canvas.
+Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas. Choose **1.618∶1** below the checkbox to keep each node’s width and set its height to match that ratio, subject to the minimum height.
+
+Choose **Show full answer** or double-click a node's bottom edge to fit its content. Use **Restore height** or double-click the bottom edge again to return to the previous fixed or automatic height and lock setting. Code nodes can fit both code and output. Setting a height manually, locking the ratio again or choosing **1.618∶1** ends fitting.
 
 **Position** edits the top-left X and Y coordinates for a single object. Multi-selection has no shared coordinate fields. Moving a linked frame carries its contents; resizing a frame changes only its bounds. Size and position share one edit boundary: Tab inside it does not commit, Enter or leaving the boundary commits one undoable operation, and Escape discards the draft.
 

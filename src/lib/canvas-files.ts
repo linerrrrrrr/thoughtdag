@@ -8,6 +8,7 @@ import { canvasFiles, type CanvasFileEntry, type FileBinding } from './managed-d
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { newNodeWidth } from './node-geometry';
 import { placeNewNodes } from './layout';
+import type { InsertionTarget } from './canvas-insertion';
 import { officeFormat, officeMime } from './office-formats';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
@@ -50,7 +51,7 @@ export function readTreeDrag(transfer: DataTransfer, canvasId: string): TreeDrag
 
 /** Bind the existing disk entry before publishing the node so the background
  * synchronizer never materializes a second copy during import. */
-export async function placeTreeFile(canvasId: string, path: string, position: { x: number; y: number }, options: {
+export async function placeTreeFile(canvasId: string, path: string, position: InsertionTarget, options: {
   displayName?: string;
   findRoom?: boolean;
   assertCurrent?: () => void;
@@ -80,7 +81,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
   const file = new File([decodeBytes(base64)], name, { type });
   let published: Promise<ThoughtNode | undefined> | undefined;
   let attached: ThoughtNode | undefined;
-  const node = buildContentNode('file', position, { displayName: options.displayName });
+  const node = buildContentNode('file', typeof position === 'function' ? { x: 0, y: 0 } : position, { displayName: options.displayName });
   function publish(attachment: Attachment) {
     if (!assertActive()) return false;
     node.data.attachments = [{ ...attachment, treePath: path, nodeFileRevision: revision }];
@@ -91,8 +92,10 @@ export async function placeTreeFile(canvasId: string, path: string, position: { 
       }
       const graph = store.getState();
       graph.pushHistory();
-      const nodes = [...graph.nodes, { ...node, width: newNodeWidth(graph.nodes, 'file') }];
-      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], position) : nodes);
+      const card = { ...node, width: newNodeWidth(graph.nodes, 'file') };
+      if (typeof position === 'function') card.position = position(card, graph.nodes);
+      const nodes = [...graph.nodes, card];
+      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], card.position) : nodes);
       graph.pushHistory();
       attached = store.getState().nodes.find(item => item.id === node.id);
       fileTreeChanged();

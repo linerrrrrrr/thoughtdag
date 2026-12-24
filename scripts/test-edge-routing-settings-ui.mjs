@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { samePath } from './fixtures/edge-path-assertions.mjs';
 import { clickSettingsBackdrop, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
@@ -17,6 +18,8 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ viewport: { width: 1760, height: 1100 }, locale: 'zh-CN', reducedMotion: 'reduce' });
 const page = await context.newPage();
 page.setDefaultTimeout(12000);
+// The shared development server may still be transforming the initial canvas.
+page.setDefaultNavigationTimeout(120000);
 const checks = [], errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
@@ -77,6 +80,7 @@ const routing = () => page.evaluate(() => ['curve', 'orthogonal'].map(id => {
 const paths = async () => (await routing()).map(edge => edge.d);
 const preview = kind => item('routing-' + kind + '-preview');
 const routeMode = value => item('routing-mode').locator(`input[value="${value}"]`);
+const scene = value => item('routing-scene').locator(`input[value="${value}"]`);
 const previewPath = kind => preview(kind).locator('[data-preview-route]').getAttribute('d');
 const previewClearance = () => preview('avoidance').evaluate(svg => {
   const path = svg.querySelector('[data-preview-route]');
@@ -124,7 +128,7 @@ const sameViewport = (before, after, message) => {
   for (const key of ['x', 'y', 'zoom']) assert.ok(Math.abs(before[key] - after[key]) < 0.001, `${message}: ${key}`);
 };
 const ready = async () => {
-  await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
+  await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated(), null, { timeout: 120000 });
   await page.evaluate(() => {
     window.__routingImport = path => {
       const loaded = [...performance.getEntriesByType('resource')].reverse()
@@ -219,20 +223,48 @@ try {
     assert.equal(await panel.getByRole('img', { name: /\S/ }).and(preview(kind)).count(), 1, kind + ' preview has an accessible name');
     assert.equal(await preview(kind).locator('text:visible').count(), 0, kind + ' preview contains only the diagram');
   }
-  for (const name of ['曲线弯曲', '直线引出长度', '端点垂直度', '避让距离']) {
+  for (const name of ['中段弯曲程度', '两端直线长度', '转弯时机', '避让距离']) {
     assert.equal(await panel.getByRole('spinbutton', { name, exact: true }).isVisible(), true, name + ' keeps its field label');
+    const slider = panel.getByRole('slider', { name, exact: true });
+    assert.ok(await slider.evaluate(el => document.getElementById(el.getAttribute('aria-describedby'))?.innerText.trim()));
   }
   assert.equal(await panel.getByRole('slider').count(), 4, 'each routing value has one slider');
   const initialAvoidancePath = await previewPath('avoidance');
   const initialCurvePath = await previewPath('curve');
   const field = 'endpoint-perpendicularity';
   const sampleSelector = '[data-routing-curve-preview] [data-preview-route]';
+  assert.equal(await item('routing-reset').isDisabled(), true);
+  const prefsBeforeScenes = await storedPreferences();
+  const canvasBeforeScenes = await paths();
+  await scene('offset').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await scene('shallow').isChecked());
+  assert.notEqual(await previewPath('curve'), initialCurvePath);
+  assert.equal(await preview('curve').getAttribute('data-preview-out'), 'right');
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await scene('stacked').isChecked());
+  assert.equal(await preview('curve').getAttribute('data-preview-out'), 'bottom');
+  assert.equal(await preview('curve').getAttribute('data-preview-in'), 'top');
+  assert.ok(await page.locator(sampleSelector).evaluate(path => {
+    const length = path.getTotalLength();
+    return Math.abs(length - (path.getPointAtLength(length).y - path.getPointAtLength(0).y)) < 0.01;
+  }), 'stacked topics keep a straight vertical connection');
+  assert.ok(await item('routing-shortened').isVisible(), 'the preview distinguishes available space from the requested value');
+  assert.equal(await chosen('lead-length'), '28');
+  await panel.screenshot({ path: output + '/stacked.png' });
+  await item('routing-scene').locator('label:has(input[value="offset"])').click();
+  assert.equal(await item('routing-shortened').count(), 0);
+  assert.equal(await previewPath('curve'), initialCurvePath);
+  assert.deepEqual(await storedPreferences(), prefsBeforeScenes);
+  (await paths()).forEach((path, index) => samePath(path, canvasBeforeScenes[index], 'previewing does not change canvas paths'));
+  assert.deepEqual(await graph(), originalGraph);
+  check('example layouts choose real ports without writing preferences, positions or history');
   await choose(field, '50');
   await expectNormalEnds(28, sampleSelector);
   assert.equal(await chosen('lead-length'), '28');
   assert.notEqual(await previewPath('avoidance'), initialAvoidancePath, 'the curve changes near both ends of a detour');
   assert.notEqual((await paths())[0], defaults[0].d);
-  assert.equal((await paths())[1], defaults[1].d, 'perpendicularity leaves the explicit elbow unchanged');
+  samePath((await paths())[1], defaults[1].d, 'perpendicularity leaves the explicit elbow unchanged');
   await choose(field, '100');
   assert.equal(await previewPath('curve'), initialCurvePath);
   assert.equal(await previewPath('avoidance'), initialAvoidancePath);
@@ -250,7 +282,7 @@ try {
   assert.match(await previewPath('avoidance'), /L/, 'the avoidance diagram shows the selected elbow route');
   const elbows = await paths();
   assert.match(elbows[0], /L/, 'an edge without an explicit route adopts the selected default');
-  assert.equal(elbows[1], defaults[1].d, 'an explicitly styled edge keeps its route');
+  samePath(elbows[1], defaults[1].d, 'an explicitly styled edge keeps its route');
   assert.deepEqual(await graph(), originalGraph, 'changing the device default preserves graph and history');
   await choose('avoid', 'off');
   assert.equal(await panel.getByRole('slider').count(), 2, 'elbow mode retains its lead and corner controls with avoidance off');
@@ -274,7 +306,7 @@ try {
   assert.equal(await routeMode('curve').isChecked(), true);
   assert.equal(await previewPath('curve'), initialCurvePath);
   assert.equal(await previewPath('avoidance'), initialAvoidancePath);
-  assert.equal((await paths())[0], defaults[0].d, 'selecting Curve restores the inherited curve');
+  samePath((await paths())[0], defaults[0].d, 'selecting Curve restores the inherited curve');
   check('the default path selector updates inherited edges and the diagrams, and collapsed sections hide their controls');
   const clearanceRange = item('routing-clearance').locator('input[type="range"]');
   assert.equal(await clearanceRange.getAttribute('min'), '8');
@@ -380,6 +412,9 @@ try {
   await clearanceInput.fill('65');
   assert.equal(await previewPath('avoidance'), widePreviewPath, 'an invalid distance keeps the last valid sample path');
   assert.equal(await clearanceInput.getAttribute('aria-invalid'), 'true');
+  const error = item('routing-clearance').locator('[data-invalid]');
+  assert.ok(await error.isVisible());
+  assert.match(await error.innerText(), /8.*64.*48 px/);
   await item('settings-panel').screenshot({ path: output + '/zh-invalid.png' });
   assert.equal((await storedPreferences()).obstacleClearance, 48, 'invalid clearance never replaces the last valid setting');
   assert.equal(await clearanceRange.inputValue(), '48', 'the slider shows the last effective value while text is invalid');
@@ -442,13 +477,15 @@ try {
   const canvasTurns = [], previewTurns = [];
   for (const value of [0, 50, 100]) {
     await choose(field, String(value));
+    await settled();
     canvasTurns.push(await expectNormalEnds(48));
     previewTurns.push(await expectNormalEnds(48, sampleSelector));
     assert.equal(await chosen('lead-length'), '48');
     assert.equal((await paths())[1], ledElbow);
   }
   for (const [early, medium, late] of [canvasTurns, previewTurns]) {
-    assert.ok(early > medium && medium > late, 'higher perpendicularity delays the turn without rotating the lead');
+    assert.ok(early > medium && medium > late,
+      `higher perpendicularity delays the turn without rotating the lead (${early}, ${medium}, ${late})`);
   }
   await choose(field, '50');
   await panel.screenshot({ path: output + '/combined-zh.png' });
@@ -475,6 +512,7 @@ try {
   const freeTurns = [];
   for (const value of [100, 0, 50]) {
     await choose(field, String(value));
+    await settled();
     freeTurns.push(await expectNormalEnds(0));
     await expectNormalEnds(0, sampleSelector);
   }
@@ -587,8 +625,9 @@ try {
     assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y + bounds.height <= height + 1,
       lang + '/' + theme + '/' + width + ': routing card fits viewport');
     const fields = item('routing-settings');
-    const groups = ['routing-mode', 'routing-curve-preview', 'routing-curvature', 'routing-lead-length', 'routing-endpoint-perpendicularity',
+    const groups = ['routing-reset', 'routing-mode', 'routing-scene', 'routing-curve-preview', 'routing-curvature', 'routing-endpoint-perpendicularity', 'routing-lead-length',
       'routing-avoid', 'routing-avoidance-preview', 'routing-clearance'];
+    await panel.screenshot({ path: output + '/top-' + lang + '-' + theme + '-' + width + '.png' });
     for (const group of groups) {
       const control = item(group);
       await control.scrollIntoViewIfNeeded();
@@ -606,6 +645,41 @@ try {
     await item('settings-panel').waitFor({ state: 'detached' });
   }
   check('both languages and themes keep live settings reachable on wide and narrow screens');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(async () => (await window.__routingImport('/src/i18n/index.ts')).useI18n.getState().setLang('zh'));
+  await open();
+  const beforeReset = await graph();
+  await choose('curvature', '100');
+  await choose(field, '0');
+  await choose('lead-length', '10');
+  await choose('avoid', 'off');
+  await item('routing-scene').locator('label:has(input[value="shallow"])').click();
+  await panel.locator('[data-preview-scene="shallow"]').waitFor();
+  const shallowTangents = await page.locator(sampleSelector).evaluate(path => {
+    const [first, second] = path.getAttribute('d').match(/C[^CML]+/g).map(s => s.slice(1).trim().split(/[ ,]+/).map(Number));
+    const [, , x1, y1, x, y] = first;
+    const mid = path.getTotalLength() / 2, a = path.getPointAtLength(mid - 1), b = path.getPointAtLength(mid + 1);
+    return [(y - y1) / (x - x1), (second[1] - y) / (second[0] - x), (b.y - a.y) / (b.x - a.x)];
+  });
+  assert.ok(shallowTangents.every(slope => slope < 0 && slope > -0.5),
+    'the near-level sample must rise gently on both sides of the midpoint: ' + shallowTangents);
+  await panel.screenshot({ path: output + '/shallow-full.png' });
+  await curvatureInput.fill('');
+  await item('routing-mode').locator('label:has(input[value="orthogonal"])').click();
+  await choose('corner-radius', '45');
+  assert.ok(await scene('shallow').isChecked());
+  await panel.screenshot({ path: output + '/elbow.png' });
+  await item('routing-reset').click();
+  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', curvature: 0.25, endpointPerpendicularity: 1,
+    leadLength: 28, avoidObstacles: true, obstacleClearance: 20, cornerRadius: 12 });
+  assert.equal(await item('routing-reset').isDisabled(), true);
+  assert.equal(await chosen('curvature'), '25');
+  assert.deepEqual(await graph(), beforeReset);
+  await close();
+  await open();
+  assert.ok(await scene('offset').isChecked(), 'sample layout is local to the open page');
+  assert.equal(await chosen('curvature'), '25', 'reset removes hidden incomplete inputs');
+  check('reset covers hidden routing values and drafts without modifying the graph');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

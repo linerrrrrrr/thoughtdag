@@ -1,63 +1,61 @@
-import { Position } from '@xyflow/react';
-import { useId } from 'react';
-import { useT } from '../i18n';
-import { routeMeasuredEdge, type EdgeRouteMode, type EdgeRoutingSettings } from '../lib/edge-path-geometry';
+import { useId, useMemo } from 'react';
+import { fmt, useT } from '../i18n';
+import type { EdgeRouteMode, EdgeRoutingSettings } from '../lib/edge-path-geometry';
+import { routingExample, type RoutingScene } from '../lib/edge-routing-examples';
 
-const start = { x: 48, y: 18 };
-const end = { x: 232, y: 110 };
-const cards = [{ id: 'source', x1: 2, y1: 6, x2: 48, y2: 30 }, { id: 'target', x1: 232, y1: 98, x2: 278, y2: 122 }];
-
-export default function EdgeCurvePreview({ settings, routeMode = 'curve' }: {
-  settings: EdgeRoutingSettings; routeMode?: Exclude<EdgeRouteMode, 'auto'>;
+export default function EdgeCurvePreview({ settings, routeMode = settings.defaultRoute, scene = 'offset' }: {
+  settings: EdgeRoutingSettings; routeMode?: Exclude<EdgeRouteMode, 'auto'>; scene?: RoutingScene;
 }) {
   const t = useT();
   const descriptionId = useId();
-  const route = routeMeasuredEdge(start.x, start.y, Position.Right, end.x, end.y, Position.Left,
-    'source', 'target', routeMode, cards, settings);
-  // Read the realized leads, including any shortening in this small diagram.
-  const segments = (route.path.match(/[MLCQ][^MLCQ]*/g) ?? []).map(segment => ({
+  const { boxes, path, start, end, sourceSide, targetSide } = useMemo(
+    () => routingExample(scene, { ...settings, defaultRoute: routeMode }), [settings, routeMode, scene]);
+  // Read the actual lead tips after the router has reserved space for the turn.
+  const segments = (path.match(/[MLCQ][^MLCQ]*/g) ?? []).map(segment => ({
     command: segment[0], coordinates: (segment.slice(1).match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number),
   }));
   const cubics = segments.filter(segment => segment.command === 'C');
-  const firstCoordinates = cubics[0]?.coordinates ?? segments[1]?.coordinates ?? [start.x, start.y];
-  const lastCubic = cubics.at(-1);
-  const tail = segments.at(-1);
-  const lastCoordinates = lastCubic?.coordinates.slice(2, 4)
-    ?? (tail?.command === 'L' ? segments.at(-2)?.coordinates.slice(-2) : tail?.coordinates.slice(0, 2));
-  const leads = lastCubic && segments[1]?.command === 'L' && tail?.command === 'L'
-    ? [segments[1].coordinates, lastCubic.coordinates.slice(-2)] : [];
-  const [sx, sy] = leads[0] ?? [start.x, start.y];
-  const [tx, ty] = leads[1] ?? [end.x, end.y];
-  // The clear sample has one cubic or two equal parameter halves. Express
-  // the tangents on the full span so the guides stay continuous at 100%.
-  const spans = cubics.length || 1;
-  const first = { x: sx + (firstCoordinates[0] - sx) * spans, y: sy + (firstCoordinates[1] - sy) * spans };
-  const last = { x: tx + ((lastCoordinates?.[0] ?? tx) - tx) * spans, y: ty + ((lastCoordinates?.[1] ?? ty) - ty) * spans };
+  const hasLeads = settings.leadLength > 0 && segments[1]?.command === 'L' && segments.at(-1)?.command === 'L';
+  const [sx, sy] = hasLeads ? segments[1].coordinates : [start.x, start.y];
+  const [tx, ty] = hasLeads ? segments.at(-2)!.coordinates.slice(-2) : [end.x, end.y];
+  const length = Math.hypot(sx - start.x, sy - start.y);
+  // Express controls on the full parameter span when a cubic is split in half.
+  const spans = cubics.length;
+  const guides = spans && scene !== 'stacked' ? [
+    [sx, sy, cubics[0].coordinates[0], cubics[0].coordinates[1]],
+    [tx, ty, cubics[spans - 1].coordinates[2], cubics[spans - 1].coordinates[3]],
+  ] : [];
+  const caption = scene === 'stacked' ? t('edgeRouting.stackedGuide') : routeMode === 'orthogonal'
+    ? t('edgeRouting.elbowGuide') : scene === 'shallow' ? t('edgeRouting.shallowGuide') : t('edgeRouting.curveGuide');
 
-  return <figure className="canvas-routing-preview" data-routing-preview={routeMode}>
+  return <figure className="canvas-routing-preview" data-routing-preview={routeMode} data-preview-scene={scene}>
     <svg viewBox="0 0 280 128" role="img" data-routing-curve-preview={routeMode === 'curve' ? '' : undefined}
       data-routing-orthogonal-preview={routeMode === 'orthogonal' ? '' : undefined}
+      data-preview-out={sourceSide} data-preview-in={targetSide}
       aria-label={t(routeMode === 'curve' ? 'edgeRouting.curvePreview' : 'edgeRouting.orthogonalPreview')}
       aria-describedby={descriptionId}>
-      <desc id={descriptionId}>{t(routeMode === 'curve' ? 'edgeRouting.curveGuide' : 'edgeRouting.elbowGuide')}</desc>
-      <rect className="routing-preview-node" x="2" y="6" width="46" height="24" rx="4" />
-      <rect className="routing-preview-node" x="232" y="98" width="46" height="24" rx="4" />
-      <g className="routing-preview-guide">
-        <line x1={sx} y1={sy} x2={first.x} y2={first.y} />
-        <line x1={tx} y1={ty} x2={last.x} y2={last.y} />
-      </g>
-      <path className="routing-preview-path" data-preview-route d={route.path} fill="none" />
+      {boxes.map(box => <rect key={box.y} className="routing-preview-node" {...box} rx="4" />)}
+      {guides.map(([x, y, cx, cy], i) => <g key={i} className="routing-preview-guide">
+        <line x1={x} y1={y} x2={x + (cx - x) * spans} y2={y + (cy - y) * spans} />
+      </g>)}
+      <path className="routing-preview-path" data-preview-route d={path} fill="none" />
       <g className="routing-preview-port">
-        {leads.map(([x, y], index) => <circle key={index} data-preview-lead cx={x} cy={y} r="2" />)}
+        {hasLeads && <><circle data-preview-lead cx={sx} cy={sy} r="2" /><circle data-preview-lead cx={tx} cy={ty} r="2" /></>}
       </g>
       <g className="routing-preview-control">
-        <circle data-preview-control cx={first.x} cy={first.y} r="3" />
-        <circle data-preview-control cx={last.x} cy={last.y} r="3" />
+        {guides.map(([x, y, cx, cy], i) => <circle key={i} data-preview-control cx={x + (cx - x) * spans}
+          cy={y + (cy - y) * spans} r="3" />)}
       </g>
       <g className="routing-preview-port">
         <circle cx={start.x} cy={start.y} r="2.4" />
         <circle cx={end.x} cy={end.y} r="2.4" />
       </g>
     </svg>
+    <figcaption id={descriptionId} className="text-control text-ink-muted">
+      {caption}
+      {hasLeads && length + 0.001 < settings.leadLength && <span className="block" data-routing-shortened>
+        {fmt(t('edgeRouting.shortened'), { length: Number(length.toFixed(1)) })}
+      </span>}
+    </figcaption>
   </figure>;
 }

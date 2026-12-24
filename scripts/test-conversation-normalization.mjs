@@ -100,14 +100,22 @@ try {
   assert.equal(normalizeConversationGraph(migrated).nodes[0], migrated.nodes[0]);
   assert.ok(buildContext('target', migrated.nodes, migrated.edges).messages.some(m => m.content === '[Markdown]\n' + body));
   console.log('PASS legacy Markdown node identity, raw source, annotation and context compatibility');
-  const style = { color: '#3595FF', side: 'left', folded: true, layout: 'both' };
-  const topics = [node('map', { stepKind: 'markdown', mindMap: style }),
-    node('child', { stepKind: 'markdown', mindMap: { color: '#123456', folded: 'false', side: 'invalid' } }),
+  const style = { color: '#3595FF', side: 'left', folded: true, layout: 'both',
+    size: 'large', shape: 'pill', spacing: 'compact', filled: true, paddingX: 14, paddingY: 4.5 };
+  const topics = [{ ...node('map', { stepKind: 'markdown', mindMap: style }),
+    width: 160, height: 120, initialHeight: 120, measured: { width: 160, height: 120 }, style: { height: '120px' } },
+    node('child', { stepKind: 'markdown', mindMap: { color: '#123456', folded: 'false', side: 'invalid',
+      size: 'huge', shape: {}, spacing: 'invalid', filled: 1, paddingX: -1, paddingY: 120 } }),
     node('unsafe', { stepKind: 'markdown', mindMap: { color: 'url(https://example.org)' } }),
     node('ordinary', { mindMap: style })];
   const branch = { id: 'branch', source: 'map', target: 'child', data: { mindMap: true, isAssociation: true } };
   const restored = normalizeConversationGraph(JSON.parse(JSON.stringify({ nodes: topics, edges: [branch] })));
   assert.deepEqual(restored.nodes[0].data.mindMap, style);
+  assert.equal(restored.nodes[0].width, 160);
+  assert.deepEqual(restored.nodes[0].position, topics[0].position);
+  for (const key of ['height', 'initialHeight', 'measured']) assert.equal(restored.nodes[0][key], undefined);
+  assert.equal(restored.nodes[0].style?.height, undefined);
+  assert.equal(normalizeConversationGraph(restored).nodes[0], restored.nodes[0]);
   assert.deepEqual(restored.nodes[1].data.mindMap, { color: '#123456' });
   assert.equal(restored.nodes[2].data.mindMap, undefined);
   assert.equal(restored.nodes[3].data.mindMap, undefined);

@@ -390,9 +390,11 @@ try {
     const palette = page.locator('[data-content-palette]');
     const preview = page.locator('[data-palette-drag-preview]');
     const drop = { x: 1450, y: 820 };
-    for (const [kind, label] of [['markdown', /^新建 Markdown 节点$/], ['file', /^新建文件节点$/], ['frame', /^新建分区$/]]) {
+    for (const [kind, label] of [['markdown', /^新建 Markdown 节点$/], ['file', /^空文档节点$/], ['frame', /^新建分区$/]]) {
       await fixture();
-      const tool = palette.getByRole('button', { name: label });
+      const documents = palette.locator('[data-creation-trigger="document"]');
+      if (kind === 'file') await documents.click();
+      const tool = palette.getByRole(kind === 'file' ? 'menuitem' : 'button', { name: label });
       const center = await point(tool);
       const start = { x: Math.round(center.x), y: Math.round(center.y) };
       const original = await positions();
@@ -409,7 +411,12 @@ try {
       const created = await page.evaluate(ids => window.__store.getState().nodes.filter(node => !ids.includes(node.id))
         .map(node => node.data.stepKind), original.map(node => node.id));
       assert.deepEqual(created, [kind], 'One drop creates exactly one matching material');
+      if (kind === 'file') {
+        assert.equal(await documents.getAttribute('aria-expanded'), 'false');
+        await documents.click();
+      }
       await cursorAt(start, 'grab', kind + ' tool after release', 'button');
+      if (kind === 'file') await page.keyboard.press('Escape');
     }
     // Use a native touch cancellation to end an actual pointer stream.
     await fixture();

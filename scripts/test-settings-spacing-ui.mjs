@@ -213,8 +213,9 @@ try {
     const groups = '[data-routing-settings] > section';
     await gap('Curve and obstacle avoidance sections', 'section', groups + ':first-of-type',
       groups + ':nth-of-type(2) .settings-route-controls', groups + ':nth-of-type(2)');
-    await gap('Lead length and perpendicularity rows', 'row', '[data-routing-lead-length]', '[data-routing-endpoint-perpendicularity]');
-    await gap('Perpendicularity and curvature rows', 'row', '[data-routing-endpoint-perpendicularity]', '[data-routing-curvature]');
+    await gap('Curve bend and turn timing rows', 'row', '[data-routing-curvature]', '[data-routing-endpoint-perpendicularity]');
+    await gap('Turn timing and straight length rows', 'row', '[data-routing-endpoint-perpendicularity]', '[data-routing-lead-length]');
+    await gap('Routing label and hint', 'hint', '[data-routing-curvature] header', '[data-routing-curvature] .settings-field-hint');
     const scroll = panel.locator('.settings-page-scroll');
     assert.ok(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Settings content fits the viewport width');
     await openSettingsSection(page, 'highlights');

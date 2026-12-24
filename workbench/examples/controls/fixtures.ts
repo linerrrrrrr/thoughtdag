@@ -93,6 +93,13 @@ export async function prepareControls() {
   const fetchSample = window.fetch;
   window.fetch = (input, init) => {
     const path = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (path.pathname.startsWith('/api/office/')) {
+      if (path.pathname === '/api/office/runtime' && !init?.body) {
+        const offline = { configured: false, available: false };
+        return Promise.resolve(Response.json({ mode: 'local', local: offline, server: offline, editors: [] }));
+      }
+      return Promise.resolve(Response.json({ error: 'document_service_not_configured' }, { status: 503 }));
+    }
     if (path.origin === location.origin && path.pathname === '/api/models') return Promise.resolve(Response.json(modelData));
     if (path.origin === location.origin && path.pathname === '/api/probe-models') {
       return Promise.resolve(Response.json({ models: [{ id: 'reading-chat', vision: true }, { id: 'notes-mini', vision: false }] }));

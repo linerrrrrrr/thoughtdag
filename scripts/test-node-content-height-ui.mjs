@@ -23,7 +23,7 @@ await context.routeWebSocket('**', socket => socket.close());
 await context.route('**/*', route => {
   const request = route.request(), url = new URL(request.url());
   if (url.pathname === '/__thoughtdag_storage') return route.abort();
-  if (url.pathname.startsWith('/api/') || url.origin !== appUrl.origin) {
+  if (url.pathname.startsWith('/api/') || url.pathname === '/__thoughtdag_run' || url.origin !== appUrl.origin) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push({ method: request.method(), url: url.href });
     return route.abort('blockedbyclient');
   }
@@ -246,6 +246,10 @@ try {
   const reopen = page.locator('[data-node-format-reopen]');
   if (await reopen.isVisible()) await reopen.click();
   const heightField = page.locator('[data-node-format-field="height"]');
+  const widthField = page.locator('[data-node-format-field="width"]');
+  const lock = page.locator('[data-node-format-lock]');
+  const golden = page.locator('[data-node-format-golden-ratio]');
+  const toggle = page.locator('[data-node-format-fit-content]');
   await heightField.fill(String(Math.ceil(formatCap + 500)));
   await heightField.press('Enter');
   assert.ok((await read()).height <= formatCap + 1, 'Oversized typed height cannot exceed the content cap');
@@ -267,6 +271,99 @@ try {
   near((await read()).width, beforeCorner.width, 'Vertical corner resizing preserves unlocked width');
   await fullyVisible('corner height');
   check('Corner resizing follows the same content limit as the height edge');
+
+  await seed(q, a);
+  await lock.check();
+  assert.equal(await golden.innerText(), '1.618∶1');
+  assert.ok(await golden.locator('svg.lucide-proportions').isVisible());
+  await widthField.fill('640');
+  await golden.click();
+  const proportioned = await read();
+  assert.equal(proportioned.width, 640);
+  near(proportioned.width / proportioned.height, (1 + Math.sqrt(5)) / 2, 'Golden ratio uses the edited width', .0001);
+  assert.equal(proportioned.data.lockAspectRatio, true);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal((await read()).width, 600, 'Width draft and ratio preset are one edit');
+  await page.evaluate(() => window.__store.getState().redo());
+  await widthField.fill('0');
+  await toggle.click();
+  assert.ok(await widthField.getAttribute('aria-invalid'));
+  assert.equal((await read()).height, proportioned.height, 'Invalid input prevents the sizing action');
+  await widthField.press('Escape');
+  assert.equal(await toggle.innerText(), '展开完整回答');
+  assert.ok(await toggle.locator('svg.lucide-unfold-vertical').isVisible());
+  const toggleBox = await toggle.boundingBox();
+  await toggle.click();
+  await settle();
+  await fullyVisible('selection properties');
+  assert.equal(await toggle.innerText(), '恢复原高度');
+  assert.ok(await toggle.locator('svg.lucide-fold-vertical').isVisible());
+  assert.deepEqual(await toggle.boundingBox(), toggleBox, 'Restoring height uses the same click target as expanding');
+  assert.equal(await lock.isChecked(), false);
+  await fitHeight();
+  await settle();
+  assert.equal((await read()).height, proportioned.height);
+  assert.equal(await lock.isChecked(), true);
+  await fitHeight();
+  await settle();
+  await toggle.click();
+  await settle();
+  assert.equal((await read()).height, proportioned.height);
+  assert.equal((await read()).width, proportioned.width);
+  assert.deepEqual((await read()).position, proportioned.position);
+  check('The height button and bottom edge share the return height and restore the ratio lock');
+
+  const beforeDoubleClick = await node().boundingBox();
+  await fitHeight();
+  await settle();
+  await fullyVisible('first bottom-edge double-click');
+  assert.equal(await toggle.innerText(), '恢复原高度');
+  assert.equal(await lock.isChecked(), false);
+  assert.equal((await read()).data.heightBeforeFit.height, proportioned.height);
+  await fitHeight();
+  await settle();
+  const afterDoubleClick = await read();
+  assert.equal(afterDoubleClick.height, proportioned.height);
+  assert.equal(afterDoubleClick.width, proportioned.width);
+  assert.deepEqual(afterDoubleClick.position, proportioned.position);
+  assert.equal(afterDoubleClick.data.questionHeightRatio, proportioned.data.questionHeightRatio);
+  assert.equal(afterDoubleClick.data.heightBeforeFit, undefined);
+  assert.ok(!afterDoubleClick.data.fitContentHeight);
+  assert.equal(await lock.isChecked(), true);
+  assert.equal(await toggle.innerText(), '展开完整回答');
+  near((await node().boundingBox()).height, beforeDoubleClick.height, 'Second double-click restores the rendered height');
+  check('Two bottom-edge double-clicks restore the fixed height, pane split and aspect lock');
+
+  await format({ autoHeight: true });
+  await settle();
+  const natural = (await inspect()).outer;
+  await fitHeight();
+  await settle();
+  assert.ok((await fullyVisible('fitted automatic card')).outer > natural);
+  await fitHeight();
+  await settle();
+  assert.equal((await read()).height, undefined);
+  assert.ok(!(await read()).data.fitContentHeight);
+  near((await inspect()).outer, natural, 'Double-click returns to natural height');
+  check('Two bottom-edge double-clicks restore automatic sizing');
+
+  await format({ height: 420 });
+  await patch({ stepKind: 'python', question: 'print(42)\n'.repeat(12), response: '42\n'.repeat(18), runnableSourceRatio: .4 });
+  await frame(.6);
+  assert.equal(await toggle.innerText(), '展开代码和输出');
+  await fitHeight();
+  await settle();
+  const codeBox = await node().boundingBox();
+  assert.ok(codeBox.height > 420 * .6);
+  for (const selector of ['[data-runnable-source-view]', '[data-runnable-output]']) {
+    const pane = node().locator(selector);
+    assert.ok(await pane.evaluate(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1), selector);
+  }
+  await fitHeight();
+  await settle();
+  near((await node().boundingBox()).height, 420 * .6, 'Code node height is restored');
+  assert.equal(await node().locator('[data-runnable-divider]').getAttribute('aria-valuenow'), '40');
+  check('Code and output fit together and restore their original divider without running code');
 
   await seed(q, a);
   await frame(1);
@@ -316,7 +413,16 @@ try {
   await page.evaluate(id => window.__store.getState().setSelectedNodeIds([id]), id);
   await frame(1);
   assert.equal((await read()).data.fitContentHeight, true);
+  await page.waitForFunction(({ id, height }) => {
+    const card = document.querySelector(`.react-flow__node[data-id="${id}"] .conversation-node`);
+    return card && Math.abs(card.offsetHeight - height) <= 2;
+  }, { id, height: originalFit.outer });
   near((await fullyVisible('restored fit')).outer, originalFit.outer, 'Fit survives reload');
+  await fitHeight();
+  await settle();
+  assert.equal((await read()).height, fixed.height, 'The return height also survives reload');
+  await fitHeight();
+  await settle();
   check('Fitted height follows answer growth and shrinkage and survives reopening the canvas');
 
   const restoredOuter = (await inspect()).outer;

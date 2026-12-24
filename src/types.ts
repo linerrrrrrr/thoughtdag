@@ -382,9 +382,22 @@ export type HighlightPromptText = { before: string; after: string };
 export type HighlightPrompt = string | HighlightPromptText;
 export type HighlightPromptSnapshot = string | Record<string, HighlightPrompt>;
 
+export interface MindMapTopicData {
+  color: string;
+  folded?: boolean;
+  side?: 'left' | 'right';
+  layout?: 'left' | 'right' | 'both';
+  spacing?: 'compact' | 'standard' | 'relaxed';
+  size?: 'small' | 'standard' | 'large';
+  shape?: 'rectangle' | 'rounded' | 'pill';
+  filled?: boolean;
+  paddingX?: number;
+  paddingY?: number;
+}
+
 export interface ThoughtData extends Record<string, unknown> {
   /** Canvas topic metadata. Parentage lives solely on the directed branch wires. */
-  mindMap?: { color: string; folded?: boolean; side?: "left" | "right"; layout?: "left" | "right" | "both" };
+  mindMap?: MindMapTopicData;
   livePromptVersion?: string;
   initialDraftText?: string;
   promptReservation?: string;
@@ -569,6 +582,14 @@ export interface ThoughtData extends Record<string, unknown> {
   frameCarry?: boolean; // frame node: dragging carries contained nodes (absent = true; new frames start false so they can be adjusted into place first)
   lockAspectRatio?: boolean; // preserve each card's ratio during numeric and handle resizing
   fitContentHeight?: boolean; // expand the full card to its rendered content
+  /** Only the sizing fields displaced by fitting. An absent height means automatic sizing. */
+  heightBeforeFit?: {
+    height?: number;
+    styleHeight?: string | number;
+    lockAspectRatio?: boolean;
+    keepOverviewHeight?: boolean;
+    contentHeightIntent?: ThoughtData['contentHeightIntent'];
+  };
   keepOverviewHeight?: boolean; // legacy full-card resize flag
   overviewResizeHeight?: number; // explicit canvas height for a reduced card; otherwise fit its content
   /** A height explicitly chosen for this question/answer, including any open disclosures. */

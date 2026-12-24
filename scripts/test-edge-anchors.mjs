@@ -166,7 +166,7 @@ try {
     assert.equal(resolveEdgeAnchors(edge(), nodes), null);
     assert.equal(resolveEdgeAnchors(edge('b', 'a'), nodes), null);
   });
-  test('map branches stay horizontal and centered, including when a material card becomes a topic', () => {
+  test('side-by-side map branches prefer centered side ports, including when a material card becomes a topic', () => {
     const resolver = createEdgeAnchorResolver();
     const material = { stepKind: 'markdown' }, topic = { ...material, mindMap: { color: '#7744dd' } };
     const cards = [node('a', 630, 80, 214, 62, material), node('b', 72, 300, 184, 52, material)];
@@ -181,6 +181,43 @@ try {
     const mixed = [cards[0], topics[1]];
     assert.equal(resolver.resolve(edge(), mixed, undefined, 'top').sourceSide, 'bottom');
     assert.equal(resolver.resolve(edge('b', 'a'), mixed, undefined, 'top').targetSide, 'top');
+  });
+  test('topic hierarchy allows short vertical, mirrored and mixed routes without changing context', () => {
+    const topic = { stepKind: 'markdown', layoutDirection: 'horizontal', mindMap: { color: '#7744dd' } };
+    const wire = { ...edge('a', 'b', { mindMap: true, isBidirectional: true }), sourceHandle: 'branch', targetHandle: 'left' };
+    const original = structuredClone(wire);
+    for (const mode of ['curve', 'orthogonal']) for (const layout of [undefined, 'sidebar', 'top']) {
+      const resolver = createEdgeAnchorResolver();
+      const a = node('a', 0, 0, 160, 90, topic);
+      const resolve = (b, extra = []) => resolver.resolve(wire, [a, b, ...extra], undefined, layout, { defaultRoute: mode });
+      const right = node('b', 370, 10, 110, 42, topic);
+      const below = node('b', 25, 142, 110, 42, topic);
+      assert.deepEqual(sides(resolve(right)), ['right', 'left']);
+      assert.deepEqual(sides(resolve({ ...below, dragging: true })), ['right', 'left']);
+      assert.deepEqual(sides(resolve(below)), ['bottom', 'top']);
+      assert.deepEqual(sides(resolve(node('b', 25, -162, 110, 42, topic))), ['top', 'bottom']);
+      assert.deepEqual(sides(resolve(node('b', -310, 5, 110, 42, topic))), ['left', 'right']);
+      const diagonal = resolver.resolve(wire, [node('a', 0, 0, 160, 160, topic),
+        node('b', 220, 260, 110, 42, topic), node('block', 170, 22, 40, 93)], undefined, layout, { defaultRoute: mode });
+      assert.deepEqual(sides(diagonal), ['bottom', 'left']);
+    }
+    assert.deepEqual(wire, original);
+  });
+  test('text wrapping and unwrapping re-evaluate topic ports with unchanged stored positions', () => {
+    const resolver = createEdgeAnchorResolver();
+    const topic = { stepKind: 'markdown', mindMap: { color: '#7744dd' } };
+    const wire = edge('a', 'b', { mindMap: true });
+    const resolve = height => sides(resolver.resolve(wire, [node('a', 0, 0, 160, height, topic), node('b', 300, 260, 160, 40, topic)]));
+    assert.deepEqual(resolve(38), ['right', 'left']);
+    assert.deepEqual(resolve(180), ['bottom', 'left']);
+    assert.deepEqual(resolve(38), ['right', 'left']);
+  });
+  test('automatic curves prefer an open quarter turn to squeezing through a shorter ten-unit gap', () => {
+    const topic = { stepKind: 'markdown', mindMap: { color: '#7744dd' } };
+    const nodes = [node('a', 0, 0, 160, 90, topic), node('b', 220, 210, 110, 42, topic), node('block', 170, 22, 40, 93)];
+    for (const data of [{}, { isBidirectional: true }, { mindMap: true }]) {
+      assert.deepEqual(sides(resolveEdgeAnchors(edge('a', 'b', data), nodes)), ['bottom', 'left']);
+    }
   });
   test('missing nodes and self-links return no anchors', () => {
     assert.equal(resolveEdgeAnchors(edge(), []), null);

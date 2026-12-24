@@ -24,7 +24,7 @@ export interface EdgeRouteOptions {
 
 function visibleCards(nodes: readonly ThoughtNode[]): Card[] {
   return nodes.filter((node) => !node.hidden && node.data.stepKind !== 'frame').map((node) => ({
-    id: node.id, x1: node.position.x, y1: node.position.y,
+    id: node.id, x1: node.position.x, y1: node.position.y, centered: !!node.data.mindMap,
     x2: node.position.x + (node.measured?.width ?? node.width ?? NODE_CSS_WIDTH),
     y2: node.position.y + (node.measured?.height ?? node.height ?? nodeHeight(node)),
   }));
@@ -39,8 +39,9 @@ export function createEdgeRoutingContext(nodes: readonly ThoughtNode[], edges: r
   const groups = new Map<string, { id: string; across: number; along: number }[]>(), lanes = new Map<string, EdgeLane>();
   const anchor = (id: string, side: AnchorSide): Pt => {
     const card = cardById.get(id)!;
+    const height = card.y2 - card.y1;
     return side === 'left' || side === 'right'
-      ? { x: side === 'left' ? card.x1 : card.x2, y: card.y1 + sideAnchorOffset(card.y2 - card.y1) }
+      ? { x: side === 'left' ? card.x1 : card.x2, y: card.y1 + sideAnchorOffset(height, card.centered) }
       : { x: (card.x1 + card.x2) / 2, y: side === 'top' ? card.y1 : card.y2 };
   };
   for (const edge of edges) {

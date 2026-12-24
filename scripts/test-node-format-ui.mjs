@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5186';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -114,7 +115,7 @@ const enclose = async (id, padding = 14) => {
 };
 const commit = async (name, value) => { await expandInspector(); await field(name).fill(String(value)); await field(name).press('Enter'); await page.waitForTimeout(100); };
 const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-const assertPanelFits = async () => {
+const assertPanelFits = async ({ allowLabelWrap = false } = {}) => {
   await page.waitForFunction(() => {
     const box = document.querySelector('[data-selection-properties]')?.getBoundingClientRect();
     return box && box.x >= 0 && box.y >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1;
@@ -124,6 +125,27 @@ const assertPanelFits = async () => {
   assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width + 1 && b.y + b.height <= v.height + 1, 'Inspector remains within viewport');
   const header = await page.locator('[data-canvas-header]').boundingBox();
   assert.ok(!header || b.y >= header.y + header.height + 4, 'Inspector leaves the wrapped canvas header unobstructed');
+  const buttons = '[data-node-format-golden-ratio], [data-node-format-fit-content]';
+  const actions = await page.locator(`[data-node-format-lock], ${buttons}`)
+    .evaluateAll(items => items.map(item => {
+      const control = item.closest('label') ?? item;
+      const box = control.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, width: box.width,
+        overflow: control.scrollWidth - control.clientWidth };
+    }));
+  assert.equal(actions.length, 3);
+  const [lock, ratio, fit] = actions;
+  assert.ok(lock.bottom < Math.min(ratio.top, fit.top), 'The ratio lock has its own row above both size buttons');
+  const fieldRight = await field('height').evaluate(input => input.closest('[data-editor-frame]').getBoundingClientRect().right);
+  closeTo(ratio.left, lock.left, 'The first button aligns with the left edge of the lock');
+  closeTo(fit.right, fieldRight, 'The second button aligns with the right edge of the dimensions');
+  closeTo(ratio.top, fit.top, 'Both buttons start on the same row');
+  closeTo(ratio.bottom, fit.bottom, 'Both buttons have the same height');
+  assert.ok(fit.left > ratio.right, 'A gap separates the two actions');
+  closeTo(fit.width, ratio.width * 1.25, 'The two size actions fill the row in a 4:5 ratio');
+  await assertControlLayout(page.locator('[data-node-format-geometry]'), 'Size actions',
+    { selector: buttons, singleRow: allowLabelWrap ? undefined : buttons });
+  assert.ok(actions.every(action => action.overflow <= 0), 'No size control clips its label');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'No horizontal page overflow');
 };
 
@@ -155,6 +177,10 @@ try {
     const screen = new DOMPoint(point.x, point.y).matrixTransform(path.getScreenCTM());
     return { x: screen.x, y: screen.y };
   });
+  // The first outside press dismisses the node selection without activating the wire.
+  await page.mouse.click(edgePoint.x, edgePoint.y);
+  await assertSelectionSync([]);
+  await assertNodeOnlySelection();
   await page.mouse.click(edgePoint.x, edgePoint.y);
   await page.locator('[data-edge-inspector]').waitFor();
   assert.ok(await page.evaluate(() => window.__store.getState().edges.some(edge => edge.selected)), 'Direct edge clicks still select a wire');
@@ -193,6 +219,8 @@ try {
   assert.deepEqual(afterMultiDrag[0].position, beforeMultiDrag[0].position, 'Unselected node stays fixed');
   await assertSelectionSync(['format-b', 'format-c']);
   await clickNode('a');
+  await assertSelectionSync([]);
+  await clickNode('a');
   assert.deepEqual(await selected(), ['format-a']);
   await clickNode('b', ['Shift']);
   assert.deepEqual(await selected(), ['format-a', 'format-b']);
@@ -202,7 +230,7 @@ try {
   assert.deepEqual(await selected(), ['format-a', 'format-c']);
   await page.mouse.click(1120, 850);
   assert.deepEqual(await selected(), []);
-  check('Ctrl/Shift clicks toggle, modified marquee adds, plain click replaces and blank click clears');
+  check('Ctrl/Shift clicks toggle, modified marquee adds and the first outside click clears');
 
   await fixture();
   await page.keyboard.press('Control+a');
@@ -489,6 +517,9 @@ try {
   await assertPanelFits();
   await screenshot('english-multi');
   await screenshot('english-content');
+  await page.setViewportSize({ width: 210, height: 844 });
+  await assertPanelFits({ allowLabelWrap: true });
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await openSettingsSection(page, 'general');
   await page.locator('[data-menu-language]').getByRole('button', { name: '中文', exact: true }).click();
   await page.keyboard.press('Escape');

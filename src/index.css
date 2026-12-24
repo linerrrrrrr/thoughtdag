@@ -500,9 +500,43 @@ code, pre {
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
 }
+/* The disclosure mark sits outside the centered node icon's layout box. */
+.canvas-palette [data-creation-trigger] { position: relative; }
+.canvas-palette [data-creation-trigger] .lucide-chevron-right { position: absolute; right: -2px; }
+.canvas-palette [data-creation-trigger][aria-expanded="true"] .lucide-chevron-right { transform: rotate(90deg); }
+.canvas-palette [data-creation-menu] {
+  position: absolute;
+  left: calc(100% + var(--spacing-related));
+  bottom: 0;
+  width: 240px;
+  max-width: calc(100 * var(--ui-vw) - 100% - 2 * var(--spacing-canvas-inset) - var(--spacing-related));
+  max-height: calc(62 * var(--ui-dvh) - var(--spacing-canvas-inset));
+  padding: var(--spacing-control-gap);
+}
+.canvas-palette [data-creation-menu] button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  width: 100%;
+  min-height: var(--spacing-control-size);
+  padding: var(--spacing-related) var(--spacing-section-gap);
+  border-radius: var(--radius-control);
+  text-align: start;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.canvas-palette [data-creation-menu] svg { flex: none; color: var(--color-ink-muted); }
+.canvas-palette [data-creation-menu] button:hover { background: var(--color-wash); }
+.canvas-palette [data-creation-menu] button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.canvas-palette [role="separator"] { margin-block: var(--spacing-control-gap); border-top: 1px solid var(--color-line); }
+.canvas-palette[data-landing] [data-creation-menu] {
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
 .canvas-timeline {
   /* The rail begins after the centered palette and the gap below it. */
-  --palette-rows: 9;
+  --palette-rows: 7;
   --palette-offset: calc(((var(--spacing-control-size) + var(--spacing-control-gap)) * var(--palette-rows) - var(--spacing-control-gap)) / 2 + var(--spacing-toolbar-inset) + var(--spacing-surface-inset));
   --controls-height: calc(5 * var(--spacing-control-size) + 4 * var(--spacing-control-gap) + 2 * var(--spacing-toolbar-inset) + 2px);
   left: var(--spacing-canvas-inset);
@@ -511,8 +545,42 @@ code, pre {
 }
 .canvas-timeline > button { flex-shrink: 0; }
 @container canvas-workspace (height < 587px) {
-  .canvas-palette { display: grid; grid-template-columns: repeat(5, var(--spacing-control-size)); }
+  .canvas-palette:not([data-landing]) { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
+  .canvas-palette:not([data-landing]) [data-creation-menu] { bottom: auto; top: 0; }
   .canvas-timeline { --palette-rows: 2; }
+}
+/* Keep the full label column when there is too little room beside the palette. */
+@container canvas-workspace (width < 270px) or ((height < 587px) and (width < 408px)) {
+  .canvas-palette[data-content-palette] [data-creation-menu] {
+    top: calc(100% + var(--spacing-related));
+    bottom: auto;
+    transform: none;
+    left: 0;
+    max-width: calc(100 * var(--ui-vw) - 2 * var(--spacing-canvas-inset));
+    max-height: calc(62 * var(--ui-dvh) - 50% - var(--spacing-related) - var(--spacing-canvas-inset));
+  }
+}
+/* A wrapped header leaves too little height to stack the palette and zoom controls. */
+@container canvas-workspace (width < 300px) and (height < 440px) {
+  .canvas-palette {
+    --controls-clearance: calc(var(--spacing-control-size) + 2 * var(--spacing-toolbar-inset) + 2px + var(--spacing-related));
+    top: auto;
+    bottom: var(--spacing-related);
+    left: calc(var(--spacing-canvas-inset) + var(--controls-clearance));
+    transform: none;
+  }
+  .canvas-palette:not([data-landing]) {
+    grid-template-columns: repeat(3, var(--spacing-control-size));
+    padding-block: var(--spacing-control-gap);
+  }
+  .canvas-palette [data-creation-trigger="document"] { grid-column: 1; }
+  .canvas-palette:has([data-creation-menu]) { z-index: 31; }
+  .canvas-palette[data-content-palette] [data-creation-menu] {
+    top: auto;
+    bottom: calc(100% + var(--spacing-related));
+    left: calc(-1 * var(--controls-clearance));
+    max-height: calc(100 * var(--ui-dvh) - 100% - 2 * var(--spacing-canvas-inset) - var(--spacing-related));
+  }
 }
 
 .react-flow__background {

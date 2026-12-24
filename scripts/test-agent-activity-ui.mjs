@@ -366,6 +366,51 @@ try {
   assert.equal(await node().locator('[data-activity-user-summary]').count(), 0);
   assert.equal(await row(node(), 'import-user').count(), 1);
   check('folding completed work keeps supplementary user input visible without duplicating it on expansion');
+
+  const secondInstruction = { ...imported[1], id: 'import-user-2', text: '再验证窄栏。' };
+  await patch({ agentActivities: [[imported[0], imported[1], secondInstruction, ...imported.slice(2)]],
+    interruptedResponses: [false], responseDurationsMs: [93000] });
+  await resetViewport();
+  await page.evaluate(async () => {
+    const ui = (await import('/src/lib/ui-store.ts')).useUiStore.getState();
+    ui.setPanelWidth(380);
+    ui.setPanelOpen(true, 'agent-ui');
+  });
+  for (const surface of [node(), panel]) {
+    const button = surface.locator('[data-activity-history]');
+    await row(surface, secondInstruction.id).waitFor();
+    for (const expanded of [false, true]) {
+      if (await button.getAttribute('aria-expanded') !== String(expanded)) await button.click();
+      const layout = await surface.evaluate(root => {
+        const question = root.querySelector('[data-conversation-user-message]');
+        const [first, last] = root.querySelectorAll('.activity-user-message');
+        const style = el => {
+          const { padding, borderRadius, maxWidth, fontSize, lineHeight, backgroundColor } = getComputedStyle(el);
+          return { padding, borderRadius, maxWidth, fontSize, lineHeight, backgroundColor };
+        };
+        const rect = el => el.getBoundingClientRect();
+        const scroll = last.closest('.activity-scroll, [data-conversation-split-answer]');
+        const scale = rect(scroll).width / scroll.offsetWidth;
+        const gap = (a, b) => Math.round((rect(b).top - rect(a).bottom) / scale);
+        const before = first.closest('li').previousElementSibling?.lastElementChild ?? root.querySelector('[data-activity-history]');
+        const after = last.closest('li').nextElementSibling?.lastElementChild ?? root.querySelector('[data-highlight-turn="response"]');
+        const clearance = scroll.clientWidth - (rect(last).right - rect(scroll).left) / scale;
+        const token = name => parseFloat(getComputedStyle(first).getPropertyValue(name));
+        const outside = token('--spacing-surface-inset'), inside = token('--spacing-related');
+        return { question: style(question), instruction: style(first), clearance, inside,
+          gaps: [gap(before, first), gap(first, last), gap(last, after)], expected: [outside, inside, outside] };
+      });
+      assert.deepEqual(layout.instruction, layout.question);
+      assert.deepEqual(layout.gaps, layout.expected);
+      assert.ok(layout.clearance >= layout.inside - 1, 'The scrollbar stays clear of the instruction');
+    }
+  }
+  check('stacked instructions match the question and keep their spacing in both history states on the canvas and narrow panel');
+  await page.evaluate(async () => {
+    const ui = (await import('/src/lib/ui-store.ts')).useUiStore.getState();
+    ui.setPanelOpen(false);
+    ui.setPanelWidth(620);
+  });
   const longCommand = 'inspect ' + 'a'.repeat(99000);
   await patch({ agentActivities: [[{ ...failed[0], id: 'long-command', status: 'completed', command: longCommand }]] });
   await openHistory(node());

@@ -103,7 +103,7 @@ async function launch() {
     }
   });
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/\?dv=/, { waitUntil: 'domcontentloaded' });
-  await page.locator('[data-toolbar-more]').waitFor();
+  await page.locator('[data-creation-trigger="document"]').waitFor();
   report.viewport = await page.evaluate(() => [innerWidth, innerHeight]);
   console.log('VIEW', ...report.viewport);
 }
@@ -202,7 +202,7 @@ try {
   await copyFile(path.join(await officePaths.managedDirectory(root), 'state.json'), state, constants.COPYFILE_EXCL);
   await step('launch', launch);
   await step('create-' + format, async () => {
-    await page.locator('[data-toolbar-more]').click();
+    await page.locator('[data-creation-trigger="document"]').click();
     await page.locator('[data-create-office="' + format + '"]').click();
     await page.locator('[data-office-open]').first().waitFor();
   });

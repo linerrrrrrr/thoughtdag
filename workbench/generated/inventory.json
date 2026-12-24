@@ -499,6 +499,18 @@
     "storyId": "parts-canvas--canvas-controls"
   },
   {
+    "key": "CanvasCreationMenu",
+    "file": "src/components/CanvasCreationMenu.tsx",
+    "symbol": "CanvasCreationMenu",
+    "group": "canvas",
+    "selector": "[data-creation-menu]",
+    "marker": "data-creation-menu",
+    "title": "文档与代码菜单",
+    "category": "画布工具",
+    "description": "选择空文档节点或新建空白文件，也可切换到代码菜单新建脚本、单元格或命令。最后一项打开对应设置。",
+    "storyId": "parts-canvas--canvas-creation-menu"
+  },
+  {
     "key": "CanvasDetailChoices",
     "file": "src/components/CanvasDetailControl.tsx",
     "symbol": "CanvasDetailChoices",
@@ -578,7 +590,7 @@
     "group": "canvas",
     "title": "画布布局面板",
     "category": "画布工具",
-    "description": "打开布局面板后切换方向、密度、连线路径，预览并应用到示例图。",
+    "description": "切换方向、密度和排版线型，预览并应用到示例图。",
     "storyId": "parts-canvas--canvas-layout-panel"
   },
   {
@@ -784,6 +796,18 @@
     "storyId": "parts-content--code-pre"
   },
   {
+    "key": "CodeSettings",
+    "file": "src/components/ui/CodeSettings.tsx",
+    "symbol": "CodeSettings",
+    "group": "controls",
+    "selector": "[data-code-settings]",
+    "marker": "data-code-settings",
+    "title": "代码运行设置页",
+    "category": "设置",
+    "description": "查看新建 Python 脚本和 Notebook 单元格的默认解释器及其生效范围。",
+    "storyId": "parts-controls--code-settings"
+  },
+  {
     "key": "CodexApprovalCard",
     "file": "src/components/ui/CodexApprovalCard.tsx",
     "symbol": "CodexApprovalCard",
@@ -880,9 +904,10 @@
     "symbol": "Canvas",
     "marker": "data-content-palette",
     "group": "canvas",
+    "selector": "[data-content-palette]",
     "title": "画布创建工具",
     "category": "画布工具",
-    "description": "点击图标添加提问、材料、分区、Python 脚本、Notebook 单元格或 CLI 命令。也可把图标拖到画布上的指定位置。",
+    "description": "分区之后是文档和代码。展开菜单后点击创建选项，或将选项拖到画布上的指定位置。",
     "storyId": "parts-canvas--content-palette"
   },
   {
@@ -1131,7 +1156,7 @@
     "group": "canvas",
     "title": "连线避障预览",
     "category": "画布连线",
-    "description": "拖动避障距离滑块，观察路径与障碍物的间距。",
+    "description": "拖动避让距离滑块，观察连线与其他节点的间距。",
     "storyId": "parts-canvas--edge-avoidance-preview"
   },
   {
@@ -1152,7 +1177,7 @@
     "group": "canvas",
     "title": "曲线转向预览",
     "category": "画布连线",
-    "description": "拖动曲率滑块，对照路径与端点参考线。",
+    "description": "拖动中段弯曲程度滑块，对照路径与端点参考线。",
     "storyId": "parts-canvas--edge-curve-preview"
   },
   {
@@ -1181,9 +1206,9 @@
     "file": "src/components/EdgeInspectorControls.tsx",
     "symbol": "EdgeRouteOptions",
     "group": "canvas",
-    "title": "连线路径选项",
+    "title": "线型选项",
     "category": "画布连线",
-    "description": "在曲线和正交折线两种走线方式之间切换。",
+    "description": "在曲线和折线之间切换。",
     "storyId": "parts-canvas--edge-route-options"
   },
   {
@@ -1191,9 +1216,9 @@
     "file": "src/components/EdgeRoutingControls.tsx",
     "symbol": "EdgeRoutingControls",
     "group": "canvas",
-    "title": "连线路由设置",
+    "title": "连线走向设置",
     "category": "画布连线",
-    "description": "调整路由方式、避障距离和曲率，检查预览与数值。",
+    "description": "切换示例布局，比较不同线型、转弯时机和避让距离的效果。",
     "storyId": "parts-canvas--edge-routing-controls"
   },
   {
@@ -1831,6 +1856,15 @@
     "storyId": "parts-controls--message-copy-button"
   },
   {
+    "key": "MindMapProperties",
+    "file": "src/components/MindMapProperties.tsx",
+    "symbol": "MindMapProperties",
+    "group": "content",
+    "title": "MindMapProperties",
+    "preview": "product-page",
+    "storyId": "parts-content--mind-map-properties"
+  },
+  {
     "key": "MindMapToolbar",
     "file": "src/components/MindMapToolbar.tsx",
     "symbol": "MindMapToolbar",
@@ -2155,8 +2189,11 @@
     "file": "src/components/ui/OfficeSettings.tsx",
     "symbol": "OfficeSettings",
     "group": "controls",
-    "title": "OfficeSettings",
-    "preview": "product-page",
+    "selector": "[data-office-settings]",
+    "marker": "data-office-settings",
+    "title": "办公文档设置页",
+    "category": "设置",
+    "description": "查看文档编辑方式和当前编辑会话。示例未连接文档服务。",
     "storyId": "parts-controls--office-settings"
   },
   {
@@ -2747,9 +2784,9 @@
     "file": "src/components/EdgeRoutingControls.tsx",
     "symbol": "RoutingValue",
     "group": "canvas",
-    "title": "走线参数数值控件",
+    "title": "连线数值控件",
     "category": "画布连线",
-    "description": "在数值框与滑块之间切换，观察同一个走线参数与图示。",
+    "description": "用数值框和滑块调整同一项设置，核对数值与预览。",
     "storyId": "parts-canvas--routing-value"
   },
   {
@@ -3181,6 +3218,24 @@
     "storyId": "parts-controls--tools-settings"
   },
   {
+    "key": "TopicInset",
+    "file": "src/components/MindMapProperties.tsx",
+    "symbol": "TopicInset",
+    "group": "content",
+    "title": "TopicInset",
+    "preview": "product-page",
+    "storyId": "parts-content--topic-inset"
+  },
+  {
+    "key": "TopicOptions",
+    "file": "src/components/MindMapProperties.tsx",
+    "symbol": "TopicOptions",
+    "group": "content",
+    "title": "TopicOptions",
+    "preview": "product-page",
+    "storyId": "parts-content--topic-options"
+  },
+  {
     "key": "TopicsPanel",
     "file": "src/components/ui/TopicsPanel.tsx",
     "symbol": "TopicsPanel",
@@ -3278,7 +3333,7 @@
     "marker": "section === 'edges'",
     "title": "连线设置页",
     "category": "设置",
-    "description": "调整连线路由并在预览中查看变化。",
+    "description": "调整默认线型和避让距离，切换示例布局并恢复连线默认值。",
     "storyId": "parts-controls--workspace-edges-page"
   },
   {

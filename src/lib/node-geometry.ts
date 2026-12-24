@@ -7,8 +7,9 @@ import { isFrameNode, resolveCarriedNodeIds } from './frames';
 import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 import { contentHeightKey, getNodeContentHeightLimit, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
 import { resizeEdgeAxes, type ResizeEdge } from './resize-controls';
+import { topicHeight, topicInsets, topicMinWidth, topicPadding } from './mind-map-geometry';
 
-export interface NodeGeometryPatch {
+interface GeometryFields {
   width?: number;
   height?: number;
   x?: number;
@@ -18,6 +19,11 @@ export interface NodeGeometryPatch {
   fitContentHeight?: true;
 }
 
+export type NodeGeometryPatch = GeometryFields | { heightPreset: 'goldenRatio' | 'toggleFit' };
+
+const goldenRatio = (1 + Math.sqrt(5)) / 2;
+const heightFields = ['keepOverviewHeight', 'contentHeightIntent', 'fitContentHeight', 'heightBeforeFit'] as const;
+const resizeFields = [...heightFields, 'overviewResizeHeight'] as const;
 const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'markdown' || kind === 'file' || kind === 'link';
 const positive = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
 
@@ -43,7 +49,11 @@ function restoreFields<T extends object>(live: T, original: T, keys: readonly (k
 
 /** Cancel geometry without replacing content or React Flow's latest measurements. */
 export function restoreResizeGeometry(live: ThoughtNode, original: ThoughtNode): ThoughtNode {
-  const data = restoreFields(live.data, original.data, ['keepOverviewHeight', 'overviewResizeHeight', 'contentHeightIntent', 'fitContentHeight']);
+  let data = restoreFields(live.data, original.data, resizeFields);
+  if (data.mindMap && original.data.mindMap) {
+    const mindMap = restoreFields(data.mindMap, original.data.mindMap, ['paddingY']);
+    if (mindMap !== data.mindMap) data = { ...data, mindMap };
+  }
   const sized = restoreFields(live, original, ['width', 'height']);
   const moved = live.position.x !== original.position.x || live.position.y !== original.position.y;
   return data !== live.data || moved ? { ...sized, data, position: moved ? original.position : live.position } : sized;
@@ -59,7 +69,7 @@ export function workingCardWidth(node: ThoughtNode): number {
 export function newNodeWidth(nodes: readonly ThoughtNode[], kind: Exclude<ReturnType<typeof canvasNodeKind>, 'frame'> = 'qa'): number {
   let total = 0, count = 0;
   for (const node of nodes) {
-    if (canvasNodeKind(node) !== kind) continue;
+    if (node.data.mindMap || canvasNodeKind(node) !== kind) continue;
     total += workingCardWidth(node);
     count++;
   }
@@ -71,6 +81,7 @@ export function newNodeWidth(nodes: readonly ThoughtNode[], kind: Exclude<Return
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */
 export function effectiveNodeGeometry(node: ThoughtNode): { width: number; height: number } {
+  if (node.data.mindMap) return { width: workingCardWidth(node), height: topicHeight(node) };
   const styleHeight = pixelDimension(node.style?.height);
   return {
     width: workingCardWidth(node),
@@ -79,6 +90,8 @@ export function effectiveNodeGeometry(node: ThoughtNode): { width: number; heigh
 }
 
 export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height: number } {
+  if (node.data.mindMap) return { width: topicMinWidth,
+    height: topicHeight(node) + 2 * (topicInsets.minY - (node.data.mindMap.paddingY ?? topicInsets.y)) };
   if (isFrameNode(node)) return { width: FRAME_MIN_WIDTH, height: FRAME_MIN_HEIGHT };
   if (isMaterial(node.data.stepKind)) return { width: 0, height: 120 };
   return { width: conversationMinWidth, height: 240 };
@@ -87,6 +100,7 @@ export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height:
 type MeasureHeight = typeof getNodeContentHeightLimit;
 
 export function nodeMaximumHeight(node: ThoughtNode, width?: number, measure: MeasureHeight = getNodeContentHeightLimit): number {
+  if (node.data.mindMap) return topicHeight(node) + 2 * (topicInsets.maxY - (node.data.mindMap.paddingY ?? topicInsets.y));
   if (isFrameNode(node)) return Infinity;
   const limit = measure(node.id, width);
   if (!positive(limit)) return Infinity;
@@ -111,7 +125,7 @@ export function resizeFromEdge(nodes: ThoughtNode[], originals: ThoughtNode[], e
   const result = nodes.map(live => {
     const node = bases.get(live.id);
     if (!node) return live;
-    const overview = overviewIds?.has(node.id);
+    const overview = !node.data.mindMap && overviewIds?.has(node.id);
     const size = edgeSize(node, overview);
     const next = resizeEdgeNode(live, node, size, axes, overview, widthDelta || undefined, heightDelta || undefined);
     changed ||= next !== live;
@@ -161,7 +175,7 @@ function edgeSize(node: ThoughtNode, overview?: boolean): Size {
 export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, overviewIds?: ReadonlySet<string>) {
   const axes = resizeEdgeAxes(edge);
   const bases = new Map(originals.map(node => {
-    const overview = overviewIds?.has(node.id);
+    const overview = !node.data.mindMap && overviewIds?.has(node.id);
     return [node.id, { node, size: edgeSize(node, overview), overview }];
   }));
   const initial: ResizeState = new Map([...bases].map(([id, { node, size }]) => [id, {
@@ -188,7 +202,7 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
       let widthDelta: number | undefined = item.width !== size.width || dw ? item.width - size.width + dw : undefined;
       let heightDelta: number | undefined = dh || item.editedHeight ? item.height - size.height + dh : undefined;
       let ratioStep = 0;
-      if (node.data.lockAspectRatio) {
+      if (node.data.lockAspectRatio && !node.data.mindMap) {
         const byWidth = !axes.y || !!axes.x && Math.abs(direction.x / size.width) >= Math.abs(direction.y / size.height);
         ratioStep = byWidth ? dw : dh;
         if (!ratioStep) continue;
@@ -204,8 +218,11 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
       const resized = resizeEdgeNode(live, node, size, axes, overview, widthDelta, heightDelta, item.width, measure);
       const width = resized.width === node.width ? size.width : resized.width ?? size.width;
       const reducedHeight = resized.data.overviewResizeHeight;
-      const height = overview && reducedHeight === node.data.overviewResizeHeight ? size.height :
-        (overview ? reducedHeight : resized.height) ?? size.height;
+      // At an inset limit the live node still has the pre-drag DOM measurement.
+      // Keep the last projected height until the pointer reverses.
+      const height = resized.data.mindMap ? (resized === live ? item.height : topicHeight(resized))
+        : overview && reducedHeight === node.data.overviewResizeHeight ? size.height
+        : (overview ? reducedHeight : resized.height) ?? size.height;
       const editedHeight = !!heightDelta && height !== size.height;
       const previousSize = widthDelta === undefined ? item.height : item.width;
       const attained = widthDelta === undefined ? height : width;
@@ -214,7 +231,7 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
         sign, contentHeight: overview ? Infinity : nodeMaximumHeight(node, width, measure), data: current.data,
       } : undefined;
       const fixedHeight = overview ? reducedHeight : resized.height ?? pixelDimension(resized.style?.height);
-      const measuredHeight = fixedHeight !== undefined || isFrameNode(node) || width === size.width;
+      const measuredHeight = fixedHeight !== undefined || isFrameNode(node) || width === size.width || !!node.data.mindMap;
       // Compare against the projected geometry. Rebuilding it from the live
       // graph can allocate a copy even when the edge is still at its limit.
       if (resized !== live || width !== item.width || height !== item.height || editedHeight !== item.editedHeight
@@ -233,7 +250,7 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
     project,
     ratioDriver(id: string, direction: Direction): 'x' | 'y' | undefined {
       const item = bases.get(id);
-      if (!item?.node.data.lockAspectRatio) return;
+      if (!item?.node.data.lockAspectRatio || item.node.data.mindMap) return;
       return !axes.y || !!axes.x && Math.abs(direction.x / item.size.width) >= Math.abs(direction.y / item.size.height) ? 'x' : 'y';
     },
     advance(nodes: ThoughtNode[], dx: number, dy: number, direction: Direction = { x: dx, y: dy }): ThoughtNode[] {
@@ -243,12 +260,32 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
   };
 }
 
+/** Width controls wrapping. A vertical drag adjusts padding, never a fixed material height. */
+function resizeTopic(live: ThoughtNode, node: ThoughtNode, size: Size, patch: GeometryFields, axes?: Direction) {
+  const topic = node.data.mindMap!;
+  const width = Math.max(topicMinWidth, patch.width ?? size.width);
+  const original = topic.paddingY ?? topicInsets.y;
+  const paddingY = topicPadding(topic, (patch.height ?? size.height) - size.height);
+  const height = size.height + 2 * (paddingY - original);
+  const y = axes && axes.y < 0 ? node.position.y + size.height - height : live.position.y;
+  const x = axes && axes.x < 0 ? node.position.x + size.width - width : live.position.x;
+  const saved = paddingY === original ? topic.paddingY : paddingY;
+  if (live.width === width && live.height === undefined && live.data.mindMap?.paddingY === saved
+    && live.position.x === x && live.position.y === y) return live;
+  const mindMap = { ...live.data.mindMap! };
+  if (saved === undefined) delete mindMap.paddingY;
+  else mindMap.paddingY = saved;
+  return { ...live, width, height: undefined, measured: { width, height }, position: { x, y },
+    data: { ...live.data, mindMap } };
+}
+
 function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: Direction, overview: boolean | undefined,
   widthDelta?: number, heightDelta?: number, previousWidth?: number, measure?: MeasureHeight): ThoughtNode {
-  const patch: NodeGeometryPatch = {
+  const patch: GeometryFields = {
     ...(widthDelta !== undefined ? { width: Math.max(1, size.width + widthDelta) } : {}),
     ...(heightDelta !== undefined ? { height: Math.max(1, size.height + heightDelta) } : {}),
   };
+  if (node.data.mindMap) return resizeTopic(live, node, size, patch, axes);
   // Corner drags must respond to the dominant axis, including mostly
   // vertical gestures. Each locked card keeps its own original ratio.
   if (node.data.lockAspectRatio && widthDelta && heightDelta) {
@@ -277,11 +314,11 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
     height = resized.height === size.height || atFittedEnd ? node.height : resized.height;
     displayedHeight = height ?? size.height;
     const keepOverviewHeight = node.data.keepOverviewHeight || height !== node.height;
-    const { contentHeightIntent, fitContentHeight } = resized.data;
-    if (height === node.height) data = restoreFields(data, node.data, ['keepOverviewHeight', 'contentHeightIntent', 'fitContentHeight']);
+    const { contentHeightIntent, fitContentHeight, heightBeforeFit } = resized.data;
+    if (height === node.height) data = restoreFields(data, node.data, heightFields);
     else if (!!keepOverviewHeight !== !!data.keepOverviewHeight || fitContentHeight !== data.fitContentHeight
       || contentHeightIntent?.height !== data.contentHeightIntent?.height || contentHeightIntent?.content !== data.contentHeightIntent?.content) {
-      data = { ...data, keepOverviewHeight: keepOverviewHeight || undefined, contentHeightIntent, fitContentHeight };
+      data = { ...data, keepOverviewHeight: keepOverviewHeight || undefined, contentHeightIntent, fitContentHeight, heightBeforeFit };
     }
   }
   if (width === size.width) width = node.width;
@@ -304,7 +341,7 @@ function resizeEdgeNode(live: ThoughtNode, node: ThoughtNode, size: Size, axes: 
 }
 
 /** Reduced cards share the normal width but own a separate optional visible height. */
-function resizeOverview(node: ThoughtNode, size: Size, patch: NodeGeometryPatch, previousWidth?: number) {
+function resizeOverview(node: ThoughtNode, size: Size, patch: GeometryFields, previousWidth?: number) {
   const minWidth = Math.min(nodeGeometryMinimum(node).width, previousWidth ?? Infinity);
   const minHeight = Math.min(32, size.height);
   let width = patch.width === undefined ? size.width : Math.max(minWidth, patch.width);
@@ -323,10 +360,38 @@ function resizeOverview(node: ThoughtNode, size: Size, patch: NodeGeometryPatch,
  * selected object has coordinates. Moving a carrying frame uses the same
  * membership snapshot as dragging it, whereas resizing never moves contents. */
 export function applySelectionGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeometryPatch): ThoughtNode[] {
-  return applyGeometry(nodes, nodeIds, patch);
+  if (!('heightPreset' in patch)) return applyGeometry(nodes, nodeIds, patch);
+  const ids = new Set(nodeIds);
+  const selected = nodes.filter(node => ids.has(node.id) && !isFrameNode(node) && !node.data.mindMap);
+  if (!selected.length) return nodes;
+  if (patch.heightPreset === 'toggleFit' && !selected.every(node => node.data.fitContentHeight)) {
+    // In a mixed selection, leave already fitted cards and their return heights alone.
+    return applyGeometry(nodes, nodeIds, { fitContentHeight: true });
+  }
+  let changed = false;
+  const result = nodes.map(node => {
+    if (!ids.has(node.id) || isFrameNode(node) || node.data.mindMap) return node;
+    if (patch.heightPreset === 'toggleFit') {
+      // Older fitted cards have no snapshot. Return them to automatic height.
+      const saved = node.data.heightBeforeFit;
+      changed = true;
+      return { ...node, height: saved?.height,
+        ...(saved?.styleHeight != null ? { style: { ...node.style, height: saved.styleHeight } } : {}),
+        data: { ...node.data, fitContentHeight: undefined, heightBeforeFit: undefined,
+          lockAspectRatio: saved?.lockAspectRatio, keepOverviewHeight: saved?.keepOverviewHeight,
+          contentHeightIntent: saved?.contentHeightIntent } };
+    }
+    // A preset deliberately replaces the old aspect while retaining the lock for future edits.
+    const height = Math.max(nodeGeometryMinimum(node).height, workingCardWidth(node) / goldenRatio);
+    if (height === node.height && !node.data.fitContentHeight) return node;
+    changed = true;
+    return { ...node, height, data: { ...node.data, fitContentHeight: undefined, heightBeforeFit: undefined,
+      contentHeightIntent: isMaterial(node.data.stepKind) ? undefined : { content: contentHeightKey(node.data), height } } };
+  });
+  return changed ? result : nodes;
 }
 
-function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeometryPatch, previousWidth?: number, measure?: MeasureHeight): ThoughtNode[] {
+function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: GeometryFields, previousWidth?: number, measure?: MeasureHeight): ThoughtNode[] {
   const fields = ['width', 'height', 'x', 'y'] as const;
   if (fields.some(key => patch[key] !== undefined && !Number.isFinite(patch[key]))) return nodes;
   if ((patch.width !== undefined && patch.width <= 0) || (patch.height !== undefined && patch.height <= 0)) return nodes;
@@ -344,7 +409,9 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
   let changed = false;
   const result = nodes.map(node => {
     let next = node;
-    if (ids.has(node.id)) {
+    if (ids.has(node.id) && node.data.mindMap) {
+      if (patch.width !== undefined || patch.height !== undefined) next = resizeTopic(node, node, effectiveNodeGeometry(node), patch);
+    } else if (ids.has(node.id)) {
       const current = effectiveNodeGeometry(node);
       const min = nodeGeometryMinimum(node);
       // A narrow inherited conversation can grow gradually toward its manual minimum.
@@ -417,15 +484,19 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: NodeGeome
       }
       if (autoHeight && (node.height !== undefined || node.style?.height != null || node.data.keepOverviewHeight || node.data.lockAspectRatio
         || node.data.contentHeightIntent || node.data.fitContentHeight !== patch.fitContentHeight)) {
+        const heightBeforeFit = patch.fitContentHeight ? {
+          height: node.height, styleHeight: node.style?.height, lockAspectRatio: node.data.lockAspectRatio,
+          keepOverviewHeight: node.data.keepOverviewHeight, contentHeightIntent: node.data.contentHeightIntent,
+        } : undefined;
         next = { ...next, height: undefined,
           ...(node.style?.height != null ? { style: { ...node.style, height: undefined } } : {}),
           data: { ...next.data, keepOverviewHeight: undefined, lockAspectRatio: false, contentHeightIntent: undefined,
-            fitContentHeight: patch.fitContentHeight } };
+            fitContentHeight: patch.fitContentHeight, heightBeforeFit } };
       } else if (!autoHeight && patch.lockAspectRatio !== undefined && patch.lockAspectRatio !== !!node.data.lockAspectRatio) {
         next = { ...next, data: { ...next.data, lockAspectRatio: patch.lockAspectRatio } };
       }
       if (node.data.fitContentHeight && !autoHeight && height !== undefined) {
-        next = { ...next, data: { ...next.data, fitContentHeight: undefined } };
+        next = { ...next, data: { ...next.data, fitContentHeight: undefined, heightBeforeFit: undefined } };
       }
     }
     if (moving.has(node.id)) next = { ...next, position: { x: node.position.x + dx, y: node.position.y + dy } };

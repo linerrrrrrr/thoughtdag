@@ -3,6 +3,7 @@ import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
 import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
+import type { InsertionTarget } from './canvas-insertion';
 import { COLORS } from './constants';
 import { newNodeWidth } from './node-geometry';
 import { pruneHighlights } from './highlight-match';
@@ -21,6 +22,7 @@ import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
 import { useProjects } from '../store/projects';
+import { readDefaultPythonPath } from './runnable-preferences';
 import { isLocalChat, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 
 // Content nodes: canvas material (Markdown / file / link). Shared creation and
@@ -44,6 +46,7 @@ export function buildContentNode(
 ): ThoughtNode & { width: number } {
   const id = generateId();
   const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
+  const pythonPath = kind === 'python' || kind === 'notebook-cell' ? readDefaultPythonPath() : '';
   return {
     id,
     type: 'thought',
@@ -55,6 +58,7 @@ export function buildContentNode(
     data: {
       question,
       stepKind: kind,
+      ...(pythonPath && { runnableEnvironment: { type: 'local' as const, pythonPath } }),
       ...(init?.displayName && { displayName: init.displayName }),
       linkUrl: init?.linkUrl,
       createdAt: new Date().toISOString(),
@@ -69,17 +73,18 @@ export function buildContentNode(
 
 export function spawnContentNode(
   kind: 'markdown' | 'file' | 'link' | RunnableKind,
-  position: { x: number; y: number },
+  position: InsertionTarget,
   init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment; anchor?: ThoughtData['anchor'] },
   getState = useStore.getState,
 ): string {
   const st = getState();
-  const node = buildContentNode(kind, position, init, st.nodes);
+  const node = buildContentNode(kind, typeof position === 'function' ? { x: 0, y: 0 } : position, init, st.nodes);
   if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
   if (init?.anchor) node.data.anchor = init.anchor;
+  if (typeof position === 'function') node.position = position(node, st.nodes);
   st.pushHistory();
   const nodes = [...getState().nodes, node];
-  st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], position) : nodes);
+  st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], node.position) : nodes);
   if (kind === 'file' && init?.attachment) st.logEvent('material-add', node.id, { type: init.attachment.type });
   st.pushHistory();
   if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(getState, node.id);
@@ -92,7 +97,7 @@ export function createBlankDocx(position: { x: number; y: number }) {
 
 /** Assemble and import the package before publishing its node so a failed
  * conversion or a single Undo never leaves an empty file slot behind. */
-export async function createBlankOffice(position: { x: number; y: number }, format: OfficeFormat) {
+export async function createBlankOffice(position: InsertionTarget, format: OfficeFormat, { findRoom = typeof position !== 'function' } = {}) {
   const project = useProjects.getState().activeId;
   const current = () => !useProjects.getState().switching && useProjects.getState().activeId === project;
   if (isViewerMode || !current() || condenseGuard()) return;
@@ -106,7 +111,7 @@ export async function createBlankOffice(position: { x: number; y: number }, form
     if (!current() || condenseGuard()) return;
     const existing = new Set(useStore.getState().nodes.flatMap(node => node.data.attachments?.map(item => item.name) ?? []));
     for (let i = 2; existing.has(attachment.name); i++) attachment.name = `${name} ${i}.${format}`;
-    return spawnContentNode('file', position, { attachment, findRoom: true });
+    return spawnContentNode('file', position, { attachment, findRoom });
   } catch {
     if (current()) toast('error', t('document.createFailed'));
   }

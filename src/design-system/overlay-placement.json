@@ -2,6 +2,13 @@
   "scope": "ThoughtDAG 主界面、只读／离线 HTML、桌面插件及应用触发的原生界面。按可独立说明位置的界面或变体计数，共用相同位置的操作复用一项。",
   "toolDocks": [
     {
+      "name": "左侧创建工具栏",
+      "anchor": "文档和代码菜单在创建工具栏右侧展开，菜单开合不移动入口。",
+      "panels": {
+        "creation-menu": "[data-creation-menu]"
+      }
+    },
+    {
       "name": "左侧工具卡位",
       "anchor": "在画布左上项目工具栏下方，与工具栏左边缘对齐。",
       "panels": {
@@ -30,9 +37,9 @@
     {
       "id": "canvas-tools",
       "title": "画布工具栏与选区",
-      "frame": "两侧卡片都排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。画布内容平移或缩放时，卡片留在对应工具栏旁。",
+      "frame": "顶部卡片排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。文档和代码菜单停靠在左侧创建工具栏旁。画布平移或缩放时，卡片留在对应工具栏旁。",
       "fallback": "随工具栏和窗口重新测量，限制可用宽高。选区卡片给框选类型条留位，其他工具使用自己的停靠位。",
-      "coexistence": "项目、回答模型、布局、详细程度、画布聊天、搜索、分区导航、诊断、跨画布任务、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
+      "coexistence": "项目、回答模型、新建文档与代码、布局、详细程度、画布聊天、搜索、分区导航、诊断、跨画布任务、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
       "evidence": [
         "src/lib/use-canvas-panel-position.ts#useCanvasPanelPosition",
         "src/lib/use-canvas-tool-card.ts#useCanvasToolCard"
@@ -69,6 +76,13 @@
           "entry": "左上角项目工具栏的任务按钮",
           "natural": "左侧工具卡位。选择任务后关闭卡片，定位到该任务所在画布的节点。",
           "evidence": ["src/components/TaskMonitor.tsx#data-task-monitor-panel"]
+        },
+        {
+          "id": "creation-menu",
+          "name": "新建文档与代码",
+          "entry": "画布左侧工具栏末尾的文档和代码按钮",
+          "natural": "在工具栏右侧纵向排列，图标和文字分别对齐。分隔线后的末项打开相应的设置页。侧边空间不足时菜单移到工具栏下方，极窄且低矮的窗口改为向上展开。",
+          "evidence": ["src/components/CanvasCreationMenu.tsx#data-creation-menu", "src/index.css#.canvas-palette"]
         },
         {
           "id": "more",

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import { nodeKindIcons } from '../lib/content-icons';
+import { creationIcons, nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
 import { confirmNodeDeletion } from '../lib/node-deletion';
@@ -164,7 +164,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const documentHeader = useMemo(() => singleDocument ? { statusHost: documentStatusHost, toolsHost: pdfToolsHost } : undefined,
     [singleDocument, documentStatusHost, pdfToolsHost]);
   const fileTypes = [...new Set(attachments.map(att => fileIdentity(att.name).extension).filter(Boolean))];
-  const materialLabel = t(agentRules ? 'agent.rules' : kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
+  const emptyDocument = kind === 'file' && !agentRules && !pdfImport && attachments.length === 0;
+  const materialLabel = t(emptyDocument ? 'content.emptyDocumentNode' : agentRules ? 'agent.rules'
+    : kind === 'markdown' ? 'glyph.markdown' : kind === 'file' ? 'content.fileMaterial' : 'glyph.link');
   const linkLoading = kind === 'link' && !data.question && !data.linkSnapshotHtml && !data.linkTitle?.startsWith('⚠');
   const linkFailed = data.linkTitle?.startsWith('⚠');
 
@@ -189,11 +191,11 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   };
   const linkDomain = (() => { try { return new URL(data.linkUrl ?? '').hostname; } catch { return data.linkUrl ?? ''; } })();
 
-  const KindIcon = nodeKindIcons[agentRules ? 'rules' : kind];
+  const KindIcon = emptyDocument ? creationIcons.emptyDocument : nodeKindIcons[agentRules ? 'rules' : kind];
   const headerIcon = <KindIcon size={14} strokeWidth={1.75}
     className={`shrink-0 ${kind === 'markdown' ? 'text-amber-600' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
 
-  const nodeName = getNodeDisplayName(data, t(kind === 'file' ? 'glyph.file' : kind === 'link' ? 'glyph.link' : 'glyph.markdown'));
+  const nodeName = getNodeDisplayName(data, emptyDocument ? materialLabel : t(kind === 'file' ? 'glyph.file' : kind === 'link' ? 'glyph.link' : 'glyph.markdown'));
   const nodeNameSource = getNodeNameSource(data, nodeName);
   const markdownBody = kind === 'markdown' ? data.question.replace(/^\s*#+\s*[^\n]+\n?/, '') : '';
   // Keep active input, empty slots and retry controls in their working form.

@@ -3,12 +3,13 @@ import { sideAnchorOffset } from './canvas-dimensions';
 
 export interface Pt { x: number; y: number }
 interface Box { x1: number; y1: number; x2: number; y2: number }
-export interface Card extends Box { id: string }
+export interface Card extends Box { id: string; centered?: boolean }
 type Cubic = [Pt, Pt, Pt, Pt];
 
 const CLEARANCE = 20;
 const PORT_LEAD = 28;
 const LEAD_ROOM_FRACTION = 0.45;
+const MIN_CURVE_SPAN = 0.45;
 const CORNER_RADIUS = 12;
 const TURN_COST = 24;
 const EPSILON = 0.001;
@@ -37,21 +38,30 @@ export const DEFAULT_EDGE_ROUTING_SETTINGS: Readonly<EdgeRoutingSettings> = {
   cornerRadius: CORNER_RADIUS,
 };
 
+/** Stored units. The settings panel presents the two ratios as percentages. */
+export const EDGE_ROUTING_LIMITS = {
+  obstacleClearance: [8, 64],
+  curvature: [0, 1],
+  endpointPerpendicularity: [0, 1],
+  leadLength: [0, 120],
+  cornerRadius: [0, 64],
+} as const;
+
 /** Keep restored preferences and one-off route calls finite and bounded. */
 export function normalizeEdgeRoutingSettings(settings: Partial<EdgeRoutingSettings> = {}): EdgeRoutingSettings {
+  const bounded = (field: keyof typeof EDGE_ROUTING_LIMITS) => {
+    const value = settings[field], [min, max] = EDGE_ROUTING_LIMITS[field];
+    return typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(min, Math.min(max, value)) : DEFAULT_EDGE_ROUTING_SETTINGS[field];
+  };
   return {
     defaultRoute: settings.defaultRoute === 'orthogonal' ? 'orthogonal' : 'curve',
     avoidObstacles: settings.avoidObstacles !== false,
-    obstacleClearance: typeof settings.obstacleClearance === 'number' && Number.isFinite(settings.obstacleClearance)
-      ? Math.max(8, Math.min(64, settings.obstacleClearance)) : CLEARANCE,
-    curvature: typeof settings.curvature === 'number' && Number.isFinite(settings.curvature)
-      ? Math.max(0, Math.min(1, settings.curvature)) : 0.25,
-    endpointPerpendicularity: typeof settings.endpointPerpendicularity === 'number' && Number.isFinite(settings.endpointPerpendicularity)
-      ? Math.max(0, Math.min(1, settings.endpointPerpendicularity)) : DEFAULT_EDGE_ROUTING_SETTINGS.endpointPerpendicularity,
-    leadLength: typeof settings.leadLength === 'number' && Number.isFinite(settings.leadLength)
-      ? Math.max(0, Math.min(120, settings.leadLength)) : PORT_LEAD,
-    cornerRadius: typeof settings.cornerRadius === 'number' && Number.isFinite(settings.cornerRadius)
-      ? Math.max(0, Math.min(64, settings.cornerRadius)) : CORNER_RADIUS,
+    obstacleClearance: bounded('obstacleClearance'),
+    curvature: bounded('curvature'),
+    endpointPerpendicularity: bounded('endpointPerpendicularity'),
+    leadLength: bounded('leadLength'),
+    cornerRadius: bounded('cornerRadius'),
   };
 }
 
@@ -251,23 +261,50 @@ function cubicPath(curves: Cubic[], center?: Pt): RoutedPath {
   return { path, labelX: first.x, labelY: first.y };
 }
 
-/** Default controls retain the established bend. A positive floor keeps
- * endpoint tangents defined even at the least-curved setting. */
-const curvatureScale = (curvature: number): number => curvature <= 0.25
-  ? 0.05 + curvature * 3.8 : 1 + (curvature - 0.25) / 0.75;
+/** At the default bend xyflow uses half the forward span G. For a facing
+ * pair with equal arms H the midpoint slope is offset / (G - H). Keep at
+ * least a third of G available even at full bend, and more for shallow
+ * offsets. The lower end must not collapse the turn onto the port either. */
+function curvatureScale(curvature: number, transverseFraction = 1): number {
+  const baseline = DEFAULT_EDGE_ROUTING_SETTINGS.curvature;
+  const minimum = 0.5 + 0.15 * transverseFraction;
+  const maximum = 1.14 + 0.18 * transverseFraction;
+  return curvature <= baseline
+    ? minimum + (1 - minimum) * curvature / baseline
+    : 1 + (maximum - 1) * (curvature - baseline) / (1 - baseline);
+}
+
+/** Endpoint radius of a cubic is 3 * arm^2 / (2 * transverse distance
+ * to the second control). Allocate enough arm for a gradual turn when
+ * space permits. Keep the slider continuous even in a tight corridor. */
+function shoulderReach(port: Pt, control: Pt, next: Pt, end: Pt, perpendicularity: number): number {
+  const arm = distance(port, control);
+  if (arm < EPSILON) return 1;
+  const offset = Math.abs((control.x - port.x) * (next.y - port.y) - (control.y - port.y) * (next.x - port.x)) / arm;
+  const radius = Math.min(32, distance(port, end) * 0.3);
+  const minimum = Math.min(0.85, Math.max(0.25, Math.sqrt(2 * radius * offset / 3) / arm));
+  return minimum + (1 - minimum) * perpendicularity;
+}
 
 /** Keep the endpoint tangents normal even at the earliest turn. On a single
  * span, split at t=1/2 before adjusting the outer handles so that the bend
  * still determines the midpoint and its tangent independently. Detours
  * already have interior joins whose tangents must stay intact. */
-function shapeEndpoints(curves: Cubic[], perpendicularity: number): Cubic[] {
+function shapeEndpoints(curves: Cubic[], perpendicularity: number, facingForward = false): Cubic[] {
   if (perpendicularity === 1) return curves;
   if (curves.length === 1) curves = splitCubic(curves[0]);
-  // A nonzero arm preserves a smooth join with the straight segment at 0%.
-  const reach = 0.25 + 0.75 * perpendicularity;
   const first = curves[0], last = curves[curves.length - 1];
-  first[1] = lerp(first[0], first[1], reach);
-  last[2] = lerp(last[3], last[2], reach);
+  const from = shoulderReach(first[0], first[1], first[2], first[3], perpendicularity);
+  const to = shoulderReach(last[3], last[2], last[1], last[0], perpendicularity);
+  first[1] = lerp(first[0], first[1], from);
+  last[2] = lerp(last[3], last[2], to);
+  if (facingForward) {
+    // Transfer the fractional shortening to the shared tangent. Both halves
+    // gain room to turn without moving the midpoint or changing its slope.
+    const scale = 2 - (from + to) / 2;
+    first[2] = lerp(first[3], first[2], scale);
+    last[1] = lerp(last[0], last[1], scale);
+  }
   return curves;
 }
 
@@ -286,14 +323,19 @@ export function nativeBezier(start: Pt, end: Pt, sourcePosition: Position, targe
   }
   // xyflow's curvature option only affects reverse-facing handles. Scale the
   // control arms as well so ordinary forward S curves respond continuously.
-  const scale = curvatureScale(curvature), minimum = Math.min(1, distance(start, end) * 0.005);
+  const span = distance(start, end);
+  const facing = dot(normal(sourcePosition), normal(targetPosition)) === -1;
+  const offset = sourcePosition === 'left' || sourcePosition === 'right' ? end.y - start.y : end.x - start.x;
+  const scale = curvatureScale(curvature, facing && span ? Math.abs(offset) / span : 1);
   const control = (port: Pt, side: Position, length: number): Pt => {
-    const arm = curvature === 0.25 && length > 0 ? length : Math.max(minimum, length * scale);
+    // A fixed minimum can consume an entire subpixel forward gap.
+    const arm = length > 0 ? length * scale : Math.min(1, span * 0.005);
     return extend(port, side, arm);
   };
   curve[1] = control(start, sourcePosition, sourceLength);
   curve[2] = control(end, targetPosition, targetLength);
-  const curves = shapeEndpoints([curve], endpointPerpendicularity);
+  const forward = facing && dot(subtract(end, start), normal(sourcePosition)) > 0;
+  const curves = shapeEndpoints([curve], endpointPerpendicularity, forward);
   // A subdivided direct connection already has an exact midpoint. Only
   // multi-waypoint detours need to be sampled for label placement.
   return { route: cubicPath(curves, curves[1]?.[0]), curves };
@@ -306,6 +348,33 @@ const unit = (point: Pt): Pt => {
   return length ? { x: point.x / length, y: point.y / length } : { x: 0, y: 0 };
 };
 const normal = (side: Position): Pt => extend({ x: 0, y: 0 }, side, 1);
+const turn = (a: Pt, b: Pt) => Math.atan2(Math.abs(a.x * b.y - a.y * b.x), dot(a, b));
+
+/** Evaluate the finished spline, including join tangents and inflections.
+ * A short, tight hook should cost more than a slightly longer open curve.
+ * This is a soft preference, independent of the recursive collision check. */
+function curveBends([a, b, c, d]: Cubic) {
+  const first = subtract(b, a), middle = subtract(c, b), last = subtract(d, c);
+  let previous = first, rotation = 0, minRadius = Infinity;
+  // v and acceleration are each divided by 3. The curvature radius is
+  // 3 |v|^3 / |v x acceleration|. Include both endpoints of every cubic.
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8, left = lerp(first, middle, t), right = lerp(middle, last, t);
+    const v = lerp(left, right, t), accel = subtract(right, left);
+    const speed2 = dot(v, v);
+    const area = 2 * Math.abs(v.x * accel.y - v.y * accel.x);
+    if (speed2 < 1e-12) minRadius = 0;
+    else if (area > 0) minRadius = Math.min(minRadius, 3 * speed2 * Math.sqrt(speed2) / area);
+    rotation += turn(previous, v);
+    previous = v;
+  }
+  return { rotation, minRadius };
+}
+
+// A right-angle turn is worth six canvas units. A bend tighter than the
+// nominal turn budget adds up to one more turn cost, regardless of subdivision.
+const turnCost = (radians: number) => radians * TURN_COST / (2 * Math.PI);
+const tightCost = (radius: number) => Math.max(0, 24 - radius);
 
 /** Segment/rectangle clipping for the visibility graph and rendered paths. */
 function lineHits(a: Pt, b: Pt, box: Box): boolean {
@@ -326,9 +395,15 @@ function lineHits(a: Pt, b: Pt, box: Box): boolean {
 
 /** Inspect the actual connector, not the chord between its ports. The same
  * collision predicate is used by candidate selection and final smoothing. */
-export function measureRoute(path: string, cards: readonly Card[]): { length: number; blocked: boolean } {
+export function measureRoute(path: string, cards: readonly Card[]) {
   const tokens = path.match(/[MLQC]|[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi) ?? [];
   let index = 0, cursor: Pt = { x: 0, y: 0 }, length = 0, blocked = false;
+  let previous: Pt | undefined, rotation = 0, minRadius = Infinity;
+  const join = (direction: Pt, exit = direction) => {
+    if (dot(direction, direction) < 1e-12) return;
+    if (previous) rotation += turn(previous, direction);
+    previous = exit;
+  };
   const read = (): Pt => ({ x: Number(tokens[index++]), y: Number(tokens[index++]) });
   const curveLength = (curve: Cubic, depth = 0): number => {
     const [a, b, c, d] = curve;
@@ -342,6 +417,7 @@ export function measureRoute(path: string, cards: readonly Card[]): { length: nu
     const a = cursor, b = read();
     if (command === 'M') { cursor = b; continue; }
     if (command === 'L') {
+      join(subtract(b, a));
       length += distance(a, b);
       blocked ||= cards.some(card => lineHits(a, b, card));
       cursor = b;
@@ -349,12 +425,17 @@ export function measureRoute(path: string, cards: readonly Card[]): { length: nu
       const c = read();
       const curve: Cubic = command === 'Q'
         ? [a, lerp(a, b, 2 / 3), lerp(c, b, 2 / 3), c] : [a, b, c, read()];
+      join(subtract(curve[1], a), subtract(curve[3], curve[2]));
+      const bends = curveBends(curve);
+      rotation += bends.rotation;
+      minRadius = Math.min(minRadius, bends.minRadius);
       length += curveLength(curve);
       blocked ||= cards.some(card => curveHits(curve, card));
       cursor = curve[3];
-    } else return { length: Infinity, blocked: true };
+    } else return { length: Infinity, bendCost: Infinity, blocked: true };
   }
-  return { length: Number.isFinite(length) ? length : Infinity, blocked: blocked || !Number.isFinite(length) };
+  return { length: Number.isFinite(length) ? length : Infinity, blocked: blocked || !Number.isFinite(length),
+    bendCost: turnCost(rotation) + tightCost(minRadius) };
 }
 
 /** Any-angle visibility routing, separate from the SVG connector. Corners are
@@ -426,7 +507,7 @@ function withLeads(start: Pt, end: Pt, exit: Pt, middle: RoutedPath): RoutedPath
  */
 function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Position,
   cards: readonly Card[], sourceId: string, targetId: string, settings: Readonly<EdgeRoutingSettings>): RoutedPath | null {
-  const { curvature, endpointPerpendicularity, leadLength } = settings;
+  const { curvature, endpointPerpendicularity } = settings;
   const simple = points.filter((point, index) => !index || distance(point, points[index - 1]) > EPSILON);
   if (simple.length < 2) return null;
   const directions = simple.map((point, index) => {
@@ -440,14 +521,22 @@ function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Positi
   });
   const sourceRoom = normalRoom(simple[0], sourceSide, cards, sourceId) * 0.45;
   const targetRoom = normalRoom(simple[simple.length - 1], targetSide, cards, targetId) * 0.45;
+  let best: Cubic[] | null = null, bestCost = Infinity;
   for (const tension of [0.4, 0.3, 0.2, 0.1, 0.04, 0.01]) {
     const tangents = simple.map((point, index) => {
       const before = index ? distance(point, simple[index - 1]) : Infinity;
       const after = index + 1 < simple.length ? distance(point, simple[index + 1]) : Infinity;
-      const amount = Math.min(Math.min(before, after) * tension * curvatureScale(curvature),
+      let amount = Math.min(Math.min(before, after) * tension * curvatureScale(curvature),
         !index ? sourceRoom : index === simple.length - 1 ? targetRoom : Infinity);
+      // Keep an outward arm within the forward distance to its guide.
+      // Reverse-facing exits still need space to turn around their card.
+      if (!index || index === simple.length - 1) {
+        const segment = index ? subtract(point, simple[index - 1]) : subtract(simple[1], point);
+        const projection = dot(directions[index], segment);
+        if (projection > 0) amount = Math.min(amount, projection * 0.66);
+      }
       const tangent = { x: directions[index].x * amount, y: directions[index].y * amount };
-      if (leadLength > 0 && index > 0 && index + 1 < simple.length) {
+      if (index > 0 && index + 1 < simple.length) {
         // A narrow final corridor must not overshoot its entry and curl back
         // before the straight lead. Limit shared tangents on monotone axes;
         // both adjacent cubics retain the same tangent at their join.
@@ -465,9 +554,21 @@ function connectFreeRoute(points: Pt[], sourceSide: Position, targetSide: Positi
       { x: point.x - tangents[index + 1].x, y: point.y - tangents[index + 1].y }, point]), endpointPerpendicularity);
     // Smoothing is not a collision guarantee: check the finished curve, not
     // its endpoint chord or the route's waypoint polygon.
-    if (!curves.some((curve) => cards.some((card) => curveHits(curve, card)))) return cubicPath(curves);
+    if (curves.some((curve) => cards.some((card) => curveHits(curve, card)))) continue;
+    // Keep the requested tension when it is already smooth. Otherwise try
+    // the remaining safe fits and retain the least abrupt one, even when
+    // the available gap is too narrow to achieve the preferred radius.
+    let rotation = 0, radius = Infinity;
+    for (const curve of curves) {
+      const bends = curveBends(curve);
+      rotation += bends.rotation;
+      radius = Math.min(radius, bends.minRadius);
+    }
+    const cost = turnCost(rotation) + tightCost(radius);
+    if (cost < bestCost) { best = curves; bestCost = cost; }
+    if (!tightCost(radius)) break;
   }
-  return null;
+  return best && cubicPath(best);
 }
 
 function roundedPath(points: Pt[], cornerRadius = CORNER_RADIUS, cards: readonly Box[] = []): RoutedPath {
@@ -594,12 +695,16 @@ function routeCorridor(
  * connector. A Bézier tangent alone does not provide a visible straight lead.
  * Shorten a requested lead only when nearby geometry leaves insufficient room. */
 function terminalPoints(start: Pt, end: Pt, sourcePosition: Position, targetPosition: Position,
-  sourceId: string, targetId: string, cards: readonly Card[], requestedLead: number): { exit: Pt; entry: Pt } {
+  sourceId: string, targetId: string, cards: readonly Card[], requestedLead: number, curved: boolean): { exit: Pt; entry: Pt } {
   const sourceGap = dot(subtract(end, start), normal(sourcePosition));
   const targetGap = dot(subtract(start, end), normal(targetPosition));
   // Reserve a middle corridor on forward-facing pairs, including a narrow
   // axial gap with a large sideways offset. The two terminals never reverse.
-  const forwardRoom = sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) * LEAD_ROOM_FRACTION : Infinity;
+  // Even a small offset can become a step if two long leads consume the
+  // middle. Reserve the same fraction as the ports move through alignment.
+  const facingCurve = curved && dot(normal(sourcePosition), normal(targetPosition)) === -1;
+  const fraction = facingCurve ? (1 - MIN_CURVE_SPAN) / 2 : LEAD_ROOM_FRACTION;
+  const forwardRoom = sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) * fraction : Infinity;
   const sourceLead = Math.min(requestedLead, forwardRoom, normalRoom(start, sourcePosition, cards, sourceId) * LEAD_ROOM_FRACTION);
   const targetLead = Math.min(requestedLead, forwardRoom, normalRoom(end, targetPosition, cards, targetId) * LEAD_ROOM_FRACTION);
   return { exit: extend(start, sourcePosition, sourceLead), entry: extend(end, targetPosition, targetLead) };
@@ -664,7 +769,7 @@ function coherentPort(point: Pt, side: Position, card: Card | undefined): Pt {
   const transverse = horizontal ? point.y : point.x;
   const min = horizontal ? card.y1 : card.x1, max = horizontal ? card.y2 : card.x2;
   const aligned = transverse >= min - 8 && transverse <= max + 8 ? transverse
-    : horizontal ? card.y1 + sideAnchorOffset(card.y2 - card.y1) : (card.x1 + card.x2) / 2;
+    : horizontal ? card.y1 + sideAnchorOffset(card.y2 - card.y1, card.centered) : (card.x1 + card.x2) / 2;
   return horizontal ? { x: corrected, y: aligned } : { x: aligned, y: corrected };
 }
 
@@ -700,7 +805,8 @@ export function routeMeasuredEdge(
   if (settings.leadLength <= EPSILON) {
     return routeMiddle(start, end, sourcePosition, targetPosition, sourceId, targetId, routeMode, cards, clearance, settings, lane);
   }
-  const { exit, entry } = terminalPoints(start, end, sourcePosition, targetPosition, sourceId, targetId, cards, settings.leadLength);
+  const { exit, entry } = terminalPoints(start, end, sourcePosition, targetPosition, sourceId, targetId, cards,
+    settings.leadLength, routeMode !== 'orthogonal');
   const middle = routeMiddle(exit, entry, sourcePosition, targetPosition, sourceId, targetId, routeMode,
     cards, clearance, settings, lane);
   return withLeads(start, end, exit, middle);

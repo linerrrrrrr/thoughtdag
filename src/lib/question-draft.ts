@@ -5,6 +5,7 @@ import { COLORS, EDGE_ARROW_GEOMETRY } from './constants';
 import { newNodeWidth, workingCardWidth } from './node-geometry';
 import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
+import type { InsertionTarget } from './canvas-insertion';
 import { useUiStore } from './ui-store';
 import { inheritedNodeExecution } from './node-execution';
 import { positionNodeAtConnectionEnd, positionNodeFromOutput, rulerSourceHandle, type AnchorSide } from './edge-anchors';
@@ -16,7 +17,7 @@ import type { StoreState } from '../store/types';
 export interface QuestionDraftOptions {
   parentId?: string;
   sourceHandle?: string | null;
-  position?: { x: number; y: number };
+  position?: InsertionTarget;
   /** Released wire tip in canvas coordinates; anchors the new input when a parent exists. */
   connectionEnd?: { x: number; y: number };
   extensionSide?: AnchorSide;
@@ -51,7 +52,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
   const mark = rulerSourceHandle(options.sourceHandle);
   if (mark && (!rulerParent || resolveRulerHandle(rulerParent.data, mark) !== mark)) return null;
   const node: ThoughtNode = {
-    id, type: 'thought', position: options.position ?? { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
+    id, type: 'thought', position: { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
     width: parent ? workingCardWidth(parent) : newNodeWidth(state.nodes),
     data: {
       question: '', response: '', responses: [], responseIndex: -1,
@@ -72,6 +73,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
     markerEnd: { type: 'arrowclosed', color: COLORS.accent, ...EDGE_ARROW_GEOMETRY },
     data: isChapterRulerHandle(mark) ? { isCrossLink: true, chapterHandle: mark } : {},
   } : undefined;
+  if (options.position) node.position = typeof options.position === 'function' ? options.position(node, state.nodes) : options.position;
   if (rulerParent && options.connectionEnd) node.position = positionNodeAtConnectionEnd(rulerParent, node, options.connectionEnd, undefined, options.connectionLayout, options.sourceHandle);
   else if (parent && options.extensionSide && !options.position) node.position = positionNodeFromOutput(parent, node, state.nodes, options.extensionSide);
   return { node, edge };

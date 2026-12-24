@@ -66,7 +66,12 @@ try {
   await fixture();
   let edges = await geometry();
   assert.equal(edges.length, 4);
-  assert.ok(edges.every((e) => !e.hits.length && !e.backwards && e.d.includes(' C ')));
+  // Native cubic commands can start with either "C123" or "C 123".
+  for (const e of edges) {
+    assert.deepEqual(e.hits, [], e.edgeId + ' must clear the cards');
+    assert.ok(!e.backwards, e.edgeId + ' must advance along the chain');
+    assert.match(e.d, /C/);
+  }
   check('screenshot-style offset chain has direct, forward curves without false avoidance');
   await page.screenshot({ path: `${outputDir}/chain-light.png` });
   const originalPositions = await page.evaluate(() => window.__store.getState().nodes.map((n) => n.position));
@@ -84,19 +89,24 @@ try {
   await page.mouse.click(edges[1].midpoint.x, edges[1].midpoint.y);
   await page.waitForTimeout(200);
   assert.ok(await page.locator('.react-flow__edge.selected').count());
-  assert.ok(await page.getByRole('button', { name: '删除线条', exact: false }).count());
+  await page.locator('[data-edge-delete]').waitFor({ state: 'visible' });
   check('edge selection and midpoint action remain available');
   await fixture(true);
   edges = await geometry();
   assert.equal(edges.length, 1);
-  assert.ok(edges[0].d.includes(' Q ') && !edges[0].hits.length);
+  assert.match(edges[0].d, /C/);
+  assert.doesNotMatch(edges[0].d, /Q/, 'a curved detour must not switch to rounded elbows');
+  assert.deepEqual(edges[0].hits, []);
+  const detour = edges[0].d;
   await page.screenshot({ path: `${outputDir}/detour.png` });
-  check('actual intervening card gets a rounded collision-free detour');
+  check('an intervening card gets a curved collision-free detour');
   await page.evaluate(() => window.__store.setState((s) => ({ nodes: s.nodes.map((n) => n.id === 'blocker'
     ? { ...n, position: { x: 1500, y: 500 } } : n) })));
   await page.waitForTimeout(300);
   edges = await geometry();
-  assert.ok(edges[0].d.includes(' C ') && !edges[0].hits.length);
+  assert.match(edges[0].d, /C/);
+  assert.notEqual(edges[0].d, detour);
+  assert.deepEqual(edges[0].hits, []);
   check('moving an obstacle restores the direct route');
   await page.setViewportSize({ width: 640, height: 900 });
   await fixture();

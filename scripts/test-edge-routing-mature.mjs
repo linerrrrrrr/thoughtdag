@@ -323,6 +323,64 @@ try {
     assert.ok(points.every((p, i) => !i || (p.x >= points[i - 1].x - 1e-5 && p.y >= points[i - 1].y - 1e-5)), 'clear S must not turn backward');
   });
 
+  test('offset curves spread the turn over the available gap in every orientation and slider range', () => {
+    const facing = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
+    for (const [side, opposite] of Object.entries(facing)) {
+      const axis = normal[side], across = { x: -axis.y, y: axis.x };
+      for (const span of [80, 256, 640]) for (const offset of [0, -0.01, 0.04 * span, -0.12 * span, 0.3 * span]) {
+        const end = { x: span * axis.x + offset * across.x, y: span * axis.y + offset * across.y };
+        for (const curvature of [0, 0.25, 0.75, 0.99, 1]) for (const endpointPerpendicularity of [0, 0.5, 1]) {
+          for (const leadLength of [0, 10, 120]) {
+            const settings = { curvature, endpointPerpendicularity, leadLength };
+            const result = routeEdge(0, 0, side, end.x, end.y, opposite, 'a', 'b', [], 'curve', { settings });
+            const cubics = segments(result.path).filter(s => s.command === 'C');
+            const gap = dot(subtract(cubics.at(-1).points[3], cubics[0].points[0]), axis);
+            assert.ok(gap >= 0.45 * span - 1e-7, 'leads squeezed out the transition');
+            for (const { points: [a, b, c, d] } of cubics) {
+              // Test the true derivative, including the two sides of a split.
+              // Even dense sampling by arc length can miss a vertical tangent.
+              const v0 = subtract(b, a), v1 = subtract(c, b), v2 = subtract(d, c);
+              for (let i = 0; i <= 20; i++) {
+                const t = i / 20;
+                const v = lerp(lerp(v0, v1, t), lerp(v1, v2, t), t);
+                const forward = dot(v, axis), sideways = dot(v, across);
+                assert.ok(forward > 0 && sideways * offset >= -1e-8, 'the curve must make forward progress');
+                assert.ok(Math.abs(sideways) * gap <= 3 * Math.abs(offset) * forward + 1e-7,
+                  'near-aligned ports must not acquire a steep local tangent: ' + result.path);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('shallow connections retain a usable bend radius through the entire curve, including the shoulders', () => {
+    for (const curvature of [0, 0.25, 0.5, 0.95, 1]) for (const endpointPerpendicularity of [0, 0.5, 1]) {
+      const settings = { curvature, endpointPerpendicularity, leadLength: 10 };
+      const result = routeEdge(0, 0, 'right', 256, -29, 'left', 's', 't', [], 'curve', { settings });
+      const points = samples(segments(result.path), 0.25);
+      assert.ok(maxTurnOver(points, 12) < Math.PI / 9, 'too much direction change within 12 canvas units');
+      // Circumradius of successive samples approximates the local radius without reusing the router.
+      for (let i = 2; i < points.length; i++) {
+        const a = points[i - 2], b = points[i - 1], c = points[i];
+        const area = Math.abs(cross(subtract(b, a), subtract(c, a)));
+        if (area < 1e-10) continue;
+        const radius = distance(a, b) * distance(b, c) * distance(c, a) / (2 * area);
+        assert.ok(radius > 20, 'bend radius ' + radius + ' in ' + result.path);
+      }
+    }
+  });
+
+  test('long diagonal branches spread the turn through the shoulders and the midpoint', () => {
+    for (const offset of [-190, 150, 190]) for (const endpointPerpendicularity of [0, 0.5, 1]) {
+      const settings = { curvature: 1, endpointPerpendicularity, leadLength: 10 };
+      const result = routeEdge(0, 0, 'right', 278, offset, 'left', 's', 't', [], 'curve', { settings });
+      const turn = maxTurnOver(samples(segments(result.path), 0.25), 12);
+      assert.ok(turn < Math.PI / 18, `diagonal turn reaches ${(turn * 180 / Math.PI).toFixed(1)} degrees in 12px`);
+    }
+  });
+
   test('aligned endpoints stay naturally straight without a decorative bow', () => {
     const cards = [node('s', 0, 0), node('t', 1000, 0)];
     for (const mode of ['auto', 'curve']) {
@@ -354,12 +412,15 @@ try {
   test('obstructed long edges clear all cards and preserve tangent continuity at every splice', () => {
     const cards = [node('s', 0, 0, 260, 140), node('a', 820, 400, 280, 120), node('b', 1370, 520, 280, 120),
       node('blocker', 360, 240, 320, 180)];
-    const edges = [edge('s-a', 's', 'a'), edge('s-b', 's', 'b')], context = createEdgeRoutingContext(cards, edges);
-    for (const e of edges) {
-      const result = route(cards, e, 'curve', context);
-      const points = geometry(result, cards, 'right', 'left');
-      const turn = maxTurnOver(points, 24);
-      assert.ok(turn < Math.PI / 3, `open obstacle route turns ${(turn * 180 / Math.PI).toFixed(1)} degrees in 24px instead of bending broadly`);
+    const edges = [edge('s-a', 's', 'a'), edge('s-b', 's', 'b')];
+    for (const curvature of [0, 0.25, 1]) for (const endpointPerpendicularity of [0, 0.5, 1]) {
+      const context = createEdgeRoutingContext(cards, edges, { curvature, endpointPerpendicularity });
+      for (const e of edges) {
+        const result = route(cards, e, 'curve', context);
+        const points = geometry(result, cards, 'right', 'left');
+        const turn = maxTurnOver(points, 24);
+        assert.ok(turn < Math.PI / 3, `open obstacle route turns ${(turn * 180 / Math.PI).toFixed(1)} degrees in 24px instead of bending broadly`);
+      }
     }
   });
 

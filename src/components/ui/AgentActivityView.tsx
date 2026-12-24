@@ -48,6 +48,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const rows = useMemo(() => activityRows(entries, running), [entries, running]);
   const shown = rows.map(row => row.entry);
   const instructions = shown.filter(entry => entry.kind === 'user');
+  const visibleRows = open ? rows : rows.filter(row => row.entry.kind === 'user' || row.group?.role === 'generate');
+  const endsWithInstruction = visibleRows.at(-1)?.entry.kind === 'user';
   const questionHighlights = !running && answerData && instructions.length
     && canonicalQuestionPassages(answerData.question, instructions).length > 1 ? visibleHighlights(answerData) : undefined;
   const current = [...entries].reverse().find((entry) => entry.status === 'running');
@@ -77,7 +79,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
 
   if (!shown.length) return liveAnswer;
   return (
-    <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined} data-running={running || undefined}>
+    <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined}
+      data-running={running || undefined} data-ends-with-instruction={endsWithInstruction || undefined}>
       <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
         {durationLabel ? <>
           <span data-answer-duration>{durationLabel}</span>
@@ -91,11 +94,11 @@ export function AgentActivityView({ entries, running = false, compact = false, b
         {open ? <ChevronDown size={13} aria-hidden className="shrink-0" /> : <ChevronRight size={13} aria-hidden className="shrink-0" />}
       </button>
       {!open && running && latestNote?.text && <p className="activity-preview">{preview(latestNote.text)}</p>}
-      {!open && (instructions.length > 0 || rows.some(row => row.group?.role === 'generate')) &&
+      {!open && visibleRows.length > 0 &&
         <ol className="activity-list" role="log" aria-live="off" data-activity-user-summary={instructions.length > 0 || undefined}>
-        {rows.map(({ entry, group }) => group?.role === 'generate'
+        {visibleRows.map(({ entry, group }) => group
           ? <ActivityMedia key={entry.id} group={group} base={base} />
-          : entry.kind === 'user' && <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
+          : <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
             questionHighlights={questionHighlights} penActive={penActive} />)}
       </ol>}
       {open && <div className={`activity-timeline ${compact ? 'activity-timeline-compact' : ''}`}>
@@ -165,7 +168,7 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
     <li className={`activity-row activity-${entry.kind}`} data-activity-id={entry.id} data-activity-kind={entry.kind} data-activity-status={entry.status}>
       <div className="activity-marker"><Icon size={14} strokeWidth={1.75} /></div>
       <div className="min-w-0 flex-1">
-        {isText ? <div className={`markdown-body ${entry.kind === 'user' ? 'activity-user-message' : entry.kind === 'message' ? 'activity-answer' : 'activity-commentary'}`}
+        {isText ? <div className={`markdown-body ${entry.kind === 'user' ? 'activity-user-message question-md' : entry.kind === 'message' ? 'activity-answer' : 'activity-commentary'}`}
           data-highlight-turn={isInstruction ? 'question' : undefined} data-prompt-guidance-turn={guidanceId}
           data-highlighter-active={(isInstruction && penActive) || undefined}>
           {answerData && entry.text ? <AnswerMarkdown data={answerData} text={entry.text} diagrams={compact ? 'placeholder' : undefined} /> :

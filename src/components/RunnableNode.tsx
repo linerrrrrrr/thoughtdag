@@ -29,6 +29,7 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
   const task = useRunnableTasks(state => state.active.get(runnableTaskKey(project, id)));
   const { tier, fixed } = useNodeDetail(data.detailLevel);
   const overview = tier !== 'work' && !editing;
+  const fitContentHeight = !overview && !editing && data.fitContentHeight === true;
   const selectedId = useStore(state => state.selectedNodeId);
   const active = selected || selectedId === id;
   const level = overview ? (tier === 'glyph' ? 'compact' : 'summary') : 'full';
@@ -40,7 +41,8 @@ export default function RunnableNode({ id, data, selected, width, height, readOn
     data-node-overview-kind={overview ? kind : undefined} data-node-overview-surface={overview ? level : undefined}
     data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
     data-node-detail-level={level} data-node-detail-locked={data.detailLevel || undefined}
-    style={{ ...nodeShellMetrics(width, height), height: overview ? data.overviewResizeHeight : height ?? 480 }}
+    data-fit-content-height={fitContentHeight || undefined}
+    style={{ ...nodeShellMetrics(width, height), height: overview ? data.overviewResizeHeight : fitContentHeight ? 'auto' : height ?? 480 }}
     onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) useStore.getState().setSelectedNodeId(id); }}>
     <NodeConnectionHandles id={id} large={overview} />
     {overview ? <div data-cursor="inherit" className="drag-handle" onDoubleClick={event => {

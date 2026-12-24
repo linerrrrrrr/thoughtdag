@@ -319,10 +319,13 @@ try {
   await assertDirections(page.locator('[data-graph-edge="download"]'));
   check('a two-way edge points toward both ends and inspection honors each end’s own merge order');
 
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     window.__contextInspection.getState().close();
     const state = window.__store.getState();
-    const nodes = state.nodes.slice(0, 2).map((node, index) => ({
+    // Feed legacy dimensions through the same import path as a saved map.
+    // The editor measures the topic after dropping the retired fixed height.
+    const { normalizeConversationNode } = await import('/src/lib/normalize-graph.ts');
+    const nodes = state.nodes.slice(0, 2).map((node, index) => normalizeConversationNode({
       ...node, width: 184, height: 52, measured: undefined, position: { x: 720 + 294 * index, y: 560 },
       data: { ...node.data, stepKind: 'markdown', mindMap: { color: '#7744dd', side: 'right' } },
     }));
@@ -408,6 +411,72 @@ try {
     assert.equal(await page.locator(`[data-graph-edge="${added.id}"] .react-flow__edge-path`).count(), 1);
   }
   check('real fixed-port gestures connect topics and materials in either direction and between materials');
+
+  await page.evaluate(async () => {
+    window.__portLayout.getState().setSettings({ enabled: false });
+    const prefs = window.__portRouting.getState();
+    prefs.setSettings({ ...prefs.settings, defaultRoute: 'curve', curvature: 1, endpointPerpendicularity: 0,
+      leadLength: 10, avoidObstacles: false });
+    const topic = (id, x, y, color, title) => ({ id, type: 'thought', width: 160, position: { x, y },
+      dragHandle: '.drag-handle', data: { stepKind: 'markdown', question: title, response: '', highlights: [], attachments: [],
+        layoutDirection: 'horizontal', mindMap: { color, ...(id === 'root' ? { layout: 'right' } : { side: 'right' }) } } });
+    const nodes = [topic('root', 600, 390, '#1E96EB', '中心主题'), topic('below', 600, 560, '#1E96EB', '下方主题'),
+      topic('offset', 1016, 364, '#D55B88', '右侧主题')];
+    const edges = nodes.slice(1).map(node => ({ id: 'to-' + node.id, source: 'root', target: node.id, type: 'smoothstep',
+      sourceHandle: 'out-right', targetHandle: 'in-left', data: { mindMap: true, isBidirectional: true },
+      style: { stroke: node.data.mindMap.color, strokeWidth: 3 } }));
+    window.__canvasEditing.getState().reset();
+    window.__store.setState({ nodes, edges, selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
+    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+  });
+  await settle();
+  const savedBranches = (await graph()).edges;
+  const verifyBranches = async surface => {
+    const routes = await geometry(surface);
+    const vertical = routes.find(r => r.id === 'to-below'), shallow = routes.find(r => r.id === 'to-offset');
+    for (const route of [vertical, shallow]) {
+      assertRoute(route, 10);
+      await assertDirections(surface.locator(`[data-graph-edge="${route.id}"]`));
+    }
+    assert.deepEqual([vertical.sourceHandle, vertical.targetHandle], ['out-bottom', 'in-top']);
+    near(vertical.length, vertical.end.y - vertical.start.y, 'stacked branches take the straight route');
+    assert.deepEqual([shallow.sourceHandle, shallow.targetHandle], ['out-right', 'in-left']);
+    const [first, second] = shallow.d.match(/C[^CML]+/g).map(segment => segment.slice(1).trim().split(/[ ,]+/).map(Number));
+    const [, , x1, y1, x, y] = first;
+    assert.ok(Math.abs(y - y1) < 0.5 * (x - x1) && Math.abs(second[1] - y) < 0.5 * (second[0] - x),
+      'the measured shallow curve cannot kink at the midpoint at full bend');
+    return routes;
+  };
+  record('topic-full-bend', await verifyBranches(page));
+  await page.screenshot({ path: `${output}/topic-full-bend.png` });
+  const html = await page.evaluate(() => {
+    const { nodes, edges } = window.__store.getState();
+    return window.__portExport('分支走向', nodes, edges);
+  });
+  const reader = await browser.newContext({ viewport: { width: 1440, height: 1040 }, offline: true });
+  const offline = await reader.newPage();
+  offline.on('pageerror', error => errors.push('offline: ' + error.message));
+  await offline.setContent(html, { waitUntil: 'load' });
+  await offline.evaluate(() => document.fonts.ready);
+  record('offline-topic-full-bend', await verifyBranches(offline));
+  await reader.close();
+  for (const zoom of [0.4, 1]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }, { duration: 0 }), zoom);
+    await settle();
+    await verifyBranches(page);
+  }
+  const lower = await page.locator('[data-mindmap-topic][data-node-id="below"]').boundingBox();
+  const root = await page.locator('[data-mindmap-topic][data-node-id="root"]').boundingBox();
+  await page.mouse.move(lower.x + lower.width / 2, lower.y + lower.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(root.x - 1.8 * root.width, root.y + root.height / 2, { steps: 16 });
+  await page.mouse.up();
+  await settle();
+  const left = (await geometry()).find(route => route.id === 'to-below');
+  assert.deepEqual([left.sourceHandle, left.targetHandle], ['out-left', 'in-right']);
+  assertRoute(left, 10);
+  assert.deepEqual((await graph()).edges, savedBranches, 'rerouting cannot rewrite branch hierarchy, context or saved aliases');
+  check('full-bend topic routes stay smooth across zoom and offline export, then reorient after a real drag');
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   passed = true;
 } finally {

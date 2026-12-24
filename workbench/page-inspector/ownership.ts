@@ -58,6 +58,7 @@ const structural = '.node-header-main,.node-header-identity,.node-header-actions
 const decoration = '[data-workbench-outline],[data-workbench-pick-surface],[data-workbench-area-surface],style,script,link,defs,title';
 const settingsPages: Record<string,string> = {
   general:'WorkspaceGeneralPage', nodes:'WorkspaceNodesPage', edges:'WorkspaceEdgesPage', providers:'WorkspaceProvidersPage',
+  office:'OfficeSettings', code:'CodeSettings',
   agents:'WorkspaceAgentsPage', judge:'WorkspaceJudgePage', tools:'WorkspaceToolsPage',
 };
 

@@ -1,13 +1,19 @@
-import type { ThoughtEdge, ThoughtNode } from '../types.ts';
+import type { MindMapTopicData, ThoughtEdge, ThoughtNode } from '../types.ts';
 
 type Side = 'left' | 'right';
 type Layout = Side | 'both';
 
 // Edge-to-edge spacing in canvas coordinates. Leave more room for the
 // long curves joining the central topic to each of its main branches.
-const MAIN_GAP = 200;
-const BRANCH_GAP = 110;
-const SIBLING_GAP = 45;
+const spacingRules = {
+  compact: { main: 128, branch: 80, sibling: 36 },
+  standard: { main: 200, branch: 110, sibling: 45 },
+  relaxed: { main: 256, branch: 152, sibling: 68 },
+};
+
+export function topicGaps(spacing: MindMapTopicData['spacing']) {
+  return spacingRules[spacing ?? 'standard'];
+}
 
 /** Only explicit topic links form a tree. Ordinary DAG edges can cross it. */
 function treeIndex(edges: readonly ThoughtEdge[], topics?: Map<string, ThoughtNode>) {
@@ -102,13 +108,14 @@ export function layoutMindMap(
   const root = topics.get(rootId)!;
   if (!Number.isFinite(root.position.x) || !Number.isFinite(root.position.y)) return nodes;
   const mode = layout ?? root.data.mindMap?.layout ?? 'right';
+  const gaps = topicGaps(root.data.mindMap?.spacing);
   const branches = (id: string) => children.get(id) ?? [];
   const order = [rootId];
   for (const id of order) for (const child of branches(id)) order.push(child);
 
   const boxes = new Map<string, { width: number; height: number; span: number }>();
   function stackHeight(ids: string[]) {
-    return ids.reduce((sum, id, i) => sum + boxes.get(id)!.span + (i ? SIBLING_GAP : 0), 0);
+    return ids.reduce((sum, id, i) => sum + boxes.get(id)!.span + (i ? gaps.sibling : 0), 0);
   }
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i];
@@ -126,7 +133,7 @@ export function layoutMindMap(
   function placeChildren(id: string, ids: string[], side: Side) {
     const { x, y } = placed.get(id)!.position;
     const box = boxes.get(id)!;
-    const gap = id === rootId ? MAIN_GAP : BRANCH_GAP;
+    const gap = id === rootId ? gaps.main : gaps.branch;
     let top = y + (box.height - stackHeight(ids)) / 2;
     for (const child of ids) {
       const node = topics.get(child)!;
@@ -139,7 +146,7 @@ export function layoutMindMap(
         : { ...node.data, mindMap: { ...node.data.mindMap!, side } };
       placed.set(child, data === node.data && node.position.x === position.x && node.position.y === position.y
         ? node : { ...node, data, position });
-      top += span + SIBLING_GAP;
+      top += span + gaps.sibling;
     }
   }
 
@@ -149,7 +156,7 @@ export function layoutMindMap(
     for (const child of branches(rootId)) {
       const side = occupied.left < occupied.right ? 'left' : 'right';
       groups[side].push(child);
-      occupied[side] += boxes.get(child)!.span + SIBLING_GAP;
+      occupied[side] += boxes.get(child)!.span + gaps.sibling;
     }
     placeChildren(rootId, groups.left, 'left');
     placeChildren(rootId, groups.right, 'right');

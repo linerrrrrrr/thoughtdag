@@ -112,7 +112,7 @@ async function launch(workspace) {
     if (endpoint.endsWith('/ack') && response.ok()) report.acknowledgements++;
   });
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/\?dv=/, { waitUntil: 'domcontentloaded' });
-  await page.locator('[data-toolbar-more]').waitFor();
+  await page.locator('[data-creation-trigger="document"]').waitFor();
   const origin = new URL(page.url()).origin;
   report.launches.push({ version: state.version, electron: state.electron, origin, isolatedProfile: true });
   return { origin, home };
@@ -206,7 +206,7 @@ try {
   for (const format of ['docx', 'xlsx', 'pptx']) {
     const work = path.join(root, format);
     const { home, origin } = await timed('launch-' + format, () => launch(work));
-    await page.locator('[data-toolbar-more]').click();
+    await page.locator('[data-creation-trigger="document"]').click();
     await page.locator('[data-create-office="' + format + '"]').click();
     const first = await timed('open-' + format, () => open(format));
     assert.equal(digest(await managed(home, format)), first.baseRevision);

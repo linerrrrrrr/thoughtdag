@@ -204,3 +204,7 @@
 @media (max-height: 580px) {
   .landing-page { pointer-events: auto; }
 }
+/* Keep the two creation menus reachable before the first node exists. */
+.landing-page:has(+ [data-content-palette]) {
+  padding-inline-start: max(6%, calc(2 * var(--spacing-canvas-inset) + 2 * var(--spacing-toolbar-inset) + var(--spacing-control-size) + 2px));
+}

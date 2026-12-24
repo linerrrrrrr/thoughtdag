@@ -743,14 +743,14 @@ try {
   // The inspector should identify the actual edit surface in the title.
   await product.locator('[data-settings-section="edges"]').click();
   const curvature = product.locator('[data-routing-curvature]');
-  const curvatureNumber = curvature.getByRole('spinbutton',{name:'曲线弯曲',exact:true});
-  const curvatureSlider = curvature.getByRole('slider',{name:'曲线弯曲',exact:true});
+  const curvatureNumber = curvature.getByRole('spinbutton',{name:'中段弯曲程度',exact:true});
+  const curvatureSlider = curvature.getByRole('slider',{name:'中段弯曲程度',exact:true});
   await curvatureNumber.scrollIntoViewIfNeeded();
   const previousCurvature = await curvatureNumber.inputValue();
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
-  await pickSurface(curvatureNumber,0.5,'曲线弯曲数字输入框');
-  await pickSurface(curvatureSlider,0.5,'曲线弯曲滑块');
+  await pickSurface(curvatureNumber,0.5,'中段弯曲程度数字输入框');
+  await pickSurface(curvatureSlider,0.5,'中段弯曲程度滑块');
   assert.equal(await curvatureNumber.inputValue(),previousCurvature);
 
   await page.setViewportSize({width:375,height:812});

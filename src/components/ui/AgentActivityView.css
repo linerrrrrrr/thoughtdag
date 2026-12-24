@@ -19,7 +19,7 @@
 }
 button.answer-duration:hover { color: var(--color-ink); }
 button.answer-duration:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: var(--radius-control); }
-.agent-activity .activity-row { padding-block: 9px 12px; }
+.agent-activity .activity-row { padding-block: 9px var(--spacing-section-gap); }
 .agent-activity .activity-commentary,
 .agent-activity .activity-text { white-space: normal; font-size: var(--text-body); line-height: var(--text-body--line-height); }
 .agent-activity .activity-commentary > :first-child,
@@ -36,9 +36,25 @@ button.answer-duration:focus-visible { outline: 2px solid var(--color-accent); o
 .agent-activity .activity-row.activity-message > .activity-marker { display: none; }
 .agent-activity .activity-row.activity-user::before,
 .agent-activity .activity-row.activity-user > .activity-marker { display: none; }
-.agent-activity .activity-user-message { margin-left: auto; width: fit-content; max-width: 88%; padding: 10px 14px; border-radius: 16px 16px 5px 16px; background: var(--conversation-user-bg, var(--color-wash)); color: var(--conversation-user-ink, var(--color-ink)); font-size: var(--text-body); line-height: var(--text-body--line-height); }
-.agent-activity .activity-user-message > :first-child { margin-top: 0; }
-.agent-activity .activity-user-message > :last-child { margin-bottom: 0; }
+/* Count the previous event's bottom padding once. Only the final instruction
+   needs bottom padding when the next message is outside the list. */
+.agent-activity .activity-user { padding-block: var(--spacing-surface-inset) 0; }
+.agent-activity .activity-row + .activity-user { padding-block-start: calc(var(--spacing-surface-inset) - var(--spacing-section-gap)); }
+.agent-activity .activity-user:last-child { padding-block-end: var(--spacing-surface-inset); }
+.agent-activity .activity-user + .activity-row { padding-block-start: var(--spacing-surface-inset); }
+.agent-activity .activity-user + .activity-user { padding-block-start: var(--spacing-related); }
+.agent-activity[data-ends-with-instruction]:not([data-running]) { margin-block-end: 0; }
+/* A leading heading or code block must not double the gap to the answer. */
+.activity-user + .activity-message .activity-answer > :first-child,
+[data-ends-with-instruction] > [data-live-agent-answer] > :first-child,
+.reader-prose > [data-ends-with-instruction] + div > [data-reader-highlight-content]:first-child > :first-child {
+  margin-block-start: 0;
+}
+[data-ends-with-instruction] .activity-between { padding-block-start: 0; }
+.activity-user-message { margin-inline-start: auto; }
+/* Panel and reader prose already have an inset outside the collapsed list. */
+.conversation-node .activity-user,
+.activity-scroll .activity-user { padding-inline-end: var(--spacing-related); }
 .agent-activity .activity-item-heading { align-items: center; min-height: 25px; }
 .agent-activity .activity-status { font-weight: 400; }
 .agent-activity .activity-file-path,

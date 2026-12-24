@@ -42,7 +42,8 @@ export function selectPortPair<T extends PortCandidate>(
       rulerSource ? { sourceOffset: 0, targetOffset: 0, sourceStep: 0, targetStep: 0, obstacleOffset: 0, rulerSource: true } : undefined);
     const measured = measureRoute(route.path, obstacles);
     if (measured.blocked || !Number.isFinite(measured.length)) continue;
-    if (measured.length + bias < bestCost) { best = candidate; bestCost = measured.length + bias; }
+    const cost = measured.length + measured.bendCost + bias;
+    if (cost < bestCost) { best = candidate; bestCost = cost; }
   }
   // Overlapping cards can cover every port. Keep a deterministic visible pair
   // until the user separates them; do not mistake an unsafe fallback for a win.

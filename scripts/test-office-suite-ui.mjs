@@ -167,7 +167,7 @@ try {
   const originals = {};
   for (const format of formats) {
     const sample = report.files[format] = await timed('create-' + format, async () => {
-      await page.locator('[data-toolbar-more]').click();
+      await page.locator('[data-creation-trigger="document"]').click();
       await page.locator(`[data-create-office="${format}"]`).click();
       const ready = await page.waitForFunction(format => {
         const node = window.__store.getState().nodes.find(n => n.data.attachments?.[0]?.name.endsWith('.' + format));

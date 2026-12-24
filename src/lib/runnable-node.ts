@@ -173,6 +173,12 @@ export async function runnableRequest<T>(body: Record<string, unknown>, signal?:
   return result as T;
 }
 
+export async function validateLocalPython(pythonPath: string, signal?: AbortSignal) {
+  const { local } = await runnableRequest<{ local: { available: boolean; error?: string } }>(
+    { op: 'environments', pythonPath: pythonPath || undefined }, signal);
+  if (!local.available) throw new Error(local.error || t('runnable.environmentUnavailable'));
+}
+
 export function updateRunnableNode(id: string, patch: Partial<ThoughtData>) {
   const store = useStore.getState();
   if (isViewerMode || useProjects.getState().switching || !store.nodes.some(node => node.id === id) || condenseGuard()) return false;

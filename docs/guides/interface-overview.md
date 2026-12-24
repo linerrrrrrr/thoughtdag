@@ -17,7 +17,7 @@ The upper-right toolbar provides the following controls.
 - **Settings** opens a large dialog centered over the canvas. Choose a category under **Canvas** or [**Models and tools**](/guides/models-tools#connect-and-select-a-model). On narrow screens, use the category selector at the top.
 - [**Frame navigator**](/guides/canvas-projects#use-frames), shown only when frames exist;
 - [**Search nodes**](/guides/canvas-projects#find-a-node) and [**Local auto-backup**](/guides/data-sharing#automatic-folder-backup);
-- [**Layout**](/guides/canvas-projects#arrange-the-graph) arranges nodes on the current canvas or within the selection. **Settings → Connection routing** controls default paths across canvases on this device.
+- [**Layout**](/guides/canvas-projects#arrange-the-graph) arranges nodes on the current canvas or within the selection. **Settings → Connection routing** controls the default path, bends and obstacle avoidance across canvases on this device. Example layouts affect only the preview.
 - [**More actions**](#more-actions-menu), [undo and redo](/guides/data-sharing#recover-changes).
 
 Under **Settings → Appearance & controls**, choose the language, theme and canvas background. Grid paper also enables node snapping. **Show annotations** controls the visibility of frames and unconnected material nodes. Under **Node display**, choose the default detail level, typography and input area layout.

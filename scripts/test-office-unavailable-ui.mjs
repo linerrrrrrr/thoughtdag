@@ -37,7 +37,7 @@ try {
     return url.origin === app.origin && request.method() === 'GET' ? route.continue() : route.abort();
   });
   await page.goto(app.href);
-  await page.locator('[data-toolbar-more]').click();
+  await page.locator('[data-creation-trigger="document"]').click();
   await page.locator('[data-create-office="docx"]').click();
   const workspace = page.locator('[data-office-document]').first();
   await workspace.locator('[data-office-open]').click();

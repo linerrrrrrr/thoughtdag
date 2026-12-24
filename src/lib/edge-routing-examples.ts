@@ -1,5 +1,34 @@
 import { Position } from '@xyflow/react';
+import type { ThoughtNode } from '../types';
+import { resolveEdgeAnchors } from './edge-anchors';
 import { normalizeEdgeRoutingSettings, routeEdge, type EdgeRouteMode, type EdgeRoutingContext, type EdgeRoutingSettings } from './edge-path';
+
+const examples = {
+  offset: [[2, 6], [232, 98]],
+  shallow: [[2, 62], [232, 42]],
+  stacked: [[117, 6], [117, 98]],
+} as const;
+export type RoutingScene = keyof typeof examples;
+
+const sampleWire = { id: 'sample', source: 'source', target: 'target', data: { mindMap: true, isBidirectional: true } };
+
+/** Isolated measured topics use the same automatic ports and path as the canvas. */
+export function routingExample(scene: RoutingScene, settings: EdgeRoutingSettings) {
+  const boxes = examples[scene].map(([x, y]) => ({ x, y, width: 46, height: 24 }));
+  const nodes: ThoughtNode[] = boxes.map(({ x, y, width, height }, i) => ({
+    id: i ? sampleWire.target : sampleWire.source, type: 'thought', position: { x, y }, measured: { width, height },
+    data: {
+      stepKind: 'markdown', mindMap: { color: 'currentColor' }, question: '', response: '', responses: [], responseIndex: -1,
+      isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0,
+      highlights: [], highlightMode: 'off', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
+    },
+  }));
+  const { sourceAnchor: start, targetAnchor: end, sourceSide, targetSide } =
+    resolveEdgeAnchors(sampleWire, nodes, undefined, undefined, undefined, settings)!;
+  const { path } = routeEdge(start.x, start.y, sourceSide as Position, end.x, end.y, targetSide as Position,
+    sampleWire.source, sampleWire.target, nodes, settings.defaultRoute, { settings });
+  return { boxes, start, end, sourceSide, targetSide, path };
+}
 
 const source = { x: 8, y: 111, width: 96, height: 48 };
 const target = { x: 536, y: 111, width: 96, height: 48 };

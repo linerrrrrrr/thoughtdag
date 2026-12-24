@@ -28,6 +28,20 @@ test('connection gestures run for both ends, the editor, and the stored graph', 
   }
 });
 
+test('routing controls, previews and automatic ports exercise the live settings contract on the shared host', () => {
+  const suite = 'test-edge-routing-settings-ui.mjs';
+  assert.ok(sharedServer.has(suite));
+  for (const path of ['src/components/EdgeRoutingControls.tsx', 'src/components/EdgeCurvePreview.tsx',
+    'src/components/EdgeAvoidancePreview.tsx', 'src/components/ui/WorkspaceSettings.css',
+    'src/lib/edge-routing-examples.ts', 'src/lib/edge-routing-preferences.ts', 'src/lib/edge-path-geometry.ts',
+    'src/lib/edge-port-selection.ts', 'src/lib/edge-anchors.ts', 'scripts/' + suite]) {
+    for (const ci of [false, true]) assert.ok(planChecks([path], { ci }).checks.includes(suite), path);
+  }
+  assert.ok(!planChecks(['src/components/EdgeInspectorControls.tsx']).checks.includes(suite));
+  const consumers = planChecks(['scripts/fixtures/edge-path-assertions.mjs']).checks;
+  assert.ok(consumers.includes(suite) && consumers.includes('test-canvas-connections-ui.mjs'));
+});
+
 test('an ordinary UI change retains the core without Office, benchmarks or multi-OS rendering', () => {
   const plan = planChecks(['.\\src\\components\\ui\\Button.tsx']);
   assert.deepEqual(enabled(plan), ['core']);
@@ -89,6 +103,8 @@ test('changed feature surfaces run their interaction checks', () => {
     ['src/components/SelectionSpringPad.tsx', 'test-selection-properties-ui.mjs'],
     ['src/design-system/StyleGuide.tsx', 'test:design-ui'],
     ['src/components/ui/GlobalTooltip.tsx', 'test-tooltip-ui.mjs'],
+    ['src/components/CanvasCreationMenu.tsx', 'test-canvas-creation-ui.mjs'],
+    ['src/components/ui/CodeSettings.tsx', 'test-canvas-creation-ui.mjs'],
   ]) assert.ok(planChecks([file]).checks.includes(check), file);
 });
 

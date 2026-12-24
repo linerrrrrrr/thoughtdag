@@ -111,7 +111,10 @@
   flex-direction: column;
   align-items: flex-end;
 }
-.conversation-user-message {
+/* Transcript instructions share the question's appearance, but stay outside
+   the editable question and its measurement and selection targets. */
+.conversation-user-message,
+.activity-user-message {
   min-width: 0;
   max-width: 88%;
   width: fit-content;
@@ -121,7 +124,8 @@
   border-radius: var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);
   overflow-wrap: anywhere;
 }
-.conversation-node .conversation-user-message {
+.conversation-node .conversation-user-message,
+.activity-user-message {
   font-size: var(--text-body);
   font-weight: 400;
   line-height: var(--text-body--line-height);
@@ -450,6 +454,6 @@
 .node-summary-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; margin-top: var(--overview-gap); font-size: var(--text-control); line-height: var(--text-control--line-height); color: var(--conversation-muted); }
 .node-metadata--panel .node-metadata-fields { margin-bottom: 0; }
 @container (max-width: 400px) {
-  .conversation-node .conversation-user-message { max-width: 94%; }
+  .conversation-node :is(.conversation-user-message, .activity-user-message) { max-width: 94%; }
 }
 @media (hover: none) { .node-summary-edit { opacity: 1; } }

@@ -3,6 +3,7 @@ import { getDescendantIds, isDirectedContextEdge, isStructuralEdge, orderConvers
 import { COLLAPSED_LAYOUT_HEIGHT, LAYOUT_COL_WIDTH, LAYOUT_H_GAP, LAYOUT_V_GAP } from './constants';
 import { recordedNodeWidth } from './node-content-height';
 import { currentHighlights } from './question-passages';
+import { topicHeight } from './mind-map-geometry';
 
 // Estimated rendered height of a node — fallback when React Flow hasn't
 // measured the DOM yet (fresh nodes) and for collapse shifting. Every
@@ -11,6 +12,7 @@ import { currentHighlights } from './question-passages';
 // — an uncapped formula here would keep spreading nodes for content the
 // card no longer grows for.
 export function estimateNodeHeight(node: ThoughtNode): number {
+  if (node.data.mindMap) return topicHeight(node);
   if (node.data.isCollapsed && node.data.detailLevel !== 'full') return COLLAPSED_LAYOUT_HEIGHT;
   // Calibrated against measured DOM heights (2026-08): CJK markdown renders
   // ~1px per char at card width before the 400px CSS cap, chrome (header +

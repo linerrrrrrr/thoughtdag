@@ -43,7 +43,9 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
   // editor keep Escape even when the inspector appears during that edit.
   if (!visible) return null;
   const edgeScope = connections.length ? fmt(t('selection.edgesSelected'), { n: connections.length }) : '';
-  const summary = [nodeCount ? fmt(t('selection.nodesSelected'), { n: nodeCount }) : '',
+  const topics = nodes.filter(node => node.data.mindMap).length;
+  const summary = [topics ? fmt(t('selection.mapTopics'), { n: topics }) : '',
+    nodeCount > topics ? fmt(t(topics ? 'selection.contentNodes' : 'selection.nodesSelected'), { n: nodeCount - topics }) : '',
     frameCount ? fmt(t('selection.framesSelected'), { n: frameCount }) : '', edgeScope].filter(Boolean).join(' · ');
   const card = <aside ref={ref} className="canvas-tool-panel flex flex-col max-w-full pointer-events-auto" style={{ position: 'relative' }}
     onKeyDown={handleCanvasPanelKeyDown}

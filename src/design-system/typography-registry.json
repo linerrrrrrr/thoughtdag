@@ -2,6 +2,7 @@
   "roles": ["meta", "control", "body", "title", "heading", "section", "page"],
   "modules": {
     "src/components/MindMapTopic.tsx": ["MindMapTopic"],
+    "src/components/MindMapProperties.tsx": ["MindMapProperties", "TopicOptions", "TopicInset"],
     "src/components/MindMapToolbar.tsx": ["MindMapToolbar"],
     "src/lib/use-canvas-library-drag.ts": ["makeAvatar"],
     "src/components/prompt-queue/CanvasPromptQueues.tsx": ["CanvasPromptQueues", "CanvasPromptQueue"],
@@ -26,6 +27,7 @@
     "src/components/CanvasAlignmentGuides.tsx": ["CanvasAlignmentGuides"],
     "src/components/CanvasChat.tsx": ["CanvasChat"],
     "src/components/CanvasControls.tsx": ["CanvasControls"],
+    "src/components/CanvasCreationMenu.tsx": ["CanvasCreationMenu"],
     "src/components/CanvasDetailControl.tsx": ["CanvasDetailChoices", "CanvasDetailControl", "NodeDetailControls"],
     "src/components/CanvasFileMenu.tsx": ["CanvasFileMenu", "CanvasFileProperties"],
     "src/components/CanvasFilesPanel.tsx": ["CanvasFilesPanel"],
@@ -148,6 +150,7 @@
     "src/components/ui/CanvasModelMenu.tsx": ["CanvasModelMenu"],
     "src/components/ui/CanvasModelSettings.tsx": ["DefaultModelSettings", "JudgeToggle", "ToolsSettings"],
     "src/components/ui/CanvasTypographySettings.tsx": ["CanvasTypographySettings"],
+    "src/components/ui/CodeSettings.tsx": ["CodeSettings"],
     "src/components/ui/DesignRuleOverview.tsx": ["DesignRuleOverview"],
     "src/components/ui/CodexApprovalCard.tsx": ["CodexApprovalCard"],
     "src/components/ui/CondenseDialog.tsx": ["CondenseDialog"],

@@ -8,8 +8,6 @@ import { activeSummary } from '../../utils';
 import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import NodeInfoLine from './NodeInfoLine';
-import AgentSessionLine from './AgentSessionLine';
-import HandoffLine from './HandoffLine';
 import AttachmentsSection from './AttachmentsSection';
 import RecallSection from './RecallSection';
 import RelatedSection from './RelatedSection';
@@ -126,8 +124,6 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
             {(hasConversationHighlightText(data) || highlights.length > 0) && <NodeHighlightsSection
               nodeId={nodeId} highlights={highlights} highlightMode={data.highlightMode}
               highlighter={highlighter} canHighlight={canHighlight} />}
-            <AgentSessionLine data={data} />
-            <HandoffLine nodeId={nodeId} data={data} />
           </div>
           <div data-cursor="native" onMouseUp={highlighter.markSelection}
             className={`focus-panel-conversation${hasAnswer ? '' : ' focus-panel-conversation--unsplit'}`}>

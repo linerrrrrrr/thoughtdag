@@ -34,6 +34,10 @@
 .runnable-panes { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .runnable-source-pane, .runnable-output-pane { display: flex; flex-direction: column; flex-basis: 0; min-height: 0; min-width: 0; overflow: hidden; }
 .runnable-source-pane > .runnable-code-editor, .runnable-source-pane > .runnable-code-preview { flex: 1 1 auto; min-height: 0; }
+/* A fitted preview uses the intrinsic height of each pane. Keep the saved split for fixed heights. */
+.runnable-node[data-fit-content-height] :is(.runnable-workspace, .runnable-code-preview) { height: auto; }
+.runnable-node[data-fit-content-height] .runnable-panes { gap: var(--spacing-related); }
+.runnable-node[data-fit-content-height] :is(.runnable-source-pane, .runnable-output-pane) { flex-basis: auto; }
 .runnable-divider {
   position: relative;
   flex: 0 0 var(--spacing-related);

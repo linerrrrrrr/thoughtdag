@@ -1,6 +1,6 @@
 // Native mind map on a seeded ThoughtDAG canvas. Never open the user's data directory.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -241,6 +241,150 @@ try {
   assert.deepEqual(placed.wires, appended.wires);
   assert.deepEqual(errors, []);
   console.log('PASS place a second map by dragging from the palette');
+
+  // Reopen old fixed-height topics through the normal persistence boundary.
+  const output = 'local-tests/mind-map';
+  await mkdir(output, { recursive: true });
+  await page.setViewportSize({ width: 978, height: 910 });
+  await page.evaluate(async () => {
+    const { useI18n } = await import('/src/i18n/index.ts');
+    const { useAppearance } = await import('/src/lib/appearance.ts');
+    useI18n.getState().setLang('zh');
+    useAppearance.getState().setLighting('dark');
+    const root = window.__store.getState().nodes.find(n => n.data.mindMap);
+    const make = (id, question, x, y, color, central = false) => ({
+      ...root, id, width: central ? 160 : 140, height: 120, measured: { width: 160, height: 120 },
+      position: { x, y }, selected: false,
+      data: { ...root.data, question, mindMap: { color, ...(central && { layout: 'both' }) } },
+    });
+    const nodes = [
+      make('center', '中心主题', 340, 380, '#1E96EB', true),
+      make('risk', '风险评估', 700, 342, '#D55B88'),
+      make('return', '收益归因', 700, 425, '#189C80'),
+      make('factor', '因子研究', 0, 382, '#7C5CDB'),
+    ];
+    const edges = nodes.slice(1).map(n => ({ id: 'branch-' + n.id, source: 'center', target: n.id, type: 'smoothstep',
+      data: { mindMap: true, isBidirectional: true }, style: { stroke: n.data.mindMap.color, strokeWidth: 3 } }));
+    const other = window.__store.getState().nodes.find(n => !n.data.mindMap);
+    window.__store.setState({ nodes: [...nodes, { ...other, position: { x: 2000, y: 100 } }], edges,
+      selectedNodeId: null, selectedNodeIds: [] });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await topic('center').waitFor({ timeout: 60000 });
+  await page.waitForTimeout(600);
+  const setView = async zoom => {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 376 - zoom * 420, y: 435 - zoom * 400, zoom }), zoom);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  const readInsets = id => topic(id).evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const label = el.querySelector('.mind-map-topic-label');
+    const line = label.getBoundingClientRect(), style = getComputedStyle(el);
+    const zoom = window.__rf.getZoom(), stroke = parseFloat(style.borderTopWidth);
+    return { top: (line.top - box.top) / zoom - stroke, bottom: (box.bottom - line.bottom) / zoom - stroke,
+      width: box.width / zoom, height: box.height / zoom, lines: line.height / zoom / parseFloat(getComputedStyle(label).lineHeight),
+      clipped: label.scrollWidth > label.clientWidth + 1 || Math.abs(el.closest('.react-flow__node').getBoundingClientRect().height - box.height) > 1 };
+  });
+  for (const zoom of [0.22, 0.39, 0.75, 1, 1.5]) {
+    await setView(zoom);
+    for (const id of ['center', 'risk']) {
+      const box = await readInsets(id);
+      assert.ok(Math.abs(box.top - 6) < 0.1 && Math.abs(box.bottom - 6) < 0.1, JSON.stringify(box));
+      assert.ok(box.height < 45 && !box.clipped && Math.abs(box.lines - 1) < 0.01);
+    }
+    if (zoom === 0.39) await page.screenshot({ path: output + '/zoom-39.png' });
+  }
+  console.log('PASS legacy 120px heights, symmetric text padding and stable single lines at five camera zooms');
+  await setView(0.72);
+  await topic('center').click();
+  const panel = page.locator('[data-mindmap-properties]');
+  await panel.waitFor();
+  assert.equal(await page.locator('[data-canvas-detail-trigger]').isDisabled(), true);
+  assert.equal(await page.locator('[data-node-format-content],[data-node-format-golden-ratio]').count(), 0);
+  const choice = value => panel.locator('[data-topic-choice="' + value + '"]');
+  const adjust = axis => panel.locator('[data-topic-inset="' + axis + '"] button').last();
+  await choice('compact').click();
+  await choice('both').click();
+  await panel.locator('[data-topic-fit-map]').click();
+  await page.waitForFunction(() => window.__rf.getZoom() > 0.72);
+  const positioned = (await graph()).topics;
+  assert.equal(positioned[1].x - positioned[0].x - positioned[0].width, 128);
+  assert.equal(positioned[0].x - positioned[2].x - positioned[2].width, 128);
+  await adjust('paddingY').click();
+  assert.ok(Math.abs((await readInsets('center')).top - 7) < 0.1);
+  await page.keyboard.press('Control+z');
+  assert.ok(Math.abs((await readInsets('center')).top - 6) < 0.1);
+  await adjust('paddingX').click();
+  assert.equal((await graph()).topics[0].width, 162);
+  await choice('large').click();
+  await panel.getByRole('button', { name: '填充底色' }).click();
+  await page.mouse.move(100, 306);
+  await page.screenshot({ path: output + '/properties-zh.png' });
+  await panel.getByRole('button', { name: '尺寸与位置' }).click();
+  const widthField = panel.locator('[data-node-format-field="width"]');
+  await widthField.fill('100');
+  await widthField.press('Escape');
+  assert.equal((await graph()).topics[0].width, 162);
+  await widthField.fill('100');
+  await widthField.press('Enter');
+  const wrapped = await readInsets('center');
+  assert.ok(wrapped.lines > 1 && !wrapped.clipped && Math.abs(wrapped.top - 6) < 0.1 && Math.abs(wrapped.bottom - 6) < 0.1);
+  await panel.locator('[data-topic-fit]').click();
+  assert.ok((await readInsets('center')).lines < 1.01);
+  console.log('PASS inspector spacing, size, fill, padding undo, Escape, wrapping and fit to text');
+  const pick = ids => page.evaluate(ids => {
+    window.__store.getState().setSelectedNodeIds(ids);
+    window.__canvasEditing.getState().requestProperties();
+  }, ids);
+  await pick(['risk', 'return']);
+  assert.equal(await panel.locator('[data-topic-arrangement]').count(), 0);
+  const bottomEdge = page.locator('[data-shape-node-id="risk"] [data-resize-edge="bottom"]');
+  await bottomEdge.waitFor();
+  await drag(bottomEdge, 0, 28);
+  for (const id of ['risk', 'return']) {
+    const box = await readInsets(id);
+    assert.ok(Math.abs(box.top - 12) < 0.1 && Math.abs(box.bottom - 12) < 0.1 && box.height < 52, JSON.stringify(box));
+  }
+  await page.keyboard.press('Control+z');
+  for (const id of ['risk', 'return']) assert.ok(Math.abs((await readInsets(id)).top - 6) < 0.1);
+  console.log('PASS vertical group drag caps both insets and undo restores natural height');
+  await choice('pill').click();
+  await panel.locator('[data-topic-color="#189C80"]').click();
+  const edited = await graph();
+  for (const i of [1, 2]) {
+    assert.equal(edited.topics[i].shape, 'pill');
+    assert.equal(edited.topics[i].color, '#189C80');
+  }
+  assert.deepEqual(edited.topics[3], positioned[3]);
+  assert.equal(edited.topics[0].color, '#1E96EB');
+  await pick(['center', 'a']);
+  assert.equal(await page.locator('[data-canvas-detail-trigger]').isEnabled(), true);
+  assert.equal(await page.locator('[data-mindmap-properties],[data-node-format-content]').count(), 0);
+  assert.match(await page.locator('[data-selection-summary]').innerText(), /导图节点 1 个.*内容节点 1 个/);
+  await pick(['a']);
+  await page.locator('[data-node-format-content]').waitFor();
+  await pick(['risk']);
+  await panel.waitFor();
+  await page.setViewportSize({ width: 680, height: 545 });
+  await page.evaluate(async () => {
+    const { useI18n } = await import('/src/i18n/index.ts');
+    const { useAppearance } = await import('/src/lib/appearance.ts');
+    useI18n.getState().setLang('en');
+    useAppearance.getState().setLighting('light');
+  });
+  await panel.getByRole('button', { name: 'Detach as central topic' }).waitFor();
+  await page.waitForFunction(() => {
+    const node = document.querySelector('[data-mindmap-topic][data-node-id="risk"]').getBoundingClientRect();
+    const inspector = document.querySelector('[data-selection-properties]').getBoundingClientRect();
+    return node.right < inspector.left && node.bottom < innerHeight;
+  });
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.screenshot({ path: output + '/properties-en.png' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await topic('center').waitFor({ timeout: 60000 });
+  assert.deepEqual((await graph()).topics, edited.topics);
+  assert.deepEqual(errors, []);
+  console.log('PASS topic-only / mixed selection, narrow panel and persisted topic styling');
 } finally {
   await browser?.close();
   await server.close();

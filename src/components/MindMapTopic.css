@@ -2,21 +2,21 @@
    its local transform except the screen-sized React Flow toolbar. */
 .mind-map-topic {
   position: relative;
-  height: 100%;
   width: 100%;
+  padding: var(--topic-pad-y) var(--topic-pad-x);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--color-ink);
   background: var(--color-card);
-  border: 3px solid color-mix(in srgb, var(--topic-color) 78%, var(--color-card));
+  border: 2px solid color-mix(in srgb, var(--topic-color) 78%, var(--color-card));
   border-radius: 8px;
   box-shadow: 0 4px 12px rgb(20 32 55 / 11%);
   text-align: center;
   transition: box-shadow 140ms ease;
 }
 .mind-map-topic[data-root-topic] {
-  border-width: 4px;
+  border-width: 3px;
   border-color: color-mix(in srgb, var(--topic-color) 58%, var(--color-card));
   box-shadow: 0 6px 12px rgb(20 32 55 / 14%);
 }
@@ -24,22 +24,36 @@
   outline: calc(1.5px / var(--tdag-zoom, 1)) solid var(--color-accent);
   outline-offset: calc(4px / var(--tdag-zoom, 1));
 }
+.mind-map-topic[data-topic-filled] {
+  background: color-mix(in srgb, var(--topic-color) 14%, var(--color-card));
+}
+.mind-map-topic[data-topic-shape="rectangle"] { border-radius: 2px; }
+.mind-map-topic[data-topic-shape="pill"] { border-radius: 999px; }
 .mind-map-topic-label {
-  padding: 0 16px;
+  display: block;
+  min-width: 0;
   width: 100%;
-  max-height: 100%;
-  overflow: hidden;
+  min-height: 1lh;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-body);
-  line-height: 1.35;
+  line-height: 1.375;
   font-weight: 500;
 }
+.mind-map-topic[data-topic-size="small"] > .mind-map-topic-label { font-size: var(--text-control); }
+.mind-map-topic[data-topic-size="large"] > .mind-map-topic-label { font-size: var(--text-heading); }
+.mind-map-topic[data-root-topic][data-topic-size="small"] > .mind-map-topic-label { font-size: var(--text-body); }
+.mind-map-topic[data-root-topic][data-topic-size="large"] > .mind-map-topic-label { font-size: var(--text-section); }
 [data-root-topic] > .mind-map-topic-label {
   font-size: var(--text-heading);
   font-weight: 600;
 }
 .mind-map-topic-label input {
+  display: block;
   width: 100%;
+  font: inherit;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: inherit;
   text-align: center;

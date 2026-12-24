@@ -2,6 +2,8 @@
 
 ## Add a source
 
+Open **Documents** on the left toolbar and choose **Empty document node** to place a node before adding a file. Choose DOCX, XLSX, or PPTX to create a node with a blank file.
+
 Drag, paste, or use the attachment control to add a supported file, image, text, Markdown node, or link snapshot. See [Supported inputs](/reference/supported-inputs) for current format boundaries.
 
 Choose **New Markdown node** or paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.

@@ -250,6 +250,33 @@ const fixedPointerRegression = async () => {
   check('A small manual upward wheel during generation suspends following before the next chunk');
 };
 
+const sessionScrollRegression = async () => {
+  await seed(longQuestion, longAnswer);
+  await patch({
+    agentSession: { runtime: 'codex', cwd: 'E:/project' },
+    attachments: [{ id: 'tool', name: 'tool: Read', type: 'text/plain', content: 'Result' }],
+    excludedAttachmentIds: ['tool'], reasoningTokens: [1318],
+  });
+  await waitLayout();
+  await setScrolls({ question: 0, answer: 0 });
+  const session = question().locator('[data-agent-session-line]');
+  const record = question().locator('[data-handoff-line]');
+  const bubble = question().locator('.focus-user-turn');
+  const pane = await question().boundingBox();
+  near((await session.boundingBox()).y, pane.y, 'The question scrollbar starts at the session row');
+  near(pane.y + pane.height, (await divider().boundingBox()).y, 'The question scrollbar ends at the divider');
+  const recordTop = (await record.boundingBox()).y;
+  const bubbleTop = (await bubble.boundingBox()).y;
+  const metadataTop = (await panel().locator('.focus-panel-prelude').boundingBox()).y;
+  await wheel(session, 80);
+  const moved = recordTop - (await record.boundingBox()).y;
+  assert.ok(moved > 30, 'Wheeling on the working directory scrolls the tool record');
+  near(bubbleTop - (await bubble.boundingBox()).y, moved, 'The question moves with the tool record');
+  near((await panel().locator('.focus-panel-prelude').boundingBox()).y, metadataTop, 'Metadata stays above the question');
+  near((await scrolls()).answer.top, 0, 'Scrolling the session leaves the answer in place');
+  check('The session, tool record and message share the full question scrollport');
+};
+
 const nestedEditorRegression = async () => {
   await seed(longQuestion, longAnswer, .35);
   await question().evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -636,6 +663,7 @@ try {
   await setScrolls({ page: 'end', answer: 'end' });
   await page.mouse.move(800, 1050);
   await page.screenshot({ path: `${output}/fixed-panel-inspection.png` });
+  await sessionScrollRegression();
   await fixedPointerRegression();
   await nestedEditorRegression();
   assert.deepEqual(writes, [], 'Reading and scrolling never send mutating API requests');

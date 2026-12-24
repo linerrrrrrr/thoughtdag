@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { EOL, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
@@ -36,7 +36,7 @@ try {
   });
   const landing = page.locator('[data-landing-page]');
   await landing.waitFor();
-  assert.equal(await page.locator('[data-create-runnable]').count(), 0, 'The home page has no runnable shortcuts.');
+  assert.equal(await page.locator('[data-create-runnable]').count(), 0, 'Runnable choices stay inside the code menu.');
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     landing.locator('[data-landing-document]').click(),
@@ -45,6 +45,9 @@ try {
   await page.locator('[data-material-reader-close]').click();
 
   const create = async kind => {
+    // Leave the previous selection before targeting controls on another node.
+    await page.locator('.react-flow__pane').click({ position: { x: 100, y: 120 } });
+    await page.locator('[data-creation-trigger="code"]').click();
     await page.locator(`[data-content-palette] [data-create-runnable="${kind}"]`).click();
     const id = await page.evaluate(() => window.__store.getState().nodes.at(-1).id);
     const card = page.locator(`.react-flow__node[data-id="${id}"] [data-runnable-node="${kind}"]`);
@@ -66,7 +69,8 @@ try {
   };
 
   const script = await create('python');
-  const source = "from pathlib import Path\nPath('目录示例.txt').write_text('canvas', encoding='utf-8')\nprint(2 + 3)";
+  // A fresh single-line editor adopts the platform line ending on first multiline input.
+  const source = ['from pathlib import Path', "Path('目录示例.txt').write_text('canvas', encoding='utf-8')", 'print(2 + 3)'].join(EOL);
   await edit(script, source);
   await script.locator('[data-runnable-save]').click();
   assert.equal(requests.length, 0);
@@ -88,7 +92,8 @@ try {
   await run(cli, /shell-ok/);
 
   const firstCell = await create('notebook-cell');
-  await edit(firstCell, 'count = 20\ncount + 1');
+  const cellSource = 'count = 20\ncount + 1';
+  await edit(firstCell, cellSource);
   await run(firstCell, /^21\s*$/);
   const nextCell = await create('notebook-cell');
   await edit(nextCell, 'count * 2');
@@ -105,7 +110,7 @@ try {
     .filter(({ data }) => data.stepKind !== 'file')
     .map(({ data }) => [data.stepKind, data.runResult.source, data.response.trim()]));
   assert.deepEqual(saved, [['python', source, '5'], ['cli', 'echo shell-ok', 'shell-ok'],
-    ['notebook-cell', 'count = 20\ncount + 1', '21'], ['notebook-cell', 'count + 2', '22']]);
+    ['notebook-cell', cellSource, '21'], ['notebook-cell', 'count + 2', '22']]);
   assert.equal(requests.length, 7);
   assert.deepEqual(errors, []);
   console.log('PASS · create, edit, save, run real Python and CLI, share notebook variables, recover from errors and reload without executing');

@@ -58,7 +58,7 @@ function saveAgentEffortDefaults(agentEffortDefaults: AgentEffortDefaults) {
   appSettings.setItem(EFFORT_DEFAULTS_KEY, JSON.stringify(agentEffortDefaults));
   return { agentEffortDefaults };
 }
-export type SettingsSection = 'general' | 'nodes' | 'edges' | 'highlights' | 'office' | 'providers' | 'agents' | 'judge' | 'tools';
+export type SettingsSection = 'general' | 'nodes' | 'edges' | 'highlights' | 'office' | 'code' | 'providers' | 'agents' | 'judge' | 'tools';
 const MCP_KEY = 'thoughtdag.mcpTools';
 try { appSettings.removeItem('thoughtdag.autoRefreshPaused'); } catch { /* Retired preference has no runtime effect. */ }
 const HIDE_ANNOTATIONS_KEY = 'thoughtdag.hideAnnotations';

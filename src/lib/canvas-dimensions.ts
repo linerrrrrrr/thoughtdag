@@ -52,7 +52,8 @@ export const rulerGeometry = {
 } as const;
 
 /** Side ports share a header-height baseline, even when card bodies differ. */
-export const sideAnchorOffset = (height: number) => Math.min(56, Math.max(0, height - 12));
+export const sideAnchorOffset = (height: number, centered = false) =>
+  centered ? height / 2 : Math.min(56, Math.max(0, height - 12));
 
 export function projectedBounds(bounds: { x: number; y: number; width: number; height: number }, cameraX: number, cameraY: number, zoom: number) {
   return {

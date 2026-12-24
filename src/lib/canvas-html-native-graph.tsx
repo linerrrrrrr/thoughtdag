@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { topicAppearance } from './mind-map-geometry';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Position, ReactFlow, ReactFlowProvider, type EdgeProps, type NodeProps } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
@@ -234,9 +234,9 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
       if (mounted) return null;
       // A topic has one visual form at all zoom levels. Do not render it as
       // a material card, or mount the editable topic's hooks in the export.
-      return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-object"
+      return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-object" data-cursor="neutral"
         data-root-topic={!branches.has(props.id) || undefined} data-side={props.data.mindMap.side}
-        style={{ '--topic-color': props.data.mindMap.color } as CSSProperties}>
+        {...topicAppearance(props.data.mindMap)}>
         <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={props.id} centered /></CanvasConnectionLayout.Provider>
         <span className="mind-map-topic-label">{props.data.question}</span>
       </div>;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, X } from 'lucide-react';
 import { useT } from '../i18n';
 import type { RunnableEnvironment, RunnableKind } from '../types';
-import { runnableNamespace, runnableRequest, setRunnableEnvironment } from '../lib/runnable-node';
+import { runnableNamespace, runnableRequest, setRunnableEnvironment, validateLocalPython } from '../lib/runnable-node';
 import { useProjects } from '../store/projects';
 import { confirmDialog } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -68,8 +68,7 @@ export default function RunnableEnvironmentPanel({ nodeId, kind, environment, lo
   const apply = () => action(async () => {
     if (locked) return;
     if (mode === 'local') {
-      const checked = await runnableRequest<Environments>({ op: 'environments', pythonPath: pythonPath.trim() || undefined });
-      if (!checked.local.available) throw new Error(checked.local.error || t('runnable.environmentUnavailable'));
+      await validateLocalPython(pythonPath.trim());
       if (mounted.current && canvasId === useProjects.getState().activeId && setRunnableEnvironment(nodeId, { type: 'local', pythonPath: pythonPath.trim() || undefined })) onClose();
       return;
     }

@@ -1,4 +1,5 @@
-import { Blocks, Files, Highlighter, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
+import { Blocks, Highlighter, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
+import { creationIcons } from '../../lib/content-icons';
 import { AgentSourceIcon, JudgeIcon, ModelIcon } from '../../lib/ui-icons';
 import { useT } from '../../i18n';
 import type { SettingsSection } from '../../lib/ui-store';
@@ -6,7 +7,7 @@ import type { SettingsSection } from '../../lib/ui-store';
 const groups = [
   { title: 'settings.canvas', items: [
     { id: 'general', icon: Monitor }, { id: 'nodes', icon: PanelsTopLeft }, { id: 'edges', icon: Spline },
-    { id: 'highlights', icon: Highlighter }, { id: 'office', icon: Files },
+    { id: 'highlights', icon: Highlighter }, { id: 'office', icon: creationIcons.document }, { id: 'code', icon: creationIcons.code },
   ] },
   { title: 'settings.execution', items: [
     { id: 'providers', icon: ModelIcon }, { id: 'agents', icon: AgentSourceIcon },

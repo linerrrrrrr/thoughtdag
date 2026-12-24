@@ -45,6 +45,8 @@
   {"key":"ManualCopy","file":"src/components/ui/ResponseActions.tsx","symbol":"ManualCopy","group":"controls"},
   {"key":"OfficeReview","file":"src/components/ui/OfficeReviewDialog.tsx","symbol":"OfficeReview","group":"controls","selector":"[data-office-review] [role=dialog]"},
   {"key":"WorkspaceGeneralPage","file":"src/components/ui/WorkspaceSettings.tsx","symbol":"WorkspaceSettings","group":"controls","marker":"section === 'general'"},
+  {"key":"CodeSettings","file":"src/components/ui/CodeSettings.tsx","symbol":"CodeSettings","group":"controls","selector":"[data-code-settings]","marker":"data-code-settings"},
+  {"key":"OfficeSettings","file":"src/components/ui/OfficeSettings.tsx","symbol":"OfficeSettings","group":"controls","selector":"[data-office-settings]","marker":"data-office-settings"},
   {"key":"WorkspaceNodesPage","file":"src/components/ui/WorkspaceSettings.tsx","symbol":"WorkspaceSettings","group":"controls","marker":"section === 'nodes'"},
   {"key":"WorkspaceEdgesPage","file":"src/components/ui/WorkspaceSettings.tsx","symbol":"WorkspaceSettings","group":"controls","marker":"section === 'edges'"},
   {"key":"WorkspaceProvidersPage","file":"src/components/ui/WorkspaceSettings.tsx","symbol":"WorkspaceSettings","group":"controls","marker":"data-provider-add"},

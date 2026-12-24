@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { samePath } from './fixtures/edge-path-assertions.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5176';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -531,10 +532,11 @@ try {
     const failure = `shared edges must separate, found ${closeSamples.length} overlapping samples`;
     failures.push(failure); console.error(`FAIL ${failure}`);
   }
-  const beforeSelect = fan.map((edge) => edge.d);
   await openEdge('fan-2');
   await page.waitForTimeout(250);
-  assert.deepEqual((await geometry()).map((edge) => edge.d), beforeSelect, 'selection must not reorder shared lanes');
+  const selectedFan = await geometry();
+  assert.deepEqual(selectedFan.map(e => e.id), fan.map(e => e.id));
+  selectedFan.forEach((edge, i) => samePath(edge.d, fan[i].d, 'selection must not reorder shared lanes'));
   const compactPanel = await inspector.boundingBox();
   const compactContent = await inspector.locator('[data-selection-properties-scroll]').evaluate(element => ({
     client: element.clientHeight, content: element.scrollHeight,

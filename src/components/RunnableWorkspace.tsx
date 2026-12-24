@@ -66,6 +66,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
   const [interrupting, setInterrupting] = useState(false);
   const environment = data.runnableEnvironment;
   const ratio = previewRatio ?? runnableSourceRatio(data.runnableSourceRatio);
+  const fitted = surface === 'node' && !editing && data.fitContentHeight;
   const result = historyRun === 'latest' ? data.runResult : data.runHistory?.find(record => (record.runId ?? record.ranAt) === historyRun);
   if (historyRun !== 'latest' && !result) setHistoryRun('latest');
   const live = historyRun === 'latest' ? task : undefined;
@@ -147,7 +148,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
           languageContext={remote ? 'remote' : 'local'} projectKey={project ?? undefined} documentId={id}
           ariaLabel={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')} />
       </div>
-      <div ref={dividerRef} className="runnable-divider nodrag nopan nowheel" data-runnable-divider data-cursor="resize-height"
+      {!fitted && <div ref={dividerRef} className="runnable-divider nodrag nopan nowheel" data-runnable-divider data-cursor="resize-height"
         role="separator" tabIndex={editable ? 0 : -1} aria-orientation="horizontal" aria-label={t('runnable.resize')}
         aria-controls={`${domId}-source ${domId}-output`} aria-valuemin={15} aria-valuemax={85} aria-valuenow={Math.round(ratio * 100)}
         aria-disabled={!editable || undefined} aria-valuetext={fmt(t('runnable.resizeValue'), { code: Math.round(ratio * 100), output: Math.round((1 - ratio) * 100) })}
@@ -165,7 +166,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
           const next = event.key === 'ArrowUp' ? ratio - step : event.key === 'ArrowDown' ? ratio + step : event.key === 'Home' ? .15 : event.key === 'End' ? .85 : undefined;
           if (next === undefined || drag.current) return;
           event.preventDefault(); event.stopPropagation(); setRunnableSourceRatio(id, next);
-        }} />
+        }} />}
       <section className="runnable-output-pane" style={{ flexGrow: 1 - ratio }} id={`${domId}-output`}>
         <div className="runnable-output-heading">
           <span className="text-control font-medium">{t('runnable.output')}</span>

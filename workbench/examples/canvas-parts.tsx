@@ -34,6 +34,9 @@ function OpenControl({ selector, children }: { selector: string; children: React
 export function LayerItemsExample() {
   return <OpenControl selector="[data-selection-layers]"><ArrangeExample /></OpenControl>;
 }
+export function CreationMenuExample() {
+  return <OpenControl selector='[data-creation-trigger="document"]'><CanvasWorkspaceExample /></OpenControl>;
+}
 export function ActionPopoverExample() {
   return <OpenControl selector="[data-selection-align]"><ArrangeExample /></OpenControl>;
 }

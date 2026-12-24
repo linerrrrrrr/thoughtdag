@@ -24,7 +24,7 @@ const stubs = {
 };
 await build({ entryPoints: [path.join(root, 'src/lib/runnable-node.ts')], bundle: true, platform: 'node',
   format: 'esm', packages: 'external', outfile: bundle, logLevel: 'silent', plugins: [{ name: 'observer-fixture', setup(plugin) {
-    plugin.onResolve({ filter: /.*/ }, args => args.importer.endsWith('/src/lib/runnable-node.ts') && stubs[args.path]
+    plugin.onResolve({ filter: /.*/ }, args => args.importer === path.join(root, 'src/lib/runnable-node.ts') && stubs[args.path]
       ? { path: args.path, namespace: 'observer-fixture' } : undefined);
     plugin.onLoad({ filter: /.*/, namespace: 'observer-fixture' }, args => ({ contents: stubs[args.path], loader: 'js' }));
   } }],

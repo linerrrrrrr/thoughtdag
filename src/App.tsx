@@ -24,11 +24,13 @@ import { nodeKindIcons } from './lib/content-icons';
 import MindMapTopic from './components/MindMapTopic';
 import { addTopic, connectTopic, createMindMap, foldTopic, useTopicEdit } from './lib/mind-map';
 import { foldedMindMapIds, mindMapBranchIds } from './lib/mind-map-layout';
+import { useTopicViewport } from './lib/use-topic-viewport';
 import { Link2Off, ListFilter, Network } from 'lucide-react';
 import ThoughtNode from './components/ThoughtNode';
 import CanvasWheelZoom from './components/CanvasWheelZoom';
 import CanvasAlignmentGuides from './components/CanvasAlignmentGuides';
 import CanvasControls from './components/CanvasControls';
+import CanvasCreationMenu from './components/CanvasCreationMenu';
 import CanvasDetailControl from './components/CanvasDetailControl';
 import { CanvasPromptQueues, type QueueReveal } from './components/prompt-queue/CanvasPromptQueues';
 import { ensurePromptQueue, supportsPromptQueue } from './store/prompt-queues';
@@ -50,7 +52,7 @@ import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
 import CanvasLayoutPanel, { type CanvasLayoutPanelHandle } from './components/CanvasLayoutPanel';
 import CanvasFilesPanel from './components/CanvasFilesPanel';
-import { FilePlus2, FileSpreadsheet, FolderTree, Presentation } from 'lucide-react';
+import { FolderTree } from 'lucide-react';
 import { closeFilePanel, placeTreeFile, readTreeDrag, showFilePanel, treeMime, useFilePanel } from './lib/canvas-files';
 import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
@@ -91,6 +93,7 @@ import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
 import { allowsSelectionDeletion, canvasHistoryCommand, canvasShortcuts, hasAlignmentModifier, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
+import { insertInView, type CanvasInsertion } from './lib/canvas-insertion';
 import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionKind } from './lib/canvas-selection';
 import { canvasGeometryPress, useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
 import { useNodeSelectionClick } from './lib/use-node-selection-click';
@@ -105,12 +108,12 @@ import { useProjects, switchProject, adoptImportedProject, markInstantiatedFrom 
 import { projectStorageKey } from './store/projects';
 import { set as idbSet } from './lib/disk-storage';
 import { instantiateParadigm } from './lib/paradigm';
-import { createBlankOffice, isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
+import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
 import { openCanvasRules } from './lib/agents/canvas-rules';
 import { createQuestionDraft } from './lib/question-draft';
 import { generateId, isImeComposing } from './utils';
 import { recapToMarkdown, recapCamera } from './lib/recap';
-import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
+import { isRunnableKind, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
 import { isOfficeDocument } from './lib/office-formats';
 import { isHtmlFile } from './lib/attachments';
@@ -517,32 +520,12 @@ function Canvas() {
   // ── Content palette + canvas paste/drop: material lands where you point ──
   const lastMouse = useRef<{ x: number; y: number } | null>(null);
 
-  const editingTopic = useTopicEdit(s => s.id);
-  useLayoutEffect(() => {
-    if (!editingTopic) return;
-    const flow = rfInstance.current;
-    const pane = canvasRef.current?.getBoundingClientRect();
-    const node = useStore.getState().nodes.find(n => n.id === editingTopic);
-    if (!node) { useTopicEdit.setState({ id: null }); return; }
-    if (!flow || !pane) return;
-    const { zoom, x, y } = flow.getViewport();
-    const pt = flow.flowToScreenPosition(node.position);
-    const dx = Math.max(0, pane.left + 70 - pt.x) + Math.min(0, pane.right - 50 - pt.x - (node.width ?? 200) * zoom);
-    // The minimap can cover a perfectly in-bounds topic near the bottom right.
-    const mini = canvasRef.current?.querySelector('.react-flow__minimap')?.getBoundingClientRect();
-    const nearMap = mini?.width && pt.x + dx + (node.width ?? 200) * zoom > mini.left - 12;
-    const bottom = nearMap ? Math.min(pane.bottom - 70, mini.top - 40) : pane.bottom - 70;
-    const dy = Math.max(pane.top + 110 - pt.y, Math.min(0, bottom - pt.y - (node.height ?? 52) * zoom));
-    if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom });
-  }, [editingTopic, activeProjectId]);
-
   // Frame: a labeled background region for wayfinding — never in context
-  const spawnFrame = useCallback((pos: { x: number; y: number }) => {
+  const spawnFrame = useCallback((place: CanvasInsertion) => {
     const st = useStore.getState();
     const id = generateId();
-    st.pushHistory();
-    st.setNodes([...st.nodes, {
-      id, type: 'thought', position: pos, width: 640, height: 420, zIndex: -1, dragHandle: '.drag-handle',
+    const frame: ThoughtNodeType = {
+      id, type: 'thought', position: { x: 0, y: 0 }, width: 640, height: 420, zIndex: -1, dragHandle: '.drag-handle',
       data: {
         question: '', stepKind: 'frame',
         // spawn unlinked: the frame is adjusted over its nodes first, then linked
@@ -552,7 +535,10 @@ function Canvas() {
         tokenCount: 0, highlights: [], highlightMode: 'tag',
         attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
       },
-    }]);
+    };
+    frame.position = place(frame, st.nodes);
+    st.pushHistory();
+    st.setNodes([...st.nodes, frame]);
     st.pushHistory();
   }, []);
 
@@ -573,7 +559,7 @@ function Canvas() {
   }, []);
 
   // Empty turns become requests only when their question is explicitly sent.
-  const spawnAskNode = useCallback((pos: { x: number; y: number }) => createQuestionDraft({ position: pos }), []);
+  const spawnAskNode = useCallback((position: CanvasInsertion) => createQuestionDraft({ position }), []);
   // Material-first entry: every dropped document becomes a material node.
   // HTML and Office files open directly in the node; other readable files can open
   // the reader while extraction fills the model channel. Attachments to
@@ -597,7 +583,7 @@ function Canvas() {
 
   // Palette click-or-drag via pointer events (native DnD's click race lost
   // us real clicks): press = arm; move past 6px = drag with a ghost badge;
-  // release = create at the drop point, or at screen center for a click.
+  // release = create at the drop point, or find room in view for a click.
   const paletteDragCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => { paletteDragCleanup.current?.(); }, []);
   const paletteDrag = useCallback((e: React.PointerEvent, create: (screen: { x: number; y: number } | null) => void) => {
@@ -614,7 +600,8 @@ function Canvas() {
       if (!ghost && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
         ghost = document.createElement('div');
         ghost.dataset.paletteDragPreview = '';
-        ghost.innerHTML = source.innerHTML;
+        const icon = source.querySelector('svg');
+        if (icon) ghost.appendChild(icon.cloneNode(true));
         ghost.style.cssText = 'position:fixed;z-index:300;pointer-events:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:var(--color-card);border:1px solid var(--color-accent);border-radius:var(--radius-control);box-shadow:var(--shadow-lg);opacity:.92;';
         document.body.appendChild(ghost);
         releaseCursor = holdCanvasDragCursor(document.body, 'palette');
@@ -639,6 +626,7 @@ function Canvas() {
     }, options);
     window.addEventListener('pointercancel', ev => { if (ev.pointerId === pointerId) finish(); }, options);
     window.addEventListener('blur', finish, options);
+    return finish;
   }, []);
 
   const flowPosAt = useCallback((screen?: { x: number; y: number } | null) => {
@@ -647,6 +635,23 @@ function Canvas() {
     const at = (point && rfInstance.current?.screenToFlowPosition(point)) ?? { x: 140, y: 140 };
     return { x: at.x - 200, y: at.y - 60 };
   }, []);
+
+  // Capture a drop before asynchronous file work. Resolve clicks when the
+  // card is ready, and skip the generic new-node camera animation for both.
+  const insertionAt = useCallback((screen: { x: number; y: number } | null, paste = false): CanvasInsertion => {
+    const drop = screen && flowPosAt(screen);
+    return (node, existing) => {
+      window.clearTimeout(newNodeTimer.current);
+      prevNodeCount.current = existing.length + 1;
+      // On an empty project the initial fit is still waiting for a first measurement.
+      if (!existing.length && geometryFlow.current?.getState().fitViewQueued) {
+        geometryFlow.current.setState({ fitViewQueued: false });
+      }
+      if (drop && !paste) return drop;
+      const canvas = canvasRef.current, flow = rfInstance.current;
+      return canvas && flow ? insertInView(canvas, flow, node, existing, drop) : drop ?? flowPosAt(null);
+    };
+  }, [flowPosAt]);
 
   const spawnMap = (point: { x: number; y: number } | null) => {
     const at = flowPosAt(point);
@@ -703,7 +708,7 @@ function Canvas() {
       const meta = useProjects.getState();
       const isPara = meta.projects.find((p) => p.id === meta.activeId)?.kind === 'paradigm';
       if (store.nodes.length === 0 && !isPara) return; // the landing owns external paste
-      const pos = flowPosAt(lastMouse.current);
+      const pos = insertionAt(lastMouse.current, true);
       const text = dt.getData('text/plain').trim();
       const files = Array.from(dt.files);
       // FILES WIN when a real document rides along: a Finder/Explorer copy
@@ -715,7 +720,7 @@ function Canvas() {
       const hasDocFile = files.some((f) => !f.type.startsWith('image/'));
       if (files.length > 0 && (hasDocFile || !text)) {
         e.preventDefault();
-        const id = spawnContentNode('file', pos, { findRoom: true });
+        const id = spawnContentNode('file', pos);
         void ingestFiles(id, files);
         return;
       }
@@ -738,7 +743,7 @@ function Canvas() {
       window.removeEventListener('paste', onPaste);
       window.clearTimeout(projectFitTimer.current);
     };
-  }, [flowPosAt]);
+  }, [insertionAt]);
 
   const instantiate = useCallback(async () => {
     const st = useStore.getState();
@@ -1032,7 +1037,7 @@ function Canvas() {
     const end = rfInstance.current?.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     if (!end) return;
     if (connectionState.fromNode.data.mindMap) {
-      if (surface?.closest('.react-flow__pane')) addTopic(parentId, false, { x: end.x - 92, y: end.y - 26 });
+      if (surface?.closest('.react-flow__pane')) addTopic(parentId, false, end);
       return;
     }
     const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle });
@@ -1063,7 +1068,7 @@ function Canvas() {
     ? JSON.stringify([activeProjectId, canvasSelection.nodes.map(node => node.id).sort(),
       canvasSelection.frames.map(frame => frame.id).sort(), selectedEdges.map(edge => edge.id).sort()]) : '';
   const { open: showProperties, close: closeProperties } = useCanvasSelectionCard(selectionKey,
-    !isViewerMode && selectionRegionMode !== 'selected' && !(canvasSelection.nodes.length === 1 && canvasSelection.nodes[0].data.mindMap && !selectedEdges.length && !canvasSelection.frames.length), propertiesRequest);
+    !isViewerMode && selectionRegionMode !== 'selected', propertiesRequest);
   async function locateTask({ projectId, nodeId }: RunningTask) {
     try {
       if (projectId !== useProjects.getState().activeId) await switchProject(projectId);
@@ -1102,6 +1107,8 @@ function Canvas() {
     });
   const showChatPanel = useCanvasToolCard('chat', chatOpen, () => setChatOpen(false));
   const [formatPanelReady, setFormatPanelReady] = useState(false);
+  const inspectedTopic = showProperties && formatPanelReady && selectedNode?.data.mindMap ? selectedNode.id : null;
+  useTopicViewport(canvasRef, rfInstance, inspectedTopic, activeProjectId);
   useEffect(() => {
     // Let a double-click reach the card before a newly opened inspector can
     // cover it on a narrow canvas. Changing an existing selection stays live.
@@ -1557,7 +1564,7 @@ function Canvas() {
           // Double-click on empty canvas → drop an ask node right there
           // Node headers handle their own reading gesture.
           if ((e.target as HTMLElement).classList.contains('react-flow__pane') && !isParadigm) {
-            spawnAskNode(flowPosAt({ x: e.clientX, y: e.clientY }));
+            spawnAskNode(insertionAt({ x: e.clientX, y: e.clientY }));
           }
         }}
         onDragOver={(e) => {
@@ -1577,7 +1584,7 @@ function Canvas() {
           if (activeProjectId && e.dataTransfer.types.includes(treeMime)) {
             e.preventDefault();
             const item = readTreeDrag(e.dataTransfer, activeProjectId);
-            if (item && !item.folder) void placeTreeFile(activeProjectId, item.path, flowPosAt({ x: e.clientX, y: e.clientY }))
+            if (item && !item.folder) void placeTreeFile(activeProjectId, item.path, insertionAt({ x: e.clientX, y: e.clientY }))
               .catch(error => toast('error', String(error.message)));
             return;
           }
@@ -1595,7 +1602,7 @@ function Canvas() {
           const overNode = el.closest?.('.react-flow__node');
           const overFrame = overNode && useStore.getState().nodes.find((n) => n.id === overNode.getAttribute('data-id'))?.data.stepKind === 'frame';
           if (!el.classList?.contains('react-flow__pane') && !overFrame) return;
-          const pos = flowPosAt({ x: e.clientX, y: e.clientY });
+          const pos = insertionAt({ x: e.clientX, y: e.clientY });
           const paletteKind = e.dataTransfer.getData('application/thoughtdag-content');
           if (paletteKind === 'ask') {
             e.preventDefault();
@@ -1607,7 +1614,7 @@ function Canvas() {
             spawnFrame(pos);
             return;
           }
-          if (paletteKind === 'markdown' || paletteKind === 'file' || isRunnableKind(paletteKind)) {
+          if (paletteKind === 'markdown') {
             e.preventDefault();
             spawnContentNode(paletteKind, pos);
             return;
@@ -1844,72 +1851,56 @@ function Canvas() {
         />
       )}
 
-      {/* Content palette — canvas material, both modes. Click drops at the
-          viewport center; DRAG drops at the pointer. Paste works anywhere:
-          text → Markdown node, a URL → link snapshot, image/files → file node. */}
-      {(hasNodes || isParadigm) && !isViewerMode && (
-        <div className="canvas-toolbar canvas-palette" data-content-palette>
-          {!isParadigm && (
-            <button
-              onClick={() => spawnAskNode(flowPosAt(null))}
+      {/* The two menu triggers stay last, including on the empty canvas.
+          Only their choices create nodes. Importing existing files stays independent. */}
+      {!isViewerMode && (
+        <div className="canvas-toolbar canvas-palette" role="group" aria-label={t('palette.title')}
+          data-content-palette data-landing={showLanding || undefined}>
+          {hasNodes && !isParadigm && (
+            <button type="button"
+              onClick={() => spawnAskNode(insertionAt(null))}
               draggable
               onDragStart={(e) => { e.dataTransfer.setData('application/thoughtdag-content', 'ask'); e.dataTransfer.effectAllowed = 'copy'; }}
               aria-label={t('palette.askTitle')}
               data-cursor="draggable" className="w-9 h-9 rounded-control flex items-center justify-center text-accent hover:bg-accent/10 transition-colors"
             >
-              <nodeKindIcons.qa size={17} strokeWidth={1.75} />
+              <nodeKindIcons.qa size={17} strokeWidth={1.75} aria-hidden />
             </button>
           )}
-          {!isParadigm && <button type="button" data-create-mindmap
+          {hasNodes && !isParadigm && <button type="button" data-create-mindmap
             onPointerDown={event => paletteDrag(event, spawnMap)}
             onClick={event => { if (event.detail === 0) spawnMap(null); }}
             data-cursor="draggable" aria-label={t('palette.mindmap')} data-tooltip={t('palette.mindmap')}
             className="rounded-control flex items-center justify-center text-accent hover:bg-wash">
-            <Network size={19} strokeWidth={1.8} aria-hidden />
+            <Network size={17} strokeWidth={1.75} aria-hidden />
           </button>}
-          <button
-            data-create-markdown
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('markdown', flowPosAt(screen)))}
+          {!showLanding && <button type="button" data-create-markdown
+            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('markdown', insertionAt(screen)))}
+            onClick={event => { if (event.detail === 0) spawnContentNode('markdown', insertionAt(null)); }}
             data-cursor="draggable"
             aria-label={t('palette.markdownTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-amber-600 hover:bg-amber-500/10 transition-colors"
           >
-            <nodeKindIcons.markdown size={17} strokeWidth={1.75} />
-          </button>
-          {!isParadigm && activeProjectId && <button type="button" data-create-agent-rules
+            <nodeKindIcons.markdown size={17} strokeWidth={1.75} aria-hidden />
+          </button>}
+          {hasNodes && !isParadigm && activeProjectId && <button type="button" data-create-agent-rules
             onPointerDown={event => paletteDrag(event, point => void openCanvasRules(activeProjectId, flowPosAt(point)))}
             onClick={event => { if (event.detail === 0) void openCanvasRules(activeProjectId, flowPosAt(null)); }}
             data-cursor="draggable" aria-label={t('agent.rulesEntry')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
             <nodeKindIcons.rules size={17} strokeWidth={1.75} aria-hidden />
           </button>}
-          <button
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('file', flowPosAt(screen)))}
-            data-cursor="draggable"
-            aria-label={t('palette.fileTitle')}
-            className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors"
-          >
-            <nodeKindIcons.file size={17} strokeWidth={1.75} />
-          </button>
-          <button
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnFrame(flowPosAt(screen)))}
+          {!showLanding && <button type="button" data-create-frame
+            onPointerDown={(e) => paletteDrag(e, (screen) => spawnFrame(insertionAt(screen)))}
+            onClick={event => { if (event.detail === 0) spawnFrame(insertionAt(null)); }}
             data-cursor="draggable"
             aria-label={t('palette.frameTitle')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors"
           >
-            <nodeKindIcons.frame size={17} strokeWidth={1.75} />
-          </button>
-          {RUNNABLE_KINDS.map(kind => {
-            const Icon = nodeKindIcons[kind];
-            const label = fmt(t('palette.createRunnable'), { name: t(`palette.${kind}`) });
-            return <button key={kind} type="button" data-create-runnable={kind}
-              onPointerDown={event => paletteDrag(event, point => spawnContentNode(kind, flowPosAt(point), { findRoom: !point }))}
-              onClick={event => { if (event.detail === 0) spawnContentNode(kind, flowPosAt(null), { findRoom: true }); }}
-              data-cursor="draggable" aria-label={label}
-              className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
-              <Icon size={17} strokeWidth={1.75} aria-hidden />
-            </button>;
-          })}
+            <nodeKindIcons.frame size={17} strokeWidth={1.75} aria-hidden />
+          </button>}
+          <CanvasCreationMenu category="document" paletteDrag={paletteDrag} insertionAt={insertionAt} />
+          <CanvasCreationMenu category="code" paletteDrag={paletteDrag} insertionAt={insertionAt} />
         </div>
       )}
 
@@ -2129,16 +2120,6 @@ function Canvas() {
                   <MessageCircleQuestion size={14} className="text-ink-faint shrink-0" />{t('chat.entryTitle')}
                 </button>}
               </div>
-              {!isParadigm && ([
-                ['docx', FilePlus2, 'document.createDocx'],
-                ['xlsx', FileSpreadsheet, 'document.createXlsx'],
-                ['pptx', Presentation, 'document.createPptx'],
-              ] as const).map(([format, Icon, label]) => <button key={format} type="button" data-create-office={format}
-                data-menu-create-docx={format === 'docx' ? '' : undefined}
-                onClick={() => { setMoreOpen(false); void createBlankOffice(flowPosAt(null), format); }}
-                className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
-                <Icon size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" aria-hidden="true" />{t(label)}
-              </button>)}
               {backupCapable() && <button type="button" data-menu-backup
                 onClick={() => { setMoreOpen(false); useUiStore.getState().setBackupDialogOpen(true); }}
                 className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
@@ -2405,7 +2386,7 @@ function Canvas() {
       }} />)}
       <AttachmentHost navigation={attachmentNavigation} landingFiles={() => landingAttachmentsRef.current} updateLanding={updatePendingAttachment} />
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
-      {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={() => flowPosAt(null)} />}
+      {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={insertionAt(null)} />}
       {showProperties && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
         <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen || attachmentDetailsOpen} visible={formatPanelReady}
         onClose={closeProperties}

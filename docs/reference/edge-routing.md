@@ -56,6 +56,23 @@ not proof that a route is short or even usable. A cheap distance bound can prune
 candidates before routing them. Layout preference and stable previous choices
 may break close ties; they must not hide a clearly better feasible connection.
 
+Mind map branches use the same search. Their horizontal preference breaks close
+ties, while stacked and diagonal topics can use top, bottom or mixed pairs.
+Shared port order follows the center of a topic's side and the heading of an
+ordinary card. Reconsider the geometry when text wrapping changes a topic's
+measured size. During a drag retain the attached sides and update their tips.
+On release compare the routes again, sharing the measured card list across the
+canvas. These display choices leave saved handles and branch parentage intact.
+
+Reject paths that intersect a participating card before ranking them. Score
+the remaining paths by length, accumulated absolute turn, tightest bend and
+the layout and switching preferences. A right-angle turn adds six canvas
+units. A curved radius below 24 units adds the shortfall once per route.
+For this comparison sample the first and second derivatives at nine points
+per cubic, including its endpoints, and account for turns at joins. This
+estimate guides selection. The separate collision test still checks the
+interpolated path. Orthogonal candidates use unrounded bends for ranking.
+
 Fixed connection layouts and ruler marks remain constraints. A ruler source
 stays attached to its selected mark, and a fixed input layout keeps its mounted
 input port. Ordinary legacy handle IDs remain geometry aliases, not evidence of
@@ -101,6 +118,12 @@ merely to reach the configured length. Completely overlapping cards can make a
 valid route physically impossible; the existing visible fallback is not evidence
 that such a route is collision-free.
 
+On forward-facing opposing ports, reserve at least 45% of the axial gap
+for the curved transition, even near alignment. Two long straight leads can
+otherwise squeeze a small sideways displacement into a short, steep step.
+Apply the same limit as the offset crosses zero to keep dragging continuous.
+The two curve sliders leave the lead budget unchanged.
+
 ### 3. Draw and validate the selected style
 
 With positive `leadLength`, curved output contains real SVG line segments around
@@ -110,14 +133,25 @@ be needed for a detour. The first and last cubic controls are
 both joins smooth. With `leadLength: 0`, the cubic starts and ends at the ports
 with the same normal tangents.
 
-At 100% perpendicularity, use the original curve. At lower values, split a
-direct cubic halfway along its parameter and shorten only the two outer
-control arms by scaling them to `0.25 + 0.75 * endpointPerpendicularity` of
-their length. This preserves the midpoint and its tangent while the ends turn
-sooner. The nonzero minimum keeps both tangents defined. Detours already have
-interior joins, so only their outermost arms change. The preview shows both
-lead tips and the endpoint tangents on the full parameter span, keeping the
-guides continuous as the curve switches between one cubic and two halves.
+At the default 25% bend, keep the native control distances. For facing
+ports with middle span `G`, equal control lengths `H` and offset `D`, the
+midpoint slope is `D / (G - H)`. At full bend, limit `H` to between 57% and
+66% of `G` according to the transverse fraction of the chord. This keeps
+forward motion through the midpoint and gives shallower offsets a gentler
+turn. At zero bend retain enough arm for a smooth departure from each port.
+
+At 100% perpendicularity, use the resulting curve. At lower values, split
+a direct cubic halfway along its parameter and shorten the two outer
+control arms. For a forward-facing pair, lengthen the two handles at the
+shared midpoint by the same fraction. This spreads the turn across each
+half while preserving the midpoint and its tangent direction. Estimate
+the minimum useful arm from the endpoint radius
+`3 * arm² / (2 * transverseDistanceToSecondControl)`. Limit that minimum
+to 25–85% of the available arm and interpolate up to the full arm with
+the slider. Detours already have interior joins, so only their outermost
+arms change. The preview shows both lead tips and the endpoint tangents
+on the full parameter span, keeping the guides continuous as the curve
+switches between one cubic and two halves.
 
 Control distances scale with the available span. A small fixed cap must not
 flatten the middle of a long offset connection. An obstructed curve remains a
@@ -130,16 +164,29 @@ rounding must also preserve the available straight lead before the first bend.
 An oversized setting cannot consume the entire lead or cut through an obstacle.
 
 Validate the final interpolated curves, not just the waypoint polygon or its
-endpoint chord. Smoothing a safe polyline can cut inside a card. Labels and edge
+endpoint chord. Smoothing a safe polyline can cut inside a card. Bound the
+forward arms at detour endpoints and limit shared tangents along monotone
+axes even with zero lead. When the first safe fit has a tight turn, compare
+the other safe tensions by turning cost. Labels and edge
 actions must stay on the final rendered path. Shared endpoints keep deterministic
 edge order; separation responds to real overlap or crossing rather than adding
 a mandatory fan-out bend to every connection.
 
 ## User-adjustable parameters
 
-Lengths are in canvas coordinates. The editor and offline reader use the same
-normalized values and geometry functions; exports must not implement a separate
-approximation of the route.
+The editor, previews and offline reader share geometry. The selection
+inspector sets an individual path, Layout sets the source node's path,
+and Settings supplies the device default, in that order. This precedence
+decides only the path style. Shape and avoidance preferences apply across
+canvases to every relevant path. Port eligibility, tangent continuity,
+lead compression and bend penalties remain automatic.
+
+The settings panel reads `EDGE_ROUTING_LIMITS` and
+`DEFAULT_EDGE_ROUTING_SETTINGS` from `src/lib/edge-path-geometry.ts`.
+Lengths use canvas coordinates. Ratio fields display as percentages.
+The **Turn timing** control retains the stored `endpointPerpendicularity`
+key for compatibility. The control changes when a turn starts. Its value
+never rotates a port.
 
 | Setting | Default | Allowed values | Contract |
 | --- | --- | --- | --- |
@@ -156,6 +203,15 @@ preferences that omit the new fields receive the defaults. Valid settings apply
 immediately; incomplete numeric input remains a session draft under the existing
 interaction contract. Do not mutate node positions or edge semantics while
 changing these controls.
+
+**Example layout** switches between offset, near-level and stacked topics.
+Use isolated measured nodes and the automatic port resolver. Keep this choice
+local to the open panel. Show how much straight length fits the sample when
+it differs from the requested value. The separate avoidance example fixes
+the two facing ports to isolate the clearance effect. Hiding that example
+retains the requested clearance. **Reset routing** restores all routing
+values and clears their incomplete inputs, including hidden fields, without
+touching the layout draft, stored edges, graph history or other preferences.
 
 ## Open-source review, 2026-12-08
 
@@ -193,6 +249,14 @@ pin costs for preferred-side or previous-port stability.
 
 ## Acceptance cases
 
+- Create a branch, drag it around its parent, release, zoom out and back in,
+  then reopen the canvas and export to offline HTML. Check attached tips,
+  both arrow directions, branch identity and stable routes at each stage.
+  Additional candidate scoring can affect initial display and drag release.
+  Compare pan and edit timings on the same fixture and machine.
+- Sweep opposite sides, signed offsets, spans and slider extremes. Require
+  forward tangents through the midpoint. Check local turn and radius on
+  shallow links and inspect broad obstructed links at multiple settings.
 - Reproduce the two skill-download cards with the intervening lower card. An
   automatic bottom-to-left pair competes with opposing-side pairs using feasible
   route cost, without passing through the intervening card.

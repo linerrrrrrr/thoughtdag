@@ -78,6 +78,21 @@ try {
     return routeEdge(s.position.x + s.measured.width / 2, s.position.y + s.measured.height, 'bottom',
       t.position.x + t.measured.width / 2, t.position.y, 'top', s.id, t.id, cards, routeMode, options);
   };
+  test('shared ports order topics by the centers of their actual side handles', () => {
+    const topic = { data: { mindMap: { color: '#7744dd' } } };
+    const cards = [node('s', 0, 0), node('tall', 800, 0, 160, 200, topic), node('short', 400, 60, 160, 40, topic)];
+    const edges = ['tall', 'short'].map(target => ({ id: target, source: 's', target, sourceHandle: 'out-right', targetHandle: 'in-left' }));
+    for (const order of [edges, [...edges].reverse()]) {
+      const { lanes } = createEdgeRoutingContext(cards, order);
+      assert.ok(lanes.get('short').sourceOffset < lanes.get('tall').sourceOffset);
+    }
+  });
+  test('stale topic ports return to the side center after a height change', () => {
+    const topic = { data: { mindMap: { color: '#7744dd' } } };
+    const cards = [node('s', 0, 0, 160, 40, topic), node('t', 400, 0, 160, 40, topic)];
+    const route = routeEdge(160, 125, 'right', 400, 160, 'left', 's', 't', cards, 'curve');
+    assert.ok(clear(route, cards).every(p => Math.abs(p.y - 20) < 1e-7));
+  });
   test('editing reuses the route plan until card geometry, lanes or settings change', () => {
     const plan = createEdgeRoutingPlanner();
     const cards = [node('s', 0, 0), node('t', 0, 400), node('far', 9000, 400)];

@@ -1,5 +1,6 @@
 import type { ThoughtNode } from '../types';
 import { nodeHeight } from './layout';
+import { topicHeight } from './mind-map-geometry';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -21,7 +22,7 @@ export function nodeRect(node: ThoughtNode): Rect {
   return {
     ...node.position,
     width: positive(node.measured?.width, positive(node.width, isFrameNode(node) ? 640 : 520)),
-    height: positive(node.measured?.height, positive(node.height, isFrameNode(node) ? 420 : 120)),
+    height: node.data.mindMap ? topicHeight(node) : positive(node.measured?.height, positive(node.height, isFrameNode(node) ? 420 : 120)),
   };
 }
 

@@ -1,0 +1,72 @@
+.topic-properties {
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  container-type: inline-size;
+}
+.topic-properties :where(.topic-property-action, .topic-choices button, .topic-stepper button, .topic-palette button) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-control);
+  min-height: var(--spacing-control-size);
+  gap: var(--spacing-control-gap);
+}
+.topic-properties button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.topic-properties button:disabled { opacity: .4; }
+.topic-properties button:enabled:hover { color: var(--color-ink); background: var(--color-wash); }
+.topic-properties .topic-property-action { padding: 4px 8px; }
+.topic-property-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 8px;
+  align-items: center;
+}
+.topic-choices, .topic-palette {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.topic-choices {
+  padding: 3px;
+  background: var(--color-wash);
+  border-radius: calc(var(--radius-control) + 3px);
+}
+.topic-choices button { padding-inline: 2px; overflow-wrap: anywhere; }
+.topic-properties .topic-choices button[aria-pressed="true"] {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.topic-properties .topic-property-action[aria-pressed="true"] {
+  color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+.topic-palette button > span {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+}
+.topic-palette button[aria-pressed="true"] > span {
+  box-shadow: 0 0 0 2px var(--color-card), 0 0 0 3px var(--color-ink-muted);
+}
+.topic-stepper {
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--spacing-control-size) 1fr var(--spacing-control-size);
+  gap: 2px;
+  padding: 1px;
+  margin-top: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  text-align: center;
+  color: var(--color-ink);
+}
+@container (max-width: 290px) {
+  .topic-property-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .topic-properties [data-topic-inset] { grid-column: 1 / -1; }
+}

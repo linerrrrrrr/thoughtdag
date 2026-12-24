@@ -72,7 +72,7 @@ export function handleSide(handle: string | null | undefined): AnchorSide | unde
 
 function pointFor(box: NodeRect, side: AnchorSide): { x: number; y: number } {
   if (side === 'left' || side === 'right') {
-    return { x: box.x + (side === 'right' ? box.width : 0), y: box.y + (box.centered ? box.height / 2 : sideAnchorOffset(box.height)) };
+    return { x: box.x + (side === 'right' ? box.width : 0), y: box.y + sideAnchorOffset(box.height, box.centered) };
   }
   return { x: box.x + box.width / 2, y: box.y + (side === 'bottom' ? box.height : 0) };
 }
@@ -99,7 +99,7 @@ function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect):
 function routingCards(nodes: NodeCollection): Card[] {
   return [...nodes.values()].filter(node => !node.hidden && node.data.stepKind !== 'frame').map(node => {
     const box = rect(node);
-    return { id: node.id, x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height };
+    return { id: node.id, x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y + box.height, centered: box.centered };
   });
 }
 
@@ -117,30 +117,28 @@ export function resolveEdgeAnchors(
   previous?: EdgeAnchors,
   fixedLayout?: ConnectionLayout,
   routingSettings?: Partial<EdgeRoutingSettings>,
+  sceneCards?: readonly Card[],
 ): EdgeAnchors | null {
   const source = findNode(nodes, edge.source), target = findNode(nodes, edge.target);
   if (!source || !target || source.id === target.id || source.data.stepKind === 'frame'
     || target.data.stepKind === 'frame') return null;
   const a = rect(source), b = rect(target);
-  // A branch keeps the map's horizontal hierarchy, even in a fixed layout.
-  // On a mixed wire only the ordinary card follows fixed input preferences.
-  if (edge.data?.mindMap && source.data.mindMap && target.data.mindMap) {
-    const right = b.x + b.width / 2 >= a.x + a.width / 2;
-    return resultFor(a, b, right ? 'right' : 'left', right ? 'left' : 'right');
-  }
+  // Hierarchy determines parentage, not port direction. Topics mount all
+  // four sides even when ordinary cards have a fixed input layout.
+  const branch = !!(edge.data?.mindMap && source.data.mindMap && target.data.mindMap);
   const tick = sourceRulerTick(edge, source, a);
   const fixed = fixedLayout && fixedConnectionSides(fixedLayout);
   const out = tick ? 'right' : !source.data.mindMap && supportsFixedPorts(source.data.stepKind) ? fixed?.source : undefined;
   const input = !target.data.mindMap && supportsFixedPorts(target.data.stepKind) ? fixed?.target : undefined;
   if (out && input) return resultFor(a, b, out, input, tick);
-  const preferred = preference ?? (source.data.layoutDirection === 'horizontal' || target.data.layoutDirection === 'horizontal'
+  const preferred = preference ?? (branch || source.data.layoutDirection === 'horizontal' || target.data.layoutDirection === 'horizontal'
     ? 'horizontal' : 'vertical');
   // Source and target faces are independent choices. In particular, a card
   // below and to the right can be reached from bottom to left without the
   // long side-to-side bend produced by choosing one shared axis first.
   const outputs = out ? [out] : [...SIDES], inputs = input ? [input] : [...SIDES];
   const candidates = outputs.flatMap(sourceSide => inputs.map(targetSide => resultFor(a, b, sourceSide, targetSide, tick)));
-  return selectPortPair(candidates, routingCards(nodes), source.id, target.id, preferred, previous,
+  return selectPortPair(candidates, sceneCards ?? routingCards(nodes), source.id, target.id, preferred, previous,
     effectiveRoutingSettings(edge, source, routingSettings), !!tick);
 }
 
@@ -225,6 +223,7 @@ interface CachedAnchors {
 export function createEdgeAnchorResolver() {
   const cache = new Map<string, CachedAnchors>();
   let lastNodes: NodeCollection | undefined, scene = '';
+  let cards: Card[] | undefined;
   type GeometrySample = {
     width?: number; height?: number; overviewHeight?: number;
     heightMode: string; measured: string;
@@ -235,6 +234,7 @@ export function createEdgeAnchorResolver() {
   const sceneKey = (nodes: NodeCollection) => {
     if (nodes !== lastNodes) {
       lastNodes = nodes;
+      cards = undefined;
       // Measured dimensions can change during semantic zoom. Explicit stored
       // sizes, positions, visibility and membership are geometry decisions.
       const nextSamples = new Map<string, GeometrySample>();
@@ -265,8 +265,10 @@ export function createEdgeAnchorResolver() {
           measuredResizeRevision++;
         }
         nextSamples.set(node.id, sample);
+        // Topics have a single representation. Wrapping or formatting can
+        // change their real bounds without setting an explicit height.
         return [node.id, node.position.x, node.position.y, sample.width, sample.height,
-          sample.overviewHeight, sample.heightMode].join(':');
+          sample.overviewHeight, sample.heightMode, node.data.mindMap ? sample.measured : ''].join(':');
       });
       for (const id of pendingMeasurements.keys()) if (!nextSamples.has(id)) pendingMeasurements.delete(id);
       samples = nextSamples;
@@ -277,7 +279,7 @@ export function createEdgeAnchorResolver() {
   return {
     clear() {
       cache.clear(); samples.clear(); pendingMeasurements.clear();
-      lastNodes = undefined; scene = ''; measuredResizeRevision = 0;
+      lastNodes = undefined; cards = undefined; scene = ''; measuredResizeRevision = 0;
     },
     prune(edges: readonly ThoughtEdge[]) {
       const live = new Set(edges.map((edge) => edge.id));
@@ -306,7 +308,8 @@ export function createEdgeAnchorResolver() {
       // Cached display changes update endpoints without running the candidate
       // router again. Release, explicit sizing and moved obstacles re-evaluate.
       const anchors = preserveSides ? resultFor(rect(source), rect(target), prior.anchors.sourceSide, prior.anchors.targetSide, tick)
-        : resolveEdgeAnchors(edge, nodes, preference, compatible ? prior.anchors : undefined, fixedLayout, settings);
+        : resolveEdgeAnchors(edge, nodes, preference, compatible ? prior.anchors : undefined, fixedLayout, settings,
+          cards ??= routingCards(nodes));
       if (!anchors) { cache.delete(edge.id); return null; }
       cache.set(edge.id, { sourceId: edge.source, targetId: edge.target,
         sx: source.position.x, sy: source.position.y, tx: target.position.x, ty: target.position.y,

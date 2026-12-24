@@ -27,7 +27,9 @@ function entry(group: string, title: string, description: string, View: Componen
 export const controlsExamples: Record<string, Example> = {
   WorkspaceGeneralPage: entry(setup, '界面设置页', '切换界面外观和画布偏好。', dialogs.GeneralPage),
   WorkspaceNodesPage: entry(setup, '节点设置页', '设置节点卡片的显示偏好与文字缩放。', dialogs.NodesPage),
-  WorkspaceEdgesPage: entry(setup, '连线设置页', '调整连线路由并在预览中查看变化。', dialogs.EdgesPage),
+  WorkspaceEdgesPage: entry(setup, '连线设置页', '调整默认线型和避让距离，切换示例布局并恢复连线默认值。', dialogs.EdgesPage),
+  OfficeSettings: entry(setup, '办公文档设置页', '查看文档编辑方式和当前编辑会话。示例未连接文档服务。', dialogs.OfficePage),
+  CodeSettings: entry(setup, '代码运行设置页', '查看新建 Python 脚本和 Notebook 单元格的默认解释器及其生效范围。', dialogs.CodePage),
   WorkspaceProvidersPage: entry(setup, '回答模型设置页', '管理可用的 API 连接、模型与默认回答模型。', dialogs.ProvidersPage),
   WorkspaceAgentsPage: entry(setup, 'Agent 设置页', '查看 Agent 连接、工作目录、审批方式及推理强度。', dialogs.AgentsPage),
   BrowserNotificationSettings: entry(setup, '浏览器后台提醒', '在本机默认设置中查看授权和提问通知的权限状态。', dialogs.AgentsPage),

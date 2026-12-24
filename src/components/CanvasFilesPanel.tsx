@@ -19,6 +19,7 @@ import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { CanvasFileMenu, CanvasFileProperties, type FileMenuTarget } from './CanvasFileMenu';
+import type { CanvasInsertion } from '../lib/canvas-insertion';
 import './CanvasFilesPanel.css';
 
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
@@ -37,7 +38,7 @@ function scrollToRow(tree: HTMLDivElement, index: number) {
   else if (top + rowHeight > tree.scrollTop + tree.clientHeight) tree.scrollTop = top + rowHeight - tree.clientHeight;
 }
 
-export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasId: string; canvasPosition: () => { x: number; y: number } }) {
+export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasId: string; canvasPosition: CanvasInsertion }) {
   const t = useT();
   const canvasName = useProjects(s => s.projects.find(p => p.id === canvasId)?.name);
   const panel = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null);
@@ -243,7 +244,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     if (item) void run(() => move(item.path, dir));
     else if (event.dataTransfer.files.length) { const files = Array.from(event.dataTransfer.files); void run(() => importFiles(files, dir)); }
   }
-  function addFileNode(path: string) { void run(() => placeTreeFile(canvasId, path, canvasPosition())); }
+  function addFileNode(path: string) { void run(() => placeTreeFile(canvasId, path, canvasPosition)); }
   function activateFile(path: string) {
     const linked = linkedNodes.get(path)?.[0];
     if (linked) locateNode(linked.id);
@@ -303,7 +304,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
   }
   async function openReader(path: string) {
     const existing = linkedNodes.get(path)?.[0];
-    const node = existing ?? await placeTreeFile(canvasId, path, canvasPosition());
+    const node = existing ?? await placeTreeFile(canvasId, path, canvasPosition);
     if (!node || useProjects.getState().activeId !== canvasId) return;
     const attachmentId = existing ? snapshot?.bindings.find(b => b.path === path && b.nodeId === node.id && !b.missing)?.attachmentId
       : node.data.attachments?.[0]?.id;

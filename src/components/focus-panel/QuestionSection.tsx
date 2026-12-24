@@ -26,6 +26,8 @@ import { condenseGuard } from '../../lib/condense-guard';
 import { clipboardFilePaste } from '../../lib/clipboard-files';
 import { importNodeFiles, nodeFilesPending, useNodeFilesPending } from '../../lib/node-file-import';
 import QuestionAttachments, { SentQuestionAttachments } from '../QuestionAttachments';
+import AgentSessionLine from './AgentSessionLine';
+import HandoffLine from './HandoffLine';
 
 const isConversationResizeTarget = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('[data-conversation-divider]');
@@ -136,6 +138,8 @@ export default function QuestionSection({
     <section ref={sectionRef} className={`focus-question-section ${showEditor ? 'is-editing' : ''}`} aria-label={t('panel.question')} data-conversation-question>
       <MarkdownViewportAnchor root={sectionRef} reading="[data-conversation-user-message]" editor=".focus-message-editor textarea"
         editing={!!showEditor} focusOnEdit={!!isEditing} source={showEditor || draftBubble ? editValue : displayQuestion} />
+      <AgentSessionLine data={data} />
+      <HandoffLine nodeId={nodeId} data={data} />
       <NodeHighlightMessages nodeId={nodeId} editorRef={branchEditorRef} />
       {showEditor ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className={isHuman ? 'focus-message-editor' : 'focus-message-editor question-composer'}

@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useMemo, useId } from 'react';
-import { Archive, ClipboardList, Files, FileDown, Highlighter, Layers, Minus, Plus, Trash2 } from 'lucide-react';
+import { Archive, ClipboardList, Files, FileDown, FoldVertical, Highlighter, Layers, Minus, Plus, Proportions, Trash2, UnfoldVertical } from 'lucide-react';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { currentHighlights } from '../lib/question-passages';
-import type { ThoughtNode } from '../types';
+import { isRunnableKind, type ThoughtNode } from '../types';
 import { confirmDeletion, useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
-import { effectiveNodeGeometry, nodeGeometryMinimum } from '../lib/node-geometry';
+import { effectiveNodeGeometry, nodeGeometryMinimum, type NodeGeometryPatch } from '../lib/node-geometry';
 import { pixelDimension } from '../lib/node-content-height';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
@@ -20,6 +20,7 @@ import { useSelectionDraftBoundary } from '../lib/selection-panel-context';
 import type { CanvasSelection } from '../lib/canvas-selection';
 import { runnableDeletionReady } from '../lib/runnable-deletion';
 import { confirmNodeDeletion } from '../lib/node-deletion';
+import MindMapProperties from './MindMapProperties';
 
 type PendingAction = 'merge' | 'mergeDelete' | 'weave' | null;
 type GeometryField = 'width' | 'height' | 'x' | 'y';
@@ -27,6 +28,8 @@ type GeometryDraft = Partial<Record<GeometryField, string>>;
 const fieldLabels = { width: 'format.width', height: 'format.height', x: 'format.x', y: 'format.y' } as const;
 const numericText = (value: number) => String(Math.round(value * 100) / 100);
 const buttonClass = 'min-h-8 px-2.5 rounded-control text-control text-ink-muted hover:bg-wash transition-colors flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
+const sizeActionClass = 'grid place-items-center min-h-8 px-2 rounded-control border border-line text-control text-ink-muted hover:bg-wash hover:text-ink focus-visible:outline-2 focus-visible:outline-accent';
+const sizeActionLabel = 'col-start-1 row-start-1 flex items-center gap-1.5 aria-[hidden=true]:invisible';
 
 /** One reversible edit boundary: Tab moves between fields without committing. */
 function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: ThoughtNode[]; allowPosition: boolean }) {
@@ -35,6 +38,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const editor = useRef<HTMLDivElement>(null);
   const lock = useRef<HTMLInputElement>(null);
   const kind = selectedNodes[0]?.data.stepKind === 'frame' ? 'frames' : 'nodes';
+  const topics = selectedNodes.every(node => node.data.mindMap);
   const draftKey = `selection-geometry:${project}:${kind}:${JSON.stringify(selectedNodes.map(node => node.id).sort())}`;
   const [draftText, setDraftText] = useSessionDraft(draftKey, '{}');
   const draft = useMemo<GeometryDraft>(() => {
@@ -47,10 +51,13 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<{ field: GeometryField; message: string } | null>(null);
   const errorId = useId();
-  const lockedCount = selectedNodes.filter(node => node.data.lockAspectRatio).length;
+  const lockedCount = topics ? 0 : selectedNodes.filter(node => node.data.lockAspectRatio).length;
   const mixedLock = lockedCount > 0 && lockedCount < selectedNodes.length;
   const anyLocked = lockedCount > 0;
   const allLocked = lockedCount === selectedNodes.length;
+  const fitted = draft.height === undefined && selectedNodes.every(node => node.data.fitContentHeight);
+  const fitLabel = selectedNodes.every(node => isRunnableKind(node.data.stepKind)) ? 'format.fitCode'
+    : selectedNodes.every(node => !node.data.stepKind || node.data.stepKind === 'prompt') ? 'format.fitAnswer' : 'format.fitContent';
   const dirty = Object.keys(draft).length > 0;
   const canEditPosition = allowPosition && selectedNodes.length === 1;
   const geometries = selectedNodes.map(effectiveNodeGeometry);
@@ -59,7 +66,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const minimum = (field: 'width' | 'height') => Math.ceil(Math.max(...selectedNodes.map((node, index) => {
     const min = nodeGeometryMinimum(node);
     const size = geometries[index];
-    if (!node.data.lockAspectRatio) return min[field];
+    if (topics || !node.data.lockAspectRatio) return min[field];
     return field === 'width' ? Math.max(min.width, min.height * size.width / size.height) : Math.max(min.height, min.width * size.height / size.width);
   })) * 100) / 100;
   const cancel = () => { useUiStore.getState().setDraft(draftKey, ''); setEditing(false); setError(null); };
@@ -85,10 +92,13 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     }
     return patch;
   };
-  const commit = () => {
+  const commit = (action?: NodeGeometryPatch) => {
     const patch = parsedDraft();
     if (patch) {
-      if (dirty) useStore.getState().setSelectionGeometry(selectedNodes.map(node => node.id), patch);
+      // Apply valid fields under the previous ratio before the action, in one undo step.
+      const edits: NodeGeometryPatch[] = dirty ? [patch] : [];
+      if (action) edits.push(action);
+      if (edits.length) useStore.getState().setSelectionGeometry(selectedNodes.map(node => node.id), edits);
       cancel();
     } else setEditing(false);
   };
@@ -100,7 +110,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
       if (field === 'x' || field === 'y') return node.position[field];
       const other = field === 'width' ? 'height' : 'width';
       const otherDraft = draft[other];
-      if (node.data.lockAspectRatio && otherDraft?.trim() && Number.isFinite(Number(otherDraft))) {
+      if (!topics && node.data.lockAspectRatio && otherDraft?.trim() && Number.isFinite(Number(otherDraft))) {
         return Number(otherDraft) * size[field] / size[other];
       }
       return size[field];
@@ -180,22 +190,33 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   return <div ref={editor} onBlur={dismiss.onBlur} data-node-format-geometry>
     <section className="px-4 py-3 space-y-3" aria-label={t('format.size')}>
       <h3 className="text-title font-semibold text-ink">{t('format.size')}</h3>
-      <div className="grid gap-3">{field('width')}{field('height')}</div>
+      <div className="grid gap-3">{field('width')}{!topics && field('height')}</div>
       {error && (error.field === 'width' || error.field === 'height') &&
         <p id={errorId} className="text-control text-danger" role="alert">{error.message}</p>}
-      <label data-cursor="action" className="flex items-center gap-2 text-control text-ink-muted w-fit min-h-6">
+      {!topics && <label data-cursor="action" className="flex items-center gap-2 text-control text-ink-muted w-fit min-h-6">
         <input ref={lock} type="checkbox" checked={allLocked} aria-checked={mixedLock ? 'mixed' : allLocked} data-node-format-lock
-          onChange={event => {
-            const patch = parsedDraft();
-            if (!patch) return;
-            const ids = selectedNodes.map(node => node.id);
-            // Apply fields under the previous ratio, then lock the resulting shape.
-            // The sequence is one undo step and never exposes an intermediate size.
-            useStore.getState().setSelectionGeometry(ids, [patch, { lockAspectRatio: event.target.checked }]);
-            cancel();
-          }} className="h-3.5 w-3.5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
+          onChange={event => commit({ lockAspectRatio: event.target.checked })}
+          className="h-3.5 w-3.5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
         {t('format.lockAspectRatio')}
-      </label>
+      </label>}
+      {kind === 'nodes' && !topics && <div className="grid grid-cols-[4fr_5fr] gap-2">
+        <button type="button" className={sizeActionClass} data-node-format-golden-ratio
+          data-tooltip={t('format.goldenRatioHint')} onClick={() => commit({ heightPreset: 'goldenRatio' })}>
+          <span className={sizeActionLabel}>
+            <Proportions size={14} strokeWidth={1.75} aria-hidden="true" />{t('format.goldenRatio')}
+          </span>
+        </button>
+        <button type="button" className={sizeActionClass} data-node-format-fit-content
+          onClick={() => commit({ heightPreset: 'toggleFit' })}>
+          {/* Both labels size the same grid cell so a second click always hits the toggle. */}
+          <span className={sizeActionLabel} aria-hidden={fitted}>
+            <UnfoldVertical size={14} strokeWidth={1.75} aria-hidden="true" />{t(fitLabel)}
+          </span>
+          <span className={sizeActionLabel} aria-hidden={!fitted}>
+            <FoldVertical size={14} strokeWidth={1.75} aria-hidden="true" />{t('format.restoreHeight')}
+          </span>
+        </button>
+      </div>}
     </section>
     {canEditPosition && <section className="px-4 py-3 border-t border-line space-y-3" aria-label={t('format.position')}>
       <h3 className="text-title font-semibold text-ink">{t('format.position')}</h3>
@@ -239,6 +260,8 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const nodeScope = fmt(t('selection.nodesSelected'), { n: contentNodes.length });
   const frameScope = fmt(t('selection.framesSelected'), { n: frames.length });
   const singleNode = contentNodes.length === 1 ? contentNodes[0] : undefined;
+  const hasTopics = contentNodes.some(node => node.data.mindMap);
+  const onlyTopics = hasTopics && contentNodes.every(node => node.data.mindMap);
   const name = singleNode ? getNodeDisplayName(singleNode.data, t('ctx.unnamedNode')) : '';
   const fullName = singleNode ? getNodeNameSource(singleNode.data, name) : '';
   const totalTokens = contentNodes.reduce((sum, node) => sum + (node.data.tokenCount || 0), 0);
@@ -272,6 +295,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   };
   const actionClass = (action: Exclude<PendingAction, null>) => `${buttonClass} ${pending === action ? 'bg-accent/10 text-accent' : ''}`;
 
+  const geometry = <GeometryEditor key={selectionKey} selectedNodes={contentNodes} allowPosition={contentNodes.length === 1} />;
   const arrange = <section className={`px-4 py-3 space-y-3 border-line ${sharedArrangement ? 'border-b' : 'border-t'}`} aria-label={t('format.arrange')}>
     <h3 className="text-title font-semibold">{t('format.arrange')}</h3>
     <div className="[&>div]:w-full [&>div]:ml-0 [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:border [&>div>button]:border-line [&>div>button]:bg-card [&>div>button:hover]:bg-wash">
@@ -282,16 +306,16 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
     {sharedArrangement && arrange}
     {frames.length > 0 && <FrameSelectionActions frames={frames} nodeIds={contentIds} />}
     {contentNodes.length > 0 && <section data-selection-section="nodes" aria-label={nodeScope}>
-      {(showScope || singleNode) && <div className="px-4 pt-3 space-y-1">
+      {(showScope || (singleNode && !hasTopics)) && <div className="px-4 pt-3 space-y-1">
         {showScope && <h3 className="text-title font-semibold text-ink">{nodeScope}</h3>}
-        {singleNode && <p className="text-control text-ink-muted truncate" data-format-node-name
+        {singleNode && !hasTopics && <p className="text-control text-ink-muted truncate" data-format-node-name
           data-tooltip={fullName} data-tooltip-overflow={fullName === name || undefined}>
           {name}
         </p>}
       </div>}
-      <GeometryEditor key={selectionKey} selectedNodes={contentNodes} allowPosition={contentNodes.length === 1} />
+      {onlyTopics ? <MindMapProperties key={selectionKey} nodes={contentNodes}>{geometry}</MindMapProperties> : !hasTopics && geometry}
       {!sharedArrangement && arrange}
-      <div ref={contentEditor} onBlur={dismiss.onBlur} className="border-t border-line">
+      {!hasTopics && <div ref={contentEditor} onBlur={dismiss.onBlur} className="border-t border-line">
         <div className="flex items-center gap-2 px-4 py-3 text-control text-ink-muted" data-node-format-content>
           <h3 className="text-title font-semibold text-ink">{t('format.contentActions')}</h3>
           <span className="ml-auto tabular-nums">{fmt(t('toolbar.tokens'), { n: totalTokens })}</span>
@@ -318,7 +342,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
             </div>
           </div>}
         </div>
-      </div>
+      </div>}
       <footer className="border-t border-line px-2 py-2 flex flex-wrap gap-1 [&>button]:px-2 [&>button]:gap-1.5 [&_svg]:shrink-0">
         <button type="button" onClick={() => duplicateSelection(contentIds)} className={buttonClass} ><Files size={14} strokeWidth={1.75} />{t('common.duplicate')}</button>
         <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>

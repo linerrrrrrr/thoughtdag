@@ -1,6 +1,7 @@
 import type { ThoughtData, ThoughtEdge, ThoughtNode } from '../types';
 import { RUNNABLE_KINDS } from '../types';
 import { COLORS } from './constants';
+import { topicInsets, topicMinWidth, topicShapes, topicSizes, topicSpacings } from './mind-map-geometry';
 
 // One-way cleanup at storage/import boundaries. These names are accepted
 // only to remove retired configuration; no runtime consumes them.
@@ -20,16 +21,20 @@ function normalizedTopic(data: ThoughtData) {
   const topic = data.mindMap;
   if (!topic || typeof topic !== 'object' || Array.isArray(topic) || data.stepKind !== 'markdown'
     || typeof topic.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(topic.color)) return undefined;
-  const { layout, side, folded } = topic;
-  if ((layout === undefined || layout === 'left' || layout === 'right' || layout === 'both')
-    && (side === undefined || side === 'left' || side === 'right')
-    && (folded === undefined || typeof folded === 'boolean')) return topic;
-  return {
+  const { layout, side, folded, size, shape, filled, paddingX, paddingY, spacing } = topic;
+  const clean = {
     color: topic.color,
     ...((layout === 'left' || layout === 'right' || layout === 'both') && { layout }),
     ...((side === 'left' || side === 'right') && { side }),
     ...(typeof folded === 'boolean' && { folded }),
+    ...(size && topicSizes.includes(size) && { size }),
+    ...(shape && topicShapes.includes(shape) && { shape }),
+    ...(spacing && topicSpacings.includes(spacing) && { spacing }),
+    ...(typeof filled === 'boolean' && { filled }),
+    ...(typeof paddingX === 'number' && paddingX >= topicInsets.minX && paddingX <= topicInsets.maxX && { paddingX }),
+    ...(typeof paddingY === 'number' && paddingY >= topicInsets.minY && paddingY <= topicInsets.maxY && { paddingY }),
   };
+  return Object.keys(clean).length === Object.keys(topic).length ? topic : clean;
 }
 
 export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
@@ -40,6 +45,14 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const retiredKind = storedKind !== undefined && !legacyMarkdown && !CURRENT_KINDS.has(storedKind);
   const hasExternalPath = original.attachments?.some(att => 'sourcePath' in att);
   const topic = normalizedTopic(original);
+  // Older topics inherited a material card's fixed 120px height on resize.
+  // Drop that constraint on import, preserving the chosen width and position.
+  if (topic && (node.height != null || node.style?.height != null || node.initialHeight != null
+    || (node.width ?? 0) < topicMinWidth || !Number.isFinite(node.width))) {
+    node = { ...node, height: undefined, initialHeight: undefined, measured: undefined,
+      width: Number.isFinite(node.width) ? Math.max(topicMinWidth, node.width!) : 120,
+      style: node.style ? { ...node.style, height: undefined } : undefined };
+  }
   if (!legacyMarkdown && !retiredKind && !hasExternalPath && topic === original.mindMap
     && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
   const data: ThoughtData = { ...original };

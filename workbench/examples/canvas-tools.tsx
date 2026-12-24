@@ -10,7 +10,7 @@ import { duplicateLibraryCanvas } from '../../src/lib/canvas-library-files';
 import { nodeDetailScope } from '../../src/lib/node-detail';
 import { toast, useUiStore } from '../../src/lib/ui-store';
 import { CanvasToolbarOverflowContext } from '../../src/lib/use-responsive-canvas-header';
-import { DEFAULT_EDGE_ROUTING_SETTINGS } from '../../src/lib/edge-path';
+import { DEFAULT_EDGE_ROUTING_SETTINGS, EDGE_ROUTING_LIMITS } from '../../src/lib/edge-path-geometry';
 import type { ThoughtEdge, ThoughtNode } from '../../src/types';
 import { edgeRelation } from '../../src/lib/graph';
 import { buildIncomingContext } from '../../src/store/context-builder';
@@ -213,14 +213,22 @@ export function RouteExample() {
   return <EdgeRouteOptions value={mode} onChange={setMode} />;
 }
 export function AvoidanceExample() {
-  const [gap, setGap] = useState(24);
+  const t = useT();
+  const [min, max] = EDGE_ROUTING_LIMITS.obstacleClearance;
+  const [gap, setGap] = useState(DEFAULT_EDGE_ROUTING_SETTINGS.obstacleClearance);
   return <><EdgeAvoidancePreview obstacleClearance={gap} routeMode="orthogonal" />
-    <label className="wb-canvas-controls">避障距离 <input type="range" min="8" max="64" value={gap} onChange={e => setGap(+e.target.value)} />{gap} px</label></>;
+    <label className="wb-canvas-controls">{t('edgeRouting.clearance')}
+      <input type="range" min={min} max={max} step="0.1" value={gap} onChange={e => setGap(+e.target.value)} />
+      <span aria-hidden="true">{gap} px</span></label></>;
 }
 export function CurveExample() {
-  const [curvature, setCurvature] = useState(.5);
-  return <><EdgeCurvePreview settings={{ ...DEFAULT_EDGE_ROUTING_SETTINGS, curvature }} />
-    <label className="wb-canvas-controls">曲率 <input type="range" min="0" max="1" step=".01" value={curvature} onChange={e => setCurvature(+e.target.value)} /></label></>;
+  const t = useT();
+  const [min, max] = EDGE_ROUTING_LIMITS.curvature;
+  const [bend, setBend] = useState(DEFAULT_EDGE_ROUTING_SETTINGS.curvature * 100);
+  return <><EdgeCurvePreview settings={{ ...DEFAULT_EDGE_ROUTING_SETTINGS, curvature: bend / 100 }} />
+    <label className="wb-canvas-controls">{t('edgeRouting.curvature')}
+      <input type="range" min={min * 100} max={max * 100} step="0.1" value={bend} onChange={e => setBend(+e.target.value)} />
+      <span aria-hidden="true">{bend}%</span></label></>;
 }
 export function locate(id: string) {
   useStore.getState().setSelectedNodeId(id);

@@ -34,6 +34,9 @@
 }
 .canvas-routing-preview { min-width: 0; margin: 0; }
 .canvas-routing-preview > svg { display: block; width: 100%; height: auto; }
+/* A global reduced-motion duration can still transition SVG geometry for
+   one frame. Keep the path, its ports and the selected example in sync. */
+.canvas-routing-preview svg, .canvas-routing-preview svg * { transition-property: none; }
 .routing-preview-node { fill: var(--color-wash); stroke: var(--color-line); vector-effect: non-scaling-stroke; }
 .routing-preview-path { stroke: var(--color-accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .routing-preview-port { fill: var(--color-accent); }

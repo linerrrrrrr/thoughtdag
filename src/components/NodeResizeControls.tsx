@@ -19,8 +19,8 @@ type Gesture = {
 
 const legacyDirection = (edge: ResizeEdge) => edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : edge;
 
-export default function NodeResizeControls({ id, selected, overview = false }: {
-  id: string; selected: boolean; overview?: boolean;
+export default function NodeResizeControls({ id, selected, overview = false, frame = false }: {
+  id: string; selected: boolean; overview?: boolean; frame?: boolean;
 }) {
   const t = useT();
   const flow = useStoreApi<ThoughtNode>();
@@ -88,12 +88,11 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
     if (!cancel) move(event);
     gesture.current?.resize.finish(cancel);
   };
-  const fitHeight = () => {
+  const toggleFitHeight = () => {
+    if (frame || gesture.current || unavailable || multi) return;
     const state = useStore.getState();
-    const original = state.nodes.find(node => node.id === id);
-    if (!original || original.data.stepKind === 'frame' || gesture.current || unavailable || multi) return;
-    if (!overview) state.setSelectionGeometry([id], { fitContentHeight: true });
-    else if (original.data.overviewResizeHeight !== undefined) {
+    if (!overview) state.setSelectionGeometry([id], { heightPreset: 'toggleFit' });
+    else if (state.nodes.find(node => node.id === id)?.data.overviewResizeHeight !== undefined) {
       state.pushHistory();
       state.setNodes(state.nodes.map(node => node.id === id ? { ...node, data: { ...node.data, overviewResizeHeight: undefined } } : node));
       state.pushHistory();
@@ -107,13 +106,13 @@ export default function NodeResizeControls({ id, selected, overview = false }: {
       data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
         : edge === 'top-left' || edge === 'bottom-right' ? 'resize-diagonal' : 'resize-antidiagonal'}
       className="shape-resize-handle node-resize-handle react-flow__resize-control nodrag nopan" tabIndex={selected ? 0 : -1}
-      aria-label={t(`resizeEdge.${edge}`)}
+      aria-label={edge === 'bottom' && !overview && !frame ? t('node.resizeHeight') : t(`resizeEdge.${edge}`)}
       onPointerDown={event => start(event, edge)} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
-      onClick={event => { event.stopPropagation(); if (edge === 'bottom' && event.detail === 0) fitHeight(); }}
+      onClick={event => { event.stopPropagation(); if (edge === 'bottom' && event.detail === 0) toggleFitHeight(); }}
       onDoubleClick={event => {
         event.stopPropagation();
-        if (edge === 'bottom' && !hasSelectionModifier(event)) fitHeight();
+        if (edge === 'bottom' && !hasSelectionModifier(event)) toggleFitHeight();
       }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
