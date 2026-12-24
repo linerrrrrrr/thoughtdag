@@ -6,11 +6,12 @@ import { questionPassages } from './question-passages';
 import { isNotebook } from './notebook';
 import { isHtmlFile } from './html-file';
 import { isPdfPointNote } from './pdf-mark';
-import { carriesContext, chapterReferenceHandle, isChapterRulerHandle } from './graph';
+import { carriesContext, chapterReferenceHandle, isChapterRulerHandle, isHighlightRulerHandle, referenceRangeHandle, type ContextReference } from './graph';
+import { isToolStep } from './turn-insight';
 import { isMarkdownAttachment, markdownChapterMarks, markdownLabel, type RulerChapter } from './ruler-chapters';
 import { rulerGeometry } from './canvas-dimensions';
 
-export { isChapterRulerHandle } from './graph';
+export { isChapterRulerHandle, isHighlightRulerHandle } from './graph';
 export { rulerGeometry } from './canvas-dimensions';
 
 export interface OverviewRulerMark {
@@ -66,10 +67,6 @@ const PREFIX = 'ruler/';
 const cache = new WeakMap<ThoughtData, OverviewRulerMark[]>();
 const encode = encodeURIComponent;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-
-export function isHighlightRulerHandle(id: string | null | undefined): id is string {
-  return typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id);
-}
 
 export function isOverviewRulerHandle(id: string | null | undefined): boolean {
   return isChapterRulerHandle(id) || isHighlightRulerHandle(id);
@@ -278,11 +275,12 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   return marks;
 }
 
-/** Resolve the actual passage on the active version. A deleted mark leaves an ordinary wire. */
+/** Resolve the actual passage on the active version. */
 export function linkedHighlight(data: ThoughtData, edge: ThoughtEdge): OverviewRulerMark | undefined {
+  const selected = edge.data?.highlightHandle ?? edge.sourceHandle;
   if (data.archived || (data.highlightMode !== 'tag' && data.highlightMode !== 'filter')
-    || !isHighlightRulerHandle(edge.sourceHandle) || !carriesContext(edge) || chapterReferenceHandle(edge)) return;
-  const handle = resolveRulerHandle(data, edge.sourceHandle);
+    || !isHighlightRulerHandle(selected) || !carriesContext(edge) || chapterReferenceHandle(edge)) return;
+  const handle = resolveRulerHandle(data, selected);
   if (!handle) return;
   return overviewRulerMarks(data).find(mark => mark.id === handle && mark.text.trim());
 }
@@ -295,4 +293,29 @@ export function rulerChapterExcerpt(data: ThoughtData, handle: string): string |
   const attachment = mark.attachmentId && data.attachments?.find(att => att.id === mark.attachmentId);
   const source = attachment ? attachmentText(attachment) : mark.source === 'question' ? data.question : data.response;
   return source?.slice(mark.chapter.start, mark.chapter.end).trimEnd();
+}
+
+/** Material inputs expose just the selected text, never nearby sentences,
+ * a branch instruction, or a file grant. Keep a stale selection empty. */
+export function referenceExcerpt(
+  ref: ContextReference,
+  excludedAttachmentIds?: ReadonlySet<string>,
+  explicitContextOnly = false,
+  includedAttachmentIds?: ReadonlySet<string>,
+): string | undefined {
+  const { source: { data }, edge } = ref;
+  const handle = ref.rangeHandle ?? referenceRangeHandle(edge);
+  if (!handle || data.archived || !carriesContext(edge)) return;
+  const mark = isChapterRulerHandle(handle)
+    ? overviewRulerMarks(data).find(item => item.id === handle)
+    : linkedHighlight(data, edge);
+  if (!mark) return;
+  if (mark.attachmentId) {
+    const file = data.attachments?.find(item => item.id === mark.attachmentId);
+    if (!file || excludedAttachmentIds?.has(file.id) || (explicitContextOnly && isToolStep(file))) return;
+    const hidden = data.excludedAttachmentIds?.includes(file.id) || (!excludedAttachmentIds && ref.rangeAttachments?.excluded.has(file.id));
+    const included = includedAttachmentIds ?? ref.rangeAttachments?.included;
+    if (hidden && (!included?.has(file.id) || isToolStep(file))) return;
+  }
+  return mark.chapter ? rulerChapterExcerpt(data, handle) : mark.text;
 }

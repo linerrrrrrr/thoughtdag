@@ -4,7 +4,7 @@ import { highlightFoundIn } from './highlight-match';
 import { isOverviewRulerHandle, overviewRulerMarks, remapOverviewRulerHandle } from './overview-ruler';
 import { buildIncomingContext, upstreamFingerprint } from '../store/context-builder';
 import { recordedNodeWidth } from './node-content-height';
-import { carriesContext, chapterReferenceHandle, edgeRelation, isStructuralEdge } from './graph';
+import { carriesContext, directedContextEdges, edgeRelation, isChapterRulerHandle, isFullContextEdge, referenceRangeHandle } from './graph';
 
 /** Find room for another file without moving any existing canvas object. */
 export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width: number): { x: number; y: number } {
@@ -95,11 +95,12 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
     addedBySource.set(node.id, added.map(item => item.id));
     return [first, ...added];
   });
+  const byId = new Map(graph.nodes.map(node => [node.id, node]));
   const generalKey = (source: string, edge: ThoughtEdge) => JSON.stringify([source, edge.target, edgeRelation(edge)]);
   const covered = new Set<string>();
   for (const edge of graph.edges) {
     const added = addedBySource.get(edge.source);
-    if (!added || chapterReferenceHandle(edge)) continue;
+    if (!added || referenceRangeHandle(edge, byId.get(edge.target))) continue;
     const owner = edge.sourceHandle && markOwners.get(edge.source)?.get(edge.sourceHandle);
     if (owner) covered.add(generalKey(owner.source, edge));
     else for (const source of [edge.source, ...added]) covered.add(generalKey(source, edge));
@@ -107,10 +108,11 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
   const edges = graph.edges.flatMap(edge => {
     const added = addedBySource.get(edge.source);
     if (!added) return [edge];
-    const chapter = chapterReferenceHandle(edge);
-    if (chapter) {
-      const owner = markOwners.get(edge.source)?.get(chapter);
-      return owner ? [{ ...edge, ...owner, data: { ...edge.data, chapterHandle: owner.sourceHandle } }] : [edge];
+    const range = referenceRangeHandle(edge, byId.get(edge.target));
+    if (range) {
+      const owner = markOwners.get(edge.source)?.get(range);
+      const key = isChapterRulerHandle(range) ? 'chapterHandle' : 'highlightHandle';
+      return owner ? [{ ...edge, ...owner, data: { ...edge.data, [key]: owner.sourceHandle } }] : [edge];
     }
     const owner = edge.sourceHandle && markOwners.get(edge.source)?.get(edge.sourceHandle);
     return [edge.source, ...added].flatMap(source => {
@@ -129,21 +131,22 @@ export function splitLegacyFileNodes<T extends { nodes: ThoughtNode[]; edges: Th
   // The live fingerprint includes source node IDs. Rebase only answers that
   // were current before the split and whose actual input is unchanged; an
   // already-stale answer must never become current because of migration.
-  // Only structural descendants of an affected edge can inherit its material.
+  // Only full context connections can relay an affected input downstream.
+  const inputs = directedContextEdges(graph.edges);
   const affected = new Set<string>();
-  const pending = graph.edges.filter(edge => addedBySource.has(edge.source) && carriesContext(edge)).map(edge => edge.target);
-  const structuralChildren = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (!isStructuralEdge(edge)) continue;
-    const children = structuralChildren.get(edge.source) ?? [];
+  const pending = inputs.filter(edge => addedBySource.has(edge.source) && carriesContext(edge)).map(edge => edge.target);
+  const contextChildren = new Map<string, string[]>();
+  for (const edge of inputs) {
+    if (!isFullContextEdge(edge)) continue;
+    const children = contextChildren.get(edge.source) ?? [];
     children.push(edge.target);
-    structuralChildren.set(edge.source, children);
+    contextChildren.set(edge.source, children);
   }
   while (pending.length) {
     const id = pending.pop()!;
     if (affected.has(id)) continue;
     affected.add(id);
-    pending.push(...(structuralChildren.get(id) ?? []));
+    pending.push(...(contextChildren.get(id) ?? []));
   }
   nodes = nodes.map(node => {
     if (!affected.has(node.id) || !node.data.lastContextHash || !node.data.response) return node;

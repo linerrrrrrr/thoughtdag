@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { isImeComposing } from '../utils';
+import { canvasObjectTarget } from './canvas-selection';
 
 type HistoryKeys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
@@ -47,6 +48,26 @@ export function ownsLocalKeys(target: Element): boolean {
     'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], [role="tree"], [role="menu"], ' +
     '[role="dialog"], [role="alertdialog"], [role="complementary"], [role="grid"], [role="treegrid"], [role="tablist"], ' +
     '[role="switch"], [role="checkbox"], [role="radio"], [role="slider"], [role="spinbutton"], [data-selection-menu]',
+  );
+}
+
+/** Canvas handles keep focus for arrow keys. A focused object may have
+ * left the selection after a modifier click, or only received Tab focus. */
+export function allowsSelectionDeletion(target: Element, nodeIds: readonly string[], edgeIds: readonly string[]) {
+  const control = target.closest('button, a, summary, [role="button"]');
+  if (!control) return true;
+  if (control.hasAttribute('data-resize-active')) return false;
+  if (control.hasAttribute('data-node-resize')) {
+    const id = canvasObjectTarget(control)?.dataset.id;
+    return !!id && nodeIds.includes(id);
+  }
+  if (control.hasAttribute('data-edge-annotation')) {
+    const id = canvasObjectTarget(control)?.dataset.edgeLabelFor;
+    return !!id && edgeIds.includes(id);
+  }
+  return control.matches(
+    '[data-selection-resize], [data-selection-region-edge], [data-selection-move], [data-selection-size-pad], ' +
+    '[data-selection-region-hit]:not([data-selection-region-resume])',
   );
 }
 

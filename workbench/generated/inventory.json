@@ -1173,7 +1173,7 @@
     "group": "canvas",
     "title": "连线关系选项",
     "category": "画布连线",
-    "description": "切换续接上文、单节点引用或仅关联，查看目标节点实际收到的前文。",
+    "description": "切换仅关联、单节点引用、续接上文或双向传递，查看目标节点实际收到的前文。",
     "storyId": "parts-canvas--edge-relation-options"
   },
   {

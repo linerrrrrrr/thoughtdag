@@ -70,15 +70,18 @@ export function normalizeConversationEdge(edge: ThoughtEdge): ThoughtEdge {
   const original = edge.data;
   if (!original) return edge;
   const repairBranch = original.mindMap !== undefined
-    && (original.mindMap !== true || original.isAssociation !== true);
+    && (original.mindMap !== true || original.isBidirectional !== true || !!original.isAssociation || !!original.isCrossLink);
   if (!repairBranch && !RETIRED_EDGE_FIELDS.some(key => key in original)) return edge;
   const data = { ...original } as Record<string, unknown>;
-  if (data.mindMap === true) data.isAssociation = true;
-  else delete data.mindMap;
+  if (data.mindMap === true) {
+    data.isBidirectional = true;
+    delete data.isAssociation;
+    delete data.isCrossLink;
+  } else delete data.mindMap;
   const special = !!(data.isWatch || data.isBranchFromSelection || data.followsTip);
   for (const key of RETIRED_EDGE_FIELDS) delete data[key];
   if (!special) return { ...edge, data };
-  if (data.isAssociation) return { ...edge, data, animated: false };
+  if (data.isAssociation || data.isBidirectional) return { ...edge, data, animated: false };
   const reference = !!data.isCrossLink;
   return {
     ...edge, data, animated: false,

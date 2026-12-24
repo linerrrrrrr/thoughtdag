@@ -190,44 +190,116 @@ try {
       }
     }
   });
-  test('mind-map branches stay visual even if an old snapshot omits isAssociation', () => {
+  test('two-way context shares upstream turns without creating structural dependencies or stale flags', () => {
+    const backward = edge('c', 'a', { isCrossLink: true, contextOrder: 4 });
+    const chain = [parent, edge('b', 'c'), backward];
+    const both = change(backward, { relation: 'bidirectional' }, nodes, chain);
+    assert.ok(both.ok && both.semanticChanged);
+    assert.deepEqual(both.edge.data, { isBidirectional: true, contextOrder: 4 });
+    const ordered = { ...both.edge, data: { ...both.edge.data, reverseContextOrder: 7 } };
+    const wires = replace(ordered, chain);
+    assert.equal(change(ordered, { relation: 'continue' }, nodes, wires).error, 'cycle');
+    assert.equal(change(ordered, { label: 'Shared' }, nodes, wires).edge.data.reverseContextOrder, 7);
+    for (const relation of ['association', 'reference', 'continue']) {
+      const converted = change(ordered, { relation }, nodes, [ordered]).edge;
+      assert.equal(readEdgeSettings(converted).relation, relation);
+      assert.equal(converted.data.isBidirectional, undefined);
+      assert.equal(converted.data.reverseContextOrder, undefined);
+      assert.equal(converted.data.contextOrder, 4);
+    }
+    assert.equal(change(edge('a', 'a'), { relation: 'bidirectional' }).error, 'self-loop');
+  });
+  test('opposite connections cannot silently duplicate a shared input', () => {
+    const other = edge('b', 'a', { isCrossLink: true });
+    const both = [parent, other];
+    assert.equal(change(other, { relation: 'bidirectional' }, nodes, both).error, 'duplicate');
+    assert.equal(applyBatchEdgeSettings(nodes, both, both.map(e => e.id), { relation: 'bidirectional' }).error, 'duplicate');
+    const visual = change(other, { relation: 'association' }, nodes, both).edge;
+    const shared = change(parent, { relation: 'bidirectional' }, nodes, [parent, visual]).edge;
+    assert.equal(shared.data.isBidirectional, true);
+    assert.equal(change(visual, { relation: 'reference' }, nodes, [shared, visual]).error, 'duplicate');
+  });
+  test('mind-map branches always share context both ways, including legacy association snapshots', () => {
     const ns = [node('a', { stepKind: 'markdown', question: 'Parent topic' }),
       node('b', { stepKind: 'markdown', question: 'Child topic' }), node('c')];
-    const branch = edge('a', 'b', { mindMap: true });
-    const explicit = edge('b', 'c');
-    const wires = [branch, explicit];
-    assert.equal(readEdgeSettings(branch).relation, 'association');
-    assert.deepEqual(buildContext('c', ns, wires), buildContext('c', ns, [explicit]));
-    assert.equal(change(branch, { relation: 'continue' }, ns, wires).error, 'restricted');
-    assert.equal(change(branch, { relation: 'reference' }, ns, wires).error, 'restricted');
-    const labeled = change(branch, { label: 'Branch' }, ns, wires);
-    assert.ok(labeled.ok);
-    assert.equal(labeled.edge.data.mindMap, true);
-    assert.equal(labeled.semanticChanged, false);
+    for (const flags of [{}, { isAssociation: true }, { isBidirectional: true }]) {
+      const branch = edge('a', 'b', { mindMap: true, ...flags });
+      assert.equal(readEdgeSettings(branch).relation, 'bidirectional');
+      for (const endpoint of ['a', 'b']) {
+        const wires = [branch, edge(endpoint, 'c')];
+        const payload = JSON.stringify(buildContext('c', ns, wires).messages);
+        assert.match(payload, /Parent topic/);
+        assert.match(payload, /Child topic/);
+        for (const relation of ['continue', 'reference', 'association']) {
+          assert.equal(change(branch, { relation }, ns, wires).error, 'restricted');
+        }
+        const labeled = change(branch, { label: 'Branch', route: 'curve' }, ns, wires);
+        assert.ok(labeled.ok && !labeled.semanticChanged);
+        assert.equal(labeled.edge.data.mindMap, true);
+        assert.deepEqual(readEdgeSettings(labeled.edge), { relation: 'bidirectional', label: 'Branch', route: 'curve' });
+        const batch = [...wires].reverse();
+        const original = structuredClone(batch);
+        assert.equal(applyBatchEdgeSettings(ns, batch, batch.map(e => e.id), { relation: 'association' }).error, 'restricted');
+        assert.deepEqual(batch, original);
+      }
+    }
   });
   test('associations allow feedback loops and never contribute structural cycle constraints', () => {
     const backward = edge('c', 'a', { isAssociation: true });
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c'), backward]).error, 'cycle');
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c', { isAssociation: true }), backward]).ok, true);
   });
-  test('materials can turn intake off and restore their original route, while frames keep their role', () => {
+  test('ordinary material wires allow all purposes, while frame links retain their role', () => {
     for (const stepKind of ['file', 'markdown', 'link', 'frame']) {
       const specialNodes = [node('a'), node('b', { stepKind }), node('c')];
       const materialEdge = edge('b', 'c');
-      assert.deepEqual(change(materialEdge, { relation: 'reference' }, specialNodes), { ok: false, error: 'restricted' });
       const visual = change(materialEdge, { route: 'orthogonal' }, specialNodes);
       assert.equal(visual.ok, true);
       assert.equal(visual.semanticChanged, false);
-      for (const isCrossLink of [false, true]) {
-        const original = edge('b', 'c', { isCrossLink });
-        const association = change(original, { relation: 'association' }, specialNodes);
-        if (stepKind === 'frame') { assert.equal(association.error, 'restricted'); continue; }
-        assert.equal(association.ok, true);
-        assert.equal(readEdgeSettings(association.edge).relation, 'association');
-        assert.deepEqual(buildContext('c', specialNodes, replace(association.edge)), buildContext('c', specialNodes, [parent]));
-        const restored = change(association.edge, { relation: isCrossLink ? 'reference' : 'continue' }, specialNodes, replace(association.edge));
-        assert.equal(restored.ok, true);
-        assert.deepEqual(buildContext('c', specialNodes, replace(restored.edge)), buildContext('c', specialNodes, replace(original)));
+      for (const relation of ['reference', 'association', 'bidirectional']) {
+        const result = change(materialEdge, { relation }, specialNodes);
+        if (stepKind === 'frame') { assert.equal(result.error, 'restricted'); continue; }
+        assert.ok(result.ok && result.semanticChanged);
+        assert.equal(readEdgeSettings(result.edge).relation, relation);
+        const ctx = buildContext('c', specialNodes, replace(result.edge));
+        if (relation === 'association') assert.deepEqual(ctx, buildContext('c', specialNodes, [parent]));
+        else assert.equal(JSON.stringify(ctx.messages).includes('Question a'), relation === 'bidirectional');
+        const restored = change(result.edge, { relation: 'continue' }, specialNodes, replace(result.edge));
+        assert.ok(restored.ok);
+        assert.deepEqual(buildContext('c', specialNodes, replace(restored.edge)), buildContext('c', specialNodes, replace(materialEdge)));
+      }
+    }
+  });
+  test('chapter links never expand into full-node intake and highlights retain their directional scope', () => {
+    const handle = 'ruler/chapter//question/section';
+    for (const chapter of [{ ...reference, sourceHandle: handle }, edge('b', 'c', { chapterHandle: handle })]) {
+      const visual = change(chapter, { relation: 'association' }).edge;
+      assert.equal(readEdgeSettings(visual).relation, 'association');
+      assert.equal(change(visual, { relation: 'continue' }).error, 'restricted');
+      assert.equal(change(visual, { relation: 'bidirectional' }).error, 'restricted');
+      const restored = change(visual, { relation: 'reference' }).edge;
+      assert.equal(restored.data.chapterHandle ?? restored.sourceHandle, handle);
+    }
+    const highlight = { ...reference, sourceHandle: 'ruler/text//quote/0' };
+    assert.equal(change(highlight, { relation: 'bidirectional' }).error, 'restricted');
+    assert.equal(change(highlight, { relation: 'continue' }).edge.sourceHandle, highlight.sourceHandle);
+  });
+  test('material highlights retain their selection through purpose, routing and batch edits', () => {
+    const handle = 'ruler/text//quote/0';
+    for (const stepKind of ['file', 'markdown', 'link']) {
+      const ns = [node('a'), node('b'), node('c', { stepKind })];
+      for (const wire of [{ ...edge('b', 'c', { isAssociation: true }), sourceHandle: handle },
+        edge('b', 'c', { isAssociation: true, highlightHandle: handle })]) {
+        assert.equal(edgeEditRestriction(wire, ns), 'excerpt');
+        const ref = change(wire, { relation: 'reference', route: 'orthogonal', label: 'Scope' }, ns, [wire]).edge;
+        assert.equal(ref.data.highlightHandle, handle);
+        assert.equal(readEdgeSettings(ref).relation, 'reference');
+        for (const relation of ['continue', 'bidirectional']) {
+          assert.equal(applyBatchEdgeSettings(ns, [parent, ref], [parent.id, ref.id], { relation }).error, 'restricted');
+        }
+        const visual = change(ref, { relation: 'association' }, ns, [ref]).edge;
+        assert.equal(visual.data.highlightHandle, handle);
+        assert.equal(visual.data.label, 'Scope');
       }
     }
   });

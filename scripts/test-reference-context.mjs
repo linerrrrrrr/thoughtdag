@@ -241,6 +241,37 @@ try {
     assert.deepEqual(collectMapLines('target', nodes, edges), []);
   });
 
+  await asyncTest('a material relay keeps a highlight scoped in every derived context', async () => {
+    const source = node('source', { response: 'Unrelated sentence. Chosen words. Hidden ending.',
+      highlights: [{ id: 'selection', text: 'Chosen words' }], highlightMode: 'tag',
+      attachments: [imageAttachment('private')], summary: 'Unrelated summary' });
+    const nodes = [source, node('material', { stepKind: 'markdown', question: 'Topic' }), node('target')];
+    const handle = overviewRulerMarks(source.data).find(mark => mark.text === 'Chosen words').id;
+    const edges = [edge('source', 'material', { isCrossLink: true, highlightHandle: handle }), edge('material', 'target')];
+    const bundle = await compileContextBundle('target', nodes, edges, {});
+    const selection = bundle.context.messages.find(m => m.selection.reason === 'highlight-reference')?.selection;
+    assert.deepEqual(selection, { mode: 'section', reason: 'highlight-reference', source_handle: handle });
+    assert.ok(!getContextPath('target', nodes, edges, { wholeNodesOnly: true }).includes(source));
+    setExportGraph({ nodes, edges });
+    const read = () => [textOf(buildContext('target', nodes, edges)), contextChainMarkdown('target'),
+      ladderContextFor('target', nodes, edges).thread,
+      buildCanvasChat(nodes, edges, 'target', 'Read', [], 'en', 40000).messages[0].content.split('[Referenced nodes]\n')[1] ?? ''];
+    for (const text of read()) {
+      assert.match(text, /Chosen words/);
+      assert.doesNotMatch(text, /Unrelated|Hidden ending|QUESTION_source_SENTINEL|IMAGE_private/);
+    }
+    nodes[0] = { ...source, data: { ...source.data, highlights: [] } };
+    for (const text of read()) assert.doesNotMatch(text, /Chosen words|Unrelated|Hidden ending|QUESTION_source_SENTINEL/);
+  });
+
+  test('canvas chat omits visual links and shows both endpoints of two-way context', () => {
+    const nodes = [node('source'), node('target')];
+    const make = edges => buildCanvasChat(nodes, edges, 'target', 'Read the canvas.', [], 'en', 40000).messages;
+    assert.deepEqual(make([edge('source', 'target', { isAssociation: true })]), make([]));
+    const outline = make([edge('target', 'source', { isBidirectional: true })])[0].content;
+    assert.equal((outline.match(/（two-way /g) ?? []).length, 2);
+  });
+
   test('canvas chat reference text and its delivery record follow the selected heading and budget', () => {
     const source = node('notes', { stepKind: 'markdown', question: '# One\nOmitted body\n# Two\nIncluded body' });
     const nodes = [source, node('target')];

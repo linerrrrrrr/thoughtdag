@@ -1,4 +1,4 @@
-import type { AgentActivityEntry } from '../../types';
+import type { AgentActivityEntry, Attachment } from '../../types';
 import { getCanvasStore, useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import { resolveNodeNumberReferences } from '../node-numbers';
@@ -7,18 +7,34 @@ import { isNotebook } from '../notebook';
 import { isHtmlFile } from '../html-file';
 import { fileEditPreview } from '../document-edit-preview';
 import { isFileMaterial, openNodeFile, ownsNodeFileEdits, releaseNodeFileEdits } from '../node-files';
-import { managedDocumentFile } from '../managed-document-file';
+import { managedDocumentFile, MissingManagedFileError } from '../managed-document-file';
+import { toast } from '../ui-store';
 
 type Target = {
   label: string; canvasId: string; nodeId: string; attachmentId: string; name: string;
+  inheritedImage: boolean;
   path: string; pathFromCwd?: string; previewPath: string; revision: string; supportsPreview: boolean;
 };
 export interface AgentFileContext { note: string; targets: Target[]; office?: boolean }
 
+// An inherited image already supplied inline remains usable if its working
+// copy was moved. An explicit file request still requires the actual file.
+async function openAgentFile(canvasId: string, nodeId: string, att: Attachment, inheritedImage: boolean) {
+  try {
+    return await openNodeFile(canvasId, nodeId, att);
+  } catch (error) {
+    if (!(error instanceof MissingManagedFileError)) throw error;
+    const message = (att.treePath || att.name) + ' · ' + error.message;
+    if (!inheritedImage) throw new Error(message, { cause: error });
+    toast('info', message);
+    return undefined;
+  }
+}
+
 /** References are resolved from the person's current question, never from
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
 export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string,
-  canvasId = useProjects.getState().activeId): Promise<AgentFileContext> {
+  canvasId = useProjects.getState().activeId, inlineImages?: ReadonlySet<string>): Promise<AgentFileContext> {
   const targets: Target[] = [];
   const htmlFiles: string[] = [];
   let office = false;
@@ -40,7 +56,9 @@ export async function agentFileContext(nodeId: string | undefined, question: str
         notes.push(`Office document #${n.data.nodeNumber} ${JSON.stringify(att.name)}. Inspect with canvas_read_office and submit edits only through canvas_propose_office for user review. If these tools are unavailable, do not write the file.`);
         continue;
       }
-      const file = await openNodeFile(canvasId, n.id, att);
+      const inheritedImage = n.id !== nodeId && !explicit.has(n.id) && !!inlineImages?.has(att.id) && att.type.startsWith('image/');
+      const file = await openAgentFile(canvasId, n.id, att, inheritedImage);
+      if (file === undefined) continue;
       if (!file) throw new Error('This local agent host cannot open the canvas file. Update or reconnect the local host.');
       const pathFromCwd = canvasFolder && file.relativePath && file.path.replaceAll('\\', '/') === canvasFolder + '/' + file.relativePath
         ? '../../' + file.relativePath : undefined;
@@ -53,7 +71,7 @@ export async function agentFileContext(nodeId: string | undefined, question: str
           notes.push(`HTML ${label} contains U+FFFD in its decoded source. Check the original bytes and any matching source document before reconstructing damaged text.`);
         }
       }
-      targets.push({ label, canvasId, pathFromCwd,
+      targets.push({ label, canvasId, pathFromCwd, inheritedImage,
         nodeId: n.id, attachmentId: att.id, name: att.name, path: file.path, previewPath: file.previewPath, revision: file.revision,
         supportsPreview: !att.opaqueFile && !html && !isNotebook(att) && !att.type.startsWith('image/') && att.type !== 'application/pdf' });
     }
@@ -100,7 +118,7 @@ export async function finishAgentFileEdits(files: AgentFileContext) {
       await managedDocumentFile({ canvasId, nodeId, attachmentId, name }, { op: 'clearPreview', expectedRevision: f.revision });
     }
     const live = getCanvasStore(f.canvasId)?.getState().nodes.find(n => n.id === f.nodeId)?.data.attachments?.find(a => a.id === f.attachmentId);
-    if (live) await openNodeFile(f.canvasId, f.nodeId, live);
+    if (live) await openAgentFile(f.canvasId, f.nodeId, live, f.inheritedImage);
   }));
   releaseNodeFileEdits(files.targets, files);
   return results.find(r => r.status === 'rejected');

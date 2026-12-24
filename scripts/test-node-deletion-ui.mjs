@@ -115,6 +115,23 @@ try {
   await undo();
   console.log('PASS Markdown header confirms, Escape cancels and undo restores the original double input');
 
+  const corner = node('B').locator('[data-node-resize="top-right"]');
+  await corner.click();
+  assert.ok(await corner.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Backspace');
+  assert.match(await dialog.innerText(), /删除「B」及其连线/);
+  assert.deepEqual(await graph(), original);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(await graph(), original);
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['B']);
+  await node('B').locator('[data-node-resize="width"]').click();
+  await page.keyboard.press('Delete');
+  await confirm();
+  assert.deepEqual(await graph(), ['ACM', '']);
+  await undo();
+  console.log('PASS a corner and a side request the same node deletion, with cancellation and undo');
+
   for (const command of ['Delete', 'Backspace', 'inspector', 'context', 'overflow', 'details']) {
     if (command === 'context') {
       await openMenu('B');

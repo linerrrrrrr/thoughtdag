@@ -20,6 +20,14 @@ test('empty changes and prose skip application checks, design tokens keep their 
   assert.deepEqual(planChecks(['DESIGN.md']).checks, ['test:design']);
 });
 
+test('connection gestures run for both ends, the editor, and the stored graph', () => {
+  for (const path of ['src/App.tsx', 'src/components/ContentNode.tsx', 'src/components/NodeConnectionHandles.tsx',
+    'src/lib/edge-edit.ts', 'src/lib/graph.ts', 'src/lib/mind-map.ts', 'src/store/slices/nodes.ts',
+    'scripts/test-connection-pairs-ui.mjs']) {
+    assert.ok(planChecks([path]).checks.includes('test-connection-pairs-ui.mjs'), path);
+  }
+});
+
 test('an ordinary UI change retains the core without Office, benchmarks or multi-OS rendering', () => {
   const plan = planChecks(['.\\src\\components\\ui\\Button.tsx']);
   assert.deepEqual(enabled(plan), ['core']);

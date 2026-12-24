@@ -10,9 +10,9 @@ import { canvasZoom } from '../lib/ui-scale';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
-import { edgeAdornments } from '../lib/edge-adornments';
+import { arrowTransform, edgeAdornments, edgeArrowSlots } from '../lib/edge-adornments';
 import { edgeDimensionStyles, edgeHitWidth, SELECTED_EDGE_WIDTH } from '../lib/canvas-dimensions';
-import { carriesContext, edgeRelation, isStructuralEdge } from '../lib/graph';
+import { edgeRelation, incomingContextEdges, isFullContextEdge } from '../lib/graph';
 import './ThoughtEdgeView.css';
 
 function LabelLayer({ children }: { children: ReactNode }) {
@@ -31,7 +31,7 @@ function LabelLayer({ children }: { children: ReactNode }) {
  */
 export default function ThoughtEdgeView({
   id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
-  style, selected, interactionWidth, data,
+  style, selected, interactionWidth, data, sourceHandleId,
 }: EdgeProps<ThoughtEdge>) {
   const requestProperties = useCanvasEditing((s) => s.requestProperties);
   const routingContext = useContext(CanvasEdgeRouting);
@@ -45,9 +45,11 @@ export default function ThoughtEdgeView({
   const t = useT();
   const inspectedTarget = useContextInspection((state) => state.targetId);
   const activeEdgeId = useContextInspection((state) => state.activeEdgeId);
-  const relation = edgeRelation({ data });
+  const relation = edgeRelation({ data, sourceHandle: sourceHandleId });
   const association = relation === 'association';
-  const inspecting = !association && inspectedTarget === target;
+  const bidirectional = relation === 'bidirectional';
+  const inspectSource = bidirectional && inspectedTarget === source;
+  const inspecting = !association && (inspectedTarget === target || inspectSource);
   const active = inspecting && activeEdgeId === id;
   const routeMode = routingContext ? resolveEdgeRoute(data?.route, sourceRoute, routingContext.settings.defaultRoute) : data?.route;
   const label = data?.label?.trim();
@@ -80,10 +82,11 @@ export default function ThoughtEdgeView({
 
   // When selected, force full visibility (overrides the ancestor-dim pass)
   // and thicken the stroke as selection feedback.
-  const baseStyle: CSSProperties | undefined = data?.mindMap
+  const baseStyle: CSSProperties | undefined = bidirectional
     ? { ...style, stroke: selected ? 'var(--color-accent)' : style?.stroke, strokeDasharray: 'none', strokeLinecap: 'round' }
     : association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
-    strokeDasharray: '2 5', strokeLinecap: 'round' } : style;
+    strokeDasharray: '2 5', strokeLinecap: 'round' }
+    : relation === 'reference' && !style?.strokeDasharray ? { ...style, strokeDasharray: '8 4' } : style;
   const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: SELECTED_EDGE_WIDTH, opacity: 1 }
     : inspecting ? { ...baseStyle, opacity: activeEdgeId ? 0.45 : 1 } : baseStyle;
   // Follow the canvas scale down to 32%, then keep a thin, proportional
@@ -96,19 +99,16 @@ export default function ThoughtEdgeView({
 
   // Order is inspection information, not a permanent part of the wire.
   const mergeIndex = useMemo(() => {
-    if (relation !== 'continue') return -1;
-    const siblings = edges.filter((e) => e.target === target && isStructuralEdge(e));
+    if (!inspecting || !inspectedTarget || relation === 'reference') return -1;
+    const siblings = incomingContextEdges(inspectedTarget, edges).filter(isFullContextEdge);
     if (siblings.length < 2) return -1;
     siblings.sort((a, b) => (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
     return siblings.findIndex((e) => e.id === id);
-  }, [edges, target, id, relation]);
-  const incoming = useMemo(() => {
-    const handle = edges.find(edge => edge.id === id)?.targetHandle;
-    return edges.filter(edge => edge.target === target && edge.targetHandle === handle && carriesContext(edge));
-  }, [edges, target, id]);
-  const incomingIndex = Math.max(0, incoming.findIndex((edge) => edge.id === id));
-  const adornments = useMemo(() => association ? null : edgeAdornments(path, incomingIndex, incoming.length),
-    [association, path, incomingIndex, incoming.length]);
+  }, [edges, inspecting, inspectedTarget, id, relation]);
+  const slots = edgeArrowSlots(edges).get(id);
+  const adornments = useMemo(() => association ? null : edgeAdornments(path, slots?.target.index ?? 0,
+    slots?.target.count ?? 1, slots?.source, data?.mindMap, inspectSource),
+    [association, path, slots, data?.mindMap, inspectSource]);
   const badge = adornments?.badge;
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
@@ -122,12 +122,12 @@ export default function ThoughtEdgeView({
         style={visibleEdgeStyle}
         interactionWidth={edgeHitWidth(zoom, interactionWidth)}
       />
-      {adornments && <path
-        data-edge-direction={id}
+      {adornments && [adornments.arrow, adornments.reverse].map((arrow, index) => arrow && <path
+        key={index} data-edge-direction={id} data-edge-end={index ? 'source' : 'target'}
         d="M 0 0 L -11 -5 L -11 5 Z"
-        transform={`translate(${adornments.arrow.x} ${adornments.arrow.y}) rotate(${adornments.arrow.angle}) scale(${adornments.arrow.scale})`}
+        transform={arrowTransform(arrow)}
         fill={stroke} opacity={edgeStyle?.opacity ?? 1} pointerEvents="none" aria-hidden="true"
-      />}
+      />)}
       {inspecting && mergeIndex >= 0 && (
         <LabelLayer>
           <div
@@ -141,6 +141,7 @@ export default function ThoughtEdgeView({
             <div
               className={`tdag-context-order${active ? ' is-active' : ''}`}
               data-type-surface="edge-order" data-merge-order={mergeIndex + 1} data-context-edge-id={id}
+              data-context-source-end={inspectSource || undefined}
               style={{
                 color: stroke,
                 '--edge-order-scale': edgeDimensionStyles['--edge-order-scale'],
@@ -153,7 +154,7 @@ export default function ThoughtEdgeView({
           </div>
         </LabelLayer>
       )}
-      {!association && data?.focusRole === 'path' && (
+      {relation === 'continue' && data?.focusRole === 'path' && (
         // Context Focus feed line: bright dots gliding INSIDE the solid
         // stroke (narrower than it, so the line never reads as dashed —
         // dashed is taken: references)

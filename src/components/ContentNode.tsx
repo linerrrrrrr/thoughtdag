@@ -48,12 +48,8 @@ import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { NODE_CSS_WIDTH } from '../lib/constants';
 import { usePdfImportProgress } from '../lib/pdf-import-progress';
 
-// Content nodes: canvas material, not turns. An editable Markdown source, a file
-// (attachments) or a link (stamped web snapshot) that never generates — it
-// feeds downstream context via outgoing edges (except explicitly enabled Agent rules), so it
-// has no target handle: nothing flows INTO material. autoLayout never moves
-// them. In a paradigm, an empty content node is a MATERIAL SLOT: the
-// cascade waits until the human fills it, like a human turn.
+// Markdown, files and link snapshots can relay incoming context to downstream
+// nodes. They never generate. A paradigm waits for empty material slots.
 
 /** Where an unresized Markdown node stops growing: the answer box's cap. */
 const MARKDOWN_BODY_MAX = 400;
@@ -247,7 +243,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         onDoubleClick={openOverview}>
         <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined} />
         <OverviewRuler id={id} data={data} />
-        <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
+        <NodeConnectionHandles id={id} muted large />
         {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview />}
       </div>
     );
@@ -286,7 +282,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           />
         </div>
         <OverviewRuler id={id} data={data} />
-        <NodeConnectionHandles id={id} isTargetAllowed={false} muted large />
+        <NodeConnectionHandles id={id} muted large />
         {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview />}
       </div>
     );
@@ -584,7 +580,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} />}
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'markdown' ? 'markdown' : undefined} />
-      <NodeConnectionHandles id={id} isTargetAllowed={false} muted />
+      <NodeConnectionHandles id={id} muted />
     </div>
   );
 }

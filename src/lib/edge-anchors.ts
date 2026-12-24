@@ -3,7 +3,7 @@ import { sideAnchorOffset } from './canvas-dimensions';
 import { LAYOUT_V_GAP } from './constants';
 export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
-import { chapterReferenceHandle } from './graph';
+import { referenceRangeHandle } from './graph';
 import { isOverviewRulerHandle, overviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
 import { selectPortPair } from './edge-port-selection';
 import { normalizeEdgeRoutingSettings, resolveEdgeRoute, type Card, type EdgeRoutingSettings } from './edge-path-geometry';
@@ -23,9 +23,8 @@ export interface EdgeAnchors {
 }
 
 type NodeCollection = readonly ThoughtNode[] | ReadonlyMap<string, ThoughtNode>;
-interface NodeRect { x: number; y: number; width: number; height: number }
+interface NodeRect { x: number; y: number; width: number; height: number; centered?: boolean }
 
-const MATERIAL_KINDS = new Set(['markdown', 'file', 'link']);
 const SIDES = new Set<AnchorSide>(['top', 'right', 'bottom', 'left']);
 const AXIS_BIAS = 48;
 
@@ -40,6 +39,7 @@ function rect(node: ThoughtNode): NodeRect {
     y: node.position.y,
     width: node.measured?.width || node.width || 520,
     height: node.measured?.height || node.height || 240,
+    centered: !!node.data.mindMap,
   };
 }
 
@@ -72,7 +72,7 @@ export function handleSide(handle: string | null | undefined): AnchorSide | unde
 
 function pointFor(box: NodeRect, side: AnchorSide): { x: number; y: number } {
   if (side === 'left' || side === 'right') {
-    return { x: box.x + (side === 'right' ? box.width : 0), y: box.y + sideAnchorOffset(box.height) };
+    return { x: box.x + (side === 'right' ? box.width : 0), y: box.y + (box.centered ? box.height / 2 : sideAnchorOffset(box.height)) };
   }
   return { x: box.x + box.width / 2, y: box.y + (side === 'bottom' ? box.height : 0) };
 }
@@ -91,7 +91,7 @@ function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, t
 }
 
 function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect): OverviewRulerTick | undefined {
-  const handle = resolveRulerHandle(source.data, chapterReferenceHandle(edge) ?? edge.sourceHandle);
+  const handle = resolveRulerHandle(source.data, referenceRangeHandle(edge) ?? edge.sourceHandle);
   return handle ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, box.height - 2 * rulerGeometry.inset))
     .find(item => item.mark.id === handle) : undefined;
 }
@@ -120,12 +120,18 @@ export function resolveEdgeAnchors(
 ): EdgeAnchors | null {
   const source = findNode(nodes, edge.source), target = findNode(nodes, edge.target);
   if (!source || !target || source.id === target.id || source.data.stepKind === 'frame'
-    || target.data.stepKind === 'frame' || MATERIAL_KINDS.has(target.data.stepKind ?? '')) return null;
+    || target.data.stepKind === 'frame') return null;
   const a = rect(source), b = rect(target);
+  // A branch keeps the map's horizontal hierarchy, even in a fixed layout.
+  // On a mixed wire only the ordinary card follows fixed input preferences.
+  if (edge.data?.mindMap && source.data.mindMap && target.data.mindMap) {
+    const right = b.x + b.width / 2 >= a.x + a.width / 2;
+    return resultFor(a, b, right ? 'right' : 'left', right ? 'left' : 'right');
+  }
   const tick = sourceRulerTick(edge, source, a);
   const fixed = fixedLayout && fixedConnectionSides(fixedLayout);
-  const out = tick ? 'right' : supportsFixedPorts(source.data.stepKind) ? fixed?.source : undefined;
-  const input = supportsFixedPorts(target.data.stepKind) ? fixed?.target : undefined;
+  const out = tick ? 'right' : !source.data.mindMap && supportsFixedPorts(source.data.stepKind) ? fixed?.source : undefined;
+  const input = !target.data.mindMap && supportsFixedPorts(target.data.stepKind) ? fixed?.target : undefined;
   if (out && input) return resultFor(a, b, out, input, tick);
   const preferred = preference ?? (source.data.layoutDirection === 'horizontal' || target.data.layoutDirection === 'horizontal'
     ? 'horizontal' : 'vertical');
@@ -158,7 +164,7 @@ export function positionNodeAtConnectionEnd(
       y: handle.y + (side === 'top' ? 0 : side === 'bottom' ? handle.height : handle.height / 2),
     } : pointFor(box, side);
   };
-  if (fixedLayout && supportsFixedPorts(target.data.stepKind)) {
+  if (fixedLayout && !target.data.mindMap && supportsFixedPorts(target.data.stepKind)) {
     const offset = offsetFor(fixedConnectionSides(fixedLayout).target);
     return { x: end.x - offset.x, y: end.y - offset.y };
   }
@@ -285,7 +291,7 @@ export function createEdgeAnchorResolver() {
       const settings = effectiveRoutingSettings(edge, source, routingSettings);
       const tick = sourceRulerTick(edge, source, rect(source));
       const preferenceKey = [fixedLayout, preference, source?.data.layoutDirection, target?.data.layoutDirection,
-        source?.data.stepKind, target?.data.stepKind, tick?.mark.id,
+        source.data.stepKind, target.data.stepKind, !!source.data.mindMap, !!target.data.mindMap, !!edge.data?.mindMap, tick?.mark.id,
         settings.defaultRoute, settings.avoidObstacles, settings.obstacleClearance, settings.leadLength].join(':');
       const compatible = !!prior && prior.sourceId === edge.source && prior.targetId === edge.target && prior.preference === preferenceKey;
       const dragging = !!source.dragging || !!target.dragging;

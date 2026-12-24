@@ -60,10 +60,19 @@ try {
   graph.edges[1].target = 'first';
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' }, 'a converted ancestor must not survive via native history');
   graph.nodes.push({ id: 'notes', data: { stepKind: 'markdown', question: '# Source\nOnly this chapter.' } });
+  for (const source of ['next', 'first']) {
+    graph.edges[1] = { source, target: 'notes', data: { isBidirectional: true } };
+    assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
+      'A reverse input at the target or its ancestor requires newly compiled context');
+  }
   graph.edges[1] = { source: 'notes', target: 'first', data: { isCrossLink: true, chapterHandle: 'ruler/chapter//question/source' } };
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
     'A chapter feeding an ancestor must reach the next question through freshly compiled context');
   graph.edges.pop();
+  original.data.lastContextHash = 'previous-context-with-a-peer';
+  assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
+    'Removed two-way inputs must not survive in the previous native transcript');
+  delete original.data.lastContextHash;
 
   const later = { id: 'later', data: { importSource: { runner: 'dsh', sessionId: 'session-1', itemIds: ['turn-2'], cwd: 'D:/work' } } };
   graph.nodes.push(later); graph.edges.push({ source: 'first', target: 'later' });

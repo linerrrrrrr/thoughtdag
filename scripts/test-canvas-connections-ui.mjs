@@ -129,6 +129,8 @@ const assertNaturalS = (edge) => {
   assert.deepEqual(edge.hits, [], `${edge.id} must clear visible node bodies`);
 };
 const labelInput = async () => page.locator('[data-selection-properties] input[data-edge-label]');
+const allPurposes = ['association', 'reference', 'continue', 'bidirectional'];
+const purposes = () => page.locator('[data-connection-relation]').evaluateAll(options => options.map(option => option.value));
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui && window.__canvasEditing);
@@ -216,6 +218,7 @@ try {
   await fixture();
   await openEdge('edge-a-b');
   const inspector = page.locator('[data-edge-inspector]');
+  const closeInspector = () => inspector.locator('[data-selection-properties-close]').click();
   const beforeEdge = await storedGraph();
   const oldPath = (await geometry()).find((e) => e.id === 'edge-a-b').d;
   await chooseRoute('orthogonal');
@@ -238,7 +241,7 @@ try {
   const savedEdge = (await storedGraph()).edges.find((e) => e.id === 'edge-a-b');
   assert.equal(savedEdge.data.route, 'orthogonal'); assert.equal(savedEdge.data.label, '分析依据');
   assert.equal(savedEdge.data.isCrossLink, undefined);
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await undo(); await undo();
   assert.deepEqual((await storedGraph()).edges, beforeEdge.edges);
   check('route and label remain saved after closing and undo preserves the relation');
@@ -246,7 +249,7 @@ try {
   await fixture();
   await openEdge('edge-b-c');
   await inspector.locator('[data-edge-relation="reference"]').click();
-  assert.equal(await inspector.locator('[data-edge-relation]').count(), 3);
+  assert.deepEqual(await purposes(), allPurposes);
   assert.equal(await inspector.locator('[data-edge-scope], [data-edge-context-toggle], [data-edge-context-preview]').count(), 0);
   const reference = (await storedGraph()).edges.find((e) => e.id === 'edge-b-c');
   assert.equal(reference.data.isCrossLink, true);
@@ -260,7 +263,23 @@ try {
   assert.equal(await association.locator('[data-edge-direction]').count(), 0);
   assert.equal(await association.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), '2px, 5px');
   await page.screenshot({ path: `${outputDir}/edge-inspector-simple.png` });
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await inspector.locator('[data-edge-relation="bidirectional"]').check();
+  const twoWay = (await storedGraph()).edges.find(e => e.id === 'edge-b-c');
+  assert.equal(twoWay.data.isBidirectional, true);
+  assert.ok(!twoWay.data.isAssociation && !twoWay.data.isCrossLink);
+  const forward = await upstreamPayload('c');
+  assert.match(forward, /RESPONSE_b/);
+  assert.match(forward, /RESPONSE_a/);
+  assert.match(await upstreamPayload('b'), /RESPONSE_c/);
+  const arrows = page.locator('[data-graph-edge="edge-b-c"][data-edge-purpose="bidirectional"] [data-edge-direction]');
+  assert.deepEqual((await arrows.evaluateAll(paths => paths.map(path => path.dataset.edgeEnd))).sort(), ['source', 'target']);
+  assert.deepEqual(await inspector.locator('.edge-inspector-endpoint-label').allTextContents(), ['节点', '节点']);
+  await page.screenshot({ path: `${outputDir}/edge-inspector-bidirectional.png` });
+  await undo();
+  assert.equal(await inspector.locator('[data-edge-relation="association"]').isChecked(), true);
+  assert.doesNotMatch(await upstreamPayload('b'), /RESPONSE_c/);
+  check('two-way context passes both ways, shows both arrowheads, and reverts to a visual link in one undo');
+  await closeInspector();
   await undo();
   assert.equal(await upstreamPayload('c'), payload);
   await undo();
@@ -283,7 +302,7 @@ try {
 
   await openEdge('edge-a-b');
   await (await labelInput()).fill('关闭后保留');
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await openEdge('edge-a-b');
   assert.equal(await (await labelInput()).inputValue(), '关闭后保留');
   await openEdge('edge-b-c', false);
@@ -291,10 +310,10 @@ try {
   await openEdge('edge-a-b', false);
   assert.equal(await (await labelInput()).inputValue(), '关闭后保留');
   await (await labelInput()).fill('');
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await openEdge('edge-a-b');
   assert.equal(await (await labelInput()).inputValue(), '', 'cleared labels remain saved after closing');
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await openEdge('edge-a-b');
   assert.equal(await (await labelInput()).inputValue(), '');
   await (await labelInput()).fill('中文输入草稿');
@@ -320,7 +339,7 @@ try {
   assert.deepEqual(afterDialog.nodes, beforeIme.nodes);
   assert.deepEqual(afterDialog.edges, beforeIme.edges);
   assert.equal(afterDialog.historyIndex, beforeIme.historyIndex + 1, 'closing the label edit records exactly one step');
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   check('live edge values survive close/switch and replacement; empty labels, IME and nested Escape stay isolated');
 
   for (const destination of ['content', 'port']) {
@@ -358,28 +377,55 @@ try {
   });
   await inspector.waitFor();
   assert.equal(await inspector.locator('[data-edge-relation="continue"]').isDisabled(), true);
+  assert.equal(await inspector.locator('[data-edge-relation="bidirectional"]').isEnabled(), true);
   check('structural cycle conversion is disabled');
-  for (const kind of ['material']) {
-    await fixture();
-    await page.evaluate((kind) => {
-      window.__store.setState((s) => ({
-        nodes: kind === 'material' ? s.nodes.map((n) => n.id === 'a' ? { ...n, data: { ...n.data, stepKind: 'markdown' } } : n) : s.nodes,
-        edges: s.edges,
-      }));
-      window.__store.setState(state => ({ edges: state.edges.map(edge => ({ ...edge, selected: edge.id === 'edge-a-b' })) }));
-      window.__canvasEditing.getState().requestProperties();
-    }, kind);
-    await inspector.waitFor();
-    assert.equal(await inspector.locator('[data-edge-relation]').count(), 2);
-    assert.match(await upstreamPayload('b'), /QUESTION_a/);
-    await inspector.locator('[data-edge-relation="association"]').check();
-    assert.doesNotMatch(await upstreamPayload('b'), /QUESTION_a|ATTACHMENT_a/);
-    await inspector.locator('[data-edge-relation="continue"]').check();
-    assert.match(await upstreamPayload('b'), /QUESTION_a/);
-    assert.equal(await inspector.locator('[data-edge-route="curve"]').isEnabled(), true);
-    assert.equal(await (await labelInput()).isEnabled(), true);
-  }
-  check('materials can be linked visually and restored to their original input role');
+  await fixture();
+  await page.evaluate(() => {
+    window.__store.setState(state => ({ edges: state.edges.map(edge => ({ ...edge, selected: true })) }));
+    window.__canvasEditing.getState().requestProperties();
+  });
+  await page.locator('[data-batch-edge-inspector-fields]').waitFor();
+  assert.deepEqual(await purposes(), allPurposes);
+  await page.locator('[data-batch-edge-relation="bidirectional"]').check();
+  assert.ok((await storedGraph()).edges.every(edge => edge.data.isBidirectional));
+  assert.match(await upstreamPayload('a'), /RESPONSE_c/);
+  await undo();
+  assert.ok((await storedGraph()).edges.every(edge => !edge.data.isBidirectional));
+  assert.doesNotMatch(await upstreamPayload('a'), /RESPONSE_c/);
+  check('batch editing can enable two-way context and undo the entire batch');
+
+  await fixture();
+  await page.evaluate(() => window.__store.setState(state => ({
+    nodes: state.nodes.map(n => n.id === 'c' ? n : { ...n, data: { ...n.data, stepKind: 'markdown' } }),
+    edges: state.edges.map(e => e.id === 'edge-a-b' ? { ...e, data: { mindMap: true, isAssociation: true } } : e),
+  })));
+  await openEdge('edge-a-b', false);
+  assert.deepEqual(await purposes(), []);
+  assert.match(await inspector.locator('.edge-inspector-fixed-purpose').innerText(), /双向传递/);
+  await chooseRoute('orthogonal');
+  await (await labelInput()).fill('导图分支');
+  const branch = (await storedGraph()).edges.find(edge => edge.id === 'edge-a-b');
+  assert.ok(branch.data.mindMap && branch.data.route === 'orthogonal' && branch.data.label === '导图分支');
+  check('mind map branches lock the purpose to two-way context and allow routing and labels');
+
+  await openEdge('edge-b-c', false);
+  assert.deepEqual(await purposes(), allPurposes);
+  assert.match(await upstreamPayload('c'), /QUESTION_a/);
+  await inspector.locator('[data-edge-relation="reference"]').check();
+  assert.match(await upstreamPayload('c'), /QUESTION_b/);
+  assert.doesNotMatch(await upstreamPayload('c'), /QUESTION_a|ATTACHMENT_a/);
+  await inspector.locator('[data-edge-relation="association"]').check();
+  assert.doesNotMatch(await upstreamPayload('c'), /QUESTION_[ab]|ATTACHMENT_[ab]/);
+  await inspector.locator('[data-edge-relation="bidirectional"]').check();
+  assert.match(await upstreamPayload('c'), /QUESTION_a/);
+  assert.match(await upstreamPayload('a'), /RESPONSE_c/);
+  await inspector.locator('[data-edge-relation="continue"]').check();
+  assert.match(await upstreamPayload('c'), /QUESTION_a/);
+  assert.doesNotMatch(await upstreamPayload('a'), /RESPONSE_c/);
+  check('material links support all four purposes without changing the internal mind map hierarchy');
+
+  await fixture();
+  await openEdge('edge-a-b');
   await page.setViewportSize({ width: 640, height: 900 });
   await page.waitForTimeout(250);
   const box = await inspector.boundingBox();
@@ -401,7 +447,7 @@ try {
   assert.ok(locatedPorts.length > 0 && locatedPorts.every(port => port.x >= 0 && port.y > canvasHeader.y + canvasHeader.height
     && port.x + port.width <= 640 && port.y + port.height <= 900 && disjoint(port, locatedPanel)), 'located side ports must remain on canvas and outside the inspector and toolbar');
   await page.screenshot({ path: `${outputDir}/edge-inspector-narrow-locate.png` });
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await openLayout();
   await page.locator('[data-layout-direction]').locator('label:has(input[value="horizontal"])').click();
   await page.locator('[data-layout-method]').locator('label:has(input[value="chains"])').click();
@@ -445,7 +491,7 @@ try {
   assert.ok(Math.max(...curved.samples.map((point) => Math.abs(point.y - curved.start.y))) < 1, 'aligned facing ports remain naturally straight');
   assert.deepEqual(curved.hits, []);
   await page.screenshot({ path: `${outputDir}/aligned-curve.png` });
-  await inspector.getByRole('button', { name: '关闭', exact: true }).click();
+  await closeInspector();
   await page.evaluate(() => window.__store.setState((state) => ({
     nodes: state.nodes.filter((n) => n.id !== 'c').map((n) => n.id === 'b' ? { ...n, position: { x: 1060, y: 480 } } : n),
     edges: state.edges.filter((e) => e.id === 'edge-a-b'),

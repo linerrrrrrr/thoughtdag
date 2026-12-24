@@ -3,7 +3,7 @@ import type { StoreApi } from 'zustand';
 import type { StoreState } from '../../store/types';
 import { canResumeTextTurn, hasPriorAnswer } from '../context-policy';
 import { useUiStore } from '../ui-store';
-import { carriesContext, isStructuralEdge, walkUpAncestors } from '../graph';
+import { incomingContextEdges, isBidirectionalEdge, isStructuralEdge, walkUpAncestors } from '../graph';
 
 let currentSession: { id: string; title: string | null; cwd: string | null } | null = null;
 export const currentDshSession = (): typeof currentSession => currentSession;
@@ -112,7 +112,7 @@ export async function harnessOutbound(nodeId: string | undefined, model: string 
   try {
     const { nodes, edges } = store.getState();
     if (hasPriorAnswer(nodes.find(n => n.id === nodeId)?.data)) return base;
-    const incoming = edges.filter((e) => e.target === nodeId && carriesContext(e));
+    const incoming = incomingContextEdges(nodeId, edges);
     if (incoming.length === 1 && isStructuralEdge(incoming[0])) {
       const parentId = incoming[0].source;
       const parent = nodes.find((n) => n.id === parentId);
@@ -123,7 +123,12 @@ export async function harnessOutbound(nodeId: string | undefined, model: string 
         const settings = useUiStore.getState();
         if (ancestors.ordered.some(n => !canResumeTextTurn(settings, n.data))) return base;
         const ancestorIds = new Set(ancestors.ordered.map((node) => node.id));
-        if (edges.some((edge) => !isStructuralEdge(edge) && ancestorIds.has(edge.target))) return base;
+        if (edges.some((edge) => !isStructuralEdge(edge)
+          && (ancestorIds.has(edge.target) || (isBidirectionalEdge(edge) && ancestorIds.has(edge.source))))) return base;
+        if (parent?.data.lastContextHash) {
+          const { upstreamFingerprint } = await import('../../store/context-builder');
+          if (upstreamFingerprint(parent.id, nodes, edges) !== parent.data.lastContextHash) return base;
+        }
         const hasLaterTurn = edges.some((edge) => edge.source === parentId && nodes.some((n) => n.id === edge.target && n.data.importSource?.sessionId === source.sessionId));
         const unchanged = !parent?.data.source || (parent.data.source.question === parent.data.question && parent.data.source.response === parent.data.response);
         const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();

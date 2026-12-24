@@ -584,6 +584,7 @@ try {
       .map(node => ({ nodeNumber: node.data.nodeNumber, attachmentId: node.data.attachments[0].id, filePath: node.data.attachments[0].treePath })));
     assert.deepEqual(restoredFiles.sort((a, b) => a.nodeNumber - b.nodeNumber), fileReceipts.map(({ nodeNumber, attachmentId, filePath }) =>
       ({ nodeNumber, attachmentId, filePath })).sort((a, b) => a.nodeNumber - b.nodeNumber));
+    await checkTopicInputs(page);
     await checkInheritedImage(page);
   }
   assert.equal(codeExecutions, 0);
@@ -602,6 +603,41 @@ async function assertEventually(check, message) {
   const deadline = Date.now() + 30000;
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(check(), message);
+}
+
+async function checkTopicInputs(page) {
+  const histories = await page.evaluate(async () => {
+    const { buildContentNode } = await import('/src/lib/content.ts');
+    const store = window.__store;
+    const make = (question, x) => buildContentNode('markdown', { x, y: 40 }, { question });
+    const agent = make('', 50), root = make('ROOT_TOPIC_INPUT', 550), leaf = make('LEAF_TOPIC_INPUT', 950);
+    agent.data.stepKind = undefined;
+    root.data.mindMap = { color: '#123456', folded: true };
+    leaf.data.mindMap = { color: '#123456' };
+    const edges = [
+      { id: 'branch', source: root.id, target: leaf.id, data: { mindMap: true, isBidirectional: true } },
+      { id: 'mixed', source: agent.id, target: leaf.id, data: { isAssociation: true } },
+    ];
+    const history = [];
+    window.desktopAgents.run = async req => {
+      history.push(req.codexHistory.items.flatMap(item => item.content).map(part => part.text).join('\n'));
+      const runId = crypto.randomUUID();
+      setTimeout(() => window.fixtureEvent({ runId, event: { type: 'run_end', how: 'end', text: 'Earlier answer.' } }), 10);
+      return runId;
+    };
+    store.setState({ nodes: [agent, root, leaf], edges });
+    for (const relation of ['bidirectional', 'association']) {
+      const changed = store.getState().updateSelectedEdges(['mixed'], { relation });
+      if (!changed.ok) throw Error(changed.error);
+      await store.getState().editQuestion(agent.id, 'Read the map', { executionKind: 'codex', model: 'codex/codex/test' });
+    }
+    if (history.length !== 2) throw Error(JSON.stringify(window.__ui.getState().toasts));
+    return history;
+  });
+  assert.equal(histories.length, 2, 'Only explicit questions may start a run');
+  for (const topic of ['ROOT_TOPIC_INPUT', 'LEAF_TOPIC_INPUT']) assert.equal(histories[0].split(topic).length, 2);
+  assert.doesNotMatch(histories[1], /ROOT_TOPIC_INPUT|LEAF_TOPIC_INPUT|Earlier answer/);
+  console.log('PASS Agent reads folded map inputs in reverse exactly once and drops them after switching to visual only.');
 }
 
 // A parent question already supplied its image to the model. Losing the
@@ -646,7 +682,8 @@ async function checkInheritedImage(page) {
   const during = await ask('Check the requirements', true);
   const before = await ask('Anything missing?');
   assert.deepEqual([during.response, before.response], ['Completed.', 'Completed.'],
-    'Moving an inherited image during a turn or before the next turn must preserve both answers');
+    'Moving an inherited image during a turn or before the next turn must preserve both answers: ' +
+    JSON.stringify([during.toasts, before.toasts]));
   for (const turn of [during, before]) {
     assert.equal(turn.failed, false);
     const parts = turn.request.codexHistory.items.flatMap(item => item.content);

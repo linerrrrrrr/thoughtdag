@@ -2,7 +2,7 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import { snapshotEdgeSelectionPaths, intersectingEdgeSelection, type EdgeSelectionPath } from '../../src/lib/canvas-selection';
 import { frameMembers, isFrameNode, type Rect } from '../../src/lib/frames';
 import { getNodeNameSource } from '../../src/lib/node-display-name';
-import { edgeRelation } from '../../src/lib/graph';
+import { edgeRelation, referenceRangeHandle } from '../../src/lib/graph';
 import { recapCamera } from '../../src/lib/recap';
 import { useProjects } from '../../src/store/projects';
 import { contentBehindSelection } from './selection-surfaces';
@@ -102,8 +102,10 @@ function collect(root: HTMLElement, flow: Flow, {rect,items}: CanvasAreaQuery, p
     const source = getNodeNameSource(byId.get(edge.source)?.data ?? {}, edge.source);
     const target = getNodeNameSource(byId.get(edge.target)?.data ?? {}, edge.target);
     const description = {
+      bidirectional: `「${source}」和「${target}」互为上下游，共享上游上下文。`,
       association: `「${source}」与「${target}」仅在画布上关联。`,
-      reference: `「${target}」引用「${source}」的本轮内容。`,
+      reference: referenceRangeHandle(edge, byId.get(edge.target)) ? `「${target}」引用「${source}」的选定内容。`
+        : `「${target}」引用「${source}」自身的内容。`,
       continue: `「${target}」沿用「${source}」的上下文。`,
     }[edgeRelation(edge)];
     items.push({ ...index.edges.get(edge.id)!, parentTitle:'画布',

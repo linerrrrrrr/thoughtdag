@@ -8,7 +8,7 @@ import { useConnectionLayoutPreferences } from '../lib/connection-layout-prefere
 import { useContextInspection } from '../lib/context-inspection';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { changedInputFiles, inputGraph, referencedHeading } from '../lib/node-input-sources';
-import { chapterReferenceHandle, inheritedAttachments, isSingleNodeReference } from '../lib/graph';
+import { chapterReferenceHandle, inheritedAttachments, isBidirectionalEdge, isSingleNodeReference } from '../lib/graph';
 import { isContentKind } from '../lib/content';
 import { useUiStore } from '../lib/ui-store';
 import { isFileMaterial } from '../lib/node-files';
@@ -101,6 +101,7 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
     let origin = '';
     if (kind === 'material') origin = t(owner.data.stepKind === 'file' ? 'inputRegion.sharedFile' : 'inputRegion.material');
     if (kind === 'conversation' && edge && isSingleNodeReference(edge)) origin = t('inputRegion.reference');
+    if (edge && isBidirectionalEdge(edge)) origin = t('edgeEditor.bidirectional');
     if (kind === 'local') origin = t('inputRegion.local');
     if (kind === 'inherited') origin = fmt(t('inputRegion.inherited'), { name: sourceName });
     if (chapterHandle) {

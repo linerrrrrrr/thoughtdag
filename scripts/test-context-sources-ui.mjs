@@ -191,7 +191,9 @@ try {
 
   await page.evaluate(() => window.__store.getState().setSelectedNodeId('source-a'));
   const withSelection = await snapshot();
-  await trigger().click();
+  // Keyboard activation preserves another selection. The first pointer
+  // press outside it is reserved for clearing that selection.
+  await trigger().press('Enter');
   await row('edge-source-b').hover();
   assert.deepEqual((await snapshot()).selected, withSelection.selected);
   assert.equal((await snapshot()).selectedNodeId, withSelection.selectedNodeId);
@@ -244,6 +246,25 @@ try {
   await assertDecorations();
   await capture('light-horizontal-en');
   check('light English horizontal canvas keeps source inspection readable');
+
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const { edges } = window.__store.getState();
+    window.__store.setState({ edges: edges.map(edge => edge.id === 'edge-source-b' ? {
+      ...edge, source: 'target', target: 'source-b',
+      data: { isBidirectional: true, contextOrder: 6, reverseContextOrder: 1 },
+    } : edge) });
+  });
+  await trigger().click();
+  await row('edge-source-b').hover();
+  await page.locator('.react-flow__node[data-id="source-b"].context-source-active').waitFor();
+  assert.equal(await row('edge-source-b').getAttribute('data-context-order-item'), 'source-b');
+  assert.equal(await page.locator('[data-edge-direction="edge-source-b"]').count(), 2);
+  await row('edge-source-b').locator('[data-ctx-up]').click();
+  assert.deepEqual((await snapshot()).edges.find(e => e.id === 'edge-source-b').data,
+    { isBidirectional: true, contextOrder: 6, reverseContextOrder: 0 });
+  await page.keyboard.press('Escape');
+  check('a reverse input traces the peer and reorders only the inspected end');
 
   await seed({ shared: true });
   assert.deepEqual(await page.evaluate(() => window.__rf.getEdges().map(edge => edge.targetHandle)), ['in-top', 'in-top']);

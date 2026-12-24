@@ -103,7 +103,7 @@ try {
         assert.deepEqual(sides(anchors), expected);
         assert.deepEqual(anchors.targetAnchor, layout === 'top' ? { x: 360, y: 50 } : { x: 100, y: 106 });
       }
-      assert.equal(resolver.resolve(edge('b', 'file'), nodes, undefined, layout), null);
+      assert.deepEqual(sides(resolver.resolve(edge('b', 'file'), nodes, undefined, layout)), expected);
     }
     assert.deepEqual(resolver.resolve(wires[0], nodes), resolveEdgeAnchors(wires[0], nodes));
   });
@@ -152,13 +152,35 @@ try {
     assert.equal(a.axis, 'horizontal');
     assert.equal(b.axis, 'vertical');
   });
-  test('material sources can face sideways but materials and frames cannot receive', () => {
+  test('material cards accept both directions in automatic and fixed layouts, frames accept neither', () => {
     for (const kind of ['markdown', 'file', 'link']) {
       const nodes = [node('a', 0, 0, 350, 200, { stepKind: kind }), node('b', 600, 0)];
       assert.deepEqual(sides(resolveEdgeAnchors(edge(), nodes)), ['right', 'left']);
-      assert.equal(resolveEdgeAnchors(edge('b', 'a'), nodes), null);
+      assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'a'), nodes)), ['left', 'right']);
+      for (const layout of ['top', 'sidebar', 'dock']) {
+        assert.deepEqual(sides(resolveEdgeAnchors(edge('b', 'a'), nodes, undefined, undefined, layout)),
+          layout === 'top' ? ['bottom', 'top'] : ['right', 'left']);
+      }
     }
-    assert.equal(resolveEdgeAnchors(edge(), [node('a', 0, 0, 600, 400, { stepKind: 'frame' }), node('b', 800, 0)]), null);
+    const nodes = [node('a', 0, 0, 600, 400, { stepKind: 'frame' }), node('b', 800, 0)];
+    assert.equal(resolveEdgeAnchors(edge(), nodes), null);
+    assert.equal(resolveEdgeAnchors(edge('b', 'a'), nodes), null);
+  });
+  test('map branches stay horizontal and centered, including when a material card becomes a topic', () => {
+    const resolver = createEdgeAnchorResolver();
+    const material = { stepKind: 'markdown' }, topic = { ...material, mindMap: { color: '#7744dd' } };
+    const cards = [node('a', 630, 80, 214, 62, material), node('b', 72, 300, 184, 52, material)];
+    const topics = cards.map(card => ({ ...card, data: topic }));
+    const wire = edge('a', 'b', { mindMap: true });
+    assert.deepEqual(sides(resolver.resolve(wire, cards, undefined, 'top')), ['bottom', 'top']);
+    const branch = resolver.resolve(wire, topics, undefined, 'top');
+    assert.deepEqual(sides(branch), ['left', 'right']);
+    assert.equal(branch.sourceAnchor.y, 111);
+    assert.equal(branch.targetAnchor.y, 326);
+    assert.deepEqual(resolver.resolve(wire, topics, undefined, 'top'), branch);
+    const mixed = [cards[0], topics[1]];
+    assert.equal(resolver.resolve(edge(), mixed, undefined, 'top').sourceSide, 'bottom');
+    assert.equal(resolver.resolve(edge('b', 'a'), mixed, undefined, 'top').targetSide, 'top');
   });
   test('missing nodes and self-links return no anchors', () => {
     assert.equal(resolveEdgeAnchors(edge(), []), null);

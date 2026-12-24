@@ -46,7 +46,7 @@ import type { AttachmentRef, GuidanceLookup, GuidanceReceipt, GuidanceRequest, R
 import type { Attachment } from '../../types';
 import { flushPendingWrites } from '../persistence';
 import type { createCanvasNodeTools } from './canvas-node-tools';
-import { carriesContext, isStructuralEdge } from '../graph';
+import { incomingContextEdges, isBidirectionalEdge, isStructuralEdge } from '../graph';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
 import { LOCAL_CHAT_PREFIX, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
 
@@ -249,7 +249,7 @@ export async function agentOutbound(model: string | undefined, nodeId?: string, 
   const store = projectId && getCanvasStore(projectId);
   if (!store) return;
   const { nodes, edges } = store.getState();
-  const incoming = nodeId ? edges.filter((e) => e.target === nodeId && carriesContext(e)) : [];
+  const incoming = nodeId ? incomingContextEdges(nodeId, edges) : [];
   return routeForParent(model, incoming.length === 1 && isStructuralEdge(incoming[0]) ? incoming[0].source : undefined,
     nodeId ? nodes.find((n) => n.id === nodeId) : undefined, projectId);
 }
@@ -326,19 +326,21 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
         if (!data.agentSession || !data.source.question.trim().endsWith(suffix)) return fresh;
       }
     }
-    const incoming = edges.filter((e) => e.target === id);
+    const incoming = edges.filter((e) => e.target === id || (e.source === id && isBidirectionalEdge(e)));
     // A saved native session can still contain turns from a converted wire.
     if (incoming.some((edge) => !isStructuralEdge(edge)) || (anchor && incoming.length > 1)) return fresh;
+    // A removed two-way input leaves no wire to inspect, but the saved
+    // native transcript may still contain that peer's private context.
+    if (data.lastContextHash && data.agentSession) {
+      const { upstreamFingerprint } = await import('../../store/context-builder');
+      if (upstreamFingerprint(id, nodes, edges) !== data.lastContextHash) return fresh;
+    }
     if (anchor && readClaudeOrigin) {
       const origin = node === tail ? source : await readClaudeOrigin(node);
       if (!data.source || origin?.runner !== 'claude-code' || origin.subagent) return fresh;
       // A canvas run can start a transcript by sending its compiled ancestors
       // in the first prompt. That turn records the context fingerprint itself.
-      if (origin.parentItemId == null && data.agentSession?.sessionId === origin.sessionId && data.lastContextHash) {
-        const { upstreamFingerprint } = await import('../../store/context-builder');
-        if (upstreamFingerprint(node.id, nodes, edges) !== data.lastContextHash) return fresh;
-        continue;
-      }
+      if (origin.parentItemId == null && data.agentSession?.sessionId === origin.sessionId && data.lastContextHash) continue;
       if (origin.parentItemId === null && !incoming.length) continue;
       const parentNode = nodes.find(n => n.id === incoming[0]?.source);
       const parent = parentNode && await readClaudeOrigin(parentNode);
@@ -392,7 +394,7 @@ function runningTurnNote(canvasId: string, nodeId: string | undefined, question:
   if (!nodeRuns.size || !nodeId) return '';
   const sources = new Set(resolveNodeNumberReferences(question, nodes).nodes.map(n => n.id));
   for (const { canvasSource: source } of messages) {
-    if (!source || source.chapterHandle) continue;
+    if (!source || source.chapterHandle || (source.layer === 'reference' && source.highlightHandle)) continue;
     const id = source.part === 'reference' ? source.refSourceId
       : source.layer === 'chain' && source.part === 'question' ? source.nodeId : undefined;
     if (id) sources.add(id);
@@ -756,11 +758,12 @@ export async function agentCallStream(
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
   const continuing = !native && !!route?.continue && !!route?.sessionPath;
+  const inlineImages = new Set((images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : []));
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
-    ...(images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : [])]);
+    ...inlineImages]);
   const canvasQuestion = store.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
   const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
-    : await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId);
+    : await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId, inlineImages);
   const canvasTools = !explicitOnly && native && canvasId && nodeId
     ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal, queueRun ? store : undefined)
     : undefined;

@@ -3,8 +3,8 @@ import { isRunnableKind } from '../types';
 import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
-import { chapterReferenceHandle, partitionContext, type ContextReference } from '../lib/graph';
-import { isHighlightRulerHandle, linkedHighlight, rulerChapterExcerpt, type OverviewRulerMark } from '../lib/overview-ruler';
+import { isChapterRulerHandle, partitionContext, referenceRangeHandle, type ContextReference } from '../lib/graph';
+import { isHighlightRulerHandle, linkedHighlight, referenceExcerpt, type OverviewRulerMark } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isHtmlFile } from '../lib/html-file';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
@@ -18,8 +18,8 @@ import { shownGuidance, type PromptGuidance } from '../lib/prompt-queue/canvas-d
 
 // Build the prompt from the layered context partition (lib/graph.ts).
 // The order rule, in one sentence: materials → reference blocks → the live
-// conversation in chain order → the current question last. Solid edges are
-// the conversation (full turns); dashed edges become fenced [Reference]
+// conversation in chain order → the current question last. Continuations
+// and bidirectional edges supply full turns. References become fenced [Reference]
 // blocks containing the source turn only; content nodes are
 // identity-prefixed material blocks. Highlight filters and archive
 // can reduce a node's contribution; collapse and display summaries cannot.
@@ -112,10 +112,14 @@ function transcriptLines(node: ThoughtNode): string[] {
 
 /** The full text of one dashed-edge reference block. Exported so the edge
     chip and the follow-up preview can price a reference without drift. */
-export function referenceBlockContent(ref: Pick<ContextReference, 'source'> & Partial<Pick<ContextReference, 'edge'>>): string {
-  const chapter = ref.edge && chapterReferenceHandle(ref.edge);
-  if (chapter) {
-    const text = rulerChapterExcerpt(ref.source.data, chapter);
+export function referenceBlockContent(
+  ref: Pick<ContextReference, 'source'> & Partial<ContextReference>,
+  excludedAttachmentIds?: ReadonlySet<string>,
+  explicitContextOnly = false,
+  includedAttachmentIds?: ReadonlySet<string>,
+): string {
+  if (ref.edge && (ref.rangeHandle || referenceRangeHandle(ref.edge))) {
+    const text = referenceExcerpt({ ...ref, edge: ref.edge }, excludedAttachmentIds, explicitContextOnly, includedAttachmentIds);
     return text ? `[Reference]\n${text}` : '';
   }
   const lines: string[] = [`[Reference: ${nodeTitle(ref.source)}]`];
@@ -297,7 +301,9 @@ export function buildQuestionContext(
     ...node, data: { ...data, question: '', response: '', liveHighlightPrompt: undefined,
       attachments: data.attachments?.filter(file => !isToolStep(file)) },
   } : node);
-  return buildContext(id, inputs, edges.filter(edge => edge.source !== id),
+  // The graph walk rejects return paths while retaining the reverse input
+  // of a bidirectional edge stored with the current turn as its source.
+  return buildContext(id, inputs, edges,
     data.excludedAttachmentIds, data.includedAttachmentIds, staleIds, explicitContextOnly);
 }
 
@@ -362,14 +368,15 @@ function compileContext(
       // An excluded record contributes nothing, including paths and file names.
       if (excludeSet.has(att.id) || (explicitContextOnly && isToolStep(att))) continue;
       const fp = attachmentContextKey(att);
+      if (seenAttachmentFingerprints.has(fp)) continue;
       if (att.opaqueFile) {
         if (att.extractedText) {
+          seenAttachmentFingerprints.add(fp);
           messages.push({ role: 'user', content: '[File: ' + att.name + ']\n' + att.extractedText });
           sources.push(attSource(att));
         }
         continue;
       }
-      if (seenAttachmentFingerprints.has(fp)) continue;
       seenAttachmentFingerprints.add(fp);
       if (att.type.startsWith('image/')) {
         // Dual channel like PDFs: the auto-extracted companion text is an
@@ -457,12 +464,12 @@ function compileContext(
   // ── L1b: references — one fenced block per dashed edge
   for (const ref of references) {
     if (ref.source.data.archived) continue;
-    const content = referenceBlockContent(ref);
+    const content = referenceBlockContent(ref, excludeSet, explicitContextOnly, includeOverrides);
     if (!content) continue;
     messages.push({ role: 'user', content });
-    const chapterHandle = chapterReferenceHandle(ref.edge);
+    const handle = ref.rangeHandle;
     sources.push({ layer: 'reference', refSourceId: ref.source.id, part: 'reference',
-      ...(chapterHandle ? { chapterHandle } : {}) });
+      ...(handle && (isChapterRulerHandle(handle) ? { chapterHandle: handle } : { highlightHandle: handle })) });
   }
 
   closeLayer('reference');
@@ -471,7 +478,7 @@ function compileContext(
   // deduplicated. Keep each selection beside its own question during replay.
   const highlightEdges = new Map<string, ThoughtEdge[]>();
   for (const edge of edges) {
-    if (!isHighlightRulerHandle(edge.sourceHandle)) continue;
+    if (edge.source === nodeId || edge.data?.highlightHandle || !isHighlightRulerHandle(edge.sourceHandle)) continue;
     const incoming = highlightEdges.get(edge.target) ?? [];
     incoming.push(edge);
     highlightEdges.set(edge.target, incoming);
@@ -479,11 +486,11 @@ function compileContext(
   const focusSources = new Map<string, ThoughtNode>();
   if (highlightEdges.size) {
     for (const source of [...materials, ...mainline]) focusSources.set(source.id, source);
-    for (const ref of references) if (!chapterReferenceHandle(ref.edge)) focusSources.set(ref.source.id, ref.source);
+    for (const ref of references) if (!ref.rangeHandle) focusSources.set(ref.source.id, ref.source);
   }
 
-  // ── L2: the conversation — structural chain, current node last.
-  // Collapse is PURELY visual: the solid chain always flows full text
+  // ── L2: the conversation — full turns, current node last.
+  // Collapse is PURELY visual: these links always pass full text
   // (One Rule without asterisks). Budget control lives in the explicit
   // dials — archive, highlight filter, single-node references.
   for (const node of mainline) {

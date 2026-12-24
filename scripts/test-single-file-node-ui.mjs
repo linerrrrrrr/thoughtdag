@@ -89,6 +89,15 @@ try {
     const referenceSplit = splitLegacyFileNodes(referenceGraph);
     const referencesRemainCurrent = ['reference', 'descendant'].every(id =>
       referenceSplit.nodes.find(node => node.id === id).data.lastContextHash === upstreamFingerprint(id, referenceSplit.nodes, referenceSplit.edges));
+    const scoped = { ...material, data: { ...material.data, highlightMode: 'tag',
+      highlights: [{ id: 'h', text: 'highlighted text', attachmentId: 'b' }] } };
+    const handle = 'ruler/text/b/h/0';
+    const rangeSplit = splitLegacyFileNodes({ nodes: [scoped, collision, descendant], edges: [
+      { id: 'excerpt', source: 'old', target: collision.id, sourceHandle: handle,
+        data: { isCrossLink: true, highlightHandle: handle } },
+      { id: 'continue', source: collision.id, target: descendant.id },
+    ] });
+    const scopedMessages = buildContext(descendant.id, rangeSplit.nodes, rangeSplit.edges).messages;
     const { buildViewerLink, decodeViewerHash } = await import('/src/lib/viewer.ts');
     const viewer = await decodeViewerHash(new URL(await buildViewerLink(graph.nodes, graph.edges)).hash);
 
@@ -100,7 +109,7 @@ try {
     await store.persist.rehydrate();
     const restored = { nodes: store.getState().nodes, edges: store.getState().edges };
     store.persist.setOptions(options);
-    return { before, after, split, splitAgain, restored, viewer, currentHash, referencesRemainCurrent,
+    return { before, after, split, splitAgain, restored, viewer, currentHash, referencesRemainCurrent, rangeSplit, scopedMessages,
       staleHash: staleSplit.nodes.find(node => node.id === 'question').data.lastContextHash };
   });
   const files = migrated.split.nodes.filter(node => node.data.stepKind === 'file');
@@ -114,6 +123,14 @@ try {
   assert.ok(files[0].data.highlights.some(mark => mark.id === 'unmatched'));
   assert.ok(files[1].data.highlights.some(mark => mark.text === 'second highlighted text'));
   assert.equal(migrated.split.edges.length, 3);
+  const [excerpt] = migrated.rangeSplit.edges;
+  assert.equal(migrated.rangeSplit.edges.length, 2, 'a scoped wire must not be cloned to unrelated files');
+  assert.equal(excerpt.source, files[1].id);
+  assert.equal(excerpt.data.highlightHandle, excerpt.sourceHandle);
+  assert.notEqual(excerpt.sourceHandle, 'ruler/text/b/h/0');
+  const selection = migrated.scopedMessages.map(m => m.content).join('\n');
+  assert.match(selection, /highlighted text/);
+  assert.doesNotMatch(selection, /first text|second highlighted text|third document/);
   assert.ok(migrated.split.edges.every(edge => edge.target === 'question' && edge.data.contextOrder === 2 && edge.data.label === 'kept'));
   const contentOnly = messages => messages.map(({ role, content }) => ({ role, content }));
   assert.deepEqual(contentOnly(migrated.after), contentOnly(migrated.before), 'downstream context retains the same materials and ordering');

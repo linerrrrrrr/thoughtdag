@@ -9,8 +9,8 @@
 import type { ThoughtNode, ThoughtEdge, ThoughtData } from '../types';
 import { isRunnableKind } from '../types';
 import { runnableRecord } from './runnable-record';
-import { chapterReferenceHandle, edgeRelation, partitionContext } from './graph';
-import { rulerChapterExcerpt } from './overview-ruler';
+import { directedContextEdges, edgeRelation, partitionContext } from './graph';
+import { referenceExcerpt } from './overview-ruler';
 import { levelText, sentencesOf } from './ladder-core';
 import type { ContextMessage } from './api';
 import { streamApiAnswer } from './background-model';
@@ -81,15 +81,15 @@ export function nodeLabel(d: ThoughtData, lang: 'zh' | 'en'): string {
 export function outline(nodes: ThoughtNode[], edges: ThoughtEdge[], lang: 'zh' | 'en', byId: Map<string, string>): string {
   const live = nodes.filter((n) => byId.has(n.id));
   const parents = new Map<string, { alias: string; ref: boolean }[]>();
-  const associations = new Map<string, string[]>();
-  for (const e of edges) {
+  const peers = new Map<string, string[]>();
+  for (const e of directedContextEdges(edges)) {
     const s = byId.get(e.source), t = byId.get(e.target);
     if (!s || !t) continue;
     const relation = edgeRelation(e);
-    if (relation === 'association') {
-      const related = associations.get(e.target) ?? [];
+    if (relation === 'bidirectional') {
+      const related = peers.get(e.target) ?? [];
       related.push(s);
-      associations.set(e.target, related);
+      peers.set(e.target, related);
       continue;
     }
     if (!parents.has(e.target)) parents.set(e.target, []);
@@ -99,19 +99,19 @@ export function outline(nodes: ThoughtNode[], edges: ThoughtEdge[], lang: 'zh' |
   for (const n of live) {
     const ps = parents.get(n.id) ?? [];
     const from = ps.length ? `（${lang === 'zh' ? '上游' : 'from'} ${ps.map((p) => (p.ref ? `${p.alias}${lang === 'zh' ? '·引用' : '·ref'}` : p.alias)).join(', ')}）` : '';
-    const related = associations.get(n.id);
-    const association = related ? `（${lang === 'zh' ? '仅关联' : 'associated only'} ${related.join(', ')}）` : '';
-    lines.push(`[[${byId.get(n.id)}]]${from}${association} ${nodeLabel(n.data, lang)}`);
+    const related = peers.get(n.id);
+    const shared = related ? `（${lang === 'zh' ? '双向' : 'two-way'} ${related.join(', ')}）` : '';
+    lines.push(`[[${byId.get(n.id)}]]${from}${shared} ${nodeLabel(n.data, lang)}`);
   }
   return lines.join('\n');
 }
 
-const SYSTEM_ZH = `你在帮作者读懂一张 ThoughtDAG 画布。画布是一张有向图：节点是一轮问答、一个 Markdown 节点或一份材料。「上游」列出提问使用的上下文来源，「仅关联」标出节点之间的联系。只根据下面给出的内容回答：画布大纲、当前关注的节点和它的脉络、相关材料。
+const SYSTEM_ZH = `你在帮作者读懂一张 ThoughtDAG 画布。画布是一张有向图：节点是一轮问答、一个 Markdown 节点或一份材料。「上游」列出提问使用的上下文来源，「双向」表示两端互为上下游。只根据下面给出的内容回答：画布大纲、当前关注的节点和它的脉络、相关材料。
 规则：
 1. 按大纲中的节点编号引用，例如 [[#12]]。读者点击编号就会在画布上定位到它。每个判断至少落到一个编号。
 2. 大纲里没有的事不要编；需要推断时写明「推断：」。
 3. 先结论，再依据；用作者的语言，简短。`;
-const SYSTEM_EN = `You help the author read a ThoughtDAG canvas: a directed graph whose nodes are a question and its answer, a Markdown node, or other material. In the outline, “from” lists context sources and “associated only” identifies visual relationships. Answer only from what follows: the canvas outline, the focused node and its chain, related materials.
+const SYSTEM_EN = `You help the author read a ThoughtDAG canvas: a directed graph whose nodes are a question and its answer, a Markdown node, or other material. In the outline, “from” lists context sources and “two-way” identifies nodes that supply context to each other. Answer only from what follows: the canvas outline, the focused node and its chain, related materials.
 Rules:
 1. Cite the number shown in the outline, for example [[#12]]. The reader clicks it to locate the node on the canvas. Every claim rests on at least one number.
 2. Invent nothing the outline lacks; mark inferences as "Inference:".
@@ -161,10 +161,10 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
     }
     const refs = p.references.filter(({ source }) => byId.has(source.id) && source.id !== focus.id);
     if (refs.length) {
-      const entries = refs.flatMap(({ source, edge }) => {
-        const handle = chapterReferenceHandle(edge);
-        const section = handle && rulerChapterExcerpt(source.data, handle);
-        if (handle && !section) return [];
+      const entries = refs.flatMap(ref => {
+        const { source, rangeHandle } = ref;
+        const section = rangeHandle && referenceExcerpt(ref);
+        if (rangeHandle && !section) return [];
         const text = section ? `[[${byId.get(source.id)}]]\n${clip(section, 1000)}` : excerpt(source);
         return [{ node: source.id, text }];
       });

@@ -4,7 +4,7 @@ import { NODE_CSS_WIDTH } from './constants';
 import { frameMembers, isFrameNode, nodeRect } from './frames';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 import type { LayoutProblem, LayoutShape, LayoutSolution } from './layout-model';
-import { carriesContext, edgeRelation, isStructuralEdge, orderConversationEdges } from './graph';
+import { edgeRelation, isDirectedContextEdge, isStructuralEdge, orderConversationEdges } from './graph';
 import { layoutSpacing } from './layout-spacing';
 
 export interface CanvasLayoutOptions {
@@ -87,7 +87,7 @@ export async function planCanvasLayout(
     if (containing.slice(1).some((frame) => !contents.get(frame.id)!.has(first.id))) return fail('frame-conflict');
     parent.set(node.id, first.id);
   }
-  const live = orderConversationEdges(nodes, edges.filter((edge) => carriesContext(edge) && byId.has(edge.source) && byId.has(edge.target)
+  const live = orderConversationEdges(nodes, edges.filter((edge) => isDirectedContextEdge(edge) && byId.has(edge.source) && byId.has(edge.target)
     && !isFrameNode(byId.get(edge.source)!) && !isFrameNode(byId.get(edge.target)!)));
   const structural = live.filter(isStructuralEdge);
   const degree = new Map(cards.map((node) => [node.id, 0]));

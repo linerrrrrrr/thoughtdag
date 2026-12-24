@@ -11,10 +11,35 @@ Conversation details contain no dedicated context-node list or source-ordering s
 ## Choose a connection purpose
 
 - Drag from a node handle to empty canvas space to continue with a new question on the structural path.
-- Drag from a node handle to an existing node to add an explicit reference.
+- Drag between two distinct nodes on the same canvas. They can be the same kind. Frames have no ports.
 - Use an `@` mention in an ask box to reference a named node.
 
-Click a wire and open **Connection purpose** in **Selection properties**. **Continue conversation** uses a solid line and carries upstream turns and materials. **Single-node reference** uses a dashed line and quotes the source conversation node’s question and answer. **Association only** uses a dotted line without an arrowhead to mark a relationship on the canvas. It contributes no messages, materials, or attachments to answers or follow-ups.
+These defaults apply to an ordinary drag between existing nodes. Conversations include Chat and Agent. Steps include Python, notebook cells, CLI commands, and human and prompt steps in a paradigm. Materials include documents, files, Markdown and web snapshots. Topics have their own row.
+
+| From ↓ / To → | Conversation or step | Material | Mind map topic |
+| --- | --- | --- | --- |
+| Conversation or step | Single-node reference | Association only | Association only |
+| Material | Single-node reference | Association only | Association only |
+| Mind map topic | Association only | Association only | Two-way parent–child branch |
+
+Use the designated inputs in fixed layouts and in the paradigm editor. Port orientation only affects routing. Saved wires retain their purposes.
+
+Click a wire and open **Connection purpose** in **Selection properties**. Suppose A already feeds B. The wire between B and C determines what each receives.
+
+| Purpose | Appearance | What the wire carries |
+| --- | --- | --- |
+| Association only | Dotted, no arrows | No messages, materials, or attachments |
+| Single-node reference | Dashed, one arrow | C receives only B’s own content |
+| Continue conversation | Solid, one arrow | C receives B and its upstream input A |
+| Two-way context | Solid, two arrows | C receives B and A. B also receives C and its upstream inputs |
+
+Two-way connections can form chains. Each node contributes once even if several paths reach it. Each end has its own input order. Connecting nodes never starts a run.
+
+For example, connect a conversation to a document and choose **Continue conversation**. Drag from the document to an existing chat. By default the chat receives only the document’s own available content. Choose **Continue conversation** on the second wire to include the upstream conversation too. Connecting nodes never writes to a document, sends a message, runs code or approves edits.
+
+Drag a heading or highlight tick onto a material or topic to create an association. Switch to a chapter or passage reference to share only that selection. If the range disappears, the wire sends no content. Use an ordinary port for a separate whole-node connection. A highlight dragged directly into a conversation retains its follow-up question behavior.
+
+Mind map branches always use **Two-way context**. A new wire from a topic to a conversation defaults to **Association only**. Use **Single-node reference** for one topic or **Continue conversation** for the connected map and its upstream inputs. With **Two-way context**, the conversation can also reach other nodes through the map. Folding a branch only changes its visibility.
 
 ## Change what enters the request
 

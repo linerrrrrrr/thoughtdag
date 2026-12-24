@@ -522,8 +522,8 @@ export interface ThoughtData extends Record<string, unknown> {
   // 'human' = a dialogue turn (the human asks here); 'prompt' = a machine
   // processing step (fixed prompt, context only from upstream);
   // 'markdown' / 'file' / 'link' = CONTENT nodes (canvas material: Markdown
-  // text, attachments, or a stamped web snapshot) — they never generate,
-  // feed context only via OUTGOING edges. Legacy autoLayout leaves them in
+  // text, attachments, or a stamped web snapshot). They relay upstream
+  // context without writing or generating. Legacy autoLayout leaves them in
   // place; explicit canvas layout includes selected material cards.
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
@@ -658,7 +658,12 @@ export type ThoughtNode = Node<ThoughtData, 'thought'>;
 
 export interface ThoughtEdge extends Edge {
   data?: {
+    /** A parent-to-child tree branch with two-way context. */
     mindMap?: boolean;
+    /** Both endpoints receive the other endpoint's full upstream context. */
+    isBidirectional?: boolean;
+    /** Independent input order at the stored source of a two-way connection. */
+    reverseContextOrder?: number;
     /** Visual overrides. Absence follows the source node's canvas preference. */
     route?: 'auto' | 'curve' | 'orthogonal';
     label?: string;
@@ -667,6 +672,8 @@ export interface ThoughtEdge extends Edge {
     isCrossLink?: boolean;
     /** The heading range selected for context, independent of the rendered port. */
     chapterHandle?: string;
+    /** A highlight selected for a material input, independent of the rendered port. */
+    highlightHandle?: string;
     /** A visual relationship only. Overrides the underlying context behavior. */
     isAssociation?: boolean;
     /** Position of this edge's upstream BLOCK in the target's context when

@@ -40,10 +40,10 @@ function topic(title: string, position: Position, color: string, root: boolean):
     data: { ...node.data, layoutDirection: 'horizontal', mindMap: { color, ...(root ? { layout: 'right' as const } : {}) } } };
 }
 
-function wire(source: string, target: string, branch: boolean, color: string): ThoughtEdge {
+function branchWire(source: string, target: string, color: string): ThoughtEdge {
   return { id: 'edge-' + generateId(), type: 'smoothstep', source, target,
-    data: { isAssociation: true, ...(branch ? { mindMap: true } : {}), createdAt: new Date().toISOString() },
-    style: { stroke: color, strokeWidth: branch ? 3 : 2 } };
+    data: { mindMap: true, isBidirectional: true, createdAt: new Date().toISOString() },
+    style: { stroke: color, strokeWidth: 3 } };
 }
 
 export function createMindMap(at: Position, findRoom = false) {
@@ -120,7 +120,7 @@ export function addTopic(id: string, sibling = false, at?: Position) {
   const next = nodes.map(n => n === parent ? { ...n, data: { ...n.data,
     mindMap: { ...parent.data.mindMap!, folded: false } } } : n);
 
-  const branch = wire(parent.id, child.id, true, color);
+  const branch = branchWire(parent.id, child.id, color);
   const links = [...edges];
   const after = sibling ? links.findIndex(e => e.data?.mindMap && e.target === id) : -1;
   links.splice(after < 0 ? links.length : after + 1, 0, branch);
@@ -158,22 +158,21 @@ export function tintTopic(id: string, color: string) {
     edges.map(e => e.data?.mindMap && branch.has(e.target) ? { ...e, style: { ...e.style, stroke: color } } : e));
 }
 
-// A topic-to-topic drag joins trees or reparents an existing branch. Connections
-// to ordinary objects are visual associations and never execute a model.
+// Only topic-to-topic drags change the hierarchy. Other wires go through
+// addCrossLink so they keep their exact chapter or highlight origin.
 export function connectTopic(source: string, target: string): boolean {
   const { nodes, edges } = useStore.getState();
   const a = nodes.find(n => n.id === source), b = nodes.find(n => n.id === target);
-  if (!a?.data.mindMap && !b?.data.mindMap) return false;
-  if (!a || !b || a === b || a.connectable === false || b.connectable === false || !editable() || a.data.stepKind === 'frame' || b.data.stepKind === 'frame'
+  if (!a?.data.mindMap || !b?.data.mindMap) return false;
+  if (a === b || a.connectable === false || b.connectable === false || !editable() || a.data.stepKind === 'frame' || b.data.stepKind === 'frame'
     || edges.some(e => e.source === source && e.target === target)) return true;
-  const branch = !!a.data.mindMap && !!b.data.mindMap;
-  if (branch && mindMapBranchIds(edges, target).has(source)) {
+  if (mindMapBranchIds(edges, target).has(source)) {
     toast('info', zh() ? '不能将上级主题移到自己的分支下' : 'A topic cannot be its own descendant.');
     return true;
   }
-  const links = branch ? edges.filter(e => !e.data?.mindMap || e.target !== target) : [...edges];
-  links.push(wire(source, target, branch, b.data.mindMap?.color ?? '#62748C'));
-  commit(nodes.map(n => branch && n === a && n.data.mindMap?.folded
+  const links = edges.filter(e => !e.data?.mindMap || e.target !== target);
+  links.push(branchWire(source, target, b.data.mindMap.color));
+  commit(nodes.map(n => n === a && n.data.mindMap?.folded
     ? { ...n, data: { ...n.data, mindMap: { ...n.data.mindMap, folded: false } } } : n), links, target);
   return true;
 }

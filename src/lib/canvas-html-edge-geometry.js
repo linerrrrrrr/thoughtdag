@@ -1,5 +1,5 @@
 import { routeMeasuredEdge } from './edge-path-geometry';
-import { edgeAdornments } from './edge-adornments';
+import { arrowTransform, edgeAdornments } from './edge-adornments';
 import { rulerGeometry, sideAnchorOffset } from './canvas-dimensions';
 
 /** The standalone viewer retains the exported port choices and bend settings.
@@ -20,7 +20,8 @@ export function bindOfflineEdges(flow, world) {
     if (!group || !source || !target) return [];
     return [{
       edge, source, target, paths: group.querySelectorAll('.react-flow__edge-path,.react-flow__edge-interaction,.tdag-flow-ov'),
-      arrow: group.querySelector('[data-edge-direction]'),
+      arrow: group.querySelector('[data-edge-end="target"]'),
+      reverse: group.querySelector('[data-edge-end="source"]'),
       label: labels.get(edge.id)?.parentElement,
       order: orders.get(edge.id),
     }];
@@ -41,17 +42,20 @@ export function bindOfflineEdges(flow, world) {
       return [(x - origin.left) / zoom, (y - origin.top) / zoom, side];
     }
     const tips = routes.map(({ edge, source, target }) => [tip(source, edge.sourceSide), tip(target, edge.targetSide)]);
-    routes.forEach(({ edge, paths, arrow, label, order }, index) => {
+    routes.forEach(({ edge, paths, arrow, reverse, label, order }, index) => {
       const [from, to] = tips[index];
       const { path, labelX, labelY } = routeMeasuredEdge(...from, ...to, edge.source, edge.target,
         edge.mode, cards, plan.settings, edge.lane);
       for (const element of paths) element.setAttribute('d', path);
       placeLabel(label, labelX, labelY);
-      if (!arrow && !order) return;
-      const marks = edgeAdornments(path, edge.incomingIndex, edge.incomingCount);
+      if (!edge.slots) return;
+      const { source, target } = edge.slots;
+      const marks = edgeAdornments(path, target.index, target.count, source, edge.mindMap,
+        order?.hasAttribute('data-context-source-end'));
       if (!marks) return;
-      const { arrow: a, badge } = marks;
-      arrow?.setAttribute('transform', 'translate(' + a.x + ' ' + a.y + ') rotate(' + a.angle + ') scale(' + a.scale + ')');
+      const { badge } = marks;
+      arrow?.setAttribute('transform', arrowTransform(marks.arrow));
+      if (marks.reverse) reverse?.setAttribute('transform', arrowTransform(marks.reverse));
       if (order) {
         placeLabel(order.parentElement, badge.x, badge.y);
         order.style.setProperty('--edge-order-offset-x', badge.normalX * 16 + 'px');

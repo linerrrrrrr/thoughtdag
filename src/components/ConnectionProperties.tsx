@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Link2, LocateFixed, LockKeyhole, Tag, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUpDown, Link2, LocateFixed, LockKeyhole, Tag, Trash2 } from 'lucide-react';
 import type { ThoughtEdge } from '../types';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { applyBatchEdgeSettings, canSetEdgeRelation, edgeEditRestriction, readEdgeSettings, type EdgeEditSettings, type EdgeEditError } from '../lib/edge-edit';
+import { EDGE_RELATIONS, applyBatchEdgeSettings, canSetEdgeRelation, edgeEditRestriction, readEdgeSettings, type EdgeEditSettings, type EdgeEditError } from '../lib/edge-edit';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { confirmDeletion, useUiStore } from '../lib/ui-store';
 import { getNodeNameSource } from '../lib/node-display-name';
@@ -19,6 +19,7 @@ type ConnectionPropertiesProps = { selected: ThoughtEdge[]; onLocateNode: (nodeI
 type ConnectionPatch = Partial<EdgeEditSettings>;
 const errorKeys: Record<EdgeEditError, MessageKey> = {
   'missing-node': 'edgeEditor.error.missingNode', 'self-loop': 'edgeEditor.error.selfLoop',
+  duplicate: 'edgeEditor.error.duplicate',
   cycle: 'edgeEditor.error.cycle', restricted: 'edgeEditor.error.restricted', 'invalid-settings': 'edgeEditor.error.invalidSettings',
 };
 
@@ -40,9 +41,11 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
   const continuationCheck = useMemo(() => applyBatchEdgeSettings(nodes, edges, ids, { relation: 'continue' }), [nodes, edges, ids]);
   const single = selected.length === 1 ? selected[0] : undefined;
   const restrictions = selected.map(edge => edgeEditRestriction(edge, nodes));
-  const hasFrame = restrictions.includes('frame');
-  const materialInput = restrictions.every(restriction => restriction === 'material');
-  const choices = (['continue', 'reference', 'association'] as const).filter(relation =>
+  const fixedPurpose = restrictions.includes('frame') || restrictions.includes('mindMap');
+  const allBranches = restrictions.every(restriction => restriction === 'mindMap');
+  const rangeKind = restrictions.every(restriction => restriction === 'chapter') ? 'chapter'
+    : restrictions.every(restriction => restriction === 'chapter' || restriction === 'excerpt') ? 'excerpt' : undefined;
+  const choices = EDGE_RELATIONS.filter(relation =>
     selected.every((edge, i) => canSetEdgeRelation(edge, restrictions[i], relation)));
   const finishLabel = () => {
     if (labelHistory.current) {
@@ -80,7 +83,8 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
     nodes.find(node => node.id === edge.source)?.data.edgeRouteDefault, defaultRoute));
   const routeValue = routes.every(route => route === routes[0]) ? routes[0] : '';
   const relationValue = value('relation');
-  const EndpointIcon = relationValue === 'association' ? Link2 : ArrowDown;
+  const symmetric = relationValue === 'association' || relationValue === 'bidirectional';
+  const EndpointIcon = relationValue === 'association' ? Link2 : relationValue === 'bidirectional' ? ArrowUpDown : ArrowDown;
   const mixedLabels = selected.some(edge => readEdgeSettings(edge).label !== readEdgeSettings(selected[0]).label);
   const storedLabel = value('label');
   const mixed = <span className="edge-inspector-mixed">{t('selection.mixedValue')}</span>;
@@ -94,17 +98,17 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
           {index === 1 && <EndpointIcon size={13} className="edge-inspector-direction" aria-hidden="true" />}
           <button type="button" disabled={!node} onClick={() => { if (node) onLocateNode(node.id); }}
             className="edge-inspector-endpoint" data-tooltip={node ? fmt(t('edgeEditor.locateNode'), { name: name(node) }) : undefined} data-edge-locate={value}>
-            <span className="edge-inspector-endpoint-label">{t(relationValue === 'association' ? 'edgeEditor.endpoint' : label)}</span><span className="edge-inspector-endpoint-name">{name(node)}</span><LocateFixed size={14} aria-hidden="true" />
+            <span className="edge-inspector-endpoint-label">{t(symmetric ? 'edgeEditor.endpoint' : label)}</span><span className="edge-inspector-endpoint-name">{name(node)}</span><LocateFixed size={14} aria-hidden="true" />
           </button>
         </div>)}
       </div>}
       <fieldset className="edge-inspector-section">
-        <legend>{t('edgeEditor.relation')}{!hasFrame && !relationValue && mixed}</legend>
-        {hasFrame ? <div className="edge-inspector-fixed-purpose"><LockKeyhole size={16} aria-hidden="true" />
-          <div><strong>{t(single ? 'edgeEditor.frame' : 'selection.keepEach')}</strong>
-            <p>{t(single ? 'edgeEditor.frameHint' : 'selection.restrictedEdges')}</p></div>
+        <legend>{t('edgeEditor.relation')}{!fixedPurpose && !relationValue && mixed}</legend>
+        {fixedPurpose ? <div className="edge-inspector-fixed-purpose"><LockKeyhole size={16} aria-hidden="true" />
+          <div><strong>{t(allBranches ? 'edgeEditor.bidirectional' : single ? 'edgeEditor.frame' : 'selection.keepEach')}</strong>
+            <p>{t(allBranches ? 'edgeEditor.mindMapHint' : single ? 'edgeEditor.frameHint' : 'selection.restrictedEdges')}</p></div>
         </div> : <>
-          <EdgeRelationOptions batch={multiple} value={relationValue} choices={choices} materialInput={materialInput}
+          <EdgeRelationOptions batch={multiple} value={relationValue} choices={choices} rangeKind={rangeKind}
             canContinue={continuationCheck.ok} onChange={relation => change({ relation })} />
           {choices.includes('continue') && !continuationCheck.ok && <p className="edge-inspector-hint">{message(continuationCheck.error)}</p>}
         </>}

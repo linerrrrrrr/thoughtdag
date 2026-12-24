@@ -984,6 +984,52 @@ try {
     await close();
     await page.waitForFunction(() => document.querySelector('.react-flow__edge[data-id="ab"] .react-flow__edge-path')?.getAttribute('d')?.includes('L'));
   });
+  await probe('deletion shortcuts follow the active selection after using its handles', async () => {
+    await shapeFixture();
+    const dialog = page.getByRole('alertdialog');
+    const before = await readGeometry();
+    await dragShapeEdge(await node('a').boundingBox(), 'right', .35, 20, 0, async () => {
+      await page.keyboard.press('Backspace');
+      assert.equal(await dialog.count(), 0, 'A resize in progress owns the gesture');
+      await page.keyboard.press('Escape');
+    });
+    for (const handle of [page.locator('[data-selection-region-edge="top-right"]'),
+      page.locator('[data-shape-node-id="a"] [data-selection-resize="width"]'),
+      page.locator('[data-selection-move]'), springPad]) {
+      await handle.click();
+      assert.ok(await handle.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Backspace');
+      assert.match(await dialog.innerText(), /选中的 2 个节点/);
+      await page.keyboard.press('Escape');
+      await selected(['a', 'b'], []);
+    }
+    await choose('frames');
+    await page.keyboard.press('Delete');
+    assert.equal(await dialog.count(), 0, 'The type filter keeps its local keys');
+    await page.locator('[data-selection-region-edge="left"]').click();
+    await page.keyboard.press('Delete');
+    assert.match(await dialog.innerText(), /1 个分区框/);
+    await page.keyboard.press('Escape');
+    await selected(['f'], []);
+    assert.deepEqual(await readGeometry(), before);
+  });
+  await probe('deletion shortcuts on wire labels require that wire to be selected', async () => {
+    await fixture();
+    const dialog = page.getByRole('alertdialog');
+    const label = page.locator('[data-edge-label-for="ab"] [data-edge-annotation]');
+    await select(['a']);
+    await label.focus();
+    await page.keyboard.press('Backspace');
+    assert.equal(await dialog.count(), 0);
+    await selected(['a'], []);
+    await select([], ['bc']);
+    await label.click();
+    await selected([], ['ab']);
+    await page.keyboard.press('Backspace');
+    assert.match(await dialog.innerText(), /1 条连线/);
+    await page.keyboard.press('Escape');
+    await selected([], ['ab']);
+  });
   await probe('editing or deleting a frame preserves its content and connections and has one undo step', async () => {
     await fixture(); await select(['f']);
     const before = await readGeometry(), originalEdges = await readEdges();

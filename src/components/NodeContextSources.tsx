@@ -4,7 +4,7 @@ import { GitMerge, X } from 'lucide-react';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { useContextInspection } from '../lib/context-inspection';
-import { carriesContext } from '../lib/graph';
+import { inputGraph } from '../lib/node-input-sources';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { followAnchoredMenu } from '../lib/anchored-menu';
 import { useT, fmt } from '../i18n';
@@ -14,7 +14,7 @@ import './NodeContextSources.css';
 /** One local entry explains incoming context without changing the canvas selection. */
 export default function NodeContextSources({ nodeId, compact = false }: { nodeId: string; compact?: boolean }) {
   const t = useT();
-  const count = useStore(state => state.edges.filter(edge => edge.target === nodeId && carriesContext(edge)).length);
+  const count = useStore(state => inputGraph(state).incoming.get(nodeId)?.length ?? 0);
   const projectId = useProjects(state => state.activeId);
   const open = useContextInspection(state => !state.inline && state.targetId === nodeId);
   const close = useContextInspection(state => state.close);
@@ -47,6 +47,7 @@ export default function NodeContextSources({ nodeId, compact = false }: { nodeId
       aria-label={compact ? t('contextSources.title') : undefined}
       data-context-sources-trigger={nodeId} aria-expanded={visible} aria-controls={panelId} aria-haspopup="dialog"
       onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
       onClick={event => { event.stopPropagation(); if (visible) close(); else useContextInspection.getState().open(nodeId); }}>
       <GitMerge size={14} strokeWidth={1.75} aria-hidden="true" />
       {!compact && <span>{fmt(t('contextSources.count'), { n: count })}</span>}

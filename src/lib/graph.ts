@@ -1,7 +1,9 @@
 import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { attachmentContextKey } from './attachment-fingerprint';
 
-export type EdgeRelation = 'continue' | 'reference' | 'association';
+export type EdgeRelation = 'continue' | 'reference' | 'association' | 'bidirectional';
+type EdgeSemantics = Pick<ThoughtEdge, 'data' | 'sourceHandle'>;
+const CONTENT_KINDS = new Set(['markdown', 'file', 'link']);
 
 export function isChapterRulerHandle(value?: string | null): value is `ruler/chapter/${string}` {
   return typeof value === 'string' && /^ruler\/chapter\/[^/]*\/(?:question|response|attachment)\/[^/]+$/.test(value);
@@ -12,19 +14,76 @@ export function chapterReferenceHandle(edge: Pick<ThoughtEdge, 'data' | 'sourceH
   return isChapterRulerHandle(handle) ? handle : undefined;
 }
 
-export function edgeRelation(edge: Pick<ThoughtEdge, 'data' | 'sourceHandle'>): EdgeRelation {
-  // A branch describes a topic hierarchy, even if an imported edge omitted
-  // the generic association flag. Explicit non-branch wires retain their role.
-  if (edge.data?.mindMap === true || edge.data?.isAssociation) return 'association';
-  return edge.data?.isCrossLink || chapterReferenceHandle(edge) ? 'reference' : 'continue';
+export function isHighlightRulerHandle(id: string | null | undefined): id is string {
+  return typeof id === 'string' && /^ruler\/(?:text\/[^/]*\/[^/]+\/\d+|mark\/[^/]+\/[^/]+)$/.test(id);
 }
 
-export function isStructuralEdge(edge: ThoughtEdge): boolean {
+/** A heading is always scoped. A highlight wired to a material is an
+ * excerpt, whereas a highlight on a conversation branch steers a question. */
+export function referenceRangeHandle(edge: EdgeSemantics, target?: ThoughtNode): string | undefined {
+  const saved = chapterReferenceHandle(edge) ?? edge.data?.highlightHandle;
+  if (saved) return saved;
+  if (CONTENT_KINDS.has(target?.data.stepKind ?? '') && isHighlightRulerHandle(edge.sourceHandle)) return edge.sourceHandle;
+}
+
+/** Legacy mind maps stored an association flag alongside the hierarchy. */
+export function isBidirectionalEdge(edge: EdgeSemantics): boolean {
+  return edge.data?.mindMap === true || (edge.data?.isBidirectional === true && !edge.data?.isAssociation && !referenceRangeHandle(edge));
+}
+
+export function edgeRelation(edge: EdgeSemantics): EdgeRelation {
+  if (isBidirectionalEdge(edge)) return 'bidirectional';
+  if (edge.data?.isAssociation) return 'association';
+  return edge.data?.isCrossLink || referenceRangeHandle(edge) ? 'reference' : 'continue';
+}
+
+/** Only ordinary continuations own conversation layout, execution and deletion. */
+export function isStructuralEdge(edge: EdgeSemantics): boolean {
   return edgeRelation(edge) === 'continue';
 }
 
-export function carriesContext(edge: ThoughtEdge): boolean {
+export function isFullContextEdge(edge: EdgeSemantics): boolean {
+  const role = edgeRelation(edge);
+  return role === 'continue' || role === 'bidirectional';
+}
+
+/** Only one-way wires define a direction for placement and copying. */
+export function isDirectedContextEdge(edge: EdgeSemantics): boolean {
+  const role = edgeRelation(edge);
+  return role === 'continue' || role === 'reference';
+}
+
+export function carriesContext(edge: EdgeSemantics): boolean {
   return edgeRelation(edge) !== 'association';
+}
+
+/** The reverse view shares the wire id. Handles, selections and sort order
+ * belong to their own endpoint. Never persist this projection. */
+function reverseInput(edge: ThoughtEdge): ThoughtEdge {
+  return {
+    ...edge, source: edge.target, target: edge.source, sourceHandle: undefined, targetHandle: undefined,
+    data: { ...edge.data, contextOrder: edge.data?.reverseContextOrder, reverseContextOrder: edge.data?.contextOrder,
+      chapterHandle: undefined, highlightHandle: undefined, highlightPrompt: undefined },
+  };
+}
+
+export function directedContextEdges(edges: ThoughtEdge[]): ThoughtEdge[] {
+  const result: ThoughtEdge[] = [];
+  for (const edge of edges) {
+    if (!carriesContext(edge)) continue;
+    result.push(edge);
+    if (isBidirectionalEdge(edge) && edge.source !== edge.target) result.push(reverseInput(edge));
+  }
+  return result;
+}
+
+export function incomingContextEdges(nodeId: string, edges: ThoughtEdge[]): ThoughtEdge[] {
+  const result: ThoughtEdge[] = [];
+  for (const edge of edges) {
+    if (edge.target === nodeId && carriesContext(edge)) result.push(edge);
+    else if (edge.source === nodeId && isBidirectionalEdge(edge)) result.push(reverseInput(edge));
+  }
+  return result;
 }
 
 export function inheritedAttachments(nodeId: string, nodes: ThoughtNode[], edges: ThoughtEdge[]) {
@@ -64,59 +123,92 @@ export function inheritedAttachments(nodeId: string, nodes: ThoughtNode[], edges
   return result;
 }
 
-/**
- * Post-order DFS up all incoming conversation and reference edges.
- * Returns ancestors in topological order (roots first, start node last)
- * plus the set of edge ids traversed — the single source of truth for
- * "what does this node's context consist of".
- */
+/** Post-order DFS through continuations and either end of a shared wire.
+ * A reference supplies one node without reopening that node's inputs.
+ * An explicit stack keeps deep topic trees and feedback paths bounded. */
 export function walkUpAncestors(
   startIds: string | string[],
   nodes: ThoughtNode[],
   edges: ThoughtEdge[],
 ): { ordered: ThoughtNode[]; visitedEdgeIds: Set<string> } {
-  const starts = Array.isArray(startIds) ? startIds : [startIds];
-  const ordered: ThoughtNode[] = [];
-  const visited = new Set<string>();
-  const visitedEdgeIds = new Set<string>();
+  return walkInputs(startIds, indexNodes(nodes), edges);
+}
+
+function indexNodes(nodes: ThoughtNode[]) {
   const byId = new Map<string, ThoughtNode>();
   for (const node of nodes) if (!byId.has(node.id)) byId.set(node.id, node);
+  return byId;
+}
+
+function walkInputs(startIds: string | string[], byId: Map<string, ThoughtNode>, edges: ThoughtEdge[]) {
+  const starts = Array.isArray(startIds) ? startIds : [startIds];
+  const visitedEdgeIds = new Set<string>();
   const incomingByTarget = new Map<string, ThoughtEdge[]>();
-  for (const edge of edges) {
-    if (!carriesContext(edge)) continue;
+  for (const edge of directedContextEdges(edges)) {
+    // A return path can never feed the current turn back into itself.
+    if (starts.length === 1 && edge.source === starts[0]) continue;
     const incoming = incomingByTarget.get(edge.target) ?? [];
     incoming.push(edge);
     incomingByTarget.set(edge.target, incoming);
   }
 
-  function walkUp(id: string) {
-    if (visited.has(id)) return;
-    visited.add(id);
-    const node = byId.get(id);
-    if (!node) return;
-    // A merge's incoming BLOCKS enter the context in a stated order:
-    // contextOrder on the edge (set from the focus panel), falling back
-    // to creation order. The order lives on the EDGE — semantics drive
-    // rendering, never the other way round: dragging nodes cannot
-    // change what a context says.
-    const incoming = incomingByTarget.get(id) ?? [];
-    if (incoming.length > 1) {
-      incoming.sort((a, b) =>
-        ((a.data as { contextOrder?: number } | undefined)?.contextOrder ?? Number.MAX_SAFE_INTEGER)
-        - ((b.data as { contextOrder?: number } | undefined)?.contextOrder ?? Number.MAX_SAFE_INTEGER));
+  const references = new Set<ThoughtNode>();
+  let reorder = false;
+  function postOrder(roots: string[], structuralOnly: boolean) {
+    const visited = new Set<string>();
+    const ordered = new Set<ThoughtNode>();
+    const pendingInputs = new Map<string, ThoughtEdge>();
+    const stack: { node: ThoughtNode; incoming: ThoughtEdge[]; index: number }[] = [];
+    function enter(node: ThoughtNode) {
+      visited.add(node.id);
+      const incoming = incomingByTarget.get(node.id) ?? [];
+      if (!structuralOnly && incoming.length > 1) {
+        // Stable sort preserves canvas order on ties. A two-way shortcut
+        // between siblings must not pull a later input ahead of its turn.
+        incoming.sort((a, b) =>
+          (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
+        for (const edge of incoming) {
+          if (!visited.has(edge.source) && !pendingInputs.has(edge.source) && isFullContextEdge(edge)) {
+            pendingInputs.set(edge.source, edge);
+          }
+        }
+      }
+      stack.push({ node, incoming, index: 0 });
     }
-    for (const edge of incoming) {
-      visitedEdgeIds.add(edge.id);
-      walkUp(edge.source);
+    for (const id of roots) {
+      const root = byId.get(id);
+      if (!root || visited.has(id)) continue;
+      enter(root);
+      while (stack.length) {
+        const frame = stack[stack.length - 1];
+        const edge = frame.incoming[frame.index++];
+        if (!edge) {
+          ordered.add(frame.node);
+          stack.pop();
+          continue;
+        }
+        if (structuralOnly && !isStructuralEdge(edge)) continue;
+        const source = byId.get(edge.source);
+        if (!source) continue;
+        visitedEdgeIds.add(edge.id);
+        const pending = pendingInputs.get(source.id);
+        if (pending && pending !== edge && isBidirectionalEdge(edge)) continue;
+        if (referenceRangeHandle(edge, frame.node)) continue;
+        if (isSingleNodeReference(edge)) references.add(source);
+        else if (!visited.has(source.id)) enter(source);
+        else if (!ordered.has(source) && isStructuralEdge(edge)) reorder = true;
+      }
     }
-    ordered.push(node);
+    return ordered;
   }
 
-  for (const id of starts) walkUp(id);
-  return { ordered, visitedEdgeIds };
+  let ordered = postOrder(starts, false);
+  // A shortcut through a peer can reach a successor before its parent.
+  // Keep the discovered priority, but settle directional dependencies first.
+  if (reorder) ordered = postOrder(Array.from(ordered, node => node.id), true);
+  const leaves = [...references].filter(node => !ordered.has(node));
+  return { ordered: [...leaves, ...ordered], visitedEdgeIds };
 }
-
-const CONTENT_KINDS = new Set(['markdown', 'file', 'link']);
 
 /** A conversation starts wherever the current graph has no structural input. */
 export function isConversationStart(nodeId: string, edges: ThoughtEdge[]): boolean {
@@ -155,10 +247,14 @@ export function isSingleNodeReference(edge: ThoughtEdge): boolean {
 export interface ContextReference {
   source: ThoughtNode;
   edge: ThoughtEdge;
+  /** A missing or disabled range never falls back to the whole source. */
+  rangeHandle?: string;
+  /** Shared by readers of this partition without a separate send request. */
+  rangeAttachments?: { excluded: ReadonlySet<string>; included: ReadonlySet<string> };
 }
 
 export interface ContextPartition {
-  /** Structural routes used to assemble the context, including archived bridges. */
+  /** Full-context routes, including bidirectional and archived bridges. */
   structural: { ordered: ThoughtNode[]; visitedEdgeIds: Set<string> };
   /** Content nodes (Markdown / files / links) feeding this context. */
   materials: ThoughtNode[];
@@ -166,7 +262,7 @@ export interface ContextPartition {
   materialReferences: ContextReference[];
   /** Dashed cross-links into the mainline, one reference block each. */
   references: ContextReference[];
-  /** Structural ancestors in chain order, the node itself last. */
+  /** Full turns in chain order, the node itself last. */
   mainline: ThoughtNode[];
 }
 
@@ -178,7 +274,7 @@ export interface ContextPartition {
  * Layers by HOW content enters (the One Rule, ordered):
  *   materials  — content nodes: background blocks with [Markdown]/[File] identity
  *   references — dashed edges: fenced [Reference] blocks of one turn
- *   mainline   — solid edges: the live conversation, strict chain order
+ *   mainline   — continuations and shared turns, respecting chain order
  * A reference never forwards its own references (one level of indirection).
  */
 export function partitionContext(
@@ -186,11 +282,16 @@ export function partitionContext(
   nodes: ThoughtNode[],
   edges: ThoughtEdge[],
 ): ContextPartition {
-  const structural = edges.filter(isStructuralEdge);
-  const crossLinks = edges.filter(isSingleNodeReference);
+  const byId = indexNodes(nodes);
+  const full: ThoughtEdge[] = [];
+  const crossLinks: ThoughtEdge[] = [];
+  for (const edge of edges) {
+    if (!carriesContext(edge)) continue;
+    if (isSingleNodeReference(edge) || referenceRangeHandle(edge, byId.get(edge.target))) crossLinks.push(edge);
+    else full.push(edge);
+  }
 
-  // Mainline: structural walk only (content ancestors pulled out as materials)
-  const ancestry = walkUpAncestors(nodeId, nodes, structural);
+  const ancestry = walkInputs(nodeId, byId, full);
   const structuralOrdered = ancestry.ordered;
   const materials: ThoughtNode[] = [];
   const mainline: ThoughtNode[] = [];
@@ -203,16 +304,16 @@ export function partitionContext(
   const references: ContextReference[] = [];
   const materialReferences: ContextReference[] = [];
   const seenRefSources = new Set<string>();
-  const seenChapters = new Set<string>();
+  const seenRanges = new Set<string>();
   for (const edge of crossLinks) {
-    if (!mainlineIds.has(edge.target)) continue;
-    const source = nodes.find((n) => n.id === edge.source);
+    if (!mainlineIds.has(edge.target) || edge.source === nodeId) continue;
+    const source = byId.get(edge.source);
     if (!source) continue;
-    const chapter = chapterReferenceHandle(edge);
-    if (chapter) {
-      const key = JSON.stringify([source.id, chapter]);
-      if (!seenChapters.has(key)) references.push({ source, edge });
-      seenChapters.add(key);
+    const rangeHandle = referenceRangeHandle(edge, byId.get(edge.target));
+    if (rangeHandle) {
+      const key = JSON.stringify([source.id, rangeHandle]);
+      if (!seenRanges.has(key)) references.push({ source, edge, rangeHandle });
+      seenRanges.add(key);
       continue;
     }
     if (mainlineIds.has(edge.source) || seenRefSources.has(edge.source)) continue;
@@ -224,6 +325,17 @@ export function partitionContext(
       continue;
     }
     references.push({ source, edge });
+  }
+
+  // Exports, summaries and context focus read excerpts independently of the
+  // prompt compiler. Carry the destination's attachment choices with them.
+  if (seenRanges.size) {
+    const excluded = new Set([...materials, ...mainline].flatMap(n => n.data.excludedAttachmentIds ?? []));
+    const included = new Set(byId.get(nodeId)?.data.includedAttachmentIds);
+    if (excluded.size || included.size) {
+      const rangeAttachments = { excluded, included };
+      for (const ref of references) if (ref.rangeHandle) ref.rangeAttachments = rangeAttachments;
+    }
   }
 
   return { structural: ancestry, materials, materialReferences, references, mainline };
@@ -238,7 +350,7 @@ export function getContextPath(
 ): ThoughtNode[] {
   const { materials, references, mainline } = partitionContext(nodeId, nodes, edges);
   const seen = new Set<string>();
-  const sources = wholeNodesOnly ? references.filter(ref => !chapterReferenceHandle(ref.edge)) : references;
+  const sources = wholeNodesOnly ? references.filter(ref => !ref.rangeHandle) : references;
   return [...materials, ...sources.map(ref => ref.source), ...mainline].filter((node) => {
     if (seen.has(node.id)) return false;
     seen.add(node.id);
@@ -268,8 +380,8 @@ export function branchDeletionScope(rootId: string, nodes: ThoughtNode[], edges:
   if (!eligible.has(rootId)) return { ids, retained: 0 };
 
   const outgoing = new Map<string, ThoughtEdge[]>();
-  for (const edge of edges) {
-    if (!carriesContext(edge) || !eligible.has(edge.source) || !eligible.has(edge.target)) continue;
+  for (const edge of directedContextEdges(edges)) {
+    if (!eligible.has(edge.source) || !eligible.has(edge.target)) continue;
     const list = outgoing.get(edge.source) ?? [];
     list.push(edge);
     outgoing.set(edge.source, list);
@@ -280,8 +392,12 @@ export function branchDeletionScope(rootId: string, nodes: ThoughtNode[], edges:
     for (const edge of outgoing.get(id) ?? []) if (isStructuralEdge(edge)) ids.add(edge.target);
   }
 
+  // A material receives context without becoming part of the upstream
+  // conversation's lifetime. Keep it and its downstream paths unless the
+  // user explicitly chose that material as the deletion root.
+  const keep = new Set(nodes.filter(n => n.id !== rootId && ids.has(n.id) && CONTENT_KINDS.has(n.data.stepKind ?? ''))
+    .map(n => n.id));
   // External references also supply context, but never expand the deletion.
-  const keep = new Set<string>();
   for (const [source, links] of outgoing) {
     if (ids.has(source)) continue;
     for (const { target } of links) if (target !== rootId && ids.has(target)) keep.add(target);

@@ -5,8 +5,8 @@
 // context for selection when the compiled context itself is out of reach
 // (agents, older nodes) or too large to resend.
 import type { ThoughtNode, ThoughtEdge } from '../types';
-import { chapterReferenceHandle, isStructuralEdge, partitionContext } from './graph';
-import { rulerChapterExcerpt } from './overview-ruler';
+import { isStructuralEdge, partitionContext, type ContextReference } from './graph';
+import { referenceExcerpt } from './overview-ruler';
 import { levelText } from './ladder-core';
 import { requestLocalLadder } from './local-ladder-cache';
 import { activeSummary, activeTopic, countTokens } from '../utils';
@@ -34,13 +34,14 @@ export function ladderContextFor(nodeId: string, nodes: ThoughtNode[], edges: Th
   const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
   const parentAnswer = parent && !parent.data.stepKind ? (parent.data.responses?.[parent.data.responseIndex] ?? parent.data.response) || undefined : undefined;
   const lines: string[] = [];
-  const ordered: { source: ThoughtNode; edge?: ThoughtEdge }[] = [
+  const ordered: ({ source: ThoughtNode } | ContextReference)[] = [
     ...materials.map(source => ({ source })), ...references, ...mainline.map(source => ({ source })),
   ];
-  for (const { source: n, edge } of ordered) {
+  for (const entry of ordered) {
+    const n = entry.source;
     if (n.id === nodeId || n.data.archived) continue;
-    const handle = edge && chapterReferenceHandle(edge);
-    const line = handle ? rulerChapterExcerpt(n.data, handle)?.slice(0, 600) : stepLine(n, n.id === parentId);
+    const line = 'rangeHandle' in entry && entry.rangeHandle
+      ? referenceExcerpt(entry)?.slice(0, 600) : stepLine(n, n.id === parentId);
     if (line) lines.push(line);
   }
   while (lines.length > 1 && countTokens(lines.join('\n')) > budgetTokens) lines.shift();

@@ -13,8 +13,8 @@ In the Windows and Linux desktop app, tap `Alt` to show the menu bar and `Esc` t
 | Regenerate selected node | `R` | `R` |
 | Move through connected nodes | Arrow keys | Arrow keys |
 | Step out of the current layer | `Esc` | `Esc` |
-| Delete selected wires or a multi-node selection | `Delete` / `Backspace` | `Delete` / `Backspace` |
+| Request deletion of selected nodes, wires or frames | `Delete` / `Backspace` | `Delete` / `Backspace` |
 
-Arrow keys follow structural wires only. Deletion applies to selected wires or a selection of more than one node; deleting a single node uses its node action. When a text field is active, normal text-editing behavior takes priority.
+When navigating between nodes, arrow keys follow structural wires only. After you click an edge or corner of a node, frame or selection rectangle, arrow keys adjust its size. `Delete` or `Backspace` asks you to confirm deletion of the current selection, even for a single object. Press `Esc` to cancel. Deleting a node removes its connections and keeps unselected downstream nodes. Text fields take priority while you type.
 
 You can paste copied nodes into the same canvas or switch to another canvas and paste there. The copies keep their relative positions and connections between copied nodes. Each paste is one undo step.

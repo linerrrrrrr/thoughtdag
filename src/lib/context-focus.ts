@@ -1,5 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
-import { isStructuralEdge, partitionContext } from './graph';
+import { directedContextEdges, isFullContextEdge, partitionContext, referenceRangeHandle } from './graph';
+import { referenceExcerpt } from './overview-ruler';
 
 /** Read-only canvas focus for the union of each selected node's context. */
 export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNode[], edges: ThoughtEdge[]) {
@@ -11,9 +12,9 @@ export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNo
   const ctx = new Set<string>();
   const pathEdgeIds = new Set<string>();
   const refEdgeIds = new Set<string>();
-  const structural = edges.filter(isStructuralEdge);
+  const full = directedContextEdges(edges.filter(edge => isFullContextEdge(edge) && !referenceRangeHandle(edge, byId.get(edge.target))));
   const outgoing = new Map<string, ThoughtEdge[]>();
-  for (const edge of structural) {
+  for (const edge of full) {
     const list = outgoing.get(edge.source) ?? [];
     list.push(edge);
     outgoing.set(edge.source, list);
@@ -29,20 +30,20 @@ export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNo
       if (!node.data.archived && !targets.has(node.id)) ctx.add(node.id);
     }
     for (const ref of [...part.references, ...part.materialReferences]) {
-      if (ref.source.data.archived) continue;
+      if (ref.source.data.archived || (ref.rangeHandle && !referenceExcerpt(ref))) continue;
       if (!targets.has(ref.source.id)) ctx.add(ref.source.id);
       refEdgeIds.add(ref.edge.id);
       // A reference to an archived intermediate still feeds the target.
       contributors.add(ref.edge.target);
     }
 
-    // Keep only structural routes from a contributing node or reference to
+    // Keep only full routes from a contributing node or reference to
     // this target. Reference edges themselves are never traversed upstream.
     const visited = new Set<string>();
     const pending = [...contributors];
     while (pending.length) {
       const source = pending.pop()!;
-      if (visited.has(source)) continue;
+      if (source === id || visited.has(source)) continue;
       visited.add(source);
       for (const edge of outgoing.get(source) ?? []) {
         if (!ancestry.visitedEdgeIds.has(edge.id)) continue;
@@ -52,7 +53,7 @@ export function contextFocusForSelection(selectedIds: string[], nodes: ThoughtNo
     }
   }
 
-  const downOut = structural.filter(edge => targets.has(edge.source));
+  const downOut = full.filter(edge => targets.has(edge.source));
   return { targets, ctx, pathEdgeIds, refEdgeIds,
     down: new Set(downOut.map(edge => edge.target)), downEdgeIds: new Set(downOut.map(edge => edge.id)) };
 }

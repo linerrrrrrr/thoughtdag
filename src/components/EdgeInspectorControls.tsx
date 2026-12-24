@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { EdgeEditSettings } from '../lib/edge-edit';
+import { EDGE_RELATIONS, type EdgeEditSettings } from '../lib/edge-edit';
 import { useT } from '../i18n';
 
 const routes = [
@@ -12,14 +12,16 @@ const relationCopy = {
   continue: ['edgeEditor.continue', 'edgeEditor.continueHint'],
   reference: ['edgeEditor.reference', 'edgeEditor.referenceHint'],
   association: ['edgeEditor.association', 'edgeEditor.associationHint'],
-  material: ['edgeEditor.material', 'edgeEditor.materialHint'],
+  bidirectional: ['edgeEditor.bidirectional', 'edgeEditor.bidirectionalHint'],
+  chapter: ['edgeEditor.chapter', 'edgeEditor.chapterHint'],
+  excerpt: ['edgeEditor.excerpt', 'edgeEditor.excerptHint'],
 } as const;
 
-export function EdgeRelationOptions({ value, choices = ['continue', 'reference', 'association'], materialInput = false,
+export function EdgeRelationOptions({ value, choices = EDGE_RELATIONS, rangeKind,
   canContinue = true, batch = false, onChange }: {
   value: Relation | '';
   choices?: readonly Relation[];
-  materialInput?: boolean;
+  rangeKind?: 'chapter' | 'excerpt';
   canContinue?: boolean;
   batch?: boolean;
   onChange: (value: Relation) => void;
@@ -28,7 +30,7 @@ export function EdgeRelationOptions({ value, choices = ['continue', 'reference',
   const name = useId();
   return <div className="edge-inspector-relations">
     {choices.map(relation => {
-      const [label, hint] = relationCopy[materialInput && relation !== 'association' ? 'material' : relation];
+      const [label, hint] = relationCopy[rangeKind && relation === 'reference' ? rangeKind : relation];
       const disabled = relation === 'continue' && !canContinue;
       return <label key={relation} className="edge-inspector-relation"
         data-selected={value === relation} data-disabled={disabled}>

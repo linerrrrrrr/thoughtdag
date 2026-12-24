@@ -63,7 +63,8 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const relatedByParent = new Map<string, Set<ThoughtNode>>();
   for (const edge of edges) {
     const child = readableNodes.get(edge.target);
-    if (!child || child.data.digestOf || !isStructuralEdge(edge)) continue;
+    if (!child || child.data.digestOf || isContentKind(child.data.stepKind) || isRunnableKind(child.data.stepKind)
+      || !isStructuralEdge(edge)) continue;
     const related = relatedByParent.get(edge.source) ?? new Set<ThoughtNode>();
     related.add(child);
     relatedByParent.set(edge.source, related);

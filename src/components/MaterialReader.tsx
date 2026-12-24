@@ -17,11 +17,11 @@ import { questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
 import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, PanelLeft, RefreshCw, ScanText, Send, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
-import type { Attachment, ThoughtNode } from '../types';
+import { isRunnableKind, type Attachment, type ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useUiStore, toast } from '../lib/ui-store';
 import { useModels } from '../lib/use-models';
-import { generateDigest, recognitionPageCount, recognizePdfPages, spawnContentNode, extractImage } from '../lib/content';
+import { generateDigest, isContentKind, recognitionPageCount, recognizePdfPages, spawnContentNode, extractImage } from '../lib/content';
 import { effectiveNodeGeometry, newNodeWidth } from '../lib/node-geometry';
 import { isStructuralEdge } from '../lib/graph';
 import { AnswerMarkdown, Markdown } from './Markdown';
@@ -693,7 +693,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const nodes = useStore((s) => s.nodes);
   const children = useMemo(() => {
     const ids = edges.filter((e) => e.source === node.id && isStructuralEdge(e)).map((e) => e.target);
-    return nodes.filter((n) => ids.includes(n.id));
+    return nodes.filter((n) => ids.includes(n.id) && !isContentKind(n.data.stepKind) && !isRunnableKind(n.data.stepKind));
   }, [edges, nodes, node.id]);
 
   // the guided digest lives on the canvas as a child node (One Rule: wire
@@ -750,7 +750,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
       const kids = edges
         .filter((e) => e.source === cur!.id && isStructuralEdge(e))
         .map((e) => byId.get(e.target))
-        .filter((n): n is ThoughtNode => !!n);
+        .filter((n): n is ThoughtNode => !!n && !isContentKind(n.data.stepKind) && !isRunnableKind(n.data.stepKind));
       cur = kids.length === 1 ? kids[0] : undefined;
     }
     return chain.map(turn => ({ ...turn, questions: questionPassages(turn.data), marks: visibleHighlights(turn.data) }));

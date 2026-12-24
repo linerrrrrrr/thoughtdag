@@ -7,7 +7,7 @@ import { activeSummary, countTokens, generateId } from '../utils';
 import type { ThoughtNode, ThoughtEdge, ThoughtData, Highlight } from '../types';
 import { rulerSourceHandle } from './edge-anchors';
 import { currentHighlights } from './question-passages';
-import { edgeRelation, isStructuralEdge } from './graph';
+import { edgeRelation, isStructuralEdge, referenceRangeHandle } from './graph';
 
 // Condense v4: the COPY-TREE model.
 //
@@ -282,7 +282,10 @@ export function buildCondensedCopy(segments: CondenseSegment[], distillates: str
   for (const e of edges) {
     const s = idMap.get(e.source), t2 = idMap.get(e.target);
     if (!s || !t2 || s === t2) continue;
-    const mark = rulerSourceHandle(e.sourceHandle);
+    // A new distillate cannot stand in for the original selected passage.
+    const range = referenceRangeHandle(e, segOf.has(e.source) ? nodes.find(n => n.id === e.target) : undefined);
+    if (range && segOf.has(e.source)) continue;
+    const mark = range ?? rulerSourceHandle(e.sourceHandle);
     const preservedMark = segOf.has(e.source) ? undefined : mark;
     const key = JSON.stringify([s, t2, preservedMark, edgeRelation(e)]);
     if (seen.has(key)) continue;

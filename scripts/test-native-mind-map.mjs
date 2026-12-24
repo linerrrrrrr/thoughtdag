@@ -55,7 +55,7 @@ try {
         id: n.id, name: n.data.question, ...n.position, width: n.width, height: n.height, ...n.data.mindMap,
       })),
       cards: nodes.filter(n => !n.data.mindMap).map(n => [n.id, n.data.question, n.position]),
-      wires: edges.map(e => [e.id, e.source, e.target, !!e.data?.mindMap, !!e.data?.isAssociation]),
+      wires: edges.map(e => [e.id, e.source, e.target, !!e.data?.mindMap, !!e.data?.isBidirectional, !!e.data?.isAssociation]),
     };
   });
   const before = await graph();
@@ -98,11 +98,21 @@ try {
   const initial = await graph();
   assert.deepEqual(initial.topics.map(n => n.name), ['Strategy', 'Volatility', 'Momentum', 'Past returns']);
   assert.equal(initial.wires.length, 4);
-  assert(initial.wires.slice(1).every(e => e[3] && e[4]));
+  assert(initial.wires.slice(1).every(e => e[3] && e[4] && !e[5]));
   assert.deepEqual(initial.cards, before.cards);
   assert.deepEqual(initial.wires[0], before.wires[0]);
   const [root, first, second, leaf] = initial.topics;
   assert.equal(await page.locator('.react-flow__node [data-mindmap-topic]').count(), 4);
+  const branchTips = page.locator('[data-mindmap-edge] [data-edge-end="source"]');
+  await branchTips.nth(2).waitFor({ state: 'attached' });
+  const spacing = await branchTips.evaluateAll((tips, ids) => {
+    const points = tips.filter(tip => ids.includes(tip.closest('[data-graph-edge]').dataset.graphEdge)).map(tip => {
+      const m = tip.getCTM();
+      return [m.e, m.f];
+    });
+    return points.length === 2 ? Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) : 0;
+  }, initial.wires.filter(wire => wire[1] === root.id).map(wire => wire[0]));
+  assert.ok(spacing > 12, 'Parent-facing arrows must clear each other and the fold control');
   await page.locator('[data-topic-layout="both"]').click();
   await page.waitForFunction(id => {
     const box = document.querySelector('[data-mindmap-topic][data-node-id="' + id + '"]')?.getBoundingClientRect();
@@ -152,7 +162,7 @@ try {
   await edit('Risk');
   const extra = await graph();
   assert.equal(extra.topics.length, 5);
-  assert.deepEqual(extra.wires.at(-1).slice(1), [first.id, extra.topics[4].id, true, true]);
+  assert.deepEqual(extra.wires.at(-1).slice(1), [first.id, extra.topics[4].id, true, true, false]);
   console.log('PASS cancel rename and drag from port to empty canvas');
   await action('detach');
   const detached = await graph();
@@ -176,11 +186,36 @@ try {
   };
   await connect(root.id, page.locator('.react-flow__node[data-id="b"]'));
   const mixed = await graph();
-  assert.deepEqual(mixed.wires.at(-1).slice(1), [root.id, 'b', false, true]);
+  assert.deepEqual(mixed.wires.at(-1).slice(1), [root.id, 'b', false, false, true]);
   assert.deepEqual(mixed.cards, before.cards);
+  const contexts = await page.evaluate(async leafId => {
+    const { buildQuestionContext } = await import('/src/store/context-builder.ts');
+    const { applyBatchEdgeSettings } = await import('/src/lib/edge-edit.ts');
+    const { nodes, edges } = window.__store.getState();
+    const read = (id, links) => buildQuestionContext(nodes.find(n => n.id === id), nodes, links, [], false)
+      .messages.map(m => m.content).join('\n');
+    const result = { visual: read('b', edges) };
+    for (const relation of ['reference', 'continue', 'bidirectional']) {
+      const edited = applyBatchEdgeSettings(nodes, edges, [edges.at(-1).id], { relation });
+      if (!edited.ok) throw Error(edited.error);
+      result[relation] = read('b', edited.edges);
+      result[relation + 'Back'] = read(leafId, edited.edges);
+    }
+    return result;
+  }, leaf.id);
+  assert.doesNotMatch(contexts.visual, /Strategy|Volatility|Momentum|Past returns/);
+  assert.match(contexts.reference, /Strategy/);
+  assert.doesNotMatch(contexts.reference, /Volatility|Momentum|Past returns/);
+  for (const name of ['Strategy', 'Volatility', 'Momentum', 'Past returns']) {
+    for (const text of [contexts.continue, contexts.bidirectional]) assert.equal(text.split(name).length, 2, name);
+  }
+  assert.doesNotMatch(contexts.continueBack, /Compare the baseline/);
+  assert.match(contexts.bidirectionalBack, /Compare the baseline/);
+  assert.doesNotMatch(contexts.bidirectionalBack, /Past returns/);
+  console.log('PASS a mixed connection can isolate, quote or share map context in either direction');
   await connect(second.id, topic(first.id));
   const joined = await graph();
-  assert.deepEqual(joined.wires.at(-1).slice(1), [second.id, first.id, true, true]);
+  assert.deepEqual(joined.wires.at(-1).slice(1), [second.id, first.id, true, true, false]);
   assert.equal(joined.wires.length, mixed.wires.length);
   await connect(first.id, topic(root.id));
   assert.deepEqual((await graph()).wires, joined.wires);

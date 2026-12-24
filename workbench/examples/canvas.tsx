@@ -43,7 +43,7 @@ export const canvasExamples: Record<string, Example> = {
   CanvasWheelZoom: example(controls, '画布滚轮缩放', '将指针移到画布，按住 Ctrl 或 ⌘ 并滚动，观察节点和连线的缩放。', tool.WheelExample),
   ConnectionLayoutControls: example(edges, '连线接入方式', '对照端口与输入坞的图示，更改连线布局及附件显示。', ConnectionLayoutControls),
   ConnectionProperties: example(edges, '连线属性', '修改样例连线的标签、关系或走线方式，或定位其端点。', tool.EdgePropertiesExample),
-  EdgeRelationOptions: example(edges, '连线关系选项', '切换续接上文、单节点引用或仅关联，查看目标节点实际收到的前文。', tool.RelationExample, 'EdgeInspectorControls'),
+  EdgeRelationOptions: example(edges, '连线关系选项', '切换仅关联、单节点引用、续接上文或双向传递，查看目标节点实际收到的前文。', tool.RelationExample, 'EdgeInspectorControls'),
   EdgeRouteOptions: example(edges, '连线路径选项', '在曲线和正交折线两种走线方式之间切换。', tool.RouteExample, 'EdgeInspectorControls'),
   EdgeRoutingControls: example(edges, '连线路由设置', '调整路由方式、避障距离和曲率，检查预览与数值。', EdgeRoutingControls),
   EdgeCurvePreview: example(edges, '曲线转向预览', '拖动曲率滑块，对照路径与端点参考线。', tool.CurveExample),

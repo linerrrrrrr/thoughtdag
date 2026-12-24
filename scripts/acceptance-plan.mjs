@@ -19,7 +19,7 @@ export function uniqueChecks(checks) {
 // Browser tests that share APP_URL. File and document jobs provision separate
 // hosts on GitHub, so only the local runner shares its server with those tests.
 const browserChecks = [
-  'smoke', 'test:layout-visibility', 'test:canvas-type-ui', 'test:spacing-ui', 'test:design-ui',
+  'smoke', 'test-connection-pairs-ui.mjs', 'test:layout-visibility', 'test:canvas-type-ui', 'test:spacing-ui', 'test:design-ui',
   'test-attachment-menu-ui.mjs', 'test-question-draft-surfaces-ui.mjs', 'test-node-input-region-ui.mjs',
   'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
   'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
@@ -124,6 +124,8 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(hit(/^src\/components\/Selection(?:Inspector|SpringPad|ResizeControls)/,
     /^src\/lib\/(?:node-geometry|canvas-resize-gesture|selection-size-pad)/,
     /^scripts\/test-selection-properties/), 'test-selection-properties-ui.mjs');
+  add(hit(/^src\/(?:App\.tsx|lib\/(?:edge-|graph\.|mind-map\.)|store\/slices\/nodes\.|components\/(?:ContentNode|NodeConnectionHandles|ConnectionProperties))/,
+    /^scripts\/test-connection-pairs/), 'test-connection-pairs-ui.mjs');
   add(hit(/^src\/components\/ui\/GlobalTooltip/, /^scripts\/test-tooltip-/), 'test-tooltip-ui.mjs');
   add(hit(/^(?:src\/(?:lib\/.*deletion|store\/.*(?:graph|deletion)|components\/NodeContextMenu)|scripts\/test-node-deletion)/), 'test:node-deletion');
   add(hit(/^(?:src\/lib\/(?:edge-|arrange-selection)|src\/components\/(?:ThoughtEdgeView|Edge|Connection)|scripts\/test-edge-)/), 'test:edge-routing');

@@ -71,11 +71,11 @@ export function graphIdentities(nodes:ThoughtNode[], edges:ThoughtEdge[], paradi
   for (const edge of edges) {
     if (edge.hidden) continue;
     const relation = edgeRelation(edge);
-    const typeLabel = { association:'仅关联连线', reference:'单节点引用连线', continue:'续接上文连线' }[relation];
+    const typeLabel = { association:'纯视觉连线', bidirectional:'双向连线', reference:'单节点引用连线', continue:'续接上文连线' }[relation];
     const route = [edge.source,edge.target].map(id => {
       const node = index.nodes.get(id);
       return node ? node.title.slice(node.typeLabel.length + ' · '.length) : id;
-    }).join(relation === 'association' ? ' · ' : ' → ');
+    }).join(relation === 'association' ? ' · ' : relation === 'bidirectional' ? ' ↔ ' : ' → ');
     const name = edge.data?.label?.trim() || route;
     if (name !== route) endpoints.set(edge.id,route);
     index.edges.set(edge.id,{id:edge.id,kind:'edge',typeLabel,title:typeLabel + ' · ' + name,cardKey:'ThoughtEdgeView'});

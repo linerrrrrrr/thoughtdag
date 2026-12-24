@@ -6,7 +6,7 @@ import type {
 import { fragmentTag, sessionKey, urlArtifact, EXCERPT_CHARS } from '../events/project';
 import { THOUGHTDAG_MANIFEST } from '../events/manifests';
 import { normalizeConversationGraph } from '../normalize-graph';
-import { carriesContext } from '../graph';
+import { directedContextEdges, isSingleNodeReference } from '../graph';
 import { documentCopyText, isEditableDocument } from '../document-copy';
 import { formatAnchorPages } from '../pdf-mark';
 import { activeWebReferences } from '../web-references';
@@ -208,11 +208,13 @@ export function canvasToEvents(backup: CanvasBackup, opts: { file: string; sourc
   }
 
   // the wires: the only edges that compile
-  for (const e of backup.edges) {
-    if (!carriesContext(e) || !index.has(e.source) || !index.has(e.target)) continue;
+  const physical = new Set(backup.edges);
+  for (const e of directedContextEdges(backup.edges)) {
+    if (!index.has(e.source) || !index.has(e.target)) continue;
+    const direction = physical.has(e) ? 'edge' : 'reverse-edge';
     const ev: EdgeRecorded = {
-      id: `${sid}/edge:${e.id}`, kind: 'edge.recorded', sessionId: sid, source: src(e.id), ...OBS_FULL,
-      edgeType: 'context', via: e.data?.isCrossLink ? 'reference' : 'mainline', fromTurnId: turnIdOf(e.source), toTurnId: turnIdOf(e.target),
+      id: `${sid}/${direction}:${e.id}`, kind: 'edge.recorded', sessionId: sid, source: src(e.id), ...OBS_FULL,
+      edgeType: 'context', via: isSingleNodeReference(e) ? 'reference' : 'mainline', fromTurnId: turnIdOf(e.source), toTurnId: turnIdOf(e.target),
     };
     out.push(ev);
   }

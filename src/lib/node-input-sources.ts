@@ -1,6 +1,6 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { upstreamParts } from '../store/context-builder';
-import { carriesContext } from './graph';
+import { carriesContext, directedContextEdges } from './graph';
 import { isHighlightRulerHandle, overviewRulerMarks } from './overview-ruler';
 
 export function referencedHeading(node: ThoughtNode, handle: string | undefined) {
@@ -46,8 +46,7 @@ export function inputGraph({ nodes, edges }: { nodes: ThoughtNode[]; edges: Thou
     return previous;
   }
   const incoming = new Map<string, ThoughtEdge[]>();
-  for (const edge of edges) {
-    if (!carriesContext(edge)) continue;
+  for (const edge of directedContextEdges(edges)) {
     const list = incoming.get(edge.target);
     if (list) list.push(edge);
     else incoming.set(edge.target, [edge]);

@@ -6,7 +6,7 @@ import { shownGuidance } from './prompt-queue/canvas-data';
 import { countTokens } from '../utils';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
-import { carriesContext, chapterReferenceHandle } from './graph';
+import { carriesContext, chapterReferenceHandle, isBidirectionalEdge, referenceRangeHandle } from './graph';
 import { linkedHighlight } from './overview-ruler';
 import { DEFAULT_HIGHLIGHT_PROMPT, highlightPromptFor } from './highlight-prompt';
 
@@ -163,19 +163,24 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
         ? n.data.excludedAttachmentIds : undefined,
       attachments: (n.data.attachments ?? []).map(attachmentSnapshot),
     }));
-  const byId = new Map(nodes.map(node => [node.id, node.data]));
+  const byId = new Map(nodes.map(node => [node.id, node]));
   const edgePart = edges.filter(carriesContext)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((e) => {
-      const source = byId.get(e.source);
-      const highlightHandle = source && linkedHighlight(source, e)?.id;
-      const target = highlightHandle && byId.get(e.target);
-      const prompt = target ? highlightPromptFor(target, e) : undefined;
+      const source = byId.get(e.source)?.data;
+      const target = byId.get(e.target);
+      const range = referenceRangeHandle(e, target);
+      const chapterHandle = chapterReferenceHandle(e);
+      const highlightHandle = chapterHandle ? undefined : range ?? (source && linkedHighlight(source, e)?.id);
+      const prompt = !range && highlightHandle && target ? highlightPromptFor(target.data, e) : undefined;
       return {
         source: e.source,
         target: e.target,
         isCrossLink: e.data?.isCrossLink || undefined,
-        chapterHandle: chapterReferenceHandle(e),
+        isBidirectional: isBidirectionalEdge(e) || undefined,
+        contextOrder: e.data?.contextOrder,
+        reverseContextOrder: isBidirectionalEdge(e) ? e.data?.reverseContextOrder : undefined,
+        chapterHandle,
         highlightHandle,
         highlightPrompt: prompt !== DEFAULT_HIGHLIGHT_PROMPT ? prompt : undefined,
       };
@@ -226,7 +231,7 @@ export async function compileContextBundle(
       selection: src.chapterHandle
         ? { mode: 'section', reason: 'heading-reference', source_handle: src.chapterHandle }
         : src.highlightHandle
-          ? { mode: 'section', reason: 'branch-highlight', source_handle: src.highlightHandle }
+          ? { mode: 'section', reason: src.layer === 'reference' ? 'highlight-reference' : 'branch-highlight', source_handle: src.highlightHandle }
           : { mode: 'full', reason: `structural-${src.layer}` },
     };
   });

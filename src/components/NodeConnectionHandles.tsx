@@ -32,17 +32,16 @@ export function PromptQueueSourceHandle({ ownerId, side, style, className, ...pr
 }
 
 /** Canvas geometry chooses where to draw each role; the edge owns its context semantics. */
-export default function NodeConnectionHandles({ id, isTargetAllowed = true, muted = false, large = false, centered = false, queueEntry = false }: {
+export default function NodeConnectionHandles({ id, muted = false, large = false, centered = false, queueEntry = false }: {
   id: string;
-  isTargetAllowed?: boolean;
   muted?: boolean;
   large?: boolean;
   centered?: boolean;
   queueEntry?: boolean;
 }) {
   const layout = useContext(CanvasConnectionLayout);
-  const eligible = useFlowStore(state => supportsFixedPorts(state.nodeLookup.get(id)?.data.stepKind));
-  const fixed = layout && eligible ? fixedConnectionSides(layout) : undefined;
+  const kind = useFlowStore(state => state.nodeLookup.get(id)?.data.stepKind);
+  const fixed = layout && supportsFixedPorts(kind) ? fixedConnectionSides(layout) : undefined;
   const connections = useNodeConnections({ id });
   const height = useFlowStore((state) => {
     const node = state.nodeLookup.get(id);
@@ -54,7 +53,7 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
   const connectingMark = useFlowStore(state => state.connection.inProgress ? rulerSourceHandle(state.connection.fromHandle.id) : undefined);
   const running = queueEntry && connectable;
   const updateNodeInternals = useBatchedNodeInternals();
-  const offset = centered ? height / 2 : sideAnchorOffset(height);
+  const offset = centered ? '50%' : sideAnchorOffset(height);
   const incoming = new Set(connections.filter((edge) => edge.target === id).map((edge) => handleSide(edge.targetHandle)));
   const outgoing = new Set(connections.filter(edge => edge.source === id && !rulerSourceHandle(edge.sourceHandle)).map(edge => handleSide(edge.sourceHandle)));
   const naturalOutput = outgoing.values().next().value ?? (horizontal ? 'right' : 'bottom');
@@ -71,7 +70,7 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
   });
   const sourceSides = fixed ? (running && fixed.source !== 'right' ? [fixed.source, 'right' as const] : [fixed.source]) : SIDES;
   return <>
-    {layout === 'dock' && fixed && isTargetAllowed && (
+    {layout === 'dock' && !kind && (
       <span aria-hidden="true" className="node-input-stem" style={{ top: offset }} />
     )}
     {sourceSides.map(side => {
@@ -84,7 +83,7 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
         ? <PromptQueueSourceHandle key={`out-${side}`} {...props} ownerId={id} side={side} />
         : <Handle key={`out-${side}`} {...props} data-connection-side={side} data-connection-role="source" />;
     })}
-    {isTargetAllowed && (fixed ? [fixed.target] : SIDES).map((side) => <Handle key={`in-${side}`} type="target" position={POSITIONS[side]} id={anchorHandle('target', side)}
+    {(fixed ? [fixed.target] : SIDES).map((side) => <Handle key={`in-${side}`} type="target" position={POSITIONS[side]} id={anchorHandle('target', side)}
       className={`${common} tdag-input-port ${fixed || incoming.has(side) ? 'tdag-port-used' : 'tdag-port-candidate'} ${candidateTargets ? 'tdag-port-receiving' : ''}`}
       style={positioning(side)} isConnectable={connectable} isConnectableStart={false} isConnectableEnd={candidateTargets}
       data-connection-side={side} data-connection-role="target" data-fixed-input={fixed ? true : undefined}
@@ -93,10 +92,8 @@ export default function NodeConnectionHandles({ id, isTargetAllowed = true, mute
     {!fixed && <>
       <Handle type="source" position={Position.Bottom} id="continue" className="tdag-legacy-port" isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
       <Handle type="source" position={Position.Right} id="branch" className="tdag-legacy-port" style={{ top: offset }} isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
-      {isTargetAllowed && <>
-        <Handle type="target" position={Position.Top} id="top" className="tdag-legacy-port" isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
-        <Handle type="target" position={Position.Left} id="left" className="tdag-legacy-port" style={{ top: offset }} isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
-      </>}
+      <Handle type="target" position={Position.Top} id="top" className="tdag-legacy-port" isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
+      <Handle type="target" position={Position.Left} id="left" className="tdag-legacy-port" style={{ top: offset }} isConnectable={false} isConnectableStart={false} isConnectableEnd={false} />
     </>}
   </>;
 }

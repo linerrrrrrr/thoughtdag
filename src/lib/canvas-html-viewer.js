@@ -46,6 +46,8 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
   });
   const byElement = new Map(boxes.map(box => [box.el, box]));
   const redrawEdges = bindOfflineEdges(flow, world);
+  // Folded topics have no measured ports until the standalone file opens.
+  if (world.querySelector('[data-export-static-topic]')) redrawEdges(boxes);
   const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
   let right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
   const shells = new Set(world.querySelectorAll('[data-node-detail-level][data-type-surface="canvas-geometry"]'));

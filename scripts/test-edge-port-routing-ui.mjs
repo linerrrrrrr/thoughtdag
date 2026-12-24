@@ -280,6 +280,134 @@ try {
   record('resized', await geometry());
   await page.screenshot({ path: `${output}/drag-and-resize.png` });
   check('resizing a node reconciles the actual handle measurement without crossing a card');
+  await page.evaluate(() => {
+    const state = window.__store.getState();
+    state.setSelectedNodeIds([]);
+    const edges = state.edges.map(edge => ({ ...edge, data: {
+      isBidirectional: true, contextOrder: 0, reverseContextOrder: edge.id === 'download' ? 1 : 0,
+    } }));
+    edges.push({ ...edges[0], id: 'extra', source: 'neighbor', target: 'target', data: { contextOrder: 1 } });
+    window.__store.setState({ edges });
+  });
+  await settle();
+  for (const [id, order] of [['source', 2], ['target', 1]]) {
+    await page.evaluate(id => window.__contextInspection.getState().trace(id, 'download'), id);
+    await page.locator('[data-graph-edge="download"][data-context-edge-active]').waitFor({ state: 'attached' });
+    await page.locator(`[data-context-edge-id="download"][data-merge-order="${order}"]`).waitFor({ state: 'attached' });
+  }
+  const assertDirections = async edge => {
+    const directions = await edge.evaluate(group => {
+      const path = group.querySelector('.react-flow__edge-path');
+      const length = path.getTotalLength();
+      return [...group.querySelectorAll('[data-edge-direction]')].map(arrow => {
+        const matrix = path.getScreenCTM().inverse().multiply(arrow.getScreenCTM());
+        const start = arrow.dataset.edgeEnd === 'source';
+        let closest = Infinity, projection;
+        for (let i = 0; i < 500; i++) {
+          const distance = length * (start ? i : 1000 - i) / 1000;
+          const p = path.getPointAtLength(distance), gap = Math.hypot(p.x - matrix.e, p.y - matrix.f);
+          if (gap >= closest) continue;
+          closest = gap;
+          const next = path.getPointAtLength(distance + (start ? -1 : 1));
+          projection = (next.x - p.x) * matrix.a + (next.y - p.y) * matrix.b;
+        }
+        return closest < length / 1000 && projection > 0 ? arrow.dataset.edgeEnd : 'misdirected';
+      }).sort();
+    });
+    assert.deepEqual(directions, ['source', 'target']);
+  };
+  await assertDirections(page.locator('[data-graph-edge="download"]'));
+  check('a two-way edge points toward both ends and inspection honors each end’s own merge order');
+
+  await page.evaluate(() => {
+    window.__contextInspection.getState().close();
+    const state = window.__store.getState();
+    const nodes = state.nodes.slice(0, 2).map((node, index) => ({
+      ...node, width: 184, height: 52, measured: undefined, position: { x: 720 + 294 * index, y: 560 },
+      data: { ...node.data, stepKind: 'markdown', mindMap: { color: '#7744dd', side: 'right' } },
+    }));
+    const edges = [{ ...state.edges[0], data: { mindMap: true, isAssociation: true }, style: { stroke: '#7744dd', strokeWidth: 3 } }];
+    window.__store.setState({ nodes, edges });
+  });
+  await settle();
+  const branch = page.locator('[data-mindmap-edge][data-edge-purpose="bidirectional"]');
+  await assertDirections(branch);
+  assert.equal(await branch.locator('.react-flow__edge-path').evaluate(path => path.style.stroke), 'rgb(119, 68, 221)');
+  await page.screenshot({ path: `${output}/mind-map-branch.png` });
+  check('legacy mind map branches keep their color and gain two directions on a single physical route');
+  await page.evaluate(() => {
+    const { nodes, edges } = window.__store.getState();
+    const material = (id, kind, x, y) => ({ ...nodes[0], id, width: 320, height: 220, measured: undefined,
+      position: { x, y }, data: { ...nodes[0].data, stepKind: kind, question: id, mindMap: undefined } });
+    const link = (source, target) => ({ id: source + '-' + target, type: 'smoothstep', source, target,
+      sourceHandle: 'branch', targetHandle: 'left', data: { isBidirectional: true } });
+    window.__store.setState({
+      nodes: [...nodes, material('note', 'markdown', 1400, 520), material('file', 'file', 930, 854),
+        material('snapshot', 'link', 1400, 854)],
+      edges: [...edges, link('target', 'note'), link('file', 'target'), link('note', 'snapshot'), link('snapshot', 'file')],
+    });
+  });
+  const attached = routes => {
+    assert.equal(routes.length, 5);
+    for (const route of routes) {
+      assert.ok(!route.absent, route.id + ' has a visible path');
+      near(route.start.x, route.sourceTip.x, route.id + ' starts at output x');
+      near(route.start.y, route.sourceTip.y, route.id + ' starts at output y');
+      near(route.end.x, route.targetTip.x, route.id + ' ends at input x');
+      near(route.end.y, route.targetTip.y, route.id + ' ends at input y');
+    }
+  };
+  for (const layout of [null, 'sidebar', 'dock', 'top']) {
+    await page.evaluate(layout => window.__portLayout.getState().setSettings({ enabled: !!layout, layout }), layout);
+    await settle();
+    const routes = await geometry();
+    attached(routes);
+    assert.equal(routes[0].sourceHandle, 'out-right');
+    assert.equal(routes[0].targetHandle, 'in-left');
+    if (layout) {
+      for (const route of routes.filter(route => route.id === 'note-snapshot' || route.id === 'snapshot-file')) {
+        assert.equal(route.sourceHandle, layout === 'top' ? 'out-bottom' : 'out-right');
+        assert.equal(route.targetHandle, layout === 'top' ? 'in-top' : 'in-left');
+      }
+    }
+  }
+  check('all material types receive wires; mixed topic connections and legacy handles follow the active layout');
+  await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id !== 'source'
+    ? node : { ...node, data: { ...node.data, mindMap: { ...node.data.mindMap, folded: true } } }) })));
+  await page.evaluate(() => window.__rf.setViewport({ x: -560, y: -360, zoom: 1 }, { duration: 0 }));
+  await settle();
+  assert.equal(await branch.count(), 0);
+  const foldedHtml = await page.evaluate(() => {
+    const { nodes, edges } = window.__store.getState();
+    return window.__portExport('折叠的思维导图', nodes, edges);
+  });
+  const foldedContext = await browser.newContext({ viewport: { width: 1440, height: 1040 }, offline: true });
+  const expanded = await foldedContext.newPage();
+  expanded.on('pageerror', error => errors.push('offline: ' + error.message));
+  await expanded.setContent(foldedHtml, { waitUntil: 'load' });
+  await expanded.evaluate(() => document.fonts.ready);
+  await expanded.waitForTimeout(300);
+  await expanded.screenshot({ path: `${output}/expanded-export.png` });
+  attached(await geometry(expanded));
+  assert.equal(await expanded.locator('[data-edge-direction]').count(), 10);
+  await foldedContext.close();
+  check('offline HTML restores folded branches, both directions of mixed connections and material input ports');
+  for (const [from, to] of [['source', 'file'], ['snapshot', 'source'], ['note', 'file']]) {
+    const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
+    await card(from).hover();
+    const output = await card(from).locator('[data-handleid="out-bottom"]').boundingBox();
+    const input = await card(to).locator('[data-handleid="in-top"]').boundingBox();
+    await page.mouse.move(output.x + output.width / 2, output.y + output.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(input.x + input.width / 2, input.y + input.height / 2, { steps: 18 });
+    await page.mouse.up();
+    await settle();
+    const added = await page.evaluate(([from, to]) =>
+      window.__store.getState().edges.find(edge => edge.source === from && edge.target === to), [from, to]);
+    assert.ok(added, `${from} can connect to the input port on ${to}`);
+    assert.equal(await page.locator(`[data-graph-edge="${added.id}"] .react-flow__edge-path`).count(), 1);
+  }
+  check('real fixed-port gestures connect topics and materials in either direction and between materials');
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   passed = true;
 } finally {

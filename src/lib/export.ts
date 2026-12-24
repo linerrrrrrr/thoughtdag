@@ -4,8 +4,8 @@ import { useStore, stripTransient } from '../store';
 import { getModelsOnce, reconcileModelId } from './use-models';
 import { useProjects, projectStorageKey, adoptImportedProject, switchProject } from '../store/projects';
 import { detectFormat, listConversations, type ImportableConversation } from './import-chat';
-import { chapterReferenceHandle, partitionContext } from './graph';
-import { rulerChapterExcerpt } from './overview-ruler';
+import { partitionContext } from './graph';
+import { referenceExcerpt } from './overview-ruler';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationEdge } from './normalize-graph';
 import { countTokens } from '../utils';
@@ -381,12 +381,12 @@ export function contextChainMarkdown(nodeId: string): string {
   const { nodes, edges } = useStore.getState();
   const { materials, references, mainline } = partitionContext(nodeId, nodes, edges);
   const entries: { node: ThoughtNode; excerpt?: string }[] = materials.map(node => ({ node }));
-  for (const { source: node, edge } of references) {
-    const chapter = chapterReferenceHandle(edge);
-    if (!chapter) entries.push({ node });
+  for (const ref of references) {
+    const node = ref.source;
+    if (!ref.rangeHandle) entries.push({ node });
     else {
-      const excerpt = rulerChapterExcerpt(node.data, chapter);
-      if (excerpt && !node.data.archived) entries.push({ node, excerpt });
+      const excerpt = referenceExcerpt(ref);
+      if (excerpt) entries.push({ node, excerpt });
     }
   }
   return markdownForEntries([...entries, ...mainline.map(node => ({ node }))], t('export.contextChain'));

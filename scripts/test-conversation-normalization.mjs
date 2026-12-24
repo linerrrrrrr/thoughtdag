@@ -11,6 +11,7 @@ try {
   await build({
     stdin: { contents: `export * from './lib/normalize-graph';
       export { isConversationStart } from './lib/graph';
+      export { healLegacyMarkdownEdges } from './lib/layout';
       export { buildContext } from './store/context-builder';`,
     resolveDir: join(process.cwd(), 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle,
@@ -22,11 +23,22 @@ try {
       }));
     } }],
   });
-  const { normalizeConversationGraph, isConversationStart, buildContext } = await import(pathToFileURL(bundle).href);
+  const { normalizeConversationGraph, isConversationStart, healLegacyMarkdownEdges, buildContext } = await import(pathToFileURL(bundle).href);
   const node = (id, extra = {}) => ({ id, type: 'thought', position: { x: 0, y: 0 }, data: {
     question: `Question ${id}`, response: `Answer ${id}`, responses: [`Answer ${id}`], responseIndex: 0,
     highlights: [], attachments: [], ...extra,
   } });
+  const origin = { runner: 'codex', sessionId: 'original', itemIds: [] };
+  const imported = [node('before', { importSource: origin }), node('annotation', { stepKind: 'markdown', importSource: origin }),
+    node('after', { importSource: origin }), node('outside')];
+  const incoming = { id: 'in', source: 'before', target: 'annotation' };
+  const onward = { id: 'out', source: 'annotation', target: 'after' };
+  const intentional = [{ ...incoming, id: 'reference', data: { isCrossLink: true } },
+    { ...incoming, id: 'manual', sourceHandle: 'continue', targetHandle: 'top' },
+    { ...incoming, id: 'external', source: 'outside' }];
+  assert.deepEqual(healLegacyMarkdownEdges(imported, [incoming, onward, ...intentional]),
+    [onward, ...intentional, { ...incoming, target: 'after' }]);
+  assert.deepEqual(healLegacyMarkdownEdges(imported, [incoming]), [incoming], 'preserve inputs without an imported onward turn');
   const saved = {
     nodes: [node('opening', { isRoot: false, rolePrompt: 'Old inherited role', roleMode: 'set-next' }), node('source', { isBranch: true }), node('target', {
       isRoot: true, isEvaluator: true, autoRerun: true, autoRerunRounds: 5, evaluatorTrigger: 'auto',
@@ -93,15 +105,20 @@ try {
     node('child', { stepKind: 'markdown', mindMap: { color: '#123456', folded: 'false', side: 'invalid' } }),
     node('unsafe', { stepKind: 'markdown', mindMap: { color: 'url(https://example.org)' } }),
     node('ordinary', { mindMap: style })];
-  const branch = { id: 'branch', source: 'map', target: 'child', data: { mindMap: true } };
+  const branch = { id: 'branch', source: 'map', target: 'child', data: { mindMap: true, isAssociation: true } };
   const restored = normalizeConversationGraph(JSON.parse(JSON.stringify({ nodes: topics, edges: [branch] })));
   assert.deepEqual(restored.nodes[0].data.mindMap, style);
   assert.deepEqual(restored.nodes[1].data.mindMap, { color: '#123456' });
   assert.equal(restored.nodes[2].data.mindMap, undefined);
   assert.equal(restored.nodes[3].data.mindMap, undefined);
-  assert.equal(restored.edges[0].data.isAssociation, true);
+  assert.deepEqual(restored.edges[0].data, { mindMap: true, isBidirectional: true });
+  assert.equal(normalizeConversationGraph(restored).edges[0], restored.edges[0]);
+  assert.equal(branch.data.isAssociation, true);
+  const mixed = { ...branch, data: { isAssociation: true } };
+  const shared = { ...branch, data: { isBidirectional: true, contextOrder: 1, reverseContextOrder: 2 } };
+  assert.deepEqual(normalizeConversationGraph({ nodes: topics, edges: [mixed, shared] }).edges, [mixed, shared]);
   assert.deepEqual(normalizeConversationGraph(restored), restored);
-  console.log('PASS topic metadata, color validation and visual-only branch restore');
+  console.log('PASS topic metadata, color validation and legacy two-way branch restore');
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }

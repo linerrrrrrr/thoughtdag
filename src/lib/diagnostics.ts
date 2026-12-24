@@ -1,6 +1,6 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
 import { countTokens } from '../utils';
-import { carriesContext, isSingleNodeReference, isStructuralEdge } from './graph';
+import { directedContextEdges, isHighlightRulerHandle, isSingleNodeReference, isStructuralEdge, referenceRangeHandle } from './graph';
 
 // Topology diagnostics: the whole-graph mirror (see TOPOLOGY_DIAGNOSTICS.md).
 // Tier 1 findings are deterministic (zero thresholds, zero false positives
@@ -56,11 +56,15 @@ export function runDiagnostics(nodes: ThoughtNode[], edges: ThoughtEdge[]): Find
   const findings: Finding[] = [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const structural = edges.filter(isStructuralEdge);
-  const references = edges.filter(isSingleNodeReference);
+  // A passage or a branch prompt has its own meaning even if a longer
+  // route also supplies the entire source. Never offer it for removal.
+  const scoped = (edge: ThoughtEdge) => referenceRangeHandle(edge, byId.get(edge.target)) || isHighlightRulerHandle(edge.sourceHandle);
+  const references = edges.filter(e => isSingleNodeReference(e) && !scoped(e));
   const structAdj = adjacency(structural);
 
   // ── Tier 1.1 residual solid edges: u→v shadowed by a longer solid path ──
   for (const e of structural) {
+    if (scoped(e)) continue;
     const without = adjacency(structural.filter((x) => x.id !== e.id));
     if (reachable(e.source, e.target, without)) {
       findings.push({
@@ -71,8 +75,7 @@ export function runDiagnostics(nodes: ThoughtNode[], edges: ThoughtEdge[]): Find
     }
   }
 
-  // ── Tier 1.2 shadow references: dashed u⇢v while u's FULL content already
-  //    flows to v along solid edges (content enters twice) ──
+  // ── Tier 1.2: the full source already arrives via a continuation ──
   for (const e of references) {
     if (reachable(e.source, e.target, structAdj)) {
       findings.push({
@@ -148,7 +151,8 @@ export function runDiagnostics(nodes: ThoughtNode[], edges: ThoughtEdge[]): Find
   }
 
   // ── Tier 2: orphan materials (aggregate of the per-node badge) ──
-  const orphans = nodes.filter((n) => CONTENT_KINDS.has(n.data.stepKind ?? '') && !edges.some((e) => e.source === n.id && carriesContext(e)));
+  const sources = new Set(directedContextEdges(edges).map(edge => edge.source));
+  const orphans = nodes.filter((n) => CONTENT_KINDS.has(n.data.stepKind ?? '') && !sources.has(n.id));
   if (orphans.length > 0) {
     findings.push({
       tier: 2, kind: 'orphan-materials', fixable: false,

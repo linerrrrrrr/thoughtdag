@@ -6,7 +6,7 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, FRAME_COLORS } from '../../lib/constants';
 import { healLegacyMarkdownEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
-import { carriesContext, chapterReferenceHandle, getDescendantIds, isStructuralEdge, walkUpAncestors } from '../../lib/graph';
+import { edgeRelation, getDescendantIds, isDirectedContextEdge, isFullContextEdge, referenceRangeHandle, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
 import { pruneHighlights, resolvedHighlights } from '../../lib/highlight-match';
 import { summariesForVersions } from '../node-content';
@@ -21,10 +21,10 @@ import { reorderNodeLayers } from '../../lib/node-layer';
 import { fitFrameNodes, frameContentIds, isFrameNode, nodesRect, selectableFrameContents } from '../../lib/frames';
 import { applySelectionGeometry } from '../../lib/node-geometry';
 import { recordedNodeWidth } from '../../lib/node-content-height';
-import { applyEdgeSettings, applyBatchEdgeSettings } from '../../lib/edge-edit';
+import { applyEdgeSettings, applyBatchEdgeSettings, readEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
 import { liveDocxRulerData } from '../../lib/docx-ruler-data';
-import { isChapterRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
+import { isChapterRulerHandle, isHighlightRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
 import { canvasSelectionFragment } from '../../lib/canvas-selection';
 import { questionHeightRatio } from '../../lib/conversation-split';
@@ -78,22 +78,7 @@ function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<st
   return copy;
 }
 
-function closesStructuralCycle(edge: ThoughtEdge, nodes: ThoughtNode[], edges: ThoughtEdge[]): boolean {
-  const structural = edges.filter(isStructuralEdge);
-  return walkUpAncestors(edge.source, nodes, structural).ordered.some(n => n.id === edge.target);
-}
-
-function asStructuralEdge(edge: ThoughtEdge): ThoughtEdge {
-  const data = { ...edge.data };
-  delete data.isCrossLink;
-  delete data.isAssociation;
-  delete data.chapterHandle;
-  return {
-    ...edge, sourceHandle: chapterReferenceHandle(edge) ? 'continue' : rulerSourceHandle(edge.sourceHandle) ?? 'continue', targetHandle: 'top', animated: false,
-    style: { stroke: COLORS.accent, strokeWidth: 2 },
-    markerEnd: { type: 'arrowclosed', color: COLORS.accent, width: 18, height: 18 }, data,
-  };
-}
+const isMaterial = (node: ThoughtNode) => ['markdown', 'file', 'link'].includes(node.data.stepKind ?? '');
 
 // A node that goes while it is still generating takes its stream with it:
 // the Stop button went with the card, so the only way to end the call is
@@ -252,7 +237,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     if (!node || condenseGuard()) return;
     get().pushHistory();
     const id = generateId();
-    const parentEdge = get().edges.find((e) => e.target === nodeId && carriesContext(e));
+    const parentEdge = get().edges.find((e) => e.target === nodeId && isDirectedContextEdge(e));
     const newEdge = parentEdge ? { ...parentEdge, id: `edge-${parentEdge.source}-${id}`, target: id } : null;
     const edgeIds = new Map<string, string>();
     if (parentEdge && newEdge) edgeIds.set(parentEdge.id, newEdge.id);
@@ -276,72 +261,57 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   addCrossLink: (sourceId, targetId, sourceHandle) => {
     const { edges, nodes } = get();
     const src = nodes.find(n => n.id === sourceId), tgt = nodes.find(n => n.id === targetId);
-    if (!src || !tgt || sourceId === targetId) return;
+    if (!src || !tgt || sourceId === targetId || src.connectable === false || tgt.connectable === false
+      || isFrameNode(src) || isFrameNode(tgt) || (src.data.mindMap && tgt.data.mindMap) || condenseGuard()) return;
     const markId = rulerSourceHandle(sourceHandle);
-    const pair = edges.filter(e => e.source === sourceId && e.target === targetId);
     const rulerData = liveDocxRulerData(src.data);
     if (markId && resolveRulerHandle(rulerData, markId) !== markId) return;
-    if (pair.some(e => (chapterReferenceHandle(e) ?? resolveRulerHandle(rulerData, e.sourceHandle)) === markId)) return;
-    // MATERIAL sources wire SOLID by default. A dashed reference carries a
-    // node's Q/A transcript — a material has none, so a dashed wire from a
-    // material is a nearly-empty gesture that LOOKS like "file connected"
-    // (the exact misreading a real canvas produced). Solid is the only
-    // honest default; the toast offers the way back down.
-    if (!isChapterRulerHandle(markId) && ['markdown', 'file', 'link'].includes(src.data.stepKind ?? '')) {
-      get().pushHistory();
-      const matEdge: ThoughtEdge = {
-        id: markId ? `edge-${generateId()}` : `edge-${sourceId}-${targetId}`,
-        source: sourceId, sourceHandle: markId ?? 'continue',
-        target: targetId, targetHandle: 'top',
-        type: 'smoothstep',
-        style: { stroke: COLORS.accent, strokeDasharray: '8 4', strokeWidth: 2 },
-        animated: true,
-        data: { isCrossLink: true, createdAt: new Date().toISOString() },
-      };
-      const converted = closesStructuralCycle(matEdge, nodes, edges) ? matEdge : asStructuralEdge(matEdge);
-      set((state) => ({ edges: [...state.edges, converted] }));
-      get().logEvent('connect', matEdge.id);
-      get().pushHistory();
-      if (converted.data?.isCrossLink) toast('error', t('edge.cycleBlocked'));
-      else {
-        const ctx = buildContext(sourceId, get().nodes, get().edges, undefined, undefined, undefined, useUiStore.getState().explicitContextOnly);
-        const tok = ctx.messages.reduce((s2, m) => s2 + countTokens(m.content), 0);
-        toast('success', fmt(t('edge.materialWiredFull'), { n: tok.toLocaleString() }), 8000, {
-          label: t('edge.materialMakeQuote'),
-          run: () => get().setEdgeStructural(matEdge.id, false),
-        });
+    const visual = !!src.data.mindMap || !!tgt.data.mindMap || isMaterial(tgt);
+    // A range is independent of a whole-node wire, even if its mark was
+    // deleted. Symmetric wires already cover the reverse gesture.
+    if (edges.some(edge => {
+      if (edge.source === sourceId && edge.target === targetId) {
+        const origin = referenceRangeHandle(edge) ?? resolveRulerHandle(rulerData, edge.sourceHandle) ?? rulerSourceHandle(edge.sourceHandle);
+        return origin === markId;
       }
-      return;
-    }
-    get().pushHistory();
-    // Anchor by geometry: a reference into a node right below reads as part
-    // of the vertical grammar (bottom→top); anything else routes via the
-    // side channel so dashed lines never cut across the chain columns.
+      if (markId || edge.source !== targetId || edge.target !== sourceId || referenceRangeHandle(edge) || rulerSourceHandle(edge.sourceHandle)) return false;
+      const role = edgeRelation(edge);
+      return role === 'bidirectional' || (visual && role === 'association');
+    })) return;
+
     const vertical = tgt.position.y > src.position.y + 60
       && Math.abs(tgt.position.x - src.position.x) < 320;
-    const newEdge: ThoughtEdge = {
-      id: markId ? `crosslink-${generateId()}` : `crosslink-${sourceId}-${targetId}`,
+    let newEdge: ThoughtEdge = {
+      id: `crosslink-${generateId()}`,
       source: sourceId,
       sourceHandle: markId ?? (vertical ? 'continue' : 'branch'),
       target: targetId,
       targetHandle: vertical ? 'top' : 'left',
       type: 'smoothstep',
-      style: { stroke: COLORS.accent, strokeDasharray: '8 4', strokeWidth: 2 },
-      animated: true,
-      // createdAt only here: manual connect is the one edge born
-      // independently of a node (elsewhere edge time = target's createdAt)
-      data: { isCrossLink: true, createdAt: new Date().toISOString(),
-        ...(isChapterRulerHandle(markId) && { chapterHandle: markId }) },
+      style: { stroke: COLORS.accent, strokeDasharray: visual ? '2 5' : '8 4', strokeWidth: 2 },
+      animated: !visual,
+      data: { ...(visual ? { isAssociation: true } : { isCrossLink: true }), createdAt: new Date().toISOString(),
+        ...(isChapterRulerHandle(markId) && { chapterHandle: markId }),
+        ...(isMaterial(tgt) && isHighlightRulerHandle(markId) && { highlightHandle: markId }) },
     };
+    // Preserve the existing material-highlight follow-up gesture. New
+    // material targets keep their range dormant until the user shares it.
+    if (!visual && isMaterial(src) && isHighlightRulerHandle(markId)) {
+      const result = applyEdgeSettings(newEdge, nodes, edges, { ...readEdgeSettings(newEdge), relation: 'continue' });
+      if (result.ok) newEdge = result.edge;
+      else if (result.error === 'cycle') toast('error', t('edge.cycleBlocked'));
+      else return;
+    }
+    get().pushHistory();
     set((state) => ({ edges: [...state.edges, newEdge] }));
     get().logEvent('connect', newEdge.id);
     get().pushHistory();
-    if (isChapterRulerHandle(markId)) return;
+    if (visual || isMaterial(src) || isChapterRulerHandle(markId)) return;
     // Price tag at the moment of connection — BOTH prices, so it's a
     // decision, not a nudge. When the source has no upstream chain the two
     // relationships carry the same conversation, so no choice is needed.
-    const { ordered } = walkUpAncestors(sourceId, nodes, edges.filter(isStructuralEdge));
-    const chain = ordered.filter((n) => n.id !== sourceId && !['markdown', 'file', 'link'].includes(n.data.stepKind ?? ''));
+    const { ordered } = walkUpAncestors(sourceId, nodes, edges.filter(isFullContextEdge));
+    const chain = ordered.filter((n) => n.id !== sourceId && !isMaterial(n));
     if (chain.length > 0) {
       const quoteTok = countTokens(referenceBlockContent({ source: src, edge: newEdge }));
       // Full tier = SOLID wiring: the target reads the source's whole
@@ -389,26 +359,16 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   setEdgeStructural: (edgeId: string, structural: boolean) => {
     const { nodes, edges } = get();
     const edge = edges.find((e) => e.id === edgeId);
-    if (!edge || !carriesContext(edge)) return;
-    if (structural && closesStructuralCycle(edge, nodes, edges)) {
-      toast('error', t('edge.cycleBlocked'));
+    if (!edge || !isDirectedContextEdge(edge)) return;
+    const result = applyEdgeSettings(edge, nodes, edges, { ...readEdgeSettings(edge), relation: structural ? 'continue' : 'reference' });
+    if (!result.ok) {
+      if (result.error === 'cycle') toast('error', t('edge.cycleBlocked'));
       return;
     }
+    if (!result.semanticChanged) return;
     get().pushHistory();
     get().logEvent(structural ? 'connect' : 'disconnect', edgeId, { convert: true });
-    set((state) => ({
-      edges: state.edges.map((e) => {
-        if (e.id !== edgeId) return e;
-        if (structural) return asStructuralEdge(e);
-        return {
-          ...e,
-          animated: true,
-          style: { stroke: COLORS.accent, strokeDasharray: '8 4', strokeWidth: 2 },
-          markerEnd: { type: 'arrowclosed' as const, color: COLORS.accent, width: 18, height: 18 },
-          data: { ...(e.data ?? {}), isCrossLink: true },
-        };
-      }),
-    }));
+    set(state => ({ edges: state.edges.map(item => item.id === edgeId ? result.edge : item) }));
     get().pushHistory();
   },
 
@@ -853,8 +813,11 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         target: idMap.get(e.target)!,
         selected: false,
         sourceHandle: e.sourceHandle && remapHandle(e.sourceHandle),
-        data: e.data?.chapterHandle ? { ...e.data, chapterHandle: remapHandle(e.data.chapterHandle) }
-          : e.data ? { ...e.data } : e.data,
+        data: e.data && {
+          ...e.data,
+          ...(e.data.chapterHandle && { chapterHandle: remapHandle(e.data.chapterHandle) }),
+          ...(e.data.highlightHandle && { highlightHandle: remapHandle(e.data.highlightHandle) }),
+        },
       };
     });
 

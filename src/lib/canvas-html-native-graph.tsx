@@ -9,6 +9,7 @@ import ContentNode from '../components/ContentNode';
 import ParadigmNode from '../components/ParadigmNode';
 import FrameNode from '../components/FrameNode';
 import ThoughtEdgeView from '../components/ThoughtEdgeView';
+import NodeConnectionHandles from '../components/NodeConnectionHandles';
 import { currentNativeGraph, currentNativeZoom } from './canvas-html-native-source';
 import { semanticZoomSnapshot, type SemanticZoomSnapshot } from './semantic-zoom-state';
 import { StaticSemanticZoom } from './use-map-mode';
@@ -19,7 +20,7 @@ import { isContentKind } from './content';
 import { effectiveNodeGeometry } from './node-geometry';
 import { handleSide, resolveEdgeAnchors } from './edge-anchors';
 import { createEdgeRoutingContext, resolveEdgeRoute } from './edge-path';
-import { carriesContext } from './graph';
+import { edgeArrowSlots } from './edge-adornments';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
 import { useConnectionLayoutPreferences, type ConnectionLayout } from './connection-layout-preferences';
 import { CanvasEdgeRouting, CanvasConnectionLayout, StaticEdgeLabels } from './edge-routing-context';
@@ -195,8 +196,10 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
     // Mounted edges already have the canvas resolver's stable display ports.
     // Unmounted snapshots must resolve ordinary legacy IDs through the same
     // candidate planner rather than pinning them to yesterday's geometry.
-    const sourceHandle = flow && !isOverviewRulerHandle(edge.sourceHandle) ? edge.sourceHandle || anchors.sourceHandle : anchors.sourceHandle;
-    const targetHandle = flow ? edge.targetHandle || anchors.targetHandle : anchors.targetHandle;
+    const mounted = flow?.edgeLookup.get(edge.id);
+    const display = mounted?.hidden ? undefined : mounted;
+    const sourceHandle = display?.sourceHandle && !isOverviewRulerHandle(display.sourceHandle) ? display.sourceHandle : anchors.sourceHandle;
+    const targetHandle = display?.targetHandle || anchors.targetHandle;
     for (const [node, type, id, point, side] of [[source, 'source', sourceHandle, sourceAnchor, sourceSide],
       [target, 'target', targetHandle, targetAnchor, targetSide]] as const) {
       if (!node.handles.some(handle => handle.type === type && handle.id === id)) {
@@ -231,9 +234,10 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
       if (mounted) return null;
       // A topic has one visual form at all zoom levels. Do not render it as
       // a material card, or mount the editable topic's hooks in the export.
-      return <div className="mind-map-topic" data-mindmap-topic data-type-surface="canvas-object"
+      return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-object"
         data-root-topic={!branches.has(props.id) || undefined} data-side={props.data.mindMap.side}
         style={{ '--topic-color': props.data.mindMap.color } as CSSProperties}>
+        <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={props.id} centered /></CanvasConnectionLayout.Provider>
         <span className="mind-map-topic-label">{props.data.question}</span>
       </div>;
     }
@@ -348,23 +352,16 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     }
   }
   const routing = createEdgeRoutingContext(nodes, edges, useEdgeRoutingPreferences.getState().settings);
-  const incoming = new Map<string, string[]>();
-  const arrival = (edge: ThoughtEdge) => JSON.stringify([edge.target, edge.targetHandle]);
-  for (const edge of edges.filter(carriesContext)) {
-    const key = arrival(edge);
-    if (!incoming.has(key)) incoming.set(key, []);
-    incoming.get(key)!.push(edge.id);
-  }
+  const slots = edgeArrowSlots(edges);
   // Keep the route and port choices from the visible canvas. Reflow in a
   // standalone file only requires geometry, including for offscreen objects.
   const wireGeometry = edges.map(edge => {
-    const siblings = incoming.get(arrival(edge)) ?? [];
     return {
       id: edge.id, source: edge.source, target: edge.target,
       sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle,
       sourceSide: handleSide(edge.sourceHandle), targetSide: handleSide(edge.targetHandle),
       mode: resolveEdgeRoute(edge.data?.route, byId.get(edge.source)?.data.edgeRouteDefault, routing.settings.defaultRoute),
-      lane: routing.lanes.get(edge.id), incomingIndex: Math.max(0, siblings.indexOf(edge.id)), incomingCount: siblings.length,
+      lane: routing.lanes.get(edge.id), slots: slots.get(edge.id), mindMap: edge.data?.mindMap,
     };
   });
   return {

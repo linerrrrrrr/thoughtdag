@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtEdge } from '../types';
-import { carriesContext, getDescendantIds, isStructuralEdge, orderConversationEdges } from './graph';
+import { getDescendantIds, isDirectedContextEdge, isStructuralEdge, orderConversationEdges } from './graph';
 import { COLLAPSED_LAYOUT_HEIGHT, LAYOUT_COL_WIDTH, LAYOUT_H_GAP, LAYOUT_V_GAP } from './constants';
 import { recordedNodeWidth } from './node-content-height';
 import { currentHighlights } from './question-passages';
@@ -71,17 +71,26 @@ const compareLayoutNodes = (a: ThoughtNode, b: ThoughtNode) =>
  *  the node keeps only its outgoing annotation edge. Idempotent; user
  *  Markdown nodes (no provenance) are untouched. */
 export function healLegacyMarkdownEdges(nodes: ThoughtNode[], edges: ThoughtEdge[]): ThoughtEdge[] {
-  const legacy = nodes.filter((n) => n.data.stepKind === 'markdown' && n.data.importSource
-    && edges.some((e) => e.target === n.id && carriesContext(e)));
-  if (legacy.length === 0) return edges;
-  let out = [...edges];
-  for (const annotation of legacy) {
-    const incoming = out.filter((e) => e.target === annotation.id && carriesContext(e));
-    const onward = out.find((e) => e.source === annotation.id && carriesContext(e));
-    out = out.filter((e) => e.target !== annotation.id || !carriesContext(e));
+  const annotations = nodes.filter(n => n.data.stepKind === 'markdown' && n.data.importSource);
+  if (!annotations.length) return edges;
+  const byId = new Map(nodes.map(node => [node.id, node.data.importSource]));
+  let out = edges;
+  for (const annotation of annotations) {
+    // Importers create plain, unmarked same-session edges. A wire added
+    // later by the user is a deliberate input, including a continuation.
+    const origin = annotation.data.importSource!;
+    const imported = (edge: ThoughtEdge, neighbor: string) => {
+      const peer = byId.get(neighbor);
+      return peer?.runner === origin.runner && peer.sessionId === origin.sessionId
+        && isStructuralEdge(edge) && !edge.data?.createdAt && !edge.sourceHandle && !edge.targetHandle;
+    };
+    const onward = out.find(e => e.source === annotation.id && imported(e, e.target));
     if (!onward) continue;
+    const incoming = out.filter(e => e.target === annotation.id && imported(e, e.source));
+    if (!incoming.length) continue;
+    out = out.filter(e => !incoming.includes(e));
     for (const inc of incoming) {
-      if (!out.some((e) => e.source === inc.source && e.target === onward.target && carriesContext(e))) {
+      if (!out.some(e => e.source === inc.source && e.target === onward.target && isDirectedContextEdge(e))) {
         out.push({ ...inc, target: onward.target });
       }
     }
@@ -418,7 +427,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   // Imported annotations point to the preferred fold points.
   const importAnnotations = allNodes.filter((n) => n.data.stepKind === 'markdown' && n.data.importSource);
   const annotationTargets = new Set(
-    allEdges.filter((e) => carriesContext(e) && importAnnotations.some((n) => n.id === e.source)).map((e) => e.target)
+    allEdges.filter((e) => isDirectedContextEdge(e) && importAnnotations.some((n) => n.id === e.source)).map((e) => e.target)
   );
   for (const root of roots) {
     const chain: string[] = [];
@@ -465,7 +474,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   const NOTE_H = 130;
   const colTopStacks = new Map<number, number>();
   for (const annotation of importAnnotations) {
-    const targetId = allEdges.find((e) => e.source === annotation.id && carriesContext(e))?.target;
+    const targetId = allEdges.find((e) => e.source === annotation.id && isDirectedContextEdge(e))?.target;
     const tp = targetId ? positioned.get(targetId) : undefined;
     if (!tp) continue;
     const width = annotation.width ?? annotation.measured?.width ?? 460;

@@ -101,7 +101,7 @@ test('canvas turns retain their messages even when they have an agent source', (
   assert.equal(a1.actor, 'model');
 });
 
-test('only mainline and reference wires are projected as context edges', () => {
+test('one-way context wires are projected and visual links are omitted', () => {
   const ev = events(canvasFile);
   const edges = ev.filter((e) => e.kind === 'edge.recorded');
   assert.equal(edges.length, 2);
@@ -109,6 +109,19 @@ test('only mainline and reference wires are projected as context edges', () => {
   assert.ok(edges.every((e) => e.edgeType === 'context'));
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#n1')).via, 'mainline');
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#m1')).via, 'reference');
+});
+
+test('a two-way wire records both context inputs under a single physical source', () => {
+  const file = join(tmp, 'shared.thoughtdag.json');
+  for (const data of [{ isBidirectional: true }, { mindMap: true, isAssociation: true }]) {
+    writeFileSync(file, JSON.stringify({ ...canvas, edges: [{ ...canvas.edges[0], data }] }));
+    const edges = events(file).filter(e => e.kind === 'edge.recorded');
+    assert.equal(edges.length, 2);
+    assert.equal(edges[0].source.ref, edges[1].source.ref);
+    assert.notEqual(edges[0].id, edges[1].id);
+    assert.equal(edges[0].fromTurnId, edges[1].toTurnId);
+    assert.equal(edges[0].toTurnId, edges[1].fromTurnId);
+  }
 });
 
 test('materials, marks and edits are facts: attachment with its page, cited paper, highlight visibility, edited mirror', () => {

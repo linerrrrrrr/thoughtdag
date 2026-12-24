@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Link } from 'lucide-react';
 import { useStore } from '../../store';
 import { useContextInspection } from '../../lib/context-inspection';
-import { chapterReferenceHandle, isSingleNodeReference, isStructuralEdge } from '../../lib/graph';
+import { chapterReferenceHandle, incomingContextEdges, isFullContextEdge, isSingleNodeReference } from '../../lib/graph';
 import { referencedHeading } from '../../lib/node-input-sources';
 import { getNodeNameSource } from '../../lib/node-display-name';
 import { isViewerMode } from '../../lib/viewer';
@@ -20,10 +20,10 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
   const edges = useStore((s) => s.edges);
   const nodes = useStore((s) => s.nodes);
   const activeEdgeId = useContextInspection(state => inspect ? state.activeEdgeId : null);
-  const incoming = edges
-    .filter((e) => e.target === nodeId && isStructuralEdge(e))
+  const inputs = incomingContextEdges(nodeId, edges);
+  const incoming = inputs.filter(isFullContextEdge)
     .sort((a, b) => (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
-  const references = inspect ? edges.filter(edge => edge.target === nodeId && isSingleNodeReference(edge)) : [];
+  const references = inspect ? inputs.filter(isSingleNodeReference) : [];
   if (!inspect && incoming.length < 2) return null;
 
   const labelOf = (edge: ThoughtEdge): string => {
@@ -44,7 +44,12 @@ export default function ContextOrderSection({ nodeId, inspect = false }: { nodeI
     const store = useStore.getState();
     store.pushHistory();
     useStore.setState((s) => ({
-      edges: s.edges.map((e) => (orderOf.has(e.id) ? { ...e, data: { ...e.data, contextOrder: orderOf.get(e.id)! } } : e)),
+      edges: s.edges.map((edge) => {
+        const order = orderOf.get(edge.id);
+        if (order === undefined) return edge;
+        const key = edge.target === nodeId ? 'contextOrder' : 'reverseContextOrder';
+        return { ...edge, data: { ...edge.data, [key]: order } };
+      }),
     }));
     store.pushHistory();
     store.recomputeStaleness();

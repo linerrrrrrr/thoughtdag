@@ -89,7 +89,7 @@ import { stripTransient, useStore } from './store';
 import { onlyObservedDimensions } from './store/node-measurements';
 import type { AddQuestionOptions } from './store/types';
 import { undoState } from './store/slices/history';
-import { canvasHistoryCommand, canvasShortcuts, hasAlignmentModifier, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
+import { allowsSelectionDeletion, canvasHistoryCommand, canvasShortcuts, hasAlignmentModifier, isTextEditingTarget, ownsLocalKeys } from './lib/canvas-shortcuts';
 import { isFrameNode, resolveCarriedNodeIds } from './lib/frames';
 import { canvasSelectionFragment, hasSelectionModifier, resolveCanvasSelection, resolveSelectionGeometry, type CanvasFragment, type SelectionKind } from './lib/canvas-selection';
 import { canvasGeometryPress, useCanvasSelectionModifiers } from './lib/use-canvas-selection-modifiers';
@@ -114,7 +114,7 @@ import { isRunnableKind, RUNNABLE_KINDS, type Attachment, type ThoughtNode as Th
 import { hasPendingAttachmentFiles, importQuestionFiles, removePendingAttachmentFile, usePendingAttachmentFiles } from './lib/node-file-import';
 import { isOfficeDocument } from './lib/office-formats';
 import { isHtmlFile } from './lib/attachments';
-import { carriesContext, isConversationStart, isStructuralEdge } from './lib/graph';
+import { incomingContextEdges, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
@@ -1017,13 +1017,10 @@ function Canvas() {
     if (overNode) {
       const targetId = overNode.getAttribute('data-id');
       if (targetId && targetId !== parentId) {
-        if (connectTopic(parentId, targetId)) return;
         const tgt = useStore.getState().nodes.find((n) => n.id === targetId);
-        const kind = tgt?.data.stepKind ?? '';
-        if (fixedLayout && supportsFixedPorts(kind) && !surface?.closest('[data-node-input-region]')) return;
-        if (tgt && tgt.connectable !== false && !['markdown', 'file', 'link', 'frame'].includes(kind)) {
-          useStore.getState().addCrossLink(parentId, targetId, sourceHandle);
-        }
+        if (!tgt || tgt.connectable === false || tgt.data.stepKind === 'frame') return;
+        if (fixedLayout && !tgt.data.mindMap && supportsFixedPorts(tgt.data.stepKind) && !surface?.closest('[data-node-input-region]')) return;
+        if (!connectTopic(parentId, targetId)) addCrossLink(parentId, targetId, sourceHandle);
       }
       return;
     }
@@ -1045,7 +1042,7 @@ function Canvas() {
       // The pointer already chose a visible location; keep this viewport and zoom.
       prevNodeCount.current = useStore.getState().nodes.length;
     }
-  }, [isParadigm, fixedLayout, revealPromptQueue]);
+  }, [isParadigm, fixedLayout, addCrossLink, revealPromptQueue]);
 
   // Reading and formatting have independent targets. Single clicks only select.
   const attachmentNavigation = useAttachmentNavigation(pendingAttachments);
@@ -1272,8 +1269,9 @@ function Canvas() {
       }
       // Frames delete only their explicitly selected bounds, never contents.
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (inField || target.closest('button, a, summary, [role="button"]')) return;
+        if (inField || hasModalDismissableLayer() || useCanvasGeometry.getState().session) return;
         const selectedEdgeIds = edges.filter(edge => edge.selected).map(edge => edge.id);
+        if (!allowsSelectionDeletion(target, selectedNodeIds, selectedEdgeIds)) return;
         if (selectedNodeIds.length) {
           e.preventDefault();
           void confirmNodeDeletion({ nodeIds: selectedNodeIds, edgeIds: selectedEdgeIds });
@@ -1367,7 +1365,9 @@ function Canvas() {
   const searchHitIds = useUiStore((s2) => s2.searchHitIds);
   const inspectedTarget = useContextInspection(state => state.targetId);
   const inspectedEdgeId = useContextInspection(state => state.activeEdgeId);
-  const inspectedSource = edges.find(edge => edge.id === inspectedEdgeId && edge.target === inspectedTarget && carriesContext(edge))?.source;
+  const inspectedSource = inspectedTarget && inspectedEdgeId
+    ? incomingContextEdges(inspectedTarget, edges).find(edge => edge.id === inspectedEdgeId)?.source
+    : undefined;
   // Mixed spatial picks are for arranging the canvas. Dimming unrelated
   // conversations here would obscure the very frame contents being picked.
   const focusSets = useMemo(() => {
@@ -1514,11 +1514,6 @@ function Canvas() {
     const lookup = new Map(routingNodes.map((node) => [node.id, node]));
     return highlightedEdges.map((edge) => {
       if (foldedTopics.has(edge.source) || foldedTopics.has(edge.target)) return { ...edge, hidden: true };
-      const source = lookup.get(edge.source), target = lookup.get(edge.target);
-      if (edge.data?.mindMap && source?.data.mindMap && target?.data.mindMap) {
-        const right = target.position.x + (target.width ?? 184) / 2 >= source.position.x + (source.width ?? 184) / 2;
-        return { ...edge, sourceHandle: right ? 'out-right' : 'out-left', targetHandle: right ? 'in-left' : 'in-right' };
-      }
       const anchors = anchorResolver.current.resolve(edge, lookup, undefined, fixedLayout, edgeRoutingSettings);
       return anchors ? { ...edge, sourceHandle: anchors.sourceHandle, targetHandle: anchors.targetHandle } : edge;
     });

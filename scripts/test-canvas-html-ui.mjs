@@ -337,7 +337,7 @@ try {
     // so the export consistently exercises both distant materials.
     window.__store.getState().setNodes([human, link, note, legacy, distantReview, prompt]);
     window.__store.getState().setEdges([
-      { id: 'review', source: prompt.id, target: human.id, data: { label: '复核' } },
+      { id: 'review', source: prompt.id, target: human.id, data: { label: '复核', isBidirectional: true } },
       { id: 'source', source: link.id, target: human.id }, { id: 'notes', source: human.id, target: note.id },
       { id: 'distant-source', source: note.id, sourceHandle: section.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
     ]);
@@ -660,6 +660,7 @@ try {
   const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');
   await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
   assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
+  assert.equal(await offlineFlow.locator('[data-edge-direction="review"]').count(), 2, 'Both directions survive export');
   const exportedSection = page.locator(remoteTick);
   for (const [id, width] of [['offscreen-note', 240], ['offscreen-document', 1040]]) {
     assert.equal(await card(id).locator('.content-card').evaluate(el => el.offsetWidth), width,
@@ -691,16 +692,28 @@ try {
       const rect = badge.getBoundingClientRect();
       const path = document.querySelector('.react-flow__edge[data-id="review"] .react-flow__edge-path');
       const matrix = path.getScreenCTM(), length = path.getTotalLength();
-      let distance = Infinity;
+      const arrows = [...document.querySelectorAll('[data-edge-direction="review"]')].map(el => ({
+        tip: new DOMPoint().matrixTransform(el.getScreenCTM()), source: el.dataset.edgeEnd === 'source',
+      }));
+      let distance = Infinity, arrowGap = 0;
+      for (const { tip, source } of arrows) {
+        let gap = Infinity;
+        for (let i = 0; i <= 250; i++) {
+          const point = path.getPointAtLength(length * (source ? i : 500 - i) / 500).matrixTransform(matrix);
+          gap = Math.min(gap, Math.hypot(point.x - tip.x, point.y - tip.y));
+        }
+        arrowGap = Math.max(arrowGap, gap);
+      }
       for (let i = 0; i <= 500; i++) {
         const point = path.getPointAtLength(length * i / 500).matrixTransform(matrix);
         distance = Math.min(distance, Math.hypot(point.x - rect.x - rect.width / 2, point.y - rect.y - rect.height / 2));
       }
-      return { width: rect.width, distance };
+      return { width: rect.width, distance, arrowGap, tolerance: length * matrix.a / 1000 + .1 };
     });
     const factor = customFunctions ? 11 / 12 : Math.min(1, target / .6);
     assert.ok(Math.abs(measurements.width - 22 * factor) < .2, 'Offline inspection badge follows its bounded scale');
     assert.ok(Math.abs(measurements.distance - 16 * factor) < 1, 'Offline inspection badge offset follows the same scale');
+    assert.ok(measurements.arrowGap < measurements.tolerance, 'Both arrowheads follow the exported route at each zoom');
   }
   await page.reload();
   const prompt = card('prompt'), human = card('human'), note = card('offscreen-note');

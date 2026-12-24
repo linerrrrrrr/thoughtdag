@@ -1,6 +1,10 @@
 import { diskStorageNamespace, supportsVaultBinaryIO } from './disk-storage';
 import { t } from '../i18n';
 
+export class MissingManagedFileError extends Error {
+  constructor() { super(t('canvasFiles.missing')); }
+}
+
 export interface ManagedFileKey {
   canvasId: string;
   nodeId: string;
@@ -118,7 +122,7 @@ async function callHost(request: DocumentRequest): Promise<HostDocumentResponse 
 
 export async function managedDocumentFile(key: ManagedFileKey, operation: ManagedFileOperation): Promise<ManagedFileState | null> {
   const response = await callHost({ ...key, ...operation });
-  if (response && 'missing' in response && response.registered) throw new Error(t('canvasFiles.missing'));
+  if (response && 'missing' in response && response.registered) throw new MissingManagedFileError();
   if (operation.op === 'read' && response && 'missing' in response) return null;
   if (response && (Array.isArray(response) || !('previewPath' in response) || typeof response.path !== 'string' || typeof response.previewPath !== 'string'
     || !/^[\da-f]{64}$/.test(response.revision))) throw new Error('Invalid managed document response');
