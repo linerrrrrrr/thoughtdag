@@ -39,36 +39,9 @@
   font-weight: 600;
   box-shadow: var(--shadow-sm);
 }
-.topic-properties .topic-fill,
-.topic-properties [data-topic-fit] {
-  gap: var(--spacing-related);
-  margin-inline-end: calc(-1 * var(--spacing-related));
-}
-.topic-properties [data-topic-fit] { color: var(--color-accent-strong); }
-.topic-fill > span {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--color-ink-muted);
-  border-radius: 4px;
-}
-.topic-fill[aria-pressed="true"] > span, .topic-fill[aria-pressed="mixed"] > span {
-  color: var(--color-card);
-  background: var(--color-accent-strong);
-  border-color: transparent;
-}
-.topic-choices:lang(zh) :is([data-topic-choice="rectangle"], [data-topic-choice="rounded"], [data-topic-choice="pill"])::before {
-  content: "";
-  width: 16px;
-  height: 12px;
-  border: 1.5px solid currentColor;
-}
-[data-topic-choice="rounded"]::before { border-radius: 4px; }
-[data-topic-choice="pill"]::before { border-radius: 999px; }
-.topic-properties [data-topic-match] {
-  padding-inline: var(--spacing-control-gap);
-  overflow-wrap: anywhere;
+.topic-properties .topic-property-action[aria-pressed="true"] {
+  color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
 }
 .topic-palette button > span {
   width: 20px;
