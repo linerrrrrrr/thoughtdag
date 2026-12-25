@@ -17,6 +17,9 @@ ipcRenderer.on('shell:unload-blocked', (_event, intent) => {
 contextBridge.exposeInMainWorld('desktop', {
   offlineEvaluation: process.argv.includes('--thoughtdag-offline-evaluation'),
   startupLighting: ipcRenderer.sendSync('shell:get-startup-lighting'),
+  onStartupStage: callback => {
+    ipcRenderer.on('shell:startup-stage', (_event, stage) => callback(stage));
+  },
   setStartupLighting: (lighting) => ipcRenderer.invoke('shell:set-startup-lighting', lighting),
   pageZoom: {
     factor: () => webFrame.getZoomFactor(),

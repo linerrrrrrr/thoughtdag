@@ -105,6 +105,7 @@
     "website:build": "DOCS_BASE=/thoughtdag/docs/ npm run docs:build && node website/build.mjs",
     "website:check": "node website/check.mjs",
     "desktop": "npm --prefix desktop start",
+    "desktop:prepare": "npm --prefix desktop run prestart && node scripts/source-build.mjs --desktop",
     "cli:build": "esbuild cli/src/main.ts --bundle --platform=node --format=esm --target=node20 --define:import.meta.env={} --outfile=cli/dist/thoughtdag.mjs --log-level=warning",
     "dsh:build": "node dsh/scripts/build.mjs .",
     "test:zstd-frames": "node scripts/test-zstd-frames.mjs",

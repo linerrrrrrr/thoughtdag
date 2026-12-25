@@ -10,4 +10,10 @@ function desktopWebDir(root, env = process.env) {
   return path.join(root, 'node_modules', '.cache', 'thoughtdag-source-build', 'desktop', flavor, 'dist');
 }
 
-module.exports = { desktopWebDir };
+// Keep the matching CLI bundle outside the served directory. Packaging and
+// other profiles may replace desktop/why.mjs after this window starts.
+function desktopWhyFile(root, env = process.env) {
+  return path.join(path.dirname(desktopWebDir(root, env)), 'why.mjs');
+}
+
+module.exports = { desktopWebDir, desktopWhyFile };

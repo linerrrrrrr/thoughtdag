@@ -164,6 +164,8 @@ test('service, library, document, rendering and performance jobs have distinct b
     ['src/lib/node-geometry.ts', ['core', 'documents', 'parity', 'performance']],
     ['scripts/measure-canvas-pan-edit.mjs', ['core', 'performance']],
     ['workbench/examples/content.tsx', ['core', 'parity']],
+    ['scripts/test-desktop-startup.mjs', ['core', 'parity']],
+    ['ThoughtDAG.cmd', ['parity']],
   ]) assert.deepEqual(enabled(planChecks([path])), jobs, path);
   for (const path of ['src/App.tsx', 'src/index.css', 'src/components/ThoughtNode.tsx', 'src/lib/use-canvas-viewport-styles.ts']) {
     assert.ok(planChecks([path]).jobs.performance, path);

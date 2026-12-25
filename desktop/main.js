@@ -66,7 +66,8 @@ if (dataDir) {
 // the payload carries a copy): the index under ~/.thoughtdag, find, recall,
 // and the memory files. Loaded on first use — a query refreshes the index
 // when a source moved on, so the first call after a while can take a moment.
-const WHY_FILE = app.isPackaged ? path.join(ROOT, 'why.mjs') : path.join(__dirname, 'why.mjs');
+const sourcePaths = app.isPackaged ? null : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs'));
+const WHY_FILE = sourcePaths ? sourcePaths.desktopWhyFile(ROOT) : path.join(ROOT, 'why.mjs');
 let whyModule = null;
 function whyLib() {
   if (!whyModule) {
@@ -78,6 +79,7 @@ function whyLib() {
 let serverProc = null;
 let win = null;
 let openingWindow = null;
+let navigationReady = false;
 
 // Closing the window hides it: the page is where answers stream and unsent
 // drafts live, so it keeps running. On macOS always (the Dock brings it
@@ -119,6 +121,7 @@ function showWindow() {
   if (!win || win.isDestroyed()) {
     if (!openingWindow) {
       openingWindow = boot().catch(error => {
+        if (quitting || win?.isDestroyed()) return;
         console.error(error);
         const message = app.getLocale().startsWith('zh') ? '无法打开当前版本。' : 'Could not open the current version.';
         dialog.showErrorBox('ThoughtDAG', message + '\n\n' + error.message);
@@ -203,10 +206,11 @@ function freePort(start = 31173) {
   });
 }
 
-async function waitReady(port, tries = 120) {
-  for (let i = 0; i < tries; i++) {
+async function waitReady(port, active) {
+  const deadline = Date.now() + 30_000;
+  while (active() && Date.now() < deadline) {
     try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/models`);
+      const r = await fetch(`http://127.0.0.1:${port}/api/models`, { signal: AbortSignal.timeout(1500) });
       if (r.ok) return true;
     } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 250));
@@ -214,50 +218,7 @@ async function waitReady(port, tries = 120) {
   return false;
 }
 
-async function boot() {
-  const { loadDesktopOfficeEnvironment } = require(path.join(ROOT, 'runtime', 'desktop-office-config.cjs'));
-  const officeEnvironment = await loadDesktopOfficeEnvironment(app.getPath('userData'));
-  const webDir = app.isPackaged ? path.join(ROOT, 'dist')
-    : require(path.join(ROOT, 'scripts', 'source-build-paths.cjs')).desktopWebDir(ROOT);
-  // Direct launches (including electron .) must prepare the checkout as well.
-  // Packaged copies contain a verified payload and do not require a system Node.
-  if (!app.isPackaged) {
-    await new Promise((resolve, reject) => {
-      const child = spawn(process.env.npm_node_execpath || 'node', [path.join(ROOT, 'scripts', 'source-build.mjs'), '--desktop'],
-        { cwd: ROOT, windowsHide: true, stdio: ['ignore', 'inherit', 'pipe'] });
-      let detail = '';
-      child.stderr.setEncoding('utf8').on('data', chunk => {
-        process.stderr.write(chunk);
-        detail = (detail + chunk).slice(-3000);
-      });
-      child.once('error', reject);
-      child.once('close', (code, signal) => {
-        if (code === 0) resolve();
-        else reject(new Error(detail.trim() || `Source build exited with ${signal || code}.`));
-      });
-    });
-    if (quitting) return;
-  }
-  const port = await freePort();
-  serverProc = utilityProcess.fork(path.join(ROOT, 'server.mjs'), [], {
-    cwd: ROOT, // .env resolves from the project root, same as `npm run server`
-    // HOST is forced to loopback AFTER the spread: the desktop shell only ever
-    // connects to 127.0.0.1, so the bundled server must never bind anything
-    // else — not even if the user's ambient environment carries HOST=0.0.0.0.
-    // The HOST opt-in escape hatch is for `npm run server` power users only.
-    env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
-      THOUGHTDAG_OFFICE_PROFILE: app.getPath('userData'),
-      ...(app.isPackaged && { THOUGHTDAG_NATIVE_OFFICE: nativeBuild ? '1' : '0' }),
-      THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
-    stdio: 'pipe',
-    serviceName: 'thoughtdag-server',
-  });
-  serverProc.stdout?.on('data', (d) => console.log('[server]', String(d).trimEnd()));
-  serverProc.on('message', message => {
-    if (message?.type === 'plan-sign-out') runtimes.get('codex')?.signOut(message.id);
-  });
-  serverProc.stderr?.on('data', (d) => console.error('[server]', String(d).trimEnd()));
-
+function createStartupWindow() {
   const projectLighting = storage?.database
     ? require(path.join(ROOT, 'runtime', 'project-database.cjs')).readProjectStringSetting(storage.dataRoot, 'thoughtdag.lighting')
     : null;
@@ -282,9 +243,8 @@ async function boot() {
     win.setAppDetails(details);
     win.show();
   }
-  // splash first: the window exists from the first moment, breathing,
-  // while the bundled server warms up behind it
   const w = win;
+  w.webContents.on('did-navigate', () => { navigationReady = false; });
   require('./waiting-popup.cjs')(w, showWindow, () => quitting || !!explicitClose);
   let closingWindow = false;
   w.on('close', (e) => {
@@ -308,8 +268,6 @@ async function boot() {
     w.webContents.send('shell:unload-blocked', intent);
   });
   w.on('closed', () => { if (win === w) win = null; });
-  const statusPages = path.join(ROOT, 'runtime', 'status-pages');
-  win.loadFile(path.join(statusPages, 'splash.html'));
   // external links belong to the system browser, not this window
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -324,21 +282,92 @@ async function boot() {
     if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
   });
 
-  const ready = await waitReady(port);
-  if (!ready) {
-    win.loadFile(path.join(statusPages, 'startup-error.html'), { query: { port: String(port) } });
+  return w;
+}
+
+// Keep validation and compilation off the main process. The local splash and
+// its preload work even when the checkout has no usable web assets yet.
+function prepareSource(onBuild) {
+  return new Promise((resolve, reject) => {
+    const args = [path.join(ROOT, 'scripts', 'source-build.mjs'), '--desktop'];
+    if (!process.argv.includes('--check-source')) args.push('--reuse-ready');
+    const child = spawn(process.env.npm_node_execpath || 'node', args,
+      { cwd: ROOT, windowsHide: true, stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
+    child.on('message', message => {
+      if (message?.type === 'desktop-build' && message.stage === 'building') onBuild();
+    });
+    let detail = '';
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+      process.stderr.write(chunk);
+      detail = (detail + chunk).slice(-3000);
+    });
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(detail.trim() || `Source build exited with ${signal || code}.`));
+    });
+  });
+}
+
+async function boot() {
+  const w = createStartupWindow();
+  const active = () => !quitting && win === w && !w.isDestroyed();
+  const stage = name => { if (active()) w.webContents.send('shell:startup-stage', name); };
+  const statusPages = path.join(ROOT, 'runtime', 'status-pages');
+  const langArg = process.argv.find(a => a === '--lang=en' || a === '--lang=zh');
+  const lang = langArg?.slice('--lang='.length) || app.getLocale();
+  await w.loadFile(path.join(statusPages, 'splash.html'), {
+    query: { stage: sourcePaths ? 'check' : 'server', lang },
+  });
+  if (!active()) return;
+  const { loadDesktopOfficeEnvironment } = require(path.join(ROOT, 'runtime', 'desktop-office-config.cjs'));
+  const officeEnvironment = await loadDesktopOfficeEnvironment(app.getPath('userData'));
+  if (!active()) return;
+  const webDir = sourcePaths ? sourcePaths.desktopWebDir(ROOT) : path.join(ROOT, 'dist');
+  if (sourcePaths) {
+    await prepareSource(() => stage('build'));
+    if (!active()) return;
+    stage('server');
+  }
+  const port = await freePort();
+  if (!active()) return;
+  serverProc = utilityProcess.fork(path.join(ROOT, 'server.mjs'), [], {
+    cwd: ROOT, // .env resolves from the project root, same as `npm run server`
+    // HOST is forced to loopback AFTER the spread: the desktop shell only ever
+    // connects to 127.0.0.1, so the bundled server must never bind anything
+    // else — not even if the user's ambient environment carries HOST=0.0.0.0.
+    // The HOST opt-in escape hatch is for `npm run server` power users only.
+    env: { ...process.env, ...officeEnvironment, PORT: String(port), SERVE_DIST: webDir, HOST: '127.0.0.1',
+      THOUGHTDAG_OFFICE_PROFILE: app.getPath('userData'),
+      ...(app.isPackaged && { THOUGHTDAG_NATIVE_OFFICE: nativeBuild ? '1' : '0' }),
+      THOUGHTDAG_RUN_WORKSPACES: agentWorkspaceRoot, ...(packagedHome && { THOUGHTDAG_PACKAGED_HOME: packagedHome }) },
+    stdio: 'pipe',
+    serviceName: 'thoughtdag-server',
+  });
+  serverProc.stdout?.on('data', (d) => console.log('[server]', String(d).trimEnd()));
+  serverProc.on('message', message => {
+    if (message?.type === 'plan-sign-out') runtimes.get('codex')?.signOut(message.id);
+  });
+  serverProc.stderr?.on('data', (d) => console.error('[server]', String(d).trimEnd()));
+
+  let exited = false;
+  serverProc.once('exit', () => { exited = true; });
+  const ready = await waitReady(port, () => active() && !exited);
+  if (!active()) return;
+  if (!ready || exited) {
+    await w.loadFile(path.join(statusPages, 'startup-error.html'), { query: { port: String(port), lang } });
     return;
   }
+  stage('load');
   // ?dv= identifies the desktop build to the web layer; &su=1 tells it the
   // shell self-updates, so the in-page download nudge stays quiet.
   // --lang=en|zh seeds the UI language (a demo profile boots in the
   // requested language instead of the system's); absent, the web layer
   // detects as always.
-  const langArg = process.argv.find((a) => a === '--lang=en' || a === '--lang=zh');
   const langQ = langArg ? `&lang=${langArg.slice('--lang='.length)}` : '';
   // TD_WHATS_NEW=1 forces the what's-new dialog for this version (development).
   const wnQ = process.env.TD_WHATS_NEW === '1' ? '&wn=1' : '';
-  win.loadURL(`http://127.0.0.1:${port}/?dv=${encodeURIComponent(app.getVersion())}&su=1${langQ}${wnQ}`);
+  await w.loadURL(`http://127.0.0.1:${port}/?dv=${encodeURIComponent(app.getVersion())}&su=1${langQ}${wnQ}`);
 }
 
 // ─── Read-only access to agent runtime records ──────────────────────────
@@ -800,7 +829,7 @@ if (!lock) {
   let pendingDeepLink = process.argv.find((a) => typeof a === 'string' && a.startsWith('thoughtdag://')) ?? null;
   const deliverDeepLink = (url) => {
     if (typeof url !== 'string' || !url.startsWith('thoughtdag://')) return;
-    if (win && !win.isDestroyed()) {
+    if (navigationReady && win && !win.isDestroyed()) {
       win.webContents.send('navigation:open', url);
       if (win.isMinimized()) win.restore();
       win.show();
@@ -810,7 +839,13 @@ if (!lock) {
     }
   };
   app.on('open-url', (e, url) => { e.preventDefault(); deliverDeepLink(url); });
-  ipcMain.handle('navigation:pending', () => { const l = pendingDeepLink; pendingDeepLink = null; return l; });
+  ipcMain.handle('navigation:pending', event => {
+    if (!win || event.sender !== win.webContents) return null;
+    navigationReady = true;
+    const link = pendingDeepLink;
+    pendingDeepLink = null;
+    return link;
+  });
   app.on('second-instance', (_e, argv) => {
     if (win && !win.isDestroyed()) showWindow();
     const link = argv.find((a) => typeof a === 'string' && a.startsWith('thoughtdag://'));
@@ -825,8 +860,8 @@ if (!lock) {
       { role: 'viewMenu' },
       { role: 'windowMenu' },
     ]));
-    showWindow();
     setupShell();
+    showWindow();
     setupAgentSessions();
     setupAgents();
     if (app.isPackaged && !isolatedTest && !evaluationBuild) {

@@ -50,6 +50,14 @@ The [planner](scripts/acceptance-plan.mjs) adds affected suites, removes checks 
 
 Local canvas performance checks record a new sample. Compare it with a baseline from the same environment before drawing conclusions. If a check cannot be run or has an unrelated pre-existing failure, explain that clearly in the pull request.
 
+### Desktop from source
+
+With Node.js and npm installed, double-click `ThoughtDAG.cmd` in a trusted Windows checkout or run `npm run desktop` on any platform. Existing shortcuts to the same desktop app still work. Initial installation of the desktop runtime reports progress in the terminal. The window shows the current startup stage and elapsed time.
+
+Daily launches verify the prepared files and their compatibility with the local service, desktop bridge, dependencies and build environment. Frontend source edits alone leave the last successful build in use. First use, missing or damaged files and incompatible runtime changes trigger preparation automatically. Upgrading from an older checkout may require one full build.
+
+After pulling changes or when ready to use local edits, quit the app completely, including the tray, and run `npm run desktop:prepare` from the repository root. This checks desktop and root dependencies and prepares the current source without opening a window. Restart after it succeeds. Compilation failures preserve the previous build, which remains usable with a compatible runtime. Use `npm run dev:vite-server` for live editing.
+
 ### Check rendering across hosts
 
 Run `npm run storybook` and edit the product component, stylesheet or desktop status page. The open specimen updates automatically. The workbench syncs its catalog on startup, during development and when building. Newly discovered public components have a source card with a link to the product page until a dedicated specimen is available.
@@ -60,7 +68,7 @@ Product nodes at the same revision, data, theme, viewport, typography settings a
 
 Install the desktop dependencies with `npm ci --prefix desktop`. Start `npm run storybook`, `npm run dev` and `npm run preview` from the same checkout. Run `npm run test:render-parity` to compare a read-only fixture across those three hosts and an isolated Electron renderer launched by the test. Set `STORYBOOK_URL`, `APP_URL` and `PREVIEW_URL` for custom ports. On headless Linux use `xvfb-run -a npm run test:render-parity`.
 
-The default web preview and source Electron app check their build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs in pull requests and before a desktop release.
+The default web preview and the desktop renderer in the comparison test check all build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs in pull requests and before a desktop release.
 
 ### Validate an optimization
 

@@ -234,7 +234,8 @@ export const journeys = [
     ...ui, layers: layer, graph, read: reading, data, hosts: partial('静态内容有独立管线，需逐种核对文档与引用。', 'test-canvas-html-ui.mjs', 'test-canvas-html-fidelity.mjs'),
   }, ['src/lib/canvas-html-assets.ts', 'src/lib/canvas-html-content.tsx', 'src/lib/canvas-html-document-pages.ts', 'src/lib/canvas-html-native-graph.tsx', 'src/lib/canvas-html-pdf.ts', 'src/lib/canvas-html-readonly.ts', 'src/lib/canvas-html-surface.ts', 'src/lib/canvas-html-viewer.js']),
   row(services, '桌面启动、授权和错误页', 'DesktopAuthorization DesktopSplash DesktopStartupError', {
-    ...ui, run, hosts: partial('状态页排版有专项，需核对打包环境。', 'test-status-typography-ui.mjs', 'test:startup-theme'),
+    ...ui, run, hosts: partial('源码桌面版核对启动进度、构建复用和窗口行为。安装包需另行验收。',
+      'test-status-typography-ui.mjs', 'test:startup-theme', 'test:source-build', 'test-desktop-startup.mjs'),
   }, ['desktop/main.js', 'desktop/preload.js']),
   row(services, '嵌入宿主与视图切换', 'HarnessViewSwitch', {
     ...ui, layers: layer, run, data, hosts: partial('需逐个宿主核对侧栏、浮层与工作目录。', 'test:harness-workspace'),

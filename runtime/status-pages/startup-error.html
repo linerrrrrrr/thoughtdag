@@ -16,7 +16,17 @@
 <pre><strong>ThoughtDAG server failed to start</strong> on port <span id="port"></span>.
 Check the terminal output.</pre>
 <script>
-  document.getElementById('port').textContent = new URLSearchParams(location.search).get('port');
+  const query = new URLSearchParams(location.search);
+  const port = query.get('port');
+  if (query.get('lang')?.toLowerCase().startsWith('zh')) {
+    document.documentElement.lang = 'zh';
+    const heading = document.querySelector('strong');
+    heading.textContent = '本地服务启动失败';
+    document.querySelector('pre').replaceChildren(heading,
+      `（端口 ${port}）。\n请退出应用后重试。如果仍无法启动，请检查本地服务日志。`);
+  } else {
+    document.getElementById('port').textContent = port;
+  }
 </script>
 </body>
 </html>

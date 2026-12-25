@@ -52,7 +52,15 @@ jobs:
             npm run test:canvas-motion -- --headed
           fi
       - name: Prepare the desktop source assets before window checks
-        run: node scripts/source-build.mjs --desktop
+        run: npm run desktop:prepare
+      - name: Verify progress and single-instance behavior during desktop startup
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/test-desktop-startup.mjs
+          else
+            node scripts/test-desktop-startup.mjs
+          fi
       - name: Verify Windows taskbar identity and relaunch target
         if: runner.os == 'Windows'
         run: node scripts/test-windows-taskbar.mjs

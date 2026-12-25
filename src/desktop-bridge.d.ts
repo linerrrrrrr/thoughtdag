@@ -26,6 +26,7 @@ type WaitingAction = { token: string } & (
 interface DesktopBridge {
   offlineEvaluation?: boolean;
   startupLighting?: 'light' | 'dark' | 'system';
+  onStartupStage?: (callback: (stage: 'check' | 'build' | 'server' | 'load') => void) => void;
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
   pageZoom?: { factor: () => number; step: (direction: -1 | 0 | 1) => void };
   closeWindow?: () => Promise<void>;

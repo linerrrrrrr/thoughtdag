@@ -34,7 +34,8 @@
 | 桌面版（macOS、Windows、Linux） | `brew install --cask thoughtdag`，或[下载安装包](https://chenxiachan.github.io/thoughtdag/zh.html#download) |
 | DeepSeek Harness 插件 | `dsh plugin --profile web add dsh-thoughtdag` · [插件说明](https://chenxiachan.github.io/thoughtdag/docs/zh/guides/deepseek-harness) |
 | 给 Agent 用的 CLI 与只读 MCP | `npx thoughtdag why src/lib/api.ts` · [CLI 说明](cli/README.md) |
-| 从源码运行 | `npm install`，再运行 `npm run dev:vite-server` · [配置说明](docs/setup_ZH.md) |
+| 源码桌面版 | Windows 双击 `ThoughtDAG.cmd`，各平台可运行 `npm run desktop`。拉取更新后运行 `npm run desktop:prepare`，再重新启动。详见[启动说明](CONTRIBUTING_ZH.md#源码桌面版启动) |
+| 从源码运行网页版 | `npm install`，再运行 `npm run dev:vite-server` · [配置说明](docs/setup_ZH.md) |
 
 [在线体验](https://app.thoughtdag.workers.dev)可以打开示例画布，不需要 API key。本机会话和回忆功能需要桌面版或本地运行。
 

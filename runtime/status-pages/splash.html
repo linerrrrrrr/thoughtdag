@@ -13,11 +13,12 @@
 <link rel="stylesheet" href="../design-system/cursors.css">
 <style>
   html, body { margin: 0; height: 100%; font-family: -apple-system, "Segoe UI", sans-serif; }
-  .wrap { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  .wrap { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
   .logo { width: 72px; height: 72px; animation: breathe 2.2s ease-in-out infinite; }
   @keyframes breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.75; transform: scale(0.96); } }
   h1 { margin: 0; font-weight: 700; letter-spacing: 0.2px; }
-  p { margin: 0; color: var(--color-ink-muted); }
+  p { margin: 0; padding-inline: 16px; text-align: center; text-wrap: balance; line-height: 1.5; color: var(--color-ink-muted); }
+  #elapsed { display: block; min-height: 1lh; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .bar { width: 160px; height: 3px; border-radius: 2px; background: var(--color-line); overflow: hidden; }
   .bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--color-accent); animation: slide 1.2s ease-in-out infinite; }
   @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
@@ -27,8 +28,34 @@
 <div class="wrap">
   <img class="logo" src="../design-system/app-icon.png" width="72" height="72" alt="">
   <h1>ThoughtDAG</h1>
-  <div class="bar"></div>
-  <p>正在启动本地引擎 · Starting the local engine</p>
+  <div class="bar" aria-hidden="true"></div>
+  <p><span id="stage" role="status"></span><span id="elapsed" role="timer"></span></p>
 </div>
+<script>
+  const query = new URLSearchParams(location.search);
+  const zh = (query.get('lang') || navigator.language).toLowerCase().startsWith('zh');
+  document.documentElement.lang = zh ? 'zh' : 'en';
+  const stages = {
+    check: zh ? '正在检查本地版本' : 'Checking the local version',
+    build: zh ? '正在构建桌面版，首次启动或更新可能需要几分钟'
+      : 'Building the desktop app. Initial setup or updates may take a few minutes.',
+    server: zh ? '正在启动本地服务' : 'Starting the local server',
+    load: zh ? '正在打开画布' : 'Opening the canvas',
+  };
+  window.setStartupStage = stage => {
+    if (!Object.hasOwn(stages, stage)) stage = 'server';
+    document.body.dataset.stage = stage;
+    document.getElementById('stage').textContent = stages[stage];
+  };
+  window.setStartupStage(query.get('stage'));
+  window.desktop?.onStartupStage?.(window.setStartupStage);
+
+  // Count from navigation, even when a background window throttles its timers.
+  const elapsed = document.getElementById('elapsed');
+  setInterval(() => {
+    const seconds = Math.floor(performance.now() / 1000);
+    elapsed.textContent = zh ? `已用 ${seconds} 秒` : `${seconds}s elapsed`;
+  }, 1000);
+</script>
 </body>
 </html>

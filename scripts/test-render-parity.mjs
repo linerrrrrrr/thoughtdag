@@ -68,7 +68,7 @@ async function launchDesktop(directory) {
   delete env.ELECTRON_RUN_AS_NODE;
   return electron.launch({
     executablePath, cwd: root, env, timeout: 240_000,
-    args: [`--user-data-dir=${directory}`, '--lang=zh-CN', '--force-device-scale-factor=1', '--disable-background-timer-throttling',
+    args: [`--user-data-dir=${directory}`, '--check-source', '--lang=zh-CN', '--force-device-scale-factor=1', '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
       path.join(root, 'scripts/fixtures/render-parity-electron.cjs')],
   });

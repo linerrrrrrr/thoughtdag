@@ -78,7 +78,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^desktop\/(?:main\.js|preload\.js|package.*\.json|scripts\/)/,
     /^runtime\/(?:design-system|status-pages)\//,
     /^public\/favicon/,
-    /^scripts\/test-(?:render-parity|canvas-motion|source-build|source-dependencies|windows-taskbar)/,
+    /^ThoughtDAG\.cmd$/, /^scripts\/test-(?:render-parity|canvas-motion|source-build|source-dependencies|windows-taskbar|desktop-startup)/,
     /^\.github\/workflows\/render-parity\.yml/);
   const performance = canvas || hit(/^scripts\/(?:benchmark-canvas-pan-edit|measure-canvas-pan-edit|canvas-perf-report|test-canvas-perf-report)\.mjs$/);
   const core = app || tooling || workbench || hit(/^(?:scripts\/|eslint\.config\.js$|\.github\/workflows\/acceptance\.yml$)/);
