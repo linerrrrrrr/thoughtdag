@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
 
 const temp = await mkdtemp(join(tmpdir(), 'thoughtdag-topics-'));
 process.env.THOUGHTDAG_HOME = temp;
@@ -15,7 +16,7 @@ try {
   await server.listen();
   const base = server.resolvedUrls.local[0];
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ["--no-proxy-server"] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/seed.html', r => r.fulfill({ contentType: 'text/html', body: '<body></body>' }));
@@ -415,8 +416,27 @@ try {
   await panel.getByRole('button', { name: '填充底色' }).click();
   await page.mouse.move(100, 306);
   await page.screenshot({ path: output + '/properties-zh.png' });
-  await panel.getByRole('button', { name: '尺寸与位置' }).click();
+  const inspector = page.locator('[data-selection-properties]');
+  await inspector.screenshot({ path: output + '/single-zh.png' });
   const widthField = panel.locator('[data-node-format-field="width"]');
+  await assertControlLayout(panel, 'Single topic inspector', {
+    selector: 'button, input', required: ['[data-node-format-field="width"]', '[data-node-format-field="x"]', '[data-node-format-field="y"]'],
+  });
+  const height = panel.locator('[data-topic-height]');
+  const originalHeight = await height.innerText();
+  const xField = panel.locator('[data-node-format-field="x"]');
+  const yField = panel.locator('[data-node-format-field="y"]');
+  const beforeFit = await graph();
+  await xField.fill('320');
+  await yField.fill('360');
+  assert.deepEqual(await graph(), beforeFit);
+  await panel.locator('[data-topic-fit]').click();
+  const fitted = (await graph()).topics[0];
+  assert.equal(fitted.x, 320);
+  assert.equal(fitted.y, 360);
+  assert.ok(fitted.width < beforeFit.topics[0].width);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await graph(), beforeFit);
   await widthField.fill('100');
   await widthField.press('Escape');
   assert.equal((await graph()).topics[0].width, 162);
@@ -439,6 +459,7 @@ try {
   await draft.press('Escape');
   assert.equal((await graph()).topics[0].name, '中心主题');
   await setView(fitZoom);
+  assert.notEqual(await height.innerText(), originalHeight);
   await panel.locator('[data-topic-fit]').click();
   assert.ok((await readInsets('center')).lines < 1.01);
   console.log('PASS inspector spacing, size, fill, padding undo, Escape, wrapping and fit to text');
@@ -446,6 +467,32 @@ try {
     window.__store.getState().setSelectedNodeIds(ids);
     window.__canvasEditing.getState().requestProperties();
   }, ids);
+  await pick(['center', 'risk', 'return', 'factor']);
+  await panel.locator('[data-topic-match="widest"]').waitFor();
+  assert.equal(await panel.locator('[data-node-format-field="x"], [data-node-format-field="y"]').count(), 0);
+  const original = await graph();
+  const widths = original.topics.map(n => n.width);
+  const narrow = Math.min(...widths), wide = Math.max(...widths);
+  assert.ok(narrow < wide);
+  assert.equal(await widthField.getAttribute('placeholder'), narrow + '~' + wide);
+  await page.mouse.move(100, 306);
+  await assertControlLayout(panel, 'Multiple topic inspector', {
+    selector: 'button, input', required: ['[data-topic-match="narrowest"]', '[data-topic-match="widest"]', '[data-topic-fit]'],
+  });
+  await page.screenshot({ path: output + '/properties-multi-zh.png' });
+  await inspector.screenshot({ path: output + '/multi-zh.png' });
+  for (const [action, width] of [['widest', wide], ['narrowest', narrow]]) {
+    await panel.locator('[data-topic-match="' + action + '"]').click();
+    assert.deepEqual(await graph(), { ...original, topics: original.topics.map(n => ({ ...n, width })) });
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await graph(), original);
+  }
+  await widthField.fill('180');
+  await panel.getByRole('heading', { name: '内边距' }).click();
+  assert.deepEqual(await graph(), { ...original, topics: original.topics.map(n => ({ ...n, width: 180 })) });
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await graph(), original);
+  console.log('PASS match narrowest/widest, set all widths, preserve positions and undo in one step');
   await pick(['risk', 'return']);
   assert.equal(await panel.locator('[data-topic-arrangement]').count(), 0);
   const bottomEdge = page.locator('[data-shape-node-id="risk"] [data-resize-edge="bottom"]');

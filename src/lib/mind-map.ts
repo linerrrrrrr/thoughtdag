@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import type { MindMapTopicData, ThoughtEdge, ThoughtNode } from '../types';
 import { MIND_MAP_COLORS as colors } from './mind-map-colors';
 import { nodeRect } from './frames';
+import { applySelectionGeometry, type NodeGeometryPatch } from './node-geometry';
 import { buildContentNode } from './content';
 import { useCanvasEditing } from './canvas-editing';
 import { isViewerMode } from './viewer';
@@ -155,24 +156,36 @@ export function arrangeTopics(id: string, layout: Layout, spacing?: MindMapTopic
 type TopicStylePatch = Partial<Pick<MindMapTopicData, 'size' | 'shape' | 'filled' | 'color' | 'paddingX' | 'paddingY'>>;
 
 /** Inspector edits target the actual picks. The toolbar still colors a whole branch. */
-export function formatTopics(ids: string[], change: TopicStylePatch | ((topic: MindMapTopicData) => TopicStylePatch), fitWidth = false) {
+export function formatTopics(ids: string[], change: TopicStylePatch | ((topic: MindMapTopicData) => TopicStylePatch)) {
   if (!editable()) return;
   const { nodes, edges } = useStore.getState();
   const selected = new Set(ids);
-  const { parent } = mindMapIndex(edges);
   const next = nodes.map(n => {
     if (!selected.has(n.id) || !n.data.mindMap) return n;
     const patch = typeof change === 'function' ? change(n.data.mindMap) : change;
     const mindMap = { ...n.data.mindMap, ...patch };
     const delta = patch.paddingX === undefined ? 0 : patch.paddingX - (n.data.mindMap.paddingX ?? topicInsets.x);
-    const width = fitWidth ? topicBox(n.data.question, !parent.has(n.id), mindMap).width
-      : delta ? Math.max(topicMinWidth, (n.width ?? nodeRect(n).width) + 2 * delta) : n.width;
+    const width = delta ? Math.max(topicMinWidth, (n.width ?? nodeRect(n).width) + 2 * delta) : n.width;
     return { ...n, width, height: undefined, data: { ...n.data, mindMap } };
   });
   const color = typeof change === 'function' ? undefined : change.color;
   const links = color ? edges.map(e => e.data?.mindMap && selected.has(e.target)
     ? { ...e, style: { ...e.style, stroke: color } } : e) : edges;
   commit(next, links);
+}
+
+/** Fit each title and settle any pending coordinates in the same undo step. */
+export function fitTopicWidths(ids: string[], draft?: NodeGeometryPatch) {
+  if (!editable()) return;
+  const { nodes, edges } = useStore.getState();
+  const selected = new Set(ids);
+  const { parent } = mindMapIndex(edges);
+  const current = draft ? applySelectionGeometry(nodes, ids, draft) : nodes;
+  commit(current.map(node => {
+    if (!selected.has(node.id) || !node.data.mindMap) return node;
+    const { width } = topicBox(node.data.question, !parent.has(node.id), node.data.mindMap);
+    return { ...node, width, height: undefined };
+  }), edges);
 }
 
 export function foldTopic(id: string) {

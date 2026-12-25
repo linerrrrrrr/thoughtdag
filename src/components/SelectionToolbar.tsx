@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useId } from 'react';
-import { Archive, ClipboardList, Files, FileDown, FoldVertical, Highlighter, Layers, Minus, Plus, Proportions, Trash2, UnfoldVertical } from 'lucide-react';
+import { Archive, ClipboardList, Files, FileDown, FoldVertical, Highlighter, Layers, Minus, Plus, Proportions, Scaling, Trash2, UnfoldVertical } from 'lucide-react';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { currentHighlights } from '../lib/question-passages';
@@ -21,6 +21,7 @@ import type { CanvasSelection } from '../lib/canvas-selection';
 import { runnableDeletionReady } from '../lib/runnable-deletion';
 import { confirmNodeDeletion } from '../lib/node-deletion';
 import MindMapProperties from './MindMapProperties';
+import { fitTopicWidths } from '../lib/mind-map';
 
 type PendingAction = 'merge' | 'mergeDelete' | 'weave' | null;
 type GeometryField = 'width' | 'height' | 'x' | 'y';
@@ -95,17 +96,24 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     }
     return patch;
   };
-  const commit = (action?: NodeGeometryPatch) => {
+  const commit = (action?: NodeGeometryPatch | 'fitTopics') => {
     const patch = parsedDraft();
     if (patch) {
+      const ids = selectedNodes.map(node => node.id);
+      if (action === 'fitTopics') {
+        fitTopicWidths(ids, dirty ? patch : undefined);
+        cancel();
+        return;
+      }
       // Apply valid fields under the previous ratio before the action, in one undo step.
       const edits: NodeGeometryPatch[] = dirty ? [patch] : [];
       if (action) edits.push(action);
-      if (edits.length) useStore.getState().setSelectionGeometry(selectedNodes.map(node => node.id), edits);
+      if (edits.length) useStore.getState().setSelectionGeometry(ids, edits);
       cancel();
     } else setEditing(false);
   };
-  const dismiss = useInlineEditDismiss({ active: editing, ref: editor, onOutside: commit, onCancel: cancel });
+  // Keep focus on a topic action after it commits, so Undo targets the canvas.
+  const dismiss = useInlineEditDismiss({ active: editing, ref: editor, onOutside: commit, onCancel: cancel, restoreFocus: !topics });
   const displayFor = (field: GeometryField): { value: string; placeholder?: string } => {
     if (draft[field] !== undefined) return { value: draft[field] };
     const values = selectedNodes.map((node, index) => {
@@ -149,10 +157,14 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
       if (next !== value) changeField(name, numericText(next));
     };
     const id = `${errorId}-${name}`;
-    return <div className={dimension
+    const coordinate = topics && !dimension;
+    return <div className={topics && dimension ? 'topic-property-row' : dimension
       ? 'grid min-w-0 grid-cols-[auto_minmax(0,13rem)] items-center justify-between gap-2' : 'min-w-0 space-y-1.5'}>
-      <label htmlFor={id} className="block text-control text-ink-muted">{t(fieldLabels[name])}</label>
+      {!coordinate && <label htmlFor={id} className="block text-control text-ink-muted">{t(fieldLabels[name])}</label>}
       <div data-editor-frame="field" className="flex min-w-0 items-center h-9 p-0">
+        {coordinate && <label htmlFor={id} className="pl-2 text-control text-ink-muted">
+          <span aria-hidden="true">{name.toUpperCase()}</span><span className="sr-only">{t(fieldLabels[name])}</span>
+        </label>}
         <input data-editor="embedded" id={id} type="text" inputMode="decimal" data-node-format-field={name}
           {...automatic ? { value: '', placeholder: t(fitted ? 'format.fitHeight' : 'format.automaticHeight') } : display} autoComplete="off"
           aria-invalid={error?.field === name ? true : undefined}
@@ -169,8 +181,8 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
             }
           }}
           className="flex-1 h-full px-2 tabular-nums" />
-        {!automatic && <label htmlFor={id} data-cursor="text" className="flex h-full items-center pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</label>}
-        {dimension && <div className="flex h-full shrink-0 items-center border-l border-line px-0.5">
+        {!automatic && !coordinate && <label htmlFor={id} data-cursor="text" className="flex h-full items-center pr-2 text-control text-ink-faint select-none" aria-hidden="true">px</label>}
+        {dimension && !(topics && display.placeholder) && <div className="flex h-full shrink-0 items-center border-l border-line px-0.5">
           {([-1, 1] as const).map(delta => {
             const label = fmt(t(delta < 0 ? 'format.decrease' : 'format.increase'), { field: t(fieldLabels[name]) });
             const Icon = delta < 0 ? Minus : Plus;
@@ -190,19 +202,53 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
     </div>;
   };
 
+  if (topics) {
+    const widths = geometries.map(size => size.width);
+    const narrow = Math.min(...widths), wide = Math.max(...widths);
+    const height = displayFor('height');
+    return <div ref={editor} onBlur={dismiss.onBlur} data-node-format-geometry>
+      <section className="px-4 py-3 space-y-2 border-t border-line" aria-label={t('format.size')}>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-title font-semibold text-ink">{t(canEditPosition ? 'map.geometry' : 'format.size')}</h3>
+          <button type="button" className="topic-property-action" data-topic-fit onClick={() => commit('fitTopics')}>
+            <Scaling size={15} aria-hidden="true" />{t('map.fitWidth')}
+          </button>
+        </div>
+        {field('width')}
+        {!canEditPosition && <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="topic-property-action border border-line" data-topic-match="narrowest"
+            disabled={narrow === wide} onClick={() => commit({ width: narrow })}>{t('map.matchNarrowest')}</button>
+          <button type="button" className="topic-property-action border border-line" data-topic-match="widest"
+            disabled={narrow === wide} onClick={() => commit({ width: wide })}>{t('map.matchWidest')}</button>
+        </div>}
+        <div className="topic-property-row">
+          <span>{t('format.height')}</span>
+          <div className="flex items-center justify-between flex-wrap gap-1">
+            <output className="tabular-nums text-ink" data-topic-height>{height.value || height.placeholder} px</output>
+            <span>{t('map.height')}</span>
+          </div>
+        </div>
+        {canEditPosition && <div className="topic-property-row">
+          <span>{t('format.position')}</span>
+          <div className="grid grid-cols-2 gap-2">{field('x')}{field('y')}</div>
+        </div>}
+        {error && <p id={errorId} className="text-control text-danger" role="alert">{error.message}</p>}
+      </section>
+    </div>;
+  }
   return <div ref={editor} onBlur={dismiss.onBlur} data-node-format-geometry>
     <section className="px-4 py-3 space-y-3" aria-label={t('format.size')}>
       <h3 className="text-title font-semibold text-ink">{t('format.size')}</h3>
-      <div className="grid gap-3">{field('width')}{!topics && field('height')}</div>
+      <div className="grid gap-3">{field('width')}{field('height')}</div>
       {error && (error.field === 'width' || error.field === 'height') &&
         <p id={errorId} className="text-control text-danger" role="alert">{error.message}</p>}
-      {!topics && <label data-cursor="action" className="flex items-center gap-2 text-control text-ink-muted w-fit min-h-6">
+      <label data-cursor="action" className="flex items-center gap-2 text-control text-ink-muted w-fit min-h-6">
         <input ref={lock} type="checkbox" checked={allLocked} aria-checked={mixedLock ? 'mixed' : allLocked} data-node-format-lock
           onChange={event => commit({ lockAspectRatio: event.target.checked })}
           className="h-3.5 w-3.5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
         {t('format.lockAspectRatio')}
-      </label>}
-      {kind === 'nodes' && !topics && <div className="grid grid-cols-[4fr_5fr] gap-2">
+      </label>
+      {kind === 'nodes' && <div className="grid grid-cols-[4fr_5fr] gap-2">
         <button type="button" className={sizeActionClass} data-node-format-golden-ratio
           data-tooltip={t('format.goldenRatioHint')} onClick={() => commit({ heightPreset: 'goldenRatio' })}>
           <span className={sizeActionLabel}>
